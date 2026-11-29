@@ -33,10 +33,12 @@
 .elist.slotted > li > .card > .slot { width: var(--handle-slot); }
 .slot > * { flex: none; } /* the grip and the pick overhang 8px into the leading padding */
 
-/* The basis is 10rem, capped at what's left beside the slot, so the content never wraps away from the slot
-   (a long name, 200% text, a deep indent on a shelf): only the verb wraps. */
+/* The basis is 8rem, capped at what's left beside the slot, so the content never wraps away from the slot
+   (a long name, 200% text, a deep indent on a shelf): only the verb wraps, and only when the words would get narrower
+   than that. 10rem was exactly what a side-column card leaves beside Resisted + ⋯, so the verb dropped under the meta
+   there; beside wrapping words a control stays on the first line (G.6). */
 .elist > li > .card > .content {
-	flex: 1 1 min(10rem, 100% - var(--handle-slot) - var(--space-inline)); min-width: 0; margin-inline-end: var(--space-inline);
+	flex: 1 1 min(8rem, 100% - var(--handle-slot) - var(--space-inline)); min-width: 0; margin-inline-end: var(--space-inline);
 	display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-inline);
 	overflow-wrap: anywhere; /* long names wrap; a name is never truncated */
 }
