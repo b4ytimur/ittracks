@@ -52,9 +52,9 @@
 	border: 0; border-radius: 0;
 	background: transparent;
 }
-/* The content's basis is ListRow's (10rem, capped beside the slot), so only the verb wraps: at depth 2 a Done + ⋯ pair
-   (105px) stays on the name line while the holder is 324px wide (2 + 32 + 160 + 8 + 105 + 16) and wraps under it,
-   still trailing, below that (a 320px phone). */
+/* The content's basis is ListRow's (8rem, capped beside the slot), so only the verb wraps: at depth 2 a Done + ⋯ pair
+   (105px) stays on the name line while the holder is 291px wide (2 + 32 + 128 + 8 + 105 + 16) and wraps under it,
+   still trailing, below that. */
 /* Dividers sit only between rows: none under the card's own bottom line, one above a grandchild's first row,
    where the shorter line marks the subtree (F.36), and one under an open "N inside" row; the next row at depth 1
    brings the longer line back. */
