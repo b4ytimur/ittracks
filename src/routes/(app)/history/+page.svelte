@@ -75,7 +75,7 @@
 		const values = views.history.values ? (data.values[o.id] ?? []).join(' · ') : data.entryCounts[o.id] ? `${data.entryCounts[o.id]} ${data.entryCounts[o.id] === 1 ? 'entry' : 'entries'}` : '';
 		return [done, o.variant, data.partial[o.id] || null, values].filter(Boolean).join(' · ');
 	}
-	const hrefOf = (o: Occ, date: string) => (o.status === 'done' || logged(o) ? `/log/${o.id}` : `/day/${date}`);
+	const hrefOf = (o: Occ, date: string) => (o.status === 'done' || logged(o) ? `/log/${o.id}` : `/?day=${date}`);
 
 	/** Show or hide what each log holds, from the sentence or the ⋯: the line above the tabs says so, with Undo. */
 	function setValues(on: boolean, said = true) {
@@ -206,7 +206,7 @@
 			{#each days as day (day.date)}
 				<section class="hi-day" id="d-{day.date}">
 					<GroupHeading title={title(day.date)} slotOpen={selecting} foldColumn count={!data.notesOnly && day.count.of ? `${day.count.done} of ${day.count.of}` : undefined} verb={data.canBackfill && day.date < data.today && (!data.windowFrom || day.date >= data.windowFrom) ? verb : undefined} />
-					{#snippet verb()}<a class="quiet verb" href="/day/{day.date}" aria-label="Log {title(day.date)}">Log this day</a>{/snippet}
+					{#snippet verb()}<a class="quiet verb" href="/?day={day.date}" aria-label="Log {title(day.date)}">Log this day</a>{/snippet}
 					{#each day.notes.day as it, i (i)}{@render note(it, `${day.date}:d${i}`, day.date, it.title)}{/each}
 					{#if day.moods.length}<p class="tags moods">{#each day.moods as m (m.field + m.value)}<span class="tag">{m.field}: {m.value}</span>{/each}</p>{/if}
 					{#if day.occurrences.length}
@@ -237,7 +237,7 @@
 					{#if day.slips.length}
 						<ul class="elist slips" data-density="compact" aria-label="Slips on {title(day.date)}">
 							{#each day.slips as s, i (i)}
-								<li><div class="card link"><span class="slot"></span><div class="content"><a class="name" href="/day/{day.date}">{s.habit}</a><p class="meta-line">Slip{s.count !== 1 ? ` × ${s.count}` : ''}</p></div><div class="lines">{#each day.notes.slip.get(i) ?? [] as it, n (n)}{@render note(it, `${day.date}:s${i}:${n}`, day.date)}{/each}</div></div></li>
+								<li><div class="card link"><span class="slot"></span><div class="content"><a class="name" href="/?day={day.date}">{s.habit}</a><p class="meta-line">Slip{s.count !== 1 ? ` × ${s.count}` : ''}</p></div><div class="lines">{#each day.notes.slip.get(i) ?? [] as it, n (n)}{@render note(it, `${day.date}:s${i}:${n}`, day.date)}{/each}</div></div></li>
 							{/each}
 						</ul>
 					{/if}

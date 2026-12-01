@@ -20,8 +20,9 @@
 		act?: Way;
 		ways?: (Way | '-')[];
 		primary?: boolean;
-		/** Logged: the word for what it came to ("Done", "Target", "Skipped") in the act's place, and that said in full ("Done at Target"). */
-		done?: { word: string; said: string; skipped: boolean };
+		/** Logged: the word for what it came to ("Done", "Target", "Skipped") in the act's place, and that said in full ("Done at Target").
+		    A day only looked at says Missed the same way, with its own mark. */
+		done?: { word: string; said: string; skipped: boolean; mark?: string };
 		/** Just logged, for the hold: one tap undoes it, in the ⋯'s place. */
 		undo?: () => void;
 	} = $props();
@@ -30,7 +31,7 @@
 
 {#if done}
 	<div class="log-control">
-		<span class="button log-act log-done" class:skipped={done.skipped}><span class="mark" aria-hidden="true">{done.skipped ? '↷' : '✓'}</span> {done.word}</span>
+		<span class="button log-act log-done" class:skipped={done.skipped}><span class="mark" aria-hidden="true">{done.mark ?? (done.skipped ? '↷' : '✓')}</span> {done.word}</span>
 		{#if undo}
 			<button type="button" class="log-more log-done log-undo" class:skipped={done.skipped} aria-label="Undo {name}" onclick={undo}>Undo</button>
 		{:else if ways.length}

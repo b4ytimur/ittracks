@@ -5,7 +5,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db } from './db';
-import { entry, habit, occurrence, slip, slot, task, variant } from './db/schema';
+import { entry, habit, occurrence, task, variant } from './db/schema';
 import { PATH_RE } from '$lib/engine/parts';
 import { dueOn, isGroup, type Schedule } from '$lib/engine/schedule';
 import { followDue, insideAt, isRoutine } from './rollup';
@@ -13,41 +13,12 @@ import { parentOn } from '$lib/engine/tree';
 import { carriesOver, dependsOnHistory, isRealDate, logWindow, variantFor, type LogWindow } from '$lib/engine/backfill';
 import { scheduleStartBy } from '$lib/engine/unlogged';
 import { pauseOn } from '$lib/engine/pause';
-import { limitOn, planOn, usedIn } from '$lib/engine/limit';
-import type { Level } from '$lib/engine/streak';
-import { DEFAULT_TRIGGERS, NOTE_MAX, type ScheduleForm } from '$lib/forms';
-import { optionName } from '$lib/options';
-import { canRepeat, createOccurrence, history, pausesOf, pickForVariant, recount, reopen, scheduleAt, settle } from './today';
+import { NOTE_MAX, type ScheduleForm } from '$lib/forms';
+import { createOccurrence, history, pausesOf, pickForVariant, recount, reopen, scheduleAt } from './today';
 import { getSettings } from './settings';
 import { counts } from '$lib/engine/scoring';
 
 type HabitRow = typeof habit.$inferSelect;
-type Status = 'due' | 'done' | 'skipped' | 'missed';
-
-export interface PastItem {
-	habitId: string;
-	name: string;
-	occurrence: { id: string; status: Status; level: Level | null; entries: number } | null;
-	/** The schedule had it due that day. */
-	wasDue: boolean;
-	paused: boolean;
-	/** The Variant it is (or would be) logged with. */
-	variantId: string | null;
-	/** Offered only when the habit has more than one. */
-	variants: { id: string; name: string }[];
-	slotCount: number;
-	/** "Same as last time" is the usual way to log it (see canRepeat in ./today). */
-	canRepeat: boolean;
-	quickDone: boolean;
-	levels: { minimum: string; target: string; stretch: string } | null;
-}
-
-export interface PastBreakItem {
-	habitId: string;
-	name: string;
-	slips: { id: string; count: number; time: string | null; feeling: string | null }[];
-	limit: { used: number; max: number; period: 'day' | 'week' } | null;
-}
 
 /** May this account still change build habits on `date`? */
 export function windowFor(accountId: string, date: string, today: string): LogWindow {
@@ -64,14 +35,6 @@ const allActive = (accountId: string) =>
 
 const activeHabits = (accountId: string, date: string) => allActive(accountId).filter((h) => h.startDate <= date);
 
-/** A habit that starts after a day, offered to start from that day instead. */
-export interface LaterItem {
-	habitId: string;
-	name: string;
-	direction: 'build' | 'break';
-	startDate: string;
-}
-
 const rowOn = (habitId: string, date: string) =>
 	db
 		.select()
@@ -81,74 +44,6 @@ const rowOn = (habitId: string, date: string) =>
 
 const entryCount = (occurrenceId: string) =>
 	db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, occurrenceId)).all().length;
-
-/** Everything about one past day: build habits that were due, the rest, trackers, and slips. */
-export function loadDay(accountId: string, date: string, today: string) {
-	const pauses = pausesOf(accountId);
-	const due: PastItem[] = [];
-	const other: PastItem[] = [];
-	/** Trackers: never due or missed, so they stand apart from the day's count. */
-	const tracking: PastItem[] = [];
-	const breaking: PastBreakItem[] = [];
-	const later: LaterItem[] = [];
-
-	for (const h of allActive(accountId)) {
-		if (h.startDate > date) {
-			later.push({ habitId: h.id, name: h.name, direction: h.direction, startDate: h.startDate });
-			continue;
-		}
-		if (h.direction === 'break') {
-			const all = db.select().from(slip).where(eq(slip.habitId, h.id)).orderBy(asc(slip.createdAt)).all();
-			breaking.push({
-				habitId: h.id,
-				name: h.name,
-				slips: all
-					.filter((s) => s.date === date)
-					.map((s) => ({ id: s.id, count: s.count, time: s.time, feeling: optionName(h.triggers ?? DEFAULT_TRIGGERS, s.feeling) })),
-				limit: h.limit ? { used: usedIn(h.limit, all, date), max: limitOn(h.limit, date), period: planOn(h.limit, date).period } : null
-			});
-			continue;
-		}
-		const schedule = h.schedule as ScheduleForm | null;
-		// A group's day comes from the habits inside it, so it isn't logged here.
-		if (!schedule || isGroup(schedule)) continue;
-		// Leftovers from earlier visits settle first, as Today would.
-		settle(accountId, h.id, schedule, today);
-		const occ = rowOn(h.id, date);
-		const past = history(h.id, date);
-		const paused = !!pauseOn(pauses, h.id, date);
-		// The day is judged by the plan it had, even if the schedule changed since.
-		const sAt = scheduleAt(h, date);
-		const pd = followDue(h.id, sAt, today);
-		// A tracker's schedule only says when to ask: nothing was ever due.
-		const wasDue = counts(h) && !paused && !!dueOn(sAt, past, date, pd);
-		const all = db
-			.select({ id: variant.id, name: variant.name, archived: variant.archived })
-			.from(variant)
-			.where(eq(variant.habitId, h.id))
-			.orderBy(asc(variant.sortOrder))
-			.all();
-		const variantId =
-			occ?.variantId ?? variantFor(sAt, past, date, all.filter((v) => !v.archived).map((v) => v.id), pd);
-		// The day's own Variant stays in the list when it is archived since.
-		const variants = all.filter((v) => !v.archived || v.id === variantId).map(({ id, name }) => ({ id, name }));
-		const item: PastItem = {
-			habitId: h.id,
-			name: h.name,
-			occurrence: occ ? { id: occ.id, status: occ.status, level: occ.level ?? null, entries: entryCount(occ.id) } : null,
-			wasDue,
-			paused,
-			variantId,
-			variants: variants.length > 1 ? variants : [],
-			slotCount: variantId ? db.select({ id: slot.id }).from(slot).where(eq(slot.variantId, variantId)).all().length : 0,
-			canRepeat: canRepeat(h.id, { id: occ?.id ?? null, date, variantId }),
-			quickDone: h.quickDone,
-			levels: h.levels?.enabled ? { minimum: h.levels.minimum, target: h.levels.target, stretch: h.levels.stretch } : null
-		};
-		(!counts(h) ? tracking : occ || wasDue ? due : other).push(item);
-	}
-	return { due, other, tracking, breaking, later };
-}
 
 /**
  * Start a habit earlier, from `date`: its start date moves back, and so does its schedule's

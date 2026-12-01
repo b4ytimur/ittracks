@@ -26,6 +26,7 @@
 .shelf .notice { border-color: var(--line-inset); } /* line vanishes on sunken (1.05:1 light) */
 .notice[data-tone='warn'] { border-color: var(--warn); }
 .notice[data-tone='error'] { border-color: var(--danger); }
+.notice[data-tone='day'] { border-color: var(--line-chosen); } /* the day you are on: the Now line's colour, the other mark of where you are in time */
 
 /* ---------- Where it sits ---------- */
 /* In a row: a row line under the meta line, 8px below it, full width. Positioned above a stretched name link

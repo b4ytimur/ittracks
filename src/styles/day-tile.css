@@ -1,6 +1,6 @@
 /* DayTile: one day as a mark. Owns i[data-day] (the mark), .day-week (seven days in a line) and .day-cell (a calendar cell).
      seven days           <div class="day-week" role="group" aria-label="The last seven days"> a .day-cell each </div>
-     a calendar cell      <a class="day-cell" href="/day/2026-11-16" aria-label="16 Nov: 5 of 5 done. Go to that day.">
+     a calendar cell      <a class="day-cell" href="/?day=2026-11-16" aria-label="16 Nov: 5 of 5 done. Go to that day.">
                             <span class="note">Mon</span><i data-day="done"></i><span class="note num">16</span></a>
    One shape per meaning, so no state relies on colour: full, full with a halo, half, ring, ring with a slash,
    slash, small square, a bar ("none", CF.5), nothing. Done is good, never accent: it is data, not an act (P.13).

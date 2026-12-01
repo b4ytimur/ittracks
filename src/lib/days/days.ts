@@ -86,7 +86,7 @@ export const statusCount = (statuses: string[]): Count => [statuses.filter((s) =
 export function historyHref(d: ISODate, today: ISODate, listed: Set<string>, days: number, due: boolean, older: (days: number) => string): string {
 	if (listed.has(d)) return `#d-${d}`;
 	if (due && daysBetween(d, today) >= days) return `${older(daysBetween(d, today) + 1)}#d-${d}`;
-	return d === today ? '/' : `/day/${d}`;
+	return d === today ? '/' : `/?day=${d}`;
 }
 
 /** Done and due over some days. */

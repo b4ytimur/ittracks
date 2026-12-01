@@ -781,6 +781,8 @@ export interface TodayItem {
 		level: Level | null;
 		/** Logged on a day it wasn't due: shown, never counted. */
 		extra: boolean;
+		/** When it was finished: the day (a later one, for a day logged after the fact) and the time. */
+		doneAt: { date: string; time: string } | null;
 	} | null;
 	streak: string;
 	/** Never miss twice: the last one was missed. */
@@ -866,13 +868,22 @@ export interface BreakItem {
 	areaId: string | null;
 }
 
-export function loadToday(accountId: string, today: string) {
-	const habits = db
+/**
+ * A day as Today shows it. `today` is the day shown; `now` is the user's real today, later than it for a past day.
+ * A past day reads what was logged and never plans anything: counts and streaks are as they stood that day, and what
+ * only means something today (Up next, don't miss twice, Raise?, Start early, when it is due next) is left out.
+ */
+export function loadToday(accountId: string, today: string, now = today) {
+	const past = today < now;
+	const all = db
 		.select()
 		.from(habit)
 		.where(and(eq(habit.accountId, accountId), eq(habit.archived, false)))
 		.orderBy(asc(habit.sortOrder), asc(habit.name))
 		.all();
+	/** On a past day, habits set up later than it: they can be started from that day. */
+	const later = past ? all.filter((h) => h.startDate > today).map((h) => ({ habitId: h.id, name: h.name })) : [];
+	const habits = past ? all.filter((h) => h.startDate <= today) : all;
 
 	let build: TodayItem[] = [];
 	const todayRows: Parameters<typeof progressFor>[0] = [];
@@ -894,10 +905,16 @@ export function loadToday(accountId: string, today: string) {
 	);
 	const todayOf = new Map<string, ReturnType<typeof ensureToday>>();
 	for (const h of habits)
-		if (h.direction === 'build' && h.schedule && !groupIds.has(h.id))
-			todayOf.set(h.id, ensureOwnToday(accountId, h.id, h.schedule as ScheduleForm, today));
+		if (h.direction === 'build' && h.schedule && !groupIds.has(h.id)) {
+			if (!past) todayOf.set(h.id, ensureOwnToday(accountId, h.id, h.schedule as ScheduleForm, today));
+			else {
+				// A past day is read as it was settled, misses filled in up to now; nothing is planned on it.
+				settle(accountId, h.id, h.schedule as ScheduleForm, now);
+				todayOf.set(h.id, db.select().from(occurrence).where(and(eq(occurrence.habitId, h.id), eq(occurrence.date, today))).get() ?? null);
+			}
+		}
 	if (groupIds.size || routineIds.size) {
-		syncTree(accountId, today);
+		syncTree(accountId, now);
 		for (const id of groupIds) todayOf.set(id, groupToday(accountId, id, today));
 		// What the habits inside did today is in the routine's day now.
 		for (const id of routineIds) if (todayOf.get(id)) todayOf.set(id, db.select().from(occurrence).where(eq(occurrence.id, todayOf.get(id)!.id)).get() ?? null);
@@ -919,7 +936,9 @@ export function loadToday(accountId: string, today: string) {
 				})
 				.from(slip)
 				.where(eq(slip.habitId, h.id))
-				.all();
+				.all()
+				// As it stood that day.
+				.filter((s) => s.date <= today);
 			const dates = slips.map((s) => s.date);
 			const monday = weekStart(today);
 			breaking.push({
@@ -996,7 +1015,8 @@ export function loadToday(accountId: string, today: string) {
 			.from(occurrence)
 			.where(eq(occurrence.habitId, h.id))
 			.orderBy(asc(occurrence.date))
-			.all();
+			.all()
+			.filter((m) => !past || m.date <= today);
 		const rule = h.streakRule as StreakRule;
 		const counted = counts(h);
 		const st = counted ? streak(marks, rule, { minimumCounts: h.minimumCounts, today }) : null;
@@ -1015,11 +1035,15 @@ export function loadToday(accountId: string, today: string) {
 									.length
 							: 0,
 						level: occ.level ?? null,
-						extra: occ.extra
+						extra: occ.extra,
+						doneAt:
+							occ.status === 'done' && occ.finishedAt
+								? { date: todayIn(settings.timeZone, dayStart, occ.finishedAt), time: timeIn(settings.timeZone, occ.finishedAt) }
+								: null
 					}
 				: null,
 			streak: st ? describeStreak(st, rule) : '',
-			atRisk: !!st?.atRisk,
+			atRisk: !past && !!st?.atRisk,
 			earlyVariant: null,
 			multiVariant: variants.length > 1,
 			cue: {
@@ -1053,7 +1077,7 @@ export function loadToday(accountId: string, today: string) {
 								: null
 						}
 					: null,
-			progression: progressionFor(h.progression, marks, h.progressionFrom, variants.map((v) => v.id)),
+			progression: past ? null : progressionFor(h.progression, marks, h.progressionFrom, variants.map((v) => v.id)),
 			inProgress:
 				!!occ &&
 				occ.status === 'due' &&
@@ -1084,6 +1108,7 @@ export function loadToday(accountId: string, today: string) {
 			todayRows.push(occ);
 		}
 		else if (item.pausedUntil) paused.push(item);
+		else if (past) resting.push(item);
 		else {
 			const early = nextEarly(h.id, schedule, today);
 			const v = variants.find((x) => x.id === early);
@@ -1106,8 +1131,8 @@ export function loadToday(accountId: string, today: string) {
 	for (const b of build) if (b.afterHabitId && !onToday.has(b.afterHabitId)) b.afterHabitId = null;
 	const doneToday = new Set(build.filter((b) => b.occurrence?.status === 'done').map((b) => b.habitId));
 	for (const b of build)
-		b.upNext = !!b.afterHabitId && doneToday.has(b.afterHabitId) && b.occurrence?.status === 'due';
-	return { build, tracking, resting, paused, breaking };
+		b.upNext = !past && !!b.afterHabitId && doneToday.has(b.afterHabitId) && b.occurrence?.status === 'due';
+	return { build, tracking, resting, paused, breaking, later };
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];

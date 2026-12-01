@@ -151,7 +151,7 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 	}
 	const today = userToday(accountId, cookies.get('tz'));
 	const past = o.occ.date < today;
-	const back = safeBack(url.searchParams.get('back')) ?? (past ? `/day/${o.occ.date}` : '/');
+	const back = safeBack(url.searchParams.get('back')) ?? (past ? `/?day=${o.occ.date}` : '/');
 	// A routine's day: the habits inside it are its places.
 	const routine = routineSteps(accountId, params.id);
 	if (routine) return { routine, today, back, canLog: !past || windowFor(accountId, o.occ.date, today) === 'ok' };
@@ -399,7 +399,7 @@ export const actions: Actions = {
 			const from = safeBack(p.back);
 			// A routine's step comes back to the routine, which says what it did.
 			if (past || from?.startsWith('/log/')) {
-				const back = from ?? `/day/${o.occ.date}`;
+				const back = from ?? `/?day=${o.occ.date}`;
 				redirect(303, `${back}${back.includes('?') ? '&' : '?'}did=${o.occ.id}`);
 			}
 			// Short of what counts: back on Today it shows how far it got, and stays open.

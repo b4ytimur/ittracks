@@ -12,7 +12,7 @@
        <span class="icon" aria-hidden="true">⌂</span>                            an Area's icon, if it has one
        <span class="title" id="t1">Health</span>                                 input.inline-text inside while renaming
        <span class="tags"><span class="tag count">2</span></span>
-       <a class="quiet verb" href="/day/…">Log this day</a>                     a verb, if one is passed
+       <a class="quiet verb" href="/?day=…">Log this day</a>                     a verb, if one is passed
        <span class="more"><button class="quiet glyph" aria-label="More on Health" aria-haspopup="menu">⋯</button><div class="menu" role="menu">…</div></span>
                                                                                  the heading's own acts, if it has any (an Area's)
      </h2>

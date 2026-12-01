@@ -39,7 +39,7 @@
 	);
 	/** Past days link to the day page, today to Today. */
 	const hrefOf = (d: string) =>
-		d > data.today || d < data.startDate || !data.canBackfill ? null : d === data.today ? '/' : `/day/${d}#h-${data.id}`;
+		d > data.today || d < data.startDate || !data.canBackfill ? null : d === data.today ? '/' : `/?day=${d}`;
 	const monthLabel = (w: number) => {
 		const d = weekDates[w];
 		if (!d || (w > 0 && weekDates[w - 1].slice(0, 7) === d.slice(0, 7))) return '';
