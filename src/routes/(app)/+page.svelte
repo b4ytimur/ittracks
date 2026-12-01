@@ -331,7 +331,6 @@
 	const filtered = $derived.by(() => {
 		if (view.direction === 'break') return [];
 		let list = data.build.filter((b) => passes(view, { ...b, direction: 'build' }));
-		if (view.status === 'due') list = list.filter((b) => statusOf(b.occurrence!) === 'due');
 		if (view.status === 'done') list = list.filter((b) => statusOf(b.occurrence!) !== 'due');
 		if (view.sort === 'name') list = [...list].sort((a, b) => a.name.localeCompare(b.name));
 		if (view.sort === 'manual') list = manualOrder(list, views.today.order, (b) => b.habitId);

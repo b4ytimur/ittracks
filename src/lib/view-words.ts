@@ -51,7 +51,6 @@ const noted = (o: WordOption): WordOption => ({ ...o, note: o.note ?? NOTES[o.va
 const SCOPES = {
 	all: 'everything',
 	now: 'what fits now',
-	todo: 'what is still to do',
 	due: 'only what is due',
 	brk: 'only breaking'
 } as const;
@@ -59,14 +58,13 @@ type Scope = keyof typeof SCOPES;
 const scopeOf = (s: ViewState): Scope[] => {
 	const on: Scope[] = [];
 	if (s.fits) on.push('now');
-	if (s.status === 'due') on.push('todo');
 	if (s.direction === 'build') on.push('due');
 	if (s.direction === 'break') on.push('brk');
 	return on.length ? on : ['all'];
 };
 const scopeState = (k: Scope): Partial<ViewState> => ({
 	fits: k === 'now',
-	status: k === 'todo' ? 'due' : 'all',
+	status: 'all',
 	direction: k === 'due' ? 'build' : k === 'brk' ? 'break' : 'all'
 });
 
