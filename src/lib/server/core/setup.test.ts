@@ -331,6 +331,27 @@ describe('setup: the account', () => {
 		expect(stats().boards.some((b) => b.name === 'Running')).toBe(false);
 	});
 
+	it("reads one Task's field when a field card names the Task, not every field of that name", () => {
+		const hold = { name: 'Hold', type: 'duration', unit: 's', repeats: true };
+		const a = setup(
+			[
+				{ op: 'add_task', task: { name: 'Plank', metrics: [hold] } },
+				{ op: 'add_task', task: { name: 'Wall sit', metrics: [hold] } },
+				{ op: 'stats', change: { op: 'board.add', name: 'Holds' } }
+			],
+			{ apply: true }
+		);
+		const card = (task?: string) => ({ op: 'stats', change: { op: 'card.save', where: { board: 'Holds' }, card: { title: `Hold ${task ?? 'all'}`, source: 'field', fields: ['Hold'], task, measure: 'best', combine: 'max' } } });
+		const b = setup([card('Wall sit'), card()], { apply: true });
+		const wallSit = db.select().from(metric).where(eq(metric.taskId, taskNamed('Wall sit')!.id)).get()!.id;
+		const [one, all] = stats().boards.find((x) => x.name === 'Holds')!.cards;
+		expect(one.what).toMatchObject({ metrics: [wallSit], name: null });
+		// Without a Task it still rolls up every Hold.
+		expect(all.what).toMatchObject({ metrics: [], name: 'Hold' });
+		fails(() => setup([card('Run')]), 'not_found', /No field called “Hold” in Run/);
+		for (const x of [b, a]) run('setup_undo', { undo: x.undo });
+	});
+
 	it("names an Area in a board's filter, and keeps its id", () => {
 		const a = setup([{ op: 'area', area: 'Filtered' }, { op: 'stats', change: { op: 'board.add', name: 'Setup' } }], { apply: true });
 		const id = listAreas(me).find((x) => x.name === 'Filtered')!.id;
