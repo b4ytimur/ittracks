@@ -16,7 +16,7 @@
 	import { isPartial, progressText } from '$lib/engine/progress';
 	import { leftText, rollupDay, rollupText, type LeftOpen } from '$lib/engine/rollup';
 	import { invalidateAll } from '$app/navigation';
-	import { addDays } from '$lib/engine/dates';
+	import { addDays, daysBetween } from '$lib/engine/dates';
 	import DayNote from '$lib/DayNote.svelte';
 	import { HINTS, hintNow, type HintId } from '$lib/hints';
 	import { PACKS } from '$lib/packs';
@@ -95,7 +95,7 @@
 	onMount(() => {
 		if (data.finished) {
 			celebrate(data.finished);
-			history.replaceState(history.state, '', '/');
+			history.replaceState(history.state, '', data.past ? `/?day=${data.today}` : '/');
 		}
 	});
 	let feeling = $state('');
@@ -116,7 +116,16 @@
 		)
 	);
 	const statusOf = (o: { id: string; status: string }): string =>
-		pending[o.id] ?? (queuedDone.has(o.id) && o.status === 'due' ? 'done' : o.status);
+		pending[o.id] ?? (queuedDone.has(o.id) && isOpen(o.status) ? 'done' : o.status);
+	/** Still to log: due, or on a past day missed (it can be logged after the fact). */
+	const isOpen = (st: string) => st === 'due' || st === 'missed';
+	/** The last minute of a day that starts at `start`: a past day's timeline ends there, all of it past. */
+	const lastMinute = (start: string) => {
+		const m = (Number(start.slice(0, 2)) * 60 + Number(start.slice(3, 5)) + 1439) % 1440;
+		return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+	};
+	/** A past day can only be looked at: further back than Settings allow logging, or past days are off. */
+	const locked = $derived(data.past && data.window !== 'ok');
 
 	// A quick-log link answers here: in the band, or as a notice when it could not.
 	let notDue = $state<{ text: string; habit?: string } | null>(null);
@@ -331,8 +340,8 @@
 	const filtered = $derived.by(() => {
 		if (view.direction === 'break') return [];
 		let list = data.build.filter((b) => passes(view, { ...b, direction: 'build' }));
-		if (view.status === 'due') list = list.filter((b) => statusOf(b.occurrence!) === 'due');
-		if (view.status === 'done') list = list.filter((b) => statusOf(b.occurrence!) !== 'due');
+		if (view.status === 'due') list = list.filter((b) => isOpen(statusOf(b.occurrence!)));
+		if (view.status === 'done') list = list.filter((b) => !isOpen(statusOf(b.occurrence!)));
 		if (view.sort === 'name') list = [...list].sort((a, b) => a.name.localeCompare(b.name));
 		if (view.sort === 'manual') list = manualOrder(list, views.today.order, (b) => b.habitId);
 		if (view.sort === 'streak') list = [...list].sort((a, b) => Number(b.atRisk) - Number(a.atRisk));
@@ -349,12 +358,12 @@
 		if (g.routine && statusOf(item.occurrence!) !== item.occurrence!.status) return { done: g.done, total: g.total, status: statusOf(item.occurrence!) };
 		const kids = data.build.filter((b) => b.parentId === item.habitId && b.occurrence);
 		if (!kids.length) return { done: g.done, total: g.total, status: statusOf(item.occurrence!) };
-		const day = rollupDay(kids.map((k) => ({ status: statusOf(k.occurrence!) as 'due' | 'done' | 'skipped' | 'missed' })), g, { past: false });
+		const day = rollupDay(kids.map((k) => ({ status: statusOf(k.occurrence!) as 'due' | 'done' | 'skipped' | 'missed' })), g, { past: data.past });
 		return day ? { done: day.done, total: day.total, status: day.status } : { done: g.done, total: g.total, status: statusOf(item.occurrence!) };
 	};
 	/** "What fits now" keeps what fits this part of the day, what's still due from earlier, and anything without a time. */
 	const timeHidden = $derived.by(() => {
-		if (!view.fits || showAll || !currentPart) return new Set<string>();
+		if (!view.fits || showAll || !currentPart || data.past) return new Set<string>();
 		const at = partNames.indexOf(currentPart);
 		return new Set(
 			sorted
@@ -367,7 +376,7 @@
 				.map((b) => b.habitId)
 		);
 	});
-	const isDone = (b: Item) => statusOf(b.occurrence!) !== 'due';
+	const isDone = (b: Item) => !isOpen(statusOf(b.occurrence!));
 	/** Finished, and past its moment in place. A group done by its rule with a habit inside still due isn't: that habit is still to do. */
 	const settled = (b: Item): boolean => isDone(b) && !just.has(b.habitId) && kidsOf(b.habitId).every(settled);
 	const shownBuild = $derived.by(() => {
@@ -401,7 +410,7 @@
 				const first = !own.clock && b.group?.routine ? kidsOf(b.habitId).map((k) => timeOf(k)).find((t) => t.clock) : undefined;
 				return { ...b, id: b.habitId, ...(first ?? own), kids };
 			});
-		const t = timeline(items, now, data.dayStart, view.done !== 'keep');
+		const t = timeline(items, data.past ? lastMinute(data.dayStart) : now, data.dayStart, view.done !== 'keep');
 		return t.past.length || t.ahead.length ? t : null;
 	});
 	/**
@@ -423,6 +432,7 @@
 	const leavesIn = (s: Slot<Item>): Item[] => s.items.flatMap((b) => (b.group ? leavesOf(kidsIn(s, b.habitId)) : [b]));
 	/** The one row whose Log stands out: what is stacked on something done, or else the first one due. */
 	const upNext = $derived.by(() => {
+		if (data.past) return undefined;
 		const tops: [Item, Slot<Item> | undefined][] = tl ? [...tl.past, ...(tl.anyTime ? [tl.anyTime] : []), ...tl.ahead].flatMap((s) => s.items.map((b): [Item, Slot<Item>] => [b, s])) : shownBuild.map((b) => [b, undefined]);
 		const due = tops.flatMap(([b, s]) => [b, ...kidsIn(s, b.habitId)]).filter((b) => !isDone(b) && !(b.group && !b.group.routine && kidsOf(b.habitId).length));
 		return (due.find((b) => b.upNext) ?? due[0])?.habitId;
@@ -465,7 +475,7 @@
 	// One at a time, in the hint line: 'done' while something is due, then 'days' while the days block is on screen.
 	const hint = $derived(hintNow([...data.hints, ...retired], [...(data.build.some((b) => b.occurrence?.status === 'due') ? ['done' as const] : []), ...(wide.current || strip ? ['days' as const] : [])]));
 	/** Prepare for tomorrow, Paused and Not due today: at the end, each list under its own heading. */
-	const later = $derived((data.prep.length > 0 && !hidden('prep')) || data.paused.length > 0 || data.resting.length > 0);
+	const later = $derived((data.prep.length > 0 && !hidden('prep')) || data.paused.length > 0 || data.resting.length > 0 || data.later.length > 0);
 
 	// "Yesterday wasn't logged": hidden on this device until the next day, once dismissed.
 	const yesterday = $derived(addDays(data.today, -1));
@@ -487,13 +497,18 @@
 		}
 	}
 
+	const dayName = (d: string, o: Intl.DateTimeFormatOptions) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, o);
+	/** How far back the day shown is: 0 on Today. */
+	const ago = $derived(data.past ? daysBetween(data.today, data.now) : 0);
+	/** The title: Today, Yesterday, or the weekday of a day further back. */
+	const title = $derived(!ago ? 'Today' : ago === 1 ? 'Yesterday' : dayName(data.today, { weekday: 'long' }));
 	const dateLabel = $derived(
-		new Date(data.today + 'T12:00:00').toLocaleDateString(undefined, {
-			weekday: 'long',
-			day: 'numeric',
-			month: 'long'
-		})
+		ago > 1 ? `${dayName(data.today, { day: 'numeric', month: 'long' })} · ${ago} days ago` : dayName(data.today, { weekday: 'long', day: 'numeric', month: 'long' })
 	);
+	const prevDay = $derived(addDays(data.today, -1));
+	const nextDay = $derived(addDays(data.today, 1));
+	/** Today, or Today with a date. */
+	const dayHref = (d: string) => (d >= data.now ? '/' : `/?day=${d}`);
 	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 	const fmt = (n: number) =>
 		n.toLocaleString(undefined, { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
@@ -516,6 +531,7 @@
 		const open = r >= 2;
 		const says = r >= 1;
 		return [
+			says ? doneWhen(item, st) : null,
 			open && view.group !== 'area' ? areaOf(item.areaId)?.name : null,
 			st === 'due' && item.inProgress ? 'In progress' : null,
 			says && item.multiVariant ? o.variantName : null,
@@ -526,6 +542,14 @@
 		]
 			.filter(Boolean)
 			.join(' · ');
+	};
+	/** When it was done: the time that day, or the day it was logged when that was later (a past day logged after the fact). A past day's miss says so. */
+	const doneWhen = (item: Item, st: string) => {
+		// A day only looked at says Missed in the control's place already.
+		if (st === 'missed') return locked ? null : 'Missed';
+		const at = item.occurrence?.doneAt;
+		if (st !== 'done' || !at || item.group) return null;
+		return at.date === data.today ? `Done ${at.time}` : `Logged ${shortDate(at.date)}`;
 	};
 	/** The lines under a row's meta, as much as the view and the row say (TS.4); an open row lists the hidden kinds too (listed). */
 	const rowLines = (item: Item, st: string, open = opened.has(item.habitId)) => {
@@ -562,7 +586,7 @@
 		const o = item.occurrence!;
 		const fields = { occurrence: o.id };
 		const log = quick(o.id, item.name);
-		const skip: Way = { label: 'Skip today', action: '?/skip', fields, submit: quick(o.id, item.name, 'skipped') };
+		const skip: Way = { label: data.past ? 'Skip' : 'Skip today', action: '?/skip', fields, submit: quick(o.id, item.name, 'skipped') };
 		if (item.group) return { act: { label: 'Start', href: `/log/${o.id}` }, ways: [{ label: 'Mark all done', action: '?/done', fields, submit: log }, '-', skip] };
 		const details: Way[] = o.slotCount ? [{ label: 'Log details…', href: `/log/${o.id}` }] : [];
 		const post = o.slotCount ? '?/quick' : '?/done';
@@ -593,7 +617,7 @@
 					: `${t.percent}% ${t.label}`;
 </script>
 
-<svelte:head><title>Today · ittracks</title></svelte:head>
+<svelte:head><title>{title} · ittracks</title></svelte:head>
 
 <!-- No second state: Today keeps its own ⋯ and, under the title, the date (which opens the days block) and the count. -->
 {#snippet dayLine()}
@@ -602,13 +626,13 @@
 		<span class="num">{doneCount} of {dueLeaves.length} done</span>
 	</span>
 {/snippet}
-<TitleLine title="Today" hint={dayLine}>
+<TitleLine {title} hint={dayLine}>
 	{#snippet actions()}
 		{#if data.canBackfill || !hidden('identities')}
 			<MenuButton
 				class="button"
 				label="More on Today"
-				items={[...(data.canBackfill ? [{ label: 'Log a past day', href: '/day' }] : []), ...(!hidden('identities') ? [{ label: 'Identities', href: '/identities' }] : [])]}
+				items={[...(data.canBackfill ? [{ label: 'Log a past day', href: dayHref(addDays(data.now, -1)) }] : []), ...(!hidden('identities') ? [{ label: 'Identities', href: '/identities' }] : [])]}
 			/>
 		{/if}
 	{/snippet}
@@ -620,8 +644,22 @@
 
 {#snippet days()}
 	<!-- Today as the server counts a day (a skip is neither done nor due), with what was just pressed. -->
-	<DaysBlock {...data.block} todayCount={statusCount(dueLeaves.map((b) => statusOf(b.occurrence!)))} href={(d) => (d < data.today ? `/day/${d}` : null)} onused={() => retire('days')} slotOpen={gripped && wide.current} />
+	<!-- On a past day the counts are the server's: what is pressed here counts for the day shown, not today. -->
+	<DaysBlock {...data.block} todayCount={data.past ? null : statusCount(dueLeaves.map((b) => statusOf(b.occurrence!)))} href={(d) => (d <= data.now && d !== data.today ? dayHref(d) : null)} onused={() => retire('days')} slotOpen={gripped && wide.current} />
 {/snippet}
+
+<!-- A past day is Today with a date: this band says which day what you log counts for, and the way on and back. -->
+{#if data.past}
+	<div class="notice day-band" role="status" data-tone="day">
+		<span class="notice-text">{locked ? 'This day is further back than Settings allow logging, so it can only be looked at.' : `What you log here counts for ${dayName(data.today, { weekday: 'long', day: 'numeric', month: 'long' })}.`}</span>
+		<span class="notice-acts">
+			<a class="quiet" href={dayHref(prevDay)} aria-label="Go to {dayName(prevDay, { weekday: 'long', day: 'numeric', month: 'long' })}">‹ {dayName(prevDay, { weekday: 'short' })}</a>
+			{#if nextDay < data.now}<a class="quiet" href={dayHref(nextDay)} aria-label="Go to {dayName(nextDay, { weekday: 'long', day: 'numeric', month: 'long' })}">{dayName(nextDay, { weekday: 'short' })} ›</a>{/if}
+			{#if locked}<a class="quiet" href="/settings#past">Change in Settings</a>{/if}
+			<a class="quiet" href="/">Back to today</a>
+		</span>
+	</div>
+{/if}
 
 {#if data.askDay}
 	<div class="notice" role="note">
@@ -644,11 +682,11 @@
 				.slice(0, 3)
 				.join(', ')}{data.unlogged.length > 3 ? ' and more' : ''}. Did you do {data.unlogged.length === 1 ? 'it' : 'them'}?</span
 		>
-		<span class="notice-acts"><a class="quiet" href="/day/{yesterday}">Log yesterday</a><button type="button" class="quiet" onclick={hideNudge} aria-label="Hide this until tomorrow">Hide</button></span>
+		<span class="notice-acts"><a class="quiet" href={dayHref(yesterday)}>Log yesterday</a><button type="button" class="quiet" onclick={hideNudge} aria-label="Hide this until tomorrow">Hide</button></span>
 	</div>
 {/if}
 
-{#if !data.build.length && !data.tracking.length && !data.resting.length && !data.breaking.length && !data.paused.length}
+{#if !data.build.length && !data.tracking.length && !data.resting.length && !data.breaking.length && !data.paused.length && !data.later.length}
 	<Box hint="Write it as you would say it: what, how much, how often. Anything you can count or do." />
 	<section class="ob-sec" aria-label="Or start from">
 		<p class="meta muted">Or start from</p>
@@ -667,14 +705,16 @@
 		<div class="today-day">
 			{#if view.first && breakingShown.length}{@render breaking()}{/if}
 			<!-- Beside Breaking, the day takes a heading of the same kind, so both columns start alike (TS.11). -->
-			{#if wide.current && !view.first && groups.length && !groups[0].label}<GroupHeading title="Due today" slotOpen={gripped} foldColumn />{/if}
-			{#if allDone}<p class="all-done">Everything due today is done.</p>{/if}
-			{#if nothingShown}<EmptyState kind="filtered" text="Nothing today matches {words[0].shown ?? 'this view'}." onclear={() => sentenceBar?.change({ ...view, fits: false, status: 'all', direction: 'all', areas: [], identity: null }, 'now shows everything', 'Everything')} />{/if}
+			{#if wide.current && !view.first && groups.length && !groups[0].label}<GroupHeading title={data.past ? 'Due that day' : 'Due today'} slotOpen={gripped} foldColumn />{/if}
+			{#if allDone}<p class="all-done">Everything due {data.past ? 'that day' : 'today'} is done.</p>{/if}
+			{#if data.past && !data.build.length}<p class="empty-range">Nothing was due that day.</p>{/if}
+			{#if nothingShown}<EmptyState kind="filtered" text="Nothing {data.past ? 'that day' : 'today'} matches {words[0].shown ?? 'this view'}." onclear={() => sentenceBar?.change({ ...view, fits: false, status: 'all', direction: 'all', areas: [], identity: null }, 'now shows everything', 'Everything')} />{/if}
 			{#if tl}
-				<!-- By time: each time once, in the gutter, and a Now line between what is past and what is ahead. -->
-				<ol class="timeline" aria-label="Today by time">
+				<!-- By time: each time once, in the gutter, and a Now line between what is past and what is ahead. A past day is
+				     over, so it has none: all of it is past. -->
+				<ol class="timeline" aria-label="{title} by time">
 					{#each tl.past as s (s.key)}{@render slot(s)}{/each}
-					<li class="now-line"><span class="when num">{now}</span><span class="now">Now</span></li>
+					{#if !data.past}<li class="now-line"><span class="when num">{now}</span><span class="now">Now</span></li>{/if}
 					{#if tl.anyTime}{@render slot(tl.anyTime)}{/if}
 					{#each tl.ahead as s (s.key)}{@render slot(s)}{/each}
 					<!-- Done at the end: on the timeline's column too, under its own word. -->
@@ -709,7 +749,8 @@
 				<section class="later" aria-label="Later and not today">
 					{@render prepSection()}
 					{#if data.paused.length}<h3 class="card-title later-head">Paused</h3>{@render pausedSection()}{/if}
-					{#if data.resting.length}<h3 class="card-title later-head">Not due today</h3>{@render restingSection()}{/if}
+					{#if data.resting.length}<h3 class="card-title later-head">{data.past ? 'Not logged that day' : 'Not due today'}</h3>{@render restingSection()}{/if}
+					{#if data.later.length}<h3 class="card-title later-head">Started later</h3>{@render laterSection()}{/if}
 				</section>
 			{/if}
 		</div>
@@ -844,7 +885,10 @@
 	{@const st = item.group ? groupNow(item).status : statusOf(o)}
 	{#if item.group && !item.group.routine}
 		<!-- A group is done through the habits inside it. -->
-	{:else if st === 'due'}
+	{:else if locked && isOpen(st)}
+		<!-- A day only looked at: what it came to, in the control's place, as a logged row says Done. -->
+		<LogControl name={item.name} done={{ word: 'Missed', said: 'Missed', skipped: true, mark: '–' }} />
+	{:else if isOpen(st)}
 		{@const w = waysOf(item)}
 		<LogControl name={item.name} act={w.act} ways={w.ways} primary={item.habitId === upNext} />
 	{:else}
@@ -855,7 +899,7 @@
 			? []
 			: [
 					...(item.group || o.slotCount > 0 ? [{ label: 'View', href: `/log/${o.id}` }] : []),
-					...(!undoShows(band.entries, o.id) && (!item.group || item.group.undoable)
+					...(!locked && !undoShows(band.entries, o.id) && (!item.group || item.group.undoable)
 						? [{ label: 'Undo', action: '?/undo', fields: { occurrence: o.id }, submit: (() => async ({ result, update }) => { await update(); if (result.type === 'success') reopened(item); }) satisfies SubmitFunction }]
 						: [])
 				]}
@@ -864,7 +908,9 @@
 {/snippet}
 
 {#snippet timeLine()}
-	{#if timeHidden.size}
+	{#if data.past && view.fits}
+		<p class="muted meta">What fits now is for today, so this day shows everything.</p>
+	{:else if timeHidden.size}
 		<p class="muted meta">
 			Showing what fits {currentPart}. <button class="link" onclick={() => (showAll = true)}>Show all ({timeHidden.size} more)</button>
 		</p>
@@ -880,11 +926,11 @@
 			{@render fold1(b.habitId, b.name, false)}
 			<p class="meta-line">
 				{[
-					b.limit ? `${b.limit.used} of ${b.limit.max} ${b.limit.period === 'week' ? 'this week' : 'today'}` : null,
+					b.limit ? `${b.limit.used} of ${b.limit.max} ${b.limit.period === 'week' ? (data.past ? 'that week' : 'this week') : data.past ? 'that day' : 'today'}` : null,
 					`${plural(b.days, b.limit?.period === 'week' ? 'week' : 'day')}${b.limit ? ' within limit' : ''}`,
 					b.limit || rankOf(b.habitId) < 3 ? null : `longest ${plural(b.longest, 'day')}`,
-					b.slippedToday && !b.limit ? `${b.slippedToday} today` : null,
-					b.resistedThisWeek ? `resisted ${b.resistedThisWeek}× this week` : null
+					b.slippedToday && !b.limit ? `${b.slippedToday} ${data.past ? 'that day' : 'today'}` : null,
+					b.resistedThisWeek ? `resisted ${b.resistedThisWeek}× ${data.past ? 'that week' : 'this week'}` : null
 				]
 					.filter(Boolean)
 					.join(' · ')}
@@ -924,9 +970,9 @@
 							<div class="row">
 								<label>Count <input class="w-num" name="count" type="number" min="1" max="1000" step="1" value="1" required /></label>
 								<label class="grow"
-									>Date <input name="date" type="date" value={data.today} min={b.startDate} max={data.today} required /></label
+									>Date <input name="date" type="date" value={data.today} min={b.startDate} max={data.now} required /></label
 								>
-								<label>Time <input class="w-time" name="time" type="time" value={nowTime()} /></label>
+								<label>Time <input class="w-time" name="time" type="time" value={data.past ? '' : nowTime()} /></label>
 							</div>
 							<div>
 								<span class="muted meta">How were you feeling? (optional)</span>
@@ -952,7 +998,7 @@
 		{#snippet actions(b)}
 			<LogControl
 				name={b.name}
-				act={{ label: 'Resisted', action: '?/craving', fields: { habit: b.habitId }, submit: resisted }}
+				act={{ label: 'Resisted', action: '?/craving', fields: { habit: b.habitId, ...(data.past ? { date: data.today } : {}) }, submit: resisted }}
 				ways={[{ label: b.limit ? 'Log one…' : 'Log a slip…', onselect: () => ((slipOpen = slipOpen === b.habitId ? null : b.habitId), (feeling = '')) }]}
 			/>
 		{/snippet}
@@ -1003,23 +1049,52 @@
 			{#if opened.has(item.habitId)}<div class="row-line open-lines">{@render numberWord(item, true)}</div>{/if}
 		{/snippet}
 		{#snippet actions(item)}
-			<a class="quiet" href="/q/{item.habitId}" data-sveltekit-preload-data="off" aria-label="Log {item.name}">Log</a>
+			{#if !data.past}<a class="quiet" href="/q/{item.habitId}" data-sveltekit-preload-data="off" aria-label="Log {item.name}">Log</a>
+			{:else if !locked}{@render openOn(item)}{/if}
 		{/snippet}
 	</EditableList>
 {/snippet}
 
 {#snippet restingSection()}
-	<EditableList items={restingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Not due today" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
+	<EditableList items={restingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel={data.past ? 'Not logged that day' : 'Not due today'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
 			<span class="name">{item.name}</span>
 			{#if item.nextDue || item.streak}<p class="meta-line">{[item.nextDue ? `Due ${dueWhen(item.nextDue)}` : '', item.streak].filter(Boolean).join(' · ')}</p>{/if}
 		{/snippet}
 		{#snippet actions(item)}
-			{#if item.earlyVariant}
+			{#if data.past}{#if !locked}{@render openOn(item)}{/if}
+			{:else if item.earlyVariant}
 				<form method="POST" action="?/early" use:enhance>
 					<input type="hidden" name="habit" value={item.habitId} />
 					<input type="hidden" name="variant" value={item.earlyVariant.id} />
 					<button class="quiet" aria-label="Start early: {item.multiVariant ? item.earlyVariant.name : item.name}">Start early</button>
+				</form>
+			{/if}
+		{/snippet}
+	</EditableList>
+{/snippet}
+
+<!-- A past day: a habit's log on that day, made when there is none (a tracker's, or one on a day it wasn't due). -->
+{#snippet openOn(item: { habitId: string; name: string })}
+	<form method="POST" action="?/open">
+		<input type="hidden" name="habit" value={item.habitId} />
+		<input type="hidden" name="date" value={data.today} />
+		<button class="quiet" aria-label="Log {item.name} for {title}">Log</button>
+	</form>
+{/snippet}
+
+{#snippet laterSection()}
+	<EditableList items={data.later} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Started later">
+		{#snippet row(item)}
+			<span class="name">{item.name}</span>
+			<p class="meta-line">Set up after this day</p>
+		{/snippet}
+		{#snippet actions(item)}
+			{#if !locked}
+				<form method="POST" action="?/startFrom" use:enhance>
+					<input type="hidden" name="habit" value={item.habitId} />
+					<input type="hidden" name="date" value={data.today} />
+					<button class="quiet" aria-label="Start {item.name} from {title}">Start from this day</button>
 				</form>
 			{/if}
 		{/snippet}

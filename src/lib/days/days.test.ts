@@ -67,9 +67,9 @@ describe('the days block', () => {
 		// Nothing logged today: the list has no today, so today goes to Today.
 		expect(historyHref(today, today, listed, 90, true, older)).toBe('/');
 		// Within the list's days but not drawn (filtered out, or nothing logged): its page.
-		expect(historyHref('2026-11-24', today, listed, 90, true, older)).toBe('/day/2026-11-24');
+		expect(historyHref('2026-11-24', today, listed, 90, true, older)).toBe('/?day=2026-11-24');
 		// Older than the list goes: the list loaded back to it.
 		expect(historyHref('2026-08-01', today, listed, 90, true, older)).toBe('/history?days=118#d-2026-08-01');
-		expect(historyHref('2026-08-01', today, listed, 90, false, older)).toBe('/day/2026-08-01');
+		expect(historyHref('2026-08-01', today, listed, 90, false, older)).toBe('/?day=2026-08-01');
 	});
 });

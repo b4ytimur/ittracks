@@ -42,7 +42,12 @@ const html = (today: Record<string, unknown>, build: ReturnType<typeof item>[]) 
 		props: {
 			data: {
 				today: '2026-11-27',
+				now: '2026-11-27',
+				past: false,
+				window: 'ok',
+				pastDays: 30,
 				build,
+				later: [],
 				tracking: [],
 				resting: [],
 				paused: [],

@@ -51,7 +51,7 @@ export function loadJournal(accountId: string, range: JournalRange, opts: { toda
 			habitId: null,
 			habit: null,
 			text: n.text,
-			href: opts.today && n.date >= opts.today ? '/' : `/day/${n.date}`
+			href: opts.today && n.date >= opts.today ? '/' : `/?day=${n.date}`
 		});
 	}
 

@@ -796,7 +796,7 @@
 	/** A past day: copy the last log from before that day, then go back to the day. */
 	async function sameAsLastPast() {
 		try {
-			const res = await postAction(`/day/${data.occurrence.date}?/same`, { habit: data.habitId });
+			const res = await postAction('/?/same', { occurrence: data.occurrence.id });
 			const r = await res.json();
 			if (r.type === 'redirect') return goto(r.location);
 			if (r.type !== 'success') throw new Error('refused');
