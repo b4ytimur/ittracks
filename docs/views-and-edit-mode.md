@@ -51,7 +51,7 @@ A page has at most one other state, a pressed button in the title line: **Select
 
 Today has no Edit: everything changes where it stands, and each change says so in the line above the tabs, with **Undo**.
 
-The sentence at the top of Today is its view: what it shows (everything, what is still to do, what fits now and so on), how it is sorted or grouped, how rows look, the number on a row and where done habits go. Press a word to change it.
+The sentence at the top of Today is its view: what it shows (everything, what fits now and so on), how it is sorted or grouped, how rows look, the number on a row and where done habits go. Press a word to change it.
 
 - While the sentence reads **in my order**, each habit and tracker has its ⠿ grip, to drag, move with the arrow keys or tap for its moves. Habit order is **My order**, shared with the Habits page. In any other order there are no grips; pick **in my order** to bring them back.
 - The last item of the "by" word puts Breaking first, or after the day.

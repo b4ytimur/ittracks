@@ -23,13 +23,13 @@ describe("Today's sentence (TS.1)", () => {
 		expect(word({ group: 'area' }, 'by').pick('mine')).toMatchObject({ group: 'none', sort: 'manual' });
 	});
 	it('two Areas from an older view still read, as the word they are now', () => {
-		const what = word({ areas: ['a1', 'a2'], status: 'due' }, 'what');
+		const what = word({ areas: ['a1', 'a2'], fits: true }, 'what');
 		expect(what.value).toBe('_');
-		expect(what.options[0].label).toBe('what is still to do in Fitness and Focus');
+		expect(what.options[0].label).toBe('what fits now in Fitness and Focus');
 	});
 	it('says only what can be: no parts of the day, no Areas, nothing to break', () => {
 		const bare = { areas: [], identities: [], parts: false, breaking: false };
-		expect(word({}, 'what', bare).options.map((o) => o.value)).toEqual(['scope:all', 'scope:todo']);
+		expect(word({}, 'what', bare).options.map((o) => o.value)).toEqual(['scope:all']);
 		expect(word({}, 'by', bare).options.map((o) => o.value)).toEqual(['time', 'mine', 'name', 'risk']);
 		// A view that already says it keeps its word, so the select shows the truth.
 		expect(word({ group: 'part' }, 'by', bare).options.map((o) => o.value)).toContain('part');

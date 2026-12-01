@@ -245,6 +245,18 @@ describe('views', () => {
 		expect(v.open.today).toBeUndefined();
 	});
 
+	it('a Today view that said "what is still to do" lets the done word place done habits', () => {
+		const base = fromTemplate('standard');
+		const v = readViews({
+			...base,
+			defaults: { ...base.defaults, today: { ...base.defaults.today!, status: 'due', done: 'bottom' }, history: { ...base.defaults.history!, status: 'due' } },
+			saved: [{ id: 's1', name: 'Mine', page: 'today', state: { ...emptyState(), status: 'due', done: 'collapse' } }]
+		});
+		expect(v.defaults.today).toMatchObject({ status: 'all', done: 'bottom' });
+		expect(v.saved[0].state).toMatchObject({ status: 'all', done: 'collapse' });
+		expect(v.defaults.history?.status).toBe('due');
+	});
+
 	it('falls back to the template when stored views are broken', () => {
 		expect(readViews({ template: 'gym', today: { done: 'nonsense' } }).template).toBe('gym');
 	});

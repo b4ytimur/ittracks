@@ -25,7 +25,6 @@ export const GROUPS = {
 } as const satisfies Record<Page, Record<string, string>>;
 
 export const STATUSES = { all: 'Any status', done: 'Done', skipped: 'Skipped', missed: 'Missed', slip: 'Slips' } as const;
-export const TODAY_STATUSES = { all: 'Any status', due: 'Still due', done: 'Done or skipped' } as const;
 
 const str = (n = 200) => z.string().max(n);
 /** What the days block can show: a calendar week, the last seven days, a month, the last 12 months. */
@@ -596,6 +595,10 @@ export function readViews(raw: unknown, opts: { groupByArea?: boolean } = {}): V
 		if (old.has(DEFAULT_VIEW)) v.defaults.today = { ...v.defaults.today, ...words, ...old.get(DEFAULT_VIEW) };
 		v.saved = v.saved.map((s) => (old.has(s.id) ? { ...s, state: { ...s.state, ...words, ...old.get(s.id) } } : s));
 	}
+	// "What is still to do" hid done habits whatever the done word said; the done word alone decides now.
+	const todo = (s: ViewState): ViewState => (s.status === 'due' ? { ...s, status: 'all' } : s);
+	if (v.defaults.today) v.defaults.today = todo(v.defaults.today);
+	v.saved = v.saved.map((s) => (s.page === 'today' ? { ...s, state: todo(s.state) } : s));
 	// A deleted saved view can't be what a page opens with, or the view it is on.
 	for (const p of PAGES) {
 		const o = v.open[p];
