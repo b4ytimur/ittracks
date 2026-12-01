@@ -147,10 +147,7 @@
 		// Finished short of what counts for this habit: it stays open, and says why.
 		const short = page.url.searchParams.get('short');
 		const item = data.build.find((b) => b.occurrence?.id === id);
-		if (item && short && item.occurrence?.status === 'due')
-			showToast(
-				`Saved ${item.name}${item.progress ? `: ${progressText(item.progress)}` : ''}. It counts once it reaches ${short === 'target' ? 'the full target' : 'the Minimum'}, and stays open until the day ends.`
-			);
+		if (item && short && isOpen(item.occurrence!.status)) showToast(`Saved ${item.name}${item.progress ? `: ${progressText(item.progress)}` : ''}. ${shortOf(short)}`);
 		else if (item) showToast(`Logged ${item.name}.`, undoWith('/?/undo', { occurrence: id, clear: clear ? '1' : '' }), id);
 		const u = new URL(page.url);
 		u.searchParams.delete('did');
@@ -159,6 +156,9 @@
 		replaceState(u, {});
 	});
 
+	/** Logged short of what counts: today it stays open until the day ends; a past day is judged at once. */
+	const shortOf = (short: string) =>
+		`It counts once it reaches ${short === 'target' ? 'the full target' : 'the Minimum'}, ${data.past ? 'and that day counts as missed until it does' : 'and stays open until the day ends'}.`;
 	type Did = { occurrence: string; habit: string; clear: boolean; undo?: string; skipped?: boolean; short?: 'minimum' | 'target'; left?: LeftOpen[] };
 	/** A row's name: it stays put while the row's controls change, so focus waits there. */
 	const nameOf = (habitId: string) => `${rowOf(habitId)} a.name`;
@@ -171,11 +171,7 @@
 		// A routine with habits still to do inside it: say which, and why (one waits for its time).
 		if (did.left?.length) showToast(`Logged ${did.habit}. ${leftText(did.left)}`, undo);
 		// Short of what counts for this habit: it stays open, and says why.
-		else if (did.short)
-			showToast(
-				`Logged ${did.habit}. It counts once it reaches ${did.short === 'target' ? 'the full target' : 'the Minimum'}, and stays open until the day ends.`,
-				undo
-			);
+		else if (did.short) showToast(`Logged ${did.habit}. ${shortOf(did.short)}`, undo);
 		else {
 			const entry = showToast(`${did.skipped ? 'Skipped' : 'Logged'} ${did.habit}.`, undo, did.occurrence);
 			const item = data.build.find((b) => b.occurrence?.id === did.occurrence);
@@ -1033,7 +1029,10 @@
 			<span class="name">{item.name}</span>
 			<p class="meta-line">Paused until {shortDate(item.pausedUntil!)}. Streak is safe.</p>
 		{/snippet}
-		{#snippet actions(item)}<a class="quiet" href="/habits/{item.habitId}#pause" aria-label="Change the pause of {item.name}">Change</a>{/snippet}
+		{#snippet actions(item)}
+			{#if data.past && !locked && !item.group}{@render openOn(item)}{/if}
+			<a class="quiet" href="/habits/{item.habitId}#pause" aria-label="Change the pause of {item.name}">Change</a>
+		{/snippet}
 	</EditableList>
 {/snippet}
 
@@ -1061,7 +1060,7 @@
 			{#if item.nextDue || item.streak}<p class="meta-line">{[item.nextDue ? `Due ${dueWhen(item.nextDue)}` : '', item.streak].filter(Boolean).join(' · ')}</p>{/if}
 		{/snippet}
 		{#snippet actions(item)}
-			{#if data.past}{#if !locked}{@render openOn(item)}{/if}
+			{#if data.past}{#if !locked && !item.group}{@render openOn(item)}{/if}
 			{:else if item.earlyVariant}
 				<form method="POST" action="?/early" use:enhance>
 					<input type="hidden" name="habit" value={item.habitId} />
@@ -1075,7 +1074,7 @@
 
 <!-- A past day: a habit's log on that day, made when there is none (a tracker's, or one on a day it wasn't due). -->
 {#snippet openOn(item: { habitId: string; name: string })}
-	<form method="POST" action="?/open">
+	<form method="POST" action="?/open" use:enhance>
 		<input type="hidden" name="habit" value={item.habitId} />
 		<input type="hidden" name="date" value={data.today} />
 		<button class="quiet" aria-label="Log {item.name} for {title}">Log</button>

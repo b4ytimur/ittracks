@@ -235,7 +235,10 @@ export const actions: Actions = {
 			return { did: { occurrence: o.occ.id, habit: o.habit.name, clear: false, skipped: true, undo } };
 		});
 	},
-	/** Back to due (back to missed, on a past day). `clear` also removes what a one-tap log wrote. */
+	/**
+	 * Back to due. `clear` also removes what a one-tap log wrote. A past day always clears: its log is judged as soon as
+	 * it changes, so one reopened with its values would only be judged done again.
+	 */
 	undo: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
 		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
@@ -244,19 +247,20 @@ export const actions: Actions = {
 		const undo = field(f, 'undo');
 		return answer(() => {
 			if (undo) return onDay(actor, o.occ, () => undoRoutine(actor, o.occ, undo)) ? undefined : fail(400, { error: 'Could not undo.' });
+			if (o.occ.date < userToday(actor.accountId, actor.tz)) return void logUndo(actor, { habit: o.habit.id, date: o.occ.date, clear: true });
 			// The row's Undo after a reload doesn't know how the day was logged: the event log does.
-			const clear = f.has('clear') ? field(f, 'clear') === '1' : undoClears(actor, o.occ);
-			if (o.occ.date < userToday(actor.accountId, actor.tz)) logUndo(actor, { habit: o.habit.id, date: o.occ.date, clear });
-			else reopenOcc(actor, o.occ, clear);
+			reopenOcc(actor, o.occ, f.has('clear') ? field(f, 'clear') === '1' : undoClears(actor, o.occ));
 		});
 	},
-	/** A habit's log on a day, made when there is none: a tracker's, or one on a day it wasn't due. */
+	/**
+	 * A habit's log on a day, made when there is none: a tracker's, or one on a day it wasn't due or was paused. Nothing is
+	 * counted again here: an empty log on a past day would be settled away before it opens. Saving the log counts it.
+	 */
 	open: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
 		const actor = actorOf(locals, cookies);
 		return answer(() => {
-			const day = buildDay(actor, field(f, 'habit'), field(f, 'date') || null);
-			const occ = change(actor, day, () => occurrenceFor(actor, day, { extra: true }));
+			const occ = occurrenceFor(actor, buildDay(actor, field(f, 'habit'), field(f, 'date') || null), { extra: true });
 			redirect(303, `/log/${occ.id}?quick`);
 		});
 	},
