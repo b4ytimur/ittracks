@@ -62,7 +62,7 @@ export function analysisOptions() {
 		notes: [
 			'outcomes/rate is 1 for done and 0 for missed per scheduled day; average it for consistency.',
 			'field/value reads once-per-log fields; for per-set fields use sum, best, avg or sets.',
-			'Fields named by name roll up every field with that name; use ids from describe to be exact.',
+			'Fields named by name roll up every field with that name in every Task; add task to read one Task\'s field, or use ids from describe.',
 			'Sums and counts of an empty bucket are 0; averages and bests of an empty bucket are null.',
 			'Times are added up in minutes; weights convert between kg and lb.'
 		]
@@ -79,6 +79,12 @@ export function cardOf(actor: Actor, P: Prepared, spec: SeriesSpec): StatCard {
 	const habits = (spec.habits ?? []).map((r) => findHabit(actor, r).id);
 	// A key limited to some habits only ever reads those.
 	const scopeHabits = habits.length ? habits : actor.habitIds ? [...actor.habitIds] : [];
+	let taskId: string | null = null;
+	if (spec.task) {
+		const t = P.tasks.get(spec.task) ?? P.ds.tasks.find((x) => x.name.trim().toLowerCase() === spec.task!.trim().toLowerCase());
+		if (!t) throw new ActionError('not_found', `No Task called “${spec.task}”.`);
+		taskId = t.id;
+	}
 	let metrics: string[] = [];
 	let name: string | null = null;
 	if (source === 'field') {
@@ -91,7 +97,8 @@ export function cardOf(actor: Actor, P: Prepared, spec: SeriesSpec): StatCard {
 				continue;
 			}
 			const key = f.trim().toLowerCase();
-			let named = P.ds.metrics.filter((m) => m.name.trim().toLowerCase() === key);
+			// With a Task, a name means that Task's field: "Hold" of Wall sit, not every Hold.
+			const named = P.ds.metrics.filter((m) => m.name.trim().toLowerCase() === key && (!taskId || m.taskId === taskId));
 			// A Task's name stands for its one number: "Water" for the Glasses field of Task Water.
 			if (!named.length) {
 				const tasks = P.ds.tasks.filter((t) => t.name.trim().toLowerCase() === key);
@@ -101,17 +108,11 @@ export function cardOf(actor: Actor, P: Prepared, spec: SeriesSpec): StatCard {
 					continue;
 				}
 			}
-			if (!named.length) throw new ActionError('not_found', `No field called “${f}”. See describe for field names and ids.`);
-			if (fields.length === 1) name = named[0].name;
+			if (!named.length) throw new ActionError('not_found', `No field called “${f}”${taskId ? ` in ${P.tasks.get(taskId)!.name}` : ''}. See describe for field names and ids.`);
+			if (fields.length === 1 && !taskId) name = named[0].name;
 			else metrics.push(...named.map((m) => m.id));
 		}
 		metrics = [...new Set(metrics)].slice(0, 10);
-	}
-	let taskId: string | null = null;
-	if (spec.task) {
-		const t = P.tasks.get(spec.task) ?? P.ds.tasks.find((x) => x.name.trim().toLowerCase() === spec.task!.trim().toLowerCase());
-		if (!t) throw new ActionError('not_found', `No Task called “${spec.task}”.`);
-		taskId = t.id;
 	}
 	return makeCard({
 		what: { source, metrics, name, taskId },
