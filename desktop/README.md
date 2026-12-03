@@ -1,38 +1,65 @@
-# Desktop shell (spike)
+# Desktop shell
 
-Slice 0 of [Desktop app and sync](../docs/design/desktop-and-sync.md): the unchanged server running in Electron, plus a probe that measures each build. No installers, signing, updates, tray or reminders yet.
+The desktop app of [Desktop app and sync](../docs/design/desktop-and-sync.md): the unchanged server in an Electron utility process, behind one config (`ServerConfig`), with a shell that owns the window, the tray, notifications, dialogs and the server's lifetime. Installers, updates and the release workflow come next.
 
 ```sh
-npm run desktop                    # build the server, then open it in a desktop window
-node desktop/spike/run.mjs         # the probe, twice, on a fresh temp folder (after npm run build)
-npx electron-builder --config desktop/electron-builder.yml --dir   # a packaged build in desktop/dist
+npm run desktop                    # build the server, then open it in a desktop window (the dev build)
+node desktop/spike/run.mjs         # the CI probe, twice, on a fresh temp folder (after npm run build)
+npx electron-builder --config desktop/electron-builder.yml --dir   # an unpacked dev build in desktop/dist
 node desktop/spike/run.mjs --app <path to the packaged executable>
 ```
+
+## Who a build is
+
+Every name, folder, id and port range follows from one channel (`identity.js`), written into the packaged `package.json` as `ittracksChannel`. A build without one is `dev`, so a development build never opens, migrates or hands off to the installed app's data.
+
+| | release | dev, e2e |
+|---|---|---|
+| Name | ittracks | ittracks dev |
+| Folder | `ittracks` | `ittracks-dev` |
+| App id | `io.github.b4ytimur.ittracks` | `…ittracks.dev` |
+| Ports | 28710–28759 | 28760–28809 |
+| Discovery file | `~/.ittracks/desktop.json` | `~/.ittracks/desktop-dev.json` |
+| Developer tools, `--data-root`, `--probe` | no | yes |
+
+## Where things live
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Data (`ittracks.db`, its lock, `backups/`) | `~/Library/Application Support/ittracks/data` | `%LOCALAPPDATA%\ittracks\data` | `~/.local/share/ittracks` |
+| Window profile and `shell.json` | `~/Library/Application Support/ittracks` | `%LOCALAPPDATA%\ittracks` | `~/.config/ittracks` |
+| Logs (`main.log`, `server.log`) | `~/Library/Logs/ittracks` | `%LOCALAPPDATA%\ittracks\logs` | `~/.local/state/ittracks/logs` |
+
+`shell.json` keeps the port, the window's size and place, the page last open and the one-time questions already asked. A data folder inside iCloud Drive, a cloud storage folder, OneDrive, a folder a sync app copies, or a network drive is refused at launch, because SQLite can be damaged there.
 
 ## How it fits together
 
 | File | Runs in | Does |
 |---|---|---|
-| `main.js` | main process | Reads the config, starts the server, opens the window, quits gracefully |
-| `config.js` | anywhere | The settings, from the environment only; builds the server's environment (it never passes the shell's own on) |
-| `server-host.js` | main process | Starts `wrapper.js` in a utility process and exposes `ready`, `quit(timeoutMs)` and `exited` |
-| `wrapper.js` | utility process | Imports adapter-node's `handler.js`, listens on `127.0.0.1:<port>`, reports `ready` or `fatal` |
-| `native-check.js` | utility process | Loads better-sqlite3 and argon2 and reports their versions |
-| `window.js` | main process | The window: pages from the server's origin only; other links open in the browser |
-| `notify.js`, `probe.js` | main process | The probe's checks, run only when `ITTRACKS_PROBE` is set |
-| `spike/run.mjs` | Node | Launches a build twice, stops it gracefully, checks the database and writes `summary.json` |
-| `spike/notify-stub.py` | Linux CI | A stand-in notification service, so a headless run can see the notification call |
-| `budgets.json` | data | The performance budgets and each target's measured baseline |
+| `main.js` | main | The composition root: identity, paths, single instance, server, window, menu, tray, dialogs, quit |
+| `identity.js`, `paths.js`, `location-probe.js` | main | Who the build is; where everything lives; whether the data folder is safe |
+| `shell-config.js`, `ports.js` | main | `shell.json`; the port, chosen once per install and kept, with a fallback for one launch |
+| `server-config.js` | main | The server's whole config and environment (the shell's own environment is never passed on) |
+| `server-host.js` | main | Starts `wrapper.js` and turns the protocol into `ready`, `stop`, `exited`, `onMessage`, `onCall` |
+| `wrapper.js`, `lock.js`, `native-check.js` | utility process | Takes the data lock, checks the native modules, listens on `127.0.0.1:<port>`, imports `handler.js` |
+| `window.js`, `session.js` | main | The window (own origin only, size and place kept); the cookie, permissions and downloads |
+| `notify.js`, `tray.js`, `login-item.js` | main | Reminders as OS notifications with Done, Minimum and Snooze; the tray while reminders are on; Start at login (Windows, Linux) |
+| `dialogs.js`, `restore.js`, `menu.js` | main | What a stop says and offers; putting a copy back; the menu as data |
+| `log.js`, `discovery.js` | main | Log files (home folder written as `~`); the file AI assistants find the app by |
+| `probe.js`, `spike/run.mjs`, `spike/notify-stub.py` | main, Node, Linux CI | The CI probe and its driver; a stand-in notification service for headless runs |
 
-Quit: the shell sends `quit`; the wrapper stops accepting requests, checkpoints the WAL (through its own connection, as the server does not take part in the quit yet) and exits with 0. If that takes longer than 3 s the shell kills it and exits with 3. SIGTERM and SIGINT take the same path.
+The messages between the shell and the server are defined once, in `src/lib/host/protocol.ts`.
 
-## Settings (environment)
+**Sign-in.** Each launch mints a token in memory and sets it as the window's cookie before the first page loads; the server gets only its hash and seeds the session at boot. A request without the cookie gets 401, and `/setup`, `/login` and `/logout` answer 404.
 
-| Variable | Default |
-|---|---|
-| `ITTRACKS_DATA_DIR` | `ittracks-dev` under the user's app data folder (`%LOCALAPPDATA%` on Windows) |
-| `ITTRACKS_PORT` | the first free port from 28760 to 28809 |
-| `ITTRACKS_PROBE` | unset; a file path runs the probe and writes its result there (needs `ITTRACKS_DATA_DIR`, since it creates an account and a habit) |
-| `ITTRACKS_PROBE_NOTIFY_MS` | 10000; how long the probe waits for the OS to show its notification |
+**Reminders.** The server decides what is due and sends `notify`; the shell shows it. A button calls `/api/occurrence/<id>` from the window's session with the app's `Origin`, so it passes the same guard as a page. While reminders are on, the server sends `keepAlive`: on Windows and Linux the app then stays in the tray when its window closes. Switching reminders on the first time offers Start at login (Windows, Linux) or opens System Settings › Notifications (macOS, where Allow starts off).
 
-The **Desktop spike** workflow builds and probes six targets (macOS arm64 and x64, ad-hoc signed; Windows x64 and arm64; Linux x64 and arm64) and keeps each build for 7 days. What it found, and the fallback chosen for each check: [Desktop spike results](../docs/design/desktop-spike-results.md).
+**Quit.** Windows close, the server stops its jobs, checkpoints and closes the database, and exits 0; the shell kills it only after 10 s and then exits with 3. SIGTERM, SIGINT, a system shutdown and a Windows log-off take the same way.
+
+**When it can't start.** The server reports where it stopped (`fatal` with a stage and a code); `dialogs.js` turns that into words and buttons (Try again, Restore a backup…, Show data folder, Show log files, Report an issue). A server that stops by itself is restarted after 1, 5 and 15 s, then the app says it stopped working.
+
+**Restore.** From Settings › Backups, File › Restore a Backup…, or the damaged-data dialog: the shell asks, stops the server, keeps the current data as `ittracks-before-restore-<UTC>.db` in the backups folder, puts the copy in place and starts again with an integrity check.
+
+## The CI probe
+
+`spike/run.mjs` launches a dev build twice on a fresh folder (`--data-root`, `--probe`) and checks: the server starts in the utility process; the launch's cookie opens Today, no cookie gets 401, `/setup` 404; form posts from another site or port and a foreign `Host` get 403; a habit added and logged is still there after a relaunch, on the same port; the discovery file names the app and the server answers its proof; quitting exits 0 within 3 s, leaves no `-wal` and removes the discovery file. The **Desktop spike** workflow runs it on six targets (macOS arm64 and x64, ad-hoc signed; Windows x64 and arm64; Linux x64 and arm64). What slice 0 found: [Desktop spike results](../docs/design/desktop-spike-results.md).

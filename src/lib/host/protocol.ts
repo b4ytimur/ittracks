@@ -56,6 +56,8 @@ export interface HostPort {
 	send(msg: ServerMsg): void;
 	/** Runs a call in the shell and resolves with its reply. */
 	call(call: HostCall): Promise<unknown>;
+	/** Boot hands over how to stop the server; on `quit` the wrapper runs it and waits for it before exiting. */
+	onQuit(stop: () => Promise<void>): void;
 }
 
 /** Where the wrapper puts the HostPort for the server to find: one well-known global, set before the server is imported. */

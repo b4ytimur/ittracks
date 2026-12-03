@@ -1,12 +1,12 @@
 // Starting the server, in order: open the database, check it, keep a copy before an update changes
-// it, migrate, repair, seed the desktop's sign-in, start the jobs, and stop them all cleanly at
-// quit. Each step that can fail throws a BootError naming its stage, which the desktop shell turns
-// into a dialog a person can act on (Docker logs it and stops).
+// it, migrate, repair, seed the desktop's sign-in, start the jobs, tell the desktop shell it is
+// ready, and stop them all cleanly at quit. Each step that can fail throws a BootError naming its
+// stage, which the desktop shell turns into a dialog a person can act on (Docker logs it and stops).
 import { mkdirSync, renameSync, rmSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import type { FatalStage } from '$lib/host/protocol';
+import { hostPort, type FatalStage } from '$lib/host/protocol';
 import type { ServerConfig } from './config-schema';
 import { connection, openDb, setConnection, type Conn } from './db';
 import { appValue } from './db/schema';
@@ -178,7 +178,12 @@ export async function startServer(cfg: ServerConfig, now = new Date()): Promise<
 				console.error('Closing the database failed', e);
 			}
 		})());
-	// adapter-node emits this on SIGTERM and SIGINT; the desktop wrapper emits it on quit.
+	// adapter-node emits this on SIGTERM and SIGINT. The desktop wrapper stops the server itself, and waits.
 	process.once('sveltekit:shutdown' as never, onShutdown);
+	const host = hostPort();
+	if (host) {
+		host.onQuit(stop);
+		host.send({ type: 'ready', origin: cfg.origin ?? '', schema });
+	}
 	return { schema, stop };
 }

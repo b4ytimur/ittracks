@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// Drives the desktop spike's checks on one machine: launches the app twice on a fresh data
-// folder with the probe on, stops it gracefully each time and checks what it left behind.
+// Drives the desktop probe on one machine: launches a dev build twice on a fresh folder with the
+// probe on (--probe, --data-root: dev and e2e builds only), stops it gracefully each time and checks
+// what it left behind.
 //
 //   node desktop/spike/run.mjs                      the dev app (electron .), after npm run build
 //   node desktop/spike/run.mjs --app <executable>   a packaged build
 //   options: --out <dir> (default: a new temp folder), --notify-ms <ms>,
 //            --app-arg <arg> (repeatable), --notify-log <file> (the Linux stub's log: then
 //            the notification check is required), --build-dir <dir> and --archive <file>
-//            (sizes to record), --data-dir <dir> (default: <out>/data), --via-open (macOS:
+//            (sizes to record), --data-root <dir> (default: <out>/root), --via-open (macOS:
 //            launch through LaunchServices, as Finder does, so macOS treats the app itself, not
 //            this script, as the one asking for notifications and folder access)
 //
@@ -28,7 +29,8 @@ const opt = (/** @type {string} */ name) => {
 };
 const out = resolve(opt('--out') ?? mkdtempSync(join(tmpdir(), 'ittracks-spike-')));
 mkdirSync(out, { recursive: true });
-const dataDir = resolve(opt('--data-dir') ?? join(out, 'data'));
+const dataRoot = resolve(opt('--data-root') ?? join(out, 'root'));
+const dataDir = join(dataRoot, 'data');
 const viaOpen = args.includes('--via-open');
 const appPath = opt('--app');
 const dev = !appPath;
@@ -127,9 +129,10 @@ function openApp(argv, env) {
 async function run(n, more = []) {
 	const probe = join(out, `probe-${n}.json`);
 	const log = openSync(join(out, `app-${n}.log`), 'w');
-	const env = { ITTRACKS_DATA_DIR: dataDir, ITTRACKS_PROBE: probe, ...(opt('--notify-ms') ? { ITTRACKS_PROBE_NOTIFY_MS: /** @type {string} */ (opt('--notify-ms')) } : {}) };
+	const env = opt('--notify-ms') ? { ITTRACKS_PROBE_NOTIFY_MS: /** @type {string} */ (opt('--notify-ms')) } : {};
+	const argv = [...exeArgs, `--data-root=${dataRoot}`, `--probe=${probe}`, ...more];
 	const t0 = Date.now();
-	const app = viaOpen ? openApp([...exeArgs, ...more], env) : spawnApp([...exeArgs, ...more], env, log);
+	const app = viaOpen ? openApp(argv, env) : spawnApp(argv, env, log);
 	const state = { exitCode: /** @type {number | null} */ (null) };
 	app.exited.then((code) => (state.exitCode = code));
 	const quitRecord = () => readJson(join(out, `probe-${n}.quit.json`));
@@ -173,18 +176,20 @@ const r1 = first.result ?? {};
 const r2 = second.result ?? {};
 const path = (/** @type {string | undefined} */ url) => (url ? new URL(url).pathname : null);
 /** @type {{ name: string, required: boolean, pass: boolean, detail: unknown }[]} */
+const both = [r1, r2];
 const checks = [
-	{ name: 'ready: better-sqlite3 and argon2 load in the utility process', required: true, pass: !!r1.server?.native?.argon2?.verified && /^13\./.test(r1.server?.native?.betterSqlite3?.version ?? ''), detail: r1.server?.native ?? r1.fatal },
-	{ name: 'forms: a same-origin form post saves (303)', required: true, pass: r1.forms?.ownStatus === 303 && r1.forms?.signedIn === true, detail: r1.forms },
-	{ name: 'forms: the same post from http://evil.example gets 403', required: true, pass: r1.forms?.evilStatus === 403 && r2.forms?.evilStatus === 403, detail: [r1.forms?.evilStatus, r2.forms?.evilStatus] },
-	{ name: 'relaunch: the logged habit is still there', required: true, pass: r1.forms?.habit?.logged === true && r2.forms?.phase === 'relaunch' && r2.forms?.habit?.logsFound >= 1, detail: r2.forms },
-	{ name: 'window: signs in through the page and shows Today with the habit', required: true, pass: path(r1.window?.landedAt) === '/' && r1.window?.seesHabit === true, detail: r1.window && (r1.window.error ?? { startUrl: r1.window.startUrl, loadError: r1.window.loadError, landedAt: r1.window.landedAt, seesHabit: r1.window.seesHabit }) },
-	{ name: 'window: the session survives a relaunch', required: false, pass: r2.window?.signedInBy === 'saved session', detail: r2.window?.signedInBy },
+	{ name: 'ready: the server starts in the utility process', required: true, pass: both.every((r) => !r.fatal && typeof r.origin === 'string'), detail: both.map((r) => r.fatal ?? r.origin) },
+	{ name: "sign-in: the launch's cookie opens Today; without it 401; /setup 404", required: true, pass: both.every((r) => r.http?.withCookie === 200 && r.http?.withoutCookie === 401 && r.http?.setup === 404), detail: both.map((r) => r.http) },
+	{ name: 'guard: form posts from another site or port get 403, and so does Host: evil.test', required: true, pass: both.every((r) => r.http?.evilForm === 403 && r.http?.otherPortForm === 403 && r.http?.evilHost === 403 && r.http?.ownForm < 400), detail: both.map((r) => r.http && { evilForm: r.http.evilForm, otherPortForm: r.http.otherPortForm, evilHost: r.http.evilHost, ownForm: r.http.ownForm }) },
+	{ name: 'habit: added and logged, and still there after a relaunch', required: true, pass: r1.habit?.logged === true && r2.habit?.phase === 'relaunch' && r2.habit?.logsFound >= 1, detail: [r1.habit, r2.habit] },
+	{ name: 'relaunch: the same port', required: true, pass: !!r1.origin && r1.origin === r2.origin, detail: [r1.origin, r2.origin] },
+	{ name: 'window: shows Today with the habit', required: true, pass: r1.window?.seesHabit === true && path(r1.window?.url) === '/', detail: r1.window },
+	{ name: 'assistants: the discovery file names the app and the server answers its proof', required: true, pass: both.every((r) => r.discovery?.urlMatches === true && r.discovery?.proofAnswered === true), detail: both.map((r) => r.discovery) },
 	{ name: 'quit: graceful stop, exit code 0, within 3 s', required: true, pass: [first, second].every(({ quit: { exitCode, ms } }) => exitCode === 0 && typeof ms === 'number' && ms <= 3000), detail: [first.quit, second.quit].map((q) => ({ exitCode: q.exitCode, ms: q.ms })) },
 	{ name: 'quit: the -wal file is empty or gone', required: true, pass: [first, second].every((r) => !r.quit.walBytes), detail: [first.quit.walBytes, second.quit.walBytes] },
+	{ name: 'quit: the discovery file is removed', required: true, pass: !existsSync(join(dataRoot, 'desktop-dev.json')), detail: join(dataRoot, 'desktop-dev.json') },
 	{ name: 'notification: the OS showed it', required: false, pass: r1.notification?.outcome === 'show', detail: r1.notification },
 	...(notifyLog ? [{ name: 'notification: the desktop notification service got the call', required: true, pass: (notifyCalls?.length ?? 0) > 0, detail: notifyCalls }] : []),
-	{ name: 'web push: a subscription works', required: false, pass: r1.window?.push?.subscribe === 'ok', detail: r1.window?.push },
 	{ name: 'cdp: the remote debugging port answers', required: false, pass: second.cdp?.answered === true, detail: second.cdp }
 ];
 
@@ -225,7 +230,7 @@ if (process.env.GITHUB_STEP_SUMMARY) {
 	appendFileSync(
 		process.env.GITHUB_STEP_SUMMARY,
 		[`### ${summary.target}${extraArgs.length ? ` (${extraArgs.join(' ')})` : ''}`, '', '| Result | Check |', '|---|---|', ...rows, '',
-			`Server ready ${summary.coldStart.serverReadyMs} ms, first page ${summary.coldStart.firstPageMs} ms after launch; memory ${summary.memory?.totalPssMB ?? summary.memory?.totalWorkingSetMB} MB ${summary.memory?.totalPssMB != null ? 'PSS' : 'working set'}; unpacked ${summary.size.unpackedMB} MB, archive ${summary.size.archiveMB} MB.`, ''].join('\n')
+			`First page ${summary.coldStart.firstPageMs} ms after launch; memory ${summary.memory?.totalPssMB ?? summary.memory?.totalWorkingSetMB} MB ${summary.memory?.totalPssMB != null ? 'PSS' : 'working set'}; unpacked ${summary.size.unpackedMB} MB, archive ${summary.size.archiveMB} MB.`, ''].join('\n')
 	);
 }
 console.log(`\n${summary.ok ? 'PASS' : 'FAIL'}: ${checks.filter((c) => c.pass).length}/${checks.length} checks (files in ${out})`);

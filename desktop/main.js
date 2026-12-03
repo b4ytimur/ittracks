@@ -1,135 +1,427 @@
-// The desktop shell (Electron main process). It owns windows and the server's lifetime and
-// nothing else: the unchanged server runs in a utility process (server-host.js, wrapper.js).
-import { app, BrowserWindow, dialog } from 'electron';
-import { accessSync, constants, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+// The desktop shell (Electron's main process) and its composition root: it reads who this build is,
+// works out the paths, starts the unchanged server in a utility process (server-host.js, wrapper.js)
+// and wires the window, menu, tray, notifications and dialogs to it. Every part it composes is a
+// module with its own inputs; this file only decides the order and passes values between them.
+import { app, BrowserWindow, dialog, Menu, nativeImage, Notification, powerMonitor, session, shell } from 'electron';
+import { createHash, randomBytes } from 'node:crypto';
+import { accessSync, constants, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { originOf, readConfig, serverEnv } from './config.js';
-import { pickPort } from './ports.js';
-import { KILLED, startServer } from './server-host.js';
-import { openWindow } from './window.js';
-import { runProbe } from './probe.js';
+import { channelOf, IDENTITY } from './identity.js';
+import { checkLocation, resolvePaths } from './paths.js';
+import { locationProbe } from './location-probe.js';
+import { loadShellConfig, samePath, saveShellConfig } from './shell-config.js';
+import { choosePort, isFree } from './ports.js';
+import { desktopServerConfig, HOST, originOf, serverEnv } from './server-config.js';
+import { EXIT, QUIT, startServer } from './server-host.js';
+import { fatalDialog, newestCopy, restoreConfirm } from './dialogs.js';
+import { restoreFiles } from './restore.js';
+import { menuRows, toTemplate } from './menu.js';
+import { openLog } from './log.js';
+import { removeDiscovery, writeDiscovery } from './discovery.js';
+import { PARTITION, secureSession, setSessionCookie } from './session.js';
+import { createWindow } from './window.js';
+import { hostNotifications } from './notify.js';
+import { createTray } from './tray.js';
+import { HIDDEN_ARG, loginItem } from './login-item.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const config = readConfig({
-	env: process.env,
-	platform: process.platform,
-	appDataDir: app.getPath('appData'),
-	appRoot: app.getAppPath(),
-	resourcesDir: process.resourcesPath,
-	packaged: app.isPackaged
-});
+const os = process.platform;
+const home = homedir();
+const pkg = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'));
+const id = IDENTITY[channelOf(pkg)];
+const SITE = String(pkg.homepage ?? 'https://github.com/b4ytimur/ittracks').replace(/\/$/, '');
+const LINKS = { docs: `${SITE}/blob/main/docs/README.md`, report: `${SITE}/issues/new`, download: `${SITE}/releases` };
 
-if (config.probeOut && !process.env.ITTRACKS_DATA_DIR) {
-	console.error('The probe creates an account and a habit: set ITTRACKS_DATA_DIR to an empty folder for it.');
-	app.exit(2);
-}
+/** --name=value, honoured only by builds whose identity allows it (dev and e2e). @param {string} name */
+const testArg = (name) => (id.dataRoot ? (process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null) : null);
+const dataRoot = testArg('data-root');
+const probeOut = dataRoot ? testArg('probe') : null;
+const hidden = process.argv.includes(HIDDEN_ARG);
 
-/** @type {import('./server-host.js').ServerHandle | null} */
-let server = null;
-/** @type {string | null} */
-let origin = null;
-let quitStarted = false;
-let quitDone = false;
-
-/** @param {string} line */
-const log = (line) => console.log(line);
-
-/**
- * Stops the app with a message a person can act on: in the probe's file when the probe
- * runs, otherwise in a dialog. Safe before the ready event, where app.exit is immediate.
- * @param {Error & { stage?: string, code?: string }} e
- */
-function stop(e) {
-	log(`[shell] stopped at ${e.stage ?? 'start'}: ${e.message}`);
-	if (config.probeOut) writeFileSync(config.probeOut, JSON.stringify({ fatal: { stage: e.stage, code: e.code, message: e.message } }, null, 2));
-	else dialog.showErrorBox('ittracks stopped', `${e.message}\n\nStage: ${e.stage ?? 'start'}`);
-	app.exit(1);
-}
-
-/**
- * Creates the data folder and checks it can be written to.
- * @param {string} dir
- * @returns {(Error & { stage: string, code?: string }) | null}
- */
-function prepareDataDir(dir) {
+// Paths: shell.json first (its place never depends on the data folder), then the data folder it names.
+const firstPaths = resolvePaths(os, process.env, home, { channel: channelOf(pkg), dataRoot });
+const cfg = loadShellConfig(firstPaths.config);
+const paths = resolvePaths(os, process.env, home, { channel: channelOf(pkg), dataRoot, dataDir: cfg.dataDir });
+const dbPath = join(paths.data, 'ittracks.db');
+const backupsDir = join(paths.data, 'backups');
+const saveCfg = () => {
 	try {
-		mkdirSync(dir, { recursive: true });
-		accessSync(dir, constants.W_OK);
-		return null;
+		saveShellConfig(paths.config, cfg);
 	} catch (e) {
-		const code = /** @type {NodeJS.ErrnoException} */ (e).code;
-		const message = `ittracks can't write to its data folder (${code ?? String(e)}):\n${dir}\n\nSet ITTRACKS_DATA_DIR to a folder you can write to.`;
-		return Object.assign(new Error(message), { stage: 'data folder', code });
+		log(`[shell] shell.json not saved: ${String(e)}`);
 	}
+};
+
+app.setName(id.productName);
+app.setPath('userData', paths.profile);
+app.setAppLogsPath(paths.logs);
+if (os === 'win32') {
+	app.setAppUserModelId(id.appId);
+	app.setToastActivatorCLSID(id.toastClsid);
 }
+const log = openLog(join(paths.logs, 'main.log'), { home, echo: !app.isPackaged });
+const serverLog = openLog(join(paths.logs, 'server.log'), { home, echo: !app.isPackaged });
 
-const dataDirError = prepareDataDir(config.dataDir);
-if (dataDirError) stop(dataDirError);
-app.setPath('userData', config.dataDir);
-app.setPath('sessionData', join(config.dataDir, 'chromium'));
-app.setName(config.productName);
-if (process.platform === 'win32') app.setAppUserModelId(config.appId);
+if (!app.requestSingleInstanceLock()) app.exit(0);
+else run();
 
-app.whenReady().then(async () => {
-	const port = await pickPort(config.host, config.port, config.portRange);
-	origin = originOf(config.host, port);
-	server = startServer({
-		wrapperPath: join(here, 'wrapper.js'),
-		env: serverEnv(config, port, process.env),
-		cwd: config.serverCwd,
-		start: { serverDir: config.serverDir, host: config.host, port },
-		readyTimeoutMs: config.readyTimeoutMs,
-		log
-	});
-	let ready;
-	try {
-		ready = await server.ready;
-	} catch (e) {
-		return stop(/** @type {Error} */ (e));
+function run() {
+	// This launch's secrets, kept in memory only: the session cookie's token (the server gets its
+	// hash) and the proof assistants check before they send a key.
+	const token = randomBytes(32).toString('base64url');
+	const sessionHash = createHash('sha256').update(token).digest('hex');
+	const proof = randomBytes(32).toString('base64url');
+	const migrationsDir = app.isPackaged ? join(process.resourcesPath, 'drizzle') : join(app.getAppPath(), 'drizzle');
+
+	/** @type {import('./server-host.js').ServerHandle | null} */
+	let server = null;
+	/** The handle that reached ready; a server that stops after that is a crash. */
+	let running = /** @type {import('./server-host.js').ServerHandle | null} */ (null);
+	/** @type {string | null} */
+	let origin = null;
+	/** @type {(o: string) => void} */
+	let gotOrigin = () => {};
+	const firstOrigin = /** @type {Promise<string>} */ (new Promise((r) => (gotOrigin = r)));
+	/** @type {BrowserWindow | null} */
+	let win = null;
+	/** @type {string[]} */
+	let keepAlive = [];
+	/** 'quitting': on the way out; 'restarting': the shell stopped the server on purpose. */
+	let phase = /** @type {'starting' | 'running' | 'restarting' | 'quitting'} */ ('starting');
+	/** @type {number[]} */
+	let crashes = [];
+
+	const ses = () => session.fromPartition(PARTITION);
+	const icon = join(app.getAppPath(), 'server-build', 'client', 'icon-192.png');
+	const notes = hostNotifications({ origin: firstOrigin, session: ses, open: (p) => showWindow(p), icon: nativeImage.createFromPath(icon), log });
+	const tray = os === 'darwin' ? null : createTray({ icon, productName: id.productName, onOpen: () => showWindow(), onQuit: () => app.quit() });
+	const login = loginItem({ os, app, env: process.env, home, dir: id.dir, productName: id.productName });
+
+	/** Shows the window, on `path` if given, making it first if a hidden launch never did. @param {string} [path] */
+	function showWindow(path) {
+		if (!win || win.isDestroyed()) {
+			win = createWindow({
+				title: id.productName,
+				state: cfg.window,
+				devTools: id.devTools,
+				show: true,
+				origin: () => origin,
+				onState: (s) => {
+					cfg.window = s;
+					saveCfg();
+				},
+				log
+			});
+			const remember = (/** @type {unknown} */ _e, /** @type {string} */ url) => {
+				const u = new URL(url);
+				if (u.origin === origin) cfg.lastPath = samePath(u.pathname + u.search);
+			};
+			win.webContents.on('did-navigate', remember);
+			win.webContents.on('did-navigate-in-page', remember);
+			win.on('closed', () => (win = null));
+			// Windows is logging off or shutting down: stop the server cleanly while there is time.
+			win.on('session-end', () => void quit());
+			if (origin && phase === 'running') void win.loadURL(origin + samePath(path ?? cfg.lastPath));
+			return;
+		}
+		if (path && origin) void win.loadURL(origin + samePath(path));
+		if (win.isMinimized()) win.restore();
+		win.show();
+		win.focus();
 	}
-	// performance.now() counts from the process start.
-	const timing = { readyAt: performance.now(), firstLoadAt: /** @type {number | null} */ (null) };
-	log(`[shell] ready at ${origin} in ${Math.round(timing.readyAt)} ms`);
-	server.exited.then((code) => {
-		if (quitStarted) return;
-		stop(Object.assign(new Error(`The server stopped unexpectedly (exit ${code}).`), { stage: 'running' }));
-	});
-	const win = openWindow({ origin, title: config.productName });
-	await new Promise((resolve) => win.webContents.once('did-finish-load', () => resolve(null)));
-	timing.firstLoadAt = performance.now();
-	if (config.probeOut) {
-		const result = await runProbe({ config, origin, win, ready, timing, notifyTimeoutMs: config.probeNotifyMs });
-		writeFileSync(config.probeOut, JSON.stringify(result, null, 2));
-		log(`[shell] probe written to ${config.probeOut}`);
+
+	/** The server's messages the shell handles: reminders, and whether to keep running windowless. @param {import('./server-host.js').ServerMsg} msg */
+	function onServerMsg(msg) {
+		if (msg.type === 'notify') notes.show(msg.msg);
+		else if (msg.type === 'keepAlive') {
+			keepAlive = msg.reasons;
+			tray?.update(keepAlive);
+			if (keepAlive.length && !cfg.remindersAsked) void askOnce();
+		}
 	}
-});
 
-app.on('window-all-closed', () => {
-	if (process.platform !== 'darwin') app.quit();
-});
+	/** The one question the first reminder brings: Allow notifications on a Mac, Start at login elsewhere. */
+	async function askOnce() {
+		cfg.remindersAsked = true;
+		saveCfg();
+		if (os === 'darwin') {
+			const { response } = await dialog.showMessageBox({
+				type: 'info',
+				message: `Turn on notifications for ${id.productName}`,
+				detail: `macOS keeps them off for ${id.productName} until you allow them. In System Settings › Notifications, choose ${id.productName} and turn on Allow notifications. Then send a test from Settings › Reminders to check.`,
+				buttons: ['Open System Settings', 'Later'],
+				defaultId: 0,
+				cancelId: 1
+			});
+			if (response === 0) void shell.openExternal(`x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=${id.appId}`);
+		} else if (login.supported && !login.isOn()) {
+			const { response } = await dialog.showMessageBox({
+				type: 'question',
+				message: `Start ${id.productName} when you log in?`,
+				detail: `Reminders show while ${id.productName} runs. It can start hidden when you log in, so they keep coming after a restart. You can turn this off in your system's startup apps.`,
+				buttons: ['Start at login', 'Not now'],
+				defaultId: 0,
+				cancelId: 1
+			});
+			if (response === 0) login.set(true);
+		}
+	}
 
-app.on('activate', () => {
-	if (origin && BrowserWindow.getAllWindows().length === 0) openWindow({ origin, title: config.productName });
-});
+	/** Work the server asks of the shell. @param {import('./server-host.js').HostCall} call */
+	async function onCall(call) {
+		if (call.name === 'revealPath') {
+			const err = await shell.openPath(call.path);
+			if (err) throw new Error(err);
+			return null;
+		}
+		if (call.name === 'restoreBackup') return restoreBackup(call.file);
+		throw new Error('This call is not handled here.');
+	}
 
-// A graceful quit: the server stops taking requests, checkpoints the database (which empties
-// the WAL) and exits; only if it takes longer than quitTimeoutMs is it killed, and the shell
-// then exits with 3.
-app.on('before-quit', (event) => {
-	if (quitDone || !server) return;
-	event.preventDefault();
-	if (quitStarted) return;
-	quitStarted = true;
-	const t0 = performance.now();
-	server.quit(config.quitTimeoutMs).then(({ exitCode, checkpoint }) => {
-		quitDone = true;
+	/** Asks, then puts a copy back: from Settings › Backups (a file it listed), the menu or a dialog (a file picked here). @param {string | null} file */
+	async function restoreBackup(file) {
+		let source = file;
+		if (!source) {
+			const picked = await dialog.showOpenDialog({ title: 'Restore a backup', defaultPath: backupsDir, properties: ['openFile'], filters: [{ name: 'ittracks backups', extensions: ['db'] }] });
+			if (picked.canceled || !picked.filePaths[0]) return 'cancelled';
+			source = picked.filePaths[0];
+		}
+		const ask = restoreConfirm(/(\d{4}-\d{2}-\d{2})T/.exec(basename(source))?.[1] ?? null);
+		const { response } = await dialog.showMessageBox({ type: 'question', ...ask });
+		if (response !== ask.defaultId) return 'cancelled';
+		const from = source;
+		// After the reply has gone back, so the page that asked gets its answer before the server stops.
+		setImmediate(() => void putBack(from));
+		return 'applied';
+	}
+
+	/** @param {string} source */
+	async function putBack(source) {
+		phase = 'restarting';
+		if (server) {
+			const how = await server.stop(QUIT.serverMs, QUIT.killAfterMs);
+			if (how !== 'clean') {
+				dialog.showErrorBox('The copy was not put back', `${id.productName} couldn't stop cleanly, so nothing was changed.`);
+				return start();
+			}
+		}
+		try {
+			const { kept } = restoreFiles({ dbPath, backupsDir, source });
+			log(`[restore] put back ${basename(source)}; the data before is ${kept ? basename(kept) : 'none'}`);
+		} catch (e) {
+			dialog.showErrorBox('The copy was not put back', `${String(/** @type {Error} */ (e)?.message ?? e)}\n\nNothing was changed.`);
+			return start();
+		}
+		return start({ checkIntegrity: true });
+	}
+
+	/**
+	 * Says why the app stopped and offers what can be done; loops until a choice ends the dialog.
+	 * @param {{ stage?: string, code?: string, message?: string }} err
+	 * @returns {Promise<void>}
+	 */
+	async function fatal(err) {
+		phase = 'starting';
+		log(`[shell] stopped at ${err.stage ?? 'boot'}/${err.code ?? ''}: ${err.message ?? ''}`);
+		if (probeOut) {
+			writeFileSync(probeOut, JSON.stringify({ fatal: { stage: err.stage, code: err.code, message: err.message } }, null, 2));
+			return quit(1);
+		}
+		const names = [backupsDir, join(backupsDir, 'pre-update')].flatMap((d) => {
+			try {
+				return readdirSync(d);
+			} catch {
+				return [];
+			}
+		});
+		const d = fatalDialog(err, { newest: newestCopy(names)?.day ?? null });
+		for (;;) {
+			const { response } = await dialog.showMessageBox({ type: 'error', title: id.productName, message: d.message, detail: d.detail, buttons: d.buttons, defaultId: 0, cancelId: d.buttons.length - 1, noLink: true });
+			const action = d.actions[response] ?? 'quit';
+			if (action === 'quit') return quit(1);
+			if (action === 'retry') return start();
+			if (action === 'restore') {
+				if ((await restoreBackup(null)) === 'applied') return;
+				continue;
+			}
+			if (action === 'showData') void shell.openPath(paths.data);
+			if (action === 'showLogs') void shell.openPath(paths.logs);
+			if (action === 'report' || action === 'download') void shell.openExternal(LINKS[action]);
+		}
+	}
+
+	/** Starts the server on a free port and opens the app on it, or explains why it can't. @param {{ checkIntegrity?: boolean }} [o] @returns {Promise<void>} */
+	async function start({ checkIntegrity = false } = {}) {
+		phase = 'starting';
+		try {
+			mkdirSync(paths.data, { recursive: true });
+			accessSync(paths.data, constants.W_OK);
+		} catch (e) {
+			return fatal({ stage: 'data', code: /** @type {NodeJS.ErrnoException} */ (e).code, message: `${String(e)}\n${paths.data}` });
+		}
+		const where = await checkLocation(os, paths.data, { home, env: process.env, probe: locationProbe });
+		if (!where.ok) return fatal({ stage: 'location', code: where.why, message: `The data folder is in ${where.name}:\n${paths.data}` });
+		/** @type {number[]} */
+		const skip = [];
+		for (;;) {
+			const choice = await choosePort({ saved: cfg.port, range: id.ports, installId: cfg.installId, isFree: (p) => isFree(HOST, p), skip });
+			if (!choice) return fatal({ stage: 'port', message: `Ports ${id.ports[0]} to ${id.ports[1]} are all taken.` });
+			if (choice.save) {
+				cfg.port = choice.port;
+				saveCfg();
+			}
+			try {
+				await launch(choice.port, checkIntegrity);
+			} catch (e) {
+				const err = /** @type {{ stage?: string, code?: string, message?: string }} */ (e);
+				// Taken between the check and the listen: another port, a few times.
+				if (err.stage === 'listen' && skip.length < 3) {
+					skip.push(choice.port);
+					continue;
+				}
+				return fatal(err);
+			}
+			if (choice.fallbackFrom)
+				void dialog.showMessageBox({
+					type: 'info',
+					message: `${id.productName} is using another port this time`,
+					detail: `Port ${choice.fallbackFrom} is taken by another program, so ${id.productName} uses ${choice.port} until it is free again. Changes you typed but hadn't saved last time show again once ${id.productName} is back on its usual port.`
+				});
+			return;
+		}
+	}
+
+	/** One server process: started, ready, cookie set, page open. Throws { stage, code } if it can't start. @param {number} port @param {boolean} checkIntegrity */
+	async function launch(port, checkIntegrity) {
+		const at = originOf(port);
+		const t0 = performance.now();
+		const config = desktopServerConfig({ paths, port, migrationsDir, sessionHash, proof, checkIntegrity, os });
+		const handle = startServer({
+			wrapperPath: join(here, 'wrapper.js'),
+			serverDir: join(app.getAppPath(), 'server-build'),
+			env: serverEnv(config, process.env),
+			cwd: paths.data,
+			readyTimeoutMs: 120_000,
+			log: serverLog
+		});
+		server = handle;
+		handle.onMessage(onServerMsg);
+		handle.onCall(onCall);
+		handle.exited.then((code) => onServerExit(handle, code));
+		/** @type {{ origin: string, schema: number }} */
+		let ready;
+		try {
+			ready = await handle.ready;
+		} catch (e) {
+			// Gone before anyone retries, so it can't still hold the lock.
+			await handle.stop(1_000, 2_000);
+			throw e;
+		}
+		origin = at;
+		running = handle;
+		phase = 'running';
+		await setSessionCookie(ses(), at, token);
+		try {
+			writeDiscovery(paths.discovery, { origin: at, app: id.productName, pid: process.pid, proof });
+		} catch (e) {
+			log(`[shell] discovery file not written: ${String(e)}`);
+		}
+		gotOrigin(at);
+		log(`[shell] ready at ${at} (data version ${ready.schema}) in ${Math.round(performance.now() - t0)} ms, ${Math.round(performance.now())} ms after launch`);
+		if (hidden && !keepAlive.length && !win) {
+			log('[shell] started at login with nothing to do; quitting');
+			return quit(0);
+		}
+		if (win && !win.isDestroyed()) await win.loadURL(at + samePath(cfg.lastPath)).catch((e) => log(`[window] ${String(e)}`));
+		else if (!hidden) showWindow();
+	}
+
+	/** A server that stops by itself after it was ready: start it again, a few times, then say so. @param {import('./server-host.js').ServerHandle} handle @param {number} code */
+	function onServerExit(handle, code) {
+		if (handle !== running || phase !== 'running') return;
+		running = null;
+		log(`[shell] the server stopped (exit ${code})`);
+		const now = Date.now();
+		crashes = [...crashes.filter((t) => now - t < 10 * 60_000), now];
+		const delay = [1_000, 5_000, 15_000][crashes.length - 1];
+		if (delay === undefined) return void fatal({ stage: 'crashed', message: `The server stopped ${crashes.length} times in 10 minutes (last exit ${code}).` });
+		phase = 'restarting';
+		setTimeout(() => void start(), delay);
+	}
+
+	/** Windows, then the server, then the discovery file; the exit code says how the server stopped. @param {number} [code] */
+	async function quit(code) {
+		if (phase === 'quitting') return;
+		phase = 'quitting';
+		const t0 = performance.now();
+		try {
+			await ses().flushStorageData();
+		} catch {
+			// Nothing to flush.
+		}
+		saveCfg();
+		await Promise.race([
+			Promise.all(BrowserWindow.getAllWindows().map((w) => new Promise((r) => (w.once('closed', () => r(null)), w.close())))),
+			new Promise((r) => setTimeout(r, QUIT.windowsMs))
+		]);
+		for (const w of BrowserWindow.getAllWindows()) w.destroy();
+		const how = server ? await server.stop(QUIT.serverMs, QUIT.killAfterMs) : 'clean';
+		removeDiscovery(paths.discovery);
 		const ms = Math.round(performance.now() - t0);
-		log(`[shell] server stopped with ${exitCode} in ${ms} ms`);
-		if (config.probeOut) writeFileSync(config.probeOut.replace(/\.json$/, '') + '.quit.json', JSON.stringify({ serverExit: exitCode, ms, checkpoint }, null, 2));
-		app.exit(exitCode === 0 ? 0 : KILLED);
-	});
-});
+		log(`[shell] quit: server ${how} in ${ms} ms`);
+		if (probeOut) writeFileSync(probeOut.replace(/\.json$/, '') + '.quit.json', JSON.stringify({ serverExit: how === 'clean' ? 0 : EXIT.killed, ms }, null, 2));
+		app.exit(code ?? (how === 'clean' ? EXIT.clean : EXIT.killed));
+	}
 
-// Signals from a terminal or a service manager take the same graceful path.
-for (const signal of /** @type {const} */ (['SIGTERM', 'SIGINT'])) process.on(signal, () => app.quit());
+	app.on('second-instance', () => app.isReady() && showWindow());
+	app.on('activate', () => app.isReady() && showWindow());
+	app.on('window-all-closed', () => {
+		if (phase === 'quitting') return;
+		// A Mac app stays in the Dock with no window; elsewhere it stays only for reminders.
+		if (os === 'darwin') return;
+		if (!keepAlive.length) return void app.quit();
+		if (!cfg.closeHintShown && Notification.isSupported()) {
+			cfg.closeHintShown = true;
+			saveCfg();
+			new Notification({ title: `${id.productName} is still running`, body: 'It keeps running in the tray so reminders can show. To quit, use the tray icon.' }).show();
+		}
+	});
+	app.on('before-quit', (e) => {
+		e.preventDefault();
+		void quit();
+	});
+	// A terminal's or service manager's stop takes the same way out.
+	for (const signal of /** @type {const} */ (['SIGTERM', 'SIGINT'])) process.on(signal, () => void quit());
+
+	app.whenReady().then(async () => {
+		secureSession(ses(), { origin: () => origin, downloads: app.getPath('downloads'), log });
+		Menu.setApplicationMenu(
+			Menu.buildFromTemplate(
+				toTemplate(menuRows({ os, productName: id.productName, devTools: id.devTools }), (action) => {
+					if (action === 'showData') void shell.openPath(paths.data);
+					else if (action === 'showLogs') void shell.openPath(paths.logs);
+					else if (action === 'restore') void restoreBackup(null);
+					else void shell.openExternal(LINKS[action]);
+				})
+			)
+		);
+		// The system is shutting down or the user is logging out: stop the server cleanly first.
+		powerMonitor.on('shutdown', function () {
+			// Electron passes an event (its types leave it out): preventDefault holds the shutdown until the quit ends.
+			/** @type {Electron.Event | undefined} */ (arguments[0])?.preventDefault();
+			void quit();
+		});
+		if (!hidden) showWindow();
+		await start();
+		if (probeOut && win) {
+			const w = win;
+			const { runProbe } = await import('./probe.js');
+			if (w.webContents.isLoading()) await Promise.race([new Promise((r) => w.webContents.once('did-stop-loading', () => r(null))), new Promise((r) => setTimeout(r, 10_000))]);
+			const result = await runProbe({ id, origin: /** @type {string} */ (origin), win: w, token, paths });
+			writeFileSync(probeOut, JSON.stringify(result, null, 2));
+			log(`[shell] probe written to ${probeOut}`);
+		}
+	});
+}

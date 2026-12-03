@@ -69,6 +69,19 @@ describe('the copies in the folder', () => {
 		expect((await backupNow(here)).error).toBe('');
 		expect(getBackupState().failed).toBeUndefined();
 	});
+	it('the default folder beside the database is made: a new install has none yet', async () => {
+		const backupsDir = join(dir, 'fresh-install', 'backups');
+		setConfigForTests({ ...getConfig(), backupsDir });
+		try {
+			await changePlan({ folder: backupsDir }, {}, here);
+			rmSync(backupsDir, { recursive: true });
+			const r = await runBackup(new Date('2030-03-01T00:00:00Z'));
+			expect(r.error).toBe('');
+			expect(readdirSync(backupsDir)).toEqual(['ittracks-backup-2030-03-01T00-00-00Z.db']);
+		} finally {
+			setConfigForTests(null);
+		}
+	});
 	it('back up now makes a new folder, with copies off', async () => {
 		const folder = join(dir, 'before-update');
 		await changePlan({ every: 0 }, {}, here);
