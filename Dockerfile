@@ -3,6 +3,8 @@ FROM node:22-alpine AS build
 WORKDIR /app
 RUN apk add --no-cache python3 make g++
 COPY package.json package-lock.json ./
+# The server image never runs the desktop app, so skip Electron's download.
+ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
 RUN npm ci
 COPY . .
 RUN npm run build && npm prune --omit=dev
