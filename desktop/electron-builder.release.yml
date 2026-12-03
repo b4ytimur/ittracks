@@ -1,0 +1,53 @@
+# The release build: the CI probe's packaging (electron-builder.yml) plus the release channel,
+# installers and the GitHub Releases feed the updater reads. Unsigned technical preview: macOS
+# ad-hoc signed and never notarized, Windows and Linux unsigned.
+#   npm run build && npx electron-builder --config desktop/electron-builder.release.yml --publish never
+extends: desktop/electron-builder.yml
+appId: io.github.b4ytimur.ittracks
+productName: ittracks
+# Read by desktop/identity.js: names, folders, ports and ids of the installed app.
+extraMetadata:
+  ittracksChannel: release
+  # The window's WM_CLASS matches the .desktop entry, so docks group the window with its launcher.
+  desktopName: ittracks.desktop
+artifactName: ittracks-${version}-${os}-${arch}.${ext}
+publish:
+  provider: github
+  owner: b4ytimur
+  repo: ittracks
+  # Draft first; a person publishes it once the smoke tests and a look at the files pass.
+  releaseType: draft
+mac:
+  icon: static/icon-512.png
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+dmg:
+  # Drag to Applications: an app run from the disk image or Downloads is moved to a random
+  # read-only path by macOS (App Translocation).
+  title: ittracks ${version}
+win:
+  icon: static/icon-512.png
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  # One click, for this user only: no admin prompt, nothing to answer.
+  oneClick: true
+  perMachine: false
+  # The data in %LOCALAPPDATA%\ittracks stays when the app is removed.
+  deleteAppDataOnUninstall: false
+  shortcutName: ittracks
+linux:
+  icon: static/icon-512.png
+  executableName: ittracks
+  syncDesktopName: true
+  category: Office
+  synopsis: Track habits on your own computer
+  description: A habit tracker that keeps its data on your own computer.
+  maintainer: ittracks (https://github.com/b4ytimur/ittracks/issues)
+  target:
+    - target: deb
+      arch: [x64]

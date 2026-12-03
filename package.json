@@ -1,7 +1,7 @@
 {
 	"name": "ittracks",
 	"private": true,
-	"version": "0.0.1",
+	"version": "1.0.0-beta.1",
 	"homepage": "https://github.com/b4ytimur/ittracks",
 	"repository": {
 		"type": "git",
@@ -43,6 +43,7 @@
 		"@types/markdown-it": "^14.2.0",
 		"better-sqlite3": "^13.2.0",
 		"drizzle-orm": "^0.45.4",
+		"electron-updater": "6.8.12",
 		"jstat": "^1.9.6",
 		"markdown-it": "^14.3.3",
 		"simple-statistics": "^8.0.0",

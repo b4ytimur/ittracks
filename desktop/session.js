@@ -28,6 +28,9 @@ export function secureSession(ses, { origin, downloads, log }) {
 			return false;
 		}
 	};
+	// Spell checking is off in the window; off here too, so Chromium never downloads dictionaries
+	// from Google (it does on Linux).
+	ses.setSpellCheckerEnabled(false);
 	ses.setPermissionRequestHandler((_wc, permission, done, details) => done(ALLOWED.has(permission) && own(details.requestingUrl)));
 	ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => ALLOWED.has(permission) && requestingOrigin === origin());
 	// Exports and backups save through the native dialog, starting in Downloads; anything else is cancelled.

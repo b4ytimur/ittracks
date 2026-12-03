@@ -1,0 +1,173 @@
+# The desktop release: builds the installers (macOS dmg and zip for arm64 and x64, ad-hoc signed;
+# Windows x64 NSIS; Linux x64 deb), installs each one on a clean runner and runs
+# desktop/ci/smoke.mjs on it, then puts everything in a draft GitHub release. A person looks at the
+# files and publishes it; the installed apps' updater reads the published release.
+#
+# A v* tag that matches package.json's version releases. A pull request that touches the release
+# files, or a manual run, builds and smoke-tests without releasing.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - desktop/electron-builder*.yml
+      - desktop/ci/**
+      - desktop/updater.js
+      - desktop/budgets.json
+      - package.json
+      - package-lock.json
+      - .github/workflows/release.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build ${{ matrix.os_name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Both Mac architectures in one run, so one latest-mac.yml lists them both.
+          - { os_name: mac, os: macos-26, args: --mac dmg zip --arm64 --x64 }
+          - { os_name: win, os: windows-2025, args: --win nsis --x64 }
+          - { os_name: linux, os: ubuntu-24.04, args: --linux deb --x64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: The tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          want="v$(node -p "require('./package.json').version")"
+          [ "$GITHUB_REF_NAME" = "$want" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json ($want)"; exit 1; }
+      - run: npm ci
+      - name: Native modules for the other Mac architecture
+        if: runner.os == 'macOS'
+        # better-sqlite3 ships every platform's prebuild; argon2 installs only this machine's.
+        run: |
+          v=$(node -p "require('@node-rs/argon2/package.json').optionalDependencies['@node-rs/argon2-darwin-x64']")
+          npm install --no-save --force "@node-rs/argon2-darwin-x64@$v"
+      - run: npm run build
+      - name: Package
+        run: npx electron-builder --config desktop/electron-builder.release.yml ${{ matrix.args }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os_name }}
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.zip
+            desktop/dist/*.exe
+            desktop/dist/*.deb
+            desktop/dist/*.blockmap
+            desktop/dist/latest*.yml
+          if-no-files-found: error
+          compression-level: 0
+
+  smoke:
+    name: smoke ${{ matrix.target }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: darwin-arm64, os: macos-26, from: mac, file: mac-arm64.dmg }
+          - { target: darwin-x64, os: macos-26-intel, from: mac, file: mac-x64.dmg }
+          - { target: win32-x64, os: windows-2025, from: win, file: win-x64.exe }
+          - { target: linux-x64, os: ubuntu-24.04, from: linux, file: linux-amd64.deb }
+    defaults:
+      run:
+        shell: bash
+    env:
+      OUT: ${{ github.workspace }}/smoke-out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ matrix.from }}
+          path: dist
+      - name: Install and smoke-test (macOS)
+        if: runner.os == 'macOS'
+        # Copied from the disk image into Applications, as the download page says. A file from an
+        # artifact has no quarantine flag, so the app launches; spctl still has to reject it.
+        run: |
+          dmg=$(ls dist/ittracks-*-${{ matrix.file }})
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          cp -R "$mnt/ittracks.app" /Applications/
+          hdiutil detach "$mnt"
+          # Gatekeeper on, in case the runner image turned assessments off.
+          if spctl --status | grep -q disabled; then sudo spctl --global-enable || sudo spctl --master-enable || true; fi
+          node desktop/ci/smoke.mjs --exe /Applications/ittracks.app/Contents/MacOS/ittracks --app /Applications/ittracks.app \
+            --target ${{ matrix.target }} --installer "$dmg" --installed /Applications/ittracks.app --out "$OUT"
+      - name: Install and smoke-test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        # The one-click installer, silently, for this user only.
+        run: |
+          $exe = (Get-ChildItem dist/ittracks-*-${{ matrix.file }}).FullName
+          Start-Process -FilePath $exe -ArgumentList '/S' -Wait
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\ittracks'
+          node desktop/ci/smoke.mjs --exe (Join-Path $app 'ittracks.exe') --target ${{ matrix.target }} --installer $exe --installed $app --out $env:OUT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install and smoke-test (Linux)
+        if: runner.os == 'Linux'
+        # As a person installs it, with Chromium's sandbox: the deb's AppArmor profile allows it.
+        run: |
+          deb=$(ls dist/ittracks-*-${{ matrix.file }})
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb "./$deb" > /dev/null
+          xvfb-run -a node desktop/ci/smoke.mjs --exe /opt/ittracks/ittracks \
+            --target ${{ matrix.target }} --installer "$deb" --installed /opt/ittracks --out "$OUT"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.target }}
+          path: |
+            ${{ env.OUT }}/smoke.json
+            ${{ env.OUT }}/app.log
+          if-no-files-found: warn
+
+  draft:
+    name: draft release
+    needs: smoke
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          pre=""
+          case "$version" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" --draft $pre --verify-tag \
+            --title "ittracks $version" --notes-file desktop/ci/release-notes.md dist/*

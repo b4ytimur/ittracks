@@ -17,11 +17,11 @@
 		},
 		"downloadMB": {
 			"target": 150,
-			"measure": "What a person downloads. Until installers exist: the macOS zip, and a tar.gz of the unpacked app elsewhere."
+			"measure": "What a person downloads: the dmg, the NSIS installer, the deb. The spike's baselines measured the macOS zip, and a tar.gz of the unpacked app elsewhere. A target named under targets has its own figure."
 		},
 		"installedMB": {
 			"target": 350,
-			"measure": "The unpacked app folder on disk."
+			"measure": "The installed app folder on disk. A target named under targets has its own figure."
 		},
 		"quitMs": {
 			"target": 3000,

@@ -131,6 +131,11 @@ describe('shell.json', () => {
 		expect(c).toMatchObject({ installId: 'keep-this-id', port: null, lastPath: '/', remindersAsked: true, window: { width: WINDOW_MIN.width, height: 780, x: 5, maximized: false } });
 		expect(readShellConfig('{"port": 28711}').port).toBe(28711);
 	});
+	it('keeps the last version that started, only when whole', () => {
+		expect(readShellConfig('{"lastGood": {"version": "1.0.0-beta.1", "schema": 24}}').lastGood).toEqual({ version: '1.0.0-beta.1', schema: 24 });
+		for (const bad of ['"1.0.0"', '{"version": "1.0.0"}', '{"version": 1, "schema": 2}', '{"version": "1.0.0", "schema": 2.5}']) expect(readShellConfig(`{"lastGood": ${bad}}`).lastGood).toBeNull();
+		expect(readShellConfig(null).lastGood).toBeNull();
+	});
 	it('only same-origin paths are kept', () => {
 		expect(samePath('/settings#reminders')).toBe('/settings#reminders');
 		for (const bad of ['//x', 'http://x/', '/\\x', '/a\nb', 7, null]) expect(samePath(bad)).toBe('/');
@@ -168,6 +173,19 @@ describe('dialogs', () => {
 		expect(fatalDialog({ stage: 'migrate', code: 'failed' }).title).toBe(FATAL['migrate/*'].title);
 		expect(fatalDialog({ stage: 'nowhere' }).title).toBe(FATAL['*'].title);
 		expect(fatalDialog({ stage: 'native', code: 'blocked' }).actions).toEqual(['quit']);
+	});
+	it('after an update, a stop this version may cause offers the version that worked', () => {
+		const d = fatalDialog({ stage: 'boot', code: 'error' }, { lastGood: '1.0.0-beta.1' });
+		expect(d.actions).toEqual(['retry', 'showLogs', 'report', 'previous', 'quit']);
+		expect(d.detail).toContain('Version 1.0.0-beta.1 worked with this data, and you can install it again.');
+		expect(fatalDialog({ stage: 'crashed' }, { lastGood: '1.0.0-beta.1' }).actions).toContain('previous');
+		// Not where the cause is outside the app.
+		for (const [stage, code] of [['lock', 'held'], ['port', ''], ['location', 'network'], ['data', 'EACCES'], ['open', 'disk-full']])
+			expect(fatalDialog({ stage, code }, { lastGood: '1.0.0-beta.1' }).actions).not.toContain('previous');
+		expect(fatalDialog({ stage: 'boot' }).actions).not.toContain('previous');
+	});
+	it('data from a newer version offers the newest version, or the copy from before that update', () => {
+		expect(fatalDialog({ stage: 'open', code: 'newer-data' }).actions).toEqual(['download', 'restore', 'quit']);
 	});
 	it('the newest copy is found by the moment in its name, of every kind', () => {
 		expect(newestCopy(['notes.txt', 'ittracks-backup-2026-11-30T08-00-00Z.db', 'ittracks-s0021-to-s0022-2026-12-01T09-00-00Z.db', 'ittracks-before-restore-2026-11-29T00-00-00Z.db', 'ittracks-backup-2026-12-02T00-00-00Z.db.partial'])).toEqual({ file: 'ittracks-s0021-to-s0022-2026-12-01T09-00-00Z.db', day: '2026-12-01' });
