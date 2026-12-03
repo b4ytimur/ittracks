@@ -77,7 +77,9 @@ npm run desktop    # build, then open the app in the desktop shell (a spike: des
 
 After changing `src/lib/server/db/schema.ts`, run `npm run db:generate` to create a migration. Migrations run automatically on startup.
 
-Planned work: [Desktop app and sync](docs/design/desktop-and-sync.md) is the design for a one-click desktop app with optional sync between devices. Only its first step is built: a spike in [desktop/](desktop/README.md) that runs the app in Electron and measures it ([results](docs/design/desktop-spike-results.md)).
+## Desktop app
+
+A technical preview runs ittracks as an app on macOS, Windows and Linux, with your data on your own computer and nothing to set up: [Desktop app](docs/desktop.md) has the downloads and install steps. [Desktop app and sync](docs/design/desktop-and-sync.md) is the design, including the optional sync between devices that comes later; the code is in [desktop/](desktop/README.md).
 
 ## Self-host
 

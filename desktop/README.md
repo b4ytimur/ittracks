@@ -1,12 +1,14 @@
 # Desktop shell
 
-The desktop app of [Desktop app and sync](../docs/design/desktop-and-sync.md): the unchanged server in an Electron utility process, behind one config (`ServerConfig`), with a shell that owns the window, the tray, notifications, dialogs and the server's lifetime. Installers, updates and the release workflow come next.
+The desktop app of [Desktop app and sync](../docs/design/desktop-and-sync.md): the unchanged server in an Electron utility process, behind one config (`ServerConfig`), with a shell that owns the window, the tray, notifications, dialogs, updates and the server's lifetime. How to install it: [Desktop app](../docs/desktop.md).
 
 ```sh
 npm run desktop                    # build the server, then open it in a desktop window (the dev build)
 node desktop/spike/run.mjs         # the CI probe, twice, on a fresh temp folder (after npm run build)
 npx electron-builder --config desktop/electron-builder.yml --dir   # an unpacked dev build in desktop/dist
 node desktop/spike/run.mjs --app <path to the packaged executable>
+npx electron-builder --config desktop/electron-builder.release.yml --linux deb --publish never   # a release installer
+node desktop/ci/smoke.mjs --exe /opt/ittracks/ittracks     # the release smoke test, on the installed app
 ```
 
 ## Who a build is
@@ -30,7 +32,7 @@ Every name, folder, id and port range follows from one channel (`identity.js`), 
 | Window profile and `shell.json` | `~/Library/Application Support/ittracks` | `%LOCALAPPDATA%\ittracks` | `~/.config/ittracks` |
 | Logs (`main.log`, `server.log`) | `~/Library/Logs/ittracks` | `%LOCALAPPDATA%\ittracks\logs` | `~/.local/state/ittracks/logs` |
 
-`shell.json` keeps the port, the window's size and place, the page last open and the one-time questions already asked. A data folder inside iCloud Drive, a cloud storage folder, OneDrive, a folder a sync app copies, or a network drive is refused at launch, because SQLite can be damaged there.
+`shell.json` keeps the port, the window's size and place, the page last open, the one-time questions already asked and `lastGood` (see Releases and updates). A data folder inside iCloud Drive, a cloud storage folder, OneDrive, a folder a sync app copies, or a network drive is refused at launch, because SQLite can be damaged there.
 
 ## How it fits together
 
@@ -46,7 +48,9 @@ Every name, folder, id and port range follows from one channel (`identity.js`), 
 | `notify.js`, `tray.js`, `login-item.js` | main | Reminders as OS notifications with Done, Minimum and Snooze; the tray while reminders are on; Start at login (Windows, Linux) |
 | `dialogs.js`, `restore.js`, `menu.js` | main | What a stop says and offers; putting a copy back; the menu as data |
 | `log.js`, `discovery.js` | main | Log files (home folder written as `~`); the file AI assistants find the app by |
+| `updater.js` | main | Updates from GitHub Releases: what each OS does and asks, as data, around electron-updater |
 | `probe.js`, `spike/run.mjs`, `spike/notify-stub.py` | main, Node, Linux CI | The CI probe and its driver; a stand-in notification service for headless runs |
+| `electron-builder.release.yml`, `ci/smoke.mjs`, `ci/release-notes.md` | CI | The installers; the smoke test each installed build passes; the draft release's text |
 
 The messages between the shell and the server are defined once, in `src/lib/host/protocol.ts`.
 
@@ -63,3 +67,9 @@ The messages between the shell and the server are defined once, in `src/lib/host
 ## The CI probe
 
 `spike/run.mjs` launches a dev build twice on a fresh folder (`--data-root`, `--probe`) and checks: the server starts in the utility process; the launch's cookie opens Today, no cookie gets 401, `/setup` 404; form posts from another site or port and a foreign `Host` get 403; a habit added and logged is still there after a relaunch, on the same port; the discovery file names the app and the server answers its proof; quitting exits 0 within 3 s, leaves no `-wal` and removes the discovery file. The **Desktop spike** workflow runs it on six targets (macOS arm64 and x64, ad-hoc signed; Windows x64 and arm64; Linux x64 and arm64). What slice 0 found: [Desktop spike results](../docs/design/desktop-spike-results.md).
+
+## Releases and updates
+
+`.github/workflows/release.yml` builds the installers on a `v*` tag that matches `package.json`'s version: macOS dmg and zip for arm64 and x64 (ad-hoc signed, both built on one runner so one `latest-mac.yml` lists them), Windows x64 NSIS (one click, for the user only) and Linux x64 deb. Each is installed on a clean runner and `ci/smoke.mjs` runs on it with a fresh home folder: it starts and writes the discovery file, answers its proof, gives 401 without the cookie and no `/setup`, listens in the release port range, quits with exit code 0 and an empty `-wal`, removes the discovery file, keeps its data in the release folder, and stays within the download and install sizes in `budgets.json`. On macOS it also checks that the ad-hoc signature is whole (`codesign --verify`, so macOS offers Open Anyway rather than calling the app damaged) and that Gatekeeper (`spctl`) rejects the build, so the install steps stay true; on Linux it runs with Chromium's sandbox, which the deb's AppArmor profile allows. Then the files go into a draft release, which a person publishes. A pull request that changes the release files runs the same builds and smoke tests without releasing.
+
+The updater (`updater.js`, only in an installed release build) checks 30 s after start, then daily. Windows asks to download, then to restart now or at quit; macOS (Squirrel.Mac refuses an ad-hoc signature) and the deb say an update exists and open its release page. Nothing downloads, installs or goes back a version by itself, and a prerelease build also sees prereleases. The install runs only after the server stopped cleanly; the new version's server copies the data into `backups/pre-update` before it migrates. `shell.json` keeps `lastGood`, the app and data version of the last start that reached ready: when a version that never started on this data stops, the dialog names the version that worked and offers its release page.

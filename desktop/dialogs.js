@@ -2,7 +2,7 @@
 // (stage and code) to the words and the buttons. Pure data plus one lookup, so a new failure is a
 // new row, and every row can be read and tested without Electron.
 
-/** @typedef {'quit' | 'retry' | 'showData' | 'showLogs' | 'restore' | 'report' | 'download'} DialogAction */
+/** @typedef {'quit' | 'retry' | 'showData' | 'showLogs' | 'restore' | 'report' | 'download' | 'previous'} DialogAction */
 
 /** Each button's words. Quit is always there and always last, so Escape quits. */
 export const BUTTONS = /** @type {const} */ ({
@@ -12,6 +12,7 @@ export const BUTTONS = /** @type {const} */ ({
 	showLogs: 'Show log files',
 	report: 'Report an issue',
 	download: 'Get the newest version',
+	previous: 'Get the version that worked',
 	quit: 'Quit'
 });
 
@@ -21,6 +22,8 @@ export const BUTTONS = /** @type {const} */ ({
  * @property {string} body       what happened and what to do, in a person's words
  * @property {DialogAction[]} actions  before Quit
  * @property {boolean} [newest]  add the line naming the newest copy of the data
+ * @property {boolean} [ownFault] a fault in this version may be the cause: after an update, offer the
+ *   version that worked before
  */
 
 /**
@@ -47,7 +50,8 @@ export const FATAL = Object.freeze({
 	'native/*': {
 		title: 'Part of ittracks is missing',
 		body: "A part ittracks needs to read its data couldn't be loaded. Install ittracks again; your data stays where it is.",
-		actions: ['download', 'showLogs']
+		actions: ['download', 'showLogs'],
+		ownFault: true
 	},
 	'listen/*': {
 		title: "ittracks couldn't start its local server",
@@ -92,8 +96,8 @@ export const FATAL = Object.freeze({
 	},
 	'open/newer-data': {
 		title: 'This data is from a newer ittracks',
-		body: "A newer version of ittracks has already updated this data, and this version can't read it safely. Install the newest version; nothing was changed.",
-		actions: ['download']
+		body: "A newer version of ittracks has already updated this data, and this version can't read it safely. Nothing was changed. Install the newest version, or put back the copy made before that update (in the pre-update folder).",
+		actions: ['download', 'restore']
 	},
 	'migrate/snapshot': {
 		title: "ittracks couldn't make a copy before updating your data",
@@ -108,23 +112,27 @@ export const FATAL = Object.freeze({
 	'migrate/edited-migration': {
 		title: "This data doesn't match this version of ittracks",
 		body: "The data was updated by a version of ittracks this one doesn't know. Install the newest version; nothing was changed.",
-		actions: ['download', 'report']
+		actions: ['download', 'report'],
+		ownFault: true
 	},
 	'migrate/*': {
 		title: "ittracks couldn't update your data",
 		body: 'Updating your data to this version failed, and nothing was changed. The copy made just before is in the backups folder.',
 		actions: ['restore', 'report', 'showLogs'],
-		newest: true
+		newest: true,
+		ownFault: true
 	},
 	'crashed/*': {
 		title: 'ittracks stopped working',
 		body: 'The part of ittracks that keeps your data stopped several times in a row. Your data is saved up to your last change.',
-		actions: ['retry', 'showLogs', 'report']
+		actions: ['retry', 'showLogs', 'report'],
+		ownFault: true
 	},
 	'*': {
 		title: "ittracks couldn't start",
 		body: 'Something went wrong while ittracks was starting. The log files say what happened.',
-		actions: ['retry', 'showLogs', 'report']
+		actions: ['retry', 'showLogs', 'report'],
+		ownFault: true
 	}
 });
 
@@ -140,19 +148,23 @@ export const FATAL = Object.freeze({
 /**
  * The dialog for a stop.
  * @param {{ stage?: string, code?: string, message?: string }} err
- * @param {{ newest?: string | null }} [ctx] newest: the date of the newest copy of the data, YYYY-MM-DD
+ * @param {{ newest?: string | null, lastGood?: string | null }} [ctx]
+ *   newest: the date of the newest copy of the data, YYYY-MM-DD; lastGood: the last other version
+ *   that started on this data, when this version never has (after an update)
  * @returns {FatalDialog}
  */
-export function fatalDialog(err, { newest = null } = {}) {
+export function fatalDialog(err, { newest = null, lastGood = null } = {}) {
 	const stage = err.stage ?? 'boot';
 	const row = FATAL[`${stage}/${err.code ?? ''}`] ?? FATAL[`${stage}/*`] ?? FATAL['*'];
 	const copy = row.newest ? (newest ? ` The newest copy of your data is from ${newest}.` : ' No copy of your data was found in the backups folder.') : '';
+	const back = row.ownFault && lastGood;
+	const previous = back ? ` Version ${lastGood} worked with this data, and you can install it again.` : '';
 	/** @type {DialogAction[]} */
-	const actions = [...row.actions.filter((a) => a !== 'quit'), 'quit'];
+	const actions = [...row.actions.filter((a) => a !== 'quit'), ...(back ? /** @type {const} */ (['previous']) : []), 'quit'];
 	return {
 		title: row.title,
 		message: row.title,
-		detail: `${row.body}${copy}\n\n${err.message ?? ''}`.trim() + `\n(${stage}${err.code ? `, ${err.code}` : ''})`,
+		detail: `${row.body}${copy}${previous}\n\n${err.message ?? ''}`.trim() + `\n(${stage}${err.code ? `, ${err.code}` : ''})`,
 		actions,
 		buttons: actions.map((a) => BUTTONS[a])
 	};

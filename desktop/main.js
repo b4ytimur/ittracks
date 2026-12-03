@@ -5,6 +5,7 @@
 import { app, BrowserWindow, dialog, Menu, nativeImage, Notification, powerMonitor, session, shell } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
 import { accessSync, constants, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,7 @@ import { desktopServerConfig, HOST, originOf, serverEnv } from './server-config.
 import { EXIT, QUIT, startServer } from './server-host.js';
 import { fatalDialog, newestCopy, restoreConfirm } from './dialogs.js';
 import { restoreFiles } from './restore.js';
+import { createUpdater, updatePolicy } from './updater.js';
 import { menuRows, toTemplate } from './menu.js';
 import { openLog } from './log.js';
 import { removeDiscovery, writeDiscovery } from './discovery.js';
@@ -39,6 +41,9 @@ const testArg = (name) => (id.dataRoot ? (process.argv.find((a) => a.startsWith(
 const dataRoot = testArg('data-root');
 const probeOut = dataRoot ? testArg('probe') : null;
 const hidden = process.argv.includes(HIDDEN_ARG);
+/** Only an installed release build updates itself. */
+const policy = app.isPackaged && channelOf(pkg) === 'release' ? updatePolicy(os) : null;
+const version = app.getVersion();
 
 // Paths: shell.json first (its place never depends on the data folder), then the data folder it names.
 const firstPaths = resolvePaths(os, process.env, home, { channel: channelOf(pkg), dataRoot });
@@ -92,6 +97,8 @@ function run() {
 	let phase = /** @type {'starting' | 'running' | 'restarting' | 'quitting'} */ ('starting');
 	/** @type {number[]} */
 	let crashes = [];
+	/** @type {ReturnType<typeof createUpdater> | null} */
+	let updater = null;
 
 	const ses = () => session.fromPartition(PARTITION);
 	const icon = join(app.getAppPath(), 'server-build', 'client', 'icon-192.png');
@@ -236,7 +243,9 @@ function run() {
 				return [];
 			}
 		});
-		const d = fatalDialog(err, { newest: newestCopy(names)?.day ?? null });
+		// A version that never started on this data, after one that did: probably an update.
+		const lastGood = cfg.lastGood && cfg.lastGood.version !== version ? cfg.lastGood.version : null;
+		const d = fatalDialog(err, { newest: newestCopy(names)?.day ?? null, lastGood });
 		for (;;) {
 			const { response } = await dialog.showMessageBox({ type: 'error', title: id.productName, message: d.message, detail: d.detail, buttons: d.buttons, defaultId: 0, cancelId: d.buttons.length - 1, noLink: true });
 			const action = d.actions[response] ?? 'quit';
@@ -249,6 +258,7 @@ function run() {
 			if (action === 'showData') void shell.openPath(paths.data);
 			if (action === 'showLogs') void shell.openPath(paths.logs);
 			if (action === 'report' || action === 'download') void shell.openExternal(LINKS[action]);
+			if (action === 'previous') void shell.openExternal(`${SITE}/releases/tag/v${lastGood}`);
 		}
 	}
 
@@ -329,6 +339,8 @@ function run() {
 			log(`[shell] discovery file not written: ${String(e)}`);
 		}
 		gotOrigin(at);
+		cfg.lastGood = { version, schema: ready.schema };
+		saveCfg();
 		log(`[shell] ready at ${at} (data version ${ready.schema}) in ${Math.round(performance.now() - t0)} ms, ${Math.round(performance.now())} ms after launch`);
 		if (hidden && !keepAlive.length && !win) {
 			log('[shell] started at login with nothing to do; quitting');
@@ -369,6 +381,13 @@ function run() {
 		for (const w of BrowserWindow.getAllWindows()) w.destroy();
 		const how = server ? await server.stop(QUIT.serverMs, QUIT.killAfterMs) : 'clean';
 		removeDiscovery(paths.discovery);
+		// An update waiting for this quit installs only after the server stopped cleanly. The new
+		// version's server copies the data before it changes it (pre-update).
+		const next = updater?.pending();
+		if (next && how === 'clean') {
+			log(`[update] installing ${next}`);
+			updater?.install();
+		} else if (next) log(`[update] ${next} waits for the next quit: the server did not stop cleanly`);
 		const ms = Math.round(performance.now() - t0);
 		log(`[shell] quit: server ${how} in ${ms} ms`);
 		if (probeOut) writeFileSync(probeOut.replace(/\.json$/, '') + '.quit.json', JSON.stringify({ serverExit: how === 'clean' ? 0 : EXIT.killed, ms }, null, 2));
@@ -396,7 +415,8 @@ function run() {
 	for (const signal of /** @type {const} */ (['SIGTERM', 'SIGINT'])) process.on(signal, () => void quit());
 
 	app.whenReady().then(async () => {
-		secureSession(ses(), { origin: () => origin, downloads: app.getPath('downloads'), log });
+		session.defaultSession.setSpellCheckerEnabled(false);
+		secureSession(ses(), { origin: () => origin, downloads: downloadsDir(), log });
 		Menu.setApplicationMenu(
 			Menu.buildFromTemplate(
 				toTemplate(menuRows({ os, productName: id.productName, devTools: id.devTools }), (action) => {
@@ -415,6 +435,24 @@ function run() {
 		});
 		if (!hidden) showWindow();
 		await start();
+		if (policy) {
+			try {
+				const { autoUpdater } = createRequire(import.meta.url)('electron-updater');
+				updater = createUpdater({
+					autoUpdater,
+					policy,
+					version,
+					productName: id.productName,
+					ask: async (q) => (await dialog.showMessageBox({ type: 'info', ...q })).response,
+					openDownload: (v) => void shell.openExternal(`${SITE}/releases/tag/v${v}`),
+					restart: () => app.quit(),
+					log
+				});
+				updater.start();
+			} catch (e) {
+				log(`[update] not started: ${String(e)}`);
+			}
+		}
 		if (probeOut && win) {
 			const w = win;
 			const { runProbe } = await import('./probe.js');
@@ -423,5 +461,19 @@ function run() {
 			writeFileSync(probeOut, JSON.stringify(result, null, 2));
 			log(`[shell] probe written to ${probeOut}`);
 		}
+	}).catch((e) => {
+		// A fault in the shell itself before the server started: say so rather than run with no window.
+		log(`[shell] ${String(/** @type {Error} */ (e)?.stack ?? e)}`);
+		return fatal({ stage: 'shell', message: String(/** @type {Error} */ (e)?.message ?? e) });
 	});
+
+	/** Where downloads are saved first. Windows can fail to name the Downloads folder (a redirected or missing profile folder): then the home folder. */
+	function downloadsDir() {
+		try {
+			return app.getPath('downloads');
+		} catch (e) {
+			log(`[shell] no Downloads folder (${String(e)}); saving to ${home} first`);
+			return home;
+		}
+	}
 }

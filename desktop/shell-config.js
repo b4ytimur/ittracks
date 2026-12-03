@@ -24,6 +24,8 @@ import { dirname } from 'node:path';
  * @property {string} lastPath       the page to open next time, a same-origin path
  * @property {boolean} closeHintShown
  * @property {boolean} remindersAsked the one question the first reminder brings (Start at login, or Allow on a Mac)
+ * @property {{ version: string, schema: number } | null} lastGood  the app version and data version of
+ *   the last start that reached ready; after an update that fails, the app offers that version
  */
 
 export const WINDOW_DEFAULT = Object.freeze({ width: 1100, height: 780, maximized: false, fullScreen: false });
@@ -66,7 +68,9 @@ export function readShellConfig(text) {
 		},
 		lastPath: samePath(raw.lastPath),
 		closeHintShown: bool(raw.closeHintShown),
-		remindersAsked: bool(raw.remindersAsked)
+		remindersAsked: bool(raw.remindersAsked),
+		lastGood:
+			raw.lastGood && typeof raw.lastGood.version === 'string' && Number.isInteger(raw.lastGood.schema) ? { version: raw.lastGood.version, schema: raw.lastGood.schema } : null
 	};
 }
 
