@@ -15,6 +15,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: desktop-spike-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   probe:
     name: ${{ matrix.target }}
@@ -56,7 +60,8 @@ jobs:
             codesign -dv --verbose=2 "${{ matrix.app }}" > "$OUT/codesign.txt" 2>&1 || true
           else
             # A tarball keeps the executable bits that an artifact zip would drop.
-            tar -czf "$OUT/ittracks-dev-${{ matrix.target }}.tar.gz" -C "${{ matrix.app }}" .
+            # --force-local: Git Bash's tar would read "D:\..." as a remote host.
+            tar --force-local -czf "$OUT/ittracks-dev-${{ matrix.target }}.tar.gz" -C "${{ matrix.app }}" .
           fi
           echo "file=$(ls "$OUT"/ittracks-dev-*)" >> "$GITHUB_OUTPUT"
 
