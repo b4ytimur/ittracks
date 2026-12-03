@@ -83,6 +83,21 @@ async function forms(origin) {
 }
 
 /**
+ * Runs a script in the page, retrying while a navigation replaces the page under it.
+ * @param {Electron.WebContents} wc @param {string} code
+ */
+async function evalInPage(wc, code, tries = 3) {
+	for (let i = 1; ; i++) {
+		try {
+			return await wc.executeJavaScript(code);
+		} catch (e) {
+			if (i >= tries) throw e;
+			await new Promise((r) => setTimeout(r, 750));
+		}
+	}
+}
+
+/**
  * Signs in through the window's own login form, as a person would, and reports what the
  * browser side can do: the cookie and CSRF check in real Chromium, and Web Push.
  * @param {Electron.BrowserWindow} win
@@ -101,8 +116,16 @@ async function windowChecks(win, origin) {
 		setTimeout(() => resolve(null), 15_000);
 	});
 	// Reload: the window opened before the form checks created the account.
-	await wc.loadURL(`${origin}/`);
-	const startUrl = wc.getURL();
+	/** @type {string | null} */
+	let loadError = null;
+	try {
+		await wc.loadURL(`${origin}/`);
+	} catch (e) {
+		// Recorded rather than thrown: an aborted load can still end on a usable page.
+		loadError = String(e);
+		await new Promise((r) => setTimeout(r, 1000));
+	}
+	const startUrl = wc.getURL() || `${origin}/`;
 	// After a relaunch the window's own session cookie may still be valid: then it opens on
 	// Today and there is no form to fill.
 	const needsLogin = new URL(startUrl).pathname === '/login';
@@ -116,8 +139,8 @@ async function windowChecks(win, origin) {
 	const landedAt = needsLogin ? await landed : startUrl;
 	// Today renders after the navigation; give it a moment to hydrate.
 	await new Promise((r) => setTimeout(r, 1500));
-	const seesHabit = await wc.executeJavaScript(`document.body.innerText.includes(${JSON.stringify(PROBE_HABIT)})`);
-	const push = await wc.executeJavaScript(`(async () => {
+	const seesHabit = await evalInPage(wc, `document.body.innerText.includes(${JSON.stringify(PROBE_HABIT)})`);
+	const push = await evalInPage(wc, `(async () => {
 		const out = {
 			serviceWorker: 'serviceWorker' in navigator,
 			pushManager: 'PushManager' in window,
@@ -138,7 +161,7 @@ async function windowChecks(win, origin) {
 		}
 		return out;
 	})()`);
-	return { startUrl, signedInBy: needsLogin ? 'login form' : 'saved session', landedAt, seesHabit, push };
+	return { startUrl, loadError, signedInBy: needsLogin ? 'login form' : 'saved session', landedAt, seesHabit, push };
 }
 
 /** PSS in MB from /proc on Linux; other OSes report only the working set. */

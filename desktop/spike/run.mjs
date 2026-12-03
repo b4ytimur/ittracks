@@ -174,7 +174,7 @@ const checks = [
 	{ name: 'forms: a same-origin form post saves (303)', required: true, pass: r1.forms?.ownStatus === 303 && r1.forms?.signedIn === true, detail: r1.forms },
 	{ name: 'forms: the same post from http://evil.example gets 403', required: true, pass: r1.forms?.evilStatus === 403 && r2.forms?.evilStatus === 403, detail: [r1.forms?.evilStatus, r2.forms?.evilStatus] },
 	{ name: 'relaunch: the logged habit is still there', required: true, pass: r1.forms?.habit?.logged === true && r2.forms?.phase === 'relaunch' && r2.forms?.habit?.logsFound >= 1, detail: r2.forms },
-	{ name: 'window: signs in through the page and shows Today with the habit', required: true, pass: path(r1.window?.landedAt) === '/' && r1.window?.seesHabit === true, detail: r1.window && { landedAt: r1.window.landedAt, seesHabit: r1.window.seesHabit } },
+	{ name: 'window: signs in through the page and shows Today with the habit', required: true, pass: path(r1.window?.landedAt) === '/' && r1.window?.seesHabit === true, detail: r1.window && (r1.window.error ?? { startUrl: r1.window.startUrl, loadError: r1.window.loadError, landedAt: r1.window.landedAt, seesHabit: r1.window.seesHabit }) },
 	{ name: 'window: the session survives a relaunch', required: false, pass: r2.window?.signedInBy === 'saved session', detail: r2.window?.signedInBy },
 	{ name: 'quit: graceful stop, exit code 0, within 3 s', required: true, pass: [first, second].every(({ quit: { exitCode, ms } }) => exitCode === 0 && typeof ms === 'number' && ms <= 3000), detail: [first.quit, second.quit].map((q) => ({ exitCode: q.exitCode, ms: q.ms })) },
 	{ name: 'quit: the -wal file is empty or gone', required: true, pass: [first, second].every((r) => !r.quit.walBytes), detail: [first.quit.walBytes, second.quit.walBytes] },
@@ -183,6 +183,11 @@ const checks = [
 	{ name: 'web push: a subscription works', required: false, pass: r1.window?.push?.subscribe === 'ok', detail: r1.window?.push },
 	{ name: 'cdp: the remote debugging port answers', required: false, pass: second.cdp?.answered === true, detail: second.cdp }
 ];
+
+/** Probe steps that threw, by run, so a CI log alone shows why a check failed. */
+const stepErrors = Object.fromEntries(
+	[r1, r2].map((r, i) => [`run${i + 1}`, Object.fromEntries(Object.entries(r).filter(([, v]) => v && typeof v === 'object' && 'error' in v && !('outcome' in v)).map(([k, v]) => [k, v.error]))])
+);
 
 const summary = {
 	target: r1.target ?? `${process.platform}-${process.arch}`,
@@ -201,10 +206,16 @@ const summary = {
 		archiveMB: opt('--archive') ? mb(sizeOf(/** @type {string} */ (opt('--archive')))) : null
 	},
 	checks,
+	stepErrors,
 	ok: checks.every((c) => c.pass || !c.required)
 };
 writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 2));
 console.log(JSON.stringify(summary, null, 2));
+if (!summary.ok)
+	for (const n of [1, 2]) {
+		const file = join(out, `app-${n}.log`);
+		if (existsSync(file)) console.log(`\n--- app-${n}.log (last 40 lines)\n${readFileSync(file, 'utf8').split('\n').slice(-40).join('\n')}`);
+	}
 if (process.env.GITHUB_STEP_SUMMARY) {
 	const rows = checks.map((c) => `| ${c.pass ? 'pass' : c.required ? '**FAIL**' : 'no'} | ${c.name}${c.required ? '' : ' (recorded)'} |`);
 	appendFileSync(
