@@ -4,6 +4,7 @@
 	import Band from '$lib/ui/Band.svelte';
 	import { showToast } from '$lib/toast.svelte';
 	import { discard, outbox, retry, startOutbox } from '$lib/outbox.svelte';
+	import { online as reachable, subscribe } from '$lib/reachability';
 
 	let { data, children } = $props();
 
@@ -33,18 +34,14 @@
 	const account = $derived(data.account!.id);
 	let online = $state(true);
 	$effect(() => {
-		online = navigator.onLine;
-		const up = () => (online = true);
-		const down = () => (online = false);
-		window.addEventListener('online', up);
-		window.addEventListener('offline', down);
+		online = reachable();
+		const unsubscribe = subscribe((up) => (online = up));
 		const stop = startOutbox(account, (n) => {
 			showToast(`Synced ${n} saved ${n === 1 ? 'change' : 'changes'}.`);
 			invalidateAll();
 		});
 		return () => {
-			window.removeEventListener('online', up);
-			window.removeEventListener('offline', down);
+			unsubscribe();
 			stop();
 		};
 	});

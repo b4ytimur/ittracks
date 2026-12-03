@@ -64,6 +64,7 @@ ORIGIN=https://habits.tail1234.ts.net
 
 - `BIND_ADDRESS=127.0.0.1` makes Docker open the app's port on the server itself only, where Tailscale reaches it. Without it, Docker opens port 3000 on every network the machine is on. On a VPS that is the internet, and Docker's ports get past firewalls such as ufw.
 - `ORIGIN` is the address you open the app at. Signing in, links and the AI assistant setup use it.
+- Optional: `ALLOWED_HOSTS=habits.tail1234.ts.net` makes the server answer only to that host name (and `ORIGIN`'s), which protects it against DNS rebinding: a web page that points its own name at your server. List several with commas, with a port where it isn't 80 or 443. Behind nginx or another proxy, pass the original host on (`proxy_set_header Host $host;`). A refused host gets "This ittracks server doesn't answer to that address", and the server log names the host to add.
 
 Then start it:
 

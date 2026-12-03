@@ -16,11 +16,11 @@ ENV NODE_ENV=production \
     DATABASE_PATH=/data/ittracks.db \
     BODY_SIZE_LIMIT=50M \
     PORT=3000
-COPY --from=build /app/build ./build
+COPY --from=build /app/server-build ./server-build
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/drizzle ./drizzle
 COPY scripts ./scripts
 COPY package.json ./
 VOLUME /data
 EXPOSE 3000
-CMD ["node", "build"]
+CMD ["node", "server-build"]

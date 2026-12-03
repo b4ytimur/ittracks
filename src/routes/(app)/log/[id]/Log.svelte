@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { onMount, tick, untrack } from 'svelte';
 	import { online } from 'svelte/reactivity/window';
+	import { isLoopback, online as reachable } from '$lib/reachability';
 	import Timer from './Timer.svelte';
 	import Place from '$lib/log/Place.svelte';
 	import EditPlaces, { type EditPlace } from '$lib/log/EditPlaces.svelte';
@@ -52,7 +53,7 @@
 	/** A Task whose fields and last time this page holds, so a swap to it can show at once, also offline. */
 	const onDevice = (id: string) => data.alts[id] ?? data.items.find((x) => x.depth === 0 && x.kids === 0 && x.task?.id === id);
 	/** A Task a swap can't reach now: offline, and its fields aren't on this device ("Needs a connection"). Never on the server. */
-	const away = (id: string) => online.current === false && !onDevice(id)?.task;
+	const away = (id: string) => !isLoopback() && online.current === false && !onDevice(id)?.task;
 	/** Swaps that wait to be sent (made offline), by Slot: shown at once, until they sync. */
 	const offlinePicks = $derived(waitingSwaps(outbox.items, `/log/${data.occurrence.id}?/swap`));
 	/** The places in the log: the server's, with a swap made offline in place of its Slot's Task (and its parts). */
@@ -1497,7 +1498,7 @@
 			endRest();
 			dropAutosave();
 			// Offline, or behind what still waits from offline (a swap): it waits too, so it comes after.
-			if (!navigator.onLine || !(await sendAhead(saveUrl(), []))) {
+			if (!reachable() || !(await sendAhead(saveUrl(), []))) {
 				cancel();
 				enqueue(saveUrl(), [['payload', payload(true, true)]], data.habitName);
 				clearDraft();

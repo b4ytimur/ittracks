@@ -26,7 +26,8 @@ const now: Now = {
 	habits: 0,
 	keys: [],
 	backup: { plan: { every: 0, folder: '/data/backups', keep: 30 }, state: {} },
-	waiting: 0
+	waiting: 0,
+	local: false
 };
 const words = (id: string, o: Partial<Now> = {}) => settingGroups({ ...now, ...o }).flatMap((g) => g.lines).find((l) => l.id === id)!.words;
 
@@ -51,6 +52,12 @@ describe('the words of a setting', () => {
 		expect(Object.keys(FEATURE_HIDES).sort()).toEqual(Object.keys(FEATURES).sort());
 		const ids = settingGroups(now).flatMap((g) => g.lines.map((l) => l.id));
 		expect(new Set(ids).size).toBe(ids.length);
+	});
+	it('the desktop app has no password or log out, and keeps its copies on this computer', () => {
+		const groups = settingGroups({ ...now, local: true });
+		expect(groups.map((g) => g.id)).not.toContain('account');
+		expect(groups.flatMap((g) => g.lines).find((l) => l.id === 'backups')!.says).toMatch(/on this computer/);
+		expect(settingGroups(now).flatMap((g) => g.lines).find((l) => l.id === 'backups')!.says).toMatch(/on the server/);
 	});
 	it('finds a line by every word typed, in any order', () => {
 		expect(matches('back DAYS', 'Logging past days', 'Up to a week back')).toBe(true);

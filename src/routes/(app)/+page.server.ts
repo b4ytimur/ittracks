@@ -10,6 +10,7 @@ import { takeFlash } from '$lib/server/flash';
 import { listHabits } from '$lib/server/repo/habits';
 import { PAGE_PATH, isHidden } from '$lib/views';
 import { getDayNote } from '$lib/server/journal';
+import { finishFirstRun, showFirstRun } from '$lib/server/onboarding';
 import { daysData } from '$lib/server/days';
 import { listAreas } from '$lib/server/repo/areas';
 import type { Level } from '$lib/engine/streak';
@@ -78,6 +79,7 @@ export const load: PageServerLoad = ({ locals, cookies, url, request }) => {
 		finished: url.searchParams.get('finished'),
 		prep: past ? [] : loadPrep(accountId, today),
 		// Asked the first time it matters: after midnight, before most days start, with something to log.
+		firstRun: !past && showFirstRun(),
 		askDay: !past && settings.dayStart === undefined && timeIn(tz || settings.timeZone) < LATE && listHabits(accountId).length > 0,
 		packs: getPacks(accountId),
 		habitCount: listHabits(accountId).length,
@@ -151,6 +153,10 @@ function answer<T>(run: () => T) {
 }
 
 export const actions: Actions = {
+	/** The first-run greeting, put away. */
+	firstRunDone: async () => {
+		finishFirstRun();
+	},
 	/** Mark a habit with nothing to log as done, straight from Today. */
 	done: async ({ request, locals, cookies }) => {
 		const f = await request.formData();

@@ -656,6 +656,17 @@
 	</div>
 {/if}
 
+<!-- The desktop app's first run: nothing to set up, and the way to bring data from a server. -->
+{#if data.firstRun}
+	<div class="notice" role="note">
+		<span class="notice-text">Your habits stay on this computer. Already use ittracks on a server? Bring your data: download it there under Settings → Data, then restore it here.</span>
+		<span class="notice-acts"
+			><a class="quiet" href="/settings?g=data#restore">Bring your data</a>
+			<form method="POST" action="?/firstRunDone" use:enhance><button class="quiet">Got it</button></form></span
+		>
+	</div>
+{/if}
+
 {#if data.askDay}
 	<div class="notice" role="note">
 		<span class="notice-text">It is past midnight. Is it still {yesterdayName} for you? What you log now counts for that day then.{#if problem} <span class="error">{problem}</span>{/if}</span>

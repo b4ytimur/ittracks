@@ -7,8 +7,9 @@ import { checkViews } from '$lib/rules/views';
 import { db } from '$lib/server/db';
 import { account, habit, metric, slot, tag, task, taskTag, variant } from '$lib/server/db/schema';
 import { ActionError, ALL_SCOPES, appActor, SCOPES, type Scope } from '$lib/server/core/actor';
-import { backupNow, changePlan, getBackupState, getPlan, inContainer, readChange } from '$lib/server/backups';
+import { backupNow, changePlan, getBackupState, getPlan, inContainer, keepBeforeRestore, readChange } from '$lib/server/backups';
 import { importReplace, keepTimeZone, readExport } from '$lib/server/core/export';
+import { finishFirstRun } from '$lib/server/onboarding';
 import { createKey, listKeys, revokeKey } from '$lib/server/core/tokens';
 import { publicKey, sendToAccount, subscriptionCount } from '$lib/server/push';
 import { listHabits } from '$lib/server/repo/habits';
@@ -194,10 +195,21 @@ export const actions: Actions = {
 		const got = await fileFrom(request);
 		if ('error' in got) return fail(400, { error: got.error });
 		if (got.form.get('confirm') !== 'yes') return fail(400, { error: 'This replaces your data, and that was not confirmed.' });
+		// Checked before the copy, so a file that can't be read leaves no copy behind.
+		const read = readExport(got.raw);
+		if ('error' in read) return fail(400, { error: read.error });
+		let kept: string;
+		try {
+			kept = await keepBeforeRestore();
+		} catch (e) {
+			return fail(500, { error: `ittracks couldn't keep a copy of your current data, so nothing was replaced. ${(e as Error).message}` });
+		}
 		try {
 			const r = importReplace(appActor(locals.account!.id, cookies.get('tz')), got.raw);
 			keepTimeZone(locals.account!.id, cookies.get('tz'));
-			return { imported: r.counts, renumbered: r.renumbered };
+			// Data brought in from a server: the first-run greeting has done its job.
+			finishFirstRun();
+			return { imported: r.counts, renumbered: r.renumbered, kept };
 		} catch (e) {
 			if (e instanceof ActionError) return fail(400, { error: e.message });
 			throw e;

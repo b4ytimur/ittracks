@@ -2,6 +2,7 @@
 	// Your measures, each a line inside the line. A formula that doesn't read is not saved, and says
 	// why; one that names a field nobody has is, and says that it counts nothing until one does.
 	import { invalidateAll } from '$app/navigation';
+	import { online } from '$lib/reachability';
 	import SaidLine from '$lib/detail/SaidLine.svelte';
 	import { statsOp } from '$lib/stats/client';
 	import { compile, fieldsOf, FormulaError, FUNCTIONS, formulaProblem } from '$lib/stats/formula';
@@ -44,7 +45,7 @@
 		try {
 			await statsOp({ op: 'measure.save', measure: m });
 		} catch (e) {
-			problem[m.id] = navigator.onLine ? (e as Error).message : 'Not saved. Are you online?';
+			problem[m.id] = online() ? (e as Error).message : 'Not saved. Are you online?';
 			return false;
 		}
 		await invalidateAll();

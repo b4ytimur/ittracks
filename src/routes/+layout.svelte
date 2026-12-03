@@ -1,8 +1,22 @@
 <script lang="ts">
 	import '../app.css';
+	import { dev } from '$app/environment';
 	import favicon from '$lib/assets/favicon.svg';
+	import { setReachability } from '$lib/reachability';
 
-	let { children } = $props();
+	let { data, children } = $props();
+
+	// Set before any child page runs, so the first save already knows where the server is.
+	// svelte-ignore state_referenced_locally
+	setReachability(data.client.reachability);
+
+	// The service worker keeps pages working offline. A server on this computer needs none, and one
+	// left over from an earlier run is removed, so it never serves stale pages.
+	$effect(() => {
+		if (!('serviceWorker' in navigator)) return;
+		if (data.client.offlineCache) navigator.serviceWorker.register('/service-worker.js', { type: dev ? 'module' : 'classic' });
+		else navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister()));
+	});
 
 	// Tell the server the browser's time zone, so "today" matches the user's calendar.
 	$effect(() => {

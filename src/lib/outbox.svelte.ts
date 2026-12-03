@@ -3,6 +3,7 @@
 // entries, a status), so sending one twice does no harm. What an answer means is in queue.ts.
 import { untrack } from 'svelte';
 import { browser } from '$app/environment';
+import { online, subscribe } from './reachability';
 import { ahead, keyOf, overriding, readAnswer, sendAll, type Answer, type Queued } from './queue';
 
 export type { Queued } from './queue';
@@ -91,7 +92,7 @@ export async function sendAhead(url: string, fields: [string, string][]): Promis
 
 /** Send what is waiting. Stops at the first network failure and tries again later. */
 export async function flush(): Promise<number> {
-	if (!browser || outbox.syncing || !navigator.onLine || !read().length) return 0;
+	if (!browser || outbox.syncing || !online() || !read().length) return 0;
 	outbox.syncing = true;
 	try {
 		return await sendAll({ read, write }, post, (q) => sending.has(keyOf(q)));
@@ -146,14 +147,14 @@ export function startOutbox(accountId: string, onSent: (n: number) => void) {
 	// something still waiting that is a round without pause.
 	const go = () => untrack(() => flush().then((n) => n && onSent(n)));
 	untrack(() => openOutbox(accountId));
-	window.addEventListener('online', go);
+	const unsubscribe = subscribe((up) => up && go());
 	const t = setInterval(go, 30_000);
 	go();
 	return () => {
-		window.removeEventListener('online', go);
+		unsubscribe();
 		clearInterval(t);
 	};
 }
 
 /** Is this error what fetch throws when there is no connection? */
-export const isOffline = (e: unknown) => !navigator.onLine || e instanceof TypeError;
+export const isOffline = (e: unknown) => !online() || e instanceof TypeError;

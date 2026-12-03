@@ -10,6 +10,8 @@ node_modules
 .wrangler
 /.svelte-kit
 /build
+/server-build
+/dist-desktop
 /dist
 *.tsbuildinfo
 __pycache__/

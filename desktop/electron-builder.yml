@@ -9,7 +9,7 @@ directories:
 files:
   - package.json
   - desktop/*.js
-  - build/**
+  - server-build/**
   - "!**/*.map"
 # The server reads ./drizzle from its working directory, which can't be inside the asar.
 extraResources:
