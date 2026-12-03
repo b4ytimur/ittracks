@@ -1,0 +1,108 @@
+# The desktop spike: builds the unsigned desktop app natively on six OS/architecture targets
+# and runs desktop/spike/run.mjs on each build (native modules, forms, relaunch, graceful quit,
+# notifications, size, memory, cold start). macOS builds are ad-hoc signed.
+name: Desktop spike
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - desktop/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/desktop-spike.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-spike-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: mac-arm64, os: macos-26, args: --mac zip --arm64, app: 'desktop/dist/mac-arm64/ittracks dev.app', exe: 'desktop/dist/mac-arm64/ittracks dev.app/Contents/MacOS/ittracks dev' }
+          - { target: mac-x64, os: macos-26-intel, args: --mac zip --x64, app: 'desktop/dist/mac/ittracks dev.app', exe: 'desktop/dist/mac/ittracks dev.app/Contents/MacOS/ittracks dev' }
+          - { target: win-x64, os: windows-2025, args: --win dir --x64, app: desktop/dist/win-unpacked, exe: 'desktop/dist/win-unpacked/ittracks dev.exe' }
+          - { target: win-arm64, os: windows-11-arm, args: --win dir --arm64, app: desktop/dist/win-arm64-unpacked, exe: 'desktop/dist/win-arm64-unpacked/ittracks dev.exe' }
+          - { target: linux-x64, os: ubuntu-24.04, args: --linux dir --x64, app: desktop/dist/linux-unpacked, exe: desktop/dist/linux-unpacked/ittracks-dev }
+          - { target: linux-arm64, os: ubuntu-24.04-arm, args: --linux dir --arm64, app: desktop/dist/linux-arm64-unpacked, exe: desktop/dist/linux-arm64-unpacked/ittracks-dev }
+    defaults:
+      run:
+        shell: bash
+    env:
+      OUT: ${{ github.workspace }}/spike-out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Package
+        run: npx electron-builder --config desktop/electron-builder.yml ${{ matrix.args }} --publish never
+
+      - name: Archive the build
+        id: archive
+        run: |
+          mkdir -p "$OUT"
+          if [ "$RUNNER_OS" = macOS ]; then
+            # electron-builder's zip keeps the app's symlinks and its ad-hoc signature.
+            cp desktop/dist/*.zip "$OUT/ittracks-dev-${{ matrix.target }}.zip"
+            codesign -dv --verbose=2 "${{ matrix.app }}" > "$OUT/codesign.txt" 2>&1 || true
+          else
+            # A tarball keeps the executable bits that an artifact zip would drop.
+            # --force-local: Git Bash's tar would read "D:\..." as a remote host.
+            tar --force-local -czf "$OUT/ittracks-dev-${{ matrix.target }}.tar.gz" -C "${{ matrix.app }}" .
+          fi
+          echo "file=$(ls "$OUT"/ittracks-dev-*)" >> "$GITHUB_OUTPUT"
+
+      - name: Probe (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q xvfb libnotify4 python3-gi > /dev/null
+          echo "apparmor_restrict_unprivileged_userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo n/a)" | tee "$OUT/linux-sandbox.txt"
+          probe() {
+            dbus-run-session -- bash -c "python3 desktop/spike/notify-stub.py '$1/notify.jsonl' & sleep 1; \
+              xvfb-run -a node desktop/spike/run.mjs --app '${{ matrix.exe }}' --out '$1' --notify-log '$1/notify.jsonl' \
+              --build-dir '${{ matrix.app }}' --archive '${{ steps.archive.outputs.file }}' ${2:-}"
+          }
+          # First with Chromium's sandbox as shipped; if AppArmor stops it, record that and
+          # measure the rest without the sandbox.
+          if probe "$OUT/run"; then exit 0; fi
+          echo "sandboxed run failed; trying --no-sandbox" | tee -a "$OUT/linux-sandbox.txt"
+          probe "$OUT/run-no-sandbox" "--app-arg --no-sandbox"
+
+      - name: Probe (macOS, Windows)
+        if: runner.os != 'Linux'
+        run: |
+          node desktop/spike/run.mjs --app "${{ matrix.exe }}" --out "$OUT/run" \
+            --build-dir "${{ matrix.app }}" --archive "${{ steps.archive.outputs.file }}"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spike-results-${{ matrix.target }}
+          path: |
+            ${{ env.OUT }}/run*/*.json
+            ${{ env.OUT }}/run*/*.jsonl
+            ${{ env.OUT }}/run*/*.log
+            ${{ env.OUT }}/*.txt
+          if-no-files-found: warn
+      - name: Upload build
+        if: always() && steps.archive.outputs.file != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ittracks-dev-${{ matrix.target }}
+          path: ${{ steps.archive.outputs.file }}
+          retention-days: 7
+          compression-level: 0

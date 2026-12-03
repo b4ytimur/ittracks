@@ -70,13 +70,14 @@ make seed          # add the example data (below) to the database
 make mcp           # copy the AI assistant script to ~/.ittracks/ and print the Claude Desktop config
 npm test           # schedule, fill and streak rules
 npm run check      # type check
+npm run desktop    # build, then open the app in the desktop shell (a spike: desktop/README.md)
 ```
 
 `make up` and `make seed` take `PORT`, `HOST` and `DATABASE_PATH` (default `./data/ittracks.db`), e.g. `make up PORT=5180 DATABASE_PATH=./data/try.db`. On a database with no account yet, `make seed` makes one first: `demo` / `demo1234`, or `SEED_USER` and `SEED_PASSWORD`. `make mcp` puts the address from `PORT` and `HOST` in the config, and copies to `MCP_DIR` (default `~/.ittracks`). Without make: `npm install`, then `npm run dev`.
 
 After changing `src/lib/server/db/schema.ts`, run `npm run db:generate` to create a migration. Migrations run automatically on startup.
 
-Planned work: [Desktop app and sync](docs/design/desktop-and-sync.md) is the design for a one-click desktop app with optional sync between devices. Nothing in it is built yet.
+Planned work: [Desktop app and sync](docs/design/desktop-and-sync.md) is the design for a one-click desktop app with optional sync between devices. Only its first step is built: a spike in [desktop/](desktop/README.md) that runs the app in Electron and measures it.
 
 ## Self-host
 

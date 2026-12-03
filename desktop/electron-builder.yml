@@ -1,0 +1,41 @@
+# Packaging for the desktop spike: unsigned, unpacked builds to run and measure. Installers,
+# signing and updates come later. Build: npm run build && npx electron-builder --config desktop/electron-builder.yml
+appId: io.github.b4ytimur.ittracks.dev
+productName: ittracks dev
+directories:
+  output: desktop/dist
+# The shell, the server bundle and the server's runtime dependencies (package.json
+# "dependencies", added by electron-builder). Source maps stay out.
+files:
+  - package.json
+  - desktop/*.js
+  - build/**
+  - "!**/*.map"
+# The server reads ./drizzle from its working directory, which can't be inside the asar.
+extraResources:
+  - from: drizzle
+    to: drizzle
+asar: true
+# better-sqlite3 13 and @node-rs/argon2 ship Node-API prebuilds: nothing to rebuild for Electron.
+npmRebuild: false
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+mac:
+  # Ad-hoc signed, never notarized; library validation would reject Electron's own
+  # frameworks under an ad-hoc signature, so no hardened runtime.
+  identity: "-"
+  hardenedRuntime: false
+  notarize: false
+  target: [zip]
+  category: public.app-category.productivity
+win:
+  target: [dir]
+linux:
+  target: [dir]
+  executableName: ittracks-dev
