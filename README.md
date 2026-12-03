@@ -76,6 +76,8 @@ npm run check      # type check
 
 After changing `src/lib/server/db/schema.ts`, run `npm run db:generate` to create a migration. Migrations run automatically on startup.
 
+Planned work: [Desktop app and sync](docs/design/desktop-and-sync.md) is the design for a one-click desktop app with optional sync between devices. Nothing in it is built yet.
+
 ## Self-host
 
 ```sh
