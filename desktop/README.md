@@ -22,6 +22,7 @@ node desktop/spike/run.mjs --app <path to the packaged executable>
 | `notify.js`, `probe.js` | main process | The probe's checks, run only when `ITTRACKS_PROBE` is set |
 | `spike/run.mjs` | Node | Launches a build twice, stops it gracefully, checks the database and writes `summary.json` |
 | `spike/notify-stub.py` | Linux CI | A stand-in notification service, so a headless run can see the notification call |
+| `budgets.json` | data | The performance budgets and each target's measured baseline |
 
 Quit: the shell sends `quit`; the wrapper stops accepting requests, checkpoints the WAL (through its own connection, as the server does not take part in the quit yet) and exits with 0. If that takes longer than 3 s the shell kills it and exits with 3. SIGTERM and SIGINT take the same path.
 
@@ -34,4 +35,4 @@ Quit: the shell sends `quit`; the wrapper stops accepting requests, checkpoints 
 | `ITTRACKS_PROBE` | unset; a file path runs the probe and writes its result there (needs `ITTRACKS_DATA_DIR`, since it creates an account and a habit) |
 | `ITTRACKS_PROBE_NOTIFY_MS` | 10000; how long the probe waits for the OS to show its notification |
 
-The **Desktop spike** workflow builds and probes six targets (macOS arm64 and x64, ad-hoc signed; Windows x64 and arm64; Linux x64 and arm64) and keeps each build for 7 days.
+The **Desktop spike** workflow builds and probes six targets (macOS arm64 and x64, ad-hoc signed; Windows x64 and arm64; Linux x64 and arm64) and keeps each build for 7 days. What it found, and the fallback chosen for each check: [Desktop spike results](../docs/design/desktop-spike-results.md).

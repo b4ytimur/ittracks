@@ -19,7 +19,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 const args = process.argv.slice(2);
 const opt = (/** @type {string} */ name) => {
@@ -93,12 +93,16 @@ function openApp(argv, env) {
 	const bundle = exe.replace(/\/Contents\/MacOS\/[^/]+$/, '');
 	const envArgs = Object.entries(env).flatMap(([k, v]) => ['--env', `${k}=${v}`]);
 	execFileSync('open', ['-n', '-a', bundle, ...envArgs, '--args', ...argv]);
+	// Matched from the bundle's name on: a quarantined app runs from a random App Translocation
+	// path, not from `exe`. The bundle name keeps the helpers (".../ittracks dev Helper.app/...") out.
+	const escape = (/** @type {string} */ t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const pattern = `${escape(`${basename(bundle)}/Contents/MacOS/${basename(exe)}`)}( |$)`;
 	/** @type {number | null} */
 	let pid = null;
 	const alive = () => {
 		if (pid == null) {
 			try {
-				pid = Number(execFileSync('pgrep', ['-n', '-f', exe], { encoding: 'utf8' }).trim()) || null;
+				pid = Number(execFileSync('pgrep', ['-n', '-f', pattern], { encoding: 'utf8' }).trim()) || null;
 			} catch {
 				return true; // not visible yet
 			}

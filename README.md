@@ -77,7 +77,7 @@ npm run desktop    # build, then open the app in the desktop shell (a spike: des
 
 After changing `src/lib/server/db/schema.ts`, run `npm run db:generate` to create a migration. Migrations run automatically on startup.
 
-Planned work: [Desktop app and sync](docs/design/desktop-and-sync.md) is the design for a one-click desktop app with optional sync between devices. Only its first step is built: a spike in [desktop/](desktop/README.md) that runs the app in Electron and measures it.
+Planned work: [Desktop app and sync](docs/design/desktop-and-sync.md) is the design for a one-click desktop app with optional sync between devices. Only its first step is built: a spike in [desktop/](desktop/README.md) that runs the app in Electron and measures it ([results](docs/design/desktop-spike-results.md)).
 
 ## Self-host
 
