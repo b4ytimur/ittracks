@@ -13,7 +13,7 @@ import { join } from 'node:path';
 export function ensureStartMenuShortcut(appId, name) {
 	if (process.platform !== 'win32') return null;
 	const path = join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${name}.lnk`);
-	const written = shell.writeShortcutLink(path, 'replace', { target: process.execPath, appUserModelId: appId });
+	const written = shell.writeShortcutLink(path, 'create', { target: process.execPath, appUserModelId: appId });
 	return { path, written };
 }
 
