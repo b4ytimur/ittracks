@@ -7,7 +7,9 @@
 //   options: --out <dir> (default: a new temp folder), --notify-ms <ms>,
 //            --app-arg <arg> (repeatable), --notify-log <file> (the Linux stub's log: then
 //            the notification check is required), --build-dir <dir> and --archive <file>
-//            (sizes to record)
+//            (sizes to record), --data-dir <dir> (default: <out>/data), --via-open (macOS:
+//            launch through LaunchServices, as Finder does, so macOS treats the app itself, not
+//            this script, as the one asking for notifications and folder access)
 //
 // The second launch also opens Chromium's remote debugging port, to record whether a
 // production-fused build still answers on it.
@@ -26,7 +28,8 @@ const opt = (/** @type {string} */ name) => {
 };
 const out = resolve(opt('--out') ?? mkdtempSync(join(tmpdir(), 'ittracks-spike-')));
 mkdirSync(out, { recursive: true });
-const dataDir = join(out, 'data');
+const dataDir = resolve(opt('--data-dir') ?? join(out, 'data'));
+const viaOpen = args.includes('--via-open');
 const appPath = opt('--app');
 const dev = !appPath;
 const exe = appPath ?? /** @type {string} */ (createRequire(import.meta.url)('electron'));
@@ -57,32 +60,91 @@ async function cdpVersion() {
 	}
 }
 
+/**
+ * A running app: its pid, a promise for its end (with an exit code when known), and a polite stop.
+ * @typedef {{ exited: Promise<number | null>, ended: () => boolean, stop: () => void, kill: () => void }} Launched
+ */
+
+/**
+ * Starts the app as this script's child.
+ * @param {string[]} argv @param {Record<string, string>} env @param {number} log
+ * @returns {Launched}
+ */
+function spawnApp(argv, env, log) {
+	const child = spawn(exe, argv, { env: { ...process.env, ...env }, stdio: ['ignore', log, log] });
+	let done = false;
+	const exited = new Promise((r) => child.once('exit', (code) => ((done = true), r(code))));
+	return {
+		exited,
+		ended: () => done,
+		// Windows: taskkill without /F asks the window to close, as a person would.
+		stop: () => (process.platform === 'win32' ? execFileSync('taskkill', ['/PID', String(child.pid)]) : child.kill('SIGTERM')),
+		kill: () => child.kill('SIGKILL')
+	};
+}
+
+/**
+ * Starts the app through LaunchServices (macOS `open`). It is then not our child, so the
+ * exit code comes from the shell's own quit record.
+ * @param {string[]} argv @param {Record<string, string>} env
+ * @returns {Launched}
+ */
+function openApp(argv, env) {
+	const bundle = exe.replace(/\/Contents\/MacOS\/[^/]+$/, '');
+	const envArgs = Object.entries(env).flatMap(([k, v]) => ['--env', `${k}=${v}`]);
+	execFileSync('open', ['-n', '-a', bundle, ...envArgs, '--args', ...argv]);
+	/** @type {number | null} */
+	let pid = null;
+	const alive = () => {
+		if (pid == null) {
+			try {
+				pid = Number(execFileSync('pgrep', ['-n', '-f', exe], { encoding: 'utf8' }).trim()) || null;
+			} catch {
+				return true; // not visible yet
+			}
+		}
+		try {
+			process.kill(/** @type {number} */ (pid), 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	let done = false;
+	const exited = (async () => {
+		while (alive()) await sleep(100);
+		done = true;
+		return null;
+	})();
+	return { exited, ended: () => done, stop: () => pid && process.kill(pid, 'SIGTERM'), kill: () => pid && process.kill(pid, 'SIGKILL') };
+}
+
 /** @param {number} n @param {string[]} [more] */
 async function run(n, more = []) {
 	const probe = join(out, `probe-${n}.json`);
 	const log = openSync(join(out, `app-${n}.log`), 'w');
+	const env = { ITTRACKS_DATA_DIR: dataDir, ITTRACKS_PROBE: probe, ...(opt('--notify-ms') ? { ITTRACKS_PROBE_NOTIFY_MS: /** @type {string} */ (opt('--notify-ms')) } : {}) };
 	const t0 = Date.now();
-	const child = spawn(exe, [...exeArgs, ...more], {
-		env: { ...process.env, ITTRACKS_DATA_DIR: dataDir, ITTRACKS_PROBE: probe, ...(opt('--notify-ms') ? { ITTRACKS_PROBE_NOTIFY_MS: opt('--notify-ms') } : {}) },
-		stdio: ['ignore', log, log]
-	});
+	const app = viaOpen ? openApp([...exeArgs, ...more], env) : spawnApp([...exeArgs, ...more], env, log);
 	const state = { exitCode: /** @type {number | null} */ (null) };
-	const exited = new Promise((r) => child.once('exit', (code) => r((state.exitCode = code))));
+	app.exited.then((code) => (state.exitCode = code));
+	const quitRecord = () => readJson(join(out, `probe-${n}.quit.json`));
+	// Through `open` the exit code is unknown: the shell's record says how the server stopped.
+	const exitCodeOf = () => (viaOpen ? (quitRecord()?.serverExit === 0 ? 0 : quitRecord() ? 3 : null) : state.exitCode);
 
-	while (!existsSync(probe) && state.exitCode === null && Date.now() - t0 < 120_000) await sleep(200);
+	const limit = 60_000 + Number(opt('--notify-ms') ?? 0);
+	while (!existsSync(probe) && !app.ended() && Date.now() - t0 < limit) await sleep(200);
 	await sleep(300); // the file is written in one call; let it land
 	const result = readJson(probe);
-	if (state.exitCode !== null)
-		return { result, launchToProbeMs: null, cdp: undefined, quit: { exitCode: state.exitCode, ms: null, timedOut: false, walBytes: sizeOf(join(dataDir, 'ittracks.db-wal')), shell: null, note: 'exited before it was told to quit' } };
+	if (app.ended())
+		return { result, launchToProbeMs: null, cdp: undefined, quit: { exitCode: exitCodeOf(), ms: null, timedOut: false, walBytes: sizeOf(join(dataDir, 'ittracks.db-wal')), shell: quitRecord(), note: 'exited before it was told to quit' } };
 	const launchToProbeMs = Date.now() - t0;
 	const cdp = more.length ? await cdpVersion() : undefined;
 
 	const q0 = Date.now();
-	if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(child.pid)]); // no /F: a polite close
-	else child.kill('SIGTERM');
-	const timeout = sleep(15_000).then(() => 'timeout');
-	const how = await Promise.race([exited.then(() => 'exited'), timeout]);
-	if (how === 'timeout') child.kill('SIGKILL');
+	app.stop();
+	const how = await Promise.race([app.exited.then(() => 'exited'), sleep(15_000).then(() => 'timeout')]);
+	if (how === 'timeout') app.kill();
 	const quitMs = Date.now() - q0;
 	await sleep(200);
 	return {
@@ -90,11 +152,11 @@ async function run(n, more = []) {
 		launchToProbeMs,
 		cdp,
 		quit: {
-			exitCode: state.exitCode,
+			exitCode: exitCodeOf(),
 			ms: quitMs,
 			timedOut: how === 'timeout',
 			walBytes: sizeOf(join(dataDir, 'ittracks.db-wal')),
-			shell: readJson(join(out, `probe-${n}.quit.json`))
+			shell: quitRecord()
 		}
 	};
 }
