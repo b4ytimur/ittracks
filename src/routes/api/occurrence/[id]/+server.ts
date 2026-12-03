@@ -1,10 +1,10 @@
-// Actions from a reminder notification's buttons, sent by the service worker.
+// Actions from a reminder notification's buttons, sent by the service worker or the desktop app.
 import { error, json } from '@sveltejs/kit';
 import { ownedOccurrence } from '$lib/server/owned';
 import { timeIn } from '$lib/server/today';
 import { appActor } from '$lib/server/core/actor';
 import { doneOcc } from '$lib/server/core/log';
-import { snooze } from '$lib/server/push';
+import { snooze } from '$lib/server/reminders';
 import { getSettings } from '$lib/server/settings';
 import type { RequestHandler } from './$types';
 

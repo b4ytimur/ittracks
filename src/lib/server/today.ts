@@ -38,7 +38,10 @@ import { DEFAULT_TRIGGERS, type ScheduleForm } from '$lib/forms';
 import { activeOptions, optionName } from '$lib/options';
 import { identitiesByHabit } from './repo/identities';
 import { getGroups, getSettings } from './settings';
-import { cueClock, dayOrder, logicalDate } from '$lib/engine/day';
+import { cueClock, dayOrder, timeIn, todayIn } from '$lib/engine/day';
+
+// Pure clock helpers, kept importable from here.
+export { timeIn, todayIn } from '$lib/engine/day';
 import { pauseOn, type Pause } from '$lib/engine/pause';
 import { carriesOver, lastTimeFor } from '$lib/engine/backfill';
 import { missedDaysOver, recountFrom, scheduleOn, type EarlierSchedule, type Unlogged } from '$lib/engine/unlogged';
@@ -50,20 +53,6 @@ import { finishAs, progressFor, stepsOf, verdictsFor } from './progress';
 import { isTick } from '$lib/engine/groups';
 import { place, slotOfPath, type Position } from '$lib/engine/parts';
 import { partIdsIn, positionsOf } from './positions';
-
-/**
- * Today's date in the user's time zone, as YYYY-MM-DD. Before `dayStart` (HH:MM)
- * it is still yesterday, so a late log counts for the day it belongs to.
- */
-export function todayIn(timeZone: string | undefined, dayStart = '00:00', at = new Date()): string {
-	let date: string;
-	try {
-		date = new Intl.DateTimeFormat('en-CA', { timeZone }).format(at);
-	} catch {
-		date = at.toISOString().slice(0, 10);
-	}
-	return logicalDate(date, timeIn(timeZone, at), dayStart);
-}
 
 /** Today for an account: its time zone (from the browser, else saved) and day start. */
 export function userToday(accountId: string, tz?: string | undefined): string {
@@ -86,15 +75,6 @@ function pausesForHabit(accountId: string, habitId: string): Pause[] {
 		.from(pause)
 		.where(and(eq(pause.accountId, accountId), or(isNull(pause.habitId), eq(pause.habitId, habitId))))
 		.all();
-}
-
-/** The time now in the user's time zone, as HH:MM. */
-export function timeIn(timeZone: string | undefined, at = new Date()): string {
-	try {
-		return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
-	} catch {
-		return at.toISOString().slice(11, 16);
-	}
 }
 
 /** Library Tasks as Fill-rule candidates: their Tags and when each was last done. */

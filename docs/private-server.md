@@ -139,7 +139,7 @@ The app writes to the database while it runs, so a copy of `ittracks.db` alone, 
 
 ### Automatic backups
 
-In **Settings → Data → Automatic backups**, pick how often and how many copies to keep. The default folder, `/data/backups`, is `data/backups` next to `docker-compose.yml`. Each copy is a whole database, such as `ittracks-backup-2026-11-26T15-13-04Z.db`. See [Settings](settings.md#automatic-backups) for the rules.
+In **Settings → Data → Backups**, pick how often and how many copies to keep. The default folder, `/data/backups`, is `data/backups` next to `docker-compose.yml`. Each copy is a whole database, such as `ittracks-backup-2026-11-26T15-13-04Z.db`. See [Settings](settings.md#backups-line) for the rules.
 
 `data/backups` is on the same disk as the database, so it helps with a bad update or a mistake, not with a dead disk. For that, put the copies on another drive. The app runs in a container and sees only folders mounted into it, so mount the drive's folder first. In `docker-compose.yml`, under `volumes:`, add a line with the folder on the server, a colon, and the path the app will see:
 
@@ -188,7 +188,7 @@ Put the name of the copy you want in the `cp` line: one from `data/backups`, fro
 
 ## Updates
 
-Back up first (**Back up now** under Automatic backups), then:
+Back up first (**Back up now** under Backups), then:
 
 ```sh
 cd ittracks

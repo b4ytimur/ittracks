@@ -5,15 +5,29 @@
 // No install: Node 18 or newer is all it needs. Download it from your server
 // (https://<your server>/ittracks-mcp.mjs) or use static/ittracks-mcp.mjs from the repo.
 //
-//   ITTRACKS_URL=http://localhost:3000 ITTRACKS_KEY=itk_… node ittracks-mcp.mjs
+//   ITTRACKS_URL=https://habits.example.org ITTRACKS_KEY=itk_… node ittracks-mcp.mjs
+//   ITTRACKS_KEY=itk_… node ittracks-mcp.mjs       the ittracks app on this computer
+//
+// Without ITTRACKS_URL it finds the desktop app through the file the app writes while it runs
+// (~/.ittracks/desktop.json, or in ITTRACKS_HOME), and before it sends the key it checks that the
+// app is the one answering: GET /api/v1/hello must return HMAC-SHA256(proof, nonce) for the proof
+// in that file. Anything else on that port gets no key.
 //
 // The tools come from the server (GET /api/v1/actions), so this file never needs to change
 // when the server adds or changes an action, and a key only ever sees what it may do.
 // It speaks MCP over stdio: one JSON-RPC message per line. Licensed AGPL-3.0, like ittracks.
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-const VERSION = '1.4.0';
-const BASE = (process.env.ITTRACKS_URL || 'http://localhost:3000').replace(/\/+$/, '');
+const VERSION = '1.5.0';
+/** A server's address. Unset or empty: the ittracks app on this computer. */
+const URL_SET = (process.env.ITTRACKS_URL || '').replace(/\/+$/, '');
+const HOME = process.env.ITTRACKS_HOME || join(homedir(), '.ittracks');
+/** The app's discovery files: a release build's, then a development build's. */
+const DISCOVERY = ['desktop.json', 'desktop-dev.json'];
 const KEY = process.env.ITTRACKS_KEY || process.env.ITTRACKS_TOKEN || '';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -66,11 +80,59 @@ const PROMPTS = {
 let catalog = null;
 let catalogAt = 0;
 
+/** The app's address once its proof checked out; dropped when it stops answering, to look again. */
+let found = null;
+
+/** Where to send requests: ITTRACKS_URL, or the app on this computer once it proved it is ittracks. */
+async function base() {
+	if (URL_SET) return URL_SET;
+	return (found ??= await discover());
+}
+
+async function discover() {
+	let file = null;
+	for (const name of DISCOVERY) {
+		try {
+			file = JSON.parse(readFileSync(join(HOME, name), 'utf8'));
+			break;
+		} catch {
+			// Not there (the app is not running), or cut short while the app writes it.
+		}
+	}
+	if (typeof file?.url !== 'string' || typeof file?.proof !== 'string')
+		throw new Error("ittracks isn't running on this computer. Open the app, or set ITTRACKS_URL to your server's address.");
+	const url = file.url.replace(/\/+$/, '');
+	const nonce = randomBytes(16).toString('base64url');
+	let mac = '';
+	try {
+		const res = await fetch(`${url}/api/v1/hello?nonce=${nonce}`, { headers: { accept: 'application/json' } });
+		mac = String((await res.json())?.result?.mac ?? '');
+	} catch (e) {
+		if (e?.cause || e?.name === 'TypeError') throw new Error(`ittracks isn't answering at ${url} (${e.cause?.code ?? e.message}). Open the app, or set ITTRACKS_URL to your server's address.`);
+	}
+	const want = createHmac('sha256', file.proof).update(nonce).digest();
+	const got = Buffer.from(mac, 'base64url');
+	if (got.length !== want.length || !timingSafeEqual(got, want))
+		throw new Error(`Something other than ittracks is answering at ${new URL(url).host}. Your key was not sent. Quit the program using that port, then open ittracks.`);
+	return url;
+}
+
 async function api(path, body) {
 	if (!KEY) throw new Error('No key. Set ITTRACKS_KEY to a key made in ittracks under Settings → Integrations.');
+	try {
+		return await call(await base(), path, body);
+	} catch (e) {
+		// The app may have restarted on another port: read its file and check its proof again, once.
+		if (URL_SET || !e.unreachable) throw e;
+		found = null;
+		return call(await base(), path, body);
+	}
+}
+
+async function call(base, path, body) {
 	let res;
 	try {
-		res = await fetch(BASE + path, {
+		res = await fetch(base + path, {
 			method: body === undefined ? 'GET' : 'POST',
 			headers: {
 				authorization: `Bearer ${KEY}`,
@@ -81,13 +143,14 @@ async function api(path, body) {
 			body: body === undefined ? undefined : JSON.stringify(body)
 		});
 	} catch (e) {
-		throw new Error(`Can't reach ittracks at ${BASE} (${e.cause?.code ?? e.message}). Is the server running, and is ITTRACKS_URL right?`);
+		const hint = URL_SET ? 'Is the server running, and is ITTRACKS_URL right?' : 'Is the ittracks app running?';
+		throw Object.assign(new Error(`Can't reach ittracks at ${base} (${e.cause?.code ?? e.message}). ${hint}`), { unreachable: true });
 	}
 	let data;
 	try {
 		data = await res.json();
 	} catch {
-		throw new Error(`ittracks at ${BASE} answered ${res.status} without JSON. Is ITTRACKS_URL the address of your ittracks server?`);
+		throw new Error(`ittracks at ${base} answered ${res.status} without JSON. Is ITTRACKS_URL the address of your ittracks server?`);
 	}
 	if (!data.ok) throw new Error(data.error?.message || `ittracks answered ${res.status}.`);
 	return data.result;

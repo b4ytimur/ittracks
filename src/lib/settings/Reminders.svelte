@@ -3,14 +3,16 @@
 	import DeviceReminders from './DeviceReminders.svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { runAction, showToast } from '$lib/toast.svelte';
+	import type { DeviceTarget } from '$lib/reminders/device';
 
 	let {
-		vapidKey,
+		device,
 		devices,
 		reminders,
 		problem = $bindable('')
 	}: {
-		vapidKey: string;
+		device: DeviceTarget;
+		/** Where reminders go: browsers set up, or 1 when they are on for this computer. */
 		devices: number;
 		/** Every habit with a time or a part of the day. */
 		reminders: { id: string; name: string; when: string; remind: boolean }[];
@@ -38,9 +40,12 @@
 	}
 </script>
 
-<DeviceReminders {vapidKey} bind:problem />
+<DeviceReminders {device} bind:problem />
 {#if devices}
-	<div class="act-row"><span class="status-text">{devices} {devices === 1 ? 'device' : 'devices'} set up.</span><button type="button" onclick={test}>Send a test</button></div>
+	<div class="act-row">
+		<span class="status-text">{device.kind === 'host' ? 'Shows a notification now.' : `${devices} ${devices === 1 ? 'device' : 'devices'} set up.`}</span>
+		<button type="button" onclick={test}>Send a test</button>
+	</div>
 {/if}
 
 {#if reminders.length}

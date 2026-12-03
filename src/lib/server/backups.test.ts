@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { db } from './db';
 import { createAccount } from './auth';
-import { backupNow, changePlan, folderProblem, getBackupState, getPlan, mountOf, runBackup } from './backups';
+import { backupNow, changePlan, copyPath, folderProblem, getBackupState, getPlan, keepBeforeRestore, listCopies, mountOf, runBackup } from './backups';
+import { getConfig, setConfigForTests } from './config';
 
 const here = { container: false, mounts: () => '' };
 let dir: string;
@@ -86,5 +87,41 @@ describe('the folder', () => {
 	});
 	it('a folder the web server hands out is refused', () => {
 		expect(folderProblem(join(process.cwd(), 'build', 'client'), here)).toMatch(/served to the web/);
+	});
+});
+
+describe('Settings › Backups lists the copies', () => {
+	it('automatic ones in the plan’s folder and the ones before a restore in the backups folder, newest first, by name only', async () => {
+		const backupsDir = join(dir, 'app-backups');
+		setConfigForTests({ ...getConfig(), backupsDir });
+		try {
+			const folder = join(dir, 'listed');
+			mkdirSync(folder);
+			await changePlan({ folder }, {}, here);
+			await runBackup(new Date('2031-01-02T09:00:00Z'));
+			await keepBeforeRestore(new Date('2031-01-03T10:00:00Z'));
+			writeFileSync(join(folder, 'ittracks-backup-2031-01-04T00-00-00Z.db.partial'), 'cut short');
+			writeFileSync(join(folder, 'notes.txt'), 'mine');
+			const copies = listCopies();
+			expect(copies.map((c) => [c.file, c.kind, c.at])).toEqual([
+				['ittracks-before-restore-2031-01-03T10-00-00Z.db', 'before-restore', '2031-01-03T10:00:00Z'],
+				['ittracks-backup-2031-01-02T09-00-00Z.db', 'automatic', '2031-01-02T09:00:00Z']
+			]);
+			expect(copies.every((c) => c.bytes > 0)).toBe(true);
+			expect(copyPath('ittracks-before-restore-2031-01-03T10-00-00Z.db')).toBe(join(backupsDir, 'ittracks-before-restore-2031-01-03T10-00-00Z.db'));
+			// Only names the listing holds: never a path, a partial copy or another file.
+			expect(copyPath('../ittracks-backup-2031-01-02T09-00-00Z.db')).toBeNull();
+			expect(copyPath('ittracks-backup-2031-01-04T00-00-00Z.db.partial')).toBeNull();
+			expect(copyPath('notes.txt')).toBeNull();
+			expect(copyPath('ittracks-backup-2031-01-09T00-00-00Z.db')).toBeNull();
+		} finally {
+			setConfigForTests(null);
+		}
+	});
+	it('a folder that can’t be read (its drive not connected) lists nothing', async () => {
+		const folder = join(dir, 'drive');
+		await changePlan({ folder }, {}, here);
+		rmSync(folder, { recursive: true });
+		expect(listCopies().filter((c) => c.kind === 'automatic')).toEqual([]);
 	});
 });

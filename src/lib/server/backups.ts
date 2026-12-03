@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { db, sqlite } from './db';
 import { getConfig } from './config';
 import { appValue } from './db/schema';
-import { backupDue, backupName, planProblem, pruneList, readPlan, type BackupPlan, type BackupState } from '$lib/backups';
+import { backupDue, backupName, COPY_KINDS, planProblem, pruneList, readCopyName, readPlan, sortCopies, type BackupPlan, type BackupState, type Copy } from '$lib/backups';
 
 const PLAN = 'backup-plan';
 const STATE = 'backup-state';
@@ -211,7 +211,44 @@ export function startBackups(): () => Promise<void> {
 }
 
 /** The copy kept before a restore replaces the data: its time in UTC, so names sort by age. */
-export const beforeRestoreName = (at: Date) => `ittracks-before-restore-${at.toISOString().slice(0, 19).replace(/:/g, '-')}Z.db`;
+export const beforeRestoreName = (at: Date) => `${COPY_KINDS['before-restore'].prefix}${at.toISOString().slice(0, 19).replace(/:/g, '-')}Z.db`;
+
+/** The folders copies are in: the plan's, where automatic copies go, and the backups folder, where copies before a restore go. */
+const copyFolders = () => [...new Set([getPlan().folder, defaultFolder()].map((f) => resolve(f)))];
+
+/** Every copy in those folders, newest first. A folder that can't be read (a drive not connected) lists nothing. */
+export function listCopies(): Copy[] {
+	return sortCopies(copyFolders().flatMap((folder) => copiesIn(folder).map(({ copy }) => copy)));
+}
+
+function copiesIn(folder: string): { copy: Copy; path: string }[] {
+	let names: string[];
+	try {
+		names = readdirSync(folder);
+	} catch {
+		return [];
+	}
+	return names.flatMap((file) => {
+		const c = readCopyName(file);
+		if (!c) return [];
+		try {
+			const st = statSync(join(folder, file));
+			return st.isFile() ? [{ copy: { file, ...c, bytes: st.size }, path: join(folder, file) }] : [];
+		} catch {
+			return [];
+		}
+	});
+}
+
+/** Where a listed copy is, found by its name; null for any name the listing doesn't hold, so no path ever comes from a request. */
+export function copyPath(file: string): string | null {
+	if (!readCopyName(file)) return null;
+	for (const folder of copyFolders()) {
+		const hit = copiesIn(folder).find((c) => c.copy.file === file);
+		if (hit) return hit.path;
+	}
+	return null;
+}
 
 /**
  * A copy of the whole database in the backups folder, taken before a restore deletes anything.

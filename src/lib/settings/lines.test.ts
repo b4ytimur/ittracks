@@ -23,9 +23,10 @@ const now: Now = {
 	startPage: 'Today',
 	hidden: [],
 	devices: 0,
+	notify: 'webpush',
 	habits: 0,
 	keys: [],
-	backup: { plan: { every: 0, folder: '/data/backups', keep: 30 }, state: {} },
+	backup: { plan: { every: 0, folder: '/data/backups', keep: 30 }, state: {}, copies: [], folder: '/data/backups' },
 	waiting: 0,
 	local: false
 };
@@ -58,6 +59,17 @@ describe('the words of a setting', () => {
 		expect(groups.map((g) => g.id)).not.toContain('account');
 		expect(groups.flatMap((g) => g.lines).find((l) => l.id === 'backups')!.says).toMatch(/on this computer/);
 		expect(settingGroups(now).flatMap((g) => g.lines).find((l) => l.id === 'backups')!.says).toMatch(/on the server/);
+	});
+	it('reminders on the desktop are this computer’s', () => {
+		expect(words('reminders', { notify: 'host', devices: 1 })).toBe('On for this computer.');
+		expect(words('reminders', { notify: 'host', devices: 0 })).toBe('Off for this computer.');
+		expect(words('reminders', { devices: 2 })).toBe('On for 2 devices.');
+	});
+	it('backups count the copies made before a restore', () => {
+		const copy = (kind: 'automatic' | 'before-restore', at: string) => ({ file: `x-${at}`, kind, at, bytes: 1 });
+		const backup = { ...now.backup, copies: [copy('automatic', '2026-11-25T00:00:00Z'), copy('before-restore', '2026-11-24T00:00:00Z'), copy('before-restore', '2026-11-23T00:00:00Z')] };
+		expect(words('backups', { backup })).toBe('Off. 2 other copies.');
+		expect(words('backups')).toBe('Off.');
 	});
 	it('finds a line by every word typed, in any order', () => {
 		expect(matches('back DAYS', 'Logging past days', 'Up to a week back')).toBe(true);

@@ -5,7 +5,9 @@ import { db } from './db';
 import { createAccount } from './auth';
 import { saveSettings } from './settings';
 import { saveHabit } from './repo/habits';
-import { runReminders, subscribe } from './push';
+import { subscribe } from './push';
+import { runReminders } from './reminders';
+import { webpushNotifier } from './notify';
 import { habitForm } from '$lib/forms';
 
 const sent = vi.hoisted(() => [] as { title: string; body: string; actions: { action: string }[] }[]);
@@ -27,11 +29,11 @@ beforeAll(async () => {
 
 it('at its own time, with its own words and buttons', async () => {
 	const at = (t: string) => new Date(`2026-11-22T${t}:00Z`);
-	await runReminders(at('07:00'));
+	await runReminders(webpushNotifier(), at('07:00'));
 	expect(sent.map((s) => [s.title, s.body, s.actions.map((a) => a.action)])).toEqual([['Read', '07:00 bed', ['done', 'snooze']]]);
 	sent.length = 0;
-	await runReminders(at('17:45'));
+	await runReminders(webpushNotifier(), at('17:45'));
 	expect(sent.map((s) => [s.title, s.body, s.actions.map((a) => a.action)])).toEqual([['Run', 'Shoes on', ['done']]]);
-	await runReminders(at('17:46'));
+	await runReminders(webpushNotifier(), at('17:46'));
 	expect(sent).toHaveLength(1);
 });

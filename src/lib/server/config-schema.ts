@@ -38,8 +38,15 @@ export const serverConfigSchema = z
 		reachability: z.enum(['navigator', 'loopback']),
 		/** The first-run greeting; null shows none. */
 		onboarding: z.enum(['zeroQuestion']).nullable(),
-		/** The shell's discovery file for AI assistants; when set, setup snippets leave the address out. */
-		mcpDiscovery: z.string().nullable()
+		/**
+		 * The shell's discovery file for AI assistants, and the proof this server answers /api/v1/hello
+		 * with (32 random bytes, base64url, minted by the shell for each launch and written into the
+		 * file). When set, setup snippets leave the address out: the script finds the server itself.
+		 */
+		mcpDiscovery: z
+			.object({ file: z.string().min(1), proof: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })
+			.strict()
+			.nullable()
 	})
 	.strict();
 

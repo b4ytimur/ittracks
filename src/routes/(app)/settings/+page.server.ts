@@ -7,11 +7,13 @@ import { checkViews } from '$lib/rules/views';
 import { db } from '$lib/server/db';
 import { account, habit, metric, slot, tag, task, taskTag, variant } from '$lib/server/db/schema';
 import { ActionError, ALL_SCOPES, appActor, SCOPES, type Scope } from '$lib/server/core/actor';
-import { backupNow, changePlan, getBackupState, getPlan, inContainer, keepBeforeRestore, readChange } from '$lib/server/backups';
+import { backupNow, changePlan, copyPath, getBackupState, getPlan, inContainer, keepBeforeRestore, listCopies, readChange } from '$lib/server/backups';
+import { hostPort, type CallResult } from '$lib/host/protocol';
 import { importReplace, keepTimeZone, readExport } from '$lib/server/core/export';
 import { finishFirstRun } from '$lib/server/onboarding';
+import { getConfig } from '$lib/server/config';
 import { createKey, listKeys, revokeKey } from '$lib/server/core/tokens';
-import { publicKey, sendToAccount, subscriptionCount } from '$lib/server/push';
+import { deviceTarget, notifier, osName } from '$lib/server/notify';
 import { listHabits } from '$lib/server/repo/habits';
 import { usedRanges } from '$lib/server/repo/ranges';
 import { addTag, moveTag, removeTag, renameTag } from '$lib/server/repo/tags';
@@ -101,8 +103,8 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 		views,
 		viewIssues: checkViews(views, { ranges: ranges.length }),
 		stats: { measures: s.measures, fields: formulaFields(accountId), suggestions: suggestions(seedFields(accountId)) },
-		vapidKey: publicKey(),
-		devices: subscriptionCount(accountId),
+		device: deviceTarget(accountId),
+		devices: notifier().targets(accountId),
 		/** Every habit that could remind you, with whether it does. */
 		reminders: db
 			.select({ id: habit.id, name: habit.name, cue: habit.cue, remind: habit.remind, reminder: habit.reminder })
@@ -118,7 +120,15 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 		habitFields: numberFields(habits.map((h) => h.id)),
 		keys: listKeys(accountId),
 		scopes: SCOPES,
-		backup: { plan: getPlan(), state: getBackupState(), container: inContainer() },
+		backup: {
+			plan: getPlan(),
+			state: getBackupState(),
+			container: inContainer(),
+			copies: listCopies(),
+			folder: getConfig().backupsDir,
+			/** The desktop app runs this server: it can restore a copy and show the folder. */
+			shell: hostPort() ? osName() : null
+		},
 		origin: url.origin
 	};
 };
@@ -180,8 +190,11 @@ export const actions: Actions = {
 		if ('error' in r) return fail(r.status, { error: r.error });
 	},
 	testReminder: async ({ locals }) => {
-		const sent = await sendToAccount(locals.account!.id, { title: 'ittracks', body: 'Reminders work on this device.', url: '/settings#reminders' });
-		return sent ? { sent } : fail(400, { error: 'No device is set up for reminders yet.' });
+		const host = getConfig().notify === 'host';
+		const sent = await notifier().send(locals.account!.id, { title: 'ittracks', body: host ? 'Reminders work on this computer.' : 'Reminders work on this device.', url: '/settings#reminders' });
+		if (sent) return { sent };
+		if (!host) return fail(400, { error: 'No device is set up for reminders yet.' });
+		return fail(400, { error: notifier().targets(locals.account!.id) ? 'Only the desktop app shows reminders.' : 'Reminders are off on this computer.' });
 	},
 	/** Say what a file holds, without changing anything. */
 	preview: async ({ request }) => {
@@ -237,6 +250,27 @@ export const actions: Actions = {
 		if (!locals.account) return fail(401, { error: 'Sign in first.' });
 		const r = await backupNow();
 		return r.error ? fail(400, { error: r.error }) : { made: r.state.ok };
+	},
+	/** The desktop app puts a listed copy back: it asks, stops the server, swaps the files and starts it again. */
+	restoreCopy: async ({ request, locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		const port = hostPort();
+		if (!port) return fail(400, { error: 'A copy can be put back from the desktop app only.' });
+		const file = copyPath(String((await request.formData()).get('file') ?? ''));
+		if (!file) return fail(404, { error: 'That copy is not there any more.' });
+		try {
+			return { result: (await port.call({ name: 'restoreBackup', file })) as CallResult };
+		} catch (e) {
+			return fail(500, { error: `The copy was not put back: ${(e as Error)?.message ?? e}` });
+		}
+	},
+	/** The desktop app shows the backups folder in Finder, Explorer or the file manager. */
+	showCopies: async ({ locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		const port = hostPort();
+		if (!port) return fail(400, { error: 'Only the desktop app can show the folder.' });
+		await port.call({ name: 'revealPath', path: getPlan().folder }).catch(() => null);
+		return {};
 	},
 	createKey: async ({ request, locals }) => {
 		const f = await request.formData();

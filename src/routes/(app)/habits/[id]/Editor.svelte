@@ -1285,7 +1285,7 @@
 	<p class="meta muted">Without a time it follows When and where. The notification offers Done{h.levels.enabled ? ', and what is ticked here' : ', and Snooze if you like'}.</p>
 	{#if h.levels.enabled}<label class="check"><input type="checkbox" class="pick" checked={r.minimum} onchange={(e) => change({ minimum: e.currentTarget.checked })} /> Minimum</label>{/if}
 	<label class="check"><input type="checkbox" class="pick" checked={r.snooze} onchange={(e) => change({ snooze: e.currentTarget.checked })} /> Snooze 30 min</label>
-	<DeviceReminders vapidKey={data.vapidKey} bind:problem={deviceProblem} />
+	<DeviceReminders device={data.device} bind:problem={deviceProblem} />
 	{#if deviceProblem}<p class="error meta" role="alert">{deviceProblem}</p>{/if}
 {/snippet}
 

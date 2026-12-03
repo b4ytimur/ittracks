@@ -1,5 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { createServer, type Server } from 'node:http';
+import { createHmac } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -41,14 +45,22 @@ const seen: { path: string; auth: string | undefined; client: string | undefined
 let server: Server;
 let base = '';
 
-beforeAll(async () => {
-	server = createServer((req, res) => {
+/** The desktop app's proof for this launch, as its discovery file holds it. */
+const PROOF = 'q'.repeat(43);
+
+function app(req: IncomingMessage, res: ServerResponse) {
+	{
 		let raw = '';
 		req.on('data', (c) => (raw += c));
 		req.on('end', () => {
 			const body = raw ? JSON.parse(raw) : undefined;
 			seen.push({ path: req.url ?? '', auth: req.headers.authorization, client: req.headers['x-ittracks-client'] as string, body });
 			res.setHeader('content-type', 'application/json');
+			const hello = new URL(req.url ?? '/', 'http://x');
+			if (hello.pathname === '/api/v1/hello') {
+				const mac = createHmac('sha256', PROOF).update(hello.searchParams.get('nonce') ?? '').digest('base64url');
+				return res.end(JSON.stringify({ ok: true, result: { app: 'ittracks', mac } }));
+			}
 			if (req.headers.authorization !== 'Bearer itk_test') {
 				res.statusCode = 401;
 				return res.end(JSON.stringify({ ok: false, error: { code: 'unauthorized', message: 'That key is not valid.' } }));
@@ -64,9 +76,17 @@ beforeAll(async () => {
 			res.statusCode = 404;
 			res.end(JSON.stringify({ ok: false, error: { code: 'not_found', message: 'Unknown action.' } }));
 		});
-	});
-	await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-	base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+	}
+}
+
+async function listen(handler: (req: IncomingMessage, res: ServerResponse) => void): Promise<{ server: Server; url: string }> {
+	const s = createServer(handler);
+	await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
+	return { server: s, url: `http://127.0.0.1:${(s.address() as AddressInfo).port}` };
+}
+
+beforeAll(async () => {
+	({ server, url: base } = await listen(app));
 });
 
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
@@ -178,5 +198,74 @@ describe('ittracks MCP server', () => {
 		} finally {
 			down.stop();
 		}
+	});
+
+	describe('the ittracks app on this computer', () => {
+		/** A folder like ~/.ittracks, with the app's discovery file pointing at `url`. */
+		const home = (url: string | null, proof = PROOF) => {
+			const dir = mkdtempSync(join(tmpdir(), 'ittracks-home-'));
+			if (url) writeFileSync(join(dir, 'desktop.json'), JSON.stringify({ fmt: 1, url, app: '1.0.0', pid: 1, proof }));
+			return dir;
+		};
+		const list = async (env: Record<string, string>) => {
+			const mcp = start({ ITTRACKS_KEY: 'itk_test', ...env });
+			try {
+				return await mcp.ask({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+			} finally {
+				mcp.stop();
+			}
+		};
+
+		it('says so when the app is not running, rather than guessing an address', async () => {
+			const r = await list({ ITTRACKS_HOME: home(null) });
+			expect(r.error.message).toBe("ittracks isn't running on this computer. Open the app, or set ITTRACKS_URL to your server's address.");
+		});
+
+		it('finds it through its file and sends the key once it proved it is ittracks', async () => {
+			seen.length = 0;
+			const r = await list({ ITTRACKS_HOME: home(base) });
+			expect(r.result.tools.map((t: { name: string }) => t.name)).toEqual(['describe', 'values', 'log_value']);
+			expect(seen[0].path).toMatch(/^\/api\/v1\/hello\?nonce=[A-Za-z0-9_-]{22}$/);
+			expect(seen[0].auth).toBeUndefined();
+			expect(seen[1]).toMatchObject({ path: '/api/v1/actions', auth: 'Bearer itk_test' });
+		});
+
+		it('sends no key to another program on the port', async () => {
+			const squatter = await listen(app);
+			seen.length = 0;
+			try {
+				// The file names this launch's proof; whatever answers doesn't know it.
+				const r = await list({ ITTRACKS_HOME: home(squatter.url, 'w'.repeat(43)) });
+				expect(r.error.message).toBe(`Something other than ittracks is answering at ${new URL(squatter.url).host}. Your key was not sent. Quit the program using that port, then open ittracks.`);
+				expect(seen.every((s) => s.auth === undefined)).toBe(true);
+			} finally {
+				squatter.server.close();
+			}
+		});
+
+		it('looks again when the app stops answering, and checks the proof again', async () => {
+			const first = await listen(app);
+			const dir = home(first.url);
+			const mcp = start({ ITTRACKS_KEY: 'itk_test', ITTRACKS_HOME: dir });
+			try {
+				expect((await mcp.ask({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).result.tools).toHaveLength(3);
+				// The app restarted on another port.
+				await new Promise<void>((r) => first.server.close(() => r()));
+				writeFileSync(join(dir, 'desktop.json'), JSON.stringify({ fmt: 1, url: base, app: '1.0.0', pid: 2, proof: PROOF }));
+				seen.length = 0;
+				const r = await mcp.ask({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'describe', arguments: {} } });
+				expect(r.result.isError).toBeUndefined();
+				expect(seen.map((s) => s.path.split('?')[0])).toEqual(['/api/v1/hello', '/api/v1/actions/describe']);
+			} finally {
+				mcp.stop();
+			}
+		});
+
+		it('an address that is set wins over the file', async () => {
+			seen.length = 0;
+			const r = await list({ ITTRACKS_URL: base, ITTRACKS_HOME: home('http://127.0.0.1:9') });
+			expect(r.result.tools).toHaveLength(3);
+			expect(seen.some((s) => s.path.startsWith('/api/v1/hello'))).toBe(false);
+		});
 	});
 });

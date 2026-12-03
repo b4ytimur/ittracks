@@ -30,7 +30,7 @@ export interface PushMessage {
 
 /** Work the shell does for the server, each with the server stopped where it touches the data files. */
 export type HostCall =
-	/** A backup file name from Settings › Backups, or null for the shell's own picker. */
+	/** A copy Settings › Backups listed (the server found its path by name), or null for the shell's own picker. */
 	| { name: 'restoreBackup'; file: string | null }
 	/** Shows a file or folder in Finder, Explorer or the file manager. */
 	| { name: 'revealPath'; path: string };
