@@ -1,16 +1,19 @@
 <script lang="ts">
-	// Whether this device gets reminders, and the way to change it: on a habit's Reminder line and in Settings.
+	// Whether this device gets reminders, and the way to change it: on a habit's Reminder line and in
+	// Settings. A browser subscribes to Web Push; the desktop app has one switch for this computer.
 	import { onMount } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { showToast } from '$lib/toast.svelte';
+	import type { DeviceTarget } from '$lib/reminders/device';
 
-	let { vapidKey, problem = $bindable('') }: { vapidKey: string; problem?: string } = $props();
+	let { device, problem = $bindable('') }: { device: DeviceTarget; problem?: string } = $props();
 
 	type PushState = 'unsupported' | 'off' | 'on' | 'denied' | 'busy';
 	let push = $state<PushState>('busy');
 	const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
 	onMount(async () => {
+		if (device.kind === 'host') return;
 		if (!supported()) return (push = 'unsupported');
 		if (Notification.permission === 'denied') return (push = 'denied');
 		const reg = await navigator.serviceWorker.getRegistration();
@@ -22,12 +25,13 @@
 		return Uint8Array.from(b, (c) => c.charCodeAt(0));
 	}
 	async function enable() {
+		if (device.kind === 'host') return setHost(true);
 		problem = '';
 		push = 'busy';
 		try {
 			if ((await Notification.requestPermission()) !== 'granted') return (push = 'denied');
 			const reg = await navigator.serviceWorker.ready;
-			const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(vapidKey) });
+			const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(device.vapidKey) });
 			const res = await fetch('/api/push', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sub) });
 			if (!res.ok) throw new Error();
 			push = 'on';
@@ -39,6 +43,7 @@
 		}
 	}
 	async function disable() {
+		if (device.kind === 'host') return setHost(false);
 		push = 'busy';
 		const reg = await navigator.serviceWorker.getRegistration();
 		const sub = await reg?.pushManager.getSubscription();
@@ -49,9 +54,32 @@
 		push = 'off';
 		await invalidateAll();
 	}
+
+	/** The desktop app: one switch for this computer, kept on the server. */
+	let hostBusy = $state(false);
+	async function setHost(on: boolean) {
+		problem = '';
+		hostBusy = true;
+		const r = await fetch('/api/push', { method: on ? 'POST' : 'DELETE', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
+		hostBusy = false;
+		if (!r?.ok) {
+			problem = on ? 'Could not turn on reminders.' : 'Could not turn off reminders.';
+			return;
+		}
+		await invalidateAll();
+		if (on) showToast('Reminders are on for this computer.', () => setHost(false));
+	}
 </script>
 
-{#if push === 'unsupported'}
+{#if device.kind === 'host'}
+	<div class="act-row">
+		<span class="status-text" role="status">{device.on ? 'On for this computer, while ittracks runs.' : 'Off for this computer.'}</span>
+		<button type="button" aria-disabled={hostBusy} onclick={() => !hostBusy && setHost(!device.on)}>{device.on ? 'Turn off' : 'Turn on'}</button>
+	</div>
+	{#if device.on && device.os === 'mac'}
+		<p class="field-hint meta">On a Mac, also turn on Allow notifications for ittracks in System Settings › Notifications. ittracks can't see whether it is on, so send a test to check.</p>
+	{/if}
+{:else if push === 'unsupported'}
 	<p class="status-text">This browser can't receive reminders. On iPhone and iPad, add ittracks to your Home Screen first (Share, then Add to Home Screen) and open it from there.</p>
 {:else if push === 'denied'}
 	<p class="status-text">Notifications are blocked for this site. Allow them in your browser's settings for this site, then come back.</p>

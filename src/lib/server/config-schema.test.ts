@@ -13,7 +13,7 @@ const desktop = (over: Record<string, unknown> = {}) =>
 		origin: 'http://127.0.0.1:28711',
 		allowedHosts: ['127.0.0.1:28711', 'localhost:28711'],
 		auth: { mode: 'local', sessionHash: hash },
-		mcpDiscovery: '/home/me/.ittracks/desktop.json',
+		mcpDiscovery: { file: '/home/me/.ittracks/desktop.json', proof: 'p'.repeat(43) },
 		...over
 	});
 

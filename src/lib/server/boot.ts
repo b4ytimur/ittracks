@@ -163,7 +163,7 @@ export async function startServer(cfg: ServerConfig, now = new Date()): Promise<
 		if (e instanceof BootError) throw e;
 		throw new BootError('boot', errCode(e) || 'error', String((e as Error)?.stack ?? e));
 	}
-	const stopJobs = startJobs(cfg);
+	const stopJobs = startJobs();
 	let stopping: Promise<void> | null = null;
 	const onShutdown = () => {
 		stop().catch((e) => console.error('Stopping failed', e));

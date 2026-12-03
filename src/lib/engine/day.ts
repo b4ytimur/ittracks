@@ -20,6 +20,29 @@ export function logicalDate(calendarDate: ISODate, clock: string, dayStart = '00
 	return minutesOf(clock) < minutesOf(dayStart) ? addDays(calendarDate, -1) : calendarDate;
 }
 
+/** The time now in a time zone, as HH:MM. */
+export function timeIn(timeZone: string | undefined, at = new Date()): string {
+	try {
+		return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+	} catch {
+		return at.toISOString().slice(11, 16);
+	}
+}
+
+/**
+ * Today's date in a time zone, as YYYY-MM-DD. Before `dayStart` (HH:MM) it is still yesterday,
+ * so a late log counts for the day it belongs to.
+ */
+export function todayIn(timeZone: string | undefined, dayStart = '00:00', at = new Date()): string {
+	let date: string;
+	try {
+		date = new Intl.DateTimeFormat('en-CA', { timeZone }).format(at);
+	} catch {
+		date = at.toISOString().slice(0, 10);
+	}
+	return logicalDate(date, timeIn(timeZone, at), dayStart);
+}
+
 /** Is a clock time inside a range? */
 export function inRange(r: DayRange, clock: string): boolean {
 	const t = minutesOf(clock);

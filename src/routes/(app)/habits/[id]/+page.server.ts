@@ -22,7 +22,7 @@ import { listAreas } from '$lib/server/repo/areas';
 import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, saveSettings } from '$lib/server/settings';
 import { userToday } from '$lib/server/today';
 import { ownedHabit } from '$lib/server/owned';
-import { publicKey } from '$lib/server/push';
+import { deviceTarget } from '$lib/server/notify';
 import { trash } from '$lib/server/trash';
 import { addPause, removePause } from '$lib/server/pauses';
 import { saveHabitChecked } from '$lib/server/core/save';
@@ -197,7 +197,7 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 		usedFeelings: isNew ? [] : [...feelingsUsed(params.id)],
 		/** Variants something was logged on (removing one archives it), and the archived ones, to bring back. */
 		/** To turn on this device's reminders where a habit's is. */
-		vapidKey: publicKey(),
+		device: deviceTarget(accountId),
 		usedVariants: isNew ? [] : [...variantsLogged(params.id)],
 		archivedVariants: isNew ? [] : variantForms(params.id, true),
 		/** Something was logged already: a rotation's plan has days to keep when the start moves. */

@@ -1,6 +1,6 @@
 // The settings as lines of words: which there are, in which group, what each says now and what it
 // does. The controls are the page's.
-import { backupWords, type BackupPlan, type BackupState } from '$lib/backups';
+import { backupWords, type BackupPlan, type BackupState, type Copy } from '$lib/backups';
 import { PAST_DAYS_CHOICES } from '$lib/engine/backfill';
 import type { DayRange } from '$lib/engine/day';
 import type { PastDays } from '$lib/engine/backfill';
@@ -27,10 +27,13 @@ export interface Now {
 	groupings: Grouping[];
 	startPage: string;
 	hidden: FeatureKey[];
+	/** Where reminders go: browsers set up, or 1 when they are on for this computer. */
 	devices: number;
+	/** How reminders go out: the desktop app's own notifications, or Web Push to browsers. */
+	notify: 'host' | 'webpush';
 	habits: number;
 	keys: { name: string }[];
-	backup: { plan: BackupPlan; state: BackupState };
+	backup: { plan: BackupPlan; state: BackupState; copies: Copy[]; folder: string };
 	/** Saves on this device that the server doesn't have yet. */
 	waiting: number;
 	/** The desktop app: one account, signed in by the app itself, its data on this computer. */
@@ -52,6 +55,11 @@ export interface Group {
 }
 
 const count = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+/** " 2 other copies." when copies other than the automatic ones are there. */
+const others = (copies: Copy[]) => {
+	const n = copies.filter((c) => c.kind !== 'automatic').length;
+	return n ? ` ${count(n, 'other copy', 'other copies')}.` : '';
+};
 const names = (xs: string[], max = 4) => (xs.length > max ? `${xs.slice(0, max).join(', ')} and ${xs.length - max} more` : xs.join(', '));
 const day = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 export const featureName = (k: FeatureKey) => FEATURES[k].replace(/ \(.*\)$/, '');
@@ -116,14 +124,18 @@ export function settingGroups(s: Now): Group[] {
 		{
 			id: 'reminders',
 			title: 'Reminders',
-			lines: [{ id: 'reminders', label: 'Reminders', words: s.devices ? `On for ${count(s.devices, 'device')}.` : 'Off on every device.', says: 'A habit with a reminder sends a notification at its time, or when its part of the day starts, if it is due and not done yet. Turn them on for each phone or computer you use.', also: 'push notifications test device' }]
+			lines: [
+				s.notify === 'host'
+					? { id: 'reminders', label: 'Reminders', words: s.devices ? 'On for this computer.' : 'Off for this computer.', says: 'A habit with a reminder sends a notification at its time, or when its part of the day starts, if it is due and not done yet. They come while ittracks runs on this computer, even with its window closed.', also: 'notifications test computer' }
+					: { id: 'reminders', label: 'Reminders', words: s.devices ? `On for ${count(s.devices, 'device')}.` : 'Off on every device.', says: 'A habit with a reminder sends a notification at its time, or when its part of the day starts, if it is due and not done yet. Turn them on for each phone or computer you use.', also: 'push notifications test device' }
+			]
 		},
 		{
 			id: 'data',
 			title: 'Data',
 			lines: [
 				{ id: 'download', label: 'Download your data', words: 'A full backup, or tables for a spreadsheet.', says: 'The backup holds habits, Tasks, every log, slip, note and setting, and can be put back here or on another ittracks server. Tables are a zip of CSV files with a README that explains every column, for Excel, Google Sheets, Python, R or an AI chat.', also: 'export json csv backup' },
-				{ id: 'backups', label: 'Automatic backups', words: backupWords(s.backup.plan, s.backup.state, s.today), says: `A copy of the whole database is written to a folder on ${server}: habits, Tasks, logs, notes, settings, your login and keys. Beyond the number you keep, the oldest copies are deleted.`, also: 'backup auto schedule copy folder database sqlite nightly hourly weekly' },
+				{ id: 'backups', label: 'Backups', words: backupWords(s.backup.plan, s.backup.state, s.today) + others(s.backup.copies), says: `Copies of the whole database on ${server}, in ${s.backup.folder}: habits, Tasks, logs, notes, settings${s.local ? '' : ', your login'} and keys. Beyond the number you keep, the oldest automatic copies are deleted. Copies made before a restore are kept until you delete them from the folder.`, also: 'backup automatic auto schedule copy copies folder database sqlite nightly hourly weekly restore download' },
 				{ id: 'restore', label: 'Restore from a backup', words: 'Replaces what is here.', says: `Every habit, Task, log, note and setting in this account is replaced by the ones in the file. Your login, keys and reminder devices stay. A copy of what is here now is kept in the backups folder on ${server} first.`, also: 'import json export' },
 				{ id: 'journal', label: 'Download the journal', words: s.journalOff ? 'The Journal is switched off.' : 'Everything you wrote, as Markdown.', says: 'One file per day, named as Obsidian names daily notes, with your mood and the habits you did at the top. Unzip it into your vault.', also: 'obsidian markdown notes export' },
 				{ id: 'templates', label: 'Templates', words: 'Save a habit as a file, add one, or look in the Gallery.', says: 'A template holds a habit and its Tasks, with its Areas and what its auto-filled slots pick from. Your logs stay here. Share adds a description and questions for the person adding it.', also: 'share export import habit gallery file' }

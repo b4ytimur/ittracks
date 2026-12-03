@@ -44,7 +44,7 @@ const data = (more: Record<string, unknown> = {}) => ({
 	today: '2026-11-27',
 	directionLocked: false,
 	usedFeelings: [],
-	vapidKey: '',
+	device: { kind: 'webpush', vapidKey: '' },
 	usedVariants: [],
 	archivedVariants: [],
 	hasLogs: false,

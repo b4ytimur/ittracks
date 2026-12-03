@@ -1,13 +1,16 @@
 <script lang="ts">
-	// Automatic backups: how often, where and how many, each saved as it is left, with Undo.
+	// Backups: how often, where and how many automatic copies, each saved as it is left, with Undo;
+	// then every copy in the folder, to download or (in the desktop app) to put back.
 	import { invalidateAll } from '$app/navigation';
-	import { BACKUP_EVERY, KEEP_MAX, KEEP_MIN, nextBackup, type BackupPlan, type BackupState } from '$lib/backups';
+	import { BACKUP_EVERY, copyWords, KEEP_MAX, KEEP_MIN, localDay, nextBackup, type BackupPlan, type BackupState, type Copy } from '$lib/backups';
 	import { runAction, showToast } from '$lib/toast.svelte';
 
 	let {
 		plan,
 		last,
 		container,
+		copies,
+		shell,
 		problem = $bindable('')
 	}: {
 		plan: BackupPlan;
@@ -15,6 +18,10 @@
 		last: BackupState;
 		/** The server runs in Docker, where only a mounted folder outlives a rebuild. */
 		container: boolean;
+		/** Every copy in the folders, newest first. */
+		copies: Copy[];
+		/** The desktop app runs the server, on this OS: it can put a copy back and show the folder. */
+		shell: 'mac' | 'windows' | 'linux' | null;
 		problem?: string;
 	} = $props();
 
@@ -63,6 +70,18 @@
 		if (r.ok) showToast(`Backed up: ${r.data!.made.file}.`);
 		await invalidateAll();
 	}
+
+	const today = localDay(new Date());
+	/** The desktop app asks first in a dialog of its own, then restarts with the copy. */
+	async function restore(c: Copy) {
+		const r = await runAction<{ result: 'applied' | 'cancelled' }>('/settings?/restoreCopy', { file: c.file });
+		problem = r.ok ? '' : (r.error ?? 'The copy was not put back.');
+	}
+	async function show() {
+		const r = await runAction('/settings?/showCopies', {});
+		problem = r.ok ? '' : (r.error ?? 'The folder could not be shown.');
+	}
+	const showLabel = $derived(shell === 'mac' ? 'Show in Finder' : shell === 'windows' ? 'Show in Explorer' : 'Show the folder');
 </script>
 
 <div class="field">
@@ -88,7 +107,24 @@
 	<span class="status-text meta">{#if last.ok}Newest: <code>{last.ok.file}</code>.{:else}No copy made yet.{/if}{nextWords}</span>
 	<button type="button" aria-disabled={busy} onclick={now}>Back up now</button>
 </div>
-<p class="meta">To put a copy back, stop the app, delete <code>ittracks.db-wal</code> and <code>ittracks.db-shm</code> next to the database, and put the copy in place of <code>ittracks.db</code>.</p>
+<div class="field">
+	<span class="label">Copies</span>
+	{#each copies as c (c.file)}
+		<div class="act-row">
+			<span class="status-text meta">{copyWords(c, today)}</span>
+			<span class="l-cluster">
+				<a class="quiet" href="/settings/copies/{c.file}" download aria-label="Download {c.file}">Download</a>
+				{#if shell}<button type="button" class="quiet" aria-label="Restore {c.file}" onclick={() => restore(c)}>Restore</button>{/if}
+			</span>
+		</div>
+	{:else}
+		<p class="meta muted">No copies yet.</p>
+	{/each}
+	{#if shell}<div><button type="button" class="quiet" onclick={show}>{showLabel}</button></div>{/if}
+</div>
+{#if !shell}
+	<p class="meta">To put a copy back, stop the app, delete <code>ittracks.db-wal</code> and <code>ittracks.db-shm</code> next to the database, and put the copy in place of <code>ittracks.db</code>.</p>
+{/if}
 
 <style>
 	p {

@@ -49,6 +49,7 @@
 			startPage: PAGE_LABEL[views.startPage],
 			hidden: views.hidden,
 			devices: data.devices,
+			notify: data.client.notify,
 			habits: data.habits.length,
 			keys: data.keys,
 			backup: data.backup,
@@ -141,8 +142,11 @@
 	const keyText = $derived(pasted.trim() || made?.secret || 'itk_…');
 	// The AI assistant script lives in ~/.ittracks: macOS doesn't let Claude Desktop read Documents, Desktop or Downloads.
 	const mcpGet = $derived(`mkdir -p ~/.ittracks && curl -fsS ${data.origin}/ittracks-mcp.mjs -o ~/.ittracks/ittracks-mcp.mjs && echo ~/.ittracks/ittracks-mcp.mjs`);
+	// The desktop app: the script finds the app itself (its port can change), so no address is pinned.
+	const mcpEnv = $derived(data.client.mcpDiscovery ? { ITTRACKS_KEY: keyText } : { ITTRACKS_URL: data.origin, ITTRACKS_KEY: keyText });
 	// Claude Desktop runs it without a shell, so it needs the whole path, which the command above prints.
-	const mcpConfig = $derived(JSON.stringify({ mcpServers: { ittracks: { command: 'node', args: ['/Users/you/.ittracks/ittracks-mcp.mjs'], env: { ITTRACKS_URL: data.origin, ITTRACKS_KEY: keyText } } } }, null, 2));
+	const mcpConfig = $derived(JSON.stringify({ mcpServers: { ittracks: { command: 'node', args: ['/Users/you/.ittracks/ittracks-mcp.mjs'], env: mcpEnv } } }, null, 2));
+	const mcpCode = $derived(`claude mcp add ittracks ${Object.entries(mcpEnv).map(([k, v]) => `-e ${k}=${v}`).join(' ')} -- node ~/.ittracks/ittracks-mcp.mjs`);
 
 	let busy = $state(false);
 	async function password(e: SubmitEvent) {
@@ -289,11 +293,11 @@
 		</div>
 		{#each offIssues as i (i.reason)}<p class="meta" role="status">{i.reason}</p>{/each}
 	{:else if id === 'reminders'}
-		<Reminders vapidKey={data.vapidKey} devices={data.devices} reminders={data.reminders} bind:problem={() => problem.reminders ?? '', (v) => (problem.reminders = v)} />
+		<Reminders device={data.device} devices={data.devices} reminders={data.reminders} bind:problem={() => problem.reminders ?? '', (v) => (problem.reminders = v)} />
 	{:else if id === 'download'}
 		<div class="l-cluster"><a class="button" href="/api/v1/export?format=json" download>Everything (JSON)</a><a class="button" href="/api/v1/export?format=csv" download>Tables (CSV)</a></div>
 	{:else if id === 'backups'}
-		<Backups plan={data.backup.plan} last={data.backup.state} container={data.backup.container} bind:problem={() => problem.backups ?? '', (v) => (problem.backups = v)} />
+		<Backups plan={data.backup.plan} last={data.backup.state} container={data.backup.container} copies={data.backup.copies} shell={data.backup.shell} bind:problem={() => problem.backups ?? '', (v) => (problem.backups = v)} />
 	{:else if id === 'restore'}
 		<Restore local={data.client.auth === 'local'} bind:problem={() => problem.restore ?? '', (v) => (problem.restore = v)} />
 	{:else if id === 'journal'}
@@ -320,8 +324,9 @@
 			</li>
 			<li>Make a key for it under <button type="button" class="link" onclick={() => go('keys')}>Keys</button> (Read, plus Log if it may log for you, and Edit if it may set up and change habits with you).</li>
 			<li>Claude Desktop: Settings → Developer → Edit Config, add this, and put the path the command printed in place of <code>/Users/you/.ittracks/ittracks-mcp.mjs</code>: <Copy lines text={mcpConfig} label="the Claude Desktop config" /></li>
-			<li>Claude Code: <Copy text="claude mcp add ittracks -e ITTRACKS_URL={data.origin} -e ITTRACKS_KEY={keyText} -- node ~/.ittracks/ittracks-mcp.mjs" label="the Claude Code command" /></li>
+			<li>Claude Code: <Copy text={mcpCode} label="the Claude Code command" /></li>
 		</ol>
+		{#if data.client.mcpDiscovery}<p class="meta">Claude Code, Claude Desktop, Cursor and other assistants run this file with Node.js 18 or newer. If <code>node --version</code> fails in a terminal, install Node.js from nodejs.org. The assistant reaches ittracks while the app runs.</p>{/if}
 		<p class="meta">What the assistant reads is sent to its provider, so pick the access with that in mind.</p>
 	{:else if id === 'scripts'}
 		<Copy text={`curl -H "Authorization: Bearer ${keyText}" "${data.origin}/api/v1/export?format=csv" -o ittracks.zip`} label="the command" />

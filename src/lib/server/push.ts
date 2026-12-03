@@ -1,18 +1,16 @@
-// Push reminders at a Habit's cue time. The server generates its own push keys on
-// first start and keeps them in the database, so self-hosters have nothing to set up.
+// Web Push: one of the ways reminders go out (notify.ts picks). The server generates its own push
+// keys on first start and keeps them in the database, so self-hosters have nothing to set up.
 import { randomUUID } from 'node:crypto';
 import webpush from 'web-push';
+import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import { db } from './db';
-import { appValue, habit, pushSubscription, reminderSent } from './db/schema';
-import { getSettings } from './settings';
-import { ensureToday, timeIn, todayIn } from './today';
-import { reminderActions, reminderBody, reminderTime, SNOOZE_MIN } from '$lib/reminder';
-import type { ScheduleForm } from '$lib/forms';
+import { appValue, pushSubscription } from './db/schema';
+import type { PushMessage } from '$lib/host/protocol';
+
+export type { PushMessage };
 
 const KEY = 'vapid';
-/** A reminder that is this late (server was off) is dropped rather than sent. */
-const LATE_LIMIT_MIN = 120;
 
 function vapid(): { publicKey: string; privateKey: string } {
 	const row = db.select().from(appValue).where(eq(appValue.key, KEY)).get();
@@ -24,10 +22,14 @@ function vapid(): { publicKey: string; privateKey: string } {
 
 export const publicKey = () => vapid().publicKey;
 
-export interface BrowserSubscription {
-	endpoint: string;
-	keys: { p256dh: string; auth: string };
-}
+const browserSubscription = z.object({
+	endpoint: z.string().url().max(2000),
+	keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) })
+});
+export type BrowserSubscription = z.infer<typeof browserSubscription>;
+
+/** A browser's subscription as it posted it, or null when it isn't one. */
+export const readSubscription = (raw: unknown): BrowserSubscription | null => browserSubscription.safeParse(raw).data ?? null;
 
 export function subscribe(accountId: string, s: BrowserSubscription) {
 	db.insert(pushSubscription)
@@ -50,15 +52,8 @@ export function subscriptionCount(accountId: string) {
 		.length;
 }
 
-export interface PushMessage {
-	title: string;
-	body: string;
-	url: string;
-	tag?: string;
-	/** Lets the notification act on this Occurrence: Done, Minimum, Snooze. */
-	occurrenceId?: string;
-	actions?: { action: string; title: string }[];
-}
+/** The accounts with at least one browser set up. */
+export const subscribers = () => [...new Set(db.select({ accountId: pushSubscription.accountId }).from(pushSubscription).all().map((r) => r.accountId))];
 
 /** Send to every browser of an account. Browsers that unsubscribed are forgotten. */
 export async function sendToAccount(accountId: string, msg: PushMessage): Promise<number> {
@@ -83,76 +78,4 @@ export async function sendToAccount(accountId: string, msg: PushMessage): Promis
 		})
 	);
 	return sent;
-}
-
-const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
-const clock = (n: number) => `${String(Math.floor(n / 60) % 24).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
-
-/** Ask for the reminder again in 30 minutes. */
-export function snooze(habitId: string, date: string, now: string) {
-	const againAt = clock(Math.min(minutes(now) + SNOOZE_MIN, 23 * 60 + 59));
-	db.insert(reminderSent)
-		.values({ habitId, date, againAt })
-		.onConflictDoUpdate({ target: [reminderSent.habitId, reminderSent.date], set: { againAt } })
-		.run();
-}
-
-/** Send every reminder that is due now. Runs once a minute. */
-export async function runReminders(at = new Date()) {
-	const accounts = [
-		...new Set(db.select({ accountId: pushSubscription.accountId }).from(pushSubscription).all().map((r) => r.accountId))
-	];
-	for (const accountId of accounts) {
-		const settings = getSettings(accountId);
-		const tz = settings.timeZone;
-		const today = todayIn(tz, settings.dayStart ?? '00:00', at);
-		const nowClock = timeIn(tz, at);
-		const now = minutes(nowClock);
-		const habits = db
-			.select()
-			.from(habit)
-			.where(and(eq(habit.accountId, accountId), eq(habit.remind, true), eq(habit.archived, false)))
-			.all();
-		for (const h of habits) {
-			// Its own time, the cue's, or the start of the cue's part of the day.
-			const time = reminderTime(h, settings.ranges);
-			if (!time || h.direction !== 'build' || !h.schedule) continue;
-			const sent = db
-				.select()
-				.from(reminderSent)
-				.where(and(eq(reminderSent.habitId, h.id), eq(reminderSent.date, today)))
-				.get();
-			if (sent) {
-				// Snoozed: send again once its time comes, then clear it.
-				if (!sent.againAt || minutes(sent.againAt) > now) continue;
-				db.update(reminderSent)
-					.set({ againAt: null })
-					.where(and(eq(reminderSent.habitId, h.id), eq(reminderSent.date, today)))
-					.run();
-			} else {
-				const late = (now - minutes(time) + 1440) % 1440;
-				if (late > LATE_LIMIT_MIN) continue;
-				db.insert(reminderSent).values({ habitId: h.id, date: today }).onConflictDoNothing().run();
-			}
-			const occ = ensureToday(accountId, h.id, h.schedule as ScheduleForm, today);
-			if (!occ || occ.status !== 'due') continue;
-			await sendToAccount(accountId, {
-				title: h.name,
-				body: reminderBody(h),
-				url: '/',
-				tag: `habit-${h.id}`,
-				occurrenceId: occ.id,
-				actions: reminderActions(h)
-			});
-		}
-	}
-}
-
-/** Start the once-a-minute reminder loop. Returns its stop function. */
-export function startReminders(): () => void {
-	const timer = setInterval(() => {
-		runReminders().catch((e) => console.error('Reminders failed', e));
-	}, 60_000);
-	timer.unref?.();
-	return () => clearInterval(timer);
 }

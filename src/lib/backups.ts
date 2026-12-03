@@ -79,25 +79,57 @@ export function nextBackup(plan: BackupPlan, state: BackupState, now: Date): Dat
 	return new Date(new Date(from.at).getTime() + from.hours * 3_600_000);
 }
 
-const NAME = /^ittracks-backup-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z\.db$/;
-
 /** A copy's file name: its time in UTC, so names sort by age. */
 export const backupName = (at: Date) => `ittracks-backup-${at.toISOString().slice(0, 19).replace(/:/g, '-')}Z.db`;
 /** Only files named like a copy are ever counted or deleted; anything else in the folder is left alone. */
-export const isBackupName = (name: string) => NAME.test(name);
+export const isBackupName = (name: string) => readCopyName(name)?.kind === 'automatic';
 
 /** The copies to delete so the newest `keep` stay. */
 export function pruneList(names: string[], keep: number): string[] {
 	return names.filter(isBackupName).sort().reverse().slice(keep);
 }
 
+/** What made a copy in the backups folder. Another kind is another row here and in COPY_KINDS. */
+export type CopyKind = 'automatic' | 'before-restore';
+export const COPY_KINDS: Record<CopyKind, { prefix: string; label: string }> = {
+	automatic: { prefix: 'ittracks-backup-', label: 'Automatic copy' },
+	'before-restore': { prefix: 'ittracks-before-restore-', label: 'Before a restore' }
+};
+
+/** A copy as Settings › Backups lists it: by its name, never its path. */
+export interface Copy {
+	file: string;
+	kind: CopyKind;
+	/** When it was made, from its name (UTC). */
+	at: string;
+	bytes: number;
+}
+
+const STAMP = /^(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})Z\.db$/;
+
+/** What a file in the folder is, from its name alone; null for anything that is not a whole copy. */
+export function readCopyName(file: string): { kind: CopyKind; at: string } | null {
+	for (const [kind, { prefix }] of Object.entries(COPY_KINDS) as [CopyKind, { prefix: string }][]) {
+		const m = file.startsWith(prefix) ? STAMP.exec(file.slice(prefix.length)) : null;
+		if (m) return { kind, at: `${m[1]}T${m[2]}:${m[3]}:${m[4]}Z` };
+	}
+	return null;
+}
+
+/** Newest first, one row per name. */
+export const sortCopies = (copies: Copy[]): Copy[] => [...new Map(copies.map((c) => [c.file, c])).values()].sort((a, b) => b.at.localeCompare(a.at) || a.file.localeCompare(b.file));
+
 const size = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+/** A moment's date on this device's clock, as YYYY-MM-DD. */
+export const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const when = (iso: string, today: string) => {
 	const d = new Date(iso);
 	const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-	const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-	return local === today ? `today at ${time}` : `${d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} at ${time}`;
+	return localDay(d) === today ? `today at ${time}` : `${d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} at ${time}`;
 };
+
+/** "Automatic copy · today at 09:00 · 2.1 MB" */
+export const copyWords = (c: Copy, today: string) => `${COPY_KINDS[c.kind].label} · ${when(c.at, today)} · ${size(c.bytes)}`;
 
 /** The line in words: how it is set, then how the last copy went. */
 export function backupWords(plan: BackupPlan, state: BackupState, today: string): string {
