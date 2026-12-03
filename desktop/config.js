@@ -68,7 +68,7 @@ export function readConfig({ env, platform, appDataDir, appRoot, resourcesDir, p
 		portRange: d.portRange,
 		dataDir,
 		dbPath: join(dataDir, 'ittracks.db'),
-		serverDir: join(appRoot, 'build'),
+		serverDir: join(appRoot, 'server-build'),
 		// A process can't change into a folder inside an asar archive, so a packaged app keeps
 		// the migrations next to it in resources/ (electron-builder's extraResources).
 		serverCwd: packaged ? resourcesDir : appRoot,

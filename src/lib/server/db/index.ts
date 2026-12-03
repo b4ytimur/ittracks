@@ -1,17 +1,68 @@
+// The database seam. App code imports `db` (Drizzle) and `sqlite` (the connection itself) as before;
+// both stand for whichever connection is current. Boot opens the connection and sets it, which lets
+// it check and back up the file before anything else touches it, and close it cleanly at quit.
+// Under Vitest, with no connection set, a database in memory opens on first use, as before.
 import Database from 'better-sqlite3';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { env } from '$env/dynamic/private';
 import * as schema from './schema';
 
-// Tests get a fresh database in memory, never the real one in ./data.
-export const databasePath = env.DATABASE_PATH ?? (process.env.VITEST ? ':memory:' : './data/ittracks.db');
-if (databasePath !== ':memory:') mkdirSync(dirname(databasePath), { recursive: true });
+export type Drizzle = BetterSQLite3Database<typeof schema>;
 
-/** The connection itself, for what Drizzle doesn't do, such as a backup. */
-export const sqlite = new Database(databasePath);
-sqlite.pragma('journal_mode = WAL');
-sqlite.pragma('foreign_keys = ON');
+export interface Conn {
+	db: Drizzle;
+	sqlite: Database.Database;
+	/** Folds the WAL back into the file and closes the connection. */
+	close(): void;
+}
 
-export const db = drizzle(sqlite, { schema });
+/** The one way a connection is opened: WAL, foreign keys, and a short wait when another connection writes. */
+export function openDb(dbPath: string): Conn {
+	if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true });
+	const sqlite = new Database(dbPath);
+	sqlite.pragma('journal_mode = WAL');
+	sqlite.pragma('foreign_keys = ON');
+	sqlite.pragma('busy_timeout = 5000');
+	return {
+		db: drizzle(sqlite, { schema }),
+		sqlite,
+		close() {
+			if (!sqlite.open) return;
+			if (dbPath !== ':memory:') sqlite.pragma('wal_checkpoint(TRUNCATE)');
+			sqlite.close();
+		}
+	};
+}
+
+// Kept on the global object, so a module reloaded by the dev server still finds the open connection.
+const held = globalThis as { __ittracksConn?: Conn | null };
+
+/** Boot and tests only: make this the connection `db` and `sqlite` stand for. */
+export function setConnection(conn: Conn | null) {
+	held.__ittracksConn = conn;
+}
+
+/** The current connection. Outside tests, boot must have set one. */
+export function connection(): Conn {
+	if (held.__ittracksConn) return held.__ittracksConn;
+	if (process.env.VITEST) return (held.__ittracksConn = openDb(':memory:'));
+	throw new Error('The database is not open yet.');
+}
+
+/** A stand-in that forwards every property to the current connection's object, methods bound to it. */
+function forward<T extends object>(pick: (c: Conn) => T): T {
+	return new Proxy({} as T, {
+		get(_t, prop) {
+			const target = pick(connection());
+			const v = Reflect.get(target, prop, target);
+			return typeof v === 'function' && prop !== 'constructor' ? v.bind(target) : v;
+		},
+		has: (_t, prop) => Reflect.has(pick(connection()), prop)
+	});
+}
+
+/** Drizzle on the current connection. */
+export const db: Drizzle = forward((c) => c.db);
+/** The current connection itself, for what Drizzle doesn't do, such as a backup. */
+export const sqlite: Database.Database = forward((c) => c.sqlite);

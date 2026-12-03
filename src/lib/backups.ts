@@ -33,14 +33,20 @@ export interface BackupState {
 	failed?: { at: string; folder: string; error: string };
 }
 
-/** A stored plan, with whatever is missing or wrong in it set to the default. */
-export function readPlan(raw: unknown, defaultFolder: string): BackupPlan {
+/**
+ * A stored plan, with whatever is missing or wrong in it set to the default. The defaults are the
+ * server's (its preset): a server starts with copies off, the desktop app with a copy every day.
+ */
+export function readPlan(raw: unknown, defaultFolder: string, defaults: { every: number; keep: number } = { every: 0, keep: KEEP_DEFAULT }): BackupPlan {
 	const o = (raw && typeof raw === 'object' ? raw : {}) as Partial<Record<keyof BackupPlan, unknown>>;
-	const every = BACKUP_EVERY.some((c) => c.hours === o.every) ? (o.every as number) : 0;
+	const every = BACKUP_EVERY.some((c) => c.hours === o.every) ? (o.every as number) : defaults.every;
 	const folder = typeof o.folder === 'string' && o.folder.trim() ? o.folder.trim() : defaultFolder;
-	const keep = Number.isInteger(o.keep) && (o.keep as number) >= KEEP_MIN && (o.keep as number) <= KEEP_MAX ? (o.keep as number) : KEEP_DEFAULT;
+	const keep = Number.isInteger(o.keep) && (o.keep as number) >= KEEP_MIN && (o.keep as number) <= KEEP_MAX ? (o.keep as number) : defaults.keep;
 	return { every, folder, keep };
 }
+
+/** A whole path: from the root (/data/backups), a Windows drive (C:\Backups) or a network share (\\nas\backups). */
+export const isWholePath = (f: string) => f.startsWith('/') || /^[A-Za-z]:[\\/]/.test(f) || f.startsWith('\\\\');
 
 /** Why a change to the plan can't be saved, or ''. What the folder is on the server is checked there. */
 export function planProblem(p: Partial<BackupPlan>): string {
@@ -50,7 +56,7 @@ export function planProblem(p: Partial<BackupPlan>): string {
 		const f = p.folder.trim();
 		if (!f) return 'Name a folder on the server.';
 		if (f.length > FOLDER_MAX) return 'That folder name is too long.';
-		if (!f.startsWith('/')) return 'Write the whole path, starting with /, such as /data/backups.';
+		if (!isWholePath(f)) return 'Write the whole path, such as /data/backups (or C:\\Backups on Windows).';
 		if (f.includes('\0')) return 'That is not a folder name.';
 	}
 	return '';

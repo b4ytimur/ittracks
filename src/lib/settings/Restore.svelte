@@ -1,11 +1,12 @@
 <script lang="ts">
-	// Replacing everything with a backup. Nothing is replaced before what is here has been downloaded.
+	// Replacing everything with a backup. The server keeps a copy of what is here before it replaces
+	// anything, and replaces nothing if it can't.
 	import { invalidateAll } from '$app/navigation';
 	import { deserialize } from '$app/forms';
 	import Ask from '$lib/ui/Ask.svelte';
 	import { showToast } from '$lib/toast.svelte';
 
-	let { problem = $bindable('') }: { problem?: string } = $props();
+	let { problem = $bindable(''), local = false }: { problem?: string; local?: boolean } = $props();
 
 	interface Preview {
 		username: string | null;
@@ -64,23 +65,12 @@
 	async function replace() {
 		if (!file || busy) return;
 		problem = '';
-		busy = 'Downloading what is here…';
-		try {
-			const res = await fetch('/api/v1/export?format=json');
-			if (!res.ok) throw new Error();
-			const name = /filename="?([^";]+)/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'ittracks-before-restore.json';
-			const url = URL.createObjectURL(await res.blob());
-			Object.assign(document.createElement('a'), { href: url, download: name }).click();
-			setTimeout(() => URL.revokeObjectURL(url), 60_000);
-		} catch {
-			busy = '';
-			return void (problem = 'What is here could not be downloaded first, so nothing was replaced.');
-		}
 		busy = 'Restoring…';
-		const r = await post<{ imported: Record<string, number>; renumbered: boolean }>('import', { file, confirm: 'yes' });
+		const r = await post<{ imported: Record<string, number>; renumbered: boolean; kept: string }>('import', { file, confirm: 'yes' });
 		busy = '';
 		if (!r.data) return void (problem = r.error!);
-		done = `Restored ${summary(r.data.imported)}. What was here before is in your downloads.${r.data.renumbered ? ' Another account on this server had the same ids, so they were renumbered: old quick-log links need updating.' : ''}`;
+		const moved = local ? ' Your data is on this computer now. If a phone or browser is still signed in to your server, sign out there, or what it logs stays on the server.' : '';
+		done = `Restored ${summary(r.data.imported)}. What was here before is kept as ${r.data.kept} in the backups folder.${moved}${r.data.renumbered ? ' Another account on this server had the same ids, so they were renumbered: old quick-log links need updating.' : ''}`;
 		preview = file = null;
 		if (input) input.value = '';
 		showToast('Restored from the backup.');
@@ -96,7 +86,7 @@
 		<p class="meta">
 			Made{preview.username ? ` by ${preview.username}` : ''}{preview.exportedAt ? ` on ${new Date(preview.exportedAt).toLocaleString()}` : ''}. It holds {summary(preview.counts)}.{preview.includesNotes ? '' : ' It has no notes and no journal.'}
 		</p>
-		<Ask label="Replace my data" text="Everything in this account is replaced by what is in the file, and this can't be undone here. What is here now is downloaded first, so you can restore that the same way." act="Download it, then replace" keep="Keep what is here" onact={replace} />
+		<Ask label="Replace my data" text="Everything in this account is replaced by what is in the file, and this can't be undone here. A copy of what is here now is kept in the backups folder first." act="Replace" keep="Keep what is here" onact={replace} />
 	</div>
 {/if}
 

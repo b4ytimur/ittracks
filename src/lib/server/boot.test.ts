@@ -1,0 +1,195 @@
+// Boot, step by step, on real files: what it refuses, the copy it keeps before an update, and the
+// desktop's seeded sign-in.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import Database from 'better-sqlite3';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { LOCAL_SESSION_MS } from '$lib/host/protocol';
+import { BootError, startServer, type Booted } from './boot';
+import { loadServerConfig, type ServerConfig } from './config-schema';
+import { setConfigForTests } from './config';
+import { setConnection } from './db';
+import { prunePreUpdate, readJournal } from './db/migrations';
+import { readSession } from './auth';
+
+const journal = readJournal('./drizzle');
+const last = journal.at(-1)!;
+let dir: string;
+let running: Booted | null = null;
+
+beforeEach(() => {
+	dir = mkdtempSync(join(tmpdir(), 'ittracks-boot-'));
+	return () => rmSync(dir, { recursive: true, force: true });
+});
+afterEach(async () => {
+	await running?.stop();
+	running = null;
+	setConnection(null);
+	setConfigForTests(null);
+});
+
+function serverConfig(over: Partial<ServerConfig> = {}): ServerConfig {
+	const c = { ...loadServerConfig({ DATABASE_PATH: join(dir, 'ittracks.db') }), ...over };
+	setConfigForTests(c);
+	return c;
+}
+async function boot(c: ServerConfig, now?: Date) {
+	running = await startServer(c, now);
+	return running;
+}
+async function stop() {
+	await running?.stop();
+	running = null;
+	setConnection(null);
+}
+/** The bundled migrations without the newest: a build one update older. */
+function olderMigrations() {
+	const older = join(dir, 'older-drizzle');
+	cpSync('./drizzle', older, { recursive: true });
+	const j = JSON.parse(readFileSync(join(older, 'meta', '_journal.json'), 'utf8'));
+	j.entries.pop();
+	writeFileSync(join(older, 'meta', '_journal.json'), JSON.stringify(j));
+	return older;
+}
+const rows = (file: string, sql: string) => {
+	const d = new Database(file, { readonly: true });
+	try {
+		return d.prepare(sql).all();
+	} finally {
+		d.close();
+	}
+};
+const sha = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
+async function refused(c: ServerConfig) {
+	try {
+		await startServer(c);
+	} catch (e) {
+		setConnection(null);
+		return e as BootError;
+	}
+	throw new Error('boot was not refused');
+}
+
+describe('a new database', () => {
+	it('gets every migration and no pre-update copy', async () => {
+		const c = serverConfig();
+		expect((await boot(c)).schema).toBe(last.idx);
+		await stop();
+		expect(rows(c.dbPath, 'select count(*) as n from __drizzle_migrations')).toEqual([{ n: journal.length }]);
+		expect(existsSync(join(c.backupsDir, 'pre-update'))).toBe(false);
+	});
+	it('closes cleanly: the WAL is folded back and emptied', async () => {
+		const c = serverConfig();
+		await boot(c);
+		await stop();
+		const wal = `${c.dbPath}-wal`;
+		expect(!existsSync(wal) || readFileSync(wal).length === 0).toBe(true);
+	});
+});
+
+describe('an update', () => {
+	it('keeps a copy before migrating, and names it in last.json', async () => {
+		const older = serverConfig({ migrationsDir: olderMigrations() });
+		await boot(older);
+		await stop();
+		const c = serverConfig();
+		await boot(c, new Date('2026-12-03T10:00:00Z'));
+		await stop();
+		const pre = join(c.backupsDir, 'pre-update');
+		const name = `ittracks-s${String(last.idx - 1).padStart(4, '0')}-to-s${String(last.idx).padStart(4, '0')}-2026-12-03T10-00-00Z.db`;
+		expect(readdirSync(pre).sort()).toEqual([name, 'last.json']);
+		expect(JSON.parse(readFileSync(join(pre, 'last.json'), 'utf8'))).toEqual({ lastPreUpdate: { file: name, from: last.idx - 1, to: last.idx } });
+		// The copy is the database as it was: one migration behind.
+		expect(rows(join(pre, name), 'select count(*) as n from __drizzle_migrations')).toEqual([{ n: journal.length - 1 }]);
+		expect(rows(c.dbPath, 'select count(*) as n from __drizzle_migrations')).toEqual([{ n: journal.length }]);
+	});
+	it('stops before migrating when the copy can\'t be made', async () => {
+		const older = serverConfig({ migrationsDir: olderMigrations() });
+		await boot(older);
+		await stop();
+		writeFileSync(join(dir, 'not-a-folder'), 'x');
+		const e = await refused(serverConfig({ backupsDir: join(dir, 'not-a-folder') }));
+		expect(e).toMatchObject({ stage: 'migrate', code: 'snapshot' });
+		expect(rows(older.dbPath, 'select count(*) as n from __drizzle_migrations')).toEqual([{ n: journal.length - 1 }]);
+	});
+	it('keeps the three newest copies, and never the one last.json names', () => {
+		const files = ['ittracks-s0020-to-s0021-2026-01-01T00-00-00Z.db', 'ittracks-s0021-to-s0022-2026-02-01T00-00-00Z.db', 'ittracks-s0022-to-s0023-2026-03-01T00-00-00Z.db', 'ittracks-s0023-to-s0024-2026-04-01T00-00-00Z.db', 'last.json', 'other.db'];
+		expect(prunePreUpdate(files, 3, files[3])).toEqual([files[0]]);
+		expect(prunePreUpdate(files, 3, files[0])).toEqual([]);
+	});
+});
+
+describe('a database this build must not open', () => {
+	it('from a newer ittracks: refused, and left exactly as it was', async () => {
+		const c = serverConfig();
+		await boot(c);
+		await stop();
+		const d = new Database(c.dbPath);
+		d.prepare('insert into __drizzle_migrations (hash, created_at) values (?, ?)').run('future', last.when + 86_400_000);
+		d.close();
+		const before = sha(c.dbPath);
+		const e = await refused(c);
+		expect(e).toBeInstanceOf(BootError);
+		expect(e).toMatchObject({ stage: 'open', code: 'newer-data', detail: { dataVersion: journal.length, knows: last.idx } });
+		expect(sha(c.dbPath)).toBe(before);
+	});
+	it('updated by a migration that differs from the bundled one: refused before migrating', async () => {
+		const c = serverConfig();
+		await boot(c);
+		await stop();
+		const d = new Database(c.dbPath);
+		d.prepare('update __drizzle_migrations set hash = ? where created_at = ?').run('edited', journal[3].when);
+		d.close();
+		expect(await refused(c)).toMatchObject({ stage: 'migrate', code: 'edited-migration' });
+	});
+	it('a damaged file: refused at open', async () => {
+		const c = serverConfig();
+		writeFileSync(c.dbPath, 'this is not a database, just text long enough to be read as a page header…'.repeat(20));
+		expect(await refused({ ...c, checkIntegrity: true })).toMatchObject({ stage: 'open', code: 'damaged' });
+	});
+});
+
+describe('the desktop\'s sign-in', () => {
+	const token = 'launch-token';
+	const sessionHash = createHash('sha256').update(token).digest('hex');
+	const desktopConfig = () => {
+		const c = serverConfig();
+		return {
+			...c,
+			preset: 'desktop',
+			auth: { mode: 'local', sessionHash },
+			origin: 'http://127.0.0.1:28711',
+			allowedHosts: ['127.0.0.1:28711']
+		} as ServerConfig;
+	};
+	it('makes the one account, with no password, and seeds this launch\'s session', async () => {
+		const at = new Date('2026-12-03T10:00:00Z');
+		await boot(desktopConfig(), at);
+		expect(rows(join(dir, 'ittracks.db'), "select username, password_hash as hash from account")).toEqual([{ username: 'local', hash: '!local' }]);
+		const s = rows(join(dir, 'ittracks.db'), 'select id, expires_at as at from auth_session') as { id: string; at: number }[];
+		expect(s).toEqual([{ id: sessionHash, at: Math.floor((at.getTime() + LOCAL_SESSION_MS) / 1000) }]);
+		expect(readSession(token)).toMatchObject({ username: 'local' });
+	});
+	it('refuses an earlier launch\'s session', async () => {
+		await boot(desktopConfig());
+		await stop();
+		const d = new Database(join(dir, 'ittracks.db'));
+		const id = (d.prepare('select id from account').get() as { id: string }).id;
+		d.prepare('insert into auth_session (id, account_id, expires_at) values (?, ?, ?)').run('old', id, Math.floor(Date.now() / 1000) + 3600);
+		d.close();
+		await boot(desktopConfig());
+		expect(rows(join(dir, 'ittracks.db'), 'select id from auth_session')).toEqual([{ id: sessionHash }]);
+	});
+	it('keeps an account that is already there', async () => {
+		const c = serverConfig();
+		await boot(c);
+		await stop();
+		const d = new Database(c.dbPath);
+		d.prepare("insert into account (id, username, password_hash, created_at) values ('a1', 'me', '$argon2id$x', 0)").run();
+		d.close();
+		await boot(desktopConfig());
+		expect(rows(c.dbPath, 'select id, username from account')).toEqual([{ id: 'a1', username: 'me' }]);
+	});
+});

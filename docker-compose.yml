@@ -13,4 +13,8 @@ services:
     environment:
       # The address you open the app at. Set ORIGIN in .env, or change the default here.
       ORIGIN: ${ORIGIN:-http://localhost:3000}
+      # Protection against DNS rebinding: the server answers only to these host names (plus
+      # ORIGIN's), comma-separated, with a port where it isn't 80 or 443. Unset answers to any.
+      # Set it in .env, e.g. ALLOWED_HOSTS=habits.example.org,192.168.1.20:3000
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
     restart: unless-stopped

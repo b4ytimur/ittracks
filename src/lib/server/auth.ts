@@ -1,10 +1,11 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { newAccountSettings } from './settings';
-import { eq } from 'drizzle-orm';
+import { asc, eq, ne } from 'drizzle-orm';
 import { hash, verify } from '@node-rs/argon2';
 import type { Cookies } from '@sveltejs/kit';
 import { db } from './db';
 import { account, authSession, settings } from './db/schema';
+import { LOCAL_SESSION_MS } from '$lib/host/protocol';
 
 export const SESSION_COOKIE = 'ittracks_session';
 const SESSION_DAYS = 30;
@@ -14,21 +15,62 @@ const hashToken = (token: string) => createHash('sha256').update(token).digest('
 
 export const accountCount = () => db.select({ id: account.id }).from(account).all().length;
 
-export async function createAccount(username: string, password: string) {
+/** The account and its settings, together or not at all. */
+function insertAccount(username: string, passwordHash: string) {
 	const id = randomUUID();
-	db.insert(account)
-		.values({ id, username, passwordHash: await hash(password) })
-		.run();
-	db.insert(settings)
-		.values({ accountId: id, data: newAccountSettings() })
-		.run();
+	db.transaction((tx) => {
+		tx.insert(account).values({ id, username, passwordHash }).run();
+		tx.insert(settings).values({ accountId: id, data: newAccountSettings() }).run();
+	});
 	return id;
 }
 
-export async function checkPassword(username: string, password: string) {
+export async function createAccount(username: string, password: string) {
+	return insertAccount(username, await hash(password));
+}
+
+/** The desktop app's account has no password: this marks it, and no password ever matches it. */
+export const NO_PASSWORD = '!local';
+/** An account made by the desktop app, which has never had a password. */
+export const hasNoPassword = (passwordHash: string) => !passwordHash.startsWith('$argon2');
+
+/** The account id, or null. 'no-password': the account came from the desktop app and has no password yet. */
+export async function checkPassword(username: string, password: string): Promise<string | 'no-password' | null> {
 	const row = db.select().from(account).where(eq(account.username, username)).get();
-	if (!row || !(await verify(row.passwordHash, password))) return null;
-	return row.id;
+	if (!row) return null;
+	// verify throws on anything that isn't an argon2 hash, such as the desktop's marker.
+	if (hasNoPassword(row.passwordHash)) return 'no-password';
+	return (await verify(row.passwordHash, password)) ? row.id : null;
+}
+
+/** The desktop's one account: the first there is, or a new one with no password. */
+export function ensureLocalAccount(): string {
+	return db.transaction((tx) => {
+		const first = tx.select({ id: account.id }).from(account).orderBy(asc(account.createdAt), asc(account.id)).get();
+		if (first) return first.id;
+		const id = randomUUID();
+		tx.insert(account).values({ id, username: 'local', passwordHash: NO_PASSWORD }).run();
+		tx.insert(settings).values({ accountId: id, data: newAccountSettings() }).run();
+		return id;
+	});
+}
+
+/**
+ * The desktop's sign-in, seeded at boot: the shell keeps a token in memory and sets it as the
+ * window's cookie; the server gets only its hash. Every other session goes, so a cookie from an
+ * earlier launch, or one copied out of the app, no longer works.
+ */
+export function seedLocalSession(sessionHash: string, now = new Date()) {
+	const accountId = ensureLocalAccount();
+	const expiresAt = new Date(now.getTime() + LOCAL_SESSION_MS);
+	db.transaction((tx) => {
+		tx.delete(authSession).where(ne(authSession.id, sessionHash)).run();
+		tx.insert(authSession)
+			.values({ id: sessionHash, accountId, expiresAt })
+			.onConflictDoUpdate({ target: authSession.id, set: { accountId, expiresAt } })
+			.run();
+	});
+	return accountId;
 }
 
 export function startSession(accountId: string, cookies: Cookies, secure: boolean) {

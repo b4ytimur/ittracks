@@ -1,7 +1,9 @@
 node_modules
 build
+server-build
 .svelte-kit
 data
 .git
 .env
 desktop/dist
+dist-desktop

@@ -16,7 +16,12 @@ describe('the plan', () => {
 		expect(planProblem({ every: 2 })).toMatch(/list/);
 		expect(planProblem({ keep: 0 })).toMatch(/whole number/);
 		expect(planProblem({ keep: 2.5 })).toMatch(/whole number/);
-		expect(planProblem({ folder: 'backups' })).toMatch(/starting with \//);
+		expect(planProblem({ folder: 'backups' })).toMatch(/whole path/);
+		// Windows drives and network shares are whole paths too.
+		expect(planProblem({ folder: 'C:\\Backups' })).toBe('');
+		expect(planProblem({ folder: 'D:/ittracks' })).toBe('');
+		expect(planProblem({ folder: '\\\\nas\\backups' })).toBe('');
+		expect(planProblem({ folder: 'C:relative' })).toMatch(/whole path/);
 		expect(planProblem({ folder: '' })).toMatch(/Name a folder/);
 	});
 });

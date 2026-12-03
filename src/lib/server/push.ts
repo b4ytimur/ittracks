@@ -148,15 +148,11 @@ export async function runReminders(at = new Date()) {
 	}
 }
 
-let timer: ReturnType<typeof setInterval> | undefined;
-
-/** Start the once-a-minute reminder loop. Safe to call more than once. */
-export function startReminders() {
-	const g = globalThis as { __ittracksReminders?: boolean };
-	if (g.__ittracksReminders) return;
-	g.__ittracksReminders = true;
-	timer = setInterval(() => {
+/** Start the once-a-minute reminder loop. Returns its stop function. */
+export function startReminders(): () => void {
+	const timer = setInterval(() => {
 		runReminders().catch((e) => console.error('Reminders failed', e));
 	}, 60_000);
 	timer.unref?.();
+	return () => clearInterval(timer);
 }

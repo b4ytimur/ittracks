@@ -5,10 +5,12 @@
 // Keys, logins and push subscriptions are never exported: they belong to one server.
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { eq, getTableColumns, inArray } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { z } from 'zod';
 import { db } from '../db';
+import { getConfig } from '../config';
 import * as s from '../db/schema';
 import { upgradeOptionIds } from '../db/upgrade';
 import { getSettings } from '../settings';
@@ -57,7 +59,7 @@ type Rows = Partial<Record<TableName, Record<string, unknown>[]>>;
 /** The newest migration this server knows, so an export from a newer server isn't half-read. */
 function schemaTag(): { tag: string; idx: number } {
 	try {
-		const j = JSON.parse(readFileSync('./drizzle/meta/_journal.json', 'utf8')) as { entries: { idx: number; tag: string }[] };
+		const j = JSON.parse(readFileSync(join(getConfig().migrationsDir, 'meta', '_journal.json'), 'utf8')) as { entries: { idx: number; tag: string }[] };
 		const last = j.entries.at(-1)!;
 		return { tag: last.tag, idx: last.idx };
 	} catch {

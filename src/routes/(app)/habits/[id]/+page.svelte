@@ -3,6 +3,7 @@
 	// page anew rather than patching its state.
 	import { onDestroy } from 'svelte';
 	import { invalidateAll } from '$app/navigation';
+	import { online } from '$lib/reachability';
 	import { page } from '$app/state';
 	import type { ScheduleForm } from '$lib/forms';
 	import Editor from './Editor.svelte';
@@ -16,7 +17,7 @@
 	async function reset(open: string[] = [], from: ScheduleForm | null = null) {
 		if (gone) return;
 		// Offline there is nothing to load, and trying would show an error page.
-		if (navigator.onLine) await invalidateAll();
+		if (online()) await invalidateAll();
 		openLines = open;
 		seed = from;
 		times++;

@@ -52,7 +52,8 @@
 			habits: data.habits.length,
 			keys: data.keys,
 			backup: data.backup,
-			waiting: outbox.items.length
+			waiting: outbox.items.length,
+			local: data.client.auth === 'local'
 		})
 	);
 
@@ -294,7 +295,7 @@
 	{:else if id === 'backups'}
 		<Backups plan={data.backup.plan} last={data.backup.state} container={data.backup.container} bind:problem={() => problem.backups ?? '', (v) => (problem.backups = v)} />
 	{:else if id === 'restore'}
-		<Restore bind:problem={() => problem.restore ?? '', (v) => (problem.restore = v)} />
+		<Restore local={data.client.auth === 'local'} bind:problem={() => problem.restore ?? '', (v) => (problem.restore = v)} />
 	{:else if id === 'journal'}
 		{#if views.hidden.includes('journal')}<p class="meta">Turn the Journal on in <button type="button" class="link" onclick={() => go('features')}>Features</button> to download it.</p>
 		{:else}<div><a class="button" href="/journal/export" download>Download the journal</a></div>{/if}

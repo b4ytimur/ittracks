@@ -3,9 +3,10 @@
 // the last copies did are kept in app_value: they belong to this server, not to an account's data,
 // so an export or a restored export never carries them.
 import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, relative, resolve, isAbsolute } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { databasePath, db, sqlite } from './db';
+import { db, sqlite } from './db';
+import { getConfig } from './config';
 import { appValue } from './db/schema';
 import { backupDue, backupName, planProblem, pruneList, readPlan, type BackupPlan, type BackupState } from '$lib/backups';
 
@@ -25,9 +26,9 @@ function write(key: string, value: unknown) {
 	db.insert(appValue).values({ key, value: v }).onConflictDoUpdate({ target: appValue.key, set: { value: v } }).run();
 }
 
-/** `backups` next to the database: /data/backups in Docker, which is data/backups next to docker-compose.yml. */
-export const defaultFolder = () => join(dirname(resolve(databasePath === ':memory:' ? './data/ittracks.db' : databasePath)), 'backups');
-export const getPlan = (): BackupPlan => readPlan(read(PLAN), defaultFolder());
+/** The config's backups folder: /data/backups in Docker (data/backups next to docker-compose.yml), the app's data folder on the desktop. */
+export const defaultFolder = () => resolve(getConfig().backupsDir);
+export const getPlan = (): BackupPlan => readPlan(read(PLAN), defaultFolder(), getConfig().backupDefault);
 export const getBackupState = (): BackupState => (read(STATE) as BackupState | undefined) ?? {};
 
 /** Running in Docker or Podman. */
@@ -66,7 +67,7 @@ export function folderProblem(folder: string, where: Server = thisServer()): str
 	const plain = planProblem({ folder });
 	if (plain) return plain;
 	const path = resolve(folder.trim());
-	if (['build', 'static'].some((d) => path === resolve(d) || path.startsWith(resolve(d) + '/'))) return 'That folder is served to the web, so anyone could download the copies.';
+	if (['build', 'server-build', 'static'].some((d) => isInside(path, resolve(d)))) return 'That folder is served to the web, so anyone could download the copies.';
 	if (where.container) {
 		let mount = '';
 		try {
@@ -85,6 +86,12 @@ export function folderProblem(folder: string, where: Server = thisServer()): str
 	}
 	return '';
 }
+
+/** Whether `path` is `dir` or inside it, on any OS. */
+const isInside = (path: string, dir: string) => {
+	const r = relative(dir, path);
+	return r === '' || (!r.startsWith('..') && !isAbsolute(r));
+};
 
 let running: Promise<{ state: BackupState; error: string }> | null = null;
 
@@ -174,11 +181,21 @@ export async function backupNow(where: Server = thisServer()): Promise<{ state: 
 	return runBackup();
 }
 
-/** Check once a minute whether a copy is due. Safe to call more than once. */
-export function startBackups() {
-	const g = globalThis as { __ittracksBackups?: boolean };
-	if (g.__ittracksBackups) return;
-	g.__ittracksBackups = true;
+/** A copy cut short (the app was stopped mid-way) leaves a .partial file: never a copy, so it goes. */
+export function sweepPartials(folder = getPlan().folder) {
+	try {
+		for (const f of readdirSync(folder)) if (f.startsWith('ittracks-') && f.endsWith('.partial')) rmSync(join(folder, f), { force: true });
+	} catch {
+		// No folder yet, or a drive that isn't connected: nothing to tidy.
+	}
+}
+
+/**
+ * Check once a minute whether a copy is due. Returns the stop function, which waits for a copy
+ * that is being written, so a quit never cuts one off.
+ */
+export function startBackups(): () => Promise<void> {
+	sweepPartials();
 	const timer = setInterval(() => {
 		try {
 			if (backupDue(getPlan(), getBackupState(), new Date())) runBackup().catch((e) => console.error('Backup failed', e));
@@ -187,4 +204,35 @@ export function startBackups() {
 		}
 	}, 60_000);
 	timer.unref?.();
+	return async () => {
+		clearInterval(timer);
+		await running?.catch(() => {});
+	};
+}
+
+/** The copy kept before a restore replaces the data: its time in UTC, so names sort by age. */
+export const beforeRestoreName = (at: Date) => `ittracks-before-restore-${at.toISOString().slice(0, 19).replace(/:/g, '-')}Z.db`;
+
+/**
+ * A copy of the whole database in the backups folder, taken before a restore deletes anything.
+ * Written under another name first, so a copy cut short never looks like one. Throws when it can't
+ * be made: then nothing may be replaced.
+ */
+export async function keepBeforeRestore(now = new Date()): Promise<string> {
+	const folder = defaultFolder();
+	const file = beforeRestoreName(now);
+	const part = join(folder, `${file}.partial`);
+	try {
+		mkdirSync(folder, { recursive: true });
+		await sqlite.backup(part);
+		renameSync(part, join(folder, file));
+		return file;
+	} catch (e) {
+		try {
+			rmSync(part, { force: true });
+		} catch {
+			// The folder itself is unusable: there is nothing to tidy.
+		}
+		throw new Error(say(e));
+	}
 }
