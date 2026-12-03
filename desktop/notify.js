@@ -1,54 +1,105 @@
-// Shows one notification and reports what the OS did with it. The spike uses this to record
-// whether notifications work per OS (on macOS: whether an ad-hoc signed build gets them).
-import { app, Notification, shell } from 'electron';
-import { join } from 'node:path';
+// The desktop's reminders: the server sends a `notify` message (a PushMessage, the same a browser's
+// push shows) and this shows it as the OS's own notification. A click opens the page it names; a
+// button (Done, Minimum, Snooze) calls the same route the service worker calls, as a same-origin
+// request from the window's session (its cookie, Origin: the app's origin), so it passes the
+// server's guard like any page request. If that fails, the page opens instead.
+//
+// On Windows a toast can outlive the run that showed it, so the toast carries its own action as
+// text (toastXml arguments) and every activation, including one that launches the app, comes
+// through Notification.handleActivation.
+import { Notification } from 'electron';
 
-/**
- * Windows shows a toast only for an app with a Start Menu shortcut carrying its
- * AppUserModelID. The spike has no installer, so it writes that shortcut itself.
- * @param {string} appId
- * @param {string} name
- * @returns {{ path: string, written: boolean } | null}  null off Windows
- */
-export function ensureStartMenuShortcut(appId, name) {
-	if (process.platform !== 'win32') return null;
-	const path = join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${name}.lnk`);
-	const written = shell.writeShortcutLink(path, 'create', { target: process.execPath, appUserModelId: appId });
-	return { path, written };
+/** @typedef {import('../src/lib/host/protocol').PushMessage} PushMessage */
+
+/** What a toast's activation asks for, as Windows hands it back. @typedef {{ url: string, occ: string | null, act: string | null }} Activation */
+
+const xml = (/** @type {string} */ s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c] ?? c);
+
+/** @param {Partial<Activation>} a */
+export const activationArgs = ({ url = '/', occ = null, act = null }) => new URLSearchParams({ url, ...(occ ? { occ } : {}), ...(act ? { act } : {}) }).toString();
+
+/** @param {string} raw @returns {Activation} */
+export function readActivation(raw) {
+	const q = new URLSearchParams(raw ?? '');
+	const url = q.get('url') ?? '/';
+	return { url: url.startsWith('/') && !url.startsWith('//') ? url : '/', occ: q.get('occ'), act: q.get('act') };
 }
 
 /**
- * @typedef {object} NotifyResult
- * @property {boolean} supported   Notification.isSupported()
- * @property {'show' | 'failed' | 'timeout' | 'unsupported'} outcome
- * @property {string} [error]       the failed event's error text
- * @property {number} ms            from show() to the outcome
+ * The Windows toast for a message: the body opens its page, each button carries its action.
+ * @param {PushMessage} msg
  */
-
-/**
- * @param {{ title: string, body: string, timeoutMs?: number }} opts
- * @returns {Promise<NotifyResult>}
- */
-export function tryNotification({ title, body, timeoutMs = 10_000 }) {
-	const supported = Notification.isSupported();
-	if (!supported) return Promise.resolve({ supported, outcome: 'unsupported', ms: 0 });
-	return new Promise((resolve) => {
-		const n = new Notification({ title, body });
-		const t0 = performance.now();
-		/** @param {NotifyResult['outcome']} outcome @param {string} [error] */
-		const finish = (outcome, error) => {
-			clearTimeout(timer);
-			resolve({ supported, outcome, ...(error ? { error } : {}), ms: Math.round(performance.now() - t0) });
-		};
-		const timer = setTimeout(() => finish('timeout'), timeoutMs);
-		n.once('show', () => finish('show'));
-		n.once('failed', (_e, error) => finish('failed', String(error)));
-		n.show();
-		// Kept referenced until it settles, so it is not garbage-collected mid-way.
-		keep.add(n);
-		setTimeout(() => keep.delete(n), timeoutMs + 60_000).unref?.();
-	});
+export function toastXml(msg) {
+	const base = { url: msg.url, occ: msg.occurrenceId ?? null };
+	const actions = msg.occurrenceId && msg.actions?.length
+		? `<actions>${msg.actions.map((a) => `<action content="${xml(a.title)}" arguments="${xml(activationArgs({ ...base, act: a.action }))}" activationType="foreground"/>`).join('')}</actions>`
+		: '';
+	return `<toast launch="${xml(activationArgs(base))}" activationType="foreground"><visual><binding template="ToastGeneric"><text>${xml(msg.title)}</text><text>${xml(msg.body)}</text></binding></visual>${actions}</toast>`;
 }
 
-/** @type {Set<Notification>} */
-const keep = new Set();
+/**
+ * @param {object} o
+ * @param {Promise<string>} o.origin     the server's origin, once it is ready
+ * @param {() => Electron.Session} o.session  the window's session, holding its cookie
+ * @param {(path: string) => void} o.open  shows the window on a page of the app
+ * @param {Electron.NativeImage} [o.icon] Linux: the image beside the text (an image, not a path: the path may be inside the app's archive)
+ * @param {(line: string) => void} o.log
+ * @param {NodeJS.Platform} [o.os]
+ */
+export function hostNotifications({ origin, session, open, icon, log, os = process.platform }) {
+	/** Shown notifications by tag, kept referenced so their events still fire, and replaced by a newer one with the same tag. */
+	const shown = new Map();
+	let n = 0;
+
+	/** Runs a button's action; opens the app when it can't. @param {Activation} a */
+	async function act(a) {
+		if (!a.act || !a.occ) return open(a.url);
+		const at = await origin;
+		try {
+			const res = await session().fetch(`${at}/api/occurrence/${encodeURIComponent(a.occ)}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', origin: at },
+				body: JSON.stringify({ action: a.act })
+			});
+			if (res.ok) return;
+			const body = /** @type {{ open?: string } | null} */ (await res.json().catch(() => null));
+			log(`[notify] ${a.act} answered ${res.status}`);
+			open(readActivation(activationArgs({ url: body?.open ?? a.url })).url);
+		} catch (e) {
+			log(`[notify] ${a.act} failed: ${String(e)}`);
+			open(a.url);
+		}
+	}
+
+	if (os === 'win32')
+		Notification.handleActivation((d) => {
+			const a = readActivation(d.arguments);
+			void act(d.type === 'action' && a.act ? a : { ...a, act: null });
+		});
+
+	/** @param {PushMessage} msg */
+	function show(msg) {
+		if (!Notification.isSupported()) return log('[notify] notifications are not supported here');
+		const key = msg.tag ?? `n${++n}`;
+		shown.get(key)?.close();
+		const note = new Notification({
+			title: msg.title,
+			body: msg.body,
+			...(os === 'win32' ? { toastXml: toastXml(msg) } : {}),
+			...(os === 'linux' && icon ? { icon } : {}),
+			...(os !== 'win32' && msg.occurrenceId && msg.actions?.length ? { actions: msg.actions.map((a) => ({ type: /** @type {const} */ ('button'), text: a.title })) } : {})
+		});
+		const base = { url: msg.url, occ: msg.occurrenceId ?? null };
+		// On Windows every activation comes through handleActivation above.
+		if (os !== 'win32') {
+			note.on('click', () => open(msg.url));
+			note.on('action', (e) => void act({ ...base, act: msg.actions?.[e.actionIndex]?.action ?? null }));
+		}
+		note.on('failed', (_e, error) => log(`[notify] the OS refused it: ${error}`));
+		note.on('close', () => shown.get(key) === note && shown.delete(key));
+		shown.set(key, note);
+		note.show();
+	}
+
+	return { show };
+}

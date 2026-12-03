@@ -16,7 +16,7 @@ import type { HostCall, HostPort, ServerMsg } from '$lib/host/protocol';
 let me: string;
 let run: string;
 const sent: ServerMsg[] = [];
-const port: HostPort = { send: (m) => void sent.push(m), call: async (_: HostCall) => null };
+const port: HostPort = { send: (m) => void sent.push(m), call: async (_: HostCall) => null, onQuit: () => {} };
 const at = (t: string, d = '2026-11-22') => new Date(`${d}T${t}:00Z`);
 
 beforeAll(async () => {

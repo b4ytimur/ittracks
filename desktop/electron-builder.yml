@@ -1,5 +1,5 @@
-# Packaging for the desktop spike: unsigned, unpacked builds to run and measure. Installers,
-# signing and updates come later. Build: npm run build && npx electron-builder --config desktop/electron-builder.yml
+# Packaging for the CI probe: unsigned, unpacked dev builds to run and measure (no
+# ittracksChannel, so they are the dev channel and never touch the installed app's data). Build: npm run build && npx electron-builder --config desktop/electron-builder.yml
 appId: io.github.b4ytimur.ittracks.dev
 productName: ittracks dev
 directories:
@@ -9,6 +9,7 @@ directories:
 files:
   - package.json
   - desktop/*.js
+  - "!desktop/*.test.js"
   - server-build/**
   - "!**/*.map"
 # The server reads ./drizzle from its working directory, which can't be inside the asar.

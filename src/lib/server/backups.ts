@@ -97,8 +97,9 @@ let running: Promise<{ state: BackupState; error: string }> | null = null;
 
 /**
  * Make a copy now, in the plan's folder, and delete the oldest beyond the plan's count. One at a
- * time: a second call while one runs gets the same copy. The folder has to be there already, so a
- * drive that is not connected never gets its copies written to the disk under it.
+ * time: a second call while one runs gets the same copy. A folder someone chose has to be there
+ * already, so a drive that is not connected never gets its copies written to the disk under it;
+ * the default folder, beside the database, is made (a new install has none yet).
  */
 export function runBackup(now = new Date()): Promise<{ state: BackupState; error: string }> {
 	return (running ??= make(getPlan(), now).finally(() => (running = null)));
@@ -111,6 +112,7 @@ async function make(plan: BackupPlan, now: Date): Promise<{ state: BackupState; 
 	let state: BackupState;
 	let error = '';
 	try {
+		if (resolve(plan.folder) === defaultFolder()) mkdirSync(plan.folder, { recursive: true });
 		if (!existsSync(plan.folder) || !statSync(plan.folder).isDirectory()) throw new Said(`The folder ${plan.folder} is not there. Is its drive connected?`);
 		// Written under another name first, so a copy cut short never looks like one, nor is counted.
 		await sqlite.backup(part);
