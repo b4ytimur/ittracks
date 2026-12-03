@@ -110,7 +110,7 @@ check('kept its data where the release build keeps it', existsSync(join(data, 'i
 
 const ok = checks.every((c) => c.pass);
 writeFileSync(join(out, 'smoke.json'), JSON.stringify({ exe, ok, checks }, null, 2));
-for (const c of checks) console.log(`${c.pass ? 'pass' : 'FAIL'}  ${c.name}${c.pass ? '' : `  ${JSON.stringify(c.detail)}`}`);
+for (const c of checks) console.log(`${c.pass ? 'pass' : 'FAIL'}  ${c.name}  ${JSON.stringify(c.detail) ?? ''}`);
 if (!ok) console.log(`\n--- app.log\n${readFileSync(join(out, 'app.log'), 'utf8').split('\n').slice(-40).join('\n')}`);
 if (process.env.GITHUB_STEP_SUMMARY)
 	appendFileSync(process.env.GITHUB_STEP_SUMMARY, ['| Result | Check |', '|---|---|', ...checks.map((c) => `| ${c.pass ? 'pass' : '**FAIL**'} | ${c.name} |`), ''].join('\n'));

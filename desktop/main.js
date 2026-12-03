@@ -416,7 +416,7 @@ function run() {
 
 	app.whenReady().then(async () => {
 		session.defaultSession.setSpellCheckerEnabled(false);
-		secureSession(ses(), { origin: () => origin, downloads: app.getPath('downloads'), log });
+		secureSession(ses(), { origin: () => origin, downloads: downloadsDir(), log });
 		Menu.setApplicationMenu(
 			Menu.buildFromTemplate(
 				toTemplate(menuRows({ os, productName: id.productName, devTools: id.devTools }), (action) => {
@@ -436,18 +436,22 @@ function run() {
 		if (!hidden) showWindow();
 		await start();
 		if (policy) {
-			const { autoUpdater } = createRequire(import.meta.url)('electron-updater');
-			updater = createUpdater({
-				autoUpdater,
-				policy,
-				version,
-				productName: id.productName,
-				ask: async (q) => (await dialog.showMessageBox({ type: 'info', ...q })).response,
-				openDownload: (v) => void shell.openExternal(`${SITE}/releases/tag/v${v}`),
-				restart: () => app.quit(),
-				log
-			});
-			updater.start();
+			try {
+				const { autoUpdater } = createRequire(import.meta.url)('electron-updater');
+				updater = createUpdater({
+					autoUpdater,
+					policy,
+					version,
+					productName: id.productName,
+					ask: async (q) => (await dialog.showMessageBox({ type: 'info', ...q })).response,
+					openDownload: (v) => void shell.openExternal(`${SITE}/releases/tag/v${v}`),
+					restart: () => app.quit(),
+					log
+				});
+				updater.start();
+			} catch (e) {
+				log(`[update] not started: ${String(e)}`);
+			}
 		}
 		if (probeOut && win) {
 			const w = win;
@@ -457,5 +461,19 @@ function run() {
 			writeFileSync(probeOut, JSON.stringify(result, null, 2));
 			log(`[shell] probe written to ${probeOut}`);
 		}
+	}).catch((e) => {
+		// A fault in the shell itself before the server started: say so rather than run with no window.
+		log(`[shell] ${String(/** @type {Error} */ (e)?.stack ?? e)}`);
+		return fatal({ stage: 'shell', message: String(/** @type {Error} */ (e)?.message ?? e) });
 	});
+
+	/** Where downloads are saved first. Windows can fail to name the Downloads folder (a redirected or missing profile folder): then the home folder. */
+	function downloadsDir() {
+		try {
+			return app.getPath('downloads');
+		} catch (e) {
+			log(`[shell] no Downloads folder (${String(e)}); saving to ${home} first`);
+			return home;
+		}
+	}
 }
