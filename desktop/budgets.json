@@ -1,0 +1,131 @@
+{
+	"about": "The desktop app's performance budgets and their measured baselines. A target is what a build should meet; stop is where the design is rethought. Baselines are records with the budgets' keys, so a check can compare any record with any budget. Re-measure on each Electron major.",
+	"budgets": {
+		"coldStartMs": {
+			"target": 1500,
+			"stop": 3000,
+			"measure": "From process start to the first page loaded in the window, on the first launch with a fresh data folder (migrations included)."
+		},
+		"serverReadyMs": {
+			"target": 1500,
+			"measure": "From process start to the server's ready message, on the same first launch."
+		},
+		"pssMB": {
+			"target": 400,
+			"stop": 500,
+			"measure": "Proportional set size summed over the app's processes, window open, 2 s after the page settled. Read from /proc, so Linux only."
+		},
+		"downloadMB": {
+			"target": 150,
+			"measure": "What a person downloads. Until installers exist: the macOS zip, and a tar.gz of the unpacked app elsewhere."
+		},
+		"installedMB": {
+			"target": 350,
+			"measure": "The unpacked app folder on disk."
+		},
+		"quitMs": {
+			"target": 3000,
+			"measure": "From the quit request to the server's exit code 0, the slower of two launches."
+		}
+	},
+	"baselines": [
+		{
+			"target": "darwin-arm64",
+			"machine": "physical Mac, macOS 26.6.2",
+			"electron": "45.5.0",
+			"coldStartMs": 942,
+			"relaunchMs": 735,
+			"serverReadyMs": 740,
+			"pssMB": null,
+			"workingSetMB": 728,
+			"serverWorkingSetMB": 247.6,
+			"downloadMB": 125.5,
+			"installedMB": 302.4,
+			"quitMs": 204
+		},
+		{
+			"target": "darwin-arm64",
+			"machine": "GitHub runner macos-26",
+			"electron": "45.5.0",
+			"coldStartMs": 6711,
+			"relaunchMs": 2872,
+			"serverReadyMs": 5353,
+			"pssMB": null,
+			"workingSetMB": 739,
+			"serverWorkingSetMB": 272,
+			"downloadMB": 126.6,
+			"installedMB": 303.2,
+			"quitMs": 458
+		},
+		{
+			"target": "darwin-x64",
+			"machine": "GitHub runner macos-26-intel",
+			"electron": "45.5.0",
+			"coldStartMs": 3595,
+			"relaunchMs": 1683,
+			"serverReadyMs": 2687,
+			"pssMB": null,
+			"workingSetMB": 553,
+			"serverWorkingSetMB": 216.9,
+			"downloadMB": 130.7,
+			"installedMB": 307.3,
+			"quitMs": 341
+		},
+		{
+			"target": "win32-x64",
+			"machine": "GitHub runner windows-2025",
+			"electron": "45.5.0",
+			"coldStartMs": 812,
+			"relaunchMs": 848,
+			"serverReadyMs": 577,
+			"pssMB": null,
+			"workingSetMB": 569,
+			"serverWorkingSetMB": 200.5,
+			"downloadMB": 166.7,
+			"installedMB": 403.2,
+			"quitMs": 173
+		},
+		{
+			"target": "win32-arm64",
+			"machine": "GitHub runner windows-11-arm",
+			"electron": "45.5.0",
+			"coldStartMs": 1186,
+			"relaunchMs": 1240,
+			"serverReadyMs": 810,
+			"pssMB": null,
+			"workingSetMB": 604,
+			"serverWorkingSetMB": 219.7,
+			"downloadMB": 164.5,
+			"installedMB": 401.8,
+			"quitMs": 317
+		},
+		{
+			"target": "linux-x64",
+			"machine": "GitHub runner ubuntu-24.04, Xvfb, --no-sandbox",
+			"electron": "45.5.0",
+			"coldStartMs": 2681,
+			"relaunchMs": 894,
+			"serverReadyMs": 2521,
+			"pssMB": 484,
+			"serverPssMB": 177.9,
+			"workingSetMB": 818,
+			"downloadMB": 133.9,
+			"installedMB": 320.3,
+			"quitMs": 118
+		},
+		{
+			"target": "linux-arm64",
+			"machine": "GitHub runner ubuntu-24.04-arm, Xvfb, --no-sandbox",
+			"electron": "45.5.0",
+			"coldStartMs": 1205,
+			"relaunchMs": 934,
+			"serverReadyMs": 979,
+			"pssMB": 494,
+			"serverPssMB": 181.4,
+			"workingSetMB": 858,
+			"downloadMB": 135,
+			"installedMB": 324.9,
+			"quitMs": 75
+		}
+	]
+}

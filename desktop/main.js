@@ -1,7 +1,7 @@
 // The desktop shell (Electron main process). It owns windows and the server's lifetime and
 // nothing else: the unchanged server runs in a utility process (server-host.js, wrapper.js).
 import { app, BrowserWindow, dialog } from 'electron';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { originOf, readConfig, serverEnv } from './config.js';
@@ -25,12 +25,6 @@ if (config.probeOut && !process.env.ITTRACKS_DATA_DIR) {
 	app.exit(2);
 }
 
-mkdirSync(config.dataDir, { recursive: true });
-app.setPath('userData', config.dataDir);
-app.setPath('sessionData', join(config.dataDir, 'chromium'));
-app.setName(config.productName);
-if (process.platform === 'win32') app.setAppUserModelId(config.appId);
-
 /** @type {import('./server-host.js').ServerHandle | null} */
 let server = null;
 /** @type {string | null} */
@@ -41,13 +35,41 @@ let quitDone = false;
 /** @param {string} line */
 const log = (line) => console.log(line);
 
-/** @param {Error & { stage?: string, code?: string }} e */
-function serverFailed(e) {
-	log(`[shell] server failed at ${e.stage ?? 'start'}: ${e.message}`);
+/**
+ * Stops the app with a message a person can act on: in the probe's file when the probe
+ * runs, otherwise in a dialog. Safe before the ready event, where app.exit is immediate.
+ * @param {Error & { stage?: string, code?: string }} e
+ */
+function stop(e) {
+	log(`[shell] stopped at ${e.stage ?? 'start'}: ${e.message}`);
 	if (config.probeOut) writeFileSync(config.probeOut, JSON.stringify({ fatal: { stage: e.stage, code: e.code, message: e.message } }, null, 2));
-	else dialog.showErrorBox('ittracks stopped', `${e.stage ?? 'start'}: ${e.message}`);
+	else dialog.showErrorBox('ittracks stopped', `${e.message}\n\nStage: ${e.stage ?? 'start'}`);
 	app.exit(1);
 }
+
+/**
+ * Creates the data folder and checks it can be written to.
+ * @param {string} dir
+ * @returns {(Error & { stage: string, code?: string }) | null}
+ */
+function prepareDataDir(dir) {
+	try {
+		mkdirSync(dir, { recursive: true });
+		accessSync(dir, constants.W_OK);
+		return null;
+	} catch (e) {
+		const code = /** @type {NodeJS.ErrnoException} */ (e).code;
+		const message = `ittracks can't write to its data folder (${code ?? String(e)}):\n${dir}\n\nSet ITTRACKS_DATA_DIR to a folder you can write to.`;
+		return Object.assign(new Error(message), { stage: 'data folder', code });
+	}
+}
+
+const dataDirError = prepareDataDir(config.dataDir);
+if (dataDirError) stop(dataDirError);
+app.setPath('userData', config.dataDir);
+app.setPath('sessionData', join(config.dataDir, 'chromium'));
+app.setName(config.productName);
+if (process.platform === 'win32') app.setAppUserModelId(config.appId);
 
 app.whenReady().then(async () => {
 	const port = await pickPort(config.host, config.port, config.portRange);
@@ -64,14 +86,14 @@ app.whenReady().then(async () => {
 	try {
 		ready = await server.ready;
 	} catch (e) {
-		return serverFailed(/** @type {Error} */ (e));
+		return stop(/** @type {Error} */ (e));
 	}
 	// performance.now() counts from the process start.
 	const timing = { readyAt: performance.now(), firstLoadAt: /** @type {number | null} */ (null) };
 	log(`[shell] ready at ${origin} in ${Math.round(timing.readyAt)} ms`);
 	server.exited.then((code) => {
 		if (quitStarted) return;
-		serverFailed(Object.assign(new Error(`The server stopped unexpectedly (exit ${code})`), { stage: 'running' }));
+		stop(Object.assign(new Error(`The server stopped unexpectedly (exit ${code}).`), { stage: 'running' }));
 	});
 	const win = openWindow({ origin, title: config.productName });
 	await new Promise((resolve) => win.webContents.once('did-finish-load', () => resolve(null)));
@@ -91,8 +113,9 @@ app.on('activate', () => {
 	if (origin && BrowserWindow.getAllWindows().length === 0) openWindow({ origin, title: config.productName });
 });
 
-// A graceful quit: the server stops, closes the database (which empties the WAL) and exits;
-// only if it takes longer than quitTimeoutMs is it killed, and the shell then exits with 3.
+// A graceful quit: the server stops taking requests, checkpoints the database (which empties
+// the WAL) and exits; only if it takes longer than quitTimeoutMs is it killed, and the shell
+// then exits with 3.
 app.on('before-quit', (event) => {
 	if (quitDone || !server) return;
 	event.preventDefault();
