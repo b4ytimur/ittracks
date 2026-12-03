@@ -65,6 +65,10 @@ jobs:
       - run: npm run build
       - name: Package
         run: npx electron-builder --config desktop/electron-builder.release.yml ${{ matrix.args }} --publish never
+        env:
+          # electron-builder skips signing in pull requests; the ad-hoc signature needs no secret, and
+          # a pull request has to test the same signature a release ships.
+          CSC_FOR_PULL_REQUEST: 'true'
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.os_name }}

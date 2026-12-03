@@ -39,6 +39,9 @@ const checks = [];
 const check = (/** @type {string} */ name, /** @type {boolean} */ pass, /** @type {unknown} */ detail) => void checks.push({ name, pass, detail });
 
 if (opt('--app')) {
+	// A whole ad-hoc signature is what makes macOS offer Open Anyway rather than call the app damaged.
+	const sig = spawnSync('codesign', ['--verify', '--deep', '--strict', '--verbose=2', /** @type {string} */ (opt('--app'))], { encoding: 'utf8' });
+	check('macOS: the ad-hoc signature is whole (codesign --verify)', sig.status === 0, (sig.stderr || sig.stdout).trim());
 	const status = spawnSync('spctl', ['--status'], { encoding: 'utf8' });
 	const r = spawnSync('spctl', ['--assess', '--type', 'execute', '-vv', /** @type {string} */ (opt('--app'))], { encoding: 'utf8' });
 	check('macOS: Gatekeeper rejects the unsigned preview, as the download page says', r.status !== 0, { status: (status.stdout || status.stderr).trim(), assess: (r.stderr || r.stdout).trim() });
