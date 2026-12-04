@@ -14,6 +14,8 @@ node_modules
 /dist-desktop
 /dist
 *.tsbuildinfo
+# A downloaded Claude Desktop extension (Settings → AI assistants makes it)
+*.mcpb
 __pycache__/
 .venv/
 

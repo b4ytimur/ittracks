@@ -127,7 +127,7 @@ The MCP server is a file that runs on the computer where your assistant runs (Cl
 claude mcp add ittracks -e ITTRACKS_URL=https://habits.tail1234.ts.net -e ITTRACKS_KEY=itk_… -- node /path/to/ittracks-mcp.mjs
 ```
 
-**Settings → AI assistants** fills in the address for you, because it comes from `ORIGIN`.
+**Settings → Other apps → AI assistants** fills in the address for you, in the Claude Desktop extension too, because it comes from `ORIGIN`.
 
 Claude on the web and in the phone apps can't reach a tailnet. Don't use Tailscale Funnel to get around that: it would make your server public.
 

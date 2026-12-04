@@ -59,17 +59,19 @@ Claude, Cursor and other assistants that support MCP can read your habits, run s
 
 ### Set it up
 
-1. Save `ittracks-mcp.mjs` in `~/.ittracks/`. Keep it out of Documents, Desktop and Downloads: macOS doesn't let Claude Desktop read those, and the assistant then fails to start. It needs Node.js 18 or newer and nothing else. In Terminal (it prints where the file is):
+**Settings → Other apps → AI assistants** walks you through it: pick your assistant, make its key there, and follow its steps. Once the assistant has used the key, the page says **Connected**.
 
-   ```sh
-   mkdir -p ~/.ittracks && curl -fsS https://<your server>/ittracks-mcp.mjs -o ~/.ittracks/ittracks-mcp.mjs && echo ~/.ittracks/ittracks-mcp.mjs
-   ```
+The key's access: **Read**, plus **Log** if it may log for you, **Notes** if it may search your notes, and **Edit** if it may set up and change habits (setup and bulk changes need a key for every habit).
 
-   **Settings → AI assistants** shows this command with your server's address, and a link to download the file. From the repository, `make mcp` copies `static/ittracks-mcp.mjs` there and prints the config below with your path filled in. Run it again after pulling to update the copy.
-2. Make a key for it: **Read**, plus **Log** if it may log for you, **Notes** if it may search your notes, and **Edit** if it may set up and change habits (setup and bulk changes need a key for every habit).
-3. Add it to your assistant with your server's address and key. The settings page fills both in for you.
+**Claude Desktop**: press **Download the Claude extension** and open the file (double-click it, or drag it onto Claude Desktop). Press Install, paste the key when Claude asks for it, and turn the extension on. Claude Desktop brings its own Node.js and keeps the key in your system's keychain, so nothing else is installed or edited. The extension holds your server's address, which you can change in its settings in Claude; one downloaded from the desktop app holds none and finds the app on the computer. To update it, download and open it again.
 
-**Claude Desktop**: Settings → Developer → Edit Config, and add this, with the path the command printed in place of `/Users/you/.ittracks/ittracks-mcp.mjs` (Claude Desktop needs the whole path, not `~`):
+To set Claude Desktop up by hand instead (this needs Node.js 18 or newer), save `ittracks-mcp.mjs` in `~/.ittracks/`. Keep it out of Documents, Desktop and Downloads: macOS doesn't let Claude Desktop read those, and the assistant then fails to start. In Terminal (it prints where the file is):
+
+```sh
+mkdir -p ~/.ittracks && curl -fsS https://<your server>/ittracks-mcp.mjs -o ~/.ittracks/ittracks-mcp.mjs && echo ~/.ittracks/ittracks-mcp.mjs
+```
+
+From the repository, `make mcp` copies `static/ittracks-mcp.mjs` there and prints the config below with your path filled in. Run it again after pulling to update the copy. Then in Claude Desktop: Settings → Developer → Edit Config, and add this, with the path the command printed in place of `/Users/you/.ittracks/ittracks-mcp.mjs` (Claude Desktop needs the whole path, not `~`):
 
 ```json
 {
@@ -83,15 +85,15 @@ Claude, Cursor and other assistants that support MCP can read your habits, run s
 }
 ```
 
-Restart Claude Desktop after saving.
+Restart Claude Desktop after saving. If you move to the extension later, take `ittracks` out of this file, so Claude doesn't have it twice.
 
-**Claude Code**:
+**Claude Code** (needs Node.js 18 or newer): one command puts the script in `~/.ittracks/` and adds it for all your projects. The settings page shows it with your address and key:
 
 ```sh
-claude mcp add ittracks -e ITTRACKS_URL=http://localhost:3000 -e ITTRACKS_KEY=itk_… -- node ~/.ittracks/ittracks-mcp.mjs
+mkdir -p ~/.ittracks && curl -fsS http://localhost:3000/ittracks-mcp.mjs -o ~/.ittracks/ittracks-mcp.mjs && claude mcp add --scope user ittracks -e ITTRACKS_URL=http://localhost:3000 -e ITTRACKS_KEY=itk_… -- node ~/.ittracks/ittracks-mcp.mjs
 ```
 
-**Other MCP clients** (Cursor and others): run `node ~/.ittracks/ittracks-mcp.mjs` (the whole path where a client asks for one) as a stdio server with the two variables `ITTRACKS_URL` and `ITTRACKS_KEY` set.
+**Other MCP clients** (Cursor, Windsurf, VS Code and others): run `node ~/.ittracks/ittracks-mcp.mjs` (the whole path where a client asks for one) as a stdio server with the two variables `ITTRACKS_URL` and `ITTRACKS_KEY` set. The settings page shows the config most of them take.
 
 Without `ITTRACKS_URL` the script looks for the ittracks desktop app on the same computer, and stops with a message when it isn't running; it never guesses an address. `ITTRACKS_URL` must be reachable from the computer the assistant runs on: `http://localhost:3000` when the server runs on the same machine, or the server's `https://…ts.net` address for a [private server with Tailscale](private-server.md#ai-assistants-mcp).
 

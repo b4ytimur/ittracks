@@ -67,6 +67,11 @@ export function createKey(
 	return { id, secret };
 }
 
+/** When a key was last used: null when never, undefined when it isn't this account's (or is revoked). */
+export function keyUsedAt(accountId: string, id: string): Date | null | undefined {
+	return db.select({ at: apiToken.lastUsedAt }).from(apiToken).where(and(eq(apiToken.id, id), eq(apiToken.accountId, accountId))).get()?.at;
+}
+
 export function revokeKey(accountId: string, id: string): boolean {
 	return db.delete(apiToken).where(and(eq(apiToken.id, id), eq(apiToken.accountId, accountId))).run().changes > 0;
 }

@@ -147,7 +147,7 @@ export function settingGroups(s: Now): Group[] {
 			lines: [
 				{ id: 'keys', label: 'Keys', words: s.keys.length ? `${names(s.keys.map((k) => k.name))}.` : 'None yet.', says: 'A key lets something else use ittracks as you: a Shortcut or a tag that logs, an assistant that reads your logs, a script that makes a backup. Each gets only what you pick.', also: 'api token integrations access revoke' },
 				{ id: 'links', label: 'Quick-log links', words: 'Log from a Shortcut, Siri, a tag or a QR code.', says: 'A link logs as soon as it is opened. Signed in, it works without a key. Anyone with a link that has a key in it can log with it, so keep it private.', also: 'nfc shortcut siri android automation integrations' },
-				{ id: 'assistants', label: 'AI assistants', words: 'Claude, Cursor and others, over MCP.', says: 'They can read your habits, work out statistics on this server and point to the logs an answer rests on. They log only when you ask.', also: 'mcp claude integrations' },
+				{ id: 'assistants', label: 'AI assistants', words: 'Claude Desktop, Claude Code, Cursor and others.', says: 'They can read your habits, work out statistics on this server and point to the logs an answer rests on. They log and set things up only when you ask.', also: 'mcp claude chatgpt cursor vscode extension connector connect integrations' },
 				{ id: 'scripts', label: 'Scripts', words: 'A backup each night, for example.', says: 'A key with Export access can download the same files as here.', also: 'curl backup api integrations' }
 			]
 		},

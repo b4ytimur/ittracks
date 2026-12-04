@@ -278,7 +278,7 @@ export const actions: Actions = {
 		const name = String(f.get('name') ?? '');
 		const made = createKey(locals.account!.id, { name, scopes, habitIds: f.get('limit') === 'some' ? f.getAll('habit').map(String) : null });
 		if ('error' in made) return fail(400, { error: made.error });
-		return { created: { name: name.trim(), secret: made.secret } };
+		return { created: { id: made.id, name: name.trim(), secret: made.secret } };
 	},
 	revokeKey: async ({ request, locals }) => {
 		const id = String((await request.formData()).get('id') ?? '');
