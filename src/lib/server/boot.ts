@@ -16,6 +16,7 @@ import { seedLocalSession } from './auth';
 import { restorePartialDays } from './today';
 import { startJobs } from './jobs';
 import { tellShell } from './shell-prefs';
+import { rekeyOccurrences } from './rekey';
 
 export class BootError extends Error {
 	constructor(
@@ -126,6 +127,9 @@ function once(key: string, run: () => number) {
 
 function repair() {
 	const { db } = connection();
+	// Every day under the id worked out from its habit and date, one row per day.
+	const r = db.transaction((tx) => rekeyOccurrences(tx));
+	if (r.days) console.log(`Days given their ids: ${r.days}${r.merged ? `, with ${r.merged} second row${r.merged === 1 ? '' : 's'} merged (kept in rekey_merged)` : ''}.`);
 	// Rows still in a shape older code wrote (choice options as words): brought up to date.
 	db.transaction((tx) => upgradeOptionIds(tx));
 	// Days that got part of the way and were settled as missed before the partial-day rule.
