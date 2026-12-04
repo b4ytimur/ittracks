@@ -1,0 +1,9 @@
+ittracks keeps your habits, logs and notes in a file on this computer. It has no analytics, no tracking, no ads and no account, and nothing you enter is sent to the people who make it.
+
+The update check: a little after it starts, and then once a day, ittracks asks GitHub for its newest release. Like any download, this shows GitHub your IP address and which version is asking. When you agree to an update, it is downloaded from the same place. To turn the check off: Settings > This app > Check for updates.
+
+Nothing else connects to the internet on its own.
+
+Privacy statement: https://github.com/b4ytimur/ittracks/blob/main/docs/privacy.md
+
+ittracks is free software under the GNU Affero General Public License, version 3, and comes with no warranty: https://github.com/b4ytimur/ittracks/blob/main/LICENSE

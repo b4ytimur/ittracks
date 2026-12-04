@@ -1,0 +1,2 @@
+# The Windows installer's notice page is read as Windows text.
+desktop/installer-notice.txt text eol=crlf

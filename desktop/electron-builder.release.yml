@@ -34,12 +34,15 @@ win:
     - target: nsis
       arch: [x64]
 nsis:
-  # One click, for this user only: no admin prompt, nothing to answer.
+  # One click, for this user only: no admin prompt; the notice below is the one page shown.
   oneClick: true
   perMachine: false
   # The data in %LOCALAPPDATA%\ittracks stays when the app is removed.
   deleteAppDataOnUninstall: false
   shortcutName: ittracks
+  # Shown once, before the first install (not on updates): what connects to the internet, how to
+  # turn the update check off, and the license.
+  license: desktop/installer-notice.txt
 linux:
   icon: static/icon-512.png
   executableName: ittracks
