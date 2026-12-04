@@ -221,10 +221,9 @@ const summary = {
 writeFileSync(join(out, 'summary.json'), JSON.stringify(summary, null, 2));
 console.log(JSON.stringify(summary, null, 2));
 if (!summary.ok)
-	for (const n of [1, 2]) {
-		const file = join(out, `app-${n}.log`);
-		if (existsSync(file)) console.log(`\n--- app-${n}.log (last 40 lines)\n${readFileSync(file, 'utf8').split('\n').slice(-40).join('\n')}`);
-	}
+	// The app's own output, then the shell's and the server's logs (both runs, with times).
+	for (const file of [join(out, 'app-1.log'), join(out, 'app-2.log'), join(dataRoot, 'logs', 'main.log'), join(dataRoot, 'logs', 'server.log')])
+		if (existsSync(file)) console.log(`\n--- ${basename(file)} (last 40 lines)\n${readFileSync(file, 'utf8').split('\n').slice(-40).join('\n')}`);
 if (process.env.GITHUB_STEP_SUMMARY) {
 	const rows = checks.map((c) => `| ${c.pass ? 'pass' : c.required ? '**FAIL**' : 'no'} | ${c.name}${c.required ? '' : ' (recorded)'} |`);
 	appendFileSync(

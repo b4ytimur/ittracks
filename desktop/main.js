@@ -453,8 +453,9 @@ function run() {
 		if (probeOut && win) {
 			const w = win;
 			const { runProbe } = await import('./probe.js');
+			log('[probe] waiting for the first page');
 			if (w.webContents.isLoading()) await Promise.race([new Promise((r) => w.webContents.once('did-stop-loading', () => r(null))), new Promise((r) => setTimeout(r, 10_000))]);
-			const result = await runProbe({ id, origin: /** @type {string} */ (origin), win: w, token, paths });
+			const result = await runProbe({ id, origin: /** @type {string} */ (origin), win: w, token, paths, log });
 			writeFileSync(probeOut, JSON.stringify(result, null, 2));
 			log(`[shell] probe written to ${probeOut}`);
 		}
