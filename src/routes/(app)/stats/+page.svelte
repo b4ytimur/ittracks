@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { goto, invalidateAll } from '$app/navigation';
-	import { showToast } from '$lib/toast.svelte';
-	import { boardSaid, filtersOn } from '$lib/stats/boards';
-	import { statsOp, undoOp } from '$lib/stats/client';
-	import { RANGES, rangeLabel, type BoardFilter } from '$lib/stats/model';
-	import BoardTabs from '$lib/stats/ui/BoardTabs.svelte';
-	import CardGrid from '$lib/stats/ui/CardGrid.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
-	import type { Way } from '$lib/ui/MenuButton.svelte';
+	import { goto, refreshAll } from '$app/navigation';
+	import { showToast } from '#lib/toast.svelte.ts';
+	import { boardSaid, filtersOn } from '#lib/stats/boards.ts';
+	import { statsOp, undoOp } from '#lib/stats/client.ts';
+	import { RANGES, rangeLabel, type BoardFilter } from '#lib/stats/model.ts';
+	import BoardTabs from '#lib/stats/ui/BoardTabs.svelte';
+	import CardGrid from '#lib/stats/ui/CardGrid.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import type { Way } from '#lib/ui/MenuButton.svelte';
 
 	let { data } = $props();
 
@@ -24,7 +24,7 @@
 	async function op(body: Record<string, unknown>, done?: string) {
 		try {
 			const r = await statsOp(body);
-			await invalidateAll();
+			await refreshAll();
 			if (done) showToast(done);
 			return r;
 		} catch (e) {
@@ -79,7 +79,8 @@
 		const open = data.open === board.id;
 		const r = await op({ op: 'board.delete', id: board.id });
 		if (r) {
-			await goto('/stats', { keepFocus: true }); // focus stays on the Boards ⋯, as a board pick keeps it
+			await goto('/stats', { reset: false }); // focus stays on the Boards ⋯, as a board pick keeps it
+			scrollTo(0, 0);
 			showToast(`Deleted the board “${copy.name}”`, async () => {
 				await statsOp({ op: 'board.restore', board: copy, index, open });
 				await goto(`/stats?board=${copy.id}`);

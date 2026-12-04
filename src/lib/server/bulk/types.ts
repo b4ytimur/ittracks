@@ -2,7 +2,7 @@
 // writes carry it), today, where to record its Undo, and where to report each item.
 import type { z } from 'zod';
 import type { Actor } from '../core/actor';
-import type { BULK, BulkName } from '$lib/bulk/catalog';
+import type { BULK, BulkName } from '#lib/bulk/catalog.ts';
 import type { Reporter } from './report';
 import type { Selected } from './select';
 import type { UndoLog } from './undo';

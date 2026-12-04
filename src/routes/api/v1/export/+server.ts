@@ -1,7 +1,7 @@
 // Full export for backups and analysis: ?format=json (default, restorable) or ?format=csv
 // (tidy tables in a zip). Needs the "export" access; notes only with "notes" too.
-import { apiActor, bearer, fail, unauthorized } from '$lib/server/core/http';
-import { exportCsvZip, exportJson } from '$lib/server/core/export';
+import { apiActor, bearer, fail, unauthorized } from '#lib/server/core/http.ts';
+import { exportCsvZip, exportJson } from '#lib/server/core/export.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = (event) => {

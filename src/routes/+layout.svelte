@@ -1,8 +1,7 @@
 <script lang="ts">
 	import '../app.css';
-	import { dev } from '$app/environment';
-	import favicon from '$lib/assets/favicon.svg';
-	import { setReachability } from '$lib/reachability';
+	import favicon from '#lib/assets/favicon.svg';
+	import { setReachability } from '#lib/reachability.ts';
 
 	let { data, children } = $props();
 
@@ -14,7 +13,7 @@
 	// left over from an earlier run is removed, so it never serves stale pages.
 	$effect(() => {
 		if (!('serviceWorker' in navigator)) return;
-		if (data.client.offlineCache) navigator.serviceWorker.register('/service-worker.js', { type: dev ? 'module' : 'classic' });
+		if (data.client.offlineCache) navigator.serviceWorker.register('/service-worker.js', { type: 'module' });
 		else navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister()));
 	});
 

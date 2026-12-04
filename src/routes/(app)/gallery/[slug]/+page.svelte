@@ -1,7 +1,7 @@
 <script lang="ts">
-	import TemplateSentence from '$lib/say/TemplateSentence.svelte';
-	import { addFrom } from '$lib/say/add';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
+	import TemplateSentence from '#lib/say/TemplateSentence.svelte';
+	import { addFrom } from '#lib/say/add.ts';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
 
 	let { data } = $props();
 	const inside = $derived(data.template.children.length);

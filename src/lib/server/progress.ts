@@ -6,11 +6,11 @@ import { db } from './db';
 import { entry, habit, metric, occurrence, slot, task, type SlotGoals } from './db/schema';
 import { getUnits } from './settings';
 import { positionsFor } from './positions';
-import { slotOfPath } from '$lib/engine/parts';
-import { amountTarget, easierThan, loggedValue, meets, progressOf, verdict, type Progress, type ProgressMetric, type ProgressSlot, type Verdict } from '$lib/engine/progress';
-import { defaultStep } from '$lib/task-types';
-import { STARTER, type UnitTable } from '$lib/units';
-import type { Level } from '$lib/engine/streak';
+import { slotOfPath } from '#lib/engine/parts.ts';
+import { amountTarget, easierThan, loggedValue, meets, progressOf, verdict, type Progress, type ProgressMetric, type ProgressSlot, type Verdict } from '#lib/engine/progress.ts';
+import { defaultStep } from '#lib/task-types.ts';
+import { STARTER, type UnitTable } from '#lib/units.ts';
+import type { Level } from '#lib/engine/streak.ts';
 
 interface OccRow {
 	id: string;

@@ -1,6 +1,6 @@
 // A card as a sentence: what each of its words offers, and what moves when a word doesn't go with
 // another. The stored card gains nothing; a card this returns is always one the engine takes.
-import { checkCard } from '$lib/rules/stats';
+import { checkCard } from '#lib/rules/stats.ts';
 import { cardFields, perLogChoices, statCtx, type Catalog } from './catalog';
 import { BUCKETS, CHARTS, PER_LOG, RANGES, SHARE_MEASURES, isCustom, measureOf, rangeLabel, type Chart, type CustomMeasure, type StatCard } from './model';
 import type { CardResult } from './engine';

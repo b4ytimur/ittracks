@@ -1,9 +1,9 @@
 // Which reminders are due between two moments. Pure and runtime-neutral: it reads through a
 // DueSource and decides, so every sender (a browser's push, the desktop app's notifications, a
 // phone later) decides the same way. Claiming a reminder and sending it are the caller's.
-import { dayOrder, minutesOf, timeIn, todayIn, type DayRange } from '$lib/engine/day';
-import { reminderActions, reminderBody, reminderTime, type Reminder } from '$lib/reminder';
-import type { PushMessage } from '$lib/host/protocol';
+import { dayOrder, minutesOf, timeIn, todayIn, type DayRange } from '#lib/engine/day.ts';
+import { reminderActions, reminderBody, reminderTime, type Reminder } from '#lib/reminder.ts';
+import type { PushMessage } from '#lib/host/protocol.ts';
 
 /** A reminder this late (the computer slept, the server was off) is dropped rather than sent. */
 export const LATE_LIMIT_MIN = 120;

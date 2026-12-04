@@ -1,30 +1,30 @@
 <script lang="ts">
-	import { metricTypes } from '$lib/metric-types';
-	import CardGrid from '$lib/stats/ui/CardGrid.svelte';
+	import { metricTypes } from '#lib/metric-types.ts';
+	import CardGrid from '#lib/stats/ui/CardGrid.svelte';
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
 	import type { ActionData, PageData } from './$types';
-	import SaidLine from '$lib/detail/SaidLine.svelte';
-	import * as W from '$lib/detail/words';
-	import EditableList from '$lib/ui/EditableList.svelte';
-	import { focusOn, rowOf } from '$lib/ui/focus';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
-	import GroupHeading from '$lib/ui/GroupHeading.svelte';
-	import type { Way } from '$lib/ui/MenuButton.svelte';
-	import { dismiss, showToast } from '$lib/toast.svelte';
-	import { enhance } from '$app/forms';
-	import { deleteHere, goneAt } from '$lib/undelete';
-	import { noteDefaults, rowWords, type MetricForm, type TaskForm } from '$lib/forms';
-	import NoteBox from '$lib/NoteBox.svelte';
-	import OptionList from '$lib/OptionList.svelte';
-	import { defaultStep, metricsFromType, type TaskType } from '$lib/task-types';
-	import { blocked } from '$lib/rules/core';
-	import { checkTask, checkTaskPast, metricPast, metricRules, readyToSave, taskRules, unfinishedMetric } from '$lib/rules/task';
-	import { allowedNow, lockedNow } from '$lib/rules/history';
-	import type { UnitChoice } from '$lib/units';
-	import { units } from '$lib/units-here';
-	import { groups } from '$lib/groupings-here';
-	import { promptFor } from '$lib/journal';
+	import SaidLine from '#lib/detail/SaidLine.svelte';
+	import * as W from '#lib/detail/words.ts';
+	import EditableList from '#lib/ui/EditableList.svelte';
+	import { focusOn, rowOf } from '#lib/ui/focus.ts';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import GroupHeading from '#lib/ui/GroupHeading.svelte';
+	import type { Way } from '#lib/ui/MenuButton.svelte';
+	import { dismiss, showToast } from '#lib/toast.svelte.ts';
+	import { enhance } from '#lib/enhance.ts';
+	import { deleteHere, goneAt } from '#lib/undelete.ts';
+	import { noteDefaults, rowWords, type MetricForm, type TaskForm } from '#lib/forms.ts';
+	import NoteBox from '#lib/NoteBox.svelte';
+	import OptionList from '#lib/OptionList.svelte';
+	import { defaultStep, metricsFromType, type TaskType } from '#lib/task-types.ts';
+	import { blocked } from '#lib/rules/core.ts';
+	import { checkTask, checkTaskPast, metricPast, metricRules, readyToSave, taskRules, unfinishedMetric } from '#lib/rules/task.ts';
+	import { allowedNow, lockedNow } from '#lib/rules/history.ts';
+	import type { UnitChoice } from '#lib/units.ts';
+	import { units } from '#lib/units-here.ts';
+	import { groups } from '#lib/groupings-here.ts';
+	import { promptFor } from '#lib/journal.ts';
 
 	let {
 		data,

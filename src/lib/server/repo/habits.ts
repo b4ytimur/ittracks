@@ -8,22 +8,22 @@ import {
 	emptyCue,
 	type HabitForm,
 	type ScheduleForm
-} from '$lib/forms';
-import { changeLimit } from '$lib/engine/limit';
-import { makesLoop } from '$lib/engine/stack';
-import { keepEarlier, sameSchedule, scheduleStartBy, startMovedBack, type EarlierSchedule } from '$lib/engine/unlogged';
-import { isFollow, isGroup, type Schedule } from '$lib/engine/schedule';
-import { fitFollow, standaloneSchedule } from '$lib/engine/follow';
-import { keepParent, makesCycle, type EarlierParent } from '$lib/engine/tree';
-import { keepValue, type EarlierArea } from '$lib/engine/dated';
-import { isTracker } from '$lib/engine/scoring';
+} from '#lib/forms.ts';
+import { changeLimit } from '#lib/engine/limit.ts';
+import { makesLoop } from '#lib/engine/stack.ts';
+import { keepEarlier, sameSchedule, scheduleStartBy, startMovedBack, type EarlierSchedule } from '#lib/engine/unlogged.ts';
+import { isFollow, isGroup, type Schedule } from '#lib/engine/schedule.ts';
+import { fitFollow, standaloneSchedule } from '#lib/engine/follow.ts';
+import { keepParent, makesCycle, type EarlierParent } from '#lib/engine/tree.ts';
+import { keepValue, type EarlierArea } from '#lib/engine/dated.ts';
+import { isTracker } from '#lib/engine/scoring.ts';
 import { startFrom } from '../backfill';
 import { keepGoals, keepSlots, rejudge } from '../progress';
-import type { StreakRule } from '$lib/engine/streak';
-import { checkHabit, checkHabitPast, removedTriggers, type HabitCheck, type HabitCtx } from '$lib/rules/habit';
+import type { StreakRule } from '#lib/engine/streak.ts';
+import { checkHabit, checkHabitPast, removedTriggers, type HabitCheck, type HabitCtx } from '#lib/rules/habit.ts';
 import { feelingsUsed, habitLogged, PastEditError } from '../history';
-import { activeOptions, mergeOptions } from '$lib/options';
-import { mapSchedule } from '$lib/template';
+import { activeOptions, mergeOptions } from '#lib/options.ts';
+import { mapSchedule } from '#lib/template.ts';
 import { routineTurnFor, type RoutineTurn } from '../routine-start';
 
 /** What the habit rules need to know from the database. */

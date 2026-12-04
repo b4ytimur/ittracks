@@ -11,8 +11,8 @@ import { restorePartialDays, settleAll, userToday } from './today';
 import { addTemplate } from './repo/templates';
 import { getHabitForm, saveHabit } from './repo/habits';
 import { startFrom } from './backfill';
-import { galleryItem } from '$lib/gallery';
-import { addDays } from '$lib/engine/dates';
+import { galleryItem } from '#lib/gallery/index.ts';
+import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 

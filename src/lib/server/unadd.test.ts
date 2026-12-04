@@ -7,7 +7,7 @@ import { createAccount } from './auth';
 import { addTemplate, unadd, type AddResult } from './repo/templates';
 import { getUnits } from './settings';
 import { takePack } from './packs';
-import { listGallery } from '$lib/gallery';
+import { listGallery } from '#lib/gallery/index.ts';
 
 let me: string;
 beforeAll(async () => {

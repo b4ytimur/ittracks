@@ -4,9 +4,9 @@
 import { and, asc, eq, gte, isNotNull, lte } from 'drizzle-orm';
 import { db } from './db';
 import { dayNote, entry, habit, metric, occurrence, slip, task } from './db/schema';
-import { NOTE_MAX } from '$lib/forms';
-import type { JournalDay, JournalItem } from '$lib/journal';
-import { optionName, scoresOn, type ChoiceOption, type EarlierScores, type Scores } from '$lib/options';
+import { NOTE_MAX } from '#lib/forms.ts';
+import type { JournalDay, JournalItem } from '#lib/journal.ts';
+import { optionName, scoresOn, type ChoiceOption, type EarlierScores, type Scores } from '#lib/options.ts';
 
 export function getDayNote(accountId: string, date: string): string {
 	return db.select({ text: dayNote.text }).from(dayNote).where(and(eq(dayNote.accountId, accountId), eq(dayNote.date, date))).get()?.text ?? '';

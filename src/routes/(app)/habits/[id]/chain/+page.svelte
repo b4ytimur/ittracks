@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { weekdayNames } from '$lib/describe';
-	import RecordTabs from '$lib/detail/RecordTabs.svelte';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
+	import { weekdayNames } from '#lib/describe.ts';
+	import RecordTabs from '#lib/detail/RecordTabs.svelte';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
 
 	let { data } = $props();
 

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import type { SubmitFunction } from '@sveltejs/kit';
+	import type { SubmitFunction } from '$app/forms';
 
 	/** One thing to choose: a form action with its fields, a page to open, or something this page does. */
 	export interface Way {
@@ -53,7 +53,7 @@
 
 <script lang="ts">
 	// A button that opens a menu: arrow keys, Home, End, Esc; it opens upward where there is no room below.
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import { tick } from 'svelte';
 
 	// `trigger` draws the button's face (a word of a sentence); without it the button is ⋯.

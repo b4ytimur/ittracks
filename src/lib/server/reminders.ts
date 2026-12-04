@@ -1,6 +1,6 @@
 // The reminder loop: once a minute, ask dueBetween what is due over the last two hours, claim
 // each reminder so it goes out once (and records when), make sure its day exists and is still
-// due, then hand it to the notifier. What is due is decided in $lib/reminders/due.ts; how it is sent, in notify.ts.
+// due, then hand it to the notifier. What is due is decided in #lib/reminders/due.ts; how it is sent, in notify.ts.
 import { and, eq, isNull, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { db } from './db';
@@ -8,10 +8,10 @@ import { habit, occurrence, reminderSent } from './db/schema';
 import { getSettings } from './settings';
 import { ensureToday } from './today';
 import { notifier, type Notifier } from './notify';
-import { dueBetween, LATE_LIMIT_MIN, type Due, type DueHabit, type DueSource } from '$lib/reminders/due';
-import { SNOOZE_MIN } from '$lib/reminder';
-import { minutesOf } from '$lib/engine/day';
-import type { ScheduleForm } from '$lib/forms';
+import { dueBetween, LATE_LIMIT_MIN, type Due, type DueHabit, type DueSource } from '#lib/reminders/due.ts';
+import { SNOOZE_MIN } from '#lib/reminder.ts';
+import { minutesOf } from '#lib/engine/day.ts';
+import type { ScheduleForm } from '#lib/forms.ts';
 
 type Row = DueHabit & { schedule: ScheduleForm | null };
 

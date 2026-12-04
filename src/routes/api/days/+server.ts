@@ -1,8 +1,8 @@
 // Day counts for the days block when it steps outside what its page loaded (src/lib/server/days.ts).
 import { error, json } from '@sveltejs/kit';
-import { isRealDate } from '$lib/engine/backfill';
-import { daysBetween } from '$lib/engine/dates';
-import { dayCounts, dayHabits } from '$lib/server/days';
+import { isRealDate } from '#lib/engine/backfill.ts';
+import { daysBetween } from '#lib/engine/dates.ts';
+import { dayCounts, dayHabits } from '#lib/server/days.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = ({ url, locals }) => {

@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
-import { addDays } from '$lib/engine/dates';
-import { userToday } from '$lib/server/today';
+import { addDays } from '#lib/engine/dates.ts';
+import { userToday } from '#lib/server/today.ts';
 import type { PageServerLoad } from './$types';
 
 /** "Log a past day" starts at yesterday, on Today. */

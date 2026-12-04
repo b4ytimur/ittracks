@@ -10,8 +10,8 @@ import { userToday } from './today';
 import { saveHabit } from './repo/habits';
 import { getStats, statsContext } from './stats';
 import { changeStats } from './stats-change';
-import { habitForm } from '$lib/forms';
-import { habitCards } from '$lib/stats/auto';
+import { habitForm } from '#lib/forms.ts';
+import { habitCards } from '#lib/stats/auto.ts';
 
 let me: string;
 let run: string;

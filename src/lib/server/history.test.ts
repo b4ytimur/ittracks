@@ -16,9 +16,9 @@ import { getTaskForm, PastEditError, saveTask } from './repo/tasks';
 import { getHabitForm, saveHabit } from './repo/habits';
 import { habitLogged, taskLogged } from './history';
 import { stepsOf } from './progress';
-import { habitForm, taskForm, type TaskForm } from '$lib/forms';
-import { addDays } from '$lib/engine/dates';
-import { raise } from '$lib/engine/progression';
+import { habitForm, taskForm, type TaskForm } from '#lib/forms.ts';
+import { addDays } from '#lib/engine/dates.ts';
+import { raise } from '#lib/engine/progression.ts';
 
 let me: string;
 let today: string;

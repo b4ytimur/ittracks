@@ -1,7 +1,7 @@
 // The app's view changes. The change itself is src/lib/server/views.ts, shared with setup.
 import { error, json } from '@sveltejs/kit';
-import { ActionError } from '$lib/server/core/actor';
-import { changeViews } from '$lib/server/views';
+import { ActionError } from '#lib/server/core/actor.ts';
+import { changeViews } from '#lib/server/views.ts';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, locals }) => {

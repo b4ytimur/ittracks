@@ -17,9 +17,9 @@ import { shareContext, shareFile, sharedFile } from './share';
 import { deleteSavedTemplate, getSavedTemplate, listSavedTemplates, saveTemplate } from './repo/saved-templates';
 import { exportJson, importReplace } from './core/export';
 import { appActor } from './core/actor';
-import { habitForm, taskForm } from '$lib/forms';
-import { templateFile, type TemplateFile } from '$lib/template';
-import { addDays } from '$lib/engine/dates';
+import { habitForm, taskForm } from '#lib/forms.ts';
+import { templateFile, type TemplateFile } from '#lib/template.ts';
+import { addDays } from '#lib/engine/dates.ts';
 
 let me: string;
 let today: string;

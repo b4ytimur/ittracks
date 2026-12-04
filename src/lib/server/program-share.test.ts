@@ -12,10 +12,10 @@ import { getHabitForm, saveHabit } from './repo/habits';
 import { saveTask } from './repo/tasks';
 import { addTemplate } from './repo/templates';
 import { shareFile } from './share';
-import { habitForm, taskForm } from '$lib/forms';
-import { hasPlanStart, templateFile, type TemplateFile } from '$lib/template';
-import { packsUsed } from '$lib/packs';
-import { addDays } from '$lib/engine/dates';
+import { habitForm, taskForm } from '#lib/forms.ts';
+import { hasPlanStart, templateFile, type TemplateFile } from '#lib/template.ts';
+import { packsUsed } from '#lib/packs.ts';
+import { addDays } from '#lib/engine/dates.ts';
 import { db } from './db';
 
 let coach: string;

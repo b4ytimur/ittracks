@@ -10,8 +10,8 @@ import { saveSettings } from './settings';
 import { userToday } from './today';
 import { saveHabit } from './repo/habits';
 import { saveTask } from './repo/tasks';
-import { habitForm, taskForm } from '$lib/forms';
-import { revOf, type LogContent } from '$lib/logrev';
+import { habitForm, taskForm } from '#lib/forms.ts';
+import { revOf, type LogContent } from '#lib/logrev.ts';
 import { contentOf } from './stale';
 import { actions } from '../../routes/(app)/log/[id]/+page.server';
 

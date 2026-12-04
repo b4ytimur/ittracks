@@ -12,9 +12,9 @@ import { loadToday, settleAll, userToday } from './today';
 import { saveHabit } from './repo/habits';
 import { saveTask } from './repo/tasks';
 import { plusOne, progressForIds } from './progress';
-import { habitForm, taskForm } from '$lib/forms';
-import { addDays } from '$lib/engine/dates';
-import { progressText } from '$lib/engine/progress';
+import { habitForm, taskForm } from '#lib/forms.ts';
+import { addDays } from '#lib/engine/dates.ts';
+import { progressText } from '#lib/engine/progress.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 

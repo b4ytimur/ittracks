@@ -13,10 +13,10 @@ import { loadToday, settleAll, userToday } from './today';
 import { getHabitForm, saveHabit } from './repo/habits';
 import { patchHabit } from './habit-patch';
 import { restoreSnapshot } from './snapshot';
-import { habitForm } from '$lib/forms';
-import { addDays } from '$lib/engine/dates';
-import { pairByName, rotationStartingAt } from '$lib/engine/follow';
-import type { Rotation } from '$lib/engine/schedule';
+import { habitForm } from '#lib/forms.ts';
+import { addDays } from '#lib/engine/dates.ts';
+import { pairByName, rotationStartingAt } from '#lib/engine/follow.ts';
+import type { Rotation } from '#lib/engine/schedule.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 

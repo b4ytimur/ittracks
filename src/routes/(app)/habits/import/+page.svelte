@@ -1,10 +1,10 @@
 <script lang="ts">
 	// A template file: checked first, in words. Nothing is added until Add is pressed.
-	import TemplateSentence from '$lib/say/TemplateSentence.svelte';
-	import { addFrom } from '$lib/say/add';
-	import { checkTemplate, type TemplateFile } from '$lib/template';
-	import { bringsLine, packById } from '$lib/packs';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
+	import TemplateSentence from '#lib/say/TemplateSentence.svelte';
+	import { addFrom } from '#lib/say/add.ts';
+	import { checkTemplate, type TemplateFile } from '#lib/template.ts';
+	import { bringsLine, packById } from '#lib/packs.ts';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
 
 	let { data } = $props();
 

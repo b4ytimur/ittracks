@@ -1,6 +1,6 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import { userToday } from '$lib/server/today';
+import { userToday } from '#lib/server/today.ts';
 import {
 	identityFor,
 	listIdentities,
@@ -10,7 +10,7 @@ import {
 	renameIdentity,
 	restoreIdentity,
 	unaddIdentity
-} from '$lib/server/repo/identities';
+} from '#lib/server/repo/identities.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, cookies }) => ({

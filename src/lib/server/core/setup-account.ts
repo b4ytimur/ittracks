@@ -19,11 +19,11 @@ import { deleteCollection, listCollections, restoreCollection, saveCollection, t
 import { deleteSavedTemplate, listSavedTemplates, restoreSavedTemplate, savedTemplateRow } from '../repo/saved-templates';
 import { dropPack, takePack, type PackUndo } from '../packs';
 import { trash, untrash, KEEP_MS as TRASH_MS } from '../trash';
-import { PACKS, packById } from '$lib/packs';
-import { autoTitle } from '$lib/stats/catalog';
-import { boardSeeds, seedById } from '$lib/stats/auto';
-import { customMeasure, isCustom, newId, perLogLabel, perLogOf, PER_LOG, type CustomMeasure, type StatCard } from '$lib/stats/model';
-import { formulaProblem } from '$lib/stats/formula';
+import { PACKS, packById } from '#lib/packs.ts';
+import { autoTitle } from '#lib/stats/catalog.ts';
+import { boardSeeds, seedById } from '#lib/stats/auto.ts';
+import { customMeasure, isCustom, newId, perLogLabel, perLogOf, PER_LOG, type CustomMeasure, type StatCard } from '#lib/stats/model.ts';
+import { formulaProblem } from '#lib/stats/formula.ts';
 import { ActionError, type Actor } from './actor';
 import { cardOf } from './analysis';
 import { preparedFor } from './read';

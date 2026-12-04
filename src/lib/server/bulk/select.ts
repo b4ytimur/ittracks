@@ -7,8 +7,8 @@ import { habit, occurrence, tag, task, taskTag } from '../db/schema';
 import { listAreas } from '../repo/areas';
 import { ActionError, type Actor } from '../core/actor';
 import { findHabit, visibleHabits, type HabitRow } from '../core/day';
-import { isRealDate } from '$lib/engine/backfill';
-import type { BulkInput, TargetKind } from '$lib/bulk/catalog';
+import { isRealDate } from '#lib/engine/backfill.ts';
+import type { BulkInput, TargetKind } from '#lib/bulk/catalog.ts';
 
 export type TaskRow = typeof task.$inferSelect;
 /** One habit's day. `id` is the reference it was picked by, so the report names it back. */

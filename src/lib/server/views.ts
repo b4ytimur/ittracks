@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getSettings, getViews, saveViews } from './settings';
-import { checkViews } from '$lib/rules/views';
+import { checkViews } from '#lib/rules/views.ts';
 import {
 	DEFAULT_VIEW,
 	PAGES,
@@ -17,7 +17,7 @@ import {
 	viewState,
 	viewStateOf,
 	type ViewSettings
-} from '$lib/views';
+} from '#lib/views.ts';
 import { ActionError } from './core/actor';
 
 const page = z.enum(PAGES);

@@ -15,10 +15,10 @@ import { loadToday, settleAll, userToday } from './today';
 import { copyHabitForm, deleteHabit, getHabitForm, saveHabit } from './repo/habits';
 import { addTemplate } from './repo/templates';
 import { shareFile } from './share';
-import { habitForm, type HabitForm, type ScheduleForm } from '$lib/forms';
-import { templateFile, TEMPLATE_VERSION, type TemplateFile } from '$lib/template';
-import { addDays, weekday } from '$lib/engine/dates';
-import { pairByName } from '$lib/engine/follow';
+import { habitForm, type HabitForm, type ScheduleForm } from '#lib/forms.ts';
+import { templateFile, TEMPLATE_VERSION, type TemplateFile } from '#lib/template.ts';
+import { addDays, weekday } from '#lib/engine/dates.ts';
+import { pairByName } from '#lib/engine/follow.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 

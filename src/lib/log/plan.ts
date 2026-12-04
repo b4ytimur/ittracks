@@ -1,5 +1,5 @@
 // Change the plan, on a log: the plan's numbers and order, changed where they stand.
-import type { HabitForm } from '$lib/forms';
+import type { HabitForm } from '#lib/forms.ts';
 import type { RowState } from './run';
 
 export type Plan = HabitForm['variants'];

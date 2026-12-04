@@ -7,11 +7,11 @@ import { db } from '../db';
 import { habit, occurrence, variant } from '../db/schema';
 import { ensureToday, pausesOf, recount, userToday } from '../today';
 import { occurrenceOn, planOfToday, replanToday, windowFor } from '../backfill';
-import { isRealDate } from '$lib/engine/backfill';
-import { pauseOn } from '$lib/engine/pause';
-import type { ScheduleForm } from '$lib/forms';
-import { isGroup, type Schedule } from '$lib/engine/schedule';
-import { isTracker } from '$lib/engine/scoring';
+import { isRealDate } from '#lib/engine/backfill.ts';
+import { pauseOn } from '#lib/engine/pause.ts';
+import type { ScheduleForm } from '#lib/forms.ts';
+import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
+import { isTracker } from '#lib/engine/scoring.ts';
 import { ActionError, canSeeHabit, type Actor } from './actor';
 
 export type HabitRow = typeof habit.$inferSelect;

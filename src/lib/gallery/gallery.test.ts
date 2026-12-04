@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { listGallery, PACK_OF } from '.';
-import { packById } from '$lib/packs';
-import { STARTER_KINDS, unitTable } from '$lib/units';
-import { applyAnswers, fromTemplate } from '$lib/template';
-import { habitForm, taskForm } from '$lib/forms';
-import { checkHabit } from '$lib/rules/habit';
-import { checkTask } from '$lib/rules/task';
+import { packById } from '#lib/packs.ts';
+import { STARTER_KINDS, unitTable } from '#lib/units.ts';
+import { applyAnswers, fromTemplate } from '#lib/template.ts';
+import { habitForm, taskForm } from '#lib/forms.ts';
+import { checkHabit } from '#lib/rules/habit.ts';
+import { checkTask } from '#lib/rules/task.ts';
 
 describe('gallery', () => {
 	const items = listGallery(unitTable(STARTER_KINDS.map((k) => (k.id === 'weight' ? { ...k, shown: 'lb' } : k))));

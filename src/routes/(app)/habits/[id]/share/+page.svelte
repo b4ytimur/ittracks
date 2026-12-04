@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import TemplateSentence from '$lib/say/TemplateSentence.svelte';
-	import { checkTemplate } from '$lib/template';
-	import { runAction } from '$lib/toast.svelte';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
-	import { weekdayNames } from '$lib/describe';
-	import { shareForm, type ShareForm } from '$lib/share';
-	import { blocked, normalize } from '$lib/rules/core';
-	import { checkShare, shareRules } from '$lib/rules/share';
+	import TemplateSentence from '#lib/say/TemplateSentence.svelte';
+	import { checkTemplate } from '#lib/template.ts';
+	import { runAction } from '#lib/toast.svelte.ts';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import { weekdayNames } from '#lib/describe.ts';
+	import { shareForm, type ShareForm } from '#lib/share.ts';
+	import { blocked, normalize } from '#lib/rules/core.ts';
+	import { checkShare, shareRules } from '#lib/rules/share.ts';
 
 	let { data, form } = $props();
 	const ctx = untrack(() => data.ctx);

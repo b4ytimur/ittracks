@@ -1,8 +1,8 @@
 // One change to a Task at a time, checked against what the page that sends it had.
 import { z } from 'zod';
-import { firstError, taskForm, type TaskForm } from '$lib/forms';
-import { checkTask } from '$lib/rules/task';
-import type { UnitChoice } from '$lib/units';
+import { firstError, taskForm, type TaskForm } from '#lib/forms.ts';
+import { checkTask } from '#lib/rules/task.ts';
+import type { UnitChoice } from '#lib/units.ts';
 import { emit } from './core/events';
 import { PastEditError } from './history';
 import { listAreas } from './repo/areas';

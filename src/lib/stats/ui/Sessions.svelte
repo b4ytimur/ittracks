@@ -2,7 +2,7 @@
 	// Recent sessions (W11): what was done each time, and whether the target was met.
 	import type { CardResult } from '../engine';
 	import { shortDay } from '../format';
-	import { insteadLine } from '$lib/log/places';
+	import { insteadLine } from '#lib/log/places.ts';
 
 	let { r }: { r: CardResult } = $props();
 	const met = (m: number | null) => (m === 1 ? 'Target met' : m === 0.5 ? 'Partly met' : m === 0 ? 'Not met' : null);

@@ -1,7 +1,7 @@
 // Take back a change that rewrote past days.
 import { error, json } from '@sveltejs/kit';
-import { restoreSnapshot } from '$lib/server/snapshot';
-import { restoreTaskSnapshot } from '$lib/server/task-snapshot';
+import { restoreSnapshot } from '#lib/server/snapshot.ts';
+import { restoreTaskSnapshot } from '#lib/server/task-snapshot.ts';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, locals }) => {

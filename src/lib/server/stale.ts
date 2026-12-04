@@ -2,7 +2,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { db } from './db';
 import { entry } from './db/schema';
-import { revOf, type LogContent } from '$lib/logrev';
+import { revOf, type LogContent } from '#lib/logrev.ts';
 
 export function contentOf(occ: { id: string; notes: string | null; level: string | null }): LogContent {
 	const entries = db.select().from(entry).where(eq(entry.occurrenceId, occ.id)).orderBy(asc(entry.sortOrder)).all();

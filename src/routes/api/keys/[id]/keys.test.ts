@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { db } from '$lib/server/db';
-import { createAccount } from '$lib/server/auth';
-import { actorForKey, createKey } from '$lib/server/core/tokens';
+import { db } from '#lib/server/db/index.ts';
+import { createAccount } from '#lib/server/auth.ts';
+import { actorForKey, createKey } from '#lib/server/core/tokens.ts';
 import { GET } from './+server';
 
 let me = '';

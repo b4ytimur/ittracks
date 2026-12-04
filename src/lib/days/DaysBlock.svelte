@@ -4,11 +4,11 @@
 	// choice, kept for every page; the band says so, with Undo). Pressing a day goes to it: `href` says where.
 	import { tick, untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
-	import { invalidateAll } from '$app/navigation';
-	import MenuButton, { type Way } from '$lib/ui/MenuButton.svelte';
-	import { saveLayout, viewOp } from '$lib/viewclient';
-	import { showToast } from '$lib/toast.svelte';
-	import { addDays, daysBetween, weekStart } from '$lib/engine/dates';
+	import { refreshAll } from '$app/navigation';
+	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
+	import { saveLayout, viewOp } from '#lib/viewclient.ts';
+	import { showToast } from '#lib/toast.svelte.ts';
+	import { addDays, daysBetween, weekStart } from '#lib/engine/dates.ts';
 	import { addMonths, canStep, datesIn, isoWeek, markOf, monthEnd, monthStart, monthWeeks, showsNow, spanOf, stepOf, total, weekDays, wordsOf, yearStart, YEAR_WEEKS, type Count, type Show } from './days';
 
 	let {
@@ -149,7 +149,7 @@
 		if (show === before.show && lens === before.lens) return;
 		if (!(await saveLayout(patch(s ? { show } : { habit: lens }), () => ((show = before.show), (lens = before.lens))))) return;
 		// The page loads what was saved, so a block it draws again (the strip, the other column) starts from it.
-		void invalidateAll();
+		void refreshAll();
 		if (s) showToast(`The days now show ${SHOWS.find(([k]) => k === s)?.[2]}.`, () => put({ show: before.show }));
 		else showToast(lensName ? `The days now count ${lensName} only.` : 'The days now count every habit.', () => put({ habit: before.lens }));
 	}

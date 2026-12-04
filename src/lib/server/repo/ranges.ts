@@ -3,7 +3,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from '../db';
 import { habit } from '../db/schema';
-import type { DayRange } from '$lib/engine/day';
+import type { DayRange } from '#lib/engine/day.ts';
 
 /** Each part of the day a habit is set for, once per habit. */
 export function usedRanges(accountId: string): string[] {

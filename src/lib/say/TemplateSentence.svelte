@@ -2,8 +2,8 @@
 	// A template as a sentence: its name, its days, and its questions as slots with their defaults, so
 	// adding it takes one press. Under it, in lines: what it adds, what it brings and what is yours
 	// already. Inside the page's own form; the fields are named for the server's add action.
-	import { describeSchedule, weekdayNames } from '$lib/describe';
-	import { applyAnswers, fromTemplate, hasPlanStart, type TemplateAnswers, type TemplateFile } from '$lib/template';
+	import { describeSchedule, weekdayNames } from '#lib/describe.ts';
+	import { applyAnswers, fromTemplate, hasPlanStart, type TemplateAnswers, type TemplateFile } from '#lib/template.ts';
 
 	let {
 		tpl,

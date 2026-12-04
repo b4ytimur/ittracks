@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Logging out never loses a log: it names what waits on this device and offers to wait for it.
 	import { tick } from 'svelte';
-	import { flush, outbox } from '$lib/outbox.svelte';
+	import { flush, outbox } from '#lib/outbox.svelte.ts';
 
 	let form = $state<HTMLFormElement>();
 	let waiting = $state(false);

@@ -2,12 +2,12 @@
 	// Who you want to be: a list of sentences, each with its habits and what shows it, in words. The page exists to keep
 	// this list and a sentence opens nothing, so it is always arranged: tap a sentence to change it, its grip moves it,
 	// Delete is the row's one verb, and the slot at the end adds one. No mode.
-	import { invalidateAll } from '$app/navigation';
-	import { runAction, showError, showToast, undoWith } from '$lib/toast.svelte';
-	import EditableList from '$lib/ui/EditableList.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import InlineText from '$lib/ui/InlineText.svelte';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
+	import { refreshAll } from '$app/navigation';
+	import { runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import EditableList from '#lib/ui/EditableList.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import InlineText from '#lib/ui/InlineText.svelte';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
 
 	let { data } = $props();
 	let order = $state.raw<string[] | null>(null);
@@ -22,7 +22,7 @@
 	async function run<T>(action: string, fields: Record<string, string>): Promise<T | null> {
 		const r = await runAction<T>(`/identities?/${action}`, fields);
 		if (!r.ok) return showError(r.error ?? 'Not saved. Are you online?'), null;
-		await invalidateAll();
+		await refreshAll();
 		return (r.data ?? {}) as T;
 	}
 	async function add(name?: string) {

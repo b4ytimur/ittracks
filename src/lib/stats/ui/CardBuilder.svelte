@@ -3,8 +3,8 @@
 	// combine, and how it is drawn, with a live preview. Choices the stats rules would block
 	// are greyed out with the reason, so a card can't be saved in a state that lies.
 	import { onDestroy, untrack } from 'svelte';
-	import { blocked, set } from '$lib/rules/core';
-	import { cardRules, checkCard } from '$lib/rules/stats';
+	import { blocked, set } from '#lib/rules/core.ts';
+	import { cardRules, checkCard } from '#lib/rules/stats.ts';
 	import type { CardResult } from '../engine';
 	import { autoTitle, cardFields, perLogChoices, statCtx, type Catalog } from '../catalog';
 	import {

@@ -3,8 +3,8 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db } from './db';
 import { craving, entry, habit, metric, occurrence, slip, slot, task, taskPart, variant } from './db/schema';
-import type { TaskLogged } from '$lib/rules/task';
-import { roundConverted } from '$lib/units';
+import type { TaskLogged } from '#lib/rules/task.ts';
+import { roundConverted } from '#lib/units.ts';
 import { keepGoals } from './progress';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];

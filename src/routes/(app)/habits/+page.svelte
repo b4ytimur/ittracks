@@ -1,29 +1,29 @@
 <script lang="ts">
-	import { describeAsks, describeSchedule } from '$lib/describe';
-	import { forest } from '$lib/engine/tree';
+	import { describeAsks, describeSchedule } from '#lib/describe.ts';
+	import { forest } from '#lib/engine/tree.ts';
 	import { untrack } from 'svelte';
 	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
-	import { invalidateAll } from '$app/navigation';
-	import ViewSentence from '$lib/ViewSentence.svelte';
-	import { habitsInMyOrder, habitsWords } from '$lib/view-words';
-	import EditableList from '$lib/ui/EditableList.svelte';
-	import AreaGroups from '$lib/ui/AreaGroups.svelte';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
-	import MenuButton from '$lib/ui/MenuButton.svelte';
-	import { backToMore, focusBox, keepFocus, pressedRow } from '$lib/ui/row-more';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import GroupHeading from '$lib/ui/GroupHeading.svelte';
-	import StatusTag from '$lib/ui/StatusTag.svelte';
-	import InlineText from '$lib/ui/InlineText.svelte';
-	import BulkBar from '$lib/bulk/BulkBar.svelte';
-	import { mergeOrder, moveKey, type Move } from '$lib/ui/list';
-	import { isFollow, isGroup } from '$lib/engine/schedule';
-	import { consistencyText } from '$lib/engine/stats';
-	import { saveLayout, viewOp } from '$lib/viewclient';
-	import { runAction, showToast, undoWith } from '$lib/toast.svelte';
-	import { inSentence } from '$lib/echo';
-	import { goneAt } from '$lib/undelete';
-	import { groupBy, keepsEmptyAreas, manualOrder, passes, type HabitLineKey } from '$lib/views';
+	import { refreshAll } from '$app/navigation';
+	import ViewSentence from '#lib/ViewSentence.svelte';
+	import { habitsInMyOrder, habitsWords } from '#lib/view-words.ts';
+	import EditableList from '#lib/ui/EditableList.svelte';
+	import AreaGroups from '#lib/ui/AreaGroups.svelte';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import { backToMore, focusBox, keepFocus, pressedRow } from '#lib/ui/row-more.ts';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import GroupHeading from '#lib/ui/GroupHeading.svelte';
+	import StatusTag from '#lib/ui/StatusTag.svelte';
+	import InlineText from '#lib/ui/InlineText.svelte';
+	import BulkBar from '#lib/bulk/BulkBar.svelte';
+	import { mergeOrder, moveKey, type Move } from '#lib/ui/list.ts';
+	import { isFollow, isGroup } from '#lib/engine/schedule.ts';
+	import { consistencyText } from '#lib/engine/stats.ts';
+	import { saveLayout, viewOp } from '#lib/viewclient.ts';
+	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { inSentence } from '#lib/echo.ts';
+	import { goneAt } from '#lib/undelete.ts';
+	import { groupBy, keepsEmptyAreas, manualOrder, passes, type HabitLineKey } from '#lib/views.ts';
 
 	let { data } = $props();
 
@@ -142,7 +142,7 @@
 				if (!(await runAction('/habits?/move', { id, parent: was.parentId ?? '' })).ok) return false;
 				views.today = { ...views.today, order: was.order };
 				viewOp({ op: 'patch', today: { order: was.order } });
-				await invalidateAll();
+				await refreshAll();
 			},
 			undefined,
 			also

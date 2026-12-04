@@ -6,17 +6,17 @@ import { listIdentities } from './repo/identities';
 import { getTaskForm } from './repo/tasks';
 import { listAreas } from './repo/areas';
 import { candidates } from './today';
-import { matches, type FillRule } from '$lib/engine/fill';
-import { templateFile, toTemplate, type InsideHabit, type ShareDetails, type TemplateFile } from '$lib/template';
-import { scheduleDays, shareDetails, shareForm, type ShareCtx } from '$lib/share';
-import { checkShare, shareRules } from '$lib/rules/share';
-import { normalize } from '$lib/rules/core';
+import { matches, type FillRule } from '#lib/engine/fill.ts';
+import { templateFile, toTemplate, type InsideHabit, type ShareDetails, type TemplateFile } from '#lib/template.ts';
+import { scheduleDays, shareDetails, shareForm, type ShareCtx } from '#lib/share.ts';
+import { checkShare, shareRules } from '#lib/rules/share.ts';
+import { normalize } from '#lib/rules/core.ts';
 import { getGroups, getPacks } from './settings';
-import { packsUsed } from '$lib/packs';
-import type { HabitForm, TaskForm } from '$lib/forms';
-import { isFollow, isGroup } from '$lib/engine/schedule';
-import { standaloneSchedule } from '$lib/engine/follow';
-import { descendants, flatten } from '$lib/engine/tree';
+import { packsUsed } from '#lib/packs.ts';
+import type { HabitForm, TaskForm } from '#lib/forms.ts';
+import { isFollow, isGroup } from '#lib/engine/schedule.ts';
+import { standaloneSchedule } from '#lib/engine/follow.ts';
+import { descendants, flatten } from '#lib/engine/tree.ts';
 
 /** Library Tasks an auto-filled Slot of this habit can pick, by id (Tasks already in a fixed Slot left out). */
 export function poolTaskIds(accountId: string, habit: HabitForm): string[] {

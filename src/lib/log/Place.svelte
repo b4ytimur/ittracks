@@ -2,8 +2,8 @@
 	// One place in a log that is done in rows (sets): its line while it is folded; while it is open,
 	// what is done above, the one open row, and what is still to come.
 	import type { Snippet } from 'svelte';
-	import MenuButton, { type Way } from '$lib/ui/MenuButton.svelte';
-	import NumberField from '$lib/ui/NumberField.svelte';
+	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
+	import NumberField from '#lib/ui/NumberField.svelte';
 	import { cap, difference, rowText, rowsName, rowsText, skippedName, unitOf, type Field, type RowState } from './run';
 
 	interface LogField extends Field {

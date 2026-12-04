@@ -1,11 +1,11 @@
 <script lang="ts">
 	// Your groupings, each a line inside the line: its members, and its levels with what each counts.
 	import { untrack } from 'svelte';
-	import { invalidateAll } from '$app/navigation';
-	import SaidLine from '$lib/detail/SaidLine.svelte';
-	import InlineText from '$lib/ui/InlineText.svelte';
-	import { groupingsProblem, type Grouping, type GroupingLevel } from '$lib/groupings';
-	import { runAction, showToast, undoWith } from '$lib/toast.svelte';
+	import { refreshAll } from '$app/navigation';
+	import SaidLine from '#lib/detail/SaidLine.svelte';
+	import InlineText from '#lib/ui/InlineText.svelte';
+	import { groupingsProblem, type Grouping, type GroupingLevel } from '#lib/groupings.ts';
+	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
 
 	let {
 		groupings,
@@ -91,28 +91,28 @@
 		if (!r.ok) return void (problem = r.error ?? 'Not added. Are you online?');
 		problem = adding[g.id] = '';
 		showToast(`Added ${name} to ${g.name}.`, undoWith('/settings?/removeTag', { id: r.data!.id }));
-		await invalidateAll();
+		await refreshAll();
 	}
 	async function removeMember(g: Grouping, t: (typeof tags)[number]) {
 		const r = await runAction('/settings?/removeTag', { id: t.id });
 		if (!r.ok) return void (problem = r.error ?? 'Not removed. Are you online?');
 		problem = '';
 		showToast(`Removed ${t.name}.`, undoWith('/settings?/addTag', { name: t.name, grouping: g.id }));
-		await invalidateAll();
+		await refreshAll();
 	}
 	async function renameMember(t: (typeof tags)[number], name: string) {
 		const r = await runAction<{ was: string; name: string }>('/settings?/renameTag', { id: t.id, name });
 		if (!r.ok) return void (problem = r.error ?? 'Not renamed. Are you online?');
 		problem = '';
 		showToast(`Renamed ${r.data!.was} to ${r.data!.name}, also in rules and filters.`, undoWith('/settings?/renameTag', { id: t.id, name: r.data!.was }));
-		await invalidateAll();
+		await refreshAll();
 	}
 	async function moveMember(t: (typeof tags)[number], to: string) {
 		const r = await runAction<{ was: string }>('/settings?/moveTag', { id: t.id, grouping: to });
 		if (!r.ok) return void (problem = r.error ?? 'Not moved. Are you online?');
 		problem = '';
 		showToast(`${t.name} is in ${groupings.find((g) => g.id === to)?.name} now.`, undoWith('/settings?/moveTag', { id: t.id, grouping: r.data!.was }));
-		await invalidateAll();
+		await refreshAll();
 	}
 </script>
 

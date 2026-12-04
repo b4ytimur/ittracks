@@ -6,7 +6,7 @@ import { db } from '../db';
 import { habit, task } from '../db/schema';
 import { archiveHabit, unarchiveHabit } from '../habit-actions';
 import { setTaskArchived } from '../repo/tasks';
-import { TARGETS } from '$lib/bulk/catalog';
+import { TARGETS } from '#lib/bulk/catalog.ts';
 import { plural } from './report';
 import type { Ctx, Run } from './types';
 import type { HabitRow } from '../core/day';

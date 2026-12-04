@@ -23,7 +23,7 @@
 	import { tick, type Snippet } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
-	import { inSentence } from '$lib/echo';
+	import { inSentence } from '#lib/echo.ts';
 	import { menuFit, menuKeys, menuNudge } from './MenuButton.svelte';
 	import { applyMove, dropDepth, dropPosition, gridDrop, moveChoices, nearest, nestsAny, pressMoved, rangeKeys, refocusAt, withDescendants, type Move, type MoveChoice, type Position, type RowContext } from './list';
 

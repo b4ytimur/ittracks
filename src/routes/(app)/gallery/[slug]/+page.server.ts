@@ -1,17 +1,17 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { and, eq, isNull } from 'drizzle-orm';
-import { galleryItem, PACK_OF } from '$lib/gallery';
-import { bringsLine } from '$lib/packs';
-import { missingPacks, takePacks, undoPack, unitsWith } from '$lib/server/packs';
-import { getUnits } from '$lib/server/settings';
-import { userToday } from '$lib/server/today';
-import { addTemplate, addedPath, readAddForm } from '$lib/server/repo/templates';
-import { deleteSavedTemplate, getSavedTemplate } from '$lib/server/repo/saved-templates';
-import { db } from '$lib/server/db';
-import { task } from '$lib/server/db/schema';
-import { listHabits } from '$lib/server/repo/habits';
-import { listAreas } from '$lib/server/repo/areas';
-import type { TemplateFile } from '$lib/template';
+import { galleryItem, PACK_OF } from '#lib/gallery/index.ts';
+import { bringsLine } from '#lib/packs.ts';
+import { missingPacks, takePacks, undoPack, unitsWith } from '#lib/server/packs.ts';
+import { getUnits } from '#lib/server/settings.ts';
+import { userToday } from '#lib/server/today.ts';
+import { addTemplate, addedPath, readAddForm } from '#lib/server/repo/templates.ts';
+import { deleteSavedTemplate, getSavedTemplate } from '#lib/server/repo/saved-templates.ts';
+import { db } from '#lib/server/db/index.ts';
+import { task } from '#lib/server/db/schema.ts';
+import { listHabits } from '#lib/server/repo/habits.ts';
+import { listAreas } from '#lib/server/repo/areas.ts';
+import type { TemplateFile } from '#lib/template.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** The packs a template brings that the account hasn't taken: a ready-made one's, or those a saved file names. */

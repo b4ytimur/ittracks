@@ -1,9 +1,9 @@
 <script lang="ts">
 	// Backups: how often, where and how many automatic copies, each saved as it is left, with Undo;
 	// then every copy in the folder, to download or (in the desktop app) to put back.
-	import { invalidateAll } from '$app/navigation';
-	import { BACKUP_EVERY, copyWords, KEEP_MAX, KEEP_MIN, localDay, nextBackup, type BackupPlan, type BackupState, type Copy } from '$lib/backups';
-	import { runAction, showToast } from '$lib/toast.svelte';
+	import { refreshAll } from '$app/navigation';
+	import { BACKUP_EVERY, copyWords, KEEP_MAX, KEEP_MIN, localDay, nextBackup, type BackupPlan, type BackupState, type Copy } from '#lib/backups.ts';
+	import { runAction, showToast } from '#lib/toast.svelte.ts';
 
 	let {
 		plan,
@@ -35,17 +35,17 @@
 		if (!r.ok) {
 			problem = r.error ?? 'Not saved. Are you online?';
 			// Changed on another device: show it as it is there.
-			if (r.error?.includes('another device')) await invalidateAll();
+			if (r.error?.includes('another device')) await refreshAll();
 			return;
 		}
 		problem = '';
 		const { was: before, now } = r.data!;
 		showToast(said, async () => {
 			const u = await send(before, now);
-			await invalidateAll();
+			await refreshAll();
 			return u.ok || (u.error ?? false);
 		});
-		await invalidateAll();
+		await refreshAll();
 	}
 
 	const next = $derived(nextBackup(plan, last, new Date()));
@@ -68,7 +68,7 @@
 		busy = false;
 		problem = r.ok ? '' : (r.error ?? 'No copy made. Are you online?');
 		if (r.ok) showToast(`Backed up: ${r.data!.made.file}.`);
-		await invalidateAll();
+		await refreshAll();
 	}
 
 	const today = localDay(new Date());

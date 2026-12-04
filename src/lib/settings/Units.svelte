@@ -2,8 +2,8 @@
 	// Your kinds of units, each a line inside the line. What you type is saved as you leave it; what
 	// can't be saved stays in its box, and the line says why.
 	import { untrack } from 'svelte';
-	import SaidLine from '$lib/detail/SaidLine.svelte';
-	import { kindsProblem, TIME, unitTable, unitWord, type Unit, type UnitKind } from '$lib/units';
+	import SaidLine from '#lib/detail/SaidLine.svelte';
+	import { kindsProblem, TIME, unitTable, unitWord, type Unit, type UnitKind } from '#lib/units.ts';
 
 	let {
 		kinds,

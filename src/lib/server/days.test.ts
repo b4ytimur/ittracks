@@ -12,9 +12,9 @@ import { loadToday, settleAll, userToday } from './today';
 import { archiveHabit } from './habit-actions';
 import { saveHabit } from './repo/habits';
 import { dayCounts, dayHabits, daysData, firstDay } from './days';
-import { habitForm } from '$lib/forms';
-import { addDays, daysBetween } from '$lib/engine/dates';
-import { countedRows, statusCount, yearStart } from '$lib/days/days';
+import { habitForm } from '#lib/forms.ts';
+import { addDays, daysBetween } from '#lib/engine/dates.ts';
+import { countedRows, statusCount, yearStart } from '#lib/days/days.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 

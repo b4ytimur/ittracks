@@ -6,7 +6,7 @@ import { mkdirSync, renameSync, rmSync, readdirSync, writeFileSync } from 'node:
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { hostPort, type FatalStage } from '$lib/host/protocol';
+import { hostPort, type FatalStage } from '#lib/host/protocol.ts';
 import type { ServerConfig } from './config-schema';
 import { connection, openDb, setConnection, type Conn } from './db';
 import { appValue } from './db/schema';

@@ -1,8 +1,8 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { shareContext, shareField, sharedFile } from '$lib/server/share';
-import { saveTemplate } from '$lib/server/repo/saved-templates';
-import { describeSchedule } from '$lib/describe';
-import { userToday } from '$lib/server/today';
+import { shareContext, shareField, sharedFile } from '#lib/server/share.ts';
+import { saveTemplate } from '#lib/server/repo/saved-templates.ts';
+import { describeSchedule } from '#lib/describe.ts';
+import { userToday } from '#lib/server/today.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, params, cookies }) => {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$app/forms', () => ({ deserialize: (text: string) => JSON.parse(text) }));
-vi.mock('$app/environment', () => ({ browser: true }));
+vi.mock('$app/env', () => ({ browser: true }));
 
 import { discard, enqueue, flush, openOutbox, outbox, retry, save, sendAhead } from './outbox.svelte';
 

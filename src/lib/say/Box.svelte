@@ -1,8 +1,8 @@
 <script lang="ts">
 	// "What do you want to track?": said in the box, read back as a sentence whose words can be pressed.
-	import { invalidateAll } from '$app/navigation';
-	import { runAction, showToast, undoWith } from '$lib/toast.svelte';
-	import { units } from '$lib/units-here';
+	import { refreshAll } from '$app/navigation';
+	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { units } from '#lib/units-here.ts';
 	import { amountWords, daysWords, partWords, readHabit, type Days, type Said } from './read';
 
 	let { question = 'What do you want to track?', hint = '', onstarted }: { question?: string; hint?: string; onstarted?: (habit: string) => void } = $props();
@@ -48,7 +48,7 @@
 		text = '';
 		own = {};
 		showToast(`${name} is on Today.`, undoWith('/?/unstart', { habit, task: task ?? '' }));
-		await invalidateAll();
+		await refreshAll();
 		onstarted?.(habit);
 	}
 </script>

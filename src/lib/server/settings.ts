@@ -1,14 +1,14 @@
-import { LINES_FOR, type Kind } from '$lib/detail/sections';
+import { LINES_FOR, type Kind } from '#lib/detail/sections.ts';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { db } from './db';
 import { settings, tag } from './db/schema';
-import type { DayRange } from '$lib/engine/day';
-import type { PastDays } from '$lib/engine/backfill';
-import { PACKS, PACKS_BEFORE } from '$lib/packs';
-import { PLAIN_TASK_TYPES, type TaskType } from '$lib/task-types';
-import { DEFAULT_WEIGHTS, groupTable, readGroupings, starterGroupings, type Grouping, type GroupTable, type Weights } from '$lib/groupings';
-import { readKinds, STARTER_KINDS, TIME, unitTable, type UnitKind, type UnitTable } from '$lib/units';
-import { readViews, type ViewSettings } from '$lib/views';
+import type { DayRange } from '#lib/engine/day.ts';
+import type { PastDays } from '#lib/engine/backfill.ts';
+import { PACKS, PACKS_BEFORE } from '#lib/packs.ts';
+import { PLAIN_TASK_TYPES, type TaskType } from '#lib/task-types.ts';
+import { DEFAULT_WEIGHTS, groupTable, readGroupings, starterGroupings, type Grouping, type GroupTable, type Weights } from '#lib/groupings.ts';
+import { readKinds, STARTER_KINDS, TIME, unitTable, type UnitKind, type UnitTable } from '#lib/units.ts';
+import { readViews, type ViewSettings } from '#lib/views.ts';
 
 export interface Settings {
 	/** Before units were stored: the weight unit. Now only says what Weight is shown in until they are. */

@@ -5,8 +5,8 @@ import { db } from '../db';
 import { pause } from '../db/schema';
 import { pausesOf, repaused } from '../today';
 import { ActionError } from '../core/actor';
-import { daysBetween } from '$lib/engine/dates';
-import { isGroup, type Schedule } from '$lib/engine/schedule';
+import { daysBetween } from '#lib/engine/dates.ts';
+import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { dayLabel, plural } from './report';
 import type { Run } from './types';
 

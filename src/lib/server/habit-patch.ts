@@ -1,7 +1,7 @@
 // One change to a habit at a time: the fields it sets, checked against what they were, so a save
 // from an old page never overwrites what another one changed.
 import { z } from 'zod';
-import { firstError, habitForm, type HabitForm } from '$lib/forms';
+import { firstError, habitForm, type HabitForm } from '#lib/forms.ts';
 import { checkHabitEdit, checkHabitForm, checkLinks, getHabitForm, saveHabit, type ScheduleApplies } from './repo/habits';
 import { PastEditError } from './history';
 import { withSnapshot } from './snapshot';

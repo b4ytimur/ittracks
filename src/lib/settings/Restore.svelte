@@ -1,10 +1,10 @@
 <script lang="ts">
 	// Replacing everything with a backup. The server keeps a copy of what is here before it replaces
 	// anything, and replaces nothing if it can't.
-	import { invalidateAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import { deserialize } from '$app/forms';
-	import Ask from '$lib/ui/Ask.svelte';
-	import { showToast } from '$lib/toast.svelte';
+	import Ask from '#lib/ui/Ask.svelte';
+	import { showToast } from '#lib/toast.svelte.ts';
 
 	let { problem = $bindable(''), local = false }: { problem?: string; local?: boolean } = $props();
 
@@ -74,7 +74,7 @@
 		preview = file = null;
 		if (input) input.value = '';
 		showToast('Restored from the backup.');
-		await invalidateAll();
+		await refreshAll();
 	}
 </script>
 

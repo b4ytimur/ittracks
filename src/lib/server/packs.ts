@@ -2,14 +2,14 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { drop, packById, packState, take, type Pack, type PackState } from '$lib/packs';
-import { cardsUsing } from '$lib/stats/model';
-import { unitTable } from '$lib/units';
+import { drop, packById, packState, take, type Pack, type PackState } from '#lib/packs.ts';
+import { cardsUsing } from '#lib/stats/model.ts';
+import { unitTable } from '#lib/units.ts';
 import { db } from './db';
 import { metric, tag, task, taskTag } from './db/schema';
 import { getGroupings, getGroups, getKinds, getPacks, getSettings, getTaskTypes, saveSettings } from './settings';
 import { getStats, saveStats } from './stats';
-import { PLAIN_TASK_TYPES } from '$lib/task-types';
+import { PLAIN_TASK_TYPES } from '#lib/task-types.ts';
 
 export const packTags = z.array(z.object({ id: z.string(), name: z.string(), grouping: z.string().nullable() })).max(200);
 export const packUndo = z.object({ before: packState, after: packState, made: packTags, gone: packTags });

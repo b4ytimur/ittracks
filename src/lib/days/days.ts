@@ -1,6 +1,6 @@
 // The days block and History's year strip: which days a span holds, how each day looks, and what it says.
-import { addDays, daysBetween, weekStart, type ISODate } from '$lib/engine/dates';
-import type { DAYS_SHOWS } from '$lib/views';
+import { addDays, daysBetween, weekStart, type ISODate } from '#lib/engine/dates.ts';
+import type { DAYS_SHOWS } from '#lib/views.ts';
 
 export type Show = (typeof DAYS_SHOWS)[number];
 /** A day's [done, due]. */

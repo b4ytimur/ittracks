@@ -1,14 +1,14 @@
 import { fail } from '@sveltejs/kit';
 import { and, eq, inArray, ne } from 'drizzle-orm';
-import { db } from '$lib/server/db';
-import { metric, task, taskPart } from '$lib/server/db/schema';
-import { userToday } from '$lib/server/today';
-import { effectiveUnit } from '$lib/units';
-import { listTagNames, listTasks, renameTask, setTaskArchived, taskUsage } from '$lib/server/repo/tasks';
-import { listAreas } from '$lib/server/repo/areas';
-import { collectionTasks, listCollections } from '$lib/server/repo/collections';
-import { getViews } from '$lib/server/settings';
-import { initialState } from '$lib/views';
+import { db } from '#lib/server/db/index.ts';
+import { metric, task, taskPart } from '#lib/server/db/schema.ts';
+import { userToday } from '#lib/server/today.ts';
+import { effectiveUnit } from '#lib/units.ts';
+import { listTagNames, listTasks, renameTask, setTaskArchived, taskUsage } from '#lib/server/repo/tasks.ts';
+import { listAreas } from '#lib/server/repo/areas.ts';
+import { collectionTasks, listCollections } from '#lib/server/repo/collections.ts';
+import { getViews } from '#lib/server/settings.ts';
+import { initialState } from '#lib/views.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url, cookies }) => {

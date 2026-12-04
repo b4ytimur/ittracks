@@ -5,7 +5,7 @@
 //   /q/<break habit>?key=itk_…                a slip (value = how many), or &craving=1
 // The same link works signed in without a key. A key needs the "log" access and, if it is
 // limited to some habits, the habit has to be one of them.
-import type { Level } from '$lib/engine/streak';
+import type { Level } from '#lib/engine/streak.ts';
 import { ActionError, requireScope, type Actor } from './actor';
 import { findHabit } from './day';
 import { addSlip, logDone, logValue, resistCraving, type DoneHow, type LogResult } from './log';

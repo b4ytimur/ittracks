@@ -5,8 +5,8 @@ import {
 	emptyCue,
 	type HabitForm,
 	rowWords
-} from '$lib/forms';
-import { DEFAULT_STREAK_RULE } from '$lib/engine/streak';
+} from '#lib/forms.ts';
+import { DEFAULT_STREAK_RULE } from '#lib/engine/streak.ts';
 import {
 	checkHabitForm,
 	copyHabitForm,
@@ -14,26 +14,26 @@ import {
 	listHabits,
 	variantForms,
 	variantsLogged
-} from '$lib/server/repo/habits';
-import { feelingsUsed, habitLogged } from '$lib/server/history';
-import { identityFor, listIdentities } from '$lib/server/repo/identities';
-import { listTagNames, listTasks, saveTask } from '$lib/server/repo/tasks';
-import { listAreas } from '$lib/server/repo/areas';
-import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, saveSettings } from '$lib/server/settings';
-import { userToday } from '$lib/server/today';
-import { ownedHabit } from '$lib/server/owned';
-import { deviceTarget } from '$lib/server/notify';
-import { trash } from '$lib/server/trash';
-import { addPause, removePause } from '$lib/server/pauses';
-import { saveHabitChecked } from '$lib/server/core/save';
-import { archiveHabit, unarchiveHabit } from '$lib/server/habit-actions';
-import { defaultStep, metricsFromType, PLAIN_TASK_TYPES } from '$lib/task-types';
+} from '#lib/server/repo/habits.ts';
+import { feelingsUsed, habitLogged } from '#lib/server/history.ts';
+import { identityFor, listIdentities } from '#lib/server/repo/identities.ts';
+import { listTagNames, listTasks, saveTask } from '#lib/server/repo/tasks.ts';
+import { listAreas } from '#lib/server/repo/areas.ts';
+import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, saveSettings } from '#lib/server/settings.ts';
+import { userToday } from '#lib/server/today.ts';
+import { ownedHabit } from '#lib/server/owned.ts';
+import { deviceTarget } from '#lib/server/notify.ts';
+import { trash } from '#lib/server/trash.ts';
+import { addPause, removePause } from '#lib/server/pauses.ts';
+import { saveHabitChecked } from '#lib/server/core/save.ts';
+import { archiveHabit, unarchiveHabit } from '#lib/server/habit-actions.ts';
+import { defaultStep, metricsFromType, PLAIN_TASK_TYPES } from '#lib/task-types.ts';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { db } from '$lib/server/db';
-import { metric, occurrence, pause, slot, taskPart, variant } from '$lib/server/db/schema';
-import { isGroup, variantsIn, type Schedule } from '$lib/engine/schedule';
-import { descendants } from '$lib/engine/tree';
+import { db } from '#lib/server/db/index.ts';
+import { metric, occurrence, pause, slot, taskPart, variant } from '#lib/server/db/schema.ts';
+import { isGroup, variantsIn, type Schedule } from '#lib/engine/schedule.ts';
+import { descendants } from '#lib/engine/tree.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Numeric Metrics per Task, so Slots can set targets for each level. */

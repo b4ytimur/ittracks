@@ -1,5 +1,5 @@
 // See https://svelte.dev/docs/kit/types#app.d.ts
-import type { Actor } from '$lib/server/core/actor';
+import type { Actor } from '#lib/server/core/actor.ts';
 
 declare global {
 	namespace App {

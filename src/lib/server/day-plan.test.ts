@@ -15,7 +15,7 @@ import { hasParts, ownTask, rerollSlot, swapLibrary, swapSlot, usedBefore } from
 import { lastEntries } from './today';
 import { recapFor } from './stats';
 import { finishAs, keepGoals, progressForIds, verdictsFor } from './progress';
-import { addDays } from '$lib/engine/dates';
+import { addDays } from '#lib/engine/dates.ts';
 
 let me: string;
 let app: Actor;
@@ -404,7 +404,7 @@ describe('Keep in the plan and Replace…: what the Task kept aims for, as one c
 	});
 	it('Keep changes this Slot only, clears Minimum and Stretch, and its Undo puts the Slot back exactly; today stays on the Task swapped in', async () => {
 		const { currentForm, patchHabit } = await import('./habit-patch');
-		const { withSlot, slotIn } = await import('$lib/log/plan');
+		const { withSlot, slotIn } = await import('#lib/log/plan.ts');
 		swapSlot(app, pushDay(), mine.id, pin);
 		const before = currentForm(me, push)!.variants;
 		const { targets } = await aim({ slot: mine.id, task: pin, today: '[]' });
@@ -423,7 +423,7 @@ describe('Keep in the plan and Replace…: what the Task kept aims for, as one c
 	});
 	it("Replace… after a Keep: the log swaps back to the Slot's own Task first, which drops the pick Keep left, so today follows the plan; its Undo puts the pick back", async () => {
 		const { currentForm, patchHabit } = await import('./habit-patch');
-		const { withSlot } = await import('$lib/log/plan');
+		const { withSlot } = await import('#lib/log/plan.ts');
 		const { positionsOf } = await import('./positions');
 		const plank = taskId('Plank hold');
 		swapSlot(app, pushDay(), mine.id, pin);
@@ -452,7 +452,7 @@ describe('Keep in the plan and Replace…: what the Task kept aims for, as one c
 	});
 	it("History: a day swapped before a Keep still names the Task it was done instead of; one done after, with the Task kept, reads plain", async () => {
 		const { currentForm, patchHabit } = await import('./habit-patch');
-		const { withSlot } = await import('$lib/log/plan');
+		const { withSlot } = await import('#lib/log/plan.ts');
 		const { load } = await import('../../routes/(app)/history/+page.server');
 		const history = () => (load as unknown as (e: unknown) => { values: Record<string, string[]> })({ locals: { account: { id: me } }, cookies: { get: () => undefined }, url: new URL('http://x/history') }).values;
 		const floor = taskId('Floor press');

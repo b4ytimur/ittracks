@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { celebrateWords, costWords, cueWords, insteadWords, jarWords, levelWords, limitWords, noteWords, raiseWords, streakWords, treatWords } from './words';
-import { defaultLevels, emptyCue } from '$lib/forms';
+import { defaultLevels, emptyCue } from '#lib/forms.ts';
 
 describe('what a line of a habit says', () => {
 	it('when and where', () => {

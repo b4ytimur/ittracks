@@ -2,7 +2,7 @@
 // when it comes back. Each saved action replaces the whole state it touches (a log's
 // entries, a status), so sending one twice does no harm. What an answer means is in queue.ts.
 import { untrack } from 'svelte';
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 import { online, subscribe } from './reachability';
 import { ahead, keyOf, overriding, readAnswer, sendAll, type Answer, type Queued } from './queue';
 

@@ -5,7 +5,7 @@ import { and, eq, inArray, lt } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from './db';
 import { entry, habit, habitIdentity, occurrence, slot, undoSnapshot, variant } from './db/schema';
-import { descendants } from '$lib/engine/tree';
+import { descendants } from '#lib/engine/tree.ts';
 
 type Row = Record<string, unknown> & { id: string };
 interface Rows {

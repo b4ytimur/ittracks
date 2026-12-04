@@ -1,7 +1,7 @@
-import { listGallery } from '$lib/gallery';
-import { getUnits } from '$lib/server/settings';
-import { listSavedTemplates } from '$lib/server/repo/saved-templates';
-import type { TemplateFile } from '$lib/template';
+import { listGallery } from '#lib/gallery/index.ts';
+import { getUnits } from '#lib/server/settings.ts';
+import { listSavedTemplates } from '#lib/server/repo/saved-templates.ts';
+import type { TemplateFile } from '#lib/template.ts';
 import type { PageServerLoad } from './$types';
 
 /** What a Gallery card shows and the filters read. */

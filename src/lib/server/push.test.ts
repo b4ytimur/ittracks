@@ -8,7 +8,7 @@ import { saveHabit } from './repo/habits';
 import { subscribe } from './push';
 import { runReminders } from './reminders';
 import { webpushNotifier } from './notify';
-import { habitForm } from '$lib/forms';
+import { habitForm } from '#lib/forms.ts';
 
 const sent = vi.hoisted(() => [] as { title: string; body: string; actions: { action: string }[] }[]);
 vi.mock('web-push', () => ({ default: { generateVAPIDKeys: () => ({ publicKey: 'a', privateKey: 'b' }), sendNotification: async (_: unknown, m: string) => void sent.push(JSON.parse(m)) } }));

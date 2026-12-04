@@ -4,12 +4,12 @@
 	// Alt and the left or right arrow on a focused tab, and Move… in the ⋯, which lists the places the board can go (the
 	// one-pointer way, WCAG 2.5.7). Rename this board opens the tab's name as a box in place. Every move and rename posts
 	// one band line with Undo. The drag works as EditableList's grip does, on the tab itself.
-	import { goto, invalidateAll } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import { tick } from 'svelte';
-	import { showToast } from '$lib/toast.svelte';
-	import InlineText from '$lib/ui/InlineText.svelte';
-	import MenuButton, { menuFit, menuKeys, menuNudge, type Way } from '$lib/ui/MenuButton.svelte';
-	import { gridDrop, moveKey, pressMoved } from '$lib/ui/list';
+	import { showToast } from '#lib/toast.svelte.ts';
+	import InlineText from '#lib/ui/InlineText.svelte';
+	import MenuButton, { menuFit, menuKeys, menuNudge, type Way } from '#lib/ui/MenuButton.svelte';
+	import { gridDrop, moveKey, pressMoved } from '#lib/ui/list.ts';
 	import { statsOp, undoOp } from '../client';
 	import { boardPlaces, keyMoved, movedSaid, type Named } from '../boards';
 
@@ -41,7 +41,7 @@
 	async function op(body: Record<string, unknown>) {
 		try {
 			await statsOp(body);
-			await invalidateAll();
+			await refreshAll();
 			return true;
 		} catch (e) {
 			showToast((e as Error).message);
@@ -51,7 +51,7 @@
 
 	function pick(id: string) {
 		statsOp({ op: 'last', id }).catch(() => {});
-		goto(`?board=${id}`, { keepFocus: true, noScroll: true });
+		goto(`?board=${id}`, { reset: false });
 	}
 
 	/** Put the boards in `order`, with its line in the band; a focused tab keeps the focus as it moves. */

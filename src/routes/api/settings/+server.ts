@@ -1,6 +1,6 @@
 // Change one line of the settings.
 import { error, json } from '@sveltejs/kit';
-import { patchSettings } from '$lib/server/settings-patch';
+import { patchSettings } from '#lib/server/settings-patch.ts';
 import type { RequestHandler } from './$types';
 
 export const PATCH: RequestHandler = async ({ request, locals }) => {

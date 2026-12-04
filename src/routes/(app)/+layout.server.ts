@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
-import { accountCount } from '$lib/server/auth';
-import { getGroupings, getKinds, tagGroups } from '$lib/server/settings';
+import { accountCount } from '#lib/server/auth.ts';
+import { getGroupings, getKinds, tagGroups } from '#lib/server/settings.ts';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = ({ locals }) => {

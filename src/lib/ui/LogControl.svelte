@@ -5,7 +5,7 @@
 <script lang="ts">
 	// Log a habit: the usual way on the button, the others behind ⋯. Once logged, the same control says what it came to
 	// ("✓ Target", on a good fill; "↷ Skipped", plain), its ⋯ holds View and Undo, and the hold's Undo stands in for ⋯.
-	import { enhance } from '$app/forms';
+	import { enhance } from '#lib/enhance.ts';
 	import MenuButton, { type Way } from './MenuButton.svelte';
 
 	let {

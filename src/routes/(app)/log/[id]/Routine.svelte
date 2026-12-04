@@ -2,14 +2,14 @@
 	// A routine's log: its habits are the places. One is open, the rest are a line each; only Done
 	// marks one. A habit that is a whole log of its own opens that log and comes back.
 	import { onMount, tick } from 'svelte';
-	import { invalidateAll, replaceState } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import { runAction, showError, showToast, undoWith } from '$lib/toast.svelte';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
-	import MenuButton, { type Way } from '$lib/ui/MenuButton.svelte';
-	import type { RoutineDay } from '$lib/server/routine-day';
-	import { leftText, type LeftOpen } from '$lib/engine/rollup';
-	import { backLabel } from '$lib/back';
+	import { runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
+	import type { RoutineDay } from '#lib/server/routine-day.ts';
+	import { leftText, type LeftOpen } from '#lib/engine/rollup.ts';
+	import { backLabel } from '#lib/back.ts';
 
 	let { routine: r, today, back, canLog }: { routine: RoutineDay; today: string; back: string; /** False for a day further back than Settings allow. */ canLog: boolean } = $props();
 	type Step = RoutineDay['steps'][number];
@@ -41,7 +41,7 @@
 		need = x.data?.needsInput && (!left.length || left.some((l) => !l.at)) ? 'Some of them need values filled in before they count. Open those to finish.' : '';
 		showToast(left.length ? `${text} ${leftText(left)}` : text, action === 'stepUndo' ? undefined : undoWith(`${at}?/stepUndo`, { occurrence, undo: x.data?.undo ?? '' }));
 		chosen = null;
-		await invalidateAll();
+		await refreshAll();
 		if (keyboard) tick().then(() => document.querySelector<HTMLElement>('.lg-act, .lg-finish')?.focus());
 	}
 	function done(k: Step, e: MouseEvent) {
@@ -52,14 +52,14 @@
 	}
 	// Back from a step's own log: say what it did.
 	onMount(async () => {
-		const u = new URL(page.url);
+		const u = new URL(page.url.href);
 		const k = r.steps.find((x) => x.occurrenceId === u.searchParams.get('did'));
 		if (!k) return;
 		const clear = u.searchParams.has('clear') ? '1' : '';
 		u.searchParams.delete('did');
 		u.searchParams.delete('clear');
 		await tick(); // the router is ready
-		replaceState(u, {});
+		void goto(u, { shallow: true, replace: true });
 		if (k.status === 'done') showToast(`Logged ${k.name}.`, undoWith(`${url}?/stepUndo`, { occurrence: k.occurrenceId, clear }));
 		else showToast(`${k.name} is logged, but short of what counts, so it stays open.`);
 	});

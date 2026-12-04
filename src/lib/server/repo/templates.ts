@@ -3,12 +3,12 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db';
 import { metric, task } from '../db/schema';
-import { applyAnswers, fromTemplate, type TemplateAnswers, type TemplateFile } from '$lib/template';
-import { habitForm, type HabitForm, type TaskForm } from '$lib/forms';
-import { MAX_DEPTH } from '$lib/engine/parts';
+import { applyAnswers, fromTemplate, type TemplateAnswers, type TemplateFile } from '#lib/template.ts';
+import { habitForm, type HabitForm, type TaskForm } from '#lib/forms.ts';
+import { MAX_DEPTH } from '#lib/engine/parts.ts';
 import { saveTask, taskUsage } from './tasks';
 import { checkHabitForm, checkLinks, saveHabit } from './habits';
-import { checkTask } from '$lib/rules/task';
+import { checkTask } from '#lib/rules/task.ts';
 import { identityFor } from './identities';
 import { areaFor } from './areas';
 import { trash } from '../trash';

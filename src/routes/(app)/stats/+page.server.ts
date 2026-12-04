@@ -1,7 +1,7 @@
-import { boardsOf, catalogFor, itemsFor, statsContext } from '$lib/server/stats';
-import { getViews } from '$lib/server/settings';
-import { getPacks } from '$lib/server/settings';
-import { boardSeeds, galleryCards, suggestedCards } from '$lib/stats/auto';
+import { boardsOf, catalogFor, itemsFor, statsContext } from '#lib/server/stats.ts';
+import { getViews } from '#lib/server/settings.ts';
+import { getPacks } from '#lib/server/settings.ts';
+import { boardSeeds, galleryCards, suggestedCards } from '#lib/stats/auto.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, cookies, url }) => {

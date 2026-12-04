@@ -2,9 +2,9 @@
 // policies, then save. The editors' Save and setup (core/setup.ts) both call these, so a habit an
 // assistant makes passes exactly the checks one made by hand does.
 import type { z } from 'zod';
-import { firstError, habitForm, taskForm, type TaskForm } from '$lib/forms';
-import { checkTask } from '$lib/rules/task';
-import type { UnitChoice } from '$lib/units';
+import { firstError, habitForm, taskForm, type TaskForm } from '#lib/forms.ts';
+import { checkTask } from '#lib/rules/task.ts';
+import type { UnitChoice } from '#lib/units.ts';
 import { checkHabitEdit, checkHabitForm, checkLinks, saveHabit, type ScheduleApplies } from '../repo/habits';
 import { checkTaskEdit, checkTaskLinks, getTaskForm, saveTask } from '../repo/tasks';
 import { listAreas } from '../repo/areas';

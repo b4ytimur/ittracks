@@ -6,7 +6,7 @@
 	import { longDate, value } from '../format';
 	import { CHARTS, SIZES, rangeLabel, type Chart as ChartKind, type Size, type StatCard } from '../model';
 	import { chartsOf, pointOf, type Offer, type SlotKey } from '../sentence';
-	import MenuButton, { type Way } from '$lib/ui/MenuButton.svelte';
+	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import Chart from './Chart.svelte';
 	import DataTable from './DataTable.svelte';
 	import Sentence from './Sentence.svelte';

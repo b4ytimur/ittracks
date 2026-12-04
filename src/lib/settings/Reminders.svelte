@@ -1,9 +1,9 @@
 <script lang="ts">
 	// This device's reminders, and every habit's.
 	import DeviceReminders from './DeviceReminders.svelte';
-	import { invalidateAll } from '$app/navigation';
-	import { runAction, showToast } from '$lib/toast.svelte';
-	import type { DeviceTarget } from '$lib/reminders/device';
+	import { refreshAll } from '$app/navigation';
+	import { runAction, showToast } from '#lib/toast.svelte.ts';
+	import type { DeviceTarget } from '#lib/reminders/device.ts';
 
 	let {
 		device,
@@ -25,7 +25,7 @@
 		if (!r) problem = 'Not saved. Are you online?';
 		else if (!r.ok) problem = (await r.json().catch(() => ({}))).error ?? 'Not saved.';
 		else problem = '';
-		if (r) await invalidateAll();
+		if (r) await refreshAll();
 		return !!r?.ok;
 	}
 	async function toggle(h: (typeof reminders)[number]) {

@@ -22,7 +22,7 @@ export type Answer = { kind: 'saved' } | { kind: 'refused'; why: string; to?: st
 const FINAL = [400, 404, 405, 410, 413, 422];
 
 /**
- * Read a form action's answer. The status alone says nothing: a refused action answers 200 with
+ * Read a form action's answer. The status alone says little: a refused action answers with
  * the refusal inside, and a proxy or a hotel's sign-in page answers 200 with a page of its own.
  */
 export async function readAnswer(res: Response): Promise<Answer> {

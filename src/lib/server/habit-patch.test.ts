@@ -13,7 +13,7 @@ import { saveTask } from './repo/tasks';
 import { currentForm, habitPatch, patchHabit } from './habit-patch';
 import { restoreSnapshot, withSnapshot } from './snapshot';
 import { settle } from './today';
-import { habitForm, taskForm, type ScheduleForm } from '$lib/forms';
+import { habitForm, taskForm, type ScheduleForm } from '#lib/forms.ts';
 
 let me: string;
 let other: string;

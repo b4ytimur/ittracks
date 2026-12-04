@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { db, sqlite } from './db';
 import { getConfig } from './config';
 import { appValue } from './db/schema';
-import { backupDue, backupName, COPY_KINDS, planProblem, pruneList, readCopyName, readPlan, sortCopies, type BackupPlan, type BackupState, type Copy } from '$lib/backups';
+import { backupDue, backupName, COPY_KINDS, planProblem, pruneList, readCopyName, readPlan, sortCopies, type BackupPlan, type BackupState, type Copy } from '#lib/backups.ts';
 
 const PLAN = 'backup-plan';
 const STATE = 'backup-state';

@@ -2,9 +2,9 @@
 // habits the user pinned. Served with the session cookie (crossorigin="use-credentials").
 import { json } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
-import { db } from '$lib/server/db';
-import { habit } from '$lib/server/db/schema';
-import { getSettings } from '$lib/server/settings';
+import { db } from '#lib/server/db/index.ts';
+import { habit } from '#lib/server/db/schema.ts';
+import { getSettings } from '#lib/server/settings.ts';
 import type { RequestHandler } from './$types';
 
 const icon = [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }];

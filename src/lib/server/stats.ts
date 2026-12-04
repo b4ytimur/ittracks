@@ -7,18 +7,18 @@ import { getGroups, getSettings, getUnits, getViews, saveSettings } from './sett
 import { settleAll, timeIn, userToday } from './today';
 import { listAreas } from './repo/areas';
 import { listIdentities } from './repo/identities';
-import { computeCard, describeLog, prepare, singleRows, type CardResult, type Ctx, type Dataset, type DsPart, type Prepared } from '$lib/stats/engine';
-import { readStats, statsSettings, type Board, type StatCard, type StatsSettings } from '$lib/stats/model';
-import { startingBoards } from '$lib/stats/auto';
-import { withSeeds, type SeedField } from '$lib/stats/seed';
-import { statCtx, type Catalog } from '$lib/stats/catalog';
-import { catalogOf } from '$lib/stats/catalog-of';
-import { checkCard } from '$lib/rules/stats';
-import { DEFAULT_STREAK_RULE } from '$lib/engine/streak';
-import { inReadingOrder } from '$lib/rowtext';
-import { logicalDate } from '$lib/engine/day';
-import { value as formatValue } from '$lib/stats/format';
-import { isGroup, type Schedule } from '$lib/engine/schedule';
+import { computeCard, describeLog, prepare, singleRows, type CardResult, type Ctx, type Dataset, type DsPart, type Prepared } from '#lib/stats/engine.ts';
+import { readStats, statsSettings, type Board, type StatCard, type StatsSettings } from '#lib/stats/model.ts';
+import { startingBoards } from '#lib/stats/auto.ts';
+import { withSeeds, type SeedField } from '#lib/stats/seed.ts';
+import { statCtx, type Catalog } from '#lib/stats/catalog.ts';
+import { catalogOf } from '#lib/stats/catalog-of.ts';
+import { checkCard } from '#lib/rules/stats.ts';
+import { DEFAULT_STREAK_RULE } from '#lib/engine/streak.ts';
+import { inReadingOrder } from '#lib/rowtext.ts';
+import { logicalDate } from '#lib/engine/day.ts';
+import { value as formatValue } from '#lib/stats/format.ts';
+import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
 
 export function loadDataset(accountId: string, tz?: string): Dataset {
 	const s = getSettings(accountId);

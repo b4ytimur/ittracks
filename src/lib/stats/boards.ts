@@ -1,6 +1,6 @@
 // Moving a Stats board among its tabs (BoardTabs.svelte): the places Move… offers, and what the band says after. And
 // what it says when the board's range or filter changes.
-import { moveBy, moveKey } from '$lib/ui/list';
+import { moveBy, moveKey } from '#lib/ui/list.ts';
 import { rangeLabel, type BoardFilter } from './model';
 
 export interface Named {

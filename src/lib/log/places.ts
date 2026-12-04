@@ -1,7 +1,7 @@
 // What is being logged, by where it sits: a place's path and the Task in it. Never by its number
 // in the list, so a swap, a reroll or a part added elsewhere never moves another place's values.
 import { rowText, type Field } from './run';
-import { slotOfPath } from '$lib/engine/parts';
+import { slotOfPath } from '#lib/engine/parts.ts';
 
 export interface At {
 	path: string;

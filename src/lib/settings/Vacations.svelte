@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { invalidateAll } from '$app/navigation';
-	import { runAction, showToast, undoWith } from '$lib/toast.svelte';
+	import { refreshAll } from '$app/navigation';
+	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
 
 	let { vacations, today, problem = $bindable('') }: { vacations: { id: string; start: string; end: string; note: string | null }[]; today: string; problem?: string } = $props();
 
@@ -22,14 +22,14 @@
 		if (!r.ok) return void (problem = r.error ?? 'Not saved. Are you online?');
 		start = end = note = '';
 		showToast(`Planned a vacation, ${said({ ...v, note: v.note || null })}.`, undoWith('/settings?/unvacation', { id: r.data!.id }));
-		await invalidateAll();
+		await refreshAll();
 	}
 	async function remove(v: (typeof vacations)[number]) {
 		const r = await runAction('/settings?/unvacation', { id: v.id });
 		if (!r.ok) return void (problem = r.error ?? 'Not removed. Are you online?');
 		problem = '';
 		showToast(`Removed the vacation, ${said(v)}.`, undoWith('/settings?/vacation', { start: v.start, end: v.end, note: v.note ?? '' }));
-		await invalidateAll();
+		await refreshAll();
 	}
 </script>
 

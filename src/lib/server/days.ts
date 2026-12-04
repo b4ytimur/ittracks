@@ -2,9 +2,9 @@
 import { and, eq, gte, isNull, lte, min, ne, or } from 'drizzle-orm';
 import { db } from './db';
 import { habit, occurrence } from './db/schema';
-import { addDays, weekStart } from '$lib/engine/dates';
-import { isGroup } from '$lib/engine/schedule';
-import { spanOf, yearStart, type Count, type Show } from '$lib/days/days';
+import { addDays, weekStart } from '#lib/engine/dates.ts';
+import { isGroup } from '#lib/engine/schedule.ts';
+import { spanOf, yearStart, type Count, type Show } from '#lib/days/days.ts';
 
 const counted = (accountId: string) =>
 	// As History's dayCount: a group's day is already counted in the habits inside it, a tracker's never counts and a log

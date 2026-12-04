@@ -3,8 +3,8 @@
 import { createReadStream, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { error } from '@sveltejs/kit';
-import { accountCount } from '$lib/server/auth';
-import { copyPath } from '$lib/server/backups';
+import { accountCount } from '#lib/server/auth.ts';
+import { copyPath } from '#lib/server/backups.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = ({ params, locals }) => {

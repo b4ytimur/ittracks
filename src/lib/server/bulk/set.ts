@@ -4,9 +4,9 @@
 import { getHabitForm, checkHabitForm, habitCtx } from '../repo/habits';
 import { habitLogged } from '../history';
 import { listAreas } from '../repo/areas';
-import { blocked, get, set as setPath, type FieldPath } from '$lib/rules/core';
-import { checkHabitPast, habitBulk, habitPast, habitRules, type HabitBulkField } from '$lib/rules/habit';
-import type { HabitForm } from '$lib/forms';
+import { blocked, get, set as setPath, type FieldPath } from '#lib/rules/core.ts';
+import { checkHabitPast, habitBulk, habitPast, habitRules, type HabitBulkField } from '#lib/rules/habit.ts';
+import type { HabitForm } from '#lib/forms.ts';
 import { areaOf } from './select';
 import { same } from './undo';
 import { plural } from './report';

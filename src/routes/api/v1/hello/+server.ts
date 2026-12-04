@@ -4,7 +4,7 @@
 // The answer is HMAC-SHA256(proof, nonce) in base64url. Unauthenticated, and only on the desktop.
 import { createHmac } from 'node:crypto';
 import { json } from '@sveltejs/kit';
-import { getConfig } from '$lib/server/config';
+import { getConfig } from '#lib/server/config.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = ({ url }) => {

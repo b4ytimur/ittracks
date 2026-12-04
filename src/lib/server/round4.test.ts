@@ -13,16 +13,16 @@ import { loadToday, restorePartialDays, settleAll, userToday } from './today';
 import { getHabitForm, saveHabit } from './repo/habits';
 import { saveTask, getTaskForm } from './repo/tasks';
 import { archiveHabit, moveHabit, unarchiveHabit } from './habit-actions';
-import { habitForm, taskForm, type HabitForm, type PartForm } from '$lib/forms';
-import { addDays } from '$lib/engine/dates';
+import { habitForm, taskForm, type HabitForm, type PartForm } from '#lib/forms.ts';
+import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 import { positionsOf } from './positions';
 import { progressForIds } from './progress';
-import { progressText } from '$lib/engine/progress';
+import { progressText } from '#lib/engine/progress.ts';
 import { ctxFor, getStats, loadDataset } from './stats';
-import { computeCard, prepare, targetMetOfOcc } from '$lib/stats/engine';
-import { makeCard } from '$lib/stats/model';
+import { computeCard, prepare, targetMetOfOcc } from '#lib/stats/engine.ts';
+import { makeCard } from '#lib/stats/model.ts';
 
 let me: string;
 let app: Actor;
@@ -412,7 +412,7 @@ describe('a program added from a template (v8)', () => {
 	it('backfills a routine and the habits inside it with Started on', async () => {
 		const { addTemplate } = await import('./repo/templates');
 		const { shareFile } = await import('./share');
-		const { templateFile } = await import('$lib/template');
+		const { templateFile } = await import('#lib/template.ts');
 		const v = randomUUID();
 		const r = save({ name: 'Morning routine', direction: 'build', startDate: today, variants: [{ id: v, name: 'Main', slots: [] }], schedule: { kind: 'interval', every: 1, start: today, variantId: v } });
 		follower('Meds AM', r, 0);

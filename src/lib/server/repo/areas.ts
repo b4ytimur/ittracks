@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '../db';
 import { area, habit, task } from '../db/schema';
-import { AREA_COLORS } from '$lib/area-colors';
+import { AREA_COLORS } from '#lib/area-colors.ts';
 import { getSettings, saveSettings } from '../settings';
 
 export interface AreaRow {

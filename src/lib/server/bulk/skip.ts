@@ -14,10 +14,10 @@ import { hasLog, logSkip } from '../core/log';
 import { followDue } from '../rollup';
 import { ActionError } from '../core/actor';
 import type { HabitRow } from '../core/day';
-import { addDays } from '$lib/engine/dates';
-import { carriesOver, earliestLoggable } from '$lib/engine/backfill';
-import { dueOn, isGroup, type Schedule } from '$lib/engine/schedule';
-import { pauseOn, type Pause } from '$lib/engine/pause';
+import { addDays } from '#lib/engine/dates.ts';
+import { carriesOver, earliestLoggable } from '#lib/engine/backfill.ts';
+import { dueOn, isGroup, type Schedule } from '#lib/engine/schedule.ts';
+import { pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { dayLabel, dayList, plural } from './report';
 import type { Ctx, Run } from './types';
 

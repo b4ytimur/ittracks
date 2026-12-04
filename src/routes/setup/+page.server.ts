@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { accountCount, createAccount, startSession } from '$lib/server/auth';
+import { accountCount, createAccount, startSession } from '#lib/server/auth.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // First run only: create the single account for this Instance.

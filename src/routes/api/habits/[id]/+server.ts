@@ -1,9 +1,9 @@
 // Change one line of a habit.
 import { error, json } from '@sveltejs/kit';
-import { habitPatch, patchHabit } from '$lib/server/habit-patch';
-import { ownedHabit } from '$lib/server/owned';
-import { setPinned } from '$lib/server/settings';
-import { userToday } from '$lib/server/today';
+import { habitPatch, patchHabit } from '#lib/server/habit-patch.ts';
+import { ownedHabit } from '#lib/server/owned.ts';
+import { setPinned } from '#lib/server/settings.ts';
+import { userToday } from '#lib/server/today.ts';
 import type { RequestHandler } from './$types';
 
 export const PATCH: RequestHandler = async ({ request, locals, params, cookies }) => {

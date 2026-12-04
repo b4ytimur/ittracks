@@ -1,12 +1,12 @@
 // J6: the whole journal as Markdown, one file per day (2026-11-21.md) in a zip, in the
 // style of Obsidian daily notes: unzip it into a vault folder. Only the owner can download it.
 import { error } from '@sveltejs/kit';
-import { getViews } from '$lib/server/settings';
-import { userToday } from '$lib/server/today';
-import { loadJournal } from '$lib/server/journal';
-import { zip } from '$lib/server/zip';
-import { dayMarkdown } from '$lib/journal';
-import { isHidden } from '$lib/views';
+import { getViews } from '#lib/server/settings.ts';
+import { userToday } from '#lib/server/today.ts';
+import { loadJournal } from '#lib/server/journal.ts';
+import { zip } from '#lib/server/zip.ts';
+import { dayMarkdown } from '#lib/journal.ts';
+import { isHidden } from '#lib/views.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = ({ locals, cookies }) => {

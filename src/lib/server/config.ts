@@ -1,6 +1,6 @@
-// The only module that reads the environment. The config is built on first use, never at import
-// time, so `vite build` (whose analysis imports server modules) needs no environment.
-import { env } from '$env/dynamic/private';
+// The only module that reads the environment (src/env.ts names the variables). The config is built
+// on first use, never at import time, so `vite build` (whose analysis imports server modules) needs no environment.
+import * as env from '$app/env/private';
 import { loadServerConfig, type ServerConfig } from './config-schema';
 
 let config: ServerConfig | null = null;

@@ -3,8 +3,8 @@
 	// habit, no streak. It saves itself a moment after you stop typing; offline it waits on
 	// this device and syncs later.
 	import { untrack } from 'svelte';
-	import NoteBox from '$lib/NoteBox.svelte';
-	import { save as send } from '$lib/outbox.svelte';
+	import NoteBox from '#lib/NoteBox.svelte';
+	import { save as send } from '#lib/outbox.svelte.ts';
 
 	let { date, text, link = true }: { date: string; text: string; link?: boolean } = $props();
 

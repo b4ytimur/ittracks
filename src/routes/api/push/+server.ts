@@ -1,7 +1,7 @@
 // This device as a place for reminders to go: a browser's push subscription, or the desktop app's
 // switch for this computer. The notifier the config picks reads the body.
 import { error, json } from '@sveltejs/kit';
-import { notifier } from '$lib/server/notify';
+import { notifier } from '#lib/server/notify.ts';
 import type { RequestHandler } from './$types';
 
 /** Send reminders here. */

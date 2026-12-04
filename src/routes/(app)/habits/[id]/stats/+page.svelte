@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { invalidateAll } from '$app/navigation';
-	import { showToast } from '$lib/toast.svelte';
-	import { statsOp, undoOp } from '$lib/stats/client';
-	import { headlineChange, tabMore } from '$lib/stats/habit-tab';
-	import { keepFocus } from '$lib/ui/focus';
-	import type { StatCard } from '$lib/stats/model';
-	import CardGrid from '$lib/stats/ui/CardGrid.svelte';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
-	import RecordTabs from '$lib/detail/RecordTabs.svelte';
+	import { refreshAll } from '$app/navigation';
+	import { showToast } from '#lib/toast.svelte.ts';
+	import { statsOp, undoOp } from '#lib/stats/client.ts';
+	import { headlineChange, tabMore } from '#lib/stats/habit-tab.ts';
+	import { keepFocus } from '#lib/ui/focus.ts';
+	import type { StatCard } from '#lib/stats/model.ts';
+	import CardGrid from '#lib/stats/ui/CardGrid.svelte';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import RecordTabs from '#lib/detail/RecordTabs.svelte';
 
 	let { data } = $props();
 	// No Edit: a card's words, chart and size change where they stand and its grip moves it, as on a board.
@@ -16,7 +16,7 @@
 	async function op(body: Record<string, unknown>, done: string, undo: () => unknown) {
 		try {
 			await statsOp(body);
-			await invalidateAll();
+			await refreshAll();
 			showToast(done, undo);
 		} catch (e) {
 			showToast((e as Error).message);

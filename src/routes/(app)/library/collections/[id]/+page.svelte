@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
 
 	let { data, form } = $props();
 

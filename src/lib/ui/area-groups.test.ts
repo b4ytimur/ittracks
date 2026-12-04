@@ -6,7 +6,7 @@ import { render } from 'svelte/server';
 import AreaGroups from './AreaGroups.svelte';
 import GroupHeading from './GroupHeading.svelte';
 import { mergeOrder } from './list';
-import { groupBy } from '$lib/views';
+import { groupBy } from '#lib/views.ts';
 
 const areas = [
 	{ id: 'a1', name: 'Fitness', icon: '', color: '#cc3333' },

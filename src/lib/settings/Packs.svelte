@@ -1,8 +1,8 @@
 <script lang="ts">
 	// Starter packs: copied in and yours; taking one out removes only what nothing uses.
-	import { invalidateAll } from '$app/navigation';
-	import { PACKS } from '$lib/packs';
-	import { showToast } from '$lib/toast.svelte';
+	import { refreshAll } from '$app/navigation';
+	import { PACKS } from '#lib/packs.ts';
+	import { showToast } from '#lib/toast.svelte.ts';
 
 	let { packs, problem = $bindable('') }: { packs: string[]; problem?: string } = $props();
 	let busy = $state('');
@@ -23,10 +23,10 @@
 		const { undo, kept = [] } = r.data;
 		showToast(on ? `Took ${name} out.${kept.length ? ` ${list(kept)} ${kept.length === 1 ? 'stays' : 'stay'}: something uses ${kept.length === 1 ? 'it' : 'them'}.` : ''}` : `${name} is yours now: change anything in it.`, async () => {
 			const b = await send({ op: 'undo', undo });
-			if (b) await invalidateAll();
+			if (b) await refreshAll();
 			return b?.ok ? undefined : (b?.data.error ?? false);
 		});
-		await invalidateAll();
+		await refreshAll();
 	}
 </script>
 

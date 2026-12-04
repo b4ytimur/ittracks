@@ -1,9 +1,9 @@
 <script lang="ts">
 	// Keys: each a row, revoking asks (it can't be undone), and a new one is shown once, here.
-	import { invalidateAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import { deserialize } from '$app/forms';
-	import Ask from '$lib/ui/Ask.svelte';
-	import { runAction, showToast } from '$lib/toast.svelte';
+	import Ask from '#lib/ui/Ask.svelte';
+	import { runAction, showToast } from '#lib/toast.svelte.ts';
 	import Copy from './Copy.svelte';
 
 	let {
@@ -40,7 +40,7 @@
 				created = (r.data as { created: { name: string; secret: string } }).created;
 				adding = false;
 				limit = 'all';
-				await invalidateAll();
+				await refreshAll();
 			} else problem = (r.type === 'failure' && (r.data as { error?: string })?.error) || 'Not made.';
 		} catch {
 			problem = 'Not made. Are you online?';
@@ -52,7 +52,7 @@
 		problem = r.ok ? '' : (r.error ?? 'Not revoked. Are you online?');
 		if (!r.ok) return;
 		showToast(`Revoked ${k.name}.`);
-		await invalidateAll();
+		await refreshAll();
 	}
 </script>
 

@@ -1,15 +1,15 @@
 <script lang="ts">
 	// Your measures, each a line inside the line. A formula that doesn't read is not saved, and says
 	// why; one that names a field nobody has is, and says that it counts nothing until one does.
-	import { invalidateAll } from '$app/navigation';
-	import { online } from '$lib/reachability';
-	import SaidLine from '$lib/detail/SaidLine.svelte';
-	import { statsOp } from '$lib/stats/client';
-	import { compile, fieldsOf, FormulaError, FUNCTIONS, formulaProblem } from '$lib/stats/formula';
-	import { newId, OVER_TIME, type CustomMeasure, type OverTime } from '$lib/stats/model';
-	import { withShownUnits } from '$lib/units';
-	import { units } from '$lib/units-here';
-	import { showToast } from '$lib/toast.svelte';
+	import { refreshAll } from '$app/navigation';
+	import { online } from '#lib/reachability.ts';
+	import SaidLine from '#lib/detail/SaidLine.svelte';
+	import { statsOp } from '#lib/stats/client.ts';
+	import { compile, fieldsOf, FormulaError, FUNCTIONS, formulaProblem } from '#lib/stats/formula.ts';
+	import { newId, OVER_TIME, type CustomMeasure, type OverTime } from '#lib/stats/model.ts';
+	import { withShownUnits } from '#lib/units.ts';
+	import { units } from '#lib/units-here.ts';
+	import { showToast } from '#lib/toast.svelte.ts';
 
 	let {
 		measures,
@@ -48,7 +48,7 @@
 			problem[m.id] = online() ? (e as Error).message : 'Not saved. Are you online?';
 			return false;
 		}
-		await invalidateAll();
+		await refreshAll();
 		return true;
 	}
 	async function change(m: CustomMeasure, values: Partial<CustomMeasure>) {
@@ -66,7 +66,7 @@
 	async function del(id: string): Promise<number | null> {
 		try {
 			const r = await statsOp<{ used: number }>({ op: 'measure.delete', id });
-			await invalidateAll();
+			await refreshAll();
 			return r.used;
 		} catch {
 			return null;

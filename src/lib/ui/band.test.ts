@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { refocus } from './Band.svelte';
-import { band, showToast } from '$lib/toast.svelte';
+import { band, showToast } from '#lib/toast.svelte.ts';
 
 // A page whose focus moves to whatever takes it; `takes: false` is a place that is inert or hidden.
 const page = () => {
