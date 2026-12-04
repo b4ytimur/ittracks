@@ -2,7 +2,7 @@
 
 ittracks runs as an app on your own computer: no server to set up, no account, no questions at the first start. Your habits stay on this computer.
 
-This preview is not signed by Apple or Microsoft yet, so macOS and Windows warn the first time you open it. The steps below get past that once.
+This preview is not signed by Apple or Microsoft yet, so macOS and Windows warn the first time you open it. The steps below get past that once. See the [Code signing policy](code-signing.md) and [Privacy](privacy.md).
 
 ## Download
 

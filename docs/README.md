@@ -24,6 +24,8 @@ To use ittracks as an app on your own computer, see [Desktop app](desktop.md). T
 | [Settings](settings.md) | One page of lines: how they open and save, finding one, backups and automatic backups, logging out with changes waiting |
 | [Integrations](integrations.md) | Keys, quick-log links and Shortcuts, AI assistants over MCP, export and import |
 | [Desktop app](desktop.md) | The technical preview for macOS, Windows and Linux: install, reminders, updates, where the data is, removing it |
+| [Privacy](privacy.md) | What ittracks collects (nothing) and everything that connects to the internet |
+| [Code signing policy](code-signing.md) | How the Windows installer is signed, by whom, and what is not signed |
 | [Private server with Tailscale](private-server.md) | Your own server on a Mac, home server or VPS, reachable only from your devices: install, phone and reminders, MCP, automatic backups on another drive, updates |
 
 ## Words the app uses
