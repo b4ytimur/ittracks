@@ -14,3 +14,5 @@ A technical preview of the ittracks desktop app: your habits on your own compute
 | Ubuntu or Debian x64 | `…-linux-amd64.deb` |
 
 The `.zip`, `.blockmap` and `latest*.yml` files are for the app's update check.
+
+[Code signing policy](https://github.com/b4ytimur/ittracks/blob/main/docs/code-signing.md) · [Privacy](https://github.com/b4ytimur/ittracks/blob/main/docs/privacy.md)

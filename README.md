@@ -80,7 +80,7 @@ After changing `src/lib/server/db/schema.ts`, run `npm run db:generate` to creat
 
 ## Desktop app
 
-A technical preview runs ittracks as an app on macOS, Windows and Linux, with your data on your own computer and nothing to set up: [Desktop app](docs/desktop.md) has the downloads and install steps. [Desktop app and sync](docs/design/desktop-and-sync.md) is the design, including the optional sync between devices that comes later; the code is in [desktop/](desktop/README.md).
+A technical preview runs ittracks as an app on macOS, Windows and Linux, with your data on your own computer and nothing to set up: [Desktop app](docs/desktop.md) has the downloads and install steps. [Desktop app and sync](docs/design/desktop-and-sync.md) is the design, including the optional sync between devices that comes later; the code is in [desktop/](desktop/README.md). [Code signing policy](docs/code-signing.md) · [Privacy](docs/privacy.md)
 
 ## Self-host
 
