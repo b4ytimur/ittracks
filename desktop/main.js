@@ -103,6 +103,8 @@ function run() {
 	let crashes = [];
 	/** @type {ReturnType<typeof createUpdater> | null} */
 	let updater = null;
+	/** Settings › This app: the server says at every start and on every change. */
+	let checkUpdates = true;
 
 	const ses = () => session.fromPartition(PARTITION);
 	const icon = join(app.getAppPath(), 'server-build', 'client', 'icon-192.png');
@@ -143,9 +145,10 @@ function run() {
 		win.focus();
 	}
 
-	/** The server's messages the shell handles: reminders, and whether to keep running windowless. @param {import('./server-host.js').ServerMsg} msg */
+	/** The server's messages the shell handles: reminders, whether to keep running windowless, and what Settings sets for the shell. @param {import('./server-host.js').ServerMsg} msg */
 	function onServerMsg(msg) {
 		if (msg.type === 'notify') notes.show(msg.msg);
+		else if (msg.type === 'prefs') checkUpdates = msg.checkUpdates;
 		else if (msg.type === 'keepAlive') {
 			keepAlive = msg.reasons;
 			tray?.update(keepAlive);
@@ -529,7 +532,8 @@ function run() {
 					ask: async (q) => (await dialog.showMessageBox({ type: 'info', ...q })).response,
 					openDownload: (v) => void shell.openExternal(`${SITE}/releases/tag/v${v}`),
 					restart: () => app.quit(),
-					log
+					log,
+					isOn: () => checkUpdates
 				});
 				updater.start();
 			} catch (e) {

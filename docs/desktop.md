@@ -58,7 +58,7 @@ ittracks looks for a new version a little after it starts, then once a day. Noth
 
 Your data stays where it is. Before a new version changes the way your data is stored, ittracks copies it into the `pre-update` folder in the backups folder. If a new version doesn't start, ittracks names the version that worked and offers its download page.
 
-The update check asks GitHub for the newest release.
+The update check asks GitHub for the newest release. To stop it, turn off **Settings › This app › Check for updates**; then look on the [Releases page](https://github.com/b4ytimur/ittracks/releases) yourself.
 
 ## Where your data is
 

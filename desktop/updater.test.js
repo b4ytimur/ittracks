@@ -31,8 +31,8 @@ async function offer(au, version) {
 	await new Promise((r) => setTimeout(r, 0));
 }
 
-/** @param {'install' | 'notify'} policy @param {number[]} answers the buttons pressed, in order */
-function setup(policy, answers, version = '1.0.0-beta.1') {
+/** @param {'install' | 'notify'} policy @param {number[]} answers the buttons pressed, in order @param {() => boolean} [isOn] */
+function setup(policy, answers, version = '1.0.0-beta.1', isOn = undefined) {
 	const autoUpdater = fakeAutoUpdater();
 	/** @type {{ message: string }[]} */
 	const asked = [];
@@ -46,7 +46,8 @@ function setup(policy, answers, version = '1.0.0-beta.1') {
 		ask: async (q) => (asked.push(q), answers.shift() ?? 1),
 		openDownload,
 		restart,
-		log: () => {}
+		log: () => {},
+		isOn
 	});
 	return { autoUpdater, asked, openDownload, restart, updater };
 }
@@ -111,6 +112,21 @@ describe('the updater', () => {
 			expect(autoUpdater.checkForUpdates).toHaveBeenCalledOnce();
 			await vi.advanceTimersByTimeAsync(UPDATE_TIMING.everyMs);
 			expect(autoUpdater.checkForUpdates).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+	it('switched off in Settings, a check is skipped until it is on again', async () => {
+		vi.useFakeTimers();
+		try {
+			let on = false;
+			const { autoUpdater, updater } = setup('notify', [], '1.0.0', () => on);
+			updater.start();
+			await vi.advanceTimersByTimeAsync(UPDATE_TIMING.firstMs);
+			expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled();
+			on = true;
+			await vi.advanceTimersByTimeAsync(UPDATE_TIMING.everyMs);
+			expect(autoUpdater.checkForUpdates).toHaveBeenCalledOnce();
 		} finally {
 			vi.useRealTimers();
 		}
