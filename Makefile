@@ -1,6 +1,8 @@
 # Run ittracks on this computer.
 #
 #   make up     start the app and print the address to open (Ctrl+C stops it)
+#   make live   like up, and follows main: every few minutes it pulls main and restarts, so what
+#               was merged shows up without a rebuild (the open page reloads itself)
 #   make seed   add example habits and a few weeks of history to the database
 #   make mcp    put the AI assistant script in ~/.ittracks/ and print the config that points at it
 #               (run it again after pulling to update the copy)
@@ -18,6 +20,8 @@ SEED_PASSWORD ?= demo1234
 # Where make mcp puts the AI assistant script. macOS doesn't let Claude Desktop read Documents,
 # Desktop or Downloads, so a copy here works where the repository's own file may not.
 MCP_DIR       ?= $(HOME)/.ittracks
+# How often make live looks for a newer main, in seconds.
+LIVE_EVERY    ?= 300
 
 # The app, the migrations and the seed script all read the database path from the environment.
 export DATABASE_PATH
@@ -32,7 +36,7 @@ define prepare
 	@npm run --silent db:migrate > /dev/null
 endef
 
-.PHONY: up seed mcp
+.PHONY: up live seed mcp
 
 # The address is printed once the app answers, not as soon as the server starts. The server
 # then runs in the foreground, so Ctrl+C stops it.
@@ -45,6 +49,15 @@ up:
 	@( until curl -s -o /dev/null "$(URL)/login"; do kill -0 $$$$ 2> /dev/null || exit; sleep 0.3; done; \
 	   echo "$(URL)" ) & \
 	exec npm run --silent dev -- --host $(HOST) --port $(PORT) --strictPort --logLevel warn
+
+# Starts only on a clean main, and never pulls over uncommitted changes. The app migrates when it
+# starts, after copying the database into backups/pre-update, so nothing migrates here first.
+live:
+	@if curl -s -o /dev/null "$(URL)"; then \
+		echo "Something is already running at $(URL). Stop it, or pick another port: make live PORT=5180" >&2; \
+		exit 1; \
+	fi
+	@node scripts/live.mjs --host $(HOST) --port $(PORT) --every $(LIVE_EVERY)
 
 seed:
 	$(prepare)
