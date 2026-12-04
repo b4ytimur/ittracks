@@ -3,7 +3,9 @@
 // MCP clients) read, analyse, log and set up your habits on your own ittracks server, with a key.
 //
 // No install: Node 18 or newer is all it needs. Download it from your server
-// (https://<your server>/ittracks-mcp.mjs) or use static/ittracks-mcp.mjs from the repo.
+// (https://<your server>/ittracks-mcp.mjs) or use static/ittracks-mcp.mjs from the repo. For
+// Claude Desktop, ittracks also packs it as an extension (Settings → Other apps → AI assistants),
+// which runs on Claude Desktop's own Node.js.
 //
 //   ITTRACKS_URL=https://habits.example.org ITTRACKS_KEY=itk_… node ittracks-mcp.mjs
 //   ITTRACKS_KEY=itk_… node ittracks-mcp.mjs       the ittracks app on this computer
@@ -22,7 +24,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 /** A server's address. Unset or empty: the ittracks app on this computer. */
 const URL_SET = (process.env.ITTRACKS_URL || '').replace(/\/+$/, '');
 const HOME = process.env.ITTRACKS_HOME || join(homedir(), '.ittracks');
@@ -118,7 +120,7 @@ async function discover() {
 }
 
 async function api(path, body) {
-	if (!KEY) throw new Error('No key. Set ITTRACKS_KEY to a key made in ittracks under Settings → Integrations.');
+	if (!KEY) throw new Error('No key. Make one in ittracks under Settings → Other apps → AI assistants, and set ITTRACKS_KEY to it (in Claude Desktop: the extension settings).');
 	try {
 		return await call(await base(), path, body);
 	} catch (e) {

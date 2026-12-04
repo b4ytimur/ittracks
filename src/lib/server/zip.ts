@@ -1,5 +1,5 @@
-// A tiny zip writer for exports: files stored as they are (no compression), which every
-// unzip tool and Obsidian vault folder reads. Text exports are small, so this keeps the
+// A tiny zip writer for exports and the Claude Desktop extension: files stored as they are (no
+// compression), which every unzip tool and Obsidian vault folder reads. Text exports are small, so this keeps the
 // app free of another dependency.
 
 const CRC_TABLE = (() => {
@@ -26,8 +26,8 @@ function dosTime(d: Date): { time: number; date: number } {
 	};
 }
 
-/** Build a zip file from names and text (UTF-8). */
-export function zip(files: { name: string; text: string }[], when = new Date()): Uint8Array {
+/** Build a zip file from names and text (UTF-8), or bytes as they are. */
+export function zip(files: ({ name: string; text: string } | { name: string; data: Uint8Array })[], when = new Date()): Uint8Array {
 	const enc = new TextEncoder();
 	const { time, date } = dosTime(when);
 	const local: Uint8Array[] = [];
@@ -35,7 +35,7 @@ export function zip(files: { name: string; text: string }[], when = new Date()):
 	let offset = 0;
 	for (const f of files) {
 		const name = enc.encode(f.name);
-		const data = enc.encode(f.text);
+		const data = 'data' in f ? f.data : enc.encode(f.text);
 		const crc = crc32(data);
 		const head = new Uint8Array(30 + name.length);
 		const h = new DataView(head.buffer);
