@@ -272,6 +272,17 @@ export const actions: Actions = {
 		await port.call({ name: 'revealPath', path: getPlan().folder }).catch(() => null);
 		return {};
 	},
+	/** The desktop app deletes everything it keeps on this computer, after a confirmation of its own, and closes. */
+	deleteAllData: async ({ locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		const port = hostPort();
+		if (!port) return fail(400, { error: 'Only the desktop app can delete its data.' });
+		try {
+			return { result: (await port.call({ name: 'deleteAllData', copies: [getPlan().folder] })) as CallResult };
+		} catch (e) {
+			return fail(500, { error: `Nothing was deleted: ${(e as Error)?.message ?? e}` });
+		}
+	},
 	createKey: async ({ request, locals }) => {
 		const f = await request.formData();
 		const scopes = f.getAll('scope').map(String).filter((s): s is Scope => (ALL_SCOPES as string[]).includes(s));

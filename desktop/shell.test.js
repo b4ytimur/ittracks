@@ -12,8 +12,9 @@ import { choosePort, offsetOf } from './ports.js';
 import { readShellConfig, samePath, WINDOW_MIN } from './shell-config.js';
 import { desktopServerConfig, serverEnv } from './server-config.js';
 import { EXIT, QUIT } from './server-host.js';
-import { BUTTONS, FATAL, fatalDialog, newestCopy, restoreConfirm } from './dialogs.js';
+import { BUTTONS, FATAL, erasedNotice, eraseConfirm, fatalDialog, newestCopy, restoreConfirm } from './dialogs.js';
 import { beforeRestoreName, restoreFiles, nodeFs } from './restore.js';
+import { eraseFiles, isCopy, nodeEraseFs } from './erase.js';
 import { menuRows, toTemplate } from './menu.js';
 import { autostartEntry } from './login-item.js';
 import { logLine, openLog } from './log.js';
@@ -243,6 +244,67 @@ describe('putting a copy back', () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+});
+
+describe('deleting all data', () => {
+	const touch = (/** @type {string} */ p) => (mkdirSync(join(p, '..'), { recursive: true }), writeFileSync(p, 'x'));
+	it('removes the database, every copy, the logs and shell.json, and the folders they leave empty', () => {
+		const dir = temp();
+		try {
+			const data = join(dir, 'data');
+			const backups = join(data, 'backups');
+			const logs = join(dir, 'logs');
+			for (const f of ['ittracks.db', 'ittracks.db-wal', 'ittracks.db-shm', 'ittracks.db.lock']) touch(join(data, f));
+			for (const f of ['ittracks-backup-2026-12-01T00-00-00Z.db', 'ittracks-before-restore-2026-12-02T00-00-00Z.db', 'ittracks-before-restore-2026-12-02T00-00-00Z.db-wal', 'ittracks-backup-2026-12-03T00-00-00Z.db.partial']) touch(join(backups, f));
+			for (const f of ['ittracks-s0021-to-s0022-2026-12-01T09-00-00Z.db', 'last.json']) touch(join(backups, 'pre-update', f));
+			for (const f of ['main.log', 'main.1.log', 'server.log']) touch(join(logs, f));
+			touch(join(dir, 'shell.json'));
+			touch(join(dir, 'Cookies'));
+			expect(eraseFiles({ data, copies: [backups], logs, files: [join(dir, 'shell.json')] })).toEqual({ left: [] });
+			expect(readdirSync(dir)).toEqual(['Cookies']);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+	it('in a folder the person chose, only ittracks’s own files go, and the folder stays', () => {
+		const dir = temp();
+		try {
+			const data = join(dir, 'Documents');
+			const drive = join(dir, 'drive');
+			touch(join(data, 'ittracks.db'));
+			touch(join(data, 'taxes.db'));
+			touch(join(drive, 'ittracks-backup-2026-12-01T00-00-00Z.db'));
+			touch(join(drive, 'photos.zip'));
+			expect(eraseFiles({ data, copies: [join(data, 'backups'), drive], logs: join(dir, 'logs') }).left).toEqual([]);
+			expect(readdirSync(data)).toEqual(['taxes.db']);
+			expect(readdirSync(drive)).toEqual(['photos.zip']);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+	it('names a file it could not remove, and carries on with the rest', () => {
+		const dir = temp();
+		try {
+			const data = join(dir, 'data');
+			touch(join(data, 'ittracks.db'));
+			touch(join(data, 'ittracks.db-wal'));
+			const fs = { ...nodeEraseFs, remove: (/** @type {string} */ p) => (p.endsWith('ittracks.db') ? (() => { throw new Error('in use'); })() : nodeEraseFs.remove(p)) };
+			expect(eraseFiles({ data, copies: [join(data, 'backups')], logs: join(dir, 'logs'), fs })).toEqual({ left: [join(data, 'ittracks.db')] });
+			expect(readdirSync(data)).toEqual(['ittracks.db']);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+	it('knows a copy by its name', () => {
+		for (const n of ['ittracks-backup-2026-12-01T00-00-00Z.db', 'ittracks-before-restore-2026-12-02T00-00-00Z.db-shm', 'ittracks-s0021-to-s0022-2026-12-01T09-00-00Z.db.partial']) expect(isCopy(n)).toBe(true);
+		for (const n of ['ittracks.db', 'my-ittracks-backup.db', 'ittracks-notes.txt', 'ittracks-.db']) expect(isCopy(n)).toBe(false);
+	});
+	it('asks with Cancel as the default, and names a chosen backups folder', () => {
+		expect(eraseConfirm([])).toMatchObject({ buttons: ['Delete everything', 'Cancel'], defaultId: 1, cancelId: 1 });
+		expect(eraseConfirm(['/Volumes/Backup']).detail).toContain('The automatic copies in /Volumes/Backup are deleted too. Other files there stay.');
+		expect(erasedNotice(['/x/ittracks.db']).detail).toContain('/x/ittracks.db');
+		expect(erasedNotice([]).message).toBe('Your ittracks data is deleted');
 	});
 });
 

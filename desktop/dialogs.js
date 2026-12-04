@@ -202,3 +202,29 @@ export function restoreConfirm(day) {
 		cancelId: 1
 	};
 }
+
+/**
+ * The confirmation before everything ittracks keeps here is deleted. Cancel is the default, so
+ * Enter and Escape both keep the data.
+ * @param {string[]} elsewhere  folders other than the data folder that hold automatic copies
+ */
+export function eraseConfirm(elsewhere) {
+	const also = elsewhere.length ? `\n\nThe automatic copies in ${elsewhere.join(', ')} are deleted too. Other files there stay.` : '';
+	return {
+		message: 'Delete all ittracks data on this computer?',
+		detail: `This deletes your habits, Tasks, logs, notes and settings, every copy of them ittracks made, and its log files. It can't be undone. To keep a copy, choose Cancel and use Download your data first.${also}\n\nittracks closes once it's done.`,
+		buttons: ['Delete everything', 'Cancel'],
+		defaultId: 1,
+		cancelId: 1
+	};
+}
+
+/**
+ * What the app says after deleting, just before it closes.
+ * @param {string[]} left  files that could not be deleted
+ */
+export function erasedNotice(left) {
+	return left.length
+		? { message: 'Most of your ittracks data is deleted', detail: `These files couldn't be deleted. You can delete them yourself:\n\n${left.join('\n')}\n\nittracks closes now.`, buttons: ['Close'] }
+		: { message: 'Your ittracks data is deleted', detail: 'ittracks closes now. Open it again to start with no data, or uninstall it.', buttons: ['Close'] };
+}

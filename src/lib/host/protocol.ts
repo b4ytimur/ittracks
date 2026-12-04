@@ -33,9 +33,11 @@ export type HostCall =
 	/** A copy Settings › Backups listed (the server found its path by name), or null for the shell's own picker. */
 	| { name: 'restoreBackup'; file: string | null }
 	/** Shows a file or folder in Finder, Explorer or the file manager. */
-	| { name: 'revealPath'; path: string };
+	| { name: 'revealPath'; path: string }
+	/** Deletes everything the app keeps on this computer, after the shell's own confirmation, and quits. `copies`: folders automatic copies go to. */
+	| { name: 'deleteAllData'; copies: string[] };
 
-/** What restoreBackup answers. */
+/** What restoreBackup and deleteAllData answer. */
 export type CallResult = 'applied' | 'cancelled';
 
 export type ServerMsg =
