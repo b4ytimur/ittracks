@@ -31,7 +31,8 @@ Do steps 2 to 4 again after each update, because on a Mac you install updates yo
 ## Windows
 
 1. Run `ittracks-<version>-win-x64.exe`. Windows says **Windows protected your PC**. Click **More info**, then **Run anyway**.
-2. ittracks installs for your user only (no administrator password) and opens. Next time, start it from the Start menu.
+2. The installer shows a short notice: your data stays on this computer, the update check asks GitHub for new versions (you can turn it off in Settings), and the license. Click **I Agree**.
+3. ittracks installs for your user only (no administrator password) and opens. Next time, start it from the Start menu.
 
 **Smart App Control.** This preview can't run while Smart App Control is on: ittracks then says Windows blocked part of it. To check, open **Windows Security › App & browser control › Smart App Control settings**. Most PCs have it off; a new Windows 11 installation may have it on or in evaluation mode.
 

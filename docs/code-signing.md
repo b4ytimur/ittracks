@@ -18,4 +18,4 @@ The Windows installer is signed this way once SignPath Foundation has accepted t
 
 ## Privacy
 
-ittracks collects nothing. The desktop app's update check asks GitHub for the newest release, and can be turned off in Settings. [Privacy](privacy.md) lists everything that connects to the internet.
+ittracks collects nothing. The desktop app's update check asks GitHub for the newest release, and can be turned off in Settings. The Windows installer says so before it installs, and links the privacy statement. [Privacy](privacy.md) lists everything that connects to the internet.
