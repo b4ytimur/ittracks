@@ -4,9 +4,9 @@
 import { and, asc, desc, eq, inArray, lte, ne } from 'drizzle-orm';
 import { db } from './db';
 import { entry, metric, occurrence, slot, variant } from './db/schema';
-import { lastOf, lastText, type Last, type LastPoint } from '$lib/engine/last';
-import { value as formatValue } from '$lib/stats/format';
-import { optionName } from '$lib/options';
+import { lastOf, lastText, type Last, type LastPoint } from '#lib/engine/last.ts';
+import { value as formatValue } from '#lib/stats/format.ts';
+import { optionName } from '#lib/options.ts';
 
 const MAIN_TYPES = new Set(['number', 'count', 'duration', 'choice']);
 

@@ -3,36 +3,36 @@
 	import { tick, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { page } from '$app/state';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import { deserialize } from '$app/forms';
-	import SaidLine from '$lib/detail/SaidLine.svelte';
-	import { PAST_DAYS_CHOICES } from '$lib/engine/backfill';
-	import { outbox } from '$lib/outbox.svelte';
-	import { checkViews } from '$lib/rules/views';
-	import type { SettingsSet } from '$lib/server/settings-patch';
-	import Assistants from '$lib/settings/Assistants.svelte';
-	import Backups from '$lib/settings/Backups.svelte';
-	import Copy from '$lib/settings/Copy.svelte';
-	import Groupings from '$lib/settings/Groupings.svelte';
-	import Keys from '$lib/settings/Keys.svelte';
-	import { ELSEWHERE, FEATURE_HIDES, featureName, matches, settingGroups, type Line } from '$lib/settings/lines';
-	import LogOut from '$lib/settings/LogOut.svelte';
-	import Measures from '$lib/settings/Measures.svelte';
-	import Packs from '$lib/settings/Packs.svelte';
-	import Parts from '$lib/settings/Parts.svelte';
-	import QuickLinks from '$lib/settings/QuickLinks.svelte';
-	import Reminders from '$lib/settings/Reminders.svelte';
-	import Restore from '$lib/settings/Restore.svelte';
-	import { NO_ANSWER, saveSetting } from '$lib/settings/save';
-	import TaskTypes from '$lib/settings/TaskTypes.svelte';
-	import Units from '$lib/settings/Units.svelte';
-	import Vacations from '$lib/settings/Vacations.svelte';
-	import { showError, showToast } from '$lib/toast.svelte';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import GroupHeading from '$lib/ui/GroupHeading.svelte';
-	import { viewOp } from '$lib/viewclient';
-	import { FEATURES, PAGES, PAGE_LABEL, type FeatureKey, type Page } from '$lib/views';
+	import SaidLine from '#lib/detail/SaidLine.svelte';
+	import { PAST_DAYS_CHOICES } from '#lib/engine/backfill.ts';
+	import { outbox } from '#lib/outbox.svelte.ts';
+	import { checkViews } from '#lib/rules/views.ts';
+	import type { SettingsSet } from '#lib/server/settings-patch.ts';
+	import Assistants from '#lib/settings/Assistants.svelte';
+	import Backups from '#lib/settings/Backups.svelte';
+	import Copy from '#lib/settings/Copy.svelte';
+	import Groupings from '#lib/settings/Groupings.svelte';
+	import Keys from '#lib/settings/Keys.svelte';
+	import { ELSEWHERE, FEATURE_HIDES, featureName, matches, settingGroups, type Line } from '#lib/settings/lines.ts';
+	import LogOut from '#lib/settings/LogOut.svelte';
+	import Measures from '#lib/settings/Measures.svelte';
+	import Packs from '#lib/settings/Packs.svelte';
+	import Parts from '#lib/settings/Parts.svelte';
+	import QuickLinks from '#lib/settings/QuickLinks.svelte';
+	import Reminders from '#lib/settings/Reminders.svelte';
+	import Restore from '#lib/settings/Restore.svelte';
+	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
+	import TaskTypes from '#lib/settings/TaskTypes.svelte';
+	import Units from '#lib/settings/Units.svelte';
+	import Vacations from '#lib/settings/Vacations.svelte';
+	import { showError, showToast } from '#lib/toast.svelte.ts';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import GroupHeading from '#lib/ui/GroupHeading.svelte';
+	import { viewOp } from '#lib/viewclient.ts';
+	import { FEATURES, PAGES, PAGE_LABEL, type FeatureKey, type Page } from '#lib/views.ts';
 
 	let { data } = $props();
 
@@ -125,7 +125,7 @@
 		}
 		problem[line] = '';
 		showToast(said, async () => !!(await viewOp({ op: 'patch', ...back })));
-		await invalidateAll();
+		await refreshAll();
 	}
 	function toggle(f: FeatureKey) {
 		const was = [...views.hidden];

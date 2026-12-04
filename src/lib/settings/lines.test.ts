@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { starterGroupings } from '$lib/groupings';
-import { STARTER_KINDS } from '$lib/units';
-import { FEATURES } from '$lib/views';
+import { starterGroupings } from '#lib/groupings.ts';
+import { STARTER_KINDS } from '#lib/units.ts';
+import { FEATURES } from '#lib/views.ts';
 import { FEATURE_HIDES, matches, settingGroups, type Now } from './lines';
 
 const now: Now = {

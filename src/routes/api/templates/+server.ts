@@ -1,9 +1,9 @@
 // The Undo of adding a template: the habits and Tasks it made, and the pack that came with it.
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
-import { packUndo, undoPack } from '$lib/server/packs';
-import { unadd } from '$lib/server/repo/templates';
-import { userToday } from '$lib/server/today';
+import { packUndo, undoPack } from '#lib/server/packs.ts';
+import { unadd } from '#lib/server/repo/templates.ts';
+import { userToday } from '#lib/server/today.ts';
 import type { RequestHandler } from './$types';
 
 const ids = z.array(z.string().max(64)).max(500);

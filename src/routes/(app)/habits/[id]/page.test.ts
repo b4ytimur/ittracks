@@ -2,7 +2,7 @@
 // Reset section order is in the title line's ⋯ while the order isn't as it came, and On every new {kind} is a fold.
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
-import { habitForm } from '$lib/forms';
+import { habitForm } from '#lib/forms.ts';
 import Editor from './Editor.svelte';
 
 const V = '00000000-0000-4000-8000-000000000001';

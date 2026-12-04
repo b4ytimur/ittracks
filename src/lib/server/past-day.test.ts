@@ -7,14 +7,14 @@ import { and, eq } from 'drizzle-orm';
 import { db } from './db';
 import { habit, occurrence } from './db/schema';
 import { addTemplate } from './repo/templates';
-import { galleryItem } from '$lib/gallery';
+import { galleryItem } from '#lib/gallery/index.ts';
 import { hasLog } from './core/log';
 import { createAccount } from './auth';
 import { saveSettings } from './settings';
 import { loadToday, userToday } from './today';
 import { saveHabit } from './repo/habits';
-import { habitForm } from '$lib/forms';
-import { addDays } from '$lib/engine/dates';
+import { habitForm } from '#lib/forms.ts';
+import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 

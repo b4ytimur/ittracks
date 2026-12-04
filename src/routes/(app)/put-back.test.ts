@@ -2,12 +2,12 @@
 // only archived. Against a real (in-memory) database.
 import { beforeAll, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { db } from '$lib/server/db';
-import { createAccount } from '$lib/server/auth';
-import { listHabits, saveHabit } from '$lib/server/repo/habits';
-import { listTasks, saveTask } from '$lib/server/repo/tasks';
-import { trash } from '$lib/server/trash';
-import { habitForm, taskForm } from '$lib/forms';
+import { db } from '#lib/server/db/index.ts';
+import { createAccount } from '#lib/server/auth.ts';
+import { listHabits, saveHabit } from '#lib/server/repo/habits.ts';
+import { listTasks, saveTask } from '#lib/server/repo/tasks.ts';
+import { trash } from '#lib/server/trash.ts';
+import { habitForm, taskForm } from '#lib/forms.ts';
 
 let me: string;
 const today = '2026-11-22';

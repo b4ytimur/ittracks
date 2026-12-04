@@ -16,11 +16,11 @@ import { db } from '../db';
 import { entry, habit, metric, occurrence, pause, slot, taskPart } from '../db/schema';
 import { planOfToday, replanToday, restore, snapshot, type Snapshot } from '../backfill';
 import { recount, repaused } from '../today';
-import { roundConverted } from '$lib/units';
-import type { ScheduleForm } from '$lib/forms';
+import { roundConverted } from '#lib/units.ts';
+import type { ScheduleForm } from '#lib/forms.ts';
 import type { OnWrite } from '../history';
 import type { Actor } from '../core/actor';
-import type { HabitBulkField } from '$lib/rules/habit';
+import type { HabitBulkField } from '#lib/rules/habit.ts';
 import { habitFieldsNow, writeHabitFields } from './habit-fields';
 import { ARCHIVE, type ArchiveKind } from './archive';
 

@@ -5,7 +5,7 @@ import { db } from '../db';
 import { collection, settings, slot, tag } from '../db/schema';
 import { createAccount } from '../auth';
 import { getSettings, saveSettings } from '../settings';
-import { habitForm, taskForm } from '$lib/forms';
+import { habitForm, taskForm } from '#lib/forms.ts';
 import { saveHabit } from './habits';
 import { saveTask } from './tasks';
 import { renameTag } from './tags';

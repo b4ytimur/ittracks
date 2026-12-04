@@ -4,8 +4,8 @@
 	// will do (and what it leaves as it is, and why), then applies it in one go with Undo.
 	// It talks to the same `bulk` action as the API and the MCP server.
 	import { untrack } from 'svelte';
-	import { invalidateAll } from '$app/navigation';
-	import { band, showToast } from '$lib/toast.svelte';
+	import { refreshAll } from '$app/navigation';
+	import { band, showToast } from '#lib/toast.svelte.ts';
 	import { barSays, buttonsFor, openingButton, takesAnswer, TARGETS, type BulkButton, type TargetKind } from './catalog';
 	import { initialValues, type FieldSources } from './fields';
 	import BulkForm from './BulkForm.svelte';
@@ -32,7 +32,7 @@
 		today,
 		sources = {},
 		outcome = $bindable(new Map()),
-		onchanged = () => invalidateAll()
+		onchanged = () => refreshAll()
 	}: {
 		kind: TargetKind;
 		/** Ticked ids, owned by the page (a SvelteSet shared with its lists). */

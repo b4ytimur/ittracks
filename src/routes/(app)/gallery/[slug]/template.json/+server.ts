@@ -1,6 +1,6 @@
 import { error, json } from '@sveltejs/kit';
-import { getSavedTemplate } from '$lib/server/repo/saved-templates';
-import { templateFileName } from '$lib/server/share';
+import { getSavedTemplate } from '#lib/server/repo/saved-templates.ts';
+import { templateFileName } from '#lib/server/share.ts';
 import type { RequestHandler } from './$types';
 
 /** Download a template you saved to your Gallery, to send it to someone. */

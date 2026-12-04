@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { STATUS, type Status } from '$lib/status';
+	import { STATUS, type Status } from '#lib/status.ts';
 	let { status }: { status: Status } = $props();
 </script>
 

@@ -2,10 +2,10 @@
 // ESP32 button): answers JSON, or plain text with ?reply=text so Siri can read it out. A
 // browser opening the link gets the page instead. Takes the key as ?key=… or a Bearer header.
 import { json, text } from '@sveltejs/kit';
-import { appActor } from '$lib/server/core/actor';
-import { actorForKey, keyFrom } from '$lib/server/core/tokens';
-import { fail, unauthorized } from '$lib/server/core/http';
-import { once, quickLog, quickParams } from '$lib/server/core/quick';
+import { appActor } from '#lib/server/core/actor.ts';
+import { actorForKey, keyFrom } from '#lib/server/core/tokens.ts';
+import { fail, unauthorized } from '#lib/server/core/http.ts';
+import { once, quickLog, quickParams } from '#lib/server/core/quick.ts';
 import type { RequestHandler } from './$types';
 
 async function handle(event: Parameters<RequestHandler>[0], method: 'GET' | 'POST') {

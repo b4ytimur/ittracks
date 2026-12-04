@@ -2,7 +2,7 @@
 	// Connecting an AI assistant: pick the assistant, make its key here, follow its own steps, and see
 	// it connect. Each assistant is a row of data below; its steps are the only part that differs.
 	import { onDestroy } from 'svelte';
-	import { invalidateAll } from '$app/navigation';
+	import { refreshAll } from '$app/navigation';
 	import { deserialize } from '$app/forms';
 	import Copy from './Copy.svelte';
 
@@ -55,7 +55,7 @@
 			if (r.type === 'success') {
 				mine = (r.data as { created: { id: string; name: string; secret: string } }).created;
 				used = null;
-				await invalidateAll();
+				await refreshAll();
 			} else problem = (r.type === 'failure' && (r.data as { error?: string })?.error) || 'Not made.';
 		} catch {
 			problem = 'Not made. Are you online?';
@@ -81,7 +81,7 @@
 				if (!at) return;
 				used = new Date(at);
 				clearInterval(timer);
-				await invalidateAll();
+				await refreshAll();
 			} catch {
 				// Offline for a moment: try again on the next tick.
 			}

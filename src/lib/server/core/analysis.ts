@@ -3,7 +3,7 @@
 // muscle group, weekday…), and the correlation between two of them. The assistant asks for
 // the math instead of pulling every row and adding them up itself, and every number can be
 // traced back to the logs behind it with `drill`.
-import { pointsFor, autoBucket, bucketList, combine, resolveRange, unitOf, type BucketInfo, type Point, type Prepared } from '$lib/stats/engine';
+import { pointsFor, autoBucket, bucketList, combine, resolveRange, unitOf, type BucketInfo, type Point, type Prepared } from '#lib/stats/engine.ts';
 import {
 	ADDS_UP,
 	BUCKETS,
@@ -22,10 +22,10 @@ import {
 	type Source,
 	type Split,
 	type StatCard
-} from '$lib/stats/model';
-import { autoTitle } from '$lib/stats/catalog';
+} from '#lib/stats/model.ts';
+import { autoTitle } from '#lib/stats/catalog.ts';
 import { catalogFor, ctxFor, getStats } from '../stats';
-import { correlate, fitLine, summarize } from '$lib/engine/correlate';
+import { correlate, fitLine, summarize } from '#lib/engine/correlate.ts';
 import { ActionError, requireScope, type Actor } from './actor';
 import { findHabit } from './day';
 import { preparedFor, rangeOf } from './read';

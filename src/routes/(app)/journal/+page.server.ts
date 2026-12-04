@@ -1,13 +1,13 @@
 // The Journal is History with notes only. This address keeps working for bookmarks, and its
 // actions for the day note (also sent by the offline outbox) and the journal's setup.
 import { error, fail, redirect } from '@sveltejs/kit';
-import { getSettings, getUnits, getViews, saveSettings } from '$lib/server/settings';
-import { userToday } from '$lib/server/today';
-import { saveDayNote } from '$lib/server/journal';
-import { addTemplate } from '$lib/server/repo/templates';
-import { galleryItem } from '$lib/gallery';
-import { isRealDate } from '$lib/engine/backfill';
-import { NOTE_MAX } from '$lib/forms';
+import { getSettings, getUnits, getViews, saveSettings } from '#lib/server/settings.ts';
+import { userToday } from '#lib/server/today.ts';
+import { saveDayNote } from '#lib/server/journal.ts';
+import { addTemplate } from '#lib/server/repo/templates.ts';
+import { galleryItem } from '#lib/gallery/index.ts';
+import { isRealDate } from '#lib/engine/backfill.ts';
+import { NOTE_MAX } from '#lib/forms.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ url }) => {

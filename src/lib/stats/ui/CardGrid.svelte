@@ -2,8 +2,8 @@
 	// A grid of cards: add, change, move by the grip, resize, remove, and open the logs behind any
 	// number. Used by Stats boards and by each habit's Stats tab. The grid is the shared EditableList
 	// laid out as a grid, so moving cards works as everywhere else.
-	import { invalidateAll } from '$app/navigation';
-	import { dismiss, showError, showToast } from '$lib/toast.svelte';
+	import { refreshAll } from '$app/navigation';
+	import { dismiss, showError, showToast } from '#lib/toast.svelte.ts';
 	import type { CardResult, DrillRow, ValueKind } from '../engine';
 	import type { Catalog } from '../catalog';
 	import type { BoardFilter, Chart, CustomMeasure, Size, StatCard } from '../model';
@@ -11,12 +11,12 @@
 	import { fit, measureLabel, withChart, type Offer, type SlotKey } from '../sentence';
 	import { statsOp, undoOp } from '../client';
 	import { cardAdded } from '../habit-tab';
-	import { keepFocus } from '$lib/ui/focus';
+	import { keepFocus } from '#lib/ui/focus.ts';
 	import StatCardView from './StatCardView.svelte';
 	import CardBuilder from './CardBuilder.svelte';
 	import AddCard from './AddCard.svelte';
 	import Drill from './Drill.svelte';
-	import EditableList from '$lib/ui/EditableList.svelte';
+	import EditableList from '#lib/ui/EditableList.svelte';
 
 	export interface Item {
 		card: StatCard;
@@ -70,7 +70,7 @@
 	async function op(body: Record<string, unknown>) {
 		try {
 			const r = await statsOp(body);
-			await invalidateAll();
+			await refreshAll();
 			return r;
 		} catch (e) {
 			showToast((e as Error).message);
@@ -124,7 +124,7 @@
 			settings = null;
 			return !!(await op({ op: 'card.save', where: at, card: s.was }));
 		});
-		await invalidateAll();
+		await refreshAll();
 		return true;
 	}
 	async function addNow(card: StatCard) {

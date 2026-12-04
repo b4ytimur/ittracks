@@ -10,11 +10,11 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, gte, inArray, like, lte, or } from 'drizzle-orm';
 import { db } from './db';
 import { habit, occurrence, pause, slot, variant } from './db/schema';
-import { dueOn, isFollow, isGroup, rollupRuleOf, type Done, type ParentDue, type RollupRule, type Schedule } from '$lib/engine/schedule';
-import { rollupDay, type ChildDay, type GroupDay } from '$lib/engine/rollup';
-import { deepestFirst, parentOn, parentsEver, type EarlierParent } from '$lib/engine/tree';
-import { scheduleOn, type EarlierSchedule } from '$lib/engine/unlogged';
-import { pauseOn, type Pause } from '$lib/engine/pause';
+import { dueOn, isFollow, isGroup, rollupRuleOf, type Done, type ParentDue, type RollupRule, type Schedule } from '#lib/engine/schedule.ts';
+import { rollupDay, type ChildDay, type GroupDay } from '#lib/engine/rollup.ts';
+import { deepestFirst, parentOn, parentsEver, type EarlierParent } from '#lib/engine/tree.ts';
+import { scheduleOn, type EarlierSchedule } from '#lib/engine/unlogged.ts';
+import { pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { markedVia } from './core/events';
 
 interface GroupRow {

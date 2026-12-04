@@ -5,13 +5,13 @@
 	// (`allAreas`). None of it shows while the page selects: a tap ticks rows then. Grouped by Area every heading's slot is open, so the page opens its
 	// rows' slots too (EditableList's slotOpen); otherwise `slotOpen` says whether the rows have grips or checkboxes.
 	import { tick, type Snippet } from 'svelte';
-	import { invalidateAll } from '$app/navigation';
-	import { showError, showToast } from '$lib/toast.svelte';
-	import { AREA_COLORS, COLOR_NAMES } from '$lib/area-colors';
+	import { refreshAll } from '$app/navigation';
+	import { showError, showToast } from '#lib/toast.svelte.ts';
+	import { AREA_COLORS, COLOR_NAMES } from '#lib/area-colors.ts';
 	import EditableList from './EditableList.svelte';
 	import GroupHeading from './GroupHeading.svelte';
 	import { mergeOrder } from './list';
-	import type { Group } from '$lib/views';
+	import type { Group } from '#lib/views.ts';
 
 	interface Area {
 		id: string;
@@ -62,7 +62,7 @@
 			return null;
 		}
 		const out = await r.json();
-		await invalidateAll();
+		await refreshAll();
 		return out;
 	}
 	async function change(a: Area, values: { name?: string; color?: string; icon?: string }) {

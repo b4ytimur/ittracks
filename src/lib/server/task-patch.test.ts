@@ -11,7 +11,7 @@ import { saveHabit } from './repo/habits';
 import { patchTask, taskPatch } from './task-patch';
 import { restoreTaskSnapshot } from './task-snapshot';
 import { appActor } from './core/actor';
-import { habitForm, taskForm } from '$lib/forms';
+import { habitForm, taskForm } from '#lib/forms.ts';
 
 let me: string;
 let other: string;

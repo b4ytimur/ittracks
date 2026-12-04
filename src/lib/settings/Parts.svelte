@@ -2,8 +2,8 @@
 	// The parts of the day, changed where they stand. A row is saved as it is left; one that can't be
 	// yet says why and waits.
 	import { untrack } from 'svelte';
-	import type { DayRange } from '$lib/engine/day';
-	import { overlappingRanges } from '$lib/rules/settings';
+	import type { DayRange } from '#lib/engine/day.ts';
+	import { overlappingRanges } from '#lib/rules/settings.ts';
 
 	let {
 		ranges,

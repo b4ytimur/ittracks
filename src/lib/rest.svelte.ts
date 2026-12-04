@@ -1,6 +1,6 @@
 // The rest clock: one per person, read from the moment it ends, so it survives a lock, a reload and
 // another page. The band shows it for as long as it runs.
-import { browser } from '$app/environment';
+import { browser } from '$app/env';
 
 export interface Rest {
 	end: number;

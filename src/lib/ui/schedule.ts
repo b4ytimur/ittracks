@@ -1,9 +1,9 @@
 // What the schedule editor does to a schedule, as pure functions: a new schedule of a kind,
 // keeping it in step with the habit's Variants, and phases. The habit page and every phase use
 // the same ScheduleFields component, and both go through these.
-import type { PhaseForm, PlainScheduleForm } from '$lib/forms';
-import type { ISODate } from '$lib/engine/dates';
-import { phaseSpans, type Phases } from '$lib/engine/schedule';
+import type { PhaseForm, PlainScheduleForm } from '#lib/forms.ts';
+import type { ISODate } from '#lib/engine/dates.ts';
+import { phaseSpans, type Phases } from '#lib/engine/schedule.ts';
 
 export type PlainKind = PlainScheduleForm['kind'];
 export const plainKinds: PlainKind[] = ['weekly', 'frequency', 'interval', 'rotation'];

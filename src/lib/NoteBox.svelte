@@ -1,8 +1,8 @@
 <script lang="ts">
 	// A Markdown note box: plain text that grows as you type, a Write / Preview switch and a
 	// tiny toolbar. What is stored stays plain Markdown, so it exports to Obsidian unchanged.
-	import Markdown from '$lib/Markdown.svelte';
-	import Segmented from '$lib/ui/Segmented.svelte';
+	import Markdown from '#lib/Markdown.svelte';
+	import Segmented from '#lib/ui/Segmented.svelte';
 
 	let {
 		value = $bindable(''),

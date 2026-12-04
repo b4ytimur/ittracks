@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { accountCount, checkPassword, startSession } from '$lib/server/auth';
+import { accountCount, checkPassword, startSession } from '#lib/server/auth.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {

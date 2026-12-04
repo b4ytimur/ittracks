@@ -6,9 +6,9 @@
 	// It folds to its heading (GroupHeading's fold), and History remembers it folded.
 	import { untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import GroupHeading from '$lib/ui/GroupHeading.svelte';
-	import { addDays } from '$lib/engine/dates';
-	import { saveLayout } from '$lib/viewclient';
+	import GroupHeading from '#lib/ui/GroupHeading.svelte';
+	import { addDays } from '#lib/engine/dates.ts';
+	import { saveLayout } from '#lib/viewclient.ts';
 	import { markOf, weekDays, wordsOf, yearStart, YEAR_WEEKS, type Count } from './days';
 
 	let { today, first, counts, open: saved, href }: { today: string; first: string | null; counts: Record<string, Count>; open: boolean; href: (d: string, c: Count | undefined) => string | null } = $props();

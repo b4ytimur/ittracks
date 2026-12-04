@@ -2,8 +2,8 @@
 // land in its own log) and the routine judged from them. Done, Skip and Undo work per habit or for
 // the whole routine at once.
 import { eq } from 'drizzle-orm';
-import { progressText } from '$lib/engine/progress';
-import { rollupText } from '$lib/engine/rollup';
+import { progressText } from '#lib/engine/progress.ts';
+import { rollupText } from '#lib/engine/rollup.ts';
 import { db } from './db';
 import { slot } from './db/schema';
 import { ownedOccurrence } from './owned';

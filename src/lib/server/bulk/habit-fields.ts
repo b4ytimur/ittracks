@@ -7,7 +7,7 @@ import { db } from '../db';
 import { habit } from '../db/schema';
 import { areasAfter, settledAfter } from '../repo/habits';
 import { userToday } from '../today';
-import type { HabitBulkField } from '$lib/rules/habit';
+import type { HabitBulkField } from '#lib/rules/habit.ts';
 
 type Values = Partial<Record<HabitBulkField, unknown>>;
 type Unlogged = 'missed' | 'ignore';

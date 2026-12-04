@@ -14,10 +14,10 @@
 	// The band above the tab bar: the newest change with its Undo, how many more there are, and the
 	// connection. Nothing in it goes away on a timer; it tucks under the bar while you scroll down.
 	import { tick } from 'svelte';
-	import { invalidateAll } from '$app/navigation';
-	import { canUndo } from '$lib/echo';
-	import { endRest, forgotten, moreRest, rest, restText } from '$lib/rest.svelte';
-	import { band, dismiss, showError, type Posted as Entry } from '$lib/toast.svelte';
+	import { refreshAll } from '$app/navigation';
+	import { canUndo } from '#lib/echo.ts';
+	import { endRest, forgotten, moreRest, rest, restText } from '#lib/rest.svelte.ts';
+	import { band, dismiss, showError, type Posted as Entry } from '#lib/toast.svelte.ts';
 
 	let { status = '' }: { status?: string } = $props();
 
@@ -76,7 +76,7 @@
 				.catch(() => false);
 			if (r === false || typeof r === 'string') return void showError(typeof r === 'string' ? r : `Not undone: ${e.text}`, () => act(e));
 			said = 'Undone.';
-			await invalidateAll();
+			await refreshAll();
 		} finally {
 			await back(e);
 		}
@@ -89,7 +89,7 @@
 				.then(() => e.also?.run())
 				.catch(() => false);
 			if (r === false || typeof r === 'string') return void showError(typeof r === 'string' ? r : `Not done: ${e.also?.label}`, () => also(e));
-			await invalidateAll();
+			await refreshAll();
 		} finally {
 			await back(e);
 		}

@@ -4,7 +4,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from './db';
 import { metric, slot, taskPart, type SlotGoals } from './db/schema';
-import { expand, partsOfPath, type PartRow, type Position } from '$lib/engine/parts';
+import { expand, partsOfPath, type PartRow, type Position } from '#lib/engine/parts.ts';
 
 type Q = Pick<typeof db, 'select'>;
 

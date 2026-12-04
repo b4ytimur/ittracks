@@ -2,7 +2,7 @@
 	// A calendar of days (W4): darker means more. For one habit, missed days are marked too.
 	import type { CardResult } from '../engine';
 	import { longDate, step, value } from '../format';
-	import { weekday } from '$lib/engine/dates';
+	import { weekday } from '#lib/engine/dates.ts';
 
 	let { r, onpick }: { r: CardResult; onpick?: (date: string) => void } = $props();
 

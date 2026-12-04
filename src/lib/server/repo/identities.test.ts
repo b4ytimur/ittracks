@@ -7,7 +7,7 @@ import { habitIdentity } from '../db/schema';
 import { createAccount } from '../auth';
 import { saveHabit } from './habits';
 import { deleteIdentity, identityFor, listIdentities, restoreIdentity, unaddIdentity } from './identities';
-import { habitForm } from '$lib/forms';
+import { habitForm } from '#lib/forms.ts';
 
 let me: string;
 const today = '2026-11-22';

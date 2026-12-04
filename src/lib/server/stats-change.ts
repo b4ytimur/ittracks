@@ -4,14 +4,14 @@
 import { z } from 'zod';
 import { boardsOf, catalogFor, getStats, saveStats, statsContext } from './stats';
 import { getViews } from './settings';
-import { cardRules, checkCard, checkStatsSettings } from '$lib/rules/stats';
-import { normalize } from '$lib/rules/core';
-import type { Prepared } from '$lib/stats/engine';
-import { statCtx, type Catalog } from '$lib/stats/catalog';
-import { formulaProblem } from '$lib/stats/formula';
-import { boardFrom, habitCards, seedById } from '$lib/stats/auto';
-import { manualOrder } from '$lib/views';
-import { cardsUsing, board, boardFilter, customMeasure, MAX_BOARDS, MAX_CARDS, MAX_FILTER, newId, rangeValue, statCard, statsSettings, type BoardFilter, type StatCard, type StatsSettings } from '$lib/stats/model';
+import { cardRules, checkCard, checkStatsSettings } from '#lib/rules/stats.ts';
+import { normalize } from '#lib/rules/core.ts';
+import type { Prepared } from '#lib/stats/engine.ts';
+import { statCtx, type Catalog } from '#lib/stats/catalog.ts';
+import { formulaProblem } from '#lib/stats/formula.ts';
+import { boardFrom, habitCards, seedById } from '#lib/stats/auto.ts';
+import { manualOrder } from '#lib/views.ts';
+import { cardsUsing, board, boardFilter, customMeasure, MAX_BOARDS, MAX_CARDS, MAX_FILTER, newId, rangeValue, statCard, statsSettings, type BoardFilter, type StatCard, type StatsSettings } from '#lib/stats/model.ts';
 import { ActionError } from './core/actor';
 
 const id = z.string().max(64);

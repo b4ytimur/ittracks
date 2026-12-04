@@ -5,7 +5,7 @@ import { hash, verify } from '@node-rs/argon2';
 import type { Cookies } from '@sveltejs/kit';
 import { db } from './db';
 import { account, authSession, settings } from './db/schema';
-import { LOCAL_SESSION_MS } from '$lib/host/protocol';
+import { LOCAL_SESSION_MS } from '#lib/host/protocol.ts';
 
 export const SESSION_COOKIE = 'ittracks_session';
 const SESSION_DAYS = 30;

@@ -11,8 +11,8 @@ import { listHabits, saveHabit } from './repo/habits';
 import { addArea, changeArea, deleteArea, listAreas, moveAreas, restoreArea } from './repo/areas';
 import { deleteIdentity, identityFor, restoreIdentity } from './repo/identities';
 import { KEEP_MS, sweep, trash, untrash } from './trash';
-import { habitForm, taskForm } from '$lib/forms';
-import { groupBy } from '$lib/views';
+import { habitForm, taskForm } from '#lib/forms.ts';
+import { groupBy } from '#lib/views.ts';
 
 let me: string;
 let other: string;

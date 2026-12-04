@@ -1,37 +1,37 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
-	import { beforeNavigate, goto, invalidateAll } from '$app/navigation';
+	import { enhance } from '#lib/enhance.ts';
+	import { beforeNavigate, goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount, tick, untrack } from 'svelte';
 	import { online } from 'svelte/reactivity/window';
-	import { isLoopback, online as reachable } from '$lib/reachability';
+	import { isLoopback, online as reachable } from '#lib/reachability.ts';
 	import Timer from './Timer.svelte';
-	import Place from '$lib/log/Place.svelte';
-	import EditPlaces, { type EditPlace } from '$lib/log/EditPlaces.svelte';
-	import { inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '$lib/log/plan';
-	import { circuitsOf, roundWords, type Circuit } from '$lib/log/circuit';
-	import { cap, cursor, follow, rowsText, rowText, valueText, type Cursor, type Field, type RowState } from '$lib/log/run';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
-	import MenuButton, { type Way } from '$lib/ui/MenuButton.svelte';
-	import NumberField from '$lib/ui/NumberField.svelte';
-	import { endRest, startRest } from '$lib/rest.svelte';
-	import { defaultStep } from '$lib/task-types';
-	import { units } from '$lib/units-here';
-	import { enqueue, isOffline, outbox, save, sendAhead } from '$lib/outbox.svelte';
-	import { waitingSwaps } from '$lib/queue';
-	import { postAction, runAction, showError, showToast, undoWith } from '$lib/toast.svelte';
-	import { inSentence } from '$lib/echo';
-	import { differs, revOf, type LogContent } from '$lib/logrev';
-	import { besides, carryOver, doneBefore, doneLine, fromDraft, keptText, loggedAt, placeKey, setsToDo, startedLog, swapGroups, swapText, usedText, waitingText, withWaiting, type Logged } from '$lib/log/places';
-	import SwapSheet from '$lib/log/SwapSheet.svelte';
-	import NoteBox from '$lib/NoteBox.svelte';
-	import Markdown from '$lib/Markdown.svelte';
-	import { starterFor, untouched } from '$lib/journal';
-	import { saveSetting } from '$lib/settings/save';
-	import { hasLog, isSuggestion, keepsSuggestions, onlySuggested, setByHand, type PlaceStart } from '$lib/prefill';
+	import Place from '#lib/log/Place.svelte';
+	import EditPlaces, { type EditPlace } from '#lib/log/EditPlaces.svelte';
+	import { inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '#lib/log/plan.ts';
+	import { circuitsOf, roundWords, type Circuit } from '#lib/log/circuit.ts';
+	import { cap, cursor, follow, rowsText, rowText, valueText, type Cursor, type Field, type RowState } from '#lib/log/run.ts';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
+	import NumberField from '#lib/ui/NumberField.svelte';
+	import { endRest, startRest } from '#lib/rest.svelte.ts';
+	import { defaultStep } from '#lib/task-types.ts';
+	import { units } from '#lib/units-here.ts';
+	import { enqueue, isOffline, outbox, save, sendAhead } from '#lib/outbox.svelte.ts';
+	import { waitingSwaps } from '#lib/queue.ts';
+	import { postAction, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { inSentence } from '#lib/echo.ts';
+	import { differs, revOf, type LogContent } from '#lib/logrev.ts';
+	import { besides, carryOver, doneBefore, doneLine, fromDraft, keptText, loggedAt, placeKey, setsToDo, startedLog, swapGroups, swapText, usedText, waitingText, withWaiting, type Logged } from '#lib/log/places.ts';
+	import SwapSheet from '#lib/log/SwapSheet.svelte';
+	import NoteBox from '#lib/NoteBox.svelte';
+	import Markdown from '#lib/Markdown.svelte';
+	import { starterFor, untouched } from '#lib/journal.ts';
+	import { saveSetting } from '#lib/settings/save.ts';
+	import { hasLog, isSuggestion, keepsSuggestions, onlySuggested, setByHand, type PlaceStart } from '#lib/prefill.ts';
 
 	import type { ActionData, PageData } from './$types';
-	import { backLabel } from '$lib/back';
+	import { backLabel } from '#lib/back.ts';
 
 	let { data, form }: { data: Extract<PageData, { routine: null }>; form: ActionData } = $props();
 
@@ -63,7 +63,7 @@
 	let waited: Record<string, string> = {};
 	$effect(() => {
 		const now = offlinePicks;
-		if (Object.keys(waited).some((s) => !(s in now))) void invalidateAll();
+		if (Object.keys(waited).some((s) => !(s in now))) void refreshAll();
 		waited = now;
 	});
 	/**
@@ -894,10 +894,10 @@
 		if (!a) return void showError('Not saved. Are you online?', () => void edit(url, set, was, words, local, pick));
 		if (!a.ok) {
 			showError(a.why || 'Not saved.');
-			return void invalidateAll();
+			return void refreshAll();
 		}
 		local?.(false);
-		await invalidateAll();
+		await refreshAll();
 		showToast(words, async () => {
 			// A finished log refuses the pick and keeps its Tasks as logged: the plan still goes back.
 			const picked = await pick?.(true);
@@ -1041,7 +1041,7 @@
 			showToast(waitingText(was?.name ?? null, task ? nameOf(task) : undefined, how, oneDay, !!task && !!onDevice(task)?.task), undo, undefined, keep);
 			return void openSwapped(it.slotId);
 		}
-		await invalidateAll();
+		await refreshAll();
 		const now = items.find((x) => x.slotId === it.slotId && x.depth === 0);
 		showToast(swapText(was?.name ?? null, now?.task?.name ?? 'another Task', how, oneDay), undo, undefined, keep);
 		await openSwapped(it.slotId);

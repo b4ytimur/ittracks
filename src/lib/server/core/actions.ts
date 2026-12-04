@@ -14,8 +14,8 @@ import { describe, getRecord, habitSummary, listLogs, listValues, searchNotes, t
 import { analysisOptions, correlation, series } from './analysis';
 import { statsCompare, statsDescribe, statsGroups, statsTrend } from './statistics';
 import { listEvents, EVENT_TYPES } from './events';
-import { BUCKETS, OVER_TIME, SOURCES, SPLITS } from '$lib/stats/model';
-import { BULK, BULK_NAMES, bulkInput } from '$lib/bulk/catalog';
+import { BUCKETS, OVER_TIME, SOURCES, SPLITS } from '#lib/stats/model.ts';
+import { BULK, BULK_NAMES, bulkInput } from '#lib/bulk/catalog.ts';
 import { runBulk, undoBulk } from '../bulk';
 import { readSetup, runSetup, setupInput, undoSetup } from './setup';
 import { GUIDE_TOPICS, setupGuide } from './setup-guide';

@@ -7,7 +7,7 @@ import { ownedHabit } from './owned';
 import { checkLinks, getHabitForm, parentsAfter, reachBack, setHabitArchived, type ScheduleApplies } from './repo/habits';
 import { settle, syncTree, unarchived, userToday } from './today';
 import { withSnapshot } from './snapshot';
-import { name as habitName, type ScheduleForm } from '$lib/forms';
+import { name as habitName, type ScheduleForm } from '#lib/forms.ts';
 
 /** Archive a habit. Its misses up to today are counted first: days in the archive are not. */
 export function archiveHabit(accountId: string, id: string, today: string): boolean {

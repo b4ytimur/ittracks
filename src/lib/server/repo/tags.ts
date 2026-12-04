@@ -7,7 +7,7 @@ import { and, eq, isNotNull } from 'drizzle-orm';
 import { db } from '../db';
 import { collection, habit, settings, slot, tag, taskTag, variant } from '../db/schema';
 import { getGroupings } from '../settings';
-import type { FillRule } from '$lib/engine/fill';
+import type { FillRule } from '#lib/engine/fill.ts';
 
 type Json = unknown;
 /** Every list of tag names in the settings: `tags` on a view, a board or a card. */

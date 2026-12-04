@@ -1,13 +1,13 @@
 // Statistics on any measure, for AI assistants: describe a measure, test for a trend and a
 // shift, compare before and after a date, and compare weekdays or months. The numbers come
-// from the same engine as series and correlate; the tests are in $lib/engine/statistics.
+// from the same engine as series and correlate; the tests are in #lib/engine/statistics.
 //
 // Every answer names its methods, gives n, an effect size with words for its size, p-values
 // and confidence intervals, a plain reading, and caveats (small samples, skew, days that
 // follow each other, before/after is not an experiment), so an assistant has what it needs
 // not to overclaim.
-import { addDays, daysBetween, weekday } from '$lib/engine/dates';
-import { changePoint, compareGroups, compareTwo, describeSample, lag1, sig, trendTest, unusualValues } from '$lib/engine/statistics';
+import { addDays, daysBetween, weekday } from '#lib/engine/dates.ts';
+import { changePoint, compareGroups, compareTwo, describeSample, lag1, sig, trendTest, unusualValues } from '#lib/engine/statistics.ts';
 import { ActionError, requireScope, type Actor } from './actor';
 import { compute, observed, type Computed, type SeriesSpec } from './analysis';
 import { preparedFor, rangeOf } from './read';

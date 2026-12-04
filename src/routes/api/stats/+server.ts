@@ -1,14 +1,14 @@
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
-import { catalogFor, ctxFor, getStats, statsContext } from '$lib/server/stats';
-import { getViews } from '$lib/server/settings';
-import { cardRules, checkCard } from '$lib/rules/stats';
-import { normalize } from '$lib/rules/core';
-import { computeCard, drill, unitOf } from '$lib/stats/engine';
-import { statCtx } from '$lib/stats/catalog';
-import { boardFilter, rangeValue, SHARE_MEASURES, statCard } from '$lib/stats/model';
-import { changeStats, statsChange } from '$lib/server/stats-change';
-import { ActionError } from '$lib/server/core/actor';
+import { catalogFor, ctxFor, getStats, statsContext } from '#lib/server/stats.ts';
+import { getViews } from '#lib/server/settings.ts';
+import { cardRules, checkCard } from '#lib/rules/stats.ts';
+import { normalize } from '#lib/rules/core.ts';
+import { computeCard, drill, unitOf } from '#lib/stats/engine.ts';
+import { statCtx } from '#lib/stats/catalog.ts';
+import { boardFilter, rangeValue, SHARE_MEASURES, statCard } from '#lib/stats/model.ts';
+import { changeStats, statsChange } from '#lib/server/stats-change.ts';
+import { ActionError } from '#lib/server/core/actor.ts';
 import type { RequestHandler } from './$types';
 
 // The change itself is src/lib/server/stats-change.ts, shared with setup. Reads stay here.

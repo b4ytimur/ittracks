@@ -6,7 +6,7 @@ import { db } from '../db';
 import { slot, task, variant } from '../db/schema';
 import { ensurePicks, ensureToday, nextEarly, pausesOf } from '../today';
 import { rerollSlot, startEarly, swapSlot, tickPrep } from '../day-plan';
-import { pauseOn } from '$lib/engine/pause';
+import { pauseOn } from '#lib/engine/pause.ts';
 import { ActionError, requireScope, type Actor } from './actor';
 import { buildDay, dayOf, findHabit, occurrenceFor } from './day';
 import { resultOf } from './log';

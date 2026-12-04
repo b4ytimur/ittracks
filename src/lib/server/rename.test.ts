@@ -13,7 +13,7 @@ import { renameTask, saveTask, setTaskArchived } from './repo/tasks';
 import { identityFor, listIdentities, renameIdentity } from './repo/identities';
 import { getHabitForm, saveHabit } from './repo/habits';
 import { moveHabit } from './habit-actions';
-import { habitForm, taskForm } from '$lib/forms';
+import { habitForm, taskForm } from '#lib/forms.ts';
 
 let me: string;
 let other: string;

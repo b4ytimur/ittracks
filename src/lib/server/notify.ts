@@ -6,8 +6,8 @@ import { db } from './db';
 import { appValue } from './db/schema';
 import { getConfig } from './config';
 import { publicKey, sendToAccount, subscribe, subscriptionCount, subscribers, unsubscribe, readSubscription } from './push';
-import { hostPort, type HostPort, type PushMessage } from '$lib/host/protocol';
-import type { DeviceTarget } from '$lib/reminders/device';
+import { hostPort, type HostPort, type PushMessage } from '#lib/host/protocol.ts';
+import type { DeviceTarget } from '#lib/reminders/device.ts';
 
 export interface Notifier {
 	/** The accounts with at least one place to send to. */

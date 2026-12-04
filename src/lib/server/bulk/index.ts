@@ -10,7 +10,7 @@ import { bulkBatch } from '../db/schema';
 import { userToday } from '../today';
 import { ActionError, requireScope, type Actor } from '../core/actor';
 import { emit } from '../core/events';
-import { BULK, TARGETS, type BulkInput, type BulkMeta, type BulkName } from '$lib/bulk/catalog';
+import { BULK, TARGETS, type BulkInput, type BulkMeta, type BulkName } from '#lib/bulk/catalog.ts';
 import { Reporter, plural, type Report } from './report';
 import { select } from './select';
 import { UndoLog, undoAll, type UndoOp, type UndoResult } from './undo';

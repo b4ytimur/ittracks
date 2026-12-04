@@ -3,24 +3,24 @@
 	import { untrack } from 'svelte';
 	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 	import { goto } from '$app/navigation';
-	import { enhance } from '$app/forms';
-	import ViewSentence from '$lib/ViewSentence.svelte';
-	import DaysBlock from '$lib/days/DaysBlock.svelte';
-	import YearStrip from '$lib/days/YearStrip.svelte';
-	import { historyHref, type Count } from '$lib/days/days';
-	import { historyWords } from '$lib/view-words';
-	import { showToast } from '$lib/toast.svelte';
-	import EditableList from '$lib/ui/EditableList.svelte';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import GroupHeading from '$lib/ui/GroupHeading.svelte';
-	import BulkBar from '$lib/bulk/BulkBar.svelte';
-	import DayNote from '$lib/DayNote.svelte';
-	import Markdown from '$lib/Markdown.svelte';
-	import { dayCount, dayTitle, placeNotes, type DayLog } from '$lib/history/day';
-	import { counts } from '$lib/engine/scoring';
-	import { dayExcerpt } from '$lib/journal';
-	import { saveLayout } from '$lib/viewclient';
+	import { enhance } from '#lib/enhance.ts';
+	import ViewSentence from '#lib/ViewSentence.svelte';
+	import DaysBlock from '#lib/days/DaysBlock.svelte';
+	import YearStrip from '#lib/days/YearStrip.svelte';
+	import { historyHref, type Count } from '#lib/days/days.ts';
+	import { historyWords } from '#lib/view-words.ts';
+	import { showToast } from '#lib/toast.svelte.ts';
+	import EditableList from '#lib/ui/EditableList.svelte';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import GroupHeading from '#lib/ui/GroupHeading.svelte';
+	import BulkBar from '#lib/bulk/BulkBar.svelte';
+	import DayNote from '#lib/DayNote.svelte';
+	import Markdown from '#lib/Markdown.svelte';
+	import { dayCount, dayTitle, placeNotes, type DayLog } from '#lib/history/day.ts';
+	import { counts } from '#lib/engine/scoring.ts';
+	import { dayExcerpt } from '#lib/journal.ts';
+	import { saveLayout } from '#lib/viewclient.ts';
 
 	let { data } = $props();
 
@@ -100,7 +100,7 @@
 	const dayHref = (d: string, c: Count | undefined) => historyHref(d, data.today, listed, data.days, !!c?.[1], (n) => at({ days: n }));
 	const find = (e: Event) => {
 		e.preventDefault();
-		goto(at({ q: q.trim() }), { keepFocus: true, noScroll: true });
+		goto(at({ q: q.trim() }), { reset: false });
 	};
 	let openNotes = $state<Record<string, boolean>>({});
 	/** Long enough to fold: more than about four lines. */
@@ -126,12 +126,12 @@
 
 <form class="row find page-wide" role="search" onsubmit={find}>
 	<input class="grow" type="search" bind:value={q} placeholder={data.notesOnly ? 'Words in any entry' : 'Search habits and notes'} aria-label="Search" />
-	{#if data.journal}<button type="button" class="toggle" aria-pressed={data.notesOnly} onclick={() => goto(at({ notes: !data.notesOnly, mood: '' }), { noScroll: true })}>Notes only</button>{/if}
+	{#if data.journal}<button type="button" class="toggle" aria-pressed={data.notesOnly} onclick={() => goto(at({ notes: !data.notesOnly, mood: '' }), { reset: false })}>Notes only</button>{/if}
 	{#if data.q || data.mood}<button type="button" class="link" onclick={() => goto(data.notesOnly ? '/history?notes' : '/history')}>Clear</button>{/if}
 </form>
 {#if data.notesOnly && data.moods.length}
 	<div class="chips" role="group" aria-label="Mood">
-		{#each data.moods as m (m)}<button type="button" class="toggle" aria-pressed={data.mood === m} onclick={() => goto(at({ mood: data.mood === m ? '' : m }) === '/history?notes' ? '/history?notes' : data.mood === m ? `/history?notes${data.q ? `&q=${encodeURIComponent(data.q)}` : ''}` : at({ mood: m }), { noScroll: true })}>{m}</button>{/each}
+		{#each data.moods as m (m)}<button type="button" class="toggle" aria-pressed={data.mood === m} onclick={() => goto(at({ mood: data.mood === m ? '' : m }) === '/history?notes' ? '/history?notes' : data.mood === m ? `/history?notes${data.q ? `&q=${encodeURIComponent(data.q)}` : ''}` : at({ mood: m }), { reset: false })}>{m}</button>{/each}
 	</div>
 {/if}
 {#if !data.notesOnly && data.history.length}
@@ -248,7 +248,7 @@
 
 		{#if days.length && !data.q && !data.mood}
 			<div class="hi-end">
-				<a class="button" href={at({ days: data.days * 4 })} data-sveltekit-noscroll data-sveltekit-keepfocus>Show older</a>
+				<a class="button" href={at({ days: data.days * 4 })} data-sveltekit-reset="false">Show older</a>
 				<span class="meta muted">Since {title(days.reduce((m, d) => (d.date < m ? d.date : m), days[0].date))}</span>
 			</div>
 		{/if}

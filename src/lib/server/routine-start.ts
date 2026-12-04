@@ -6,8 +6,8 @@ import { and, eq } from 'drizzle-orm';
 import { db } from './db';
 import { habit, variant } from './db/schema';
 import { history } from './today';
-import { firstDue, historyOn, isFollow, isPhases, phaseOn, planOn, type Rotation, type Schedule } from '$lib/engine/schedule';
-import { rotationStartingAt } from '$lib/engine/follow';
+import { firstDue, historyOn, isFollow, isPhases, phaseOn, planOn, type Rotation, type Schedule } from '#lib/engine/schedule.ts';
+import { rotationStartingAt } from '#lib/engine/follow.ts';
 
 export interface RoutineTurn {
 	routineId: string;

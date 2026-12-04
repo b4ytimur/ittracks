@@ -6,8 +6,8 @@
 	// `kind` is what the "How often" picker shows. The page can add its own choices (`more`,
 	// such as phases or a group); while one of those is picked, `value` keeps the last schedule
 	// of days of its own, and the page renders the rest.
-	import type { PlainScheduleForm } from '$lib/forms';
-	import { weekdayNames } from '$lib/describe';
+	import type { PlainScheduleForm } from '#lib/forms.ts';
+	import { weekdayNames } from '#lib/describe.ts';
 	import { fitVariants, isPlainKind, plainOfKind, type PlainKind } from './schedule';
 
 	let {

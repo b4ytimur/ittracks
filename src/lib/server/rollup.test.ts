@@ -11,8 +11,8 @@ import { saveSettings } from './settings';
 import { loadToday, settleAll, userToday } from './today';
 import { dayCounts } from './days';
 import { checkHabitEdit, checkLinks, deleteHabit, getHabitForm, saveHabit } from './repo/habits';
-import { habitForm, type HabitForm } from '$lib/forms';
-import { addDays } from '$lib/engine/dates';
+import { habitForm, type HabitForm } from '#lib/forms.ts';
+import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 

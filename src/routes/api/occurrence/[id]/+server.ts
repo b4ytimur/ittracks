@@ -1,11 +1,11 @@
 // Actions from a reminder notification's buttons, sent by the service worker or the desktop app.
 import { error, json } from '@sveltejs/kit';
-import { ownedOccurrence } from '$lib/server/owned';
-import { timeIn } from '$lib/server/today';
-import { appActor } from '$lib/server/core/actor';
-import { doneOcc } from '$lib/server/core/log';
-import { snooze } from '$lib/server/reminders';
-import { getSettings } from '$lib/server/settings';
+import { ownedOccurrence } from '#lib/server/owned.ts';
+import { timeIn } from '#lib/server/today.ts';
+import { appActor } from '#lib/server/core/actor.ts';
+import { doneOcc } from '#lib/server/core/log.ts';
+import { snooze } from '#lib/server/reminders.ts';
+import { getSettings } from '#lib/server/settings.ts';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, locals, params }) => {

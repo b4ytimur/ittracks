@@ -1,16 +1,14 @@
-/// <reference types="@sveltejs/kit" />
-/// <reference no-default-lib="true"/>
-/// <reference lib="esnext" />
-/// <reference lib="webworker" />
 // Caches the app's built files so it starts fast and installs as an app, and keeps a copy
 // of the pages you open so Today and your logs still open with no signal. Pages always
 // come from the server first; the copy is only used when the network fails.
-import { build, files, version } from '$service-worker';
+import { version } from '$app/env';
+import { assets, immutable } from '$app/manifest';
+import { self as sw } from '$app/service-worker';
 
-const sw = self as unknown as ServiceWorkerGlobalScope;
 const CACHE = `ittracks-${version}`;
 const PAGES = 'ittracks-pages';
-const ASSETS = [...build, ...files];
+/** The built files and the static ones, as addresses (the app has no base path). */
+const ASSETS = [...immutable, ...assets].map((f) => `/${f.path}`);
 
 sw.addEventListener('install', (event) => {
 	event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => sw.skipWaiting()));

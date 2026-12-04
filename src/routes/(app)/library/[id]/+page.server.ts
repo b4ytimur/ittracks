@@ -1,8 +1,8 @@
-import { userToday } from '$lib/server/today';
-import { trash } from '$lib/server/trash';
+import { userToday } from '#lib/server/today.ts';
+import { trash } from '#lib/server/trash.ts';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { rowWords, type TaskForm } from '$lib/forms';
+import { rowWords, type TaskForm } from '#lib/forms.ts';
 import {
 	libraryForParts,
 	duplicateTask,
@@ -10,22 +10,22 @@ import {
 	listTagNames,
 	setTaskArchived,
 	taskUsage
-} from '$lib/server/repo/tasks';
-import { taskLoggedLists } from '$lib/server/history';
-import { appActor } from '$lib/server/core/actor';
-import type { UnitChoice } from '$lib/units';
-import { listAreas } from '$lib/server/repo/areas';
-import { listCollections } from '$lib/server/repo/collections';
-import { getPacks, getTaskTypes, saveSettings } from '$lib/server/settings';
-import { ownTypes } from '$lib/server/settings-patch';
-import { metricTypes } from '$lib/metric-types';
-import { db } from '$lib/server/db';
-import { task } from '$lib/server/db/schema';
+} from '#lib/server/repo/tasks.ts';
+import { taskLoggedLists } from '#lib/server/history.ts';
+import { appActor } from '#lib/server/core/actor.ts';
+import type { UnitChoice } from '#lib/units.ts';
+import { listAreas } from '#lib/server/repo/areas.ts';
+import { listCollections } from '#lib/server/repo/collections.ts';
+import { getPacks, getTaskTypes, saveSettings } from '#lib/server/settings.ts';
+import { ownTypes } from '#lib/server/settings-patch.ts';
+import { metricTypes } from '#lib/metric-types.ts';
+import { db } from '#lib/server/db/index.ts';
+import { task } from '#lib/server/db/schema.ts';
 import { and, eq } from 'drizzle-orm';
-import { catalogFor, getStats, itemsFor, statsContext } from '$lib/server/stats';
-import { getViews } from '$lib/server/settings';
-import { taskCards } from '$lib/stats/auto';
-import { saveTaskChecked } from '$lib/server/core/save';
+import { catalogFor, getStats, itemsFor, statsContext } from '#lib/server/stats.ts';
+import { getViews } from '#lib/server/settings.ts';
+import { taskCards } from '#lib/stats/auto.ts';
+import { saveTaskChecked } from '#lib/server/core/save.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const blank = (): TaskForm => ({

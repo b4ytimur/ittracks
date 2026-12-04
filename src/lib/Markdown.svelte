@@ -1,6 +1,6 @@
 <script lang="ts">
 	// A Markdown note, rendered safely (src/lib/markdown.ts: no raw HTML, safe links only).
-	import { renderMarkdown } from '$lib/markdown';
+	import { renderMarkdown } from '#lib/markdown.ts';
 
 	let { text, small = false }: { text: string | null | undefined; small?: boolean } = $props();
 	const html = $derived(renderMarkdown(text));

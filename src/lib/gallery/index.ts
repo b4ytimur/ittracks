@@ -1,7 +1,7 @@
 // Ready-made habit templates shipped with the app. Each JSON file is a normal
 // template file, so the gallery and "Import a template" share one format.
-import { templateFile, type TemplateFile } from '$lib/template';
-import { STARTER, withShownUnits, type UnitTable } from '$lib/units';
+import { templateFile, type TemplateFile } from '#lib/template.ts';
+import { STARTER, withShownUnits, type UnitTable } from '#lib/units.ts';
 
 export interface GalleryItem {
 	slug: string;

@@ -6,17 +6,17 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db } from './db';
 import { entry, habit, occurrence, task, variant } from './db/schema';
-import { PATH_RE } from '$lib/engine/parts';
-import { dueOn, isGroup, type Schedule } from '$lib/engine/schedule';
+import { PATH_RE } from '#lib/engine/parts.ts';
+import { dueOn, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { followDue, insideAt, isRoutine } from './rollup';
-import { parentOn } from '$lib/engine/tree';
-import { carriesOver, dependsOnHistory, isRealDate, logWindow, variantFor, type LogWindow } from '$lib/engine/backfill';
-import { scheduleStartBy } from '$lib/engine/unlogged';
-import { pauseOn } from '$lib/engine/pause';
-import { NOTE_MAX, type ScheduleForm } from '$lib/forms';
+import { parentOn } from '#lib/engine/tree.ts';
+import { carriesOver, dependsOnHistory, isRealDate, logWindow, variantFor, type LogWindow } from '#lib/engine/backfill.ts';
+import { scheduleStartBy } from '#lib/engine/unlogged.ts';
+import { pauseOn } from '#lib/engine/pause.ts';
+import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { createOccurrence, history, pausesOf, pickForVariant, recount, reopen, scheduleAt } from './today';
 import { getSettings } from './settings';
-import { counts } from '$lib/engine/scoring';
+import { counts } from '#lib/engine/scoring.ts';
 
 type HabitRow = typeof habit.$inferSelect;
 

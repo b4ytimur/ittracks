@@ -11,10 +11,10 @@ import { saveTask } from './repo/tasks';
 import { getGroupings, getGroups, getKinds, getPacks, getTaskTypes, getUnits, saveSettings } from './settings';
 import { patchSettings } from './settings-patch';
 import { getStats, saveStats } from './stats';
-import { PACKS, packProblems, PACKS_BEFORE } from '$lib/packs';
-import { rowWords, taskForm } from '$lib/forms';
-import { makeCard, newId } from '$lib/stats/model';
-import { metricsFromType } from '$lib/task-types';
+import { PACKS, packProblems, PACKS_BEFORE } from '#lib/packs.ts';
+import { rowWords, taskForm } from '#lib/forms.ts';
+import { makeCard, newId } from '#lib/stats/model.ts';
+import { metricsFromType } from '#lib/task-types.ts';
 
 migrate(db, { migrationsFolder: './drizzle' });
 let me: string;

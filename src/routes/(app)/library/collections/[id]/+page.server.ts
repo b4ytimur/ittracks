@@ -1,8 +1,8 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { listTagNames, listTasks } from '$lib/server/repo/tasks';
-import { listAreas } from '$lib/server/repo/areas';
-import { collectionTasks, deleteCollection, listCollections, saveCollection } from '$lib/server/repo/collections';
+import { listTagNames, listTasks } from '#lib/server/repo/tasks.ts';
+import { listAreas } from '#lib/server/repo/areas.ts';
+import { collectionTasks, deleteCollection, listCollections, saveCollection } from '#lib/server/repo/collections.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, params }) => {

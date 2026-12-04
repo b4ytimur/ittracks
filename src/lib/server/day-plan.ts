@@ -8,14 +8,14 @@ import { entry, habit, metric, occurrence, prepTick, slot, task, taskPart, taskT
 import { candidates, createOccurrence, ensurePicks } from './today';
 import { getGroups } from './settings';
 import { keepGoals, stepsOf } from './progress';
-import { raise, type Progression } from '$lib/engine/progression';
-import { addDays } from '$lib/engine/dates';
-import { pickTask, type FillRule } from '$lib/engine/fill';
+import { raise, type Progression } from '#lib/engine/progression.ts';
+import { addDays } from '#lib/engine/dates.ts';
+import { pickTask, type FillRule } from '#lib/engine/fill.ts';
 import { ActionError, type Actor } from './core/actor';
 import { emit } from './core/events';
-import { rowText } from '$lib/log/run';
-import { isSet } from '$lib/log/places';
-import { slotOfPath } from '$lib/engine/parts';
+import { rowText } from '#lib/log/run.ts';
+import { isSet } from '#lib/log/places.ts';
+import { slotOfPath } from '#lib/engine/parts.ts';
 
 type OccLike = { id: string; habitId: string; date: string; variantId: string | null; goals: Record<string, SlotGoals> | null };
 

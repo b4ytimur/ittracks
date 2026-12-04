@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { invalidateAll } from '$app/navigation';
-	import Band from '$lib/ui/Band.svelte';
-	import { showToast } from '$lib/toast.svelte';
-	import { discard, outbox, retry, startOutbox } from '$lib/outbox.svelte';
-	import { online as reachable, subscribe } from '$lib/reachability';
+	import { refreshAll } from '$app/navigation';
+	import Band from '#lib/ui/Band.svelte';
+	import { showToast } from '#lib/toast.svelte.ts';
+	import { discard, outbox, retry, startOutbox } from '#lib/outbox.svelte.ts';
+	import { online as reachable, subscribe } from '#lib/reachability.ts';
 
 	let { data, children } = $props();
 
@@ -27,7 +27,7 @@
 		const n = await retry(id);
 		if (n) {
 			showToast(`Synced ${n} saved ${n === 1 ? 'change' : 'changes'}.`);
-			await invalidateAll();
+			await refreshAll();
 		}
 	}
 
@@ -38,7 +38,7 @@
 		const unsubscribe = subscribe((up) => (online = up));
 		const stop = startOutbox(account, (n) => {
 			showToast(`Synced ${n} saved ${n === 1 ? 'change' : 'changes'}.`);
-			invalidateAll();
+			refreshAll();
 		});
 		return () => {
 			unsubscribe();

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { craving, habit, habitIdentity, identity, occurrence } from '../db/schema';
-import { weekStart } from '$lib/engine/dates';
+import { weekStart } from '#lib/engine/dates.ts';
 
 export function listIdentities(accountId: string) {
 	return db

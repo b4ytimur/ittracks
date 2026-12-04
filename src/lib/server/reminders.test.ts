@@ -10,8 +10,8 @@ import { saveSettings } from './settings';
 import { saveHabit } from './repo/habits';
 import { hostNotifier } from './notify';
 import { runReminders, snooze } from './reminders';
-import { habitForm } from '$lib/forms';
-import type { HostCall, HostPort, ServerMsg } from '$lib/host/protocol';
+import { habitForm } from '#lib/forms.ts';
+import type { HostCall, HostPort, ServerMsg } from '#lib/host/protocol.ts';
 
 let me: string;
 let run: string;

@@ -17,10 +17,10 @@ import {
 	taskTag,
 	variant
 } from './db/schema';
-import { dueOn, historyOn, isFollow, isGroup, nextInRotation, planOn, rollupRuleOf, type Done, type ParentDue, type Schedule } from '$lib/engine/schedule';
+import { dueOn, historyOn, isFollow, isGroup, nextInRotation, planOn, rollupRuleOf, type Done, type ParentDue, type Schedule } from '#lib/engine/schedule.ts';
 import { followDue, markedBy, parentDueFor, syncParents } from './rollup';
-import { depthOf, parentsEver } from '$lib/engine/tree';
-import { pickTask, type Candidate, type FillRule } from '$lib/engine/fill';
+import { depthOf, parentsEver } from '#lib/engine/tree.ts';
+import { pickTask, type Candidate, type FillRule } from '#lib/engine/fill.ts';
 import {
 	daysSinceSlip,
 	describeStreak,
@@ -28,30 +28,30 @@ import {
 	streak,
 	type Level,
 	type StreakRule
-} from '$lib/engine/streak';
-import { orderByCue } from '$lib/engine/stack';
-import { topTriggers, type Trigger } from '$lib/engine/triggers';
-import { addDays, weekStart } from '$lib/engine/dates';
-import { limitOn, nextDrop, usedIn, withinStreak } from '$lib/engine/limit';
-import { hitsInARow, raise, type Progression } from '$lib/engine/progression';
-import { DEFAULT_TRIGGERS, type ScheduleForm } from '$lib/forms';
-import { activeOptions, optionName } from '$lib/options';
+} from '#lib/engine/streak.ts';
+import { orderByCue } from '#lib/engine/stack.ts';
+import { topTriggers, type Trigger } from '#lib/engine/triggers.ts';
+import { addDays, weekStart } from '#lib/engine/dates.ts';
+import { limitOn, nextDrop, usedIn, withinStreak } from '#lib/engine/limit.ts';
+import { hitsInARow, raise, type Progression } from '#lib/engine/progression.ts';
+import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
+import { activeOptions, optionName } from '#lib/options.ts';
 import { identitiesByHabit } from './repo/identities';
 import { getGroups, getSettings } from './settings';
-import { cueClock, dayOrder, timeIn, todayIn } from '$lib/engine/day';
+import { cueClock, dayOrder, timeIn, todayIn } from '#lib/engine/day.ts';
 
 // Pure clock helpers, kept importable from here.
-export { timeIn, todayIn } from '$lib/engine/day';
-import { pauseOn, type Pause } from '$lib/engine/pause';
-import { carriesOver, lastTimeFor } from '$lib/engine/backfill';
-import { missedDaysOver, recountFrom, scheduleOn, type EarlierSchedule, type Unlogged } from '$lib/engine/unlogged';
-import { habitStats, type HabitStats } from '$lib/engine/stats';
-import { counts } from '$lib/engine/scoring';
+export { timeIn, todayIn } from '#lib/engine/day.ts';
+import { pauseOn, type Pause } from '#lib/engine/pause.ts';
+import { carriesOver, lastTimeFor } from '#lib/engine/backfill.ts';
+import { missedDaysOver, recountFrom, scheduleOn, type EarlierSchedule, type Unlogged } from '#lib/engine/unlogged.ts';
+import { habitStats, type HabitStats } from '#lib/engine/stats.ts';
+import { counts } from '#lib/engine/scoring.ts';
 import { lastValue } from './last-value';
-import type { Progress } from '$lib/engine/progress';
+import type { Progress } from '#lib/engine/progress.ts';
 import { finishAs, progressFor, stepsOf, verdictsFor } from './progress';
-import { isTick } from '$lib/engine/groups';
-import { place, slotOfPath, type Position } from '$lib/engine/parts';
+import { isTick } from '#lib/engine/groups.ts';
+import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
 
 /** Today for an account: its time zone (from the browser, else saved) and day start. */

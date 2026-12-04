@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LOCAL_SESSION_MS } from '$lib/host/protocol';
+import { LOCAL_SESSION_MS } from '#lib/host/protocol.ts';
 import { BootError, startServer, type Booted } from './boot';
 import { loadServerConfig, type ServerConfig } from './config-schema';
 import { setConfigForTests } from './config';

@@ -2,14 +2,14 @@
 // carries in every chat stays short. The shapes come from the same Zod schemas the editors and
 // the setup action check against, so the guide can't drift from what is accepted.
 import { z } from 'zod';
-import { habitForm, taskForm } from '$lib/forms';
-import { templateFile } from '$lib/template';
-import { metricTypes } from '$lib/metric-types';
+import { habitForm, taskForm } from '#lib/forms.ts';
+import { templateFile } from '#lib/template.ts';
+import { metricTypes } from '#lib/metric-types.ts';
 import { viewChange } from '../views';
 import { settingsFields } from '../settings-patch';
 import { statsChange } from '../stats-change';
-import { customMeasure, statCard } from '$lib/stats/model';
-import { taskTypeSchema } from '$lib/task-types';
+import { customMeasure, statCard } from '#lib/stats/model.ts';
+import { taskTypeSchema } from '#lib/task-types.ts';
 
 const schema = (s: z.ZodTypeAny) => {
 	const { $schema: _s, ...rest } = z.toJSONSchema(s, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>;

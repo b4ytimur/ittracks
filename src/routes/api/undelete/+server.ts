@@ -1,8 +1,8 @@
 // Put back a habit or Task that was just deleted.
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
-import { untrash } from '$lib/server/trash';
-import { userToday } from '$lib/server/today';
+import { untrash } from '#lib/server/trash.ts';
+import { userToday } from '#lib/server/today.ts';
 import type { RequestHandler } from './$types';
 
 const body = z.object({ kind: z.enum(['habit', 'task']), id: z.string().max(64), archived: z.boolean() });

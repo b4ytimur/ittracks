@@ -1,5 +1,5 @@
 // What each line of a habit says, in one place. No Svelte here, so it can be tested.
-import type { HabitForm } from '$lib/forms';
+import type { HabitForm } from '#lib/forms.ts';
 
 export const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.') : '');
 const n = (x: number) => String(Math.round(x * 100) / 100);

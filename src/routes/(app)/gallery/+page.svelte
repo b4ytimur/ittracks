@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { CATEGORY_ORDER, WANTS } from '$lib/gallery/wants';
-	import { addFrom } from '$lib/say/add';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import GroupHeading from '$lib/ui/GroupHeading.svelte';
+	import { CATEGORY_ORDER, WANTS } from '#lib/gallery/wants.ts';
+	import { addFrom } from '#lib/say/add.ts';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 
 	let { data } = $props();
 

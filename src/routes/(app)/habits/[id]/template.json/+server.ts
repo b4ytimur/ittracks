@@ -1,5 +1,5 @@
 import { error, json } from '@sveltejs/kit';
-import { shareField, sharedFile, shareFile, templateFileName } from '$lib/server/share';
+import { shareField, sharedFile, shareFile, templateFileName } from '#lib/server/share.ts';
 import type { RequestHandler } from './$types';
 
 const download = (file: unknown, name: string) =>

@@ -3,12 +3,12 @@
 // Undo can put that back.
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { checkSettings, cleanSettings } from '$lib/rules/settings';
-import { KINDS, type Kind } from '$lib/detail/sections';
-import { firstError } from '$lib/forms';
-import { groupingList, groupingsProblem } from '$lib/groupings';
-import { PLAIN_TASK_TYPES, taskTypeSchema } from '$lib/task-types';
-import { kindsProblem, unitKinds, unitTable, unitWord } from '$lib/units';
+import { checkSettings, cleanSettings } from '#lib/rules/settings.ts';
+import { KINDS, type Kind } from '#lib/detail/sections.ts';
+import { firstError } from '#lib/forms.ts';
+import { groupingList, groupingsProblem } from '#lib/groupings.ts';
+import { PLAIN_TASK_TYPES, taskTypeSchema } from '#lib/task-types.ts';
+import { kindsProblem, unitKinds, unitTable, unitWord } from '#lib/units.ts';
 import { db } from './db';
 import { metric, task } from './db/schema';
 import { renameRanges } from './repo/ranges';

@@ -11,11 +11,11 @@ import { saveSettings } from './settings';
 import { loadToday, settleAll, userToday } from './today';
 import { dayCounts } from './days';
 import { getHabitForm } from './repo/habits';
-import { addDays } from '$lib/engine/dates';
+import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 import { EXAMPLES } from './core/setup-guide';
-import { dayCount } from '$lib/history/day';
+import { dayCount } from '#lib/history/day.ts';
 
 let me: string;
 let app: Actor;

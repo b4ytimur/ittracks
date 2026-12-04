@@ -1,8 +1,8 @@
 import { error } from '@sveltejs/kit';
-import { ownedHabit } from '$lib/server/owned';
-import { catalogFor, getStats, itemsFor, statsContext } from '$lib/server/stats';
-import { getViews } from '$lib/server/settings';
-import { galleryCards, habitCards, suggestedCards, taskCards, habitTasks } from '$lib/stats/auto';
+import { ownedHabit } from '#lib/server/owned.ts';
+import { catalogFor, getStats, itemsFor, statsContext } from '#lib/server/stats.ts';
+import { getViews } from '#lib/server/settings.ts';
+import { galleryCards, habitCards, suggestedCards, taskCards, habitTasks } from '#lib/stats/auto.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, params, cookies }) => {

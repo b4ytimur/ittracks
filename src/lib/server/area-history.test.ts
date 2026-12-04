@@ -16,11 +16,11 @@ import { patchHabit } from './habit-patch';
 import { restoreSnapshot } from './snapshot';
 import { writeHabitFields } from './bulk/habit-fields';
 import { ctxFor, getStats, loadDataset } from './stats';
-import { computeCard, prepare } from '$lib/stats/engine';
-import { makeCard } from '$lib/stats/model';
-import { habitForm } from '$lib/forms';
-import { addDays } from '$lib/engine/dates';
-import { areaOn, keepValue } from '$lib/engine/dated';
+import { computeCard, prepare } from '#lib/stats/engine.ts';
+import { makeCard } from '#lib/stats/model.ts';
+import { habitForm } from '#lib/forms.ts';
+import { addDays } from '#lib/engine/dates.ts';
+import { areaOn, keepValue } from '#lib/engine/dated.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 

@@ -1,8 +1,8 @@
 // CSV downloads: one card (E1), or every log in the account (E3).
 import { error } from '@sveltejs/kit';
-import { boardsOf, ctxFor, statsContext } from '$lib/server/stats';
-import { cardCsv, computeCard, toCsv, type Prepared } from '$lib/stats/engine';
-import { habitCards, taskCards } from '$lib/stats/auto';
+import { boardsOf, ctxFor, statsContext } from '#lib/server/stats.ts';
+import { cardCsv, computeCard, toCsv, type Prepared } from '#lib/stats/engine.ts';
+import { habitCards, taskCards } from '#lib/stats/auto.ts';
 import type { RequestHandler } from './$types';
 
 const file = (name: string, body: string) =>

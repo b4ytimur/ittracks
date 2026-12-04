@@ -1,7 +1,7 @@
 // Starter packs: copy one in, take one out, and their Undo.
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
-import { dropPack, packUndo, takePack, undoPack } from '$lib/server/packs';
+import { dropPack, packUndo, takePack, undoPack } from '#lib/server/packs.ts';
 import type { RequestHandler } from './$types';
 
 const body = z.discriminatedUnion('op', [

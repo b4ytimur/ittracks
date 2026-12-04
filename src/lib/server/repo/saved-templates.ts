@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { savedTemplate } from '../db/schema';
-import { templateFile, type TemplateFile } from '$lib/template';
+import { templateFile, type TemplateFile } from '#lib/template.ts';
 
 export interface SavedTemplate {
 	id: string;

@@ -4,17 +4,17 @@
 // key (?key=itk_…) it works without signing in and answers on this page; see core/quick.ts. Signed
 // in, the answer is in the band on Today.
 import { redirect } from '@sveltejs/kit';
-import { ensureToday, userToday } from '$lib/server/today';
-import { db } from '$lib/server/db';
-import { slot } from '$lib/server/db/schema';
+import { ensureToday, userToday } from '#lib/server/today.ts';
+import { db } from '#lib/server/db/index.ts';
+import { slot } from '#lib/server/db/schema.ts';
 import { eq } from 'drizzle-orm';
-import type { ScheduleForm } from '$lib/forms';
-import { ActionError, appActor } from '$lib/server/core/actor';
-import { buildDay, findHabit, occurrenceFor } from '$lib/server/core/day';
-import { isTracker } from '$lib/engine/scoring';
-import { doneOcc } from '$lib/server/core/log';
-import { logsSomething, once, quickLog, quickParams, type QuickOutcome } from '$lib/server/core/quick';
-import { setFlash, type Flash } from '$lib/server/flash';
+import type { ScheduleForm } from '#lib/forms.ts';
+import { ActionError, appActor } from '#lib/server/core/actor.ts';
+import { buildDay, findHabit, occurrenceFor } from '#lib/server/core/day.ts';
+import { isTracker } from '#lib/engine/scoring.ts';
+import { doneOcc } from '#lib/server/core/log.ts';
+import { logsSomething, once, quickLog, quickParams, type QuickOutcome } from '#lib/server/core/quick.ts';
+import { setFlash, type Flash } from '#lib/server/flash.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, params, url, cookies }) => {

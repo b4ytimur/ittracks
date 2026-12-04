@@ -2,15 +2,15 @@
 // questions, as the Gallery does; adding sends the file back with the answers.
 import { fail } from '@sveltejs/kit';
 import { and, eq, isNull } from 'drizzle-orm';
-import { db } from '$lib/server/db';
-import { task } from '$lib/server/db/schema';
-import { listHabits } from '$lib/server/repo/habits';
-import { listAreas } from '$lib/server/repo/areas';
-import { addTemplate, addedPath, readAddForm } from '$lib/server/repo/templates';
-import { userToday } from '$lib/server/today';
-import { getPacks } from '$lib/server/settings';
-import { takePacks, undoPack } from '$lib/server/packs';
-import { checkTemplate } from '$lib/template';
+import { db } from '#lib/server/db/index.ts';
+import { task } from '#lib/server/db/schema.ts';
+import { listHabits } from '#lib/server/repo/habits.ts';
+import { listAreas } from '#lib/server/repo/areas.ts';
+import { addTemplate, addedPath, readAddForm } from '#lib/server/repo/templates.ts';
+import { userToday } from '#lib/server/today.ts';
+import { getPacks } from '#lib/server/settings.ts';
+import { takePacks, undoPack } from '#lib/server/packs.ts';
+import { checkTemplate } from '#lib/template.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, cookies }) => {

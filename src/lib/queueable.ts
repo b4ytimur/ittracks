@@ -1,6 +1,6 @@
 // A form enhancement that keeps working offline: with no connection the action waits in
 // the outbox and the page carries on as if it went through.
-import type { ActionResult, SubmitFunction } from '@sveltejs/kit';
+import type { ActionResult, SubmitFunction } from '$app/forms';
 import { enqueue, isOffline } from './outbox.svelte';
 import { online } from './reachability';
 

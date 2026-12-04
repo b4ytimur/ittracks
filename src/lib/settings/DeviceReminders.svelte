@@ -2,9 +2,9 @@
 	// Whether this device gets reminders, and the way to change it: on a habit's Reminder line and in
 	// Settings. A browser subscribes to Web Push; the desktop app has one switch for this computer.
 	import { onMount } from 'svelte';
-	import { invalidateAll } from '$app/navigation';
-	import { showToast } from '$lib/toast.svelte';
-	import type { DeviceTarget } from '$lib/reminders/device';
+	import { refreshAll } from '$app/navigation';
+	import { showToast } from '#lib/toast.svelte.ts';
+	import type { DeviceTarget } from '#lib/reminders/device.ts';
 
 	let { device, problem = $bindable('') }: { device: DeviceTarget; problem?: string } = $props();
 
@@ -36,7 +36,7 @@
 			if (!res.ok) throw new Error();
 			push = 'on';
 			showToast('Reminders are on for this device.', disable);
-			await invalidateAll();
+			await refreshAll();
 		} catch {
 			push = 'off';
 			problem = 'Could not turn on reminders in this browser.';
@@ -52,7 +52,7 @@
 			await sub.unsubscribe();
 		}
 		push = 'off';
-		await invalidateAll();
+		await refreshAll();
 	}
 
 	/** The desktop app: one switch for this computer, kept on the server. */
@@ -66,7 +66,7 @@
 			problem = on ? 'Could not turn on reminders.' : 'Could not turn off reminders.';
 			return;
 		}
-		await invalidateAll();
+		await refreshAll();
 		if (on) showToast('Reminders are on for this computer.', () => setHost(false));
 	}
 </script>

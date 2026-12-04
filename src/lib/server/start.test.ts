@@ -7,7 +7,7 @@ import { createAccount } from './auth';
 import { startHabit, unstart } from './start';
 import { getSettings, getUnits, saveSettings } from './settings';
 import { getHabitForm } from './repo/habits';
-import { readHabit } from '$lib/say/read';
+import { readHabit } from '#lib/say/read.ts';
 
 let me: string;
 let n = 0;

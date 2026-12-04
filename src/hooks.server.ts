@@ -1,13 +1,13 @@
 import { eq } from 'drizzle-orm';
-import type { Handle, ServerInit } from '@sveltejs/kit';
-import { building } from '$app/environment';
-import { db } from '$lib/server/db';
-import { account } from '$lib/server/db/schema';
-import { readSession, SESSION_COOKIE } from '$lib/server/auth';
-import { actorForKey } from '$lib/server/core/tokens';
-import { getConfig } from '$lib/server/config';
-import { boot } from '$lib/server/boot';
-import { guard, REFUSED } from '$lib/server/guard';
+import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
+import { building } from '$app/env';
+import { db } from '#lib/server/db/index.ts';
+import { account } from '#lib/server/db/schema.ts';
+import { readSession, SESSION_COOKIE } from '#lib/server/auth.ts';
+import { actorForKey } from '#lib/server/core/tokens.ts';
+import { getConfig } from '#lib/server/config.ts';
+import { boot } from '#lib/server/boot.ts';
+import { guard, REFUSED } from '#lib/server/guard.ts';
 
 // Open, check, migrate and start the jobs before the first request, so self-hosters never run
 // migrations by hand. A failure stops the server with the stage it failed at.

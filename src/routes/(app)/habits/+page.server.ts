@@ -1,18 +1,18 @@
-import { listHabits } from '$lib/server/repo/habits';
-import { listAreas } from '$lib/server/repo/areas';
-import { getViews } from '$lib/server/settings';
-import { identitiesByHabit } from '$lib/server/repo/identities';
-import { habitStats } from '$lib/engine/stats';
-import { db } from '$lib/server/db';
-import { habit, occurrence, slot, variant } from '$lib/server/db/schema';
+import { listHabits } from '#lib/server/repo/habits.ts';
+import { listAreas } from '#lib/server/repo/areas.ts';
+import { getViews } from '#lib/server/settings.ts';
+import { identitiesByHabit } from '#lib/server/repo/identities.ts';
+import { habitStats } from '#lib/engine/stats.ts';
+import { db } from '#lib/server/db/index.ts';
+import { habit, occurrence, slot, variant } from '#lib/server/db/schema.ts';
 import { and, asc, eq } from 'drizzle-orm';
-import { userToday } from '$lib/server/today';
-import { initialState, templateById } from '$lib/views';
+import { userToday } from '#lib/server/today.ts';
+import { initialState, templateById } from '#lib/views.ts';
 import { fail } from '@sveltejs/kit';
-import { archiveHabit, moveHabit, renameHabit, unarchiveHabit } from '$lib/server/habit-actions';
-import { isGroup } from '$lib/engine/schedule';
-import { isTracker } from '$lib/engine/scoring';
-import { lastValue } from '$lib/server/last-value';
+import { archiveHabit, moveHabit, renameHabit, unarchiveHabit } from '#lib/server/habit-actions.ts';
+import { isGroup } from '#lib/engine/schedule.ts';
+import { isTracker } from '#lib/engine/scoring.ts';
+import { lastValue } from '#lib/server/last-value.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url, cookies }) => {

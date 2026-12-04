@@ -1,7 +1,7 @@
 // Adding a template from a page: say what was added in the band, with its Undo, and go to Habits.
 import { goto } from '$app/navigation';
 import { deserialize } from '$app/forms';
-import { showToast } from '$lib/toast.svelte';
+import { showToast } from '#lib/toast.svelte.ts';
 
 export interface Added {
 	name: string;
@@ -21,7 +21,7 @@ export async function addFrom(url: string, body: FormData, to?: string): Promise
 		if (r.type !== 'success') return (r.type === 'failure' && (r.data as { error?: string })?.error) || 'Not added. Nothing was changed.';
 		const a = (r.data as { added: Added }).added;
 		showToast(`Added ${a.name}.`, undoAdd(a));
-		await goto(to ?? a.path, { invalidateAll: true });
+		await goto(to ?? a.path, { refreshAll: true });
 		return '';
 	} catch {
 		return 'Not added. Are you online?';

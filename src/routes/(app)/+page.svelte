@@ -1,43 +1,43 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
-	import { queueable } from '$lib/queueable';
-	import { undoShows } from '$lib/echo';
-	import { band, dismiss, dismissAbout, hold, release, showError, showToast, undoWith } from '$lib/toast.svelte';
-	import type { ActionResult, SubmitFunction } from '@sveltejs/kit';
+	import { enhance } from '#lib/enhance.ts';
+	import { queueable } from '#lib/queueable.ts';
+	import { undoShows } from '#lib/echo.ts';
+	import { band, dismiss, dismissAbout, hold, release, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import type { ActionResult, SubmitFunction } from '$app/forms';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
-	import { replaceState } from '$app/navigation';
-	import { outbox } from '$lib/outbox.svelte';
-	import ViewSentence from '$lib/ViewSentence.svelte';
-	import MenuButton from '$lib/ui/MenuButton.svelte';
-	import { inMyOrder, ownNumber, sentence, todayWords } from '$lib/view-words';
-	import { saveLayout } from '$lib/viewclient';
-	import { headlineKind, headlineText } from '$lib/engine/stats';
-	import { isPartial, progressText } from '$lib/engine/progress';
-	import { leftText, rollupDay, rollupText, type LeftOpen } from '$lib/engine/rollup';
-	import { invalidateAll } from '$app/navigation';
-	import { addDays, daysBetween } from '$lib/engine/dates';
-	import DayNote from '$lib/DayNote.svelte';
-	import { HINTS, hintNow, type HintId } from '$lib/hints';
-	import { PACKS } from '$lib/packs';
-	import Box from '$lib/say/Box.svelte';
-	import { saveSetting } from '$lib/settings/save';
-	import { defaultStep } from '$lib/task-types';
-	import { units } from '$lib/units-here';
-	import EditableList from '$lib/ui/EditableList.svelte';
-	import EmptyState from '$lib/ui/EmptyState.svelte';
-	import GroupHeading from '$lib/ui/GroupHeading.svelte';
-	import LogControl, { type Way } from '$lib/ui/LogControl.svelte';
-	import StatusTag from '$lib/ui/StatusTag.svelte';
-	import TitleLine from '$lib/ui/TitleLine.svelte';
+	import { goto } from '$app/navigation';
+	import { outbox } from '#lib/outbox.svelte.ts';
+	import ViewSentence from '#lib/ViewSentence.svelte';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import { inMyOrder, ownNumber, sentence, todayWords } from '#lib/view-words.ts';
+	import { saveLayout } from '#lib/viewclient.ts';
+	import { headlineKind, headlineText } from '#lib/engine/stats.ts';
+	import { isPartial, progressText } from '#lib/engine/progress.ts';
+	import { leftText, rollupDay, rollupText, type LeftOpen } from '#lib/engine/rollup.ts';
+	import { refreshAll } from '$app/navigation';
+	import { addDays, daysBetween } from '#lib/engine/dates.ts';
+	import DayNote from '#lib/DayNote.svelte';
+	import { HINTS, hintNow, type HintId } from '#lib/hints.ts';
+	import { PACKS } from '#lib/packs.ts';
+	import Box from '#lib/say/Box.svelte';
+	import { saveSetting } from '#lib/settings/save.ts';
+	import { defaultStep } from '#lib/task-types.ts';
+	import { units } from '#lib/units-here.ts';
+	import EditableList from '#lib/ui/EditableList.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import GroupHeading from '#lib/ui/GroupHeading.svelte';
+	import LogControl, { type Way } from '#lib/ui/LogControl.svelte';
+	import StatusTag from '#lib/ui/StatusTag.svelte';
+	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { keepFocus, rowOf } from '$lib/ui/focus';
-	import { mergeOrder } from '$lib/ui/list';
-	import { cueClock } from '$lib/engine/day';
-	import { timeline, type Slot } from '$lib/engine/stack';
-	import { usualWay } from '$lib/log/usual';
-	import DaysBlock from '$lib/days/DaysBlock.svelte';
-	import { countedRows, statusCount } from '$lib/days/days';
+	import { keepFocus, rowOf } from '#lib/ui/focus.ts';
+	import { mergeOrder } from '#lib/ui/list.ts';
+	import { cueClock } from '#lib/engine/day.ts';
+	import { timeline, type Slot } from '#lib/engine/stack.ts';
+	import { usualWay } from '#lib/log/usual.ts';
+	import DaysBlock from '#lib/days/DaysBlock.svelte';
+	import { countedRows, statusCount } from '#lib/days/days.ts';
 	import {
 		STARTERS,
 		STATS,
@@ -52,7 +52,7 @@
 		type FeatureKey,
 		type LineKey,
 		type StatKey
-	} from '$lib/views';
+	} from '#lib/views.ts';
 
 	let { data, form } = $props();
 	let slipOpen = $state<string | null>(null);
@@ -81,7 +81,7 @@
 					if (!(await undo())) return void showError('Not undone. Are you online?');
 					if (entry) dismiss(entry);
 					// Due again before it loses its hold, so the row never leaves the list (focus stays its own).
-					await invalidateAll();
+					await refreshAll();
 					just.delete(habitId);
 					void keepFocus(nameOf(habitId));
 				})
@@ -149,11 +149,11 @@
 		const item = data.build.find((b) => b.occurrence?.id === id);
 		if (item && short && isOpen(item.occurrence!.status)) showToast(`Saved ${item.name}${item.progress ? `: ${progressText(item.progress)}` : ''}. ${shortOf(short)}`);
 		else if (item) showToast(`Logged ${item.name}.`, undoWith('/?/undo', { occurrence: id, clear: clear ? '1' : '' }), id);
-		const u = new URL(page.url);
+		const u = new URL(page.url.href);
 		u.searchParams.delete('did');
 		u.searchParams.delete('clear');
 		u.searchParams.delete('short');
-		replaceState(u, {});
+		void goto(u, { shallow: true, replace: true });
 	});
 
 	/** Logged short of what counts: today it stays open until the day ends; a past day is judged at once. */
@@ -234,7 +234,7 @@
 		const d = await r?.json().catch(() => ({}));
 		if (!r?.ok) return void showError(d?.error ?? 'Not added. Are you online?');
 		showToast(`${name} is yours now: its units, measures and Task types.`, async () => (await fetch('/api/packs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'undo', undo: d.undo }) }).catch(() => null))?.ok ?? false);
-		await invalidateAll();
+		await refreshAll();
 	}
 	// A hint stands once, and goes for good when its thing is done.
 	const anyDone = $derived(data.build.some((b) => b.occurrence?.status === 'done'));
@@ -677,7 +677,7 @@
 {#if notDue}
 	<div class="notice" role="status">
 		<span class="notice-text">{notDue.text}</span>
-		<span class="notice-acts">{#if notDue.habit}<a class="quiet" href="/q/{notDue.habit}?go=1&extra=1" data-sveltekit-preload-data="off" onclick={() => (notDue = null)}>Log it anyway</a>{/if}<button type="button" class="quiet" onclick={() => (notDue = null)}>Close</button></span>
+		<span class="notice-acts">{#if notDue.habit}<a class="quiet" href="/q/{notDue.habit}?go=1&extra=1" data-sveltekit-preload-data="false" onclick={() => (notDue = null)}>Log it anyway</a>{/if}<button type="button" class="quiet" onclick={() => (notDue = null)}>Close</button></span>
 	</div>
 {/if}
 
@@ -1058,7 +1058,7 @@
 			{#if opened.has(item.habitId)}<div class="row-line open-lines">{@render numberWord(item, true)}</div>{/if}
 		{/snippet}
 		{#snippet actions(item)}
-			{#if !data.past}<a class="quiet" href="/q/{item.habitId}" data-sveltekit-preload-data="off" aria-label="Log {item.name}">Log</a>
+			{#if !data.past}<a class="quiet" href="/q/{item.habitId}" data-sveltekit-preload-data="false" aria-label="Log {item.name}">Log</a>
 			{:else if !locked}{@render openOn(item)}{/if}
 		{/snippet}
 	</EditableList>

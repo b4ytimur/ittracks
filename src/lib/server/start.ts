@@ -2,9 +2,9 @@
 // of the day it names. Its Undo takes all of it back.
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { firstError, habitForm, noteDefaults, rowWords, taskForm, type ScheduleForm } from '$lib/forms';
-import { DEFAULT_RANGES } from '$lib/engine/day';
-import { overlappingRanges } from '$lib/rules/settings';
+import { firstError, habitForm, noteDefaults, rowWords, taskForm, type ScheduleForm } from '#lib/forms.ts';
+import { DEFAULT_RANGES } from '#lib/engine/day.ts';
+import { overlappingRanges } from '#lib/rules/settings.ts';
 import { saveHabit } from './repo/habits';
 import { saveTask } from './repo/tasks';
 import { getSettings, getUnits, saveSettings } from './settings';

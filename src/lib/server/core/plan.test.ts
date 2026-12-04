@@ -8,7 +8,7 @@ import { db } from '../db';
 import { event, habit, occurrence, slot, task, variant } from '../db/schema';
 import { createAccount } from '../auth';
 import { saveSettings } from '../settings';
-import { addDays } from '$lib/engine/dates';
+import { addDays } from '#lib/engine/dates.ts';
 import { appActor, ActionError, type Actor } from './actor';
 import { runAction } from './actions';
 import { todayFor } from './log';

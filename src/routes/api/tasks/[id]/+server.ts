@@ -1,7 +1,7 @@
 // Change one line of a Task.
 import { error, json } from '@sveltejs/kit';
-import { appActor } from '$lib/server/core/actor';
-import { patchTask, taskPatch } from '$lib/server/task-patch';
+import { appActor } from '#lib/server/core/actor.ts';
+import { patchTask, taskPatch } from '#lib/server/task-patch.ts';
 import type { RequestHandler } from './$types';
 
 export const PATCH: RequestHandler = async ({ request, locals, params, cookies }) => {

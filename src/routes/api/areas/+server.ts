@@ -1,7 +1,7 @@
 // Areas changed in place, one at a time: rename, recolour, reorder, add, delete and put back.
 import { error, json } from '@sveltejs/kit';
 import { z } from 'zod';
-import { addArea, changeArea, deleteArea, moveAreas, restoreArea } from '$lib/server/repo/areas';
+import { addArea, changeArea, deleteArea, moveAreas, restoreArea } from '#lib/server/repo/areas.ts';
 import type { RequestHandler } from './$types';
 
 const id = z.string().uuid();

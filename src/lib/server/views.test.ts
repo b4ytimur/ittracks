@@ -5,8 +5,8 @@ import { db } from './db';
 import { createAccount } from './auth';
 import { getViews } from './settings';
 import { changeViews } from './views';
-import { viewState } from '$lib/views';
-import { ownNumber } from '$lib/view-words';
+import { viewState } from '#lib/views.ts';
+import { ownNumber } from '#lib/view-words.ts';
 
 let me: string;
 beforeAll(async () => {

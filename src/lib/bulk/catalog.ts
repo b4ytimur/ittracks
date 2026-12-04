@@ -5,8 +5,8 @@
 // bulk-editable habit field is one entry in `habitBulk` (src/lib/rules/habit.ts). A new kind of
 // row to select is one entry in TARGETS and its lookup in src/lib/server/bulk/select.ts.
 import { z } from 'zod';
-import { isRealDate } from '$lib/engine/backfill';
-import { habitBulk, type BulkField, type HabitBulkField } from '$lib/rules/habit';
+import { isRealDate } from '#lib/engine/backfill.ts';
+import { habitBulk, type BulkField, type HabitBulkField } from '#lib/rules/habit.ts';
 import type { FieldSpec } from './fields';
 
 /** What a selection is made of. */

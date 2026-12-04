@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Edits a Fill rule: Tags a Task must have, must not have, and should preferably have.
-	import { groups } from '$lib/groupings-here';
+	import { groups } from '#lib/groupings-here.ts';
 
 	interface Rule {
 		must: Record<string, number>;

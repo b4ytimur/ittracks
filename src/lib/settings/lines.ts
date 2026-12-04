@@ -1,13 +1,13 @@
 // The settings as lines of words: which there are, in which group, what each says now and what it
 // does. The controls are the page's.
-import { backupWords, type BackupPlan, type BackupState, type Copy } from '$lib/backups';
-import { PAST_DAYS_CHOICES } from '$lib/engine/backfill';
-import type { DayRange } from '$lib/engine/day';
-import type { PastDays } from '$lib/engine/backfill';
-import type { Grouping } from '$lib/groupings';
-import { PACKS } from '$lib/packs';
-import { TIME, type UnitKind } from '$lib/units';
-import { FEATURES, type FeatureKey } from '$lib/views';
+import { backupWords, type BackupPlan, type BackupState, type Copy } from '#lib/backups.ts';
+import { PAST_DAYS_CHOICES } from '#lib/engine/backfill.ts';
+import type { DayRange } from '#lib/engine/day.ts';
+import type { PastDays } from '#lib/engine/backfill.ts';
+import type { Grouping } from '#lib/groupings.ts';
+import { PACKS } from '#lib/packs.ts';
+import { TIME, type UnitKind } from '#lib/units.ts';
+import { FEATURES, type FeatureKey } from '#lib/views.ts';
 
 export interface Now {
 	today: string;

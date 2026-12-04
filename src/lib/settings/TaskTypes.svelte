@@ -2,11 +2,11 @@
 	// What a new Task can start from: its name and the words for its rows are changed here, its fields
 	// by saving a Task's fields as a type again.
 	import { untrack } from 'svelte';
-	import SaidLine from '$lib/detail/SaidLine.svelte';
-	import { rowWords } from '$lib/forms';
-	import type { TaskType } from '$lib/task-types';
-	import { withShownUnits } from '$lib/units';
-	import { units } from '$lib/units-here';
+	import SaidLine from '#lib/detail/SaidLine.svelte';
+	import { rowWords } from '#lib/forms.ts';
+	import type { TaskType } from '#lib/task-types.ts';
+	import { withShownUnits } from '#lib/units.ts';
+	import { units } from '#lib/units-here.ts';
 
 	let { types, plain, problem = $bindable(''), onsave }: { types: TaskType[]; plain: TaskType[]; problem?: string; onsave: (types: TaskType[], said: string) => void } = $props();
 

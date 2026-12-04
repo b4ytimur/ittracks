@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { and, eq } from 'drizzle-orm';
 import { db } from './db';
 import { appValue, pushSubscription } from './db/schema';
-import type { PushMessage } from '$lib/host/protocol';
+import type { PushMessage } from '#lib/host/protocol.ts';
 
 export type { PushMessage };
 

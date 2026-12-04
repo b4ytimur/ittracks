@@ -2,8 +2,8 @@
 // changes the row. In my order the grips never offer to put a habit inside another, so their hint doesn't either.
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
-import { habitStats } from '$lib/engine/stats';
-import { fromTemplate, viewState } from '$lib/views';
+import { habitStats } from '#lib/engine/stats.ts';
+import { fromTemplate, viewState } from '#lib/views.ts';
 import Page from './+page.svelte';
 
 const item = (id: string, name: string, more: Record<string, unknown> = {}) => ({

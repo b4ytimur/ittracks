@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import lines from '$lib/settings/lines.ts?raw';
+import lines from '#lib/settings/lines.ts?raw';
 import { GET } from './+server';
 
 /** Where an old Settings page sends you. */

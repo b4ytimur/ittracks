@@ -1,8 +1,8 @@
 // Run one v1 action: POST a JSON body with its input. See GET /api/v1/actions for the list.
 import { json } from '@sveltejs/kit';
-import { runAction } from '$lib/server/core/actions';
-import { answer, apiActor, bearer, fail, unauthorized } from '$lib/server/core/http';
-import { ActionError } from '$lib/server/core/actor';
+import { runAction } from '#lib/server/core/actions.ts';
+import { answer, apiActor, bearer, fail, unauthorized } from '#lib/server/core/http.ts';
+import { ActionError } from '#lib/server/core/actor.ts';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async (event) => {

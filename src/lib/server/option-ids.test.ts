@@ -15,10 +15,10 @@ import { getHabitForm, saveHabit } from './repo/habits';
 import { upgradeOptionIds } from './db/upgrade';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
-import { habitForm, taskForm } from '$lib/forms';
-import { checkTask } from '$lib/rules/task';
-import { addDays } from '$lib/engine/dates';
-import type { ChoiceOption } from '$lib/options';
+import { habitForm, taskForm } from '#lib/forms.ts';
+import { checkTask } from '#lib/rules/task.ts';
+import { addDays } from '#lib/engine/dates.ts';
+import type { ChoiceOption } from '#lib/options.ts';
 
 let me: string;
 let app: Actor;

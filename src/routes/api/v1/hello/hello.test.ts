@@ -1,7 +1,7 @@
 // The desktop app's proof, as the AI assistant script checks it; a server has no such route.
 import { createHmac } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
-import { getConfig, setConfigForTests } from '$lib/server/config';
+import { getConfig, setConfigForTests } from '#lib/server/config.ts';
 import { GET } from './+server';
 
 const proof = 'k'.repeat(43);
