@@ -165,8 +165,9 @@ function memory() {
  * @param {string} ctx.token  the launch's session token
  * @param {import('./paths.js').ShellPaths} ctx.paths
  * @param {number} [ctx.notifyTimeoutMs]
+ * @param {(line: string) => void} [ctx.log]  each step as it starts, so a run that hangs shows where
  */
-export async function runProbe({ id, origin, win, token, paths, notifyTimeoutMs = Number(process.env.ITTRACKS_PROBE_NOTIFY_MS) || 10_000 }) {
+export async function runProbe({ id, origin, win, token, paths, notifyTimeoutMs = Number(process.env.ITTRACKS_PROBE_NOTIFY_MS) || 10_000, log = () => {} }) {
 	/** @type {Record<string, unknown>} */
 	const result = {
 		at: new Date().toISOString(),
@@ -180,6 +181,7 @@ export async function runProbe({ id, origin, win, token, paths, notifyTimeoutMs 
 		coldStart: { firstPageMs: Math.round(performance.now()) }
 	};
 	const step = async (/** @type {string} */ name, /** @type {() => Promise<unknown>} */ run) => {
+		log(`[probe] ${name}`);
 		try {
 			result[name] = await run();
 		} catch (e) {

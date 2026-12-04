@@ -149,20 +149,17 @@ function run() {
 		}
 	}
 
-	/** The one question the first reminder brings: Allow notifications on a Mac, Start at login elsewhere. */
+	/**
+	 * The one question switching on reminders brings. On a Mac it is macOS's own: it asks whether the
+	 * app may notify with the app's first notification, and shows that one silently. So a "Reminders
+	 * are on" notification asks now, and the first real reminder finds the answer given. Elsewhere:
+	 * Start at login.
+	 */
 	async function askOnce() {
 		cfg.remindersAsked = true;
 		saveCfg();
 		if (os === 'darwin') {
-			const { response } = await dialog.showMessageBox({
-				type: 'info',
-				message: `Turn on notifications for ${id.productName}`,
-				detail: `macOS keeps them off for ${id.productName} until you allow them. In System Settings › Notifications, choose ${id.productName} and turn on Allow notifications. Then send a test from Settings › Reminders to check.`,
-				buttons: ['Open System Settings', 'Later'],
-				defaultId: 0,
-				cancelId: 1
-			});
-			if (response === 0) void shell.openExternal(`x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=${id.appId}`);
+			notes.show({ title: 'Reminders are on', body: `${id.productName} reminds you here.`, url: '/settings', tag: 'reminders-on' });
 		} else if (login.supported && !login.isOn()) {
 			const { response } = await dialog.showMessageBox({
 				type: 'question',
@@ -456,8 +453,9 @@ function run() {
 		if (probeOut && win) {
 			const w = win;
 			const { runProbe } = await import('./probe.js');
+			log('[probe] waiting for the first page');
 			if (w.webContents.isLoading()) await Promise.race([new Promise((r) => w.webContents.once('did-stop-loading', () => r(null))), new Promise((r) => setTimeout(r, 10_000))]);
-			const result = await runProbe({ id, origin: /** @type {string} */ (origin), win: w, token, paths });
+			const result = await runProbe({ id, origin: /** @type {string} */ (origin), win: w, token, paths, log });
 			writeFileSync(probeOut, JSON.stringify(result, null, 2));
 			log(`[shell] probe written to ${probeOut}`);
 		}
