@@ -23,6 +23,7 @@
 	import QuickLinks from '#lib/settings/QuickLinks.svelte';
 	import Reminders from '#lib/settings/Reminders.svelte';
 	import Restore from '#lib/settings/Restore.svelte';
+	import DeleteAll from '#lib/settings/DeleteAll.svelte';
 	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
 	import TaskTypes from '#lib/settings/TaskTypes.svelte';
 	import Units from '#lib/settings/Units.svelte';
@@ -294,6 +295,8 @@
 		<Backups plan={data.backup.plan} last={data.backup.state} container={data.backup.container} copies={data.backup.copies} shell={data.backup.shell} bind:problem={() => problem.backups ?? '', (v) => (problem.backups = v)} />
 	{:else if id === 'restore'}
 		<Restore local={data.client.auth === 'local'} bind:problem={() => problem.restore ?? '', (v) => (problem.restore = v)} />
+	{:else if id === 'erase'}
+		<DeleteAll bind:problem={() => problem.erase ?? '', (v) => (problem.erase = v)} />
 	{:else if id === 'journal'}
 		{#if views.hidden.includes('journal')}<p class="meta">Turn the Journal on in <button type="button" class="link" onclick={() => go('features')}>Features</button> to download it.</p>
 		{:else}<div><a class="button" href="/journal/export" download>Download the journal</a></div>{/if}

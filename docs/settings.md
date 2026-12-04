@@ -34,6 +34,8 @@ The line says when the last copy was made and how big it is, or why the last try
 
 **Copies** lists every copy, newest first: the automatic ones, and the ones **Restore from a backup** keeps of what was there before it replaced anything (`ittracks-before-restore-…`, in the server's backups folder). Each row says what made it, when and how big it is, and has **Download**. Copies made before a restore are never deleted by the app.
 
+In the desktop app, **Delete all ittracks data on this computer** deletes the database, every copy of it ittracks made and its log files, after a confirmation, then closes the app. See [Removing ittracks](desktop.md#removing-ittracks).
+
 To put a copy back on a server, stop the app, delete `ittracks.db-wal` and `ittracks.db-shm`, and put the copy in place of `ittracks.db`. See [Restore](private-server.md#restore). **Restore from a backup** above is for JSON exports, not for these copies.
 
 These settings belong to the server, not to your data: they are not in an export, and restoring an export doesn't change them.

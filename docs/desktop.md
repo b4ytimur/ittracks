@@ -78,4 +78,4 @@ To move your data from an ittracks server: download it there under **Settings �
 - **Windows**: **Settings › Apps › Installed apps**, then **Uninstall** next to ittracks.
 - **Linux**: `sudo apt remove ittracks`.
 
-Your data stays in the folders above, so installing again brings everything back. Delete those folders too to remove everything.
+Your data stays in the folders above, so installing again brings everything back. To delete it, use **Settings › Data › Delete all ittracks data on this computer** before you remove the app. It asks first, then deletes your habits and logs, every backup copy (also those in a backups folder you chose, leaving its other files), the log files and the app's settings, turns off Start at login, and closes. Download your data first if you want to keep a copy.

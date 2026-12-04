@@ -7,7 +7,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { accessSync, constants, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { channelOf, IDENTITY } from './identity.js';
 import { checkLocation, resolvePaths } from './paths.js';
@@ -16,8 +16,9 @@ import { loadShellConfig, samePath, saveShellConfig } from './shell-config.js';
 import { choosePort, isFree } from './ports.js';
 import { desktopServerConfig, HOST, originOf, serverEnv } from './server-config.js';
 import { EXIT, QUIT, startServer } from './server-host.js';
-import { fatalDialog, newestCopy, restoreConfirm } from './dialogs.js';
+import { erasedNotice, eraseConfirm, fatalDialog, newestCopy, restoreConfirm } from './dialogs.js';
 import { restoreFiles } from './restore.js';
+import { eraseFiles } from './erase.js';
 import { createUpdater, updatePolicy } from './updater.js';
 import { menuRows, toTemplate } from './menu.js';
 import { openLog } from './log.js';
@@ -181,7 +182,42 @@ function run() {
 			return null;
 		}
 		if (call.name === 'restoreBackup') return restoreBackup(call.file);
+		if (call.name === 'deleteAllData') return deleteAll(call.copies);
 		throw new Error('This call is not handled here.');
+	}
+
+	/** Asks, then deletes everything ittracks keeps on this computer and closes. @param {string[]} copies other folders automatic copies go to */
+	async function deleteAll(copies) {
+		const elsewhere = [...new Set(copies.filter((d) => typeof d === 'string' && isAbsolute(d)).map((d) => resolve(d)))].filter((d) => d !== resolve(backupsDir));
+		const ask = eraseConfirm(elsewhere);
+		const { response } = await dialog.showMessageBox({ type: 'warning', ...ask });
+		if (response !== 0) return 'cancelled';
+		// After the reply has gone back, so the page that asked gets its answer before the server stops.
+		setImmediate(() => void erase(elsewhere));
+		return 'applied';
+	}
+
+	/**
+	 * The window's storage and cache, then the server, then the files, Start at login and the
+	 * discovery file. It exits without quit(), which would write shell.json and the log again.
+	 * @param {string[]} elsewhere
+	 */
+	async function erase(elsewhere) {
+		phase = 'quitting';
+		log('[erase] deleting all data');
+		try {
+			await ses().clearStorageData();
+			await ses().clearCache();
+		} catch (e) {
+			log(`[erase] the window's storage was not cleared: ${String(e)}`);
+		}
+		for (const w of BrowserWindow.getAllWindows()) w.destroy();
+		if (server) await server.stop(QUIT.serverMs, QUIT.killAfterMs);
+		removeDiscovery(paths.discovery);
+		if (login.isOn()) login.set(false);
+		const { left } = eraseFiles({ data: paths.data, copies: [backupsDir, ...elsewhere], logs: paths.logs, files: [paths.config] });
+		await dialog.showMessageBox({ type: 'info', ...erasedNotice(left) });
+		app.exit(0);
 	}
 
 	/** Asks, then puts a copy back: from Settings › Backups (a file it listed), the menu or a dialog (a file picked here). @param {string | null} file */
