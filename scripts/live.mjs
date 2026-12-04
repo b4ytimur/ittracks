@@ -40,16 +40,26 @@ function install() {
 /** @type {import('node:child_process').ChildProcess | null} */
 let server = null;
 
+// The server runs in a process group of its own (npm, its shell, Vite), so a restart stops all of
+// it: stopping npm alone left Vite holding the port.
+const signal = (/** @type {import('node:child_process').ChildProcess} */ s, /** @type {NodeJS.Signals} */ sig) => {
+	try {
+		process.kill(-(/** @type {number} */ (s.pid)), sig);
+	} catch {
+		// Already gone.
+	}
+};
+
 function start() {
 	server = spawn('npm', ['run', '--silent', 'dev', '--', '--host', host, '--port', port, '--strictPort', '--logLevel', 'warn'], {
 		stdio: 'inherit',
+		detached: true,
 		env: { ...process.env, DATABASE_PATH: db }
 	});
 	const mine = server;
-	mine.on('exit', (code, signal) => {
+	mine.on('exit', (code, sig) => {
 		if (server !== mine) return; // stopped on purpose
-		if (signal === 'SIGINT' || signal === 'SIGTERM') process.exit(0); // Ctrl+C reached it first
-		say(`the server stopped (${signal ?? `exit ${code}`}); make live ends`);
+		say(`the server stopped (${sig ?? `exit ${code}`}); make live ends`);
 		process.exit(code ?? 1);
 	});
 }
@@ -60,13 +70,15 @@ function stop() {
 	server = null;
 	if (!s || s.exitCode !== null) return Promise.resolve();
 	return new Promise((resolve) => {
-		const timer = setTimeout(() => s.kill('SIGKILL'), 10_000);
+		const timer = setTimeout(() => signal(s, 'SIGKILL'), 10_000);
 		s.once('exit', () => (clearTimeout(timer), resolve()));
-		s.kill('SIGTERM');
+		signal(s, 'SIGTERM');
 	});
 }
 
 let busy = false;
+/** The main last reported as not pulled, so each skip is said once. */
+let skipped = '';
 
 /** Fetches main and, when it moved and the tree is clean, fast-forwards and restarts. */
 async function follow() {
@@ -87,7 +99,11 @@ async function pull() {
 	}
 	const [here, there] = [git('rev-parse', 'HEAD'), git('rev-parse', `origin/${branch}`)];
 	if (here === there) return;
-	if (tracked()) return say('main moved, but this clone has uncommitted changes: not pulling');
+	if (tracked()) {
+		if (skipped !== there) say('main moved, but this clone has uncommitted changes: not pulling');
+		skipped = there;
+		return;
+	}
 	const lockBefore = git('rev-parse', 'HEAD:package-lock.json');
 	try {
 		git('merge', '--ff-only', '--quiet', `origin/${branch}`);
@@ -118,7 +134,7 @@ mkdirSync(dirname(db), { recursive: true });
 install();
 await follow();
 if (!server) start();
-say(`${url} follows ${branch}, checked every ${everyMs / 60_000} min. Ctrl+C stops it.`);
+say(`${url} follows ${branch}, checked every ${everyMs >= 60_000 ? `${everyMs / 60_000} min` : `${everyMs / 1000} s`}. Ctrl+C stops it.`);
 const timer = setInterval(() => void follow(), everyMs);
 for (const sig of /** @type {const} */ (['SIGINT', 'SIGTERM']))
 	process.on(sig, async () => {

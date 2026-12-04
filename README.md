@@ -66,6 +66,7 @@ SvelteKit (TypeScript), SQLite through Drizzle ORM, Vitest. It ships as one Dock
 
 ```sh
 make up            # install, migrate, start; prints http://localhost:5173 once it answers
+make live          # like make up, and follows main: pulls it every 5 minutes and restarts
 make seed          # add the example data (below) to the database
 make mcp           # copy the AI assistant script to ~/.ittracks/ and print the Claude Desktop config
 npm test           # schedule, fill and streak rules
@@ -73,7 +74,7 @@ npm run check      # type check
 npm run desktop    # build, then open the app in the desktop shell (a spike: desktop/README.md)
 ```
 
-`make up` and `make seed` take `PORT`, `HOST` and `DATABASE_PATH` (default `./data/ittracks.db`), e.g. `make up PORT=5180 DATABASE_PATH=./data/try.db`. On a database with no account yet, `make seed` makes one first: `demo` / `demo1234`, or `SEED_USER` and `SEED_PASSWORD`. `make mcp` puts the address from `PORT` and `HOST` in the config, and copies to `MCP_DIR` (default `~/.ittracks`). Without make: `npm install`, then `npm run dev`.
+`make up`, `make live` and `make seed` take `PORT`, `HOST` and `DATABASE_PATH` (default `./data/ittracks.db`), e.g. `make up PORT=5180 DATABASE_PATH=./data/try.db`. `make live` starts only on a clean `main`, never pulls over uncommitted changes, and checks every `LIVE_EVERY` seconds (300); the open page reloads itself after each restart. On a database with no account yet, `make seed` makes one first: `demo` / `demo1234`, or `SEED_USER` and `SEED_PASSWORD`. `make mcp` puts the address from `PORT` and `HOST` in the config, and copies to `MCP_DIR` (default `~/.ittracks`). Without make: `npm install`, then `npm run dev`.
 
 After changing `src/lib/server/db/schema.ts`, run `npm run db:generate` to create a migration. Migrations run automatically on startup.
 
