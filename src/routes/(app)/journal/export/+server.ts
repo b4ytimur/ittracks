@@ -4,7 +4,7 @@ import { error } from '@sveltejs/kit';
 import { getViews } from '#lib/server/settings.ts';
 import { userToday } from '#lib/server/today.ts';
 import { loadJournal } from '#lib/server/journal.ts';
-import { zip } from '#lib/server/zip.ts';
+import { zip } from '#lib/zip.js';
 import { dayMarkdown } from '#lib/journal.ts';
 import { isHidden } from '#lib/views.ts';
 import type { RequestHandler } from './$types';

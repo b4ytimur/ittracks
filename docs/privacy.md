@@ -7,7 +7,7 @@ ittracks collects nothing. It has no analytics, no tracking, no ads and no accou
 ### The desktop app
 
 - **The update check.** A little after it starts, and then once a day, the app asks GitHub for the newest release of ittracks on the [Releases page](https://github.com/b4ytimur/ittracks/releases). Like any download, the request shows GitHub your IP address and which version of the app is asking. On Windows, when you agree to an update, the app downloads it from the same page. [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) covers what GitHub does with these requests.
-- **Nothing else.** Spell checking is off, so no dictionaries are downloaded, and the app's pages load no fonts, scripts or images from other sites. Reminders are notifications from your own computer. Links to the download page or the guide open in your own browser.
+- **Nothing else.** Spell checking is off, so no dictionaries are downloaded, and the app's pages load no fonts, scripts or images from other sites. Reminders are notifications from your own computer. Links to the download page or the guide open in your own browser. **Help › Report a Problem…** saves a report on your computer and opens GitHub's new-issue page in your browser; you decide whether to attach it.
 
 ### Your own server
 

@@ -1,6 +1,7 @@
-// A tiny zip writer for exports and the Claude Desktop extension: files stored as they are (no
-// compression), which every unzip tool and Obsidian vault folder reads. Text exports are small, so this keeps the
-// app free of another dependency.
+// A tiny zip writer for exports, the Claude Desktop extension and the desktop app's problem report:
+// files stored as they are (no compression), which every unzip tool and Obsidian vault folder reads.
+// Text files are small, so this keeps the app free of another dependency. Plain JavaScript with
+// types in comments, so the desktop shell (which runs without a build step) imports the same file.
 
 const CRC_TABLE = (() => {
 	const t = new Uint32Array(256);
@@ -12,26 +13,36 @@ const CRC_TABLE = (() => {
 	return t;
 })();
 
-export function crc32(data: Uint8Array): number {
+/** @param {Uint8Array} data */
+export function crc32(data) {
 	let c = 0xffffffff;
 	for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
 	return (c ^ 0xffffffff) >>> 0;
 }
 
-/** DOS date and time, as zip headers keep them. */
-function dosTime(d: Date): { time: number; date: number } {
+/** DOS date and time, as zip headers keep them. @param {Date} d */
+function dosTime(d) {
 	return {
 		time: (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2),
 		date: ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()
 	};
 }
 
-/** Build a zip file from names and text (UTF-8), or bytes as they are. */
-export function zip(files: ({ name: string; text: string } | { name: string; data: Uint8Array })[], when = new Date()): Uint8Array {
+/** @typedef {{ name: string, text: string } | { name: string, data: Uint8Array }} ZipEntry */
+
+/**
+ * Build a zip file from names and text (UTF-8), or bytes as they are.
+ * @param {ZipEntry[]} files
+ * @param {Date} [when]
+ * @returns {Uint8Array}
+ */
+export function zip(files, when = new Date()) {
 	const enc = new TextEncoder();
 	const { time, date } = dosTime(when);
-	const local: Uint8Array[] = [];
-	const central: Uint8Array[] = [];
+	/** @type {Uint8Array[]} */
+	const local = [];
+	/** @type {Uint8Array[]} */
+	const central = [];
 	let offset = 0;
 	for (const f of files) {
 		const name = enc.encode(f.name);

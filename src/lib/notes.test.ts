@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { excerpt, plainText, renderMarkdown, safeHref } from './markdown';
 import { dayMarkdown, matches, onThisDay, promptFor, starterFor, untouched, type JournalDay } from './journal';
-import { crc32, zip } from './server/zip';
+import { crc32, zip } from './zip.js';
 
 describe('Markdown notes are safe to show', () => {
 	it('escapes raw HTML instead of running it', () => {

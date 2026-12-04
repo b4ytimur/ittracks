@@ -10,7 +10,7 @@ export const BUTTONS = /** @type {const} */ ({
 	restore: 'Restore a backup…',
 	showData: 'Show data folder',
 	showLogs: 'Show log files',
-	report: 'Report an issue',
+	report: 'Report a problem…',
 	download: 'Get the newest version',
 	previous: 'Get the version that worked',
 	quit: 'Quit'

@@ -46,7 +46,7 @@ export function menuRows({ os, productName, devTools }) {
 		{ label: 'Edit', role: 'editMenu' },
 		{ label: 'View', submenu: view },
 		...(mac ? [{ label: 'Window', role: 'windowMenu' }] : []),
-		{ label: 'Help', role: 'help', submenu: [{ label: 'Documentation', action: 'docs' }, { label: 'Report an Issue', action: 'report' }] }
+		{ label: 'Help', role: 'help', submenu: [{ label: 'Documentation', action: 'docs' }, { label: 'Report a Problem…', action: 'report' }] }
 	];
 }
 
