@@ -46,6 +46,8 @@ export type ServerMsg =
 	| { type: 'notify'; msg: PushMessage }
 	/** Why the server must keep running with no window open; [] = the app may quit with its last window. */
 	| { type: 'keepAlive'; reasons: string[] }
+	/** What Settings sets for the shell, sent at every start and on every change. */
+	| { type: 'prefs'; checkUpdates: boolean }
 	| { type: 'call'; id: number; call: HostCall };
 
 export type ShellMsg =

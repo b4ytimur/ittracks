@@ -14,6 +14,7 @@ import { finishFirstRun } from '#lib/server/onboarding.ts';
 import { getConfig } from '#lib/server/config.ts';
 import { createKey, listKeys, revokeKey } from '#lib/server/core/tokens.ts';
 import { deviceTarget, notifier, osName } from '#lib/server/notify.ts';
+import { setUpdateCheck, updateCheckOn } from '#lib/server/shell-prefs.ts';
 import { listHabits } from '#lib/server/repo/habits.ts';
 import { usedRanges } from '#lib/server/repo/ranges.ts';
 import { addTag, moveTag, removeTag, renameTag } from '#lib/server/repo/tags.ts';
@@ -129,6 +130,8 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 			/** The desktop app runs this server: it can restore a copy and show the folder. */
 			shell: hostPort() ? osName() : null
 		},
+		/** Whether the desktop app checks GitHub for updates; null without the desktop app. */
+		updateCheck: hostPort() ? updateCheckOn() : null,
 		origin: url.origin
 	};
 };
@@ -270,6 +273,13 @@ export const actions: Actions = {
 		const port = hostPort();
 		if (!port) return fail(400, { error: 'Only the desktop app can show the folder.' });
 		await port.call({ name: 'revealPath', path: getPlan().folder }).catch(() => null);
+		return {};
+	},
+	/** Whether the desktop app checks GitHub for updates. */
+	updateCheck: async ({ request, locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		if (!hostPort()) return fail(400, { error: 'Only the desktop app checks for updates.' });
+		setUpdateCheck((await request.formData()).get('on') === 'true');
 		return {};
 	},
 	/** The desktop app deletes everything it keeps on this computer, after a confirmation of its own, and closes. */

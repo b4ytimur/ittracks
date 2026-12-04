@@ -28,7 +28,8 @@ const now: Now = {
 	keys: [],
 	backup: { plan: { every: 0, folder: '/data/backups', keep: 30 }, state: {}, copies: [], folder: '/data/backups' },
 	waiting: 0,
-	local: false
+	local: false,
+	updateCheck: null
 };
 const words = (id: string, o: Partial<Now> = {}) => settingGroups({ ...now, ...o }).flatMap((g) => g.lines).find((l) => l.id === id)!.words;
 
@@ -59,6 +60,11 @@ describe('the words of a setting', () => {
 		expect(groups.map((g) => g.id)).not.toContain('account');
 		expect(groups.flatMap((g) => g.lines).find((l) => l.id === 'backups')!.says).toMatch(/on this computer/);
 		expect(settingGroups(now).flatMap((g) => g.lines).find((l) => l.id === 'backups')!.says).toMatch(/on the server/);
+	});
+	it('only the desktop app has the update check', () => {
+		expect(settingGroups(now).map((g) => g.id)).not.toContain('app');
+		expect(words('updates', { local: true, updateCheck: true })).toBe('Once a day, on GitHub.');
+		expect(words('updates', { local: true, updateCheck: false })).toBe('Off.');
 	});
 	it('reminders on the desktop are this computer’s', () => {
 		expect(words('reminders', { notify: 'host', devices: 1 })).toBe('On for this computer.');

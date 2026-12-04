@@ -37,9 +37,10 @@ export function updateQuestion(step, policy, { productName, version }) {
  * @param {(version: string) => void} o.openDownload
  * @param {() => void} o.restart      quits the app the normal way; main.js installs at the end of it
  * @param {(line: string) => void} o.log
+ * @param {() => boolean} [o.isOn]  whether checks run now (Settings can switch them off); asked before each one
  * @param {typeof UPDATE_TIMING} [o.timing]
  */
-export function createUpdater({ autoUpdater, policy, version, productName, ask, openDownload, restart, log, timing = UPDATE_TIMING }) {
+export function createUpdater({ autoUpdater, policy, version, productName, ask, openDownload, restart, log, isOn = () => true, timing = UPDATE_TIMING }) {
 	autoUpdater.autoDownload = false;
 	autoUpdater.autoInstallOnAppQuit = false;
 	autoUpdater.allowDowngrade = false;
@@ -73,7 +74,10 @@ export function createUpdater({ autoUpdater, policy, version, productName, ask, 
 		if ((await ask(updateQuestion('downloaded', policy, { productName, version: info.version }))) === 0) restart();
 	});
 
-	const check = () => void autoUpdater.checkForUpdates().catch((e) => log(`[update] check failed: ${String(e?.message ?? e)}`));
+	const check = () => {
+		if (!isOn()) return log('[update] check skipped: switched off in Settings');
+		void autoUpdater.checkForUpdates().catch((e) => log(`[update] check failed: ${String(e?.message ?? e)}`));
+	};
 	return {
 		start() {
 			setTimeout(check, timing.firstMs);

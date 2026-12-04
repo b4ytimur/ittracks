@@ -15,6 +15,7 @@ import { upgradeOptionIds } from './db/upgrade';
 import { seedLocalSession } from './auth';
 import { restorePartialDays } from './today';
 import { startJobs } from './jobs';
+import { tellShell } from './shell-prefs';
 
 export class BootError extends Error {
 	constructor(
@@ -184,6 +185,7 @@ export async function startServer(cfg: ServerConfig, now = new Date()): Promise<
 	if (host) {
 		host.onQuit(stop);
 		host.send({ type: 'ready', origin: cfg.origin ?? '', schema });
+		tellShell(host);
 	}
 	return { schema, stop };
 }

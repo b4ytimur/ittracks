@@ -38,6 +38,8 @@ export interface Now {
 	waiting: number;
 	/** The desktop app: one account, signed in by the app itself, its data on this computer. */
 	local: boolean;
+	/** Whether the desktop app checks GitHub for updates; null without the desktop app. */
+	updateCheck: boolean | null;
 }
 export interface Line {
 	id: string;
@@ -152,6 +154,15 @@ export function settingGroups(s: Now): Group[] {
 				{ id: 'scripts', label: 'Scripts', words: 'A backup each night, for example.', says: 'A key with Export access can download the same files as here.', also: 'curl backup api integrations' }
 			]
 		},
+		...(s.updateCheck === null
+			? []
+			: [
+					{
+						id: 'app',
+						title: 'This app',
+						lines: [{ id: 'updates', label: 'Check for updates', words: s.updateCheck ? 'Once a day, on GitHub.' : 'Off.', says: 'ittracks asks GitHub for the newest release a little after it starts and then once a day, which shows GitHub your IP address and this version. It never installs anything without asking. With this off, look on the releases page yourself.', also: 'update upgrade version new release github privacy network' }]
+					}
+				]),
 		{
 			id: 'account',
 			title: 'Account',
