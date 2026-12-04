@@ -23,7 +23,7 @@ import { dirname } from 'node:path';
  * @property {WindowState} window
  * @property {string} lastPath       the page to open next time, a same-origin path
  * @property {boolean} closeHintShown
- * @property {boolean} remindersAsked the one question the first reminder brings (Start at login, or Allow on a Mac)
+ * @property {boolean} remindersAsked the one question switching on reminders brings (Start at login, or macOS's own Allow)
  * @property {{ version: string, schema: number } | null} lastGood  the app version and data version of
  *   the last start that reached ready; after an update that fails, the app offers that version
  */

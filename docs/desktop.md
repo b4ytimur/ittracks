@@ -26,7 +26,7 @@ To check which Mac you have, choose Apple menu › **About This Mac**: **Chip** 
 
 Do steps 2 to 4 again after each update, because on a Mac you install updates yourself.
 
-**Reminders on a Mac.** macOS adds ittracks with notifications turned off. When you switch on your first reminder, ittracks opens **System Settings › Notifications**: choose ittracks and turn on **Allow notifications**. Without this, reminders don't show, and nothing tells you so. Reminders show while ittracks is open; the Mac app has no Start at login.
+**Reminders on a Mac.** When you switch on reminders, ittracks sends a "Reminders are on" notification and macOS asks whether ittracks may send notifications: click **Allow**. If you clicked Don't Allow, or reminders don't show, turn on **Allow notifications** for ittracks under **System Settings › Notifications**; ittracks can't tell that they are off. Reminders show while ittracks is open; the Mac app has no Start at login.
 
 ## Windows
 

@@ -1,0 +1,1 @@
+ALTER TABLE `reminder_sent` ADD `sent_at` text;

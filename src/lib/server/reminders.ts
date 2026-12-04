@@ -1,7 +1,8 @@
 // The reminder loop: once a minute, ask dueBetween what is due over the last two hours, claim
-// each reminder so it goes out once, make sure its day exists and is still due, then hand it to
-// the notifier. What is due is decided in $lib/reminders/due.ts; how it is sent, in notify.ts.
-import { and, eq, isNotNull } from 'drizzle-orm';
+// each reminder so it goes out once (and records when), make sure its day exists and is still
+// due, then hand it to the notifier. What is due is decided in $lib/reminders/due.ts; how it is sent, in notify.ts.
+import { and, eq, isNull, type SQL } from 'drizzle-orm';
+import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { db } from './db';
 import { habit, occurrence, reminderSent } from './db/schema';
 import { getSettings } from './settings';
@@ -39,7 +40,12 @@ export function dbSource(n: Notifier): DueSource<Row> {
 					levels: h.levels,
 					scoring: h.scoring
 				})),
-		sent: (habitId, date) => db.select({ againAt: reminderSent.againAt }).from(reminderSent).where(and(eq(reminderSent.habitId, habitId), eq(reminderSent.date, date))).get() ?? null,
+		sent: (habitId, date) =>
+			db
+				.select({ againAt: reminderSent.againAt, sentAt: reminderSent.sentAt })
+				.from(reminderSent)
+				.where(and(eq(reminderSent.habitId, habitId), eq(reminderSent.date, date)))
+				.get() ?? null,
 		status: (habitId, date) => {
 			const rows = db.select({ status: occurrence.status }).from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, date))).all();
 			return rows.length ? (rows.some((r) => r.status === 'due') ? 'due' : rows[0].status) : null;
@@ -47,20 +53,24 @@ export function dbSource(n: Notifier): DueSource<Row> {
 	};
 }
 
+const same = (col: SQLiteColumn, v: string | null | undefined): SQL => (v == null ? isNull(col) : eq(col, v));
+
 /**
- * Claims a reminder: only the caller whose write changed a row sends it, so two loops (or a loop
- * and a restart) never send the same one twice.
+ * Claims a reminder by changing the day's row from what dueBetween read to sent-at-`at`: only the
+ * caller whose write changed it sends, so two loops (or a loop and a restart) never send the same
+ * one twice. A snooze's return and a moved time are the same compare-and-set.
  */
-function claim(d: Due): boolean {
-	const where = and(eq(reminderSent.habitId, d.habit.id), eq(reminderSent.date, d.date));
-	if (d.again) return db.update(reminderSent).set({ againAt: null }).where(and(where, isNotNull(reminderSent.againAt))).run().changes === 1;
-	return db.insert(reminderSent).values({ habitId: d.habit.id, date: d.date }).onConflictDoNothing().run().changes === 1;
+function claim(d: Due, at: Date): boolean {
+	const sentAt = at.toISOString();
+	if (!d.prev) return db.insert(reminderSent).values({ habitId: d.habit.id, date: d.date, sentAt }).onConflictDoNothing().run().changes === 1;
+	const where = and(eq(reminderSent.habitId, d.habit.id), eq(reminderSent.date, d.date), same(reminderSent.againAt, d.prev.againAt), same(reminderSent.sentAt, d.prev.sentAt));
+	return db.update(reminderSent).set({ againAt: null, sentAt }).where(where).run().changes === 1;
 }
 
 /** Sends every reminder that is due now. Runs once a minute. */
 export async function runReminders(n: Notifier = notifier(), at = new Date()) {
 	for (const d of dueBetween(dbSource(n), new Date(at.getTime() - LATE_LIMIT_MIN * 60_000), at)) {
-		if (!d.habit.schedule || !claim(d)) continue;
+		if (!d.habit.schedule || !claim(d, at)) continue;
 		const occ = ensureToday(d.accountId, d.habit.id, d.habit.schedule, d.date);
 		if (!occ || occ.status !== 'due') continue;
 		await n.send(d.accountId, { ...d.msg, occurrenceId: occ.id });

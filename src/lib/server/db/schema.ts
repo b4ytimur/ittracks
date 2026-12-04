@@ -547,7 +547,7 @@ export const pushSubscription = sqliteTable('push_subscription', {
 	createdAt: createdAt()
 });
 
-/** One reminder per Habit per day. */
+/** One reminder per Habit per day, and again when its time is moved past the moment it went out. */
 export const reminderSent = sqliteTable(
 	'reminder_sent',
 	{
@@ -556,7 +556,9 @@ export const reminderSent = sqliteTable(
 			.references(() => habit.id, { onDelete: 'cascade' }),
 		date: text('date').notNull(),
 		/** HH:MM to send it again, set by Snooze on the notification. */
-		againAt: text('again_at')
+		againAt: text('again_at'),
+		/** When it last went out (ISO). Null in rows from before it was recorded: those count as sent. */
+		sentAt: text('sent_at')
 	},
 	(t) => [primaryKey({ columns: [t.habitId, t.date] })]
 );

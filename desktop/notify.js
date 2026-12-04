@@ -95,7 +95,10 @@ export function hostNotifications({ origin, session, open, icon, log, os = proce
 			note.on('click', () => open(msg.url));
 			note.on('action', (e) => void act({ ...base, act: msg.actions?.[e.actionIndex]?.action ?? null }));
 		}
-		note.on('failed', (_e, error) => log(`[notify] the OS refused it: ${error}`));
+		// The tag, not the words: a log may be shared. Handed over is all the shell knows: on a Mac
+		// without permission, `show` fires and the notification goes silently to Notification Center.
+		note.on('show', () => log(`[notify] handed ${key} to the OS`));
+		note.on('failed', (_e, error) => log(`[notify] the OS refused ${key}: ${error}`));
 		note.on('close', () => shown.get(key) === note && shown.delete(key));
 		shown.set(key, note);
 		note.show();

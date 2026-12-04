@@ -33,10 +33,18 @@ export interface DueSource<H extends DueHabit = DueHabit> {
 	accounts(): DueAccount[];
 	/** An account's habits with their reminder on, not archived. */
 	habits(accountId: string): H[];
-	/** What was sent for a habit on a day: null when nothing yet; `againAt` (HH:MM) while snoozed. */
-	sent(habitId: string, date: string): { againAt: string | null } | null;
+	/** What was sent for a habit on a day: null when nothing yet. */
+	sent(habitId: string, date: string): Sent | null;
 	/** The habit's status on a day, once that day has one ('due', 'done', 'skipped', …). */
 	status(habitId: string, date: string): string | null;
+}
+
+/** A habit's reminder on a day, as it was sent. */
+export interface Sent {
+	/** HH:MM to send it again, while snoozed. */
+	againAt: string | null;
+	/** When it went out (ISO); null in rows from before this was recorded, which count as sent. */
+	sentAt?: string | null;
 }
 
 export interface Due<H extends DueHabit = DueHabit> {
@@ -45,8 +53,10 @@ export interface Due<H extends DueHabit = DueHabit> {
 	date: string;
 	/** A snoozed reminder coming back, rather than its first time. */
 	again: boolean;
-	/** One reminder per habit and day, and one return per snooze: what a sender claims before it sends. */
+	/** One reminder per habit and day, one per time it was moved to, and one return per snooze. */
 	key: string;
+	/** The day's row as it was read: a sender claims the reminder by changing exactly this row. */
+	prev: Sent | null;
 	/** Everything but the occurrence, which the sender adds once the day exists. */
 	msg: PushMessage;
 }
@@ -54,12 +64,15 @@ export interface Due<H extends DueHabit = DueHabit> {
 /**
  * The reminders due in (from, to]: each habit's reminder time that falls in that window, on the
  * day it belongs to, plus snoozed ones whose time has come by `to`. A day already done or skipped
- * reminds no one, and neither does a day that was reminded already.
+ * reminds no one, and neither does a day that was reminded already, unless its reminder went out
+ * before the time it has now (the time was moved later): then it goes out again at that time.
  */
 export function dueBetween<H extends DueHabit>(src: DueSource<H>, from: Date, to: Date): Due<H>[] {
 	const window = Math.round((to.getTime() - from.getTime()) / 60_000);
 	if (window <= 0) return [];
 	const out: Due<H>[] = [];
+	// The start of the window's first minute: the minute boundary is the same in every time zone.
+	const base = Math.floor(from.getTime() / 60_000) * 60_000;
 	for (const a of src.accounts()) {
 		const fromClock = minutesOf(timeIn(a.timeZone, from));
 		const today = todayIn(a.timeZone, a.dayStart, to);
@@ -70,30 +83,37 @@ export function dueBetween<H extends DueHabit>(src: DueSource<H>, from: Date, to
 			// Snoozed today: back once its time comes.
 			const snoozed = src.sent(h.id, today);
 			if (snoozed?.againAt && dayOrder(snoozed.againAt, a.dayStart) <= dayOrder(now, a.dayStart)) {
-				if (open(src, h.id, today)) out.push(due(a.id, h, today, true, `${h.id}@${today}+${snoozed.againAt}`));
+				if (open(src, h.id, today)) out.push(due(a.id, h, today, true, `${h.id}@${today}+${snoozed.againAt}`, snoozed));
 				continue;
 			}
 			// Its time, if it falls in the window: then the day is the one that moment belongs to.
 			const after = (minutesOf(time) - fromClock + 1440) % 1440;
 			if (after === 0 || after > window) continue;
-			const date = todayIn(a.timeZone, a.dayStart, new Date(from.getTime() + after * 60_000));
-			if (src.sent(h.id, date) || !open(src, h.id, date)) continue;
-			out.push(due(a.id, h, date, false, `${h.id}@${date}`));
+			const moment = new Date(base + after * 60_000);
+			const date = todayIn(a.timeZone, a.dayStart, moment);
+			const sent = src.sent(h.id, date);
+			const moved = !!sent && sentBefore(sent, moment);
+			if ((sent && !moved) || !open(src, h.id, date)) continue;
+			out.push(due(a.id, h, date, false, moved ? `${h.id}@${date}@${time}` : `${h.id}@${date}`, sent));
 		}
 	}
 	return out;
 }
+
+/** It went out before `moment`, its time now: the time was moved later since. */
+const sentBefore = (s: Sent, moment: Date) => !!s.sentAt && Date.parse(s.sentAt) < moment.getTime();
 
 const open = (src: DueSource<DueHabit>, habitId: string, date: string) => {
 	const s = src.status(habitId, date);
 	return s === null || s === 'due';
 };
 
-const due = <H extends DueHabit>(accountId: string, h: H, date: string, again: boolean, key: string): Due<H> => ({
+const due = <H extends DueHabit>(accountId: string, h: H, date: string, again: boolean, key: string, prev: Sent | null): Due<H> => ({
 	accountId,
 	habit: h,
 	date,
 	again,
 	key,
+	prev,
 	msg: { title: h.name, body: reminderBody(h), url: '/', tag: `habit-${h.id}`, actions: reminderActions(h) }
 });
