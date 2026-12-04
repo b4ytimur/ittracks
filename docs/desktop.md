@@ -72,6 +72,10 @@ The update check asks GitHub for the newest release.
 
 To move your data from an ittracks server: download it there under **Settings → Data**, then restore it in the app.
 
+## Reporting a problem
+
+**Help › Report a Problem…** saves a report where you choose, shows it in your file manager and opens a new issue on GitHub in your browser, where you can attach it. The report is a zip with the app's versions, your system and the end of the two log files, with keys, secrets in links, email addresses and your user name taken out. Logs can still name your habits or pages, so look through it before you attach it. ittracks sends nothing itself. When the app closed without quitting, the next start offers the same report, and so does the window ittracks shows when it can't start.
+
 ## Removing ittracks
 
 - **Mac**: drag ittracks from Applications to the Bin.

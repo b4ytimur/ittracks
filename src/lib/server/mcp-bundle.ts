@@ -8,7 +8,7 @@
 // script finds the app on this computer itself (its port can change).
 import script from '../../../static/ittracks-mcp.mjs?raw';
 import icon from '../../../static/icon-512.png?inline';
-import { zip } from './zip';
+import { zip } from '#lib/zip.js';
 
 const SCRIPT = 'server/ittracks-mcp.mjs';
 const SITE = 'https://github.com/b4ytimur/ittracks';

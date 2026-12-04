@@ -5,11 +5,13 @@ productName: ittracks dev
 directories:
   output: desktop/dist
 # The shell, the server bundle and the server's runtime dependencies (package.json
-# "dependencies", added by electron-builder). Source maps stay out.
+# "dependencies", added by electron-builder). Source maps stay out. The shell shares one file with
+# the server: the zip writer its problem report uses.
 files:
   - package.json
   - desktop/*.js
   - "!desktop/*.test.js"
+  - src/lib/zip.js
   - server-build/**
   - "!**/*.map"
 # The server reads ./drizzle from its working directory, which can't be inside the asar.

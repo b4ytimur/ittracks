@@ -4,7 +4,7 @@
 // module with its own inputs; this file only decides the order and passes values between them.
 import { app, BrowserWindow, dialog, Menu, nativeImage, Notification, powerMonitor, session, shell } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
-import { accessSync, constants, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -19,6 +19,7 @@ import { EXIT, QUIT, startServer } from './server-host.js';
 import { erasedNotice, eraseConfirm, fatalDialog, newestCopy, restoreConfirm } from './dialogs.js';
 import { restoreFiles } from './restore.js';
 import { eraseFiles } from './erase.js';
+import { closedUnexpectedly, issueUrl, reportAsk, reportName, reportZip } from './report.js';
 import { createUpdater, updatePolicy } from './updater.js';
 import { menuRows, toTemplate } from './menu.js';
 import { openLog } from './log.js';
@@ -35,7 +36,7 @@ const home = homedir();
 const pkg = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'));
 const id = IDENTITY[channelOf(pkg)];
 const SITE = String(pkg.homepage ?? 'https://github.com/b4ytimur/ittracks').replace(/\/$/, '');
-const LINKS = { docs: `${SITE}/blob/main/docs/README.md`, report: `${SITE}/issues/new`, download: `${SITE}/releases` };
+const LINKS = { docs: `${SITE}/blob/main/docs/README.md`, download: `${SITE}/releases` };
 
 /** --name=value, honoured only by builds whose identity allows it (dev and e2e). @param {string} name */
 const testArg = (name) => (id.dataRoot ? (process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? null) : null);
@@ -80,6 +81,8 @@ function run() {
 	const sessionHash = createHash('sha256').update(token).digest('hex');
 	const proof = randomBytes(32).toString('base64url');
 	const migrationsDir = app.isPackaged ? join(process.resourcesPath, 'drizzle') : join(app.getAppPath(), 'drizzle');
+	// Written at every ready and removed at every quit: still here, the last run ended without quitting.
+	const closedBefore = existsSync(paths.discovery);
 
 	/** @type {import('./server-host.js').ServerHandle | null} */
 	let server = null;
@@ -220,6 +223,50 @@ function run() {
 		app.exit(0);
 	}
 
+	/** What a problem report and its issue say about this app and this computer. @returns {import('./report.js').About} */
+	function about() {
+		return { app: version, channel: channelOf(pkg), versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node }, platform: os, system: process.getSystemVersion(), arch: process.arch, schema: cfg.lastGood?.schema ?? null };
+	}
+
+	/** Asks, saves the report where the person picks and shows it, then opens a new issue on GitHub. */
+	async function reportProblem() {
+		const { response } = await dialog.showMessageBox({ type: 'info', ...reportAsk });
+		if (response !== 0) return;
+		log('[report] saving a problem report');
+		const a = about();
+		const readLog = (/** @type {string} */ name) => {
+			try {
+				return readFileSync(join(paths.logs, name), 'utf8');
+			} catch {
+				return null;
+			}
+		};
+		const saved = await saveFile(reportName(), () => reportZip({ about: a, readLog, home }), [{ name: 'Zip files', extensions: ['zip'] }]);
+		if (saved) void shell.openExternal(issueUrl(SITE, a));
+	}
+
+	/**
+	 * The Save dialog, then the file written and shown in the file manager. The bytes are made only
+	 * once a place is picked.
+	 * @param {string} name  the suggested file name, in the Downloads folder
+	 * @param {() => Uint8Array} bytes
+	 * @param {Electron.FileFilter[]} filters
+	 * @returns {Promise<string | null>} where it was saved, or null
+	 */
+	async function saveFile(name, bytes, filters) {
+		const { canceled, filePath } = await dialog.showSaveDialog({ defaultPath: join(downloadsDir(), name), filters });
+		if (canceled || !filePath) return null;
+		try {
+			writeFileSync(filePath, bytes());
+		} catch (e) {
+			log(`[save] ${String(e)}`);
+			dialog.showErrorBox('The file was not saved', String(/** @type {Error} */ (e)?.message ?? e));
+			return null;
+		}
+		shell.showItemInFolder(filePath);
+		return filePath;
+	}
+
 	/** Asks, then puts a copy back: from Settings › Backups (a file it listed), the menu or a dialog (a file picked here). @param {string | null} file */
 	async function restoreBackup(file) {
 		let source = file;
@@ -290,7 +337,8 @@ function run() {
 			}
 			if (action === 'showData') void shell.openPath(paths.data);
 			if (action === 'showLogs') void shell.openPath(paths.logs);
-			if (action === 'report' || action === 'download') void shell.openExternal(LINKS[action]);
+			if (action === 'report') await reportProblem();
+			if (action === 'download') void shell.openExternal(LINKS.download);
 			if (action === 'previous') void shell.openExternal(`${SITE}/releases/tag/v${lastGood}`);
 		}
 	}
@@ -456,6 +504,7 @@ function run() {
 					if (action === 'showData') void shell.openPath(paths.data);
 					else if (action === 'showLogs') void shell.openPath(paths.logs);
 					else if (action === 'restore') void restoreBackup(null);
+					else if (action === 'report') void reportProblem();
 					else void shell.openExternal(LINKS[action]);
 				})
 			)
@@ -468,6 +517,7 @@ function run() {
 		});
 		if (!hidden) showWindow();
 		await start();
+		if (closedBefore && phase === 'running' && !hidden && !probeOut) void dialog.showMessageBox({ type: 'info', ...closedUnexpectedly }).then(({ response }) => response === 0 && reportProblem());
 		if (policy) {
 			try {
 				const { autoUpdater } = createRequire(import.meta.url)('electron-updater');

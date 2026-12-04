@@ -14,7 +14,7 @@ import { getConfig } from '../config';
 import * as s from '../db/schema';
 import { upgradeOptionIds } from '../db/upgrade';
 import { getSettings } from '../settings';
-import { zip } from '../zip';
+import { zip } from '#lib/zip.js';
 import { describeSchedule } from '#lib/describe.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
 import { ActionError, requireScope, type Actor } from './actor';
