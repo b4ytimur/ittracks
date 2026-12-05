@@ -23,7 +23,7 @@ Each habit that is due has one control: the usual way to log it on the button, a
 | Button | Does |
 | --- | --- |
 | **Done** | A habit with nothing to fill in: marks it done. A habit with Tasks and **One-tap Done** on: logs your targets. One-tap Done comes before **Same as last** |
-| **+1**, **+5 min**, **+2.5 kg**… | A habit with one number to reach (glasses of water, minutes read): counts one step toward the target. The step is the field's **+/− step** |
+| **+1**, **+5 min**, **+2.5 kg**… | A habit with one number to reach (glasses of water, minutes read): counts one step toward the target. The step is the field's **+/− step**. Offline, each tap waits on the device and counts once it syncs, never twice |
 | **Log** | Opens the log screen |
 | **Same as last** | Copies your last log and finishes it, with Undo. A Task that log left empty stays empty. Shown when that log has values to repeat, or one tick; a log of only ticked steps (a morning and an evening dose) or of readings that start blank opens with **Log** instead |
 | **Resume** | A log you started and haven't finished |

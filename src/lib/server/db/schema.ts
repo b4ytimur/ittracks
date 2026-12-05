@@ -646,6 +646,24 @@ export const apiToken = sqliteTable('api_token', {
 });
 
 /**
+ * Taps whose effect adds up (a +1), by the id the device made when it was tapped, with the answer
+ * the first one got. A save sent again because no answer came is answered from here and counts
+ * once (src/lib/server/ops.ts). Kept 90 days; never synced.
+ */
+export const opApplied = sqliteTable(
+	'op_applied',
+	{
+		id: text('id').primaryKey(),
+		accountId: text('account_id')
+			.notNull()
+			.references(() => account.id, { onDelete: 'cascade' }),
+		appliedAt: integer('applied_at', { mode: 'timestamp_ms' }).notNull(),
+		result: text('result', { mode: 'json' }).$type<unknown>()
+	},
+	(t) => [index('op_applied_at').on(t.appliedAt)]
+);
+
+/**
  * Append-only log of what happened (a habit done, a value logged, a slip), whoever did it:
  * the app, a key, a quick-log link or the MCP server. Webhooks and feeds will read from it.
  * habitId has no foreign key on purpose: history outlives a deleted habit.

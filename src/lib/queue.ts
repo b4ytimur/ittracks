@@ -55,6 +55,9 @@ const field = (fields: [string, string][], k: string) => fields.find(([f]) => f 
  * of another Slot in the same log is kept.
  */
 export const keyOf = (q: Pick<Queued, 'url' | 'fields'>) => {
+	// A tap whose effect adds up (a +1) carries its own id and replaces nothing: each one counts.
+	const op = field(q.fields, 'op');
+	if (op) return `${q.url}|op:${op}`;
 	const slot = field(q.fields, 'slot');
 	return q.url + '|' + (field(q.fields, 'occurrence') ?? field(q.fields, 'habit') ?? field(q.fields, 'date') ?? '') + (slot === undefined ? '' : `|${slot}`);
 };

@@ -6,9 +6,16 @@ import { online } from './reachability';
 
 export function queueable(
 	label: string,
-	opts: { onQueued?: () => void; after?: (result: ActionResult) => void; reset?: boolean } = {}
+	opts: {
+		onQueued?: () => void;
+		after?: (result: ActionResult) => void;
+		reset?: boolean;
+		/** Its effect adds up (a +1): each tap gets an id, so it counts once however often it is sent, and two taps count twice. */
+		adds?: boolean;
+	} = {}
 ): SubmitFunction {
 	return ({ action, formData, cancel }) => {
+		if (opts.adds) formData.set('op', crypto.randomUUID());
 		const fields = () => [...formData.entries()].map(([k, v]) => [k, String(v)] as [string, string]);
 		const url = action.pathname + action.search;
 		if (!online()) {
