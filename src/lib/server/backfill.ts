@@ -102,7 +102,7 @@ export function occurrenceOn(accountId: string, h: HabitRow, date: string, chose
 	if (existing) {
 		if (pick && pick !== existing.variantId && existing.status !== 'done' && !entryCount(existing.id)) {
 			db.update(occurrence)
-				.set({ variantId: pick, picks: pickForVariant(accountId, pick) })
+				.set({ variantId: pick, picks: pickForVariant(accountId, pick, existing) })
 				.where(eq(occurrence.id, existing.id))
 				.run();
 			return rowOn(h.id, date)!;
@@ -148,7 +148,7 @@ export function replanToday(accountId: string, habitId: string, schedule: Schedu
 	const after = dueOn(schedule as Schedule, history(habitId, today), today);
 	if (after === before) return;
 	if (!after) db.delete(occurrence).where(eq(occurrence.id, occ.id)).run();
-	else db.update(occurrence).set({ variantId: after, picks: pickForVariant(accountId, after) }).where(eq(occurrence.id, occ.id)).run();
+	else db.update(occurrence).set({ variantId: after, picks: pickForVariant(accountId, after, occ) }).where(eq(occurrence.id, occ.id)).run();
 }
 
 /**
