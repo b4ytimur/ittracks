@@ -102,21 +102,23 @@
 
 	/** Actions taken offline, shown as done until they sync. */
 	let pending = $state<Record<string, 'done' | 'skipped'>>({});
-	/** Logs finished offline and still waiting in the outbox count as done here. */
-	const queuedDone = $derived(
-		new Set(
-			outbox.items.flatMap((q) => {
+	/**
+	 * Logs finished or skipped offline and still waiting in the outbox show that here. A +1 adds to
+	 * the count and finishes nothing by itself, so the habit stays open for the next tap.
+	 */
+	const queuedStatus = $derived(
+		new Map(
+			outbox.items.flatMap((q): [string, 'done' | 'skipped'][] => {
 				if (q.refused) return [];
 				const occ = q.fields.find(([k]) => k === 'occurrence')?.[1];
-				if (occ && !q.url.includes('undo')) return [occ];
+				if (occ) return /undo|plus/.test(q.url) ? [] : [[occ, q.url.includes('skip') ? 'skipped' : 'done']];
 				const m = q.url.match(/^\/log\/([^/?]+)/);
 				const p = q.fields.find(([k]) => k === 'payload')?.[1];
-				return m && p?.includes('"finish":true') ? [m[1]] : [];
+				return m && p?.includes('"finish":true') ? [[m[1], 'done']] : [];
 			})
 		)
 	);
-	const statusOf = (o: { id: string; status: string }): string =>
-		pending[o.id] ?? (queuedDone.has(o.id) && isOpen(o.status) ? 'done' : o.status);
+	const statusOf = (o: { id: string; status: string }): string => pending[o.id] ?? (isOpen(o.status) ? queuedStatus.get(o.id) : undefined) ?? o.status;
 	/** Still to log: due, or on a past day missed (it can be logged after the fact). */
 	const isOpen = (st: string) => st === 'due' || st === 'missed';
 	/** The last minute of a day that starts at `start`: a past day's timeline ends there, all of it past. */
@@ -198,6 +200,7 @@
 	/** +1 from Today: count one more toward the target, with Undo taking that tap back. */
 	const plus = (occurrenceId: string, name: string) =>
 		queueable(`${name}`, {
+			adds: true,
 			onQueued: () => showToast(`Counted for ${name}. It will sync when you're back online.`),
 			after: (result) => {
 				if (result.type !== 'success') return;

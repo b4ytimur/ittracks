@@ -15,6 +15,7 @@ import { daysData } from '#lib/server/days.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import type { Level } from '#lib/engine/streak.ts';
 import { ownedHabit, ownedOccurrence } from '#lib/server/owned.ts';
+import { once } from '#lib/server/ops.ts';
 import { headlineTexts } from '#lib/server/stats.ts';
 import { startFrom, unloggedOn, windowFor } from '#lib/server/backfill.ts';
 import { isRealDate, logWindow } from '#lib/engine/backfill.ts';
@@ -187,7 +188,8 @@ export const actions: Actions = {
 		const by = field(f, 'by') === '-1' ? -1 : 1;
 		const actor = actorOf(locals, cookies);
 		return answer(() => {
-			const r = onDay(actor, o.occ, () => plusOcc(actor, o.occ, by));
+			// Sent again by the outbox when no answer came: the same tap counts once.
+			const r = once(locals.account!.id, field(f, 'op'), () => onDay(actor, o.occ, () => plusOcc(actor, o.occ, by)));
 			if (!r) return fail(400, { error: `${o.habit.name} has no single number to count.` });
 			return {
 				plus: { occurrence: o.occ.id, habit: o.habit.name, by, ...r },
