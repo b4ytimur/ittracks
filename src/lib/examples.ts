@@ -96,15 +96,34 @@ export const EXAMPLES = {
 	/** A template's description for the person adding it. */
 	templateAbout: ['Who it is for and how it works', 'What it builds, week by week', 'Why it works, in two lines', 'What a first week looks like'],
 	/** A search across the Gallery. */
-	gallerySearch: ['reading', 'walking', 'sleep', 'water', 'journal', 'stretch']
+	gallerySearch: ['reading', 'walking', 'sleep', 'water', 'journal', 'stretch'],
 
 	// ---- More for the habit screens (keep each block's own) ----
 	//
 	//
 
 	// ---- More for the Task and Library screens (keep each block's own) ----
-	//
-	//
+	/** A Choice's options, a few that go together, joined with " · ". */
+	optionSet: ['Great · Okay · Low', 'Easy · Medium · Hard', 'Yes · Partly · No', 'At home · Outside · Elsewhere', 'Alone · With others', 'Calm · Busy · Rushed'],
+	/** What a Number field holds, and what a Count counts. */
+	numberThing: ['distance', 'money', 'temperature', 'weight', 'height', 'a score'],
+	countThing: ['pages', 'glasses', 'reps', 'steps', 'words', 'laps'],
+	/** A unit for a Number field, and for a Count. */
+	unitNumber: ['km', 'kg', '€', '°C', 'cm', 'mi'],
+	unitCount: ['pages', 'reps', 'glasses', 'words', 'laps', 'cups'],
+	/** A Choice's numbers, as a scale. */
+	scoreScale: ['Great 5 to Low 1', 'Easy 1 to Hard 3', 'energy 1 to 5', 'Yes 1, No 0'],
+	/** A number that adds up over a day, and one that a second log replaces. */
+	addsUp: ['glasses of water', 'pages read', 'minutes outside', 'cups of tea', 'steps'],
+	replaces: ['a resting pulse', 'a sleep score', 'a room temperature', 'a weigh-in', 'a mood rating'],
+	/** A long text field's starter text. */
+	starter: ['## Wins\n\n## Lessons', '## What happened\n\n## What I noticed', '## Today\n\n## Tomorrow', '## Grateful for\n\n## Next step', '## Done\n\n## Still open'],
+	/** A Task's own words for one row, several, and the clock between two, joined with " · ". */
+	rowWords: ['set · sets · Rest', 'lap · laps · Breathe', 'round · rounds · Break', 'page · pages · Pause', 'take · takes · Break'],
+	/** What a Task's How to can hold. */
+	howTo: ['steps to follow, a link, what to watch for', 'what to have ready, a link to a guide', 'a reminder of how, a short checklist', 'form cues, a link to a video, a warm-up'],
+	/** What Tasks inside another one can be. */
+	partsOf: ['the stations of a circuit', 'the pieces of a practice session', 'the chapters of a study block', 'the rooms of a cleaning round'],
 
 	// ---- More for the log screens (keep each block's own) ----
 	//

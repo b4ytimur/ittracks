@@ -2,7 +2,7 @@ import { userToday } from '#lib/server/today.ts';
 import { trash } from '#lib/server/trash.ts';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { rowWords, type TaskForm } from '#lib/forms.ts';
+import { firstError, rowWords, type TaskForm } from '#lib/forms.ts';
 import {
 	libraryForParts,
 	duplicateTask,
@@ -15,10 +15,12 @@ import { taskLoggedLists } from '#lib/server/history.ts';
 import { appActor } from '#lib/server/core/actor.ts';
 import type { UnitChoice } from '#lib/units.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
-import { listCollections } from '#lib/server/repo/collections.ts';
-import { getPacks, getTaskTypes, saveSettings } from '#lib/server/settings.ts';
+import { listCollections, saveCollection } from '#lib/server/repo/collections.ts';
+import { addTag, listTags } from '#lib/server/repo/tags.ts';
+import { getGroupings, getPacks, getTaskTypes, saveSettings } from '#lib/server/settings.ts';
 import { ownTypes } from '#lib/server/settings-patch.ts';
-import { metricTypes } from '#lib/metric-types.ts';
+import { groupTable } from '#lib/groupings.ts';
+import { fieldsSaid, taskTypeSchema, typeKeyFor } from '#lib/task-types.ts';
 import { db } from '#lib/server/db/index.ts';
 import { task } from '#lib/server/db/schema.ts';
 import { and, eq } from 'drizzle-orm';
@@ -56,11 +58,22 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 	const isNew = params.id === 'new';
 	const form = isNew ? blank() : getTaskForm(accountId, params.id);
 	if (!form) error(404, 'Task not found');
+	const collections = listCollections(accountId);
 	if (isNew) {
 		const area = url.searchParams.get('area');
 		if (area) form.areaId = area;
-		const c = url.searchParams.get('collection');
-		if (c) form.collectionIds = [c];
+		const c = collections.find((x) => x.id === url.searchParams.get('collection'));
+		// A hand-picked one takes the new Task in; a smart one gives it its tags (at a middle level) and Area, so it matches.
+		if (c && !c.filter) form.collectionIds = [c.id];
+		if (c?.filter) {
+			const where = Object.fromEntries(listTags(accountId).map((t) => [t.name.toLowerCase(), t.grouping]));
+			const table = groupTable(getGroupings(accountId), where);
+			form.tags = c.filter.tags.map((name) => {
+				const levels = table.of(name).levels.filter((l) => !l.off);
+				return { name, level: levels[Math.floor(levels.length / 2)]?.id ?? 1 };
+			});
+			if (c.filter.areaId) form.areaId = c.filter.areaId;
+		}
 	}
 	const row = isNew
 		? null
@@ -74,8 +87,11 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 		deleteAfter: row?.gone?.getTime() ?? null,
 		allTags: listTagNames(accountId),
 		areas: listAreas(accountId),
-		collections: listCollections(accountId).filter((c) => !c.filter),
+		/** Every Collection: hand-picked ones can be chosen, smart ones are named. */
+		collections: collections.map((c) => ({ id: c.id, name: c.name, parentId: c.parentId, smart: !!c.filter })),
 		types: getTaskTypes(accountId),
+		/** Types of one's own (packs' too), which a save can replace. */
+		ownTypes: ownTypes(accountId).map(({ key, name }) => ({ key, name })),
 		usage: isNew ? null : (taskUsage(accountId).get(params.id) ?? { habits: [], inside: [], lastLogged: null, timesLogged: 0 }),
 		/** Fields with logged values, parts with logs under them and options picked: the history policies guard their edits. */
 		logged: isNew ? { metrics: [] as string[], parts: [] as string[], options: [] as string[] } : taskLoggedLists(params.id),
@@ -88,25 +104,20 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 /** The editor's pick per Metric id for a unit change on a field with logged values. */
 const unitChoice = z.record(z.string().uuid(), z.enum(['convert', 'relabel']));
 
+/** A Task's fields as a type: the type's own shape, with no key or description yet, and the type it replaces, if one. */
 const savedType = z.object({
-	name: z.string().trim().min(1).max(40),
-	restTimerEnabled: z.boolean(),
-	words: z.object({ rowOne: z.string().max(20), rowMany: z.string().max(20), betweenName: z.string().max(20) }).optional(),
-	metrics: z
-		.array(
-			z.object({
-				name: z.string().trim().min(1).max(120),
-				type: z.enum(metricTypes),
-				unit: z.string().max(20),
-				repeats: z.boolean(),
-				times: z.boolean().optional(),
-				better: z.literal('less').optional(),
-				sameDay: z.literal('replace').optional(),
-				step: z.number().positive().nullable()
-			})
-		)
-		.max(20)
+	replace: z.string().max(60).nullable().default(null),
+	type: taskTypeSchema.omit({ key: true, description: true })
 });
+
+const field = async (request: Request, name: string) => String((await request.formData()).get(name) ?? '');
+const parse = (s: string): unknown => {
+	try {
+		return JSON.parse(s);
+	} catch {
+		return null;
+	}
+};
 
 export const actions: Actions = {
 	save: async ({ request, locals, params, url, cookies }) => {
@@ -126,12 +137,13 @@ export const actions: Actions = {
 		if ('notFound' in r) error(404, 'Task not found');
 		if ('error' in r) return fail(400, { error: r.error });
 		const back = url.searchParams.get('back');
-		redirect(303, back && back.startsWith('/') && !back.startsWith('//') ? back : '/library');
+		// A new Task opens on its own page, where every line saves by itself: tags, How to and Collections often come second.
+		redirect(303, back && back.startsWith('/') && !back.startsWith('//') ? back : editing ? '/library' : `/library/${r.id}`);
 	},
-	/** Keep the history, hide it from the Library and pickers. */
+	/** Keep the history, hide it from the Library and pickers. The page stays, saying so, with Undo in the band. */
 	archive: ({ locals, params }) => {
-		setTaskArchived(locals.account!.id, params.id, true);
-		redirect(303, '/library');
+		if (!setTaskArchived(locals.account!.id, params.id, true)) return fail(404, { error: 'No such Task' });
+		return { archived: true };
 	},
 	unarchive: ({ locals, params }) => {
 		setTaskArchived(locals.account!.id, params.id, false);
@@ -142,29 +154,68 @@ export const actions: Actions = {
 		if (!id) error(404, 'Task not found');
 		redirect(303, `/library/${id}`);
 	},
-	/** Save the current Metrics as a Task type of your own. */
+	/** Save the current fields as a Task type of one's own: a new one, or in place of one of one's own. */
 	saveType: async ({ request, locals }) => {
-		let json: unknown;
-		try {
-			json = JSON.parse(String((await request.formData()).get('type')));
-		} catch {
-			return fail(400, { error: 'Could not read the type.' });
+		const parsed = savedType.safeParse(parse(await field(request, 'type')));
+		if (!parsed.success) {
+			const at = parsed.error.issues[0]?.path ?? [];
+			const typeError =
+				at.length === 4 && at[1] === 'metrics' && at[3] === 'name'
+					? 'Not saved: name every field first, since a type keeps its fields by name.'
+					: at.join('.') === 'type.name'
+						? 'Not saved: give the type a name of 40 characters or fewer.'
+						: `Not saved: ${firstError(parsed.error)}`;
+			return fail(400, { typeError });
 		}
-		const parsed = savedType.safeParse(json);
-		if (!parsed.success) return fail(400, { error: 'Give the type a name and at least one valid field.' });
 		const accountId = locals.account!.id;
-		const t = parsed.data;
-		const key = `user-${t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-		const type = {
-			key,
-			name: t.name,
-			description: t.metrics.map((m) => m.name).join(', ') || 'Just done',
-			restTimerEnabled: t.restTimerEnabled,
-			...(t.words ? { words: t.words } : {}),
-			metrics: t.metrics.map((m) => ({ ...m, unit: m.unit }))
-		};
-		saveSettings(accountId, { taskTypes: [...ownTypes(accountId).filter((x) => x.key !== key), type].slice(-60), packs: getPacks(accountId) });
-		return { typeSaved: t.name };
+		const own = ownTypes(accountId);
+		const { type: t, replace } = parsed.data;
+		const key = replace && own.some((x) => x.key === replace) ? replace : typeKeyFor(t.name, own);
+		const was = own.find((x) => x.key === key) ?? null;
+		const type = { ...t, key, description: fieldsSaid(t) };
+		saveSettings(accountId, { taskTypes: [...own.filter((x) => x.key !== key), type].slice(-60), packs: getPacks(accountId) });
+		return { typeSaved: t.name, key, was };
+	},
+	/** Take a saved type back: gone, or as it was before it was replaced. */
+	undoType: async ({ request, locals }) => {
+		const body = z.object({ key: z.string().min(1).max(60), was: taskTypeSchema.nullable() }).safeParse(parse(await field(request, 'payload')));
+		if (!body.success) return fail(400, { error: 'Not a type to take back.' });
+		const accountId = locals.account!.id;
+		const own = ownTypes(accountId).filter((x) => x.key !== body.data.key);
+		saveSettings(accountId, { taskTypes: body.data.was ? [...own, body.data.was] : own, packs: getPacks(accountId) });
+		return { undone: true };
+	},
+	/** A hand-picked Collection, made from a Task's Collections line by its name. */
+	newCollection: async ({ request, locals }) => {
+		const name = (await field(request, 'name')).trim();
+		if (!name) return fail(400, { error: 'Name the Collection.' });
+		if (name.length > 60) return fail(400, { error: 'Keep the name to 60 characters or fewer.' });
+		const id = saveCollection(locals.account!.id, null, { name, parentId: null, filter: null, taskIds: [] });
+		return { id, name };
+	},
+	/** A new tag in the grouping picked for it, before a Task links it; one already there (any case) is used as it is spelt. */
+	tagIn: async ({ request, locals }) => {
+		const f = await request.formData();
+		const name = String(f.get('name') ?? '').trim().slice(0, 40);
+		const accountId = locals.account!.id;
+		const had = listTags(accountId).find((t) => t.name.toLowerCase() === name.toLowerCase());
+		if (had) return { name: had.name };
+		const r = addTag(accountId, name, String(f.get('grouping') ?? ''));
+		if ('error' in r) return fail(r.status, { error: r.error });
+		return { name };
+	},
+	/** A new Library Task with only a name, made from the parts picker to go inside this one. */
+	quickTask: async ({ request, locals, cookies }) => {
+		const name = (await field(request, 'name')).trim();
+		const r = saveTaskChecked(appActor(locals.account!.id, cookies.get('tz')), null, { ...blank(), name });
+		if ('error' in r) return fail(400, { error: r.error });
+		return { id: r.id, name: r.name };
+	},
+	/** Another Task's fields, whole, for Copy fields from. */
+	fieldsOf: async ({ request, locals }) => {
+		const f = getTaskForm(locals.account!.id, await field(request, 'id'));
+		if (!f) return fail(404, { error: 'That Task is gone.' });
+		return { name: f.name, metrics: f.metrics };
 	},
 	delete: ({ locals, params, cookies }) => {
 		const deleted = trash(locals.account!.id, 'task', params.id, userToday(locals.account!.id, cookies.get('tz')));

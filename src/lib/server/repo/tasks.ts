@@ -65,14 +65,26 @@ export function listTasks(accountId: string, opts: { archived?: boolean; /** Als
 	}));
 }
 
+/** Every tag's name, once: two spelt the same but for case (from before a Task matched them so) show as the first. */
 export function listTagNames(accountId: string): string[] {
+	const seen = new Set<string>();
 	return db
 		.select({ name: tag.name })
 		.from(tag)
 		.where(eq(tag.accountId, accountId))
 		.orderBy(asc(tag.name))
 		.all()
-		.map((t) => t.name);
+		.map((t) => t.name)
+		.filter((n) => !seen.has(n.toLowerCase()) && !!seen.add(n.toLowerCase()));
+}
+
+/**
+ * The tag a Task's tag of this name links to: the one spelt exactly so, else one spelt the same but for case, so
+ * "core" on a Task joins "Core" instead of making a second tag. Null when there is none yet.
+ */
+export function findTag<T extends { name: string }>(tags: readonly T[], name: string): T | null {
+	const low = name.trim().toLowerCase();
+	return tags.find((t) => t.name === name.trim()) ?? tags.find((t) => t.name.toLowerCase() === low) ?? null;
 }
 
 /** A Task as the editor needs it, or null if it is not this account's. */
@@ -303,20 +315,18 @@ export function saveTask(
 			: [];
 		for (const c of picked) tx.insert(collectionTask).values({ collectionId: c.id, taskId }).run();
 
-		// Tags: create any new names, then replace this Task's links.
+		// Tags: create any new names, then replace this Task's links. A name matches a tag in any case, as Settings does.
 		tx.delete(taskTag).where(eq(taskTag.taskId, taskId)).run();
 		const seen = new Set<string>();
+		const tags = f.tags.length ? tx.select().from(tag).where(eq(tag.accountId, accountId)).all() : [];
 		for (const t of f.tags) {
 			const key = t.name.toLowerCase();
 			if (seen.has(key)) continue;
 			seen.add(key);
-			let tagRow = tx
-				.select()
-				.from(tag)
-				.where(and(eq(tag.accountId, accountId), eq(tag.name, t.name)))
-				.get();
+			let tagRow = findTag(tags, t.name);
 			if (!tagRow) {
 				tagRow = tx.insert(tag).values({ id: randomUUID(), accountId, name: t.name }).returning().get();
+				tags.push(tagRow);
 			}
 			tx.insert(taskTag).values({ taskId, tagId: tagRow.id, level: t.level }).run();
 		}

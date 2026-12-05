@@ -4,7 +4,8 @@ import { db } from '#lib/server/db/index.ts';
 import { metric, task, taskPart } from '#lib/server/db/schema.ts';
 import { userToday } from '#lib/server/today.ts';
 import { effectiveUnit } from '#lib/units.ts';
-import { listTagNames, listTasks, renameTask, setTaskArchived, taskUsage } from '#lib/server/repo/tasks.ts';
+import { duplicateTask, listTagNames, listTasks, renameTask, setTaskArchived, taskUsage } from '#lib/server/repo/tasks.ts';
+import { trash } from '#lib/server/trash.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import { collectionTasks, listCollections } from '#lib/server/repo/collections.ts';
 import { getViews } from '#lib/server/settings.ts';
@@ -57,7 +58,7 @@ export const load: PageServerLoad = ({ locals, url, cookies }) => {
 	};
 };
 
-/** A Task's ⋯ on the list: rename and archive in place, the same as the Task editor does. */
+/** A Task's ⋯ on the list: rename, archive, duplicate and delete in place, the same as the Task editor does. */
 export const actions: Actions = {
 	rename: async ({ request, locals }) => {
 		const f = await request.formData();
@@ -74,5 +75,18 @@ export const actions: Actions = {
 		const id = String((await request.formData()).get('id') ?? '');
 		if (!setTaskArchived(locals.account!.id, id, false)) return fail(404, { error: 'No such Task' });
 		return { unarchived: id };
+	},
+	/** A copy beside it, with its fields, tags and Collections; it says the copy, for its name box and its Undo. */
+	duplicate: async ({ request, locals }) => {
+		const accountId = locals.account!.id;
+		const copy = duplicateTask(accountId, String((await request.formData()).get('id') ?? ''));
+		if (!copy) return fail(404, { error: 'That Task is gone' });
+		return { id: copy, name: listTasks(accountId).find((t) => t.id === copy)?.name ?? '' };
+	},
+	/** Delete with its logs, put back with Undo until a day later (src/lib/server/trash.ts). */
+	delete: async ({ request, locals, cookies }) => {
+		const accountId = locals.account!.id;
+		const deleted = trash(accountId, 'task', String((await request.formData()).get('id') ?? ''), userToday(accountId, cookies.get('tz')));
+		return deleted ? { deleted } : fail(404, { error: 'That Task is gone' });
 	}
 };

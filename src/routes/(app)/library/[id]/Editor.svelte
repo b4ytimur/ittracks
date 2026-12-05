@@ -1,9 +1,17 @@
 <script lang="ts">
-	import { ex, exList } from '#lib/turn.svelte.ts';
+	import { ex, exList, turnNow } from '#lib/turn.svelte.ts';
+	import { pick as turnPick } from '#lib/examples.ts';
+	import { TASK_REST_LINES } from '#lib/hints/task.ts';
+	import Hint from '#lib/ui/Hint.svelte';
+	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
+	import Segmented from '#lib/ui/Segmented.svelte';
+	import CollectionChips from './CollectionChips.svelte';
 	import { metricTypes } from '#lib/metric-types.ts';
 	import CardGrid from '#lib/stats/ui/CardGrid.svelte';
-	import { tick, untrack, type Snippet } from 'svelte';
-	import { beforeNavigate } from '$app/navigation';
+	import { onDestroy, tick, untrack, type Snippet } from 'svelte';
+	import { beforeNavigate, goto, refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import type { ActionResult, SubmitFunction } from '$app/forms';
 	import type { ActionData, PageData } from './$types';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
 	import * as W from '#lib/detail/words.ts';
@@ -12,13 +20,13 @@
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import type { Way } from '#lib/ui/MenuButton.svelte';
-	import { dismiss, showToast } from '#lib/toast.svelte.ts';
+	import { dismiss, runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { enhance } from '#lib/enhance.ts';
 	import { deleteHere, goneAt } from '#lib/undelete.ts';
 	import { noteDefaults, rowWords, type MetricForm, type TaskForm } from '#lib/forms.ts';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import OptionList from '#lib/OptionList.svelte';
-	import { defaultStep, metricsFromType, type TaskType } from '#lib/task-types.ts';
+	import { defaultStep, freshFields, metricsFromType, typeFromTask, type TaskType } from '#lib/task-types.ts';
 	import { blocked } from '#lib/rules/core.ts';
 	import { checkTask, checkTaskPast, metricPast, metricRules, readyToSave, taskRules, unfinishedMetric } from '#lib/rules/task.ts';
 	import { allowedNow, lockedNow } from '#lib/rules/history.ts';
@@ -42,6 +50,11 @@
 	} = $props();
 	/** Areas made from the Area line, until the page's data has them. */
 	let madeAreas = $state<{ id: string; name: string }[]>([]);
+	/** Collections made from the Collections line, and Library Tasks made from the parts picker, likewise. */
+	let madeCollections = $state<PageData['collections']>([]);
+	let madeTasks = $state<PageData['library']>([]);
+	let alive = true;
+	onDestroy(() => (alive = false));
 
 	// The editor works on a local copy; the whole thing is sent as JSON on save.
 	let t = $state<TaskForm>(untrack(() => structuredClone(data.task)));
@@ -61,7 +74,8 @@
 	const isLogged = (id: string) => data.logged.metrics.includes(id);
 	/** A part with anything logged under it: removing it archives it, so past logs keep their place. */
 	const partLogged = (id: string) => data.logged.parts.includes(id);
-	const choiceOf = (id: string) => data.library.find((l) => l.id === id);
+	const library = $derived([...data.library, ...madeTasks.filter((m) => !data.library.some((l) => l.id === m.id))]);
+	const choiceOf = (id: string) => library.find((l) => l.id === id);
 	const numericType = (type: string) => type === 'number' || type === 'count' || type === 'duration';
 	let addPart = $state('');
 	function addLibraryPart(taskId: string) {
@@ -69,12 +83,14 @@
 		const id = crypto.randomUUID();
 		t.parts.push({ kind: 'task', id, taskId, sets: null, targets: {}, minTargets: {}, stretchTargets: {} });
 		addPart = '';
+		retireHint('task-parts');
 		void focusOn(`${rowOf(id)} a`);
 	}
 	/** A new step, with focus in its name: typing goes there, not to the button again. */
 	function addStep() {
 		const id = crypto.randomUUID();
 		t.parts.push({ kind: 'step', id, name: '' });
+		retireHint('task-parts');
 		void focusOn(`${rowOf(id)} input`);
 	}
 	function setPartTarget(map: Record<string, number>, id: string, v: string) {
@@ -113,29 +129,52 @@
 		m.scores = next;
 	}
 	let newLevel = $state<number | null>(null);
-	/** A tag's levels, weakest first, with the one it has even when that is off the list. */
-	const levelsOf = (tag: string, has = 0) => groups().of(tag).levels.filter((l) => !l.off || l.id === has).reverse();
-	const levelNow = $derived(levelsOf(newTag).some((l) => l.id === newLevel) ? newLevel! : (levelsOf(newTag)[Math.floor(levelsOf(newTag).length / 2)]?.id ?? 1));
+	/** The levels on a list, strongest first as Settings shows them, with the one it has even when that is off the list. */
+	const onList = (levels: { id: number; name: string; off?: boolean }[], has = 0) => levels.filter((l) => !l.off || l.id === has);
+	const levelsOf = (tag: string, has = 0) => onList(groups().of(tag).levels, has);
+	/** The tag being typed as the account spells it, when it has it in any case: "core" joins "Core". */
+	const knownTag = $derived(data.allTags.find((x) => x.toLowerCase() === newTag.trim().toLowerCase()) ?? null);
+	/** Several groupings: a new tag is put in the one picked; one already there stays in its own. */
+	const groupings = $derived(groups().groupings);
+	let newGroup = $state('');
+	const groupNow = $derived(knownTag ? groups().of(knownTag) : (groupings.find((g) => g.id === newGroup) ?? groupings[0]));
+	const newLevels = $derived(onList(groupNow.levels));
+	const levelNow = $derived(newLevels.some((l) => l.id === newLevel) ? newLevel! : (newLevels[Math.floor(newLevels.length / 2)]?.id ?? 1));
+	let tagProblem = $state('');
 
+	/** The kinds of field, each with what it is for; the examples turn between visits. */
 	const typeLabels: Record<string, string> = {
-		number: 'Number (e.g. weight)',
-		count: 'Count (e.g. reps)',
-		duration: 'Duration (minutes)',
+		number: `Number (any decimal, such as ${ex('numberThing')})`,
+		count: `Count (whole numbers, such as ${ex('countThing')})`,
+		duration: 'Duration (minutes, hours or seconds)',
 		checkbox: 'Checkbox (done?)',
 		choice: 'Choice (pick one)',
 		text: 'Text (a word or a journal entry)'
 	};
 
-	function addTag() {
-		const name = newTag.trim();
-		if (!name || t.tags.some((g) => g.name.toLowerCase() === name.toLowerCase())) return;
+	async function addTag() {
+		const typed = newTag.trim();
+		if (!typed) return;
+		const name = knownTag ?? typed;
+		const at = t.tags.findIndex((g) => g.name.toLowerCase() === name.toLowerCase());
+		// Already on it: its level is what can change, so focus goes there.
+		if (at >= 0) return void focusOn(`#tag-level-${at}`);
+		tagProblem = '';
+		// A new name in a grouping other than the first is made there first; the Task then links it by name.
+		if (!knownTag && groupings.length > 1 && groupNow.id !== groupings[0].id) {
+			const r = await runAction<{ name: string }>('?/tagIn', { name, grouping: groupNow.id });
+			if (!r.ok || !r.data) return void (tagProblem = r.error ?? `${name} isn’t added: the app can’t be reached. Try again.`);
+			void refreshAll();
+		}
 		t.tags.push({ name, level: levelNow });
+		retireHint('task-tags');
 		newTag = '';
 	}
 
 	function addMetric(preset?: Partial<MetricForm>) {
 		const id = crypto.randomUUID();
 		openFields[id] = true;
+		retireHint('task-fields-empty');
 		t.metrics.push({
 			id,
 			name: '',
@@ -153,27 +192,89 @@
 		void focusOn(`${rowOf(id)} input`);
 	}
 
-	/** Start from a Task type: its fields replace the current ones. */
+	/** Start from a Task type: its fields replace the current ones, and Undo in the band puts them back. */
 	let typeKey = $state('');
+	/** The type a chip being pointed at or focused stands for: its description shows before it is picked. */
+	let peek = $state('');
+	const typeSaid = $derived(data.types.find((x) => x.key === (peek || typeKey))?.description ?? '');
 	function applyType(type: TaskType) {
+		const was = { metrics: $state.snapshot(t.metrics), restTimerEnabled: t.restTimerEnabled, rowOne: t.rowOne, rowMany: t.rowMany, betweenName: t.betweenName };
+		const key = typeKey;
 		typeKey = type.key;
 		t.metrics = metricsFromType(type, units());
 		t.restTimerEnabled = type.restTimerEnabled;
 		Object.assign(t, rowWords(), type.words);
+		// A saved Task says it in the band itself, with its own Undo, once the line saves. The card goes once it has fields,
+		// so the focus moves to the line that now says them, never to the page.
+		if (!data.isNew) {
+			retireHint('task-type-start');
+			if (!t.metrics.length) return;
+			opened.fields = true;
+			return void focusOn('#line-fields .fold');
+		}
+		const replaced = was.metrics.filter((m) => m.name.trim()).length;
+		showToast(`Fields from ${type.name}${replaced ? `, in place of ${replaced} of yours` : ''}.`, () => {
+			if (!alive) return 'The new Task was left, so there is nothing to put back.';
+			Object.assign(t, was);
+			typeKey = key;
+		});
 	}
 
+	// Save these fields as a type: a new one, or in place of one of one's own.
 	let typeName = $state('');
-	const typePayload = $derived(
-		JSON.stringify({
-			name: typeName,
-			restTimerEnabled: t.restTimerEnabled,
-			words: { rowOne: t.rowOne, rowMany: t.rowMany, betweenName: t.betweenName },
-			metrics: t.metrics.map((m) => ({ name: m.name, type: m.type, unit: m.unit, repeats: m.repeats, step: m.step, ...(m.times ? { times: true } : {}), ...(m.better === 'less' ? { better: 'less' } : {}), ...(m.sameDay === 'replace' ? { sameDay: 'replace' } : {}) }))
-		})
-	);
+	let typeReplace = $state('');
+	let typeOpen = $state(false);
+	let typeProblem = $state('');
+	const unnamedField = $derived(t.metrics.some((m) => !m.name.trim()));
+	/** A new type named as one of one's own already is (any case): it is saved in place of that one, said before and after. */
+	const sameType = $derived(typeReplace || !typeName.trim() ? null : (data.ownTypes.find((x) => x.name.trim().toLowerCase() === typeName.trim().toLowerCase()) ?? null));
+	const typePayload = $derived(JSON.stringify({ replace: typeReplace || null, type: typeFromTask(typeName || data.ownTypes.find((x) => x.key === typeReplace)?.name || '', t) }));
+	async function openTypeSave() {
+		typeOpen = true;
+		await tick();
+		document.getElementById('type-name')?.focus();
+	}
+	/** What stops a type from saving, said before it is sent; the server says the rest. */
+	const typeSubmit: SubmitFunction = ({ cancel }) => {
+		typeProblem = unnamedField
+			? 'Name every field first, since a type keeps its fields by name.'
+			: !typeName.trim() && !typeReplace
+				? 'Give the type a name first.'
+				: '';
+		if (typeProblem) return cancel();
+		return async ({ result, update }) => {
+			await update({ reset: false });
+			if (result.type !== 'success' || !result.data?.typeSaved) return;
+			const { typeSaved: name, key, was } = result.data as { typeSaved: string; key: string; was: TaskType | null };
+			retireHint('task-save-type');
+			typeName = '';
+			typeReplace = '';
+			const said = was ? `Saved the type ${name} in place of your earlier ${was.name}.` : `Saved the type ${name}. A new Task can start from it.`;
+			showToast(said, undoWith(`/library/${TASK}?/undoType`, { payload: JSON.stringify({ key, was }) }));
+		};
+	};
+	/** A new Task, saved: on to its page, where each line saves by itself, with Undo in the band. */
+	async function saved({ result, update }: { result: ActionResult; update: (o?: { reset?: boolean }) => Promise<void> }) {
+		if (result.type !== 'redirect') return update({ reset: false });
+		const id = /^\/library\/([\w-]+)$/.exec(result.location)?.[1];
+		const name = t.name.trim();
+		if (typeKey) retireHint('task-type-start');
+		await goto(result.location);
+		if (!id) return;
+		const drop = undoWith(`/library/${id}?/delete`, {});
+		showToast(`Added ${name} to the Library.`, async () => {
+			if (!(await drop())) return false;
+			if (page.url.pathname === `/library/${id}`) await goto('/library');
+		});
+	}
 
-	const toggleCollection = (id: string) =>
-		(t.collectionIds = t.collectionIds.includes(id) ? t.collectionIds.filter((x) => x !== id) : [...t.collectionIds, id]);
+	const allCollections = $derived([...data.collections, ...madeCollections.filter((m) => !data.collections.some((c) => c.id === m.id))]);
+	/** A Collection by its name, or Parent › Child for one inside another. */
+	const collectionName = (id: string) => {
+		const c = allCollections.find((x) => x.id === id);
+		const p = c?.parentId ? allCollections.find((x) => x.id === c.parentId) : null;
+		return c ? (p ? `${p.name} › ${c.name}` : c.name) : '';
+	};
 	const isNumeric = (m: MetricForm) => m.type === 'number' || m.type === 'count' || m.type === 'duration';
 	const ago = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -195,6 +296,8 @@
 		JSON.stringify(v ?? null, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 	const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v ?? null));
 	let base = $state.raw(untrack(() => copy(data.task)));
+	/** A new Task, or a saved one with no fields and nothing logged, can start from a type. */
+	const typeCard = $derived(data.isNew || (t.metrics.length === 0 && base.metrics.length === 0 && !data.logged.metrics.length));
 	/** What the lines send: a field or step still being typed waits, so a rename beside it still saves. */
 	const sent = $derived(data.isNew ? t : readyToSave(t, base));
 	const waiting = $derived(
@@ -251,7 +354,7 @@
 		const was = pick(onServer, keys);
 		const a = await send({ set, was, keep: held, units: id === 'fields' ? JSON.parse(unitsPayload) : {} });
 		saving[id] = false;
-		if (!a) return void (problems[id] = 'Not saved. Are you online? It is tried again when you change something here.');
+		if (!a) return void (problems[id] = 'Not saved: the app can’t be reached. It is tried again when you change something here.');
 		if (a.status === 409 && a.r.moved) return void (elsewhere = { id, moved: a.r.moved });
 		if (!a.r.form) return void (problems[id] = a.r.error ?? 'Not saved.');
 		problems[id] = '';
@@ -327,7 +430,7 @@
 		notes: W.noteWords(f.notes),
 		tags: W.listWords(f.tags.map((g) => `${g.name} ${groups().levelName(g.name, g.level)}`)),
 		area: [...data.areas, ...madeAreas].find((a) => a.id === f.areaId)?.name ?? 'None.',
-		collections: W.listWords(f.collectionIds.map((id) => data.collections.find((c) => c.id === id)?.name ?? ''), 'In none.')
+		collections: W.listWords(f.collectionIds.map(collectionName).filter(Boolean), 'In none.')
 	});
 	const now = $derived(say(t));
 	const before = $derived(say(base));
@@ -337,7 +440,7 @@
 		tags: t.tags.length > 0 || !!added.tags,
 		parts: t.parts.length > 0 || base.parts.length > 0 || !!added.parts
 	});
-	const words: Record<string, string> = { rest: 'Rest between sets', notes: 'How to', tags: 'Tags', parts: 'Steps and Tasks inside it' };
+	const words: Record<string, string> = $derived({ rest: `${t.betweenName} between ${t.rowMany}`, notes: 'How to', tags: 'Tags', parts: 'Steps and Tasks inside it' });
 	const toAdd = $derived(Object.keys(words).filter((id) => !shows[id] && (id !== 'rest' || !restBlock)));
 	function add(id: string) {
 		added[id] = true;
@@ -345,18 +448,154 @@
 		if (id === 'rest') t.restTimerEnabled = true;
 		tick().then(() => document.getElementById(`line-${id}`)?.scrollIntoView({ block: 'nearest' }));
 	}
+	const saveTypeWay = $derived<Way[]>(t.metrics.length ? [{ label: 'Save fields as a type…', onselect: openTypeSave }] : []);
 	const menu = $derived<(Way | '-')[]>(
 		data.isNew
-			? []
+			? saveTypeWay
 			: [
 					{ label: 'Duplicate', action: '?/duplicate' },
+					...saveTypeWay,
 					'-' as const,
-					data.archived ? { label: 'Unarchive', action: '?/unarchive' } : { label: 'Archive', action: '?/archive' },
+					data.archived ? { label: 'Unarchive', action: '?/unarchive' } : { label: 'Archive', onselect: archiveHere },
 					{ label: 'Delete…', onselect: () => deleteHere('task', data.taskId, t.name, '/library') }
 				]
 	);
+	/** Archive where it stands: the page says so, and Undo in the band brings it back. */
+	async function archiveHere() {
+		const name = t.name;
+		const r = await runAction('?/archive', {});
+		if (!r.ok) return void showToast(r.error ? `${name} is not archived: ${r.error}.` : `${name} is not archived: the app can’t be reached. Try again.`);
+		await onreset(Object.keys(opened).filter((k) => opened[k]));
+		const back = undoWith(`/library/${TASK}?/unarchive`, {});
+		showToast(`Archived ${name}. Its logs are kept.`, async () => {
+			if (!(await back())) return false;
+			await onreset();
+		});
+	}
 	/** Fields whose settings stand open; one just added does. */
 	let openFields = $state<Record<string, boolean>>({});
+	/** The first field standing open: the one per-field hint stands there, never in each. */
+	const firstOpen = $derived(t.metrics.find((m) => openFields[m.id])?.id ?? null);
+
+	/** Once per log, or a value for each row. */
+	function setRepeats(m: MetricForm, rows: boolean) {
+		m.repeats = rows;
+		if (rows) retireHint('task-per-row');
+	}
+	/**
+	 * A field turned into a Choice starts with two options to name. Turned into anything else, options with no name go with
+	 * their numbers, so none left hidden keeps it from saving; named ones stay for a switch back.
+	 */
+	function typeChanged(m: MetricForm) {
+		if (m.type === 'choice') {
+			if (!m.choices.length) m.choices = [0, 1].map(() => ({ id: crypto.randomUUID(), name: '' }));
+			return;
+		}
+		const named = m.choices.filter((c) => c.name.trim());
+		if (named.length === m.choices.length) return;
+		m.choices = named;
+		m.scores = Object.fromEntries(Object.entries(m.scores).filter(([k]) => named.some((c) => c.id === k)));
+	}
+	const namedOptions = (m: MetricForm) => m.choices.filter((c) => c.name.trim()).length;
+	/** The first open Choice still short of two options: its hint stands there only. */
+	const firstThin = $derived(t.metrics.find((m) => openFields[m.id] && m.type === 'choice' && namedOptions(m) < 2)?.id ?? null);
+	/** A few option sets that go together, turning between visits; one tap fills the options with one. */
+	const optionSets = exList('optionSet', 3).split(', ');
+	function fillOptions(m: MetricForm, set: string) {
+		m.choices = set.split(' · ').map((name) => ({ id: crypto.randomUUID(), name }));
+		m.scores = {};
+		retireHint('task-choice-two');
+	}
+	/** Each row suggests its own option: a set that goes together, by place. */
+	const optionAt = (i: number) => `Such as ${ex('optionSet').split(' · ')[i] ?? ex('option', String(i))}`;
+	// A Choice with two named options has done what its hint asks.
+	$effect(() => {
+		if (t.metrics.some((m) => m.type === 'choice' && namedOptions(m) >= 2)) untrack(() => retireHint('task-choice-two'));
+	});
+	/** How a row reads with this field after a ×: the field before it first, in their own units. */
+	function timesSample(m: MetricForm) {
+		const i = t.metrics.indexOf(m);
+		const before = t.metrics.slice(0, i).reverse().find((x) => x.repeats && isNumeric(x) && !x.times);
+		const n = (v: string, u: string) => (u ? `${v} ${u}` : v);
+		return `${n('20', before?.unit ?? '')} × ${n('8', m.unit)}`;
+	}
+	/** What the closed When logging fold holds, said short. */
+	function loggingSaid(m: MetricForm) {
+		const num = isNumeric(m);
+		const starts = m.type === 'checkbox' || (m.type === 'text' && m.long) ? '' : { last: 'starts from last time', target: 'starts at the target', blank: 'starts blank' }[m.prefill];
+		return [
+			num && !m.repeats ? (m.sameDay === 'replace' ? 'a second log replaces it' : 'adds up over a day') : '',
+			num && m.repeats && m.times ? 'after a ×' : '',
+			num && m.better === 'less' ? 'less is better' : '',
+			starts,
+			num ? `step ${m.step ?? defaultStep(m.type, m.unit, units())}` : '',
+			m.required ? 'required' : '',
+			m.quick ? '' : 'not on quick logs'
+		]
+			.filter(Boolean)
+			.join(' · ');
+	}
+
+	// Copy fields from another Task: whole, with options, numbers and prompts, under new ids.
+	/** Library Tasks with fields to copy; with none, Copy fields from isn't offered. */
+	const fieldSources = $derived(data.library.filter((l) => l.metrics.length));
+	let copyFrom = $state('');
+	let copyProblem = $state('');
+	async function copyFields(id: string) {
+		if (!id) return;
+		const r = await runAction<{ name: string; metrics: MetricForm[] }>('?/fieldsOf', { id });
+		if (!r.ok || !r.data) return void (copyProblem = r.error ?? 'The fields aren’t copied: the app can’t be reached. Try again.');
+		copyProblem = '';
+		copyFrom = '';
+		const fresh = freshFields(r.data.metrics);
+		const had = $state.snapshot(t.metrics);
+		t.metrics = [...t.metrics, ...fresh];
+		retireHint('task-fields-empty');
+		// The Copy button goes with the pick: the focus moves to the first field copied.
+		if (fresh.length) void focusOn(`${rowOf(fresh[0].id)} button[aria-expanded]`);
+		if (data.isNew)
+			showToast(`Copied ${fresh.length} ${fresh.length === 1 ? 'field' : 'fields'} from ${r.data.name}.`, () => {
+				if (!alive) return 'The new Task was left, so there is nothing to put back.';
+				t.metrics = had;
+			});
+	}
+
+	// A new Library Task to go inside this one, by its name.
+	let newPart = $state('');
+	let partProblem = $state('');
+	async function addNewPart() {
+		const name = newPart.trim();
+		if (!name) return void (partProblem = 'Name the new Task.');
+		const r = await runAction<{ id: string; name: string }>('?/quickTask', { name });
+		if (!r.ok || !r.data) return void (partProblem = r.error ?? `${name} isn’t added: the app can’t be reached. Try again.`);
+		const made = r.data;
+		madeTasks = [...madeTasks, { id: made.id, name: made.name, metrics: [], hasParts: false }];
+		partProblem = '';
+		newPart = '';
+		addLibraryPart(made.id);
+		const gone = undoWith(`/library/${made.id}?/delete`, {});
+		showToast(`Added ${made.name} to the Library; open it to say what it logs.`, async () => {
+			if (!(await gone())) return false;
+			if (!alive) return;
+			t.parts = t.parts.filter((p) => p.kind !== 'task' || p.taskId !== made.id);
+			madeTasks = madeTasks.filter((x) => x.id !== made.id);
+		});
+	}
+
+	/** The line under a new Task's title, at rest; it turns between visits. */
+	const restLine = turnPick(TASK_REST_LINES, turnNow(), 'task-title');
+	/** Several named fields on a saved Task not made from a type, and no type of one's own yet: worth saving as one. */
+	const typeWorth = $derived(!data.isNew && !typeKey && t.metrics.filter((m) => m.name.trim()).length >= 2 && !data.ownTypes.some((x) => x.key.startsWith('user-')));
+
+	/** Enter in a box of the new Task's form goes no further than the box: Save task is pressed, never reached by Enter. */
+	function keepEnter(form: HTMLFormElement) {
+		const stop = (e: KeyboardEvent) => {
+			const el = e.target as HTMLElement;
+			if (e.key === 'Enter' && el instanceof HTMLInputElement && !['submit', 'button', 'checkbox', 'radio'].includes(el.type)) e.preventDefault();
+		};
+		form.addEventListener('keydown', stop);
+		return () => form.removeEventListener('keydown', stop);
+	}
 </script>
 
 <svelte:head><title>{data.isNew ? 'New task' : t.name} · ittracks</title></svelte:head>
@@ -388,61 +627,72 @@
 	<AreaChips areas={data.areas} bind:value={t.areaId} onadd={(a) => (madeAreas = [...madeAreas, a])} />
 {/snippet}
 {#snippet collectionsPart()}
-	<div class="chips" role="group" aria-label="Collections">
-				{#each data.collections as c (c.id)}
-					<button type="button" class="toggle" aria-pressed={t.collectionIds.includes(c.id)} onclick={() => toggleCollection(c.id)}>{c.name}</button>
-				{/each}
-	</div>
+	<CollectionChips collections={data.collections} bind:value={t.collectionIds} onadd={(c) => (madeCollections = [...madeCollections, c])} />
 {/snippet}
 {#snippet notesPart()}
-	<NoteBox bind:value={t.notes} label="How to" hint="Markdown. Shows as “How to” on the log screen: form cues, a link to a video, a warm-up." />
+	<NoteBox bind:value={t.notes} label="How to" hint="Markdown. Shows as “How to” on the log screen: {ex('howTo')}." />
 {/snippet}
 {#snippet tagsPart()}
-	<p class="meta">Tags describe what a Task works on. Fill rules use them to pick Tasks for you.</p>
+	<Hint id="task-tags" when={!t.tags.length} />
+	<p class="meta muted">Auto-filled slots in a habit pick Tasks by these tags, and Stats can split by them. <a href="/settings#groupings">Groupings and levels</a> are in Settings.</p>
 	{#each t.tags as g, i (g.name)}
 		<div class="row">
-			<span class="grow">{g.name}</span>
-			<select bind:value={g.level} aria-label="Level for {g.name}" style="width: auto">
+			<span class="grow">{g.name}{#if groupings.length > 1}<span class="meta muted"> · {groups().of(g.name).name}</span>{/if}</span>
+			<select id="tag-level-{i}" bind:value={g.level} aria-label="Level for {g.name}" style="width: auto">
 				{#each levelsOf(g.name, g.level) as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
 			</select>
-			<button type="button" class="quiet" onclick={() => t.tags.splice(i, 1)}>Remove</button>
+			<button type="button" class="quiet" aria-label="Remove {g.name}" onclick={() => t.tags.splice(i, 1)}>Remove</button>
 		</div>
 	{/each}
 	<div class="row">
 		<label class="grow"
-			>New tag <input bind:value={newTag} list="all-tags" placeholder={ex('member')}
-				onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), addTag())} /></label
+			>New tag <input bind:value={newTag} list="all-tags" maxlength="40" placeholder={ex('member')}
+				onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), void addTag())} /></label
 		>
+		{#if groupings.length > 1}
+			{#if knownTag}
+				<span class="meta muted">In {groupNow.name}</span>
+			{:else}
+				<label
+					>In
+					<select bind:value={() => groupNow.id, (v) => (newGroup = v)} style="width: auto">
+						{#each groupings as gr (gr.id)}<option value={gr.id}>{gr.name}</option>{/each}
+					</select>
+				</label>
+			{/if}
+		{/if}
 		<select bind:value={() => levelNow, (v) => (newLevel = v)} aria-label="Level" style="width: auto">
-			{#each levelsOf(newTag) as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+			{#each newLevels as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
 		</select>
-		<button type="button" onclick={addTag}>Add</button>
+		<button type="button" onclick={() => void addTag()}>Add</button>
 	</div>
+	{#if tagProblem}<p class="error meta" role="alert">{tagProblem}</p>{/if}
 {/snippet}
 {#snippet restPart()}
 	<div class="row">
 		<label class="grow" style="color: var(--ink)"
 			><input type="checkbox" bind:checked={t.restTimerEnabled} disabled={!!restBlock && !t.restTimerEnabled} /> Start a countdown after each {t.rowOne}</label
 		>
-		{#if restBlock}<p class="muted meta">{restBlock.reason}. Mark a field "Log per {t.rowOne}" first.</p>{/if}
+		{#if restBlock}<p class="muted meta">{restBlock.reason}: pick “For each {t.rowOne}” on a field first.</p>{/if}
 		{#if t.restTimerEnabled}
 			<label
-				>Seconds <input class="w-num" type="number" min="5" max="3600" bind:value={t.restTimerSeconds} /></label
+				>Seconds <input class="w-num" type="number" min="5" max="3600" step="5" bind:value={t.restTimerSeconds} /></label
 			>
 		{/if}
 	</div>
-
 {/snippet}
 {#snippet wordsPart()}
-	<p class="meta">What this Task calls one row of what you log, and the clock between two.</p>
+	{@const sample = ex('rowWords').split(' · ')}
+	<p class="meta">What this Task calls one row of what you log, and the clock between two. The log, its clock and the messages use them.</p>
 	<div class="row">
-		<label class="grow">One <input bind:value={t.rowOne} maxlength="20" placeholder="set" /></label>
-		<label class="grow">Several <input bind:value={t.rowMany} maxlength="20" placeholder="sets" /></label>
-		<label class="grow">The clock <input bind:value={t.betweenName} maxlength="20" placeholder="Rest" /></label>
+		<label class="grow">One <input bind:value={t.rowOne} maxlength="20" placeholder={sample[0]} /></label>
+		<label class="grow">Several <input bind:value={t.rowMany} maxlength="20" placeholder={sample[1]} /></label>
+		<label class="grow">The clock <input bind:value={t.betweenName} maxlength="20" placeholder={sample[2]} /></label>
 	</div>
 {/snippet}
 {#snippet fieldsPart()}
-	<p class="meta">The values you fill in. One marked "per {t.rowOne}" is logged again for every {t.rowOne}.</p>
+	<Hint id="task-fields-empty" when={!t.metrics.length && !typeKey && (!typeCard || seenHints().includes('task-type-start'))} />
+	<p class="meta">The values you fill in each time.{#if t.metrics.some((m) => m.repeats)} One logged for each {t.rowOne} gets a value in every {t.rowOne}.{/if}</p>
 	<EditableList
 		items={t.metrics}
 		key={(m) => m.id}
@@ -464,21 +714,39 @@
 				{:else}
 					<div class="stack field-body">
 			<div class="row">
-				<label class="grow">Name <input bind:value={m.name} placeholder={ex('field')} required /></label>
+				<label class="grow">Name <input bind:value={m.name} placeholder={ex('field', m.id)} maxlength="120" required /></label>
 				<label class="grow"
 					>Type
-					<select bind:value={m.type}>
+					<select bind:value={m.type} onchange={() => typeChanged(m)}>
 						{#each metricTypes as type (type)}<option value={type} disabled={!typeOk(m, type)}>{typeLabels[type]}</option>{/each}
 					</select>
 				</label>
 				{#if m.type === 'number' || m.type === 'count' || m.type === 'duration'}
-					<label>Unit <input class="w-text" bind:value={m.unit} placeholder={m.type === 'duration' ? 'min' : ex('unit')} list="known-units" /></label>
+					<label>Unit <input class="w-text" bind:value={m.unit} maxlength="20" placeholder={m.type === 'duration' ? 'min' : m.type === 'count' ? ex('unitCount') : ex('unitNumber')} list="known-units" /></label>
 				{/if}
 			</div>
 			{#if typeLocked(m)}
 				<p class="muted meta">
 					{isNumeric(m) ? 'Has logged values, so it can only switch between number, count and duration.' : 'Has logged values, so its type is fixed.'}
 				</p>
+			{/if}
+			{#if repeatsLocked(m)}
+				<p class="muted meta">Has logged values, so it stays {m.repeats ? `a value for each ${t.rowOne}` : 'one value per log'}.</p>
+			{:else if repeatsBlock(m) && !m.repeats}
+				<p class="muted meta">One value per log: {repeatsBlock(m)?.reason.toLowerCase()}.</p>
+			{:else}
+				<div class="l-cluster">
+					<Segmented
+						label="How often {m.name || 'this field'} is logged"
+						options={[
+							{ value: 'once', label: 'Once per log' },
+							{ value: 'rows', label: `For each ${t.rowOne}` }
+						]}
+						bind:value={() => (m.repeats ? 'rows' : 'once'), (v) => setRepeats(m, v === 'rows')}
+					/>
+					<span class="meta muted">{m.repeats ? `A value in every ${t.rowOne} of a log.` : 'One value for the whole log.'}</span>
+				</div>
+				<Hint id="task-per-row" when={m.id === firstOpen && !(m.type === 'choice' && namedOptions(m) < 2)} />
 			{/if}
 			{#if unitEdit(m)}
 				{@const u = unitEdit(m)!}
@@ -510,7 +778,7 @@
 					used={(id) => data.logged.options.includes(id)}
 					label="Option"
 					addLabel="Add option"
-					placeholder="Such as {ex('option')}"
+					placeholderAt={optionAt}
 					usedTitle="Picked in past logs: they keep it, and a rename shows there too"
 				>
 					{#snippet after(o: { id: string; name: string })}
@@ -519,9 +787,15 @@
 						{/if}
 					{/snippet}
 				</OptionList>
+				{#if !namedOptions(m)}
+					<div class="chips" role="group" aria-label="Fill the options with a set">
+						{#each optionSets as set (set)}<button type="button" onclick={() => fillOptions(m, set)}>{set}</button>{/each}
+					</div>
+				{/if}
+				<Hint id="task-choice-two" when={m.id === firstThin} />
 				{#if m.choices.length >= 2}
 					<label style="color: var(--ink)"
-						><input type="checkbox" checked={scored(m)} onchange={(e) => toggleScores(m, e.currentTarget.checked)} /> Give each option a number, so Stats can chart it (mood 5 to 1)</label
+						><input type="checkbox" checked={scored(m)} onchange={(e) => toggleScores(m, e.currentTarget.checked)} /> Give each option a number, so Stats can chart it ({ex('scoreScale')})</label
 					>
 					{#if scored(m) && isLogged(m.id)}<p class="muted meta">A changed number counts from today on: past days keep the numbers they had.</p>{/if}
 				{/if}
@@ -534,7 +808,7 @@
 				{#if m.long}
 					<label
 						>Starter text <span class="meta">(fills each new log, like headings to write under)</span>
-						<textarea bind:value={m.starter} rows="3" maxlength="2000" placeholder={'## Wins\n\n## Lessons'}></textarea>
+						<textarea bind:value={m.starter} rows="3" maxlength="2000" placeholder={ex('starter')}></textarea>
 					</label>
 					<label
 						>Prompts, one per line <span class="meta">(one shows each day and is saved with your answer)</span>
@@ -565,10 +839,10 @@
 				{/if}
 			{/if}
 			<details class="log-settings">
-				<summary class="meta">When logging</summary>
+				<summary class="meta">When logging<span class="muted">: {loggingSaid(m)}</span></summary>
 				{#if isNumeric(m)}
 					<div class="row">
-						{#if m.repeats}<label class="grow" style="color: var(--ink)"><input type="checkbox" bind:checked={m.times} /> Written after a ×, as in 60 kg × 8</label>{/if}
+						{#if m.repeats}<label class="grow" style="color: var(--ink)"><input type="checkbox" bind:checked={m.times} /> Written after a ×, as in {timesSample(m)}</label>{/if}
 						<label class="grow" style="color: var(--ink)"><input type="checkbox" checked={m.better === 'less'} onchange={(e) => (m.better = e.currentTarget.checked ? 'less' : null)} /> Less is better</label>
 					</div>
 					{#if !m.repeats}
@@ -576,8 +850,8 @@
 						<label
 							>A second quick log the same day
 							<select bind:value={m.sameDay}>
-								<option value="add">Adds to it, like glasses of water</option>
-								<option value="replace">Replaces it, like a weigh-in</option>
+								<option value="add">Adds to it, like {ex('addsUp')}</option>
+								<option value="replace">Replaces it, like {ex('replaces')}</option>
 							</select>
 						</label>
 					{/if}
@@ -607,16 +881,10 @@
 					><input type="checkbox" bind:checked={m.required} onchange={() => m.required && (m.quick = true)} /> Required before Finish</label
 				>
 				<label style="color: var(--ink)"
-					><input type="checkbox" bind:checked={m.quick} disabled={m.required} /> Show on quick logs</label
+					><input type="checkbox" bind:checked={m.quick} disabled={m.required} /> Show on quick logs <span class="meta">(the short logs from links, shortcuts and an assistant)</span></label
 				>
 				{#if m.required}<p class="muted meta" style="margin: 0">{quickBlock({ ...m, quick: false })?.reason}.</p>{/if}
 			</details>
-			<div class="row">
-				<label class="grow" style="color: var(--ink)"
-					><input type="checkbox" bind:checked={m.repeats} disabled={!!repeatsLocked(m) || (!!repeatsBlock(m) && !m.repeats)} /> Log per {t.rowOne}</label
-				>
-			</div>
-			{#if repeatsLocked(m)}<p class="muted meta">Has logged values, so “Log per {t.rowOne}” is fixed.</p>{/if}
 					</div>
 				{/if}
 				{#if unitEdit(m) && !openFields[m.id]}<p class="meta field-words">Its unit changes: open it to say what happens to what is logged.</p>{/if}
@@ -625,11 +893,22 @@
 	</EditableList>
 	<div class="row">
 		<button type="button" onclick={() => addMetric()}>+ Field</button>
+		{#if fieldSources.length}
+			<!-- Picked, then copied with its button: arrow keys pass through the list without copying. A Task's fields come over whole, options and prompts too. -->
+			<select class="grow" bind:value={copyFrom} aria-label="Copy fields from another Task">
+				<option value="">Copy fields from…</option>
+				{#each fieldSources as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+			</select>
+			{#if copyFrom}<button type="button" onclick={() => void copyFields(copyFrom)}>Copy</button>{/if}
+		{/if}
 	</div>
+	{#if copyProblem}<p class="error meta" role="alert">{copyProblem}</p>{/if}
+	<Hint id="task-save-type" when={typeWorth} />
 {/snippet}
 {#snippet partsPart()}
+	<Hint id="task-parts" when={!t.parts.length} />
 	<p class="meta">
-		Steps you tick off, like "warm-up set", and Tasks from your Library that are logged inside this one, like the exercises of a circuit. A Task can sit inside several others.
+		Steps you tick off, like “{ex('step')}”, and Tasks from your Library logged inside this one, like {ex('partsOf')}. A Task can sit inside several others.
 		{#if roundsHere}Sets on this Task, in a habit, repeat everything inside it as rounds.{/if}
 	</p>
 	<EditableList
@@ -645,7 +924,7 @@
 				<div class="field-head">
 					<span class="slot">{@render ctx.grip?.()}</span>
 				{#if p.kind === 'step'}
-					<input class="grow" bind:value={p.name} aria-label="Step name" placeholder="Step" required />
+					<input class="grow" bind:value={p.name} aria-label="Step name" maxlength="120" placeholder={ex('step', p.id)} required />
 				{:else}
 					{@const c = choiceOf(p.taskId)}
 					<a class="grow" href="/library/{p.taskId}">{c?.name ?? 'A Task'}</a>
@@ -659,7 +938,8 @@
 				{#if c && (c.hasParts || c.metrics.some((m) => m.repeats))}
 					<label
 						>{c.metrics.some((m) => m.repeats) ? 'Sets' : 'Rounds'}
-						<input class="w-num" type="number" min="0" max="50" value={p.sets ?? ''} oninput={(e) => (p.sets = e.currentTarget.value ? Number(e.currentTarget.value) : null)} />
+						<span class="meta">{c.metrics.some((m) => m.repeats) ? '(how many rows of it each time)' : '(how many times through what is inside it)'}</span>
+						<input class="w-num" type="number" min="0" max="50" step="1" value={p.sets ?? ''} oninput={(e) => (p.sets = e.currentTarget.value ? Math.max(0, Math.round(Number(e.currentTarget.value))) : null)} />
 					</label>
 				{/if}
 				{#if nums.length}
@@ -692,11 +972,34 @@
 		<!-- Picked, then added with its button: arrow keys pass through the list without adding. -->
 		<select class="grow" bind:value={addPart} aria-label="A Task from your Library">
 			<option value="">Add a Task from your Library…</option>
-			{#each data.library as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+			{#each library as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+			<option value="new">+ A new Task…</option>
 		</select>
-		<button type="button" disabled={!addPart} onclick={() => addLibraryPart(addPart)}>Add</button>
+		{#if addPart !== 'new'}<button type="button" disabled={!addPart} onclick={() => addLibraryPart(addPart)}>Add</button>{/if}
 	</div>
-
+	{#if addPart === 'new'}
+		<div class="l-cluster">
+			<input
+				class="w-text"
+				bind:value={newPart}
+				maxlength="120"
+				placeholder={ex('task', 'part')}
+				aria-label="The new Task’s name"
+				onkeydown={(e) => {
+					if (e.key === 'Enter') {
+						e.preventDefault();
+						void addNewPart();
+					} else if (e.key === 'Escape') {
+						e.preventDefault();
+						addPart = '';
+					}
+				}}
+			/>
+			<button type="button" onclick={() => void addNewPart()}>Add it</button>
+			<button type="button" class="quiet" onclick={() => (addPart = '')}>Cancel</button>
+		</div>
+		{#if partProblem}<p class="error meta" role="alert">{partProblem}</p>{/if}
+	{/if}
 {/snippet}
 
 <TitleLine
@@ -710,7 +1013,7 @@
 			]
 				.filter(Boolean)
 				.join(' · ')
-		: undefined}
+		: restLine}
 	more={menu}
 />
 
@@ -727,15 +1030,16 @@
 	</div>
 {/if}
 
-{#if data.isNew}
-	<div class="card">
-		<span class="muted meta">Start from a type</span>
-		<div class="chips">
+{#if typeCard}
+	<div class="card l-stack">
+		<span class="muted meta" id="type-label">Start from a type</span>
+		<div class="chips" role="group" aria-labelledby="type-label" onfocusout={() => (peek = '')} onmouseleave={() => (peek = '')}>
 			{#each data.types as type (type.key)}
-				<button type="button" class="toggle" aria-pressed={typeKey === type.key} onclick={() => applyType(type)}>{type.name}</button>
+				<button type="button" class="toggle" aria-pressed={typeKey === type.key} aria-describedby="type-said" onclick={() => applyType(type)} onfocus={() => (peek = type.key)} onmouseenter={() => (peek = type.key)}>{type.name}</button>
 			{/each}
 		</div>
-		{#if typeKey}<p class="muted meta" style="margin: var(--space-inline) 0 0">{data.types.find((x) => x.key === typeKey)?.description}</p>{/if}
+		<p class="muted meta" id="type-said" aria-live="polite">{typeSaid || 'Point at a type to see what it logs.'}</p>
+		<Hint id="task-type-start" when={!t.metrics.some((m) => m.name.trim()) || !!typeKey} />
 	</div>
 {/if}
 
@@ -762,7 +1066,7 @@
 	<GroupHeading title="About" />
 	<div class="card su-lines">
 		{@render line('area', areaPart)}
-		{#if data.collections.length}{@render line('collections', collectionsPart)}{/if}
+		{@render line('collections', collectionsPart)}
 		{#if shows.tags}{@render line('tags', tagsPart)}{/if}
 	</div>
 	{#if toAdd.length}
@@ -777,7 +1081,7 @@
 {/snippet}
 
 {#if data.isNew}
-	<form method="POST" action="?/save" class="stack" use:enhance={() => async ({ update }) => update({ reset: false })}>
+	<form method="POST" action="?/save" class="stack" {@attach keepEnter} use:enhance={() => saved}>
 		<input type="hidden" name="payload" value={JSON.stringify(t)} />
 		<input type="hidden" name="units" value={unitsPayload} />
 		{@render lines()}
@@ -791,6 +1095,33 @@
 	</form>
 {:else}
 	{@render lines()}
+{/if}
+
+{#if t.metrics.length}
+	<details class="disclosure save-type" bind:open={typeOpen}>
+		<summary><span class="chev" aria-hidden="true">›</span> Save these fields as a Task type</summary>
+		<div class="l-stack type-save">
+			<p class="meta muted">A type keeps these fields with their units, options and numbers, prompts and starter text, the row words and the countdown. A new Task can start from it.</p>
+			<form method="POST" action="?/saveType" class="row" use:enhance={typeSubmit}>
+				<input type="hidden" name="type" value={typePayload} />
+				<label class="grow"
+					>Its name <input id="type-name" bind:value={typeName} maxlength="40" placeholder={typeReplace ? (data.ownTypes.find((x) => x.key === typeReplace)?.name ?? '') : `Such as ${ex('taskType')}`} /></label
+				>
+				{#if data.ownTypes.length}
+					<label
+						>Save as
+						<select bind:value={typeReplace} style="width: auto">
+							<option value="">A new type</option>
+							{#each data.ownTypes as o (o.key)}<option value={o.key}>In place of {o.name}</option>{/each}
+						</select>
+					</label>
+				{/if}
+				<button>Save type</button>
+			</form>
+			{#if sameType}<p class="meta muted">Saves in place of your type {sameType.name}, with Undo in the band.</p>{/if}
+			{#if typeProblem || form?.typeError}<p class="error meta" role="alert">{typeProblem || form?.typeError}</p>{/if}
+		</div>
+	</details>
 {/if}
 
 {#if data.history?.items.length}
@@ -811,18 +1142,6 @@
 	</details>
 {/if}
 
-{#if t.metrics.length}
-	<details class="disclosure save-type">
-		<summary><span class="chev" aria-hidden="true">›</span> Save these fields as a Task type</summary>
-		<form method="POST" action="?/saveType" class="row" use:enhance={() => async ({ update }) => update({ reset: false })}>
-			<input type="hidden" name="type" value={typePayload} />
-			<input class="grow" bind:value={typeName} placeholder="Type name, such as {ex('taskType')}" aria-label="Type name" />
-			<button disabled={!typeName.trim()}>Save type</button>
-		</form>
-		{#if form?.typeSaved}<p class="muted meta">Saved "{form.typeSaved}". It's offered when you make a new Task.</p>{/if}
-	</details>
-{/if}
-
 <style>
 	p {
 		margin: 0;
@@ -833,6 +1152,10 @@
 	.task-history,
 	.save-type {
 		margin-block-start: var(--space-section);
+	}
+	.type-save {
+		--gap: var(--space-inline);
+		margin-block-start: var(--space-inline);
 	}
 	.field-row {
 		padding-block: var(--space-inline);

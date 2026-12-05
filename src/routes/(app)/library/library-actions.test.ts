@@ -1,0 +1,140 @@
+// What the Library's pages do on the server: a Collection saved line by line, deleted and put back; a Task type saved
+// whole and taken back; and what the Task page makes on the spot (a Collection, a tag in its grouping, a Task inside).
+import { beforeAll, describe, expect, it } from 'vitest';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { db } from '#lib/server/db/index.ts';
+import { createAccount } from '#lib/server/auth.ts';
+import { getTaskForm, listTasks, saveTask } from '#lib/server/repo/tasks.ts';
+import { listCollections, saveCollection } from '#lib/server/repo/collections.ts';
+import { listTags } from '#lib/server/repo/tags.ts';
+import { getTaskTypes, saveSettings } from '#lib/server/settings.ts';
+import { ownTypes } from '#lib/server/settings-patch.ts';
+import { starterGroupings } from '#lib/groupings.ts';
+import { taskForm } from '#lib/forms.ts';
+import { typeFromTask } from '#lib/task-types.ts';
+import { actions as collectionActions } from './collections/[id]/+page.server';
+import { actions as taskActions } from './[id]/+page.server';
+import { actions as listActions } from './+page.server';
+
+let me: string;
+type Out = { status?: number; data?: Record<string, unknown> } & Record<string, unknown>;
+/** Run a page's action as a form post would, with these fields. */
+async function run(action: unknown, id: string, fields: Record<string, string>): Promise<Out> {
+	const body = new FormData();
+	for (const [k, v] of Object.entries(fields)) body.set(k, v);
+	const request = new Request('http://localhost/x', { method: 'POST', body });
+	return (action as (e: unknown) => Promise<Out>)({ request, locals: { account: { id: me } }, params: { id }, url: new URL('http://localhost/x'), cookies: { get: () => undefined } });
+}
+const failed = (r: Out) => (r && typeof r.status === 'number' && r.data ? (r.data as { error?: string; typeError?: string }) : null);
+
+beforeAll(async () => {
+	migrate(db, { migrationsFolder: './drizzle' });
+	me = await createAccount('library-actions', 'correct horse battery');
+});
+
+describe('a Collection, line by line', () => {
+	it('saves one line, checks only what it sends, and refuses a smart one with no rule', async () => {
+		const id = saveCollection(me, null, { name: 'x'.repeat(70), parentId: null, filter: null, taskIds: [] })!;
+		// A name from before the limit stays: a change to another line still saves.
+		const t = saveTask(me, null, taskForm.parse({ name: 'Walk', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [], parts: [] }))!;
+		const ok = await run(collectionActions.patch, id, { payload: JSON.stringify({ set: { taskIds: [t] } }) });
+		expect(ok).toMatchObject({ collection: { taskIds: [t], name: 'x'.repeat(70) } });
+		const smart = await run(collectionActions.patch, id, { payload: JSON.stringify({ set: { smart: true } }) });
+		expect(failed(smart)?.error).toMatch(/rule/);
+		const long = await run(collectionActions.patch, id, { payload: JSON.stringify({ set: { name: 'y'.repeat(61) } }) });
+		expect(failed(long)?.error).toMatch(/60 characters/);
+		const ruled = await run(collectionActions.patch, id, { payload: JSON.stringify({ set: { smart: true, filter: { tags: ['Not yet on a Task'], areaId: null, text: '' } } }) });
+		expect(ruled).toMatchObject({ collection: { smart: true, filter: { tags: ['Not yet on a Task'] } } });
+	});
+
+	it('is deleted at once and put back as it was, with the Collections inside it', async () => {
+		const top = saveCollection(me, null, { name: 'Top', parentId: null, filter: null, taskIds: [] })!;
+		const kid = saveCollection(me, null, { name: 'Kid', parentId: top, filter: null, taskIds: [] })!;
+		const r = await run(collectionActions.delete, top, {});
+		expect(r).toMatchObject({ children: [kid] });
+		expect(listCollections(me).some((c) => c.id === top)).toBe(false);
+		await run(collectionActions.restore, top, { payload: JSON.stringify(r) });
+		expect(listCollections(me).find((c) => c.id === kid)?.parentId).toBe(top);
+	});
+
+	it('keeps what was typed when a new one is refused', async () => {
+		const sent = { name: 'Morning', parentId: null, smart: true, filter: { tags: [], areaId: null, text: '' }, taskIds: [] };
+		const r = await run(collectionActions.save, 'new', { payload: JSON.stringify(sent) });
+		expect(failed(r)).toMatchObject({ error: expect.stringMatching(/rule/), payload: sent });
+	});
+});
+
+describe('a Task type of one’s own', () => {
+	const form = () => ({
+		restTimerEnabled: false,
+		rowOne: 'set',
+		rowMany: 'sets',
+		betweenName: '',
+		metrics: [{ ...taskForm.shape.metrics.element.parse({ id: crypto.randomUUID(), name: 'Feel', type: 'choice', repeats: false, choices: [{ id: '5a8d3f1e-0000-4000-8000-000000000001', name: 'Easy' }, { id: '5a8d3f1e-0000-4000-8000-000000000002', name: 'Hard' }], scores: { '5a8d3f1e-0000-4000-8000-000000000001': 1, '5a8d3f1e-0000-4000-8000-000000000002': 3 } }) }]
+	});
+
+	it('keeps its options and numbers, and two names in other scripts don’t replace each other', async () => {
+		for (const name of ['Плавание', 'Бег']) await run(taskActions.saveType, 'new', { type: JSON.stringify({ replace: null, type: typeFromTask(name, form()) }) });
+		const own = ownTypes(me);
+		expect(own.map((t) => t.name)).toEqual(['Плавание', 'Бег']);
+		expect(own[0].metrics[0].choices).toEqual([{ name: 'Easy', score: 1 }, { name: 'Hard', score: 3 }]);
+		expect(own[0].words?.betweenName).toBe('Pause');
+	});
+
+	it('replaces the one picked, and Undo puts it back', async () => {
+		const target = ownTypes(me)[0];
+		const r = await run(taskActions.saveType, 'new', { type: JSON.stringify({ replace: target.key, type: typeFromTask('Swim', { ...form(), metrics: [] }) }) });
+		expect(r).toMatchObject({ typeSaved: 'Swim', key: target.key, was: { name: 'Плавание' } });
+		expect(ownTypes(me).find((t) => t.key === target.key)?.name).toBe('Swim');
+		await run(taskActions.undoType, 'new', { payload: JSON.stringify({ key: r.key, was: r.was }) });
+		expect(ownTypes(me).find((t) => t.key === target.key)?.name).toBe('Плавание');
+	});
+
+	it('says what to do when a field has no name', async () => {
+		const r = await run(taskActions.saveType, 'new', { type: JSON.stringify({ replace: null, type: { ...typeFromTask('X', form()), metrics: [{ name: '', type: 'number', unit: '', repeats: false, step: null }] } }) });
+		expect(failed(r)?.typeError).toMatch(/name every field/);
+		expect(getTaskTypes(me).some((t) => t.name === 'X')).toBe(false);
+	});
+});
+
+describe('made on the spot from a Task’s page', () => {
+	it('a hand-picked Collection by its name', async () => {
+		const r = await run(taskActions.newCollection, 'new', { name: ' Quick ones ' });
+		expect(listCollections(me).find((c) => c.id === r.id)).toMatchObject({ name: 'Quick ones', filter: null });
+		expect(failed(await run(taskActions.newCollection, 'new', { name: ' ' }))?.error).toMatch(/Name/);
+	});
+
+	it('a tag in the grouping picked, or the one there in any case', async () => {
+		saveSettings(me, { groupings: [...starterGroupings(), { id: 'skills', name: 'Skills', one: 'skill', levels: [{ id: 1, name: 'some', weight: 1 }] }] });
+		expect(await run(taskActions.tagIn, 'new', { name: 'Listening', grouping: 'skills' })).toMatchObject({ name: 'Listening' });
+		expect(listTags(me).find((t) => t.name === 'Listening')?.grouping).toBe('skills');
+		expect(await run(taskActions.tagIn, 'new', { name: 'LISTENING', grouping: 'main' })).toMatchObject({ name: 'Listening' });
+		expect(listTags(me).filter((t) => t.name.toLowerCase() === 'listening')).toHaveLength(1);
+	});
+
+	it('a Library Task by its name, and another Task’s fields whole', async () => {
+		const r = await run(taskActions.quickTask, 'new', { name: 'Warm up' });
+		expect(listTasks(me).find((t) => t.id === r.id)?.name).toBe('Warm up');
+		const w = crypto.randomUUID();
+		const src = saveTask(me, null, taskForm.parse({ name: 'Src', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [{ id: w, name: 'Pages', type: 'count', repeats: false, prompts: [] }], parts: [] }))!;
+		const f = await run(taskActions.fieldsOf, 'new', { id: src });
+		expect(f).toMatchObject({ name: 'Src', metrics: [{ id: w, name: 'Pages', type: 'count' }] });
+	});
+});
+
+describe('a Task’s ⋯ on the Library', () => {
+	it('duplicates with a copy’s name, and deletes so Undo can put it back', async () => {
+		const id = saveTask(me, null, taskForm.parse({ name: 'Plank', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [], parts: [] }))!;
+		const copy = await run(listActions.duplicate, '', { id });
+		expect(copy).toMatchObject({ name: 'Plank (copy)' });
+		expect(await run(listActions.delete, '', { id: copy.id as string })).toMatchObject({ deleted: { archived: false } });
+		expect(listTasks(me).some((t) => t.id === copy.id)).toBe(false);
+		expect(getTaskForm(me, copy.id as string)).not.toBeNull();
+	});
+
+	it('archives on the Task’s page without leaving it', async () => {
+		const id = saveTask(me, null, taskForm.parse({ name: 'Squat', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [], parts: [] }))!;
+		expect(await run(taskActions.archive, id, {})).toEqual({ archived: true });
+		expect(listTasks(me).some((t) => t.id === id)).toBe(false);
+	});
+});

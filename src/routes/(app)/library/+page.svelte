@@ -20,6 +20,12 @@
 	import { units } from '#lib/units-here.ts';
 	import { groups as tagGroups } from '#lib/groupings-here.ts';
 	import { groupBy, keepsEmptyAreas } from '#lib/views.ts';
+	import { tick } from 'svelte';
+	import { refreshAll } from '$app/navigation';
+	import { exList } from '#lib/turn.svelte.ts';
+	import Hint from '#lib/ui/Hint.svelte';
+	import { seenHints } from '#lib/hints-client.svelte.ts';
+	import Tour from '#lib/ui/Tour.svelte';
 
 	let { data } = $props();
 
@@ -53,7 +59,7 @@
 			(t) =>
 				(data.showArchived || !t.archived) &&
 				(!q || t.name.toLowerCase().includes(q) || t.tags.some((g) => g.name.toLowerCase().includes(q))) &&
-				view.tags.every((g) => t.tags.some((x) => x.name === g)) &&
+				view.tags.every((g) => t.tags.some((x) => x.name.toLowerCase() === g.toLowerCase())) &&
 				(!areaId || t.areaId === areaId) &&
 				(!inCollection || inCollection.has(t.id))
 		);
@@ -79,6 +85,15 @@
 	const clear = () => (view = { ...view, query: '', tags: [], areas: [], collection: null });
 	/** The Tasks the side column counts: the ones not archived. */
 	const live = $derived(tasks.filter((t) => !t.archived));
+	const liveIds = $derived(new Set(live.map((t) => t.id)));
+	/** A Collection's count beside it: its Tasks that are not archived. */
+	const countIn = (c: { taskIds: string[] }) => c.taskIds.filter((id) => liveIds.has(id)).length;
+	/** The filter as a smart Collection's rules: tags, the Area and the search words. */
+	const smartHref = $derived(
+		`/library/collections/new?${new URLSearchParams({ ...(view.tags.length ? { tags: view.tags.join(',') } : {}), ...(areaId ? { area: areaId } : {}), ...(view.query.trim() ? { text: view.query.trim() } : {}) })}`
+	);
+	const ruled = $derived(!!(view.tags.length || areaId || view.query.trim()));
+	const [like1, like2] = exList('task', 2).split(', ');
 	const wide = new MediaQuery('min-width: 64rem');
 	const sideSays = $derived([data.areas.length ? 'Areas' : '', 'Collections', data.tags.length ? 'Tags' : ''].filter(Boolean).join(', '));
 
@@ -116,7 +131,7 @@
 		const r = await runAction('/library?/rename', { id: t.id, name });
 		if (!r.ok) {
 			patch(t.id, { name: before });
-			return showToast(r.error ?? "Couldn't rename it. Are you online?");
+			return showToast(r.error ? `${before} is not renamed: ${r.error}.` : `${before} is not renamed: the app can’t be reached. Try again.`);
 		}
 		showToast(`Renamed to “${name}”.`, undoWith('/library?/rename', { id: t.id, name: before }));
 	}
@@ -129,11 +144,42 @@
 		const r = await runAction(to ? '/library?/archive' : '/library?/unarchive', { id: t.id });
 		if (!r.ok) {
 			patch(t.id, { archived: !to, deleteAfter });
-			return showToast(r.error ?? "Couldn't change it. Are you online?");
+			return showToast(r.error ? `${t.name} is not changed: ${r.error}.` : `${t.name} is not changed: the app can’t be reached. Try again.`);
 		}
 		if (to) showToast(`Archived ${t.name}. Its logs are kept.`, undoWith('/library?/unarchive', { id: t.id }));
 		// Undo puts a deleted one back to deleted, not just archived.
 		else showToast(`${t.name} is back.`, deleteAfter ? undoWith(`/library/${t.id}?/delete`, {}) : undoWith('/library?/archive', { id: t.id }));
+	}
+	/** A copy beside it, with its name box open to rename it at once; Undo takes the copy away. */
+	async function duplicate(t: Task) {
+		const r = await runAction<{ id: string; name: string }>('/library?/duplicate', { id: t.id });
+		if (!r.ok || !r.data) return showToast(r.error ? `${t.name} is not copied: ${r.error}.` : `${t.name} is not copied: the app can’t be reached. Try again.`);
+		const { id, name } = r.data;
+		await refreshAll();
+		showToast(`Made ${name}.`, async () => {
+			const back = await runAction('/library?/delete', { id });
+			if (!back.ok) return false;
+			await refreshAll();
+		});
+		await tick();
+		renamingRow = document.querySelector(`li[data-key="${CSS.escape(id)}"]`);
+		renaming = id;
+		void focusBox(renamingRow);
+	}
+	/** Delete with its logs, at once; Undo in the band puts it back. The row leaves first, as with Archive, so the focus goes to the next row (keepFocus); it comes back if the delete fails. */
+	async function remove(t: Task) {
+		patch(t.id, { archived: true, deleteAfter: Date.now() + 24 * 60 * 60_000 });
+		const r = await runAction<{ deleted: { archived: boolean } }>('/library?/delete', { id: t.id });
+		if (!r.ok || !r.data) {
+			patch(t.id, { archived: t.archived, deleteAfter: t.deleteAfter });
+			return showToast(r.error ? `${t.name} is not deleted: ${r.error}.` : `${t.name} is not deleted: the app can’t be reached. Try again.`);
+		}
+		const { archived } = r.data.deleted;
+		showToast(`Deleted ${t.name} with its logs.`, async () => {
+			const back = await fetch('/api/undelete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'task', id: t.id, archived }) }).catch(() => null);
+			if (!back?.ok) return back?.status === 404 ? `${t.name} is gone for good.` : `${t.name} is not back: the app can’t be reached. Try again.`;
+			await refreshAll();
+		});
 	}
 	const metaOf = (t: Task) =>
 		t.deleteAfter
@@ -149,8 +195,9 @@
 	add={{ label: 'New task', href: `/library/new${areaId ? `?area=${areaId}` : view.collection ? `?collection=${view.collection}` : ''}` }}
 	more={[
 		{ label: data.showArchived ? 'Hide archived' : 'Show archived', href: data.showArchived ? '/library' : '/library?archived' },
-		...(view.collection ? [{ label: 'Edit this collection', href: `/library/collections/${view.collection}` }] : []),
-		{ label: 'New collection', href: '/library/collections/new' }
+		...(view.collection ? [{ label: `Change ${data.collections.find((c) => c.id === view.collection)?.name ?? 'this Collection'}`, href: `/library/collections/${view.collection}` }] : []),
+		{ label: 'New collection', href: '/library/collections/new' },
+		...(ruled ? [{ label: 'Save this filter as a smart Collection', href: smartHref }] : [])
 	]}
 	state={{ label: 'Select', pressed: selecting, onchange: (on) => (selecting = on), hint: 'Tick Tasks to change them together.' }}
 />
@@ -162,6 +209,7 @@
 </div>
 
 <ViewSentence page="library" bind:views bind:current={view} words={libraryWords(view, { areas: data.areas.length > 0 })} />
+<Tour id="task-library-tour" when={!selecting} />
 {#if !wide.current}<details class="disclosure side-fold"><summary class="meta"><span class="chev" aria-hidden="true">›</span>{sideSays}</summary><div>{@render side()}</div></details>{/if}
 
 <!-- The side column, beside the list from 64rem and folded under the sentence on a phone (TS.15). -->
@@ -180,15 +228,17 @@
 		<div class="side-card side-list" role="group" aria-label="Collections">
 			<button type="button" class="side-row" aria-pressed={!view.collection} onclick={() => (view.collection = null)}>Every Task<span class="num">{live.length}</span></button>
 			{#each topCollections as c (c.id)}
-				<button type="button" class="side-row" aria-pressed={view.collection === c.id} onclick={() => (view.collection = view.collection === c.id ? null : c.id)}>{c.name}<span class="num">{c.taskIds.length}</span></button>
+				<button type="button" class="side-row" aria-pressed={view.collection === c.id} onclick={() => (view.collection = view.collection === c.id ? null : c.id)}>{c.name}<span class="num">{countIn(c)}</span></button>
 				{#each childrenOf(c.id) as k (k.id)}
-					<button type="button" class="side-row" aria-pressed={view.collection === k.id} onclick={() => (view.collection = view.collection === k.id ? null : k.id)}>{c.name} › {k.name}<span class="num">{k.taskIds.length}</span></button>
+					<button type="button" class="side-row" aria-pressed={view.collection === k.id} onclick={() => (view.collection = view.collection === k.id ? null : k.id)}>{c.name} › {k.name}<span class="num">{countIn(k)}</span></button>
 				{/each}
 			{/each}
 		</div>
+	{:else}
+		<Hint id="task-collections" when={live.length >= 3 && seenHints().includes('task-library-tour')} />
 	{/if}
 	<div class="side-foot">
-		{#if view.collection}<a class="quiet" href="/library/collections/{view.collection}">Edit collection</a>{/if}
+		{#if view.collection}<a class="quiet" href="/library/collections/{view.collection}">Change this Collection</a>{/if}
 		<a class="quiet" href="/library/collections/new">+ Collection</a>
 	</div>
 	{#if data.tags.length}
@@ -204,7 +254,7 @@
 <div class="page-cols">
 	<div class="page-main">
 		{#if data.tasks.length === 0}
-			<EmptyState text={'Your Library holds the Tasks you build habits from, like “Bench press” or “Learn new words”. Add your first one, or add a ready-made habit and its Tasks come with it.'} />
+			<EmptyState text={`Your Library holds the Tasks you build habits from, like “${like1}” or “${like2}”. Add your first one with New task, or add a ready-made habit and its Tasks come with it.`} />
 			<a href="/gallery">Browse ready-made habits</a>
 		{:else if shown.length === 0}
 			<EmptyState kind="filtered" text="Nothing matches." onclear={filtering ? clear : undefined} />
@@ -251,7 +301,10 @@
 							label="More on {t.name}"
 							items={[
 								{ label: 'Rename', onselect: () => ((renamingRow = pressedRow()), (renaming = t.id), focusBox(renamingRow)) },
-								{ label: t.deleteAfter ? 'Put back' : t.archived ? 'Unarchive' : 'Archive', onselect: () => keepFocus(() => archive(t)) }
+								{ label: 'Duplicate', onselect: () => duplicate(t) },
+								'-',
+								{ label: t.deleteAfter ? 'Put back' : t.archived ? 'Unarchive' : 'Archive', onselect: () => keepFocus(() => archive(t)) },
+								...(t.deleteAfter ? [] : [{ label: 'Delete', onselect: () => keepFocus(() => remove(t)) }])
 							]}
 						/></span
 					>

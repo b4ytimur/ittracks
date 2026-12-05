@@ -45,12 +45,13 @@ export function matchesFilter(t: TaskSummary, f: CollectionFilter): boolean {
 	return f.tags.length > 0 || !!f.areaId || !!f.text;
 }
 
-/** Task ids in a Collection, including its sub-Collections. */
+/** Task ids in a Collection, including its sub-Collections: only those among `tasks`, so an archived or deleted one left out there isn't counted. */
 export function collectionTasks(c: CollectionRow, all: CollectionRow[], tasks: TaskSummary[]): Set<string> {
 	const ids = new Set<string>();
+	const listed = new Set(tasks.map((t) => t.id));
 	const add = (x: CollectionRow) => {
 		if (x.filter) for (const t of tasks) if (matchesFilter(t, x.filter)) ids.add(t.id);
-		for (const id of x.taskIds) ids.add(id);
+		for (const id of x.taskIds) if (listed.has(id)) ids.add(id);
 	};
 	add(c);
 	for (const child of all.filter((x) => x.parentId === c.id)) add(child);
