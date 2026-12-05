@@ -19,6 +19,7 @@
 	import { enhance } from '#lib/enhance.ts';
 	import type { Snippet } from 'svelte';
 	import type { HabitForm, PlainScheduleForm, ScheduleForm } from '#lib/forms.ts';
+	import { HABIT_CHILDREN, takeAddedElsewhere } from '#lib/child-sets.ts';
 	import OptionList from '#lib/OptionList.svelte';
 	import { describeSchedule, lengthText } from '#lib/describe.ts';
 	import FillRuleEditor from './FillRuleEditor.svelte';
@@ -577,6 +578,7 @@
 		problems[id] = '';
 		base = { ...base, ...set };
 		onServer = a.r.form;
+		keepTheirs(a.r.form, set);
 		tell(id, keys, was, a.r.undo, a.r.said);
 		if (l.held) {
 			byDays = false;
@@ -587,6 +589,14 @@
 		}
 		// Changed while it was being saved.
 		if (!l.held && keys.some(changedKey)) wait(id);
+	}
+	/** Variants and Slots added elsewhere since this page loaded, which the server kept: shown here too, so the next change sends them on. */
+	function keepTheirs(server: HabitForm, set: Partial<HabitForm>) {
+		const mine = $state.snapshot(h) as HabitForm;
+		const shown = takeAddedElsewhere(mine, server, [base, set], HABIT_CHILDREN);
+		if (!shown) return;
+		h.variants = shown.variants;
+		base = takeAddedElsewhere(base, server, [mine, set], HABIT_CHILDREN) ?? base;
 	}
 	/** The band says what changed, with its way back. It works from any page. */
 	function tell(id: string, keys: Key[], was: Partial<HabitForm>, undo?: string, also?: string) {

@@ -1,6 +1,7 @@
 // One change to a Task at a time, checked against what the page that sends it had.
 import { z } from 'zod';
 import { firstError, taskForm, type TaskForm } from '#lib/forms.ts';
+import { TASK_CHILDREN, withAddedElsewhere } from '#lib/child-sets.ts';
 import { checkTask } from '#lib/rules/task.ts';
 import type { UnitChoice } from '#lib/units.ts';
 import { emit } from './core/events';
@@ -23,6 +24,7 @@ export type TaskPatchResult = { form: TaskForm; undo?: string } | { error: strin
 
 const ordered = (v: unknown): string =>
 	JSON.stringify(v ?? null, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+const same = (a: unknown, b: unknown) => ordered(a) === ordered(b);
 
 export function patchTask(actor: Actor, id: string, p: TaskPatch): TaskPatchResult {
 	const accountId = actor.accountId;
@@ -31,9 +33,17 @@ export function patchTask(actor: Actor, id: string, p: TaskPatch): TaskPatchResu
 	const keys = Object.keys(p.set).filter((k) => k in taskForm.shape);
 	if (!keys.length) return { error: 'Nothing to change', status: 400 };
 	const cur = now as Record<string, unknown>;
-	const moved = keys.filter((k) => ordered(cur[k]) !== ordered(p.was[k]) && ordered(cur[k]) !== ordered(p.set[k]));
+	const set = { ...p.set };
+	// A field or step added elsewhere since is not a conflict: it is kept.
+	const moved = keys.filter((k) => {
+		if (same(cur[k], p.was[k]) || same(cur[k], set[k])) return false;
+		const list = TASK_CHILDREN.find((l) => l.key === k);
+		const merged = list && withAddedElsewhere(list, set[k], p.was[k], cur[k], same);
+		if (merged) set[k] = merged;
+		return !merged;
+	});
 	if (moved.length) return { moved: Object.fromEntries(moved.map((k) => [k, cur[k]])), form: now };
-	const parsed = taskForm.safeParse({ ...now, ...Object.fromEntries(keys.map((k) => [k, p.set[k]])) });
+	const parsed = taskForm.safeParse({ ...now, ...Object.fromEntries(keys.map((k) => [k, set[k]])) });
 	if (!parsed.success) return { error: firstError(parsed.error), status: 400 };
 	const checked = checkTask(parsed.data);
 	const form = checked.form;

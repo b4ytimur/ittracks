@@ -51,6 +51,20 @@ describe('a change to one line of a Task', () => {
 		expect(form().name).toBe(before.name);
 	});
 
+	it('keeps a field or step added elsewhere since the page loaded', () => {
+		const page = form();
+		const reps = { id: crypto.randomUUID(), name: 'Reps', type: 'number', repeats: true };
+		const cue = { id: crypto.randomUUID(), kind: 'step', name: 'Brace' };
+		expect(patch({ metrics: [...page.metrics, reps], parts: [cue] }, { metrics: page.metrics, parts: page.parts })).toHaveProperty('form');
+		// Here, from the page as it loaded: Weight renamed, and the steps written over.
+		const step = { id: crypto.randomUUID(), kind: 'step', name: 'Breathe' };
+		expect(patch({ metrics: [{ ...page.metrics[0], name: 'Load' }], parts: [step] }, { metrics: page.metrics, parts: page.parts })).toHaveProperty('form');
+		expect(form().metrics.map((m) => m.name)).toEqual(['Load', 'Reps']);
+		expect(form().parts.map((p) => (p as { name?: string }).name)).toEqual(['Breathe', 'Brace']);
+		// Weight renamed elsewhere since: asked.
+		expect(patch({ metrics: [{ ...page.metrics[0], name: 'Mass' }] }, { metrics: page.metrics })).toHaveProperty('moved');
+	});
+
 	it('asks what a unit change does to what is logged', () => {
 		const lb = form().metrics.map((m) => ({ ...m, unit: 'lb' }));
 		expect(patch({ metrics: lb }, { metrics: form().metrics })).toHaveProperty('error');
