@@ -70,6 +70,30 @@ describe('a change to one line', () => {
 		expect(form().variants[0].slots.map((s) => s.taskId)).toEqual([t]);
 		expect(db.select().from(task).where(eq(task.id, t)).get()).toBeTruthy();
 	});
+
+	it('keeps a Slot or Variant added elsewhere since the page loaded, and asks about any other change there', () => {
+		const t = saveTask(me, null, taskForm.parse({ name: `Pages ${id}`, restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [], parts: [] }))!;
+		const slot = () => ({ id: crypto.randomUUID(), taskId: t, fillRule: null, sets: null, targets: {}, minTargets: {}, stretchTargets: {} });
+		const page = structuredClone(form().variants);
+		// Elsewhere: a Slot added to Main, and a Variant B.
+		const b = crypto.randomUUID();
+		const there = structuredClone(page);
+		there[0].slots.push(slot());
+		there.push({ ...structuredClone(page[0]), id: b, name: 'B', slots: [] });
+		expect(patch({ variants: there }, { variants: page })).toHaveProperty('form');
+		// Here, from the page as it loaded: Main renamed.
+		const mine = [{ ...page[0], name: 'Morning' }];
+		expect(patch({ variants: mine }, { variants: page })).toHaveProperty('form');
+		expect(form().variants.map((x) => [x.name, x.slots.length])).toEqual([
+			['Morning', 1],
+			['B', 0]
+		]);
+		// Renamed elsewhere since: asked, nothing saved.
+		const now = structuredClone(form().variants);
+		patch({ variants: [{ ...now[0], name: 'Evening' }, now[1]] }, { variants: now });
+		expect(patch({ variants: [{ ...now[0], name: 'Night' }, now[1]] }, { variants: now })).toHaveProperty('moved');
+		expect(form().variants[0].name).toBe('Evening');
+	});
 });
 
 describe('Variants', () => {

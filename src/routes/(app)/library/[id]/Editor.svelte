@@ -15,6 +15,7 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { deleteHere, goneAt } from '#lib/undelete.ts';
 	import { noteDefaults, rowWords, type MetricForm, type TaskForm } from '#lib/forms.ts';
+	import { TASK_CHILDREN, takeAddedElsewhere } from '#lib/child-sets.ts';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import OptionList from '#lib/OptionList.svelte';
 	import { defaultStep, metricsFromType, type TaskType } from '#lib/task-types.ts';
@@ -253,12 +254,22 @@
 		problems[id] = '';
 		base = { ...base, ...set };
 		onServer = a.r.form;
+		keepTheirs(a.r.form, set);
 		tell(id, was, a.r.undo);
 		if (held) {
 			flush();
 			return void onreset(Object.keys(opened).filter((k) => opened[k]));
 		}
 		if (keys.some(changedKey)) wait(id);
+	}
+	/** Fields and steps added elsewhere since this page loaded, which the server kept: shown here too, so the next change sends them on. */
+	function keepTheirs(server: TaskForm, set: Partial<TaskForm>) {
+		const mine = $state.snapshot(t) as TaskForm;
+		const shown = takeAddedElsewhere(mine, server, [base, set], TASK_CHILDREN);
+		if (!shown) return;
+		t.metrics = shown.metrics;
+		t.parts = shown.parts;
+		base = takeAddedElsewhere(base, server, [mine, set], TASK_CHILDREN) ?? base;
 	}
 	function tell(id: string, was: Partial<TaskForm>, undo?: string) {
 		const l = LINES[id];
