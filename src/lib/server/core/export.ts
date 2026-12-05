@@ -22,6 +22,8 @@ import { emit } from './events';
 import { listLogs, listValues, type LogRow, type ValueRow } from './read';
 import { depthOf } from '#lib/engine/tree.ts';
 import { PATH_RE } from '#lib/engine/parts.ts';
+import { planRekey, type RekeyDay, type RekeyEntry, type RekeyPlan } from '#lib/rekey.ts';
+import { occurrenceIdOf } from '../ids';
 import { activeOptions } from '#lib/options.ts';
 
 export const EXPORT_FORMAT = 'ittracks-export';
@@ -410,6 +412,20 @@ function remap(v: unknown, ids: Map<string, string>): unknown {
 	return v;
 }
 
+/**
+ * A file's days under the ids worked out from their habits and dates, one row per day (src/lib/rekey.ts),
+ * with their Entries and the events that name them following. Returns the rows merged away.
+ */
+function rekeyRows(rows: Rows): RekeyPlan<RekeyDay & Record<string, unknown>, RekeyEntry & Record<string, unknown>> {
+	const days = (rows.occurrence ?? []).map((d) => ({ ...d, id: String(d.id ?? ''), habitId: String(d.habitId ?? ''), date: String(d.date ?? '') }) as RekeyDay & Record<string, unknown>);
+	const entries = (rows.entry ?? []).map((e) => ({ ...e, sortOrder: Number(e.sortOrder ?? 0) }) as RekeyEntry & Record<string, unknown>);
+	const plan = planRekey(days, entries, occurrenceIdOf);
+	rows.occurrence = plan.days;
+	rows.entry = plan.entries;
+	if (plan.alias.size) rows.event = (rows.event ?? []).map((e) => remap(e, plan.alias) as Record<string, unknown>);
+	return plan;
+}
+
 /** A row from the file, shaped for its table: known columns only, dates as dates. */
 function rowFor(table: SQLiteTable, raw: Record<string, unknown>, accountId: string): Record<string, unknown> {
 	const cols = getTableColumns(table);
@@ -465,18 +481,22 @@ export function importReplace(actor: Actor, raw: unknown): { counts: Record<stri
 				if (tx.select({ id: t.id }).from(t).where(inArray(t.id, theirs.slice(i, i + 500))).get()) renumbered = true;
 		}
 		if (renumbered) for (const id of all) if (id && !ids.has(id)) ids.set(id, randomUUID());
-
-		const known = new Map<TableName, Set<string>>(
-			WITH_ID.map((name) => [name, new Set((tables[name] ?? []).map((x) => String(x.id ?? '')).filter(Boolean).map((id) => (renumbered ? (ids.get(id) ?? id) : id)))])
+		const rowsOf: Rows = Object.fromEntries(
+			Object.entries(tables).map(([name, rows]) => [
+				name,
+				renumbered ? (rows ?? []).map((r) => ({ ...(remap(r, ids) as Record<string, unknown>), ...(name === 'entry' ? { path: remapPath(r.path, ids) } : {}) })) : (rows ?? [])
+			])
 		);
+		// Each day under the id worked out from its habit and date, one row per day, as the rekey does at boot.
+		const days = rekeyRows(rowsOf);
+
+		const known = new Map<TableName, Set<string>>(WITH_ID.map((name) => [name, new Set((rowsOf[name] ?? []).map((x) => String(x.id ?? '')).filter(Boolean))]));
 		for (const [name, table] of Object.entries(TABLES) as [TableName, SQLiteTable][]) {
 			// A group goes in before the habits inside it, so their link to it holds.
-			const rows = name === 'habit' ? parentsFirst(tables[name] ?? []) : (tables[name] ?? []);
-			counts[name] = rows.length;
+			const rows = name === 'habit' ? parentsFirst(rowsOf[name] ?? []) : (rowsOf[name] ?? []);
+			counts[name] = (tables[name] ?? []).length;
 			for (let i = 0; i < rows.length; i++) {
-				const raw = renumbered ? (remap(rows[i], ids) as Record<string, unknown>) : rows[i];
-				if (renumbered && name === 'entry') raw.path = remapPath(rows[i].path, ids);
-				const row = rowFor(table, raw, accountId);
+				const row = rowFor(table, rows[i], accountId);
 				checkRefs(name, row, i, known);
 				try {
 					tx.insert(table).values(row as never).run();
@@ -485,6 +505,8 @@ export function importReplace(actor: Actor, raw: unknown): { counts: Record<stri
 				}
 			}
 		}
+		for (const m of days.merged)
+			tx.insert(s.rekeyMerged).values({ oldId: m.from, newId: m.into, habitId: String(m.day.habitId), date: String(m.day.date), row: m.day, entries: m.entries, mergedAt: new Date() }).onConflictDoNothing().run();
 		// An export from an older version brings older shapes (choice options as words).
 		upgradeOptionIds(tx);
 	});

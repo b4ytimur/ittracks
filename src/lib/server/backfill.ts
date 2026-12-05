@@ -17,6 +17,7 @@ import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { createOccurrence, history, pausesOf, pickForVariant, recount, reopen, scheduleAt } from './today';
 import { getSettings } from './settings';
 import { counts } from '#lib/engine/scoring.ts';
+import { occurrenceIdOf } from './ids';
 
 type HabitRow = typeof habit.$inferSelect;
 
@@ -293,7 +294,7 @@ function restoreDay(accountId: string, snap: DaySnapshot): boolean {
 			tx.update(occurrence).set(fields).where(eq(occurrence.id, id)).run();
 			tx.delete(entry).where(eq(entry.occurrenceId, id)).run();
 		} else {
-			id = randomUUID();
+			id = occurrenceIdOf(h.id, snap.date);
 			tx.insert(occurrence).values({ id, habitId: h.id, date: snap.date, ...fields }).run();
 		}
 		o.entries.forEach((e, i) =>

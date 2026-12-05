@@ -53,6 +53,7 @@ import { finishAs, progressFor, stepsOf, verdictsFor } from './progress';
 import { isTick } from '#lib/engine/groups.ts';
 import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
+import { occurrenceIdOf } from './ids';
 
 /** Today for an account: its time zone (from the browser, else saved) and day start. */
 export function userToday(accountId: string, tz?: string | undefined): string {
@@ -363,7 +364,7 @@ function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, paus
 			const variantId = m.variantId && variants.has(m.variantId) ? m.variantId : null;
 			tx.insert(occurrence)
 				.values({
-					id: randomUUID(),
+					id: occurrenceIdOf(h.id, m.date),
 					habitId: h.id,
 					variantId,
 					date: m.date,
@@ -711,7 +712,7 @@ export function createOccurrence(
 	extra = false
 ) {
 	const row = {
-		id: randomUUID(),
+		id: occurrenceIdOf(habitId, date),
 		habitId,
 		variantId,
 		date,

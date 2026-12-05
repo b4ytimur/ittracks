@@ -6,7 +6,6 @@
 // and be due whenever it is. The stored results are derived data: syncParents writes them
 // again from the habits that were inside on each day. Moving a habit in or out applies from
 // that day on (habit.earlierParents keeps where it sat before), so past days keep their habits.
-import { randomUUID } from 'node:crypto';
 import { and, eq, gte, inArray, like, lte, or } from 'drizzle-orm';
 import { db } from './db';
 import { habit, occurrence, pause, slot, variant } from './db/schema';
@@ -16,6 +15,7 @@ import { deepestFirst, parentOn, parentsEver, type EarlierParent } from '#lib/en
 import { scheduleOn, type EarlierSchedule } from '#lib/engine/unlogged.ts';
 import { pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { markedVia } from './core/events';
+import { occurrenceIdOf } from './ids';
 
 interface GroupRow {
 	id: string;
@@ -324,7 +324,7 @@ function syncGroup(g: GroupRow, all: Member[], today: string, pauses: Pause[]) {
 			if (seen.has(date)) continue;
 			tx.insert(occurrence)
 				.values({
-					id: randomUUID(),
+					id: occurrenceIdOf(g.id, date),
 					habitId: g.id,
 					variantId: null,
 					date,

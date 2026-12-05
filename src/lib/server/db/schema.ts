@@ -1,7 +1,7 @@
 // Database schema. Terms follow the vocabulary doc:
 // Habit > Variant > Slot > Task (from the Library) > Metric,
 // Schedule -> Occurrence -> Log -> Entry, and Slips for break habits.
-import { sqliteTable, text, integer, real, primaryKey, index, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, real, primaryKey, index, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Level, StreakRule } from '../../engine/streak';
 import type { Limit } from '../../engine/limit';
 import type { Reminder } from '../../reminder';
@@ -450,6 +450,36 @@ export const occurrence = sqliteTable('occurrence', {
 	kept: text('kept', { mode: 'json' }).$type<Record<string, SlotGoals>>(),
 	/** A group's day: how many habits inside it were done, of how many that counted. */
 	rollup: text('rollup', { mode: 'json' }).$type<{ done: number; total: number }>()
+},
+	// One row per habit per day, its id worked out from both (src/lib/server/ids.ts). The rekey
+	// (src/lib/server/rekey.ts) makes this index once the days are merged, not a migration: a
+	// database with two rows for one day couldn't take it before.
+	(t) => [uniqueIndex('occurrence_habit_date').on(t.habitId, t.date)]
+);
+
+/**
+ * An id a day had before it got the id worked out from its habit and date, or the id of a row
+ * merged into another for the same day. Links, queued saves and notification buttons that still
+ * carry the old id reach the day through it.
+ */
+export const occurrenceAlias = sqliteTable('occurrence_alias', {
+	oldId: text('old_id').primaryKey(),
+	newId: text('new_id').notNull()
+});
+
+/**
+ * A row that was a second row for a habit's day, merged into the first by the rekey: the row as it
+ * was and the Entries that stayed with it because the kept day had its own at their places.
+ * Nothing is lost; the day shows the merged row.
+ */
+export const rekeyMerged = sqliteTable('rekey_merged', {
+	oldId: text('old_id').primaryKey(),
+	newId: text('new_id').notNull(),
+	habitId: text('habit_id').notNull(),
+	date: text('date').notNull(),
+	row: text('row', { mode: 'json' }).notNull().$type<Record<string, unknown>>(),
+	entries: text('entries', { mode: 'json' }).notNull().$type<Record<string, unknown>[]>(),
+	mergedAt: integer('merged_at', { mode: 'timestamp_ms' }).notNull()
 });
 
 /**
@@ -467,24 +497,29 @@ export interface SlotGoals {
 }
 
 /** One row of Metric values for one Task, e.g. one gym set. */
-export const entry = sqliteTable('entry', {
-	id: id(),
-	occurrenceId: text('occurrence_id')
-		.notNull()
-		.references(() => occurrence.id, { onDelete: 'cascade' }),
-	taskId: text('task_id')
-		.notNull()
-		.references(() => task.id, { onDelete: 'cascade' }),
-	/** { metricId: value } */
-	values: text('values', { mode: 'json' }).notNull().$type<Record<string, unknown>>(),
-	sortOrder: integer('sort_order').notNull().default(0),
-	/**
-	 * Where in the log it sits: the Slot id, then each part id from the top down, with the
-	 * round of a repeating parent ("slot#2/part"). See engine/parts.ts. Null on Entries from
-	 * before paths, which are placed by their Task and order.
-	 */
-	path: text('path')
-});
+export const entry = sqliteTable(
+	'entry',
+	{
+		id: id(),
+		occurrenceId: text('occurrence_id')
+			.notNull()
+			.references(() => occurrence.id, { onDelete: 'cascade' }),
+		taskId: text('task_id')
+			.notNull()
+			.references(() => task.id, { onDelete: 'cascade' }),
+		/** { metricId: value } */
+		values: text('values', { mode: 'json' }).notNull().$type<Record<string, unknown>>(),
+		sortOrder: integer('sort_order').notNull().default(0),
+		/**
+		 * Where in the log it sits: the Slot id, then each part id from the top down, with the
+		 * round of a repeating parent ("slot#2/part"). See engine/parts.ts. Null on Entries from
+		 * before paths, which are placed by their Task and order.
+		 */
+		path: text('path')
+	},
+	// A day's Entries are read by its id, and deleting a day finds them the same way.
+	(t) => [index('entry_occurrence_idx').on(t.occurrenceId)]
+);
 
 export const slip = sqliteTable('slip', {
 	id: id(),
