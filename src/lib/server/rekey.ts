@@ -15,9 +15,10 @@ type Tx = Pick<Drizzle, 'select' | 'insert' | 'delete' | 'update' | 'run' | 'all
 type Day = typeof occurrence.$inferSelect;
 type Entry = typeof entry.$inferSelect;
 
-/** Rows per IN (...) list, well under SQLite's limit on bound values. */
+/** Ids per IN (...) list, and rows per insert: well under SQLite's limit on bound values. */
 const CHUNK = 500;
-const chunks = <T>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / CHUNK) }, (_, i) => xs.slice(i * CHUNK, (i + 1) * CHUNK));
+const ROWS = 100;
+const chunks = <T>(xs: T[], size = CHUNK) => Array.from({ length: Math.ceil(xs.length / size) }, (_, i) => xs.slice(i * size, (i + 1) * size));
 
 export interface Rekeyed {
 	/** Days whose rows changed: a new id, or rows merged. */
@@ -38,14 +39,16 @@ export function rekeyOccurrences(tx: Tx = current, now = new Date()): Rekeyed {
 		// Their Entries go with them (on delete cascade) and come back below, pointing at the day's id.
 		for (const ids of chunks(old)) tx.delete(occurrence).where(inArray(occurrence.id, ids)).run();
 		const newIds = new Set(plan.days.filter((d) => plan.touched.has(`${d.habitId}|${d.date}`)).map((d) => d.id));
-		for (const d of plan.days) if (newIds.has(d.id)) tx.insert(occurrence).values(d as Day).run();
-		for (const e of plan.entries) if (newIds.has(e.occurrenceId)) tx.insert(entry).values({ ...full.get(e.id)!, occurrenceId: e.occurrenceId, sortOrder: e.sortOrder }).run();
+		for (const rows of chunks(plan.days.filter((d) => newIds.has(d.id)), ROWS)) tx.insert(occurrence).values(rows as Day[]).run();
+		const moved = plan.entries.filter((e) => newIds.has(e.occurrenceId)).map((e) => ({ ...full.get(e.id)!, occurrenceId: e.occurrenceId, sortOrder: e.sortOrder }));
+		for (const rows of chunks(moved, ROWS)) tx.insert(entry).values(rows).run();
 		for (const m of plan.merged)
 			tx.insert(rekeyMerged)
 				.values({ oldId: m.from, newId: m.into, habitId: m.day.habitId, date: m.day.date, row: JSON.parse(JSON.stringify(m.day)), entries: m.entries.map((e) => JSON.parse(JSON.stringify(full.get(e.id) ?? e))), mergedAt: now })
 				.onConflictDoNothing()
 				.run();
-		for (const [oldId, newId] of plan.alias) tx.insert(occurrenceAlias).values({ oldId, newId }).onConflictDoUpdate({ target: occurrenceAlias.oldId, set: { newId } }).run();
+		for (const rows of chunks([...plan.alias].map(([oldId, newId]) => ({ oldId, newId })), ROWS))
+			tx.insert(occurrenceAlias).values(rows).onConflictDoUpdate({ target: occurrenceAlias.oldId, set: { newId: sql`excluded.new_id` } }).run();
 		// An alias that pointed at an id that is itself old now points at the day.
 		tx.run(sql`update occurrence_alias set new_id = (select a.new_id from occurrence_alias a where a.old_id = occurrence_alias.new_id) where new_id in (select old_id from occurrence_alias)`);
 		for (const key of ['$.occurrenceId', '$.via'])

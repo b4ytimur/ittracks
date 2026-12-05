@@ -2,6 +2,8 @@
 // desktop's seeded sign-in.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Database from 'better-sqlite3';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -191,5 +193,98 @@ describe('the desktop\'s sign-in', () => {
 		d.close();
 		await boot(desktopConfig());
 		expect(rows(c.dbPath, 'select id, username from account')).toEqual([{ id: 'a1', username: 'me' }]);
+	});
+});
+
+describe('one row per habit per day (the rekey)', () => {
+	/** The bundled migrations up to and including `idx`: a build from that version. */
+	function migrationsUpTo(idx: number) {
+		const to = join(dir, `drizzle-${idx}`);
+		cpSync('./drizzle', to, { recursive: true });
+		const j = JSON.parse(readFileSync(join(to, 'meta', '_journal.json'), 'utf8'));
+		j.entries = j.entries.filter((e: { idx: number }) => e.idx <= idx);
+		writeFileSync(join(to, 'meta', '_journal.json'), JSON.stringify(j));
+		return to;
+	}
+	/** A database file as that version left it, with nothing in it but its tables. */
+	function databaseAt(idx: number, file: string) {
+		const d = new Database(file);
+		try {
+			migrate(drizzle(d), { migrationsFolder: migrationsUpTo(idx) });
+		} finally {
+			d.close();
+		}
+	}
+	const DAY = '2026-11-30';
+	/** The version before the rekey, with two rows for one habit's day, as a sync or an import could leave. */
+	function twoRowsForOneDay(file: string) {
+		databaseAt(last.idx - 1, file);
+		const d = new Database(file);
+		const at = Date.parse('2026-11-30T20:00:00Z');
+		d.exec(`
+			insert into account (id, username, password_hash, created_at) values ('a1', 'me', 'x', ${at});
+			insert into task (id, account_id, name, created_at) values ('t1', 'a1', 'Read', ${at});
+			insert into habit (id, account_id, name, direction, start_date, created_at) values ('h1', 'a1', 'Read', 'build', '2026-11-01', ${at});
+			insert into occurrence (id, habit_id, date, status, notes, finished_at) values ('done-row', 'h1', '${DAY}', 'done', 'finished', ${at / 1000});
+			insert into occurrence (id, habit_id, date, status, notes) values ('open-row', 'h1', '${DAY}', 'due', 'started on the phone');
+			insert into entry (id, occurrence_id, task_id, "values", sort_order, path) values ('e1', 'done-row', 't1', '{"m":20}', 0, 's1');
+			insert into entry (id, occurrence_id, task_id, "values", sort_order, path) values ('e2', 'open-row', 't1', '{"m":5}', 0, 's1');
+			insert into entry (id, occurrence_id, task_id, "values", sort_order, path) values ('e3', 'open-row', 't1', '{"m":3}', 1, 's1#2');
+			insert into event (account_id, at, type, habit_id, date, source, data) values ('a1', ${at}, 'occurrence.done', 'h1', '${DAY}', 'app', '{"occurrenceId":"open-row"}');
+		`);
+		d.close();
+	}
+	const DAYS = ['select * from occurrence order by id', 'select * from entry order by id', 'select * from rekey_merged order by old_id', 'select * from occurrence_alias order by old_id', 'select data from event order by seq'];
+	const dump = (file: string) => DAYS.map((q) => rows(file, q));
+
+	it('updates and boots from every earlier version of the data', async () => {
+		for (const e of journal.slice(0, -1)) {
+			const c = serverConfig({ dbPath: join(dir, `v${e.idx}.db`) });
+			databaseAt(e.idx, c.dbPath);
+			await boot(c);
+			await stop();
+			expect(rows(c.dbPath, 'select count(*) as n from __drizzle_migrations'), `from ${e.tag}`).toEqual([{ n: journal.length }]);
+			expect(rows(c.dbPath, "select name from sqlite_master where name = 'occurrence_habit_date'"), `from ${e.tag}`).toHaveLength(1);
+		}
+	}, 120_000);
+
+	it('boots two rows for one day to one row that keeps the done fact; the other is kept in rekey_merged', async () => {
+		const c = serverConfig();
+		twoRowsForOneDay(c.dbPath);
+		await boot(c, new Date('2026-12-05T10:00:00Z'));
+		await stop();
+		const [days, entries, merged, alias, events] = dump(c.dbPath) as Record<string, unknown>[][];
+		expect(days).toHaveLength(1);
+		const id = days[0].id as string;
+		expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+		expect(days[0]).toMatchObject({ habit_id: 'h1', date: DAY, status: 'done', notes: 'finished\n\nstarted on the phone' });
+		expect(entries.map((e) => [e.id, e.occurrence_id, e.path])).toEqual([
+			['e1', id, 's1'],
+			['e3', id, 's1#2']
+		]);
+		expect(merged).toEqual([expect.objectContaining({ old_id: 'open-row', new_id: id, habit_id: 'h1', date: DAY })]);
+		expect(JSON.parse(merged[0].entries as string).map((e: { id: string }) => e.id)).toEqual(['e2']);
+		expect(alias).toEqual([
+			{ old_id: 'done-row', new_id: id },
+			{ old_id: 'open-row', new_id: id }
+		]);
+		expect(events).toEqual([{ data: JSON.stringify({ occurrenceId: id }) }]);
+	});
+
+	it('changes nothing on a second boot, and gives the same rows on a copy of the same file', async () => {
+		const c = serverConfig();
+		twoRowsForOneDay(c.dbPath);
+		const copy = join(dir, 'copy.db');
+		cpSync(c.dbPath, copy);
+		const now = new Date('2026-12-05T10:00:00Z');
+		await boot(c, now);
+		await stop();
+		const once = dump(c.dbPath);
+		await boot(c, new Date('2026-12-06T10:00:00Z'));
+		await stop();
+		expect(dump(c.dbPath)).toEqual(once);
+		await boot(serverConfig({ dbPath: copy, backupsDir: join(dir, 'copy-backups') }), now);
+		await stop();
+		expect(dump(copy)).toEqual(once);
 	});
 });

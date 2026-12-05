@@ -497,24 +497,29 @@ export interface SlotGoals {
 }
 
 /** One row of Metric values for one Task, e.g. one gym set. */
-export const entry = sqliteTable('entry', {
-	id: id(),
-	occurrenceId: text('occurrence_id')
-		.notNull()
-		.references(() => occurrence.id, { onDelete: 'cascade' }),
-	taskId: text('task_id')
-		.notNull()
-		.references(() => task.id, { onDelete: 'cascade' }),
-	/** { metricId: value } */
-	values: text('values', { mode: 'json' }).notNull().$type<Record<string, unknown>>(),
-	sortOrder: integer('sort_order').notNull().default(0),
-	/**
-	 * Where in the log it sits: the Slot id, then each part id from the top down, with the
-	 * round of a repeating parent ("slot#2/part"). See engine/parts.ts. Null on Entries from
-	 * before paths, which are placed by their Task and order.
-	 */
-	path: text('path')
-});
+export const entry = sqliteTable(
+	'entry',
+	{
+		id: id(),
+		occurrenceId: text('occurrence_id')
+			.notNull()
+			.references(() => occurrence.id, { onDelete: 'cascade' }),
+		taskId: text('task_id')
+			.notNull()
+			.references(() => task.id, { onDelete: 'cascade' }),
+		/** { metricId: value } */
+		values: text('values', { mode: 'json' }).notNull().$type<Record<string, unknown>>(),
+		sortOrder: integer('sort_order').notNull().default(0),
+		/**
+		 * Where in the log it sits: the Slot id, then each part id from the top down, with the
+		 * round of a repeating parent ("slot#2/part"). See engine/parts.ts. Null on Entries from
+		 * before paths, which are placed by their Task and order.
+		 */
+		path: text('path')
+	},
+	// A day's Entries are read by its id, and deleting a day finds them the same way.
+	(t) => [index('entry_occurrence_idx').on(t.occurrenceId)]
+);
 
 export const slip = sqliteTable('slip', {
 	id: id(),

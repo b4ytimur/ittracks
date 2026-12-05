@@ -664,7 +664,15 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "entry_occurrence_idx": {
+          "name": "entry_occurrence_idx",
+          "columns": [
+            "occurrence_id"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
         "entry_occurrence_id_occurrence_id_fk": {
           "name": "entry_occurrence_id_occurrence_id_fk",

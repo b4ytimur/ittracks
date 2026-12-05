@@ -14,3 +14,5 @@ CREATE TABLE `rekey_merged` (
 	`entries` text NOT NULL,
 	`merged_at` integer NOT NULL
 );
+--> statement-breakpoint
+CREATE INDEX `entry_occurrence_idx` ON `entry` (`occurrence_id`);
