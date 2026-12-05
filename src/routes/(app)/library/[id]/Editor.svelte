@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ex, exList } from '#lib/turn.svelte.ts';
 	import { metricTypes } from '#lib/metric-types.ts';
 	import CardGrid from '#lib/stats/ui/CardGrid.svelte';
 	import { tick, untrack, type Snippet } from 'svelte';
@@ -378,7 +379,7 @@
 
 {#snippet namePart()}
 	<label class="label" for="task-name">Name</label>
-	<input id="task-name" bind:value={t.name} placeholder="Bench press" maxlength="120" required />
+	<input id="task-name" bind:value={t.name} placeholder={ex('task')} maxlength="120" required />
 {/snippet}
 {#snippet areaPart()}
 	<div class="chips" role="group" aria-label="Area">
@@ -409,7 +410,7 @@
 	{/each}
 	<div class="row">
 		<label class="grow"
-			>New tag <input bind:value={newTag} list="all-tags" placeholder="triceps"
+			>New tag <input bind:value={newTag} list="all-tags" placeholder={ex('member')}
 				onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), addTag())} /></label
 		>
 		<select bind:value={() => levelNow, (v) => (newLevel = v)} aria-label="Level" style="width: auto">
@@ -463,7 +464,7 @@
 				{:else}
 					<div class="stack field-body">
 			<div class="row">
-				<label class="grow">Name <input bind:value={m.name} placeholder="Weight" required /></label>
+				<label class="grow">Name <input bind:value={m.name} placeholder={ex('field')} required /></label>
 				<label class="grow"
 					>Type
 					<select bind:value={m.type}>
@@ -471,7 +472,7 @@
 					</select>
 				</label>
 				{#if m.type === 'number' || m.type === 'count' || m.type === 'duration'}
-					<label>Unit <input class="w-text" bind:value={m.unit} placeholder={m.type === 'duration' ? 'min' : 'kg'} list="known-units" /></label>
+					<label>Unit <input class="w-text" bind:value={m.unit} placeholder={m.type === 'duration' ? 'min' : ex('unit')} list="known-units" /></label>
 				{/if}
 			</div>
 			{#if typeLocked(m)}
@@ -509,7 +510,7 @@
 					used={(id) => data.logged.options.includes(id)}
 					label="Option"
 					addLabel="Add option"
-					placeholder="e.g. Great"
+					placeholder="Such as {ex('option')}"
 					usedTitle="Picked in past logs: they keep it, and a rename shows there too"
 				>
 					{#snippet after(o: { id: string; name: string })}
@@ -546,7 +547,7 @@
 									.filter(Boolean)
 									.slice(0, 100))}
 							rows="3"
-							placeholder={'What went well today?\nWhat would you do differently?'}
+							placeholder={exList('prompt', 2).replace(', ', '\n')}
 						></textarea>
 					</label>
 					{#if m.prompts.length}
@@ -815,7 +816,7 @@
 		<summary><span class="chev" aria-hidden="true">›</span> Save these fields as a Task type</summary>
 		<form method="POST" action="?/saveType" class="row" use:enhance={() => async ({ update }) => update({ reset: false })}>
 			<input type="hidden" name="type" value={typePayload} />
-			<input class="grow" bind:value={typeName} placeholder="Type name, e.g. Swimming" aria-label="Type name" />
+			<input class="grow" bind:value={typeName} placeholder="Type name, such as {ex('taskType')}" aria-label="Type name" />
 			<button disabled={!typeName.trim()}>Save type</button>
 		</form>
 		{#if form?.typeSaved}<p class="muted meta">Saved "{form.typeSaved}". It's offered when you make a new Task.</p>{/if}

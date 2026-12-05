@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ex } from '#lib/turn.svelte.ts';
 	import { goto, refreshAll } from '$app/navigation';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { boardSaid, filtersOn } from '#lib/stats/boards.ts';
@@ -131,7 +132,7 @@
 				{/each}
 			</ul>
 			<form class="row" onsubmit={(e) => (e.preventDefault(), addBoard(null))}>
-				<label class="grow">Or an empty board called <input bind:value={boardName} maxlength="40" placeholder="New board" /></label>
+				<label class="grow">Or an empty board called <input bind:value={boardName} maxlength="40" placeholder={ex('board')} /></label>
 				<button>Create</button>
 			</form>
 		</section>

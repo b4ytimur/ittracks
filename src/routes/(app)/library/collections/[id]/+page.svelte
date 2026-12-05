@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ex } from '#lib/turn.svelte.ts';
 	import { untrack } from 'svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 
@@ -41,7 +42,7 @@
 
 <form method="POST" action="?/save" class="stack">
 	<input type="hidden" name="payload" value={payload} />
-	<label>Name <input bind:value={name} placeholder="Push exercises" required /></label>
+	<label>Name <input bind:value={name} placeholder={ex('collection')} required /></label>
 	{#if !data.hasChildren && data.parents.length}
 		<label
 			>Inside
@@ -74,7 +75,7 @@
 				{#each data.areas as a (a.id)}<option value={a.id}>{a.icon} {a.name}</option>{/each}
 			</select>
 		</label>
-		<label>Name contains <input bind:value={filterText} placeholder="press" /></label>
+		<label>Name contains <input bind:value={filterText} placeholder={ex('taskSearch')} /></label>
 		<p class="muted meta">Matches {preview.length}: {preview.slice(0, 8).map((t) => t.name).join(', ')}{preview.length > 8 ? '…' : ''}</p>
 	{:else}
 		<input type="search" bind:value={search} placeholder="Find Tasks" aria-label="Find Tasks" />

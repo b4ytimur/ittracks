@@ -5,6 +5,7 @@ import { PAST_DAYS_CHOICES } from '#lib/engine/backfill.ts';
 import type { DayRange } from '#lib/engine/day.ts';
 import type { PastDays } from '#lib/engine/backfill.ts';
 import type { Grouping } from '#lib/groupings.ts';
+import { hintCount } from '#lib/hints.ts';
 import { PACKS } from '#lib/packs.ts';
 import { TIME, type UnitKind } from '#lib/units.ts';
 import { FEATURES, type FeatureKey } from '#lib/views.ts';
@@ -20,6 +21,8 @@ export interface Now {
 	dayNote: boolean;
 	journalOff: boolean;
 	guidedSetup: boolean;
+	/** Hints that are done with, and '*' while every hint is off. */
+	hints: string[];
 	units: UnitKind[];
 	measures: { name: string; off?: boolean }[];
 	taskTypes: { name: string }[];
@@ -87,6 +90,13 @@ export const FEATURE_HIDES: Record<FeatureKey, string> = {
 	journal: 'The Journal, the day note and their export leave.'
 };
 
+/** "On. 3 of 12 are done with." */
+function hintWords(seen: string[]): string {
+	const c = hintCount(seen);
+	if (c.off) return 'Off.';
+	return c.retired ? `On. ${c.retired} of ${c.all} done with.` : 'On.';
+}
+
 export function settingGroups(s: Now): Group[] {
 	const used = Object.keys(FEATURES).length - s.hidden.length;
 	const past = PAST_DAYS_CHOICES.find((c) => c.value === s.pastDays)?.label ?? `Up to ${count(s.pastDays ?? 0, 'day')} back`;
@@ -120,6 +130,7 @@ export function settingGroups(s: Now): Group[] {
 			title: 'Look',
 			lines: [
 				{ id: 'startpage', label: 'Start page', words: `${s.startPage}.`, says: 'What opens when you start the app from its icon, a bookmark or the address bar.', also: 'open home' },
+				{ id: 'hints', label: 'Hints', words: hintWords(s.hints), says: 'One line beside a thing you haven’t used yet, saying what a press does. Each goes for good once you use its thing or press Got it. Examples in empty fields change from visit to visit, so none of them is the right answer.', also: 'tips help tutorial guide onboarding learn explain first time' },
 				{ id: 'features', label: 'Features', words: s.hidden.length ? `${used} in use. Off: ${s.hidden.map(featureName).join(', ')}.` : 'All in use.', says: 'One that is off hides its controls everywhere. What you set in it is kept, and is back when you turn it on.', also: `hide switch off ${Object.values(FEATURES).join(' ')}` }
 			]
 		},

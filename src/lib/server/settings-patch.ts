@@ -28,7 +28,7 @@ export const settingsFields = z
 		units: unitKinds,
 		groupings: groupingList,
 		taskTypes: z.array(taskTypeSchema).max(60),
-		hints: z.array(z.string().max(40)).max(50),
+		hints: z.array(z.string().max(40)).max(200),
 		detail: z.partialRecord(z.enum(Object.keys(KINDS) as [Kind, ...Kind[]]), z.array(z.string().max(20)).max(20)),
 		newLines: z.partialRecord(z.enum(Object.keys(KINDS) as [Kind, ...Kind[]]), z.array(z.string().max(20)).max(20)),
 		logLayouts: z.record(z.uuid(), z.literal('all')).refine((x) => Object.keys(x).length <= 1000, 'Too many layouts')

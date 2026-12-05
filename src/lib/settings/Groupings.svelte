@@ -1,5 +1,6 @@
 <script lang="ts">
 	// Your groupings, each a line inside the line: its members, and its levels with what each counts.
+	import { ex, exList } from '#lib/turn.svelte.ts';
 	import { untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
@@ -120,8 +121,8 @@
 	{#each rows as g (g.id)}
 		<SaidLine id="grouping-{g.id}" label={g.name || 'New grouping'} words={words(g)} bind:open={() => !!open[g.id], (v) => (open[g.id] = v)}>
 			<div class="se-dates">
-				<div class="field"><label class="label" for="gn-{g.id}">Name</label><input id="gn-{g.id}" value={g.name} maxlength="40" placeholder="Muscle groups, Skills, Rooms…" onchange={(e) => save(edit(g.id, (x) => ({ ...x, name: e.currentTarget.value.trim() })), isNew(g) ? `Added ${e.currentTarget.value.trim()}.` : `Renamed ${g.name} to ${e.currentTarget.value.trim()}.`)} /></div>
-				<div class="field"><label class="label" for="go-{g.id}">One is called</label><input id="go-{g.id}" value={g.one} maxlength="40" placeholder="muscle group" onchange={(e) => save(edit(g.id, (x) => ({ ...x, one: e.currentTarget.value.trim() })), `One of ${g.name} is called ${e.currentTarget.value.trim()}.`)} /></div>
+				<div class="field"><label class="label" for="gn-{g.id}">Name</label><input id="gn-{g.id}" value={g.name} maxlength="40" placeholder="{exList('grouping')}…" onchange={(e) => save(edit(g.id, (x) => ({ ...x, name: e.currentTarget.value.trim() })), isNew(g) ? `Added ${e.currentTarget.value.trim()}.` : `Renamed ${g.name} to ${e.currentTarget.value.trim()}.`)} /></div>
+				<div class="field"><label class="label" for="go-{g.id}">One is called</label><input id="go-{g.id}" value={g.one} maxlength="40" placeholder={ex('groupingOne')} onchange={(e) => save(edit(g.id, (x) => ({ ...x, one: e.currentTarget.value.trim() })), `One of ${g.name} is called ${e.currentTarget.value.trim()}.`)} /></div>
 			</div>
 			{#if !isNew(g)}
 				<div class="field">
@@ -146,7 +147,7 @@
 				<span class="label">Levels, strongest first</span>
 				{#each shown(g) as l (l.id)}
 					<div class="se-unit">
-						<input value={l.name} maxlength="30" placeholder="main, also, a little…" aria-label="Name of {l.name ? `the level ${l.name}` : 'the new level'}" onchange={(e) => renameLevel(g, l, e.currentTarget.value.trim())} />
+						<input value={l.name} maxlength="30" placeholder="{ex('level')}…" aria-label="Name of {l.name ? `the level ${l.name}` : 'the new level'}" onchange={(e) => renameLevel(g, l, e.currentTarget.value.trim())} />
 						<span class="meta muted se-eq">counts</span><input class="num se-to" inputmode="decimal" value={l.weight} aria-label="{l.name || 'The new level'} counts" onchange={(e) => weigh(g, l, e.currentTarget)} />
 						{#if shown(g).length > 1 || !l.name}<button type="button" class="quiet glyph" aria-label="Remove {l.name || 'the new level'}" onclick={() => removeLevel(g, l)}>×</button>{/if}
 					</div>

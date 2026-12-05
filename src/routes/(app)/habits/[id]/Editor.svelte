@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ex, exList, exLevels } from '#lib/turn.svelte.ts';
 	import { page } from '$app/state';
 	import { deleteHere, goneAt } from '#lib/undelete.ts';
 	import { onMount, tick, untrack } from 'svelte';
@@ -920,7 +921,7 @@
 					{/if}
 					{#if newTaskFor === s.id}
 						<div class="card stack newtask">
-							<label>New Task name <input bind:value={newTaskName} placeholder="Bench press" /></label>
+							<label>New Task name <input bind:value={newTaskName} placeholder={ex('task')} /></label>
 							<div class="chips">
 								{#each data.types as type (type.key)}
 									<button type="button" class="toggle" aria-pressed={newTaskType === type.key} onclick={() => (newTaskType = type.key)}>{type.name}</button>
@@ -1245,7 +1246,7 @@
 		<p class="blocked">{rangeBlock.reason}. <button type="button" class="link" onclick={() => (h.cue.time = null)}>Use a part of the day instead</button></p>
 	{/if}
 	<label
-		>Where <input value={h.cue.place ?? ''} oninput={(e) => (h.cue.place = e.currentTarget.value)} placeholder="in the park" />
+		>Where <input value={h.cue.place ?? ''} oninput={(e) => (h.cue.place = e.currentTarget.value)} placeholder={ex('place')} />
 	</label>
 	<label
 		>After
@@ -1266,7 +1267,7 @@
 		</select>
 	{:else if afterMode === 'text'}
 		<input value={h.cue.afterText ?? ''} oninput={(e) => (h.cue.afterText = e.currentTarget.value)}
-			placeholder="I pour my morning coffee" aria-label="What this comes after" />
+			placeholder={ex('after')} aria-label="What this comes after" />
 	{/if}
 	{#if intention}<p class="intention">{intention}</p>{/if}
 {/snippet}
@@ -1301,7 +1302,7 @@
 		</div>
 	{/if}
 	<div class="row">
-		<input class="grow" bind:value={newIdentity} placeholder="I am a runner" aria-label="New identity"
+		<input class="grow" bind:value={newIdentity} placeholder={ex('identity')} aria-label="New identity"
 			onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), newIdentity.trim() && createIdentity())} />
 		<button type="button" onclick={createIdentity} disabled={!newIdentity.trim()}>Add</button>
 	</div>
@@ -1380,8 +1381,8 @@
 {#snippet insteadPart()}
 	<p class="meta">Decide now what you'll do when the urge comes, so you have something to do instead.</p>
 	<div class="row">
-		<label class="grow">If I <input bind:value={h.ifThen.when} placeholder="want a cigarette" /></label>
-		<label class="grow">then I will <input bind:value={h.ifThen.then} placeholder="do 10 push-ups" /></label>
+		<label class="grow">If I <input bind:value={h.ifThen.when} placeholder={ex('urge')} /></label>
+		<label class="grow">then I will <input bind:value={h.ifThen.then} placeholder={ex('instead')} /></label>
 	</div>
 	{#if buildHabits.length}
 		<label
@@ -1404,7 +1405,7 @@
 		used={(id) => data.usedFeelings.includes(id)}
 		label="Feeling"
 		addLabel="Add feeling"
-		placeholder="e.g. Stressed"
+		placeholder="Such as {ex('feeling')}"
 		usedTitle="Past slips were logged with it: they keep it, and a rename shows there too"
 	/>
 
@@ -1414,11 +1415,11 @@
 	{#if h.cost}
 		<div class="row">
 			<label>Cost per slip <input class="w-num" type="number" min="0" step="any" bind:value={h.cost.amount} /></label>
-			<label>Unit <input class="w-text" bind:value={h.cost.unit} placeholder="€, kcal, min" /></label>
+			<label>Unit <input class="w-text" bind:value={h.cost.unit} placeholder="{exList('unitFree')}" /></label>
 			<label class="grow"
 				>Slips a day before you started
 				<input type="number" min="0" step="any" value={h.cost.perDay ?? ''}
-					oninput={(e) => h.cost && (h.cost.perDay = numOrNull(e.currentTarget.value))} placeholder="optional, e.g. 10" />
+					oninput={(e) => h.cost && (h.cost.perDay = numOrNull(e.currentTarget.value))} placeholder="optional, such as {ex('amount')}" />
 			</label>
 		</div>
 	{/if}
@@ -1504,9 +1505,9 @@
 				><input type="checkbox" bind:checked={h.levels.enabled} /> Use levels: a two-minute Minimum, your Target, and a Stretch</label
 			>
 			{#if h.levels.enabled}
-				<label>Minimum <input bind:value={h.levels.minimum} placeholder="Put on running shoes" /></label>
-				<label>Target <input bind:value={h.levels.target} placeholder="Run 5 km" /></label>
-				<label>Stretch <input bind:value={h.levels.stretch} placeholder="Run 10 km" /></label>
+				<label>Minimum <input bind:value={h.levels.minimum} placeholder={exLevels()[0]} /></label>
+				<label>Target <input bind:value={h.levels.target} placeholder={exLevels()[1]} /></label>
+				<label>Stretch <input bind:value={h.levels.stretch} placeholder={exLevels()[2]} /></label>
 				<p class="muted meta">Set numbers for each level per Task in the Slots above. Whether a Minimum day counts is under Streak.</p>
 			{/if}
 {/snippet}
@@ -1576,7 +1577,7 @@
 {#snippet treatPart()}
 		<label
 			>Pair with
-			<input bind:value={h.bundle.reward} placeholder="my favourite podcast" />
+			<input bind:value={h.bundle.reward} placeholder={ex('reward')} />
 		</label>
 		{#if h.bundle.reward}
 			<label style="color: var(--ink)"
@@ -1594,7 +1595,7 @@
 			</div>
 		{/each}
 		<div class="row">
-			<input class="grow" bind:value={newPrep} placeholder="Lay out gym clothes" aria-label="New prep step"
+			<input class="grow" bind:value={newPrep} placeholder={ex('prep')} aria-label="New prep step"
 				onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), addPrep())} />
 			<button type="button" onclick={addPrep}>Add</button>
 		</div>
@@ -1605,7 +1606,7 @@
 			><input type="checkbox" bind:checked={h.reward.celebrate} /> Celebrate when I finish</label
 		>
 		{#if h.reward.celebrate}
-			<label>Message <input bind:value={h.reward.message} placeholder="What you want to hear when it is done" /></label>
+			<label>Message <input bind:value={h.reward.message} placeholder={ex('cheer')} /></label>
 		{/if}
 		<!-- A jar fills when a day is done, and a tracker's days never are (rule T2). -->
 		<label style="color: var(--ink)" hidden={tracker}
@@ -1618,8 +1619,8 @@
 		{#if h.reward.jar && !tracker}
 			<div class="row">
 				<label>Each time, add <input class="w-num" type="number" min="0" step="any" bind:value={h.reward.jar.amount} /></label>
-				<label>Unit <input class="w-text" bind:value={h.reward.jar.unit} placeholder="€, points" /></label>
-				<label class="grow">Saving for <input bind:value={h.reward.jar.goal} placeholder="new running shoes" /></label>
+				<label>Unit <input class="w-text" bind:value={h.reward.jar.unit} placeholder="{exList('unitFree', 2)}" /></label>
+				<label class="grow">Saving for <input bind:value={h.reward.jar.goal} placeholder={ex('treat')} /></label>
 			</div>
 			<p class="muted meta">A pretend jar that fills up as you go. Treat yourself when it's full.</p>
 		{/if}
@@ -1650,7 +1651,7 @@
 {#snippet reframePart()}
 	<label
 		>A line to see on the card
-		<input bind:value={h.reframe} placeholder={h.direction === 'break' ? 'I am free of this' : 'I get to do this today'} />
+		<input bind:value={h.reframe} placeholder={h.direction === 'break' ? ex('reframeBreak') : ex('reframeBuild')} />
 	</label>
 {/snippet}
 
@@ -1756,7 +1757,7 @@
 
 {#snippet namePart()}
 	<label class="label" for="habit-name">Name</label>
-	<input id="habit-name" bind:value={h.name} placeholder="Gym, Read, Spanish" maxlength="120" required />
+	<input id="habit-name" bind:value={h.name} placeholder="{exList('habitShort')}" maxlength="120" required />
 {/snippet}
 {#snippet quickPart()}
 	<label class="check"><input type="checkbox" class="pick" bind:checked={h.quickDone} /> One-tap Done on Today (logs your targets)</label>
@@ -1830,7 +1831,7 @@
 		</ol>
 
 		{#if step === 0}
-			<label>What's the habit called? <input bind:value={h.name} placeholder="Gym, Spanish, Read" maxlength="120" required /></label>
+			<label>What's the habit called? <input bind:value={h.name} placeholder="{exList('habitShort', 3, 'guided')}" maxlength="120" required /></label>
 			{@render typePart()}
 			{@render areaPart()}
 			{@render insidePart()}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Your measures, each a line inside the line. A formula that doesn't read is not saved, and says
 	// why; one that names a field nobody has is, and says that it counts nothing until one does.
+	import { ex } from '#lib/turn.svelte.ts';
 	import { refreshAll } from '$app/navigation';
 	import { online } from '#lib/reachability.ts';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
@@ -89,12 +90,12 @@
 	{#each shown as m (m.id)}
 		<SaidLine id="m-{m.id}" label={m.name || 'New measure'} words={words(m)} bind:open={() => !!open[m.id], (v) => (open[m.id] = v)} problem={problem[m.id] || (m.formula ? (formulaProblem(m.formula) ?? '') : '')} onremove={() => remove(m)} removeLabel={fresh?.id === m.id ? 'Leave it' : `Delete ${m.name}`}>
 			<div class="se-dates">
-				<div class="field"><label class="label" for="mn-{m.id}">Name</label><input id="mn-{m.id}" value={m.name} maxlength="40" placeholder="Tonnage" onchange={(e) => change(m, { name: e.currentTarget.value.trim() })} /></div>
-				<div class="field"><label class="label" for="mu-{m.id}">Unit</label><input id="mu-{m.id}" value={m.unit} maxlength="240" placeholder="kg" list="measure-units" onchange={(e) => change(m, { unit: e.currentTarget.value.trim() })} /></div>
+				<div class="field"><label class="label" for="mn-{m.id}">Name</label><input id="mn-{m.id}" value={m.name} maxlength="40" placeholder={ex('measure')} onchange={(e) => change(m, { name: e.currentTarget.value.trim() })} /></div>
+				<div class="field"><label class="label" for="mu-{m.id}">Unit</label><input id="mu-{m.id}" value={m.unit} maxlength="240" placeholder={ex('unit', 'measure')} list="measure-units" onchange={(e) => change(m, { unit: e.currentTarget.value.trim() })} /></div>
 			</div>
 			<div class="field">
 				<label class="label" for="mf-{m.id}">Formula</label>
-				<textarea id="mf-{m.id}" rows="2" value={m.formula} maxlength="1000" placeholder="[Weight] * [Reps]" spellcheck="false" autocomplete="off" onchange={(e) => change(m, { formula: e.currentTarget.value.trim() })}></textarea>
+				<textarea id="mf-{m.id}" rows="2" value={m.formula} maxlength="1000" placeholder={ex('formula')} spellcheck="false" autocomplete="off" onchange={(e) => change(m, { formula: e.currentTarget.value.trim() })}></textarea>
 				{#if missing(m)}<p class="meta">{missing(m)}</p>{/if}
 			</div>
 			{#if suggestions[m.id]}

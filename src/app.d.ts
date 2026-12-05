@@ -7,6 +7,8 @@ declare global {
 			account: { id: string; username: string } | null;
 			/** Set for a quick-log link opened with a key (?key=itk_…) instead of a login. */
 			actor?: Actor;
+			/** Which example and hint wording shows on this page (src/lib/turn.svelte.ts). */
+			turn?: number;
 		}
 	}
 }

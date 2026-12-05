@@ -1,12 +1,18 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { refreshAll } from '$app/navigation';
+	import { onNavigate, refreshAll } from '$app/navigation';
+	import { nextTurn } from '#lib/turn.svelte.ts';
 	import Band from '#lib/ui/Band.svelte';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { discard, outbox, retry, startOutbox } from '#lib/outbox.svelte.ts';
 	import { online as reachable, subscribe } from '#lib/reachability.ts';
 
 	let { data, children } = $props();
+
+	// Each page moved to shows the next examples and hint wordings (src/lib/turn.svelte.ts).
+	onNavigate((n) => {
+		if (n.from?.url.pathname !== n.to?.url.pathname) nextTurn();
+	});
 
 	const tabs = [
 		{ href: '/', label: 'Today' },

@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The parts of the day, changed where they stand. A row is saved as it is left; one that can't be
 	// yet says why and waits.
+	import { ex } from '#lib/turn.svelte.ts';
 	import { untrack } from 'svelte';
 	import type { DayRange } from '#lib/engine/day.ts';
 	import { overlappingRanges } from '#lib/rules/settings.ts';
@@ -69,7 +70,7 @@
 {#each rows as r, i (i)}
 	{@const name = r.name.trim() || 'the new part'}
 	<div class="se-part">
-		<input bind:value={r.name} maxlength="40" placeholder="Morning" aria-label="Name of {r.was || 'the new part'}" onchange={() => leave(r.was ? `Changed ${name}.` : `Added ${name}.`)} />
+		<input bind:value={r.name} maxlength="40" placeholder={ex('part')} aria-label="Name of {r.was || 'the new part'}" onchange={() => leave(r.was ? `Changed ${name}.` : `Added ${name}.`)} />
 		<span class="times">
 			<input type="time" bind:value={r.start} aria-label="{name} starts" onblur={() => r.name.trim() && leave(`Changed ${name}.`)} />
 			<input type="time" bind:value={r.end} aria-label="{name} ends" onblur={() => r.name.trim() && leave(`Changed ${name}.`)} />

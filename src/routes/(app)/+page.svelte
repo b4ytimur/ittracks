@@ -18,7 +18,8 @@
 	import { refreshAll } from '$app/navigation';
 	import { addDays, daysBetween } from '#lib/engine/dates.ts';
 	import DayNote from '#lib/DayNote.svelte';
-	import { HINTS, hintNow, type HintId } from '#lib/hints.ts';
+	import Hint from '#lib/ui/Hint.svelte';
+	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
 	import { PACKS } from '#lib/packs.ts';
 	import Box from '#lib/say/Box.svelte';
 	import { saveSetting } from '#lib/settings/save.ts';
@@ -238,15 +239,9 @@
 	}
 	// A hint stands once, and goes for good when its thing is done.
 	const anyDone = $derived(data.build.some((b) => b.occurrence?.status === 'done'));
-	let retired = $state<string[]>([]);
-	function retire(id: HintId) {
-		if (retired.includes(id)) return;
-		const was = [...data.hints, ...retired.filter((h) => !data.hints.includes(h))];
-		retired = [...retired, id];
-		void fetch('/api/settings', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ set: { hints: [...was, id] }, was: { hints: was } }) }).catch(() => null);
-	}
+	const retire = retireHint;
 	$effect(() => {
-		if (anyDone && !data.hints.includes('done')) untrack(() => retire('done'));
+		if (anyDone && !seenHints().includes('done')) untrack(() => retire('done'));
 	});
 
 	// ----- The view: one sentence, and every word of it kept with the view (TS.1, TS.2) -----
@@ -468,7 +463,7 @@
 	/** From 64rem the side column holds the days block, always shown (TS.11). */
 	const wide = new MediaQuery('min-width: 64rem');
 	// One at a time, in the hint line: 'done' while something is due, then 'days' while the days block is on screen.
-	const hint = $derived(hintNow([...data.hints, ...retired], [...(data.build.some((b) => b.occurrence?.status === 'due') ? ['done' as const] : []), ...(wide.current || strip ? ['days' as const] : [])]));
+	const hintIds = $derived([...(data.build.some((b) => b.occurrence?.status === 'due') ? ['done' as const] : []), ...(wide.current || strip ? ['days' as const] : [])]);
 	/** Prepare for tomorrow, Paused and Not due today: at the end, each list under its own heading. */
 	const later = $derived((data.prep.length > 0 && !hidden('prep')) || data.paused.length > 0 || data.resting.length > 0 || data.later.length > 0);
 
@@ -703,9 +698,7 @@
 	</section>
 {:else}
 	<ViewSentence bind:this={sentenceBar} page="today" bind:views bind:current={view} {words} starters={STARTERS()} reset={fromTemplate(views.template).defaults.today} say={(s) => sentence(todayWords(s, wordsCtx))} />
-	{#if hint}
-		<div class="notice ob-hint" role="note"><span class="notice-text">{HINTS[hint]}</span><span class="notice-acts"><button type="button" class="quiet" onclick={() => hint && retire(hint)}>Got it</button></span></div>
-	{/if}
+	<Hint id={hintIds} />
 
 	<div class="page-cols">
 		<div class="today-day">

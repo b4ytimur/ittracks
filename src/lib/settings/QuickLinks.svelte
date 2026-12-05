@@ -1,5 +1,6 @@
 <script lang="ts">
 	// A link that logs when it is opened, put together here.
+	import { ex } from '#lib/turn.svelte.ts';
 	import Copy from './Copy.svelte';
 
 	let {
@@ -57,7 +58,7 @@
 		{#if !craving}<div class="field"><label class="label" for="ql-slips">How many slips</label><input id="ql-slips" inputmode="numeric" bind:value placeholder="1" /></div>{/if}
 	{:else}
 		<div class="se-dates">
-			<div class="field"><label class="label" for="ql-value">Value</label><input id="ql-value" inputmode="decimal" bind:value placeholder="Optional, such as 250" /></div>
+			<div class="field"><label class="label" for="ql-value">Value</label><input id="ql-value" inputmode="decimal" bind:value placeholder="Optional, such as {ex('amount')}" /></div>
 			{#if own.length > 1}
 				<div class="field"><label class="label" for="ql-field">Field</label><select id="ql-field" bind:value={() => fieldUsed, (v) => (field = v)}>{#each own as f (f)}<option value={f}>{f}</option>{/each}</select></div>
 			{/if}

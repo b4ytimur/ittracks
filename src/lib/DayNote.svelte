@@ -2,6 +2,7 @@
 	// The day note (J3): one free Markdown note per day, on Today and the Day page. Not a
 	// habit, no streak. It saves itself a moment after you stop typing; offline it waits on
 	// this device and syncs later.
+	import { ex } from '#lib/turn.svelte.ts';
 	import { untrack } from 'svelte';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import { save as send } from '#lib/outbox.svelte.ts';
@@ -60,7 +61,7 @@
 </script>
 
 <section class="card daynote" aria-label="Day note">
-	<NoteBox bind:value label="Day note" rows={3} placeholder="Anything about today. Markdown works." />
+	<NoteBox bind:value label="Day note" rows={3} placeholder="{ex('dayNote')} Markdown works." />
 	<div class="foot">
 		<span class="muted meta" role="status">{statusText}</span>
 		{#if link}<a class="meta" href="/history?notes">Journal</a>{/if}

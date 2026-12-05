@@ -1,0 +1,142 @@
+// Examples for placeholders and hints. A field never shows one fixed example, which reads as the right answer and
+// assumes one kind of life: each kind has a pool that spans body, mind, home, money, work, people and learning, and the
+// one shown turns between visits (src/lib/turn.svelte.ts). Words are neutral: no one body, diet, vice or culture, and
+// nothing a person must want. A pool keeps at least four, so a turn always shows something new.
+
+export const EXAMPLES = {
+	/** A habit to build, by name. */
+	habit: ['Read 10 pages', 'Walk after lunch', 'Stretch for 5 minutes', 'Practise an instrument', 'Drink water', 'Tidy one corner', 'Learn new words', 'Write three lines', 'Call someone', 'Sit quietly for a minute'],
+	/** A short list of habit names, as one might type a few at once. */
+	habitShort: ['Read', 'Walk', 'Stretch', 'Practise', 'Water', 'Tidy', 'Words', 'Write', 'Call home', 'Breathe'],
+	/** A habit to break, by name. */
+	breakHabit: ['Phone in bed', 'Late-night snacks', 'Impulse buys', 'Hitting snooze', 'Endless scrolling', 'Checking mail after work', 'Skipping lunch'],
+	/** What a break habit's urge sounds like ("When I …"). */
+	urge: ['reach for my phone', 'open a shopping app', 'feel restless', 'want a snack out of boredom', 'press snooze', 'start to scroll'],
+	/** What to do instead when the urge comes. */
+	instead: ['take three slow breaths', 'drink a glass of water', 'step outside for a minute', 'write the urge down', 'stand up and stretch', 'put the phone in another room'],
+	/** Something one tracks without a target. */
+	tracker: ['Weight', 'Mood', 'Hours slept', 'Money spent', 'Steps', 'Screen time', 'Energy'],
+	/** A Library Task, by name. */
+	task: ['Reading', 'Brisk walk', 'Squats', 'Vocabulary', 'Scales', 'Plank', 'Journaling', 'Budget check', 'Laundry', 'Sketching'],
+	/** A Task name to search for or type in a picker. */
+	taskSearch: ['walk', 'read', 'stretch', 'write', 'plank', 'tidy'],
+	/** A Collection of Tasks. */
+	collection: ['Morning', 'Warm-up', 'Quick wins', 'Weekend', 'Focus', 'Wind-down'],
+	/** A tick-box step inside a Task. */
+	step: ['Fill the bottle', 'Open the book', 'Set a timer', 'Lay out what you need', 'Put the phone away', 'Open the window'],
+	/** What a habit is stacked after, its cue ("After …"). */
+	after: ['morning coffee', 'brushing teeth', 'lunch', 'getting home', 'dinner', 'a shower', 'opening the laptop', 'the first meeting'],
+	/** Where a habit happens. */
+	place: ['at my desk', 'in the kitchen', 'in the park', 'on the bus', 'in the living room', 'on the balcony'],
+	/** Getting ready the day before. */
+	prep: ['Lay out clothes', 'Put the book on the pillow', 'Fill the water bottle', 'Pack the bag', 'Write tomorrow’s first step', 'Charge the headphones'],
+	/** A small reward right after. */
+	reward: ['a favourite song', 'a cup of tea', 'five minutes outside', 'a tick on the calendar', 'a short stretch', 'a message to a friend'],
+	/** A bigger reward for a streak. */
+	treat: ['new headphones', 'a day trip', 'a book you want', 'a nice dinner out', 'a concert ticket', 'a new plant'],
+	/** What a person wants to hear when it is done. */
+	cheer: ['Nice. One more vote for you.', 'Done. That counts.', 'Good work today.', 'Small steps add up.', 'Kept your word to yourself.'],
+	/** Who a person wants to be. */
+	identity: ['I am a reader', 'I move every day', 'I keep my word to myself', 'I am a learner', 'I take care of my home', 'I make things', 'I look after my money'],
+	/** How the habit feels, for a build habit. */
+	reframeBuild: ['I get to do this today', 'This is time for me', 'Future me says thanks', 'Five minutes is enough to start'],
+	/** How the habit feels, for a break habit. */
+	reframeBreak: ['I am free of this', 'I choose what I do next', 'This urge will pass', 'I don’t need it right now'],
+	/** A field a Task logs. */
+	field: ['Minutes', 'Pages', 'Reps', 'Distance', 'Glasses', 'Score', 'Steps', 'Words'],
+	/** A unit, any word. */
+	unit: ['min', 'pages', 'km', 'glasses', 'reps', 'points', 'words'],
+	/** A unit for money or another count that has none. */
+	unitFree: ['€', 'points', 'kcal', 'cups', '$', 'stars'],
+	/** A number to log. */
+	amount: ['10', '25', '3', '250', '8', '45'],
+	/** A life area. */
+	area: ['Health', 'Learning', 'Home', 'Work', 'Money', 'Mind', 'People', 'Creative'],
+	/** A grouping of tags, and one of its members. */
+	grouping: ['Muscle groups', 'Skills', 'Rooms', 'Subjects', 'Instruments', 'Projects'],
+	member: ['core', 'listening', 'kitchen', 'grammar', 'legs', 'chords'],
+	/** A tag's level. */
+	level: ['main, also, a little', 'high, medium, low', 'lead, support'],
+	/** A measure, a formula over fields. */
+	measure: ['Volume', 'Pace', 'Pages per minute', 'Total time', 'Average score'],
+	formula: ['[Weight] * [Reps]', '[Distance] / [Time] * 60', '[Pages] / [Minutes]', '[Sets] * [Minutes]'],
+	/** A Stats board. */
+	board: ['This year', 'Fitness', 'Reading', 'Mood and sleep', 'Money', 'Focus'],
+	/** A part of the day. */
+	part: ['Morning', 'Midday', 'Afternoon', 'Evening', 'Wind-down'],
+	/** A choice field's option. */
+	option: ['Great', 'Good', 'Okay', 'Low', 'Rough'],
+	/** A journal prompt. */
+	prompt: ['What went well today?', 'What did you learn?', 'What would you do differently?', 'What are you grateful for?', 'What made you smile?'],
+	/** A vacation's note. */
+	vacation: ['Trip', 'Visiting family', 'Sick days', 'Holiday', 'Moving house'],
+	/** A key's name, by what will use it. */
+	keyName: ['Phone shortcut', 'Assistant', 'Backup script', 'NFC tag', 'Home screen widget'],
+	/** Where a slip happened, and how it felt. */
+	slipPlace: ['At home', 'At work', 'Out with friends', 'Travelling', 'In bed'],
+	feeling: ['Bored', 'Stressed', 'Tired', 'Lonely', 'Celebrating', 'Anxious'],
+	/** One free line for the day. */
+	dayNote: ['Anything about today.', 'One line about today is enough.', 'How did today go?', 'Something to remember from today.'],
+	/** A kind of unit, whose units convert into each other. */
+	unitKind: ['Distance', 'Weight', 'Volume', 'Pages', 'Money', 'Laps'],
+	/** What one member of a grouping is called. */
+	groupingOne: ['muscle group', 'skill', 'room', 'subject', 'instrument', 'project'],
+	/** A Task type someone may save. */
+	taskType: ['Swimming', 'Reading', 'Strength', 'Practice', 'Cleaning', 'Language'],
+	/** What a template needs, for its Equipment line. */
+	equipment: ['Mat, timer', 'Notebook, pen', 'Water bottle', 'Headphones', 'Resistance band', 'A book'],
+	/** A template's question to the person adding it. */
+	question: ['Your starting weight', 'Minutes a day to start with', 'Pages a day to start with', 'Glasses a day to aim for', 'Your usual pace'],
+	/** A whole habit said in one line, as the box on an empty Today reads it. */
+	say: ['Read 10 pages every evening', 'Walk 20 minutes on weekdays', 'Drink 8 glasses of water a day', 'Stretch 3 times a week', 'Practise guitar 15 minutes daily', 'Journal every night', 'Less phone in bed', 'Track my weight'],
+	/** A Variant's name. */
+	variant: ['Day A', 'Short', 'Easy', 'Weekend', 'Full', 'Indoors'],
+	/** A note on a log. */
+	logNote: ['How it went, in a line.', 'Anything worth remembering.', 'What helped, or what got in the way.', 'What to try next time.'],
+	/** A template's description for the person adding it. */
+	templateAbout: ['Who it is for and how it works', 'What it builds, week by week', 'Why it works, in two lines', 'What a first week looks like'],
+	/** A search across the Gallery. */
+	gallerySearch: ['reading', 'walking', 'sleep', 'water', 'journal', 'stretch']
+} as const satisfies Record<string, readonly string[]>;
+
+export type ExampleKind = keyof typeof EXAMPLES;
+
+/** Levels go together: the least that still counts, the usual and the best, of one habit. */
+export const LEVEL_EXAMPLES = [
+	['1 page', '10 pages', '30 pages'],
+	['2 minutes', '15 minutes', '45 minutes'],
+	['Put on the shoes', 'A 20-minute walk', 'A 5 km walk'],
+	['One line', 'Half a page', 'A full page'],
+	['One glass', '6 glasses', '8 glasses'],
+	['One stretch', '10 minutes', '20 minutes']
+] as const;
+
+/** A small, stable string hash (FNV-1a), so a salt picks its own place in a pool. */
+export function hash(s: string): number {
+	let h = 0x811c9dc5;
+	for (let i = 0; i < s.length; i++) {
+		h ^= s.charCodeAt(i);
+		h = Math.imul(h, 0x01000193);
+	}
+	return h >>> 0;
+}
+
+/** The one at this turn. The same turn and salt always pick the same, so the server and the browser agree. */
+export function pick<T>(pool: readonly T[], turn: number, salt = ''): T {
+	const n = pool.length;
+	return pool[(((Math.trunc(turn) + hash(salt)) % n) + n) % n];
+}
+
+/** One example of a kind at this turn. */
+export const example = (kind: ExampleKind, turn: number, salt = ''): string => pick(EXAMPLES[kind], turn, salt + kind);
+
+/** `count` different examples of a kind, starting at this turn's. */
+export function examples(kind: ExampleKind, turn: number, count: number, salt = ''): string[] {
+	const pool: readonly string[] = EXAMPLES[kind];
+	const first = pool.indexOf(example(kind, turn, salt));
+	return Array.from({ length: Math.min(count, pool.length) }, (_, i) => pool[(first + i) % pool.length]);
+}
+
+/** Words with {kind} holes, each filled with this turn's example: "After {after}" → "After lunch". */
+export const fill = (text: string, turn: number, salt = ''): string =>
+	text.replace(/\{(\w+)\}/g, (all, k: string) => (k in EXAMPLES ? example(k as ExampleKind, turn, salt) : all));

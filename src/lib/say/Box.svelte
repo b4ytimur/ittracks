@@ -1,5 +1,6 @@
 <script lang="ts">
 	// "What do you want to track?": said in the box, read back as a sentence whose words can be pressed.
+	import { ex } from '#lib/turn.svelte.ts';
 	import { refreshAll } from '$app/navigation';
 	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { units } from '#lib/units-here.ts';
@@ -56,7 +57,7 @@
 <form class="ob-box" onsubmit={start}>
 	<div class="field">
 		<label class="label" for="{id}-t">{question}</label>
-		<input id="{id}-t" bind:value={text} maxlength="200" autocomplete="off" placeholder="Practise scales 10 minutes" aria-describedby="{id}-h" oninput={() => ((own = {}), (problem = ''))} />
+		<input id="{id}-t" bind:value={text} maxlength="200" autocomplete="off" placeholder={ex('say')} aria-describedby="{id}-h" oninput={() => ((own = {}), (problem = ''))} />
 	</div>
 	{#if read}
 		<p class="ob-said" id="{id}-h">

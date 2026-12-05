@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ex, exList } from '#lib/turn.svelte.ts';
 	import { untrack } from 'svelte';
 	import TemplateSentence from '#lib/say/TemplateSentence.svelte';
 	import { checkTemplate } from '#lib/template.ts';
@@ -79,11 +80,11 @@
 	<section class="card stack">
 		<h2>About it</h2>
 		<label>Template name <input bind:value={f.name} maxlength="120" required /></label>
-		<label>Description <textarea bind:value={f.description} rows="3" maxlength="2000" placeholder="Who it's for and how it works"></textarea></label>
+		<label>Description <textarea bind:value={f.description} rows="3" maxlength="2000" placeholder={ex('templateAbout')}></textarea></label>
 		<details>
 			<summary class="meta">Gallery details (optional)</summary>
 			<div class="stack" style="margin-top: var(--space-inline)">
-				<label>Category <input bind:value={f.category} maxlength="40" placeholder="Gym, Learning, Health…" /></label>
+				<label>Category <input bind:value={f.category} maxlength="40" placeholder="{exList('area')}…" /></label>
 				<div class="row">
 					<label class="grow"
 						>Days a week
@@ -94,7 +95,7 @@
 						<input type="number" min="0" max="600" value={f.minutesPerDay ?? ''} oninput={(e) => (f.minutesPerDay = e.currentTarget.value === '' ? null : Math.round(Number(e.currentTarget.value)))} /></label
 					>
 				</div>
-				<label>Equipment, separated by commas <input bind:value={equipment} placeholder="Barbell, bench" /></label>
+				<label>Equipment, separated by commas <input bind:value={equipment} placeholder={ex('equipment')} /></label>
 			</div>
 		</details>
 	</section>
@@ -172,7 +173,7 @@
 			{#each f.numbers as n, i (i)}
 				<fieldset class="card stack number">
 					<legend>Starting number {f.numbers.length > 1 ? i + 1 : ''}</legend>
-					<label>Question <input bind:value={n.label} maxlength="200" placeholder="Your starting squat weight" /></label>
+					<label>Question <input bind:value={n.label} maxlength="200" placeholder={ex('question')} /></label>
 					<div class="row">
 						<label class="grow">Starts as <input type="number" step="any" bind:value={n.default} /></label>
 						<label class="grow">Unit <input bind:value={n.unit} maxlength="20" /></label>

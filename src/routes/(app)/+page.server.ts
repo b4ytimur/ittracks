@@ -83,7 +83,6 @@ export const load: PageServerLoad = ({ locals, cookies, url, request }) => {
 		askDay: !past && settings.dayStart === undefined && timeIn(tz || settings.timeZone) < LATE && listHabits(accountId).length > 0,
 		packs: getPacks(accountId),
 		habitCount: listHabits(accountId).length,
-		hints: settings.hints ?? [],
 		/** The days block, round the day shown. */
 		block: daysData(accountId, now, views.today.days, today),
 		/** What a quick link just did. */

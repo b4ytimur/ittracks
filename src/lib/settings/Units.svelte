@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Your kinds of units, each a line inside the line. What you type is saved as you leave it; what
 	// can't be saved stays in its box, and the line says why.
+	import { exList } from '#lib/turn.svelte.ts';
 	import { untrack } from 'svelte';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
 	import { kindsProblem, TIME, unitTable, unitWord, type Unit, type UnitKind } from '#lib/units.ts';
@@ -101,7 +102,7 @@
 <div class="se-sub">
 	{#each rows.filter((k) => !k.off) as k (k.id)}
 		<SaidLine id="kind-{k.id}" label={k.name || 'New kind'} words={words(k)} bind:open={() => !!open[k.id], (v) => (open[k.id] = v)}>
-			<div class="field"><label class="label" for="kn-{k.id}">Name</label><input id="kn-{k.id}" value={k.name} maxlength="30" placeholder="Weight, Laps, Ducks…" onchange={(e) => save(edit(k.id, (y) => ({ ...y, name: e.currentTarget.value.trim() })), kinds.some((y) => y.id === k.id) ? `Renamed ${k.name} to ${e.currentTarget.value.trim()}.` : `Added ${e.currentTarget.value.trim()}.`)} /></div>
+			<div class="field"><label class="label" for="kn-{k.id}">Name</label><input id="kn-{k.id}" value={k.name} maxlength="30" placeholder="{exList('unitKind')}…" onchange={(e) => save(edit(k.id, (y) => ({ ...y, name: e.currentTarget.value.trim() })), kinds.some((y) => y.id === k.id) ? `Renamed ${k.name} to ${e.currentTarget.value.trim()}.` : `Added ${e.currentTarget.value.trim()}.`)} /></div>
 			{#if k.id !== TIME && shownUnits(k).filter((x) => x.name).length > 1}
 				<div class="field">
 					<span class="label" id="shown-{k.id}">Shown in</span>
@@ -117,7 +118,7 @@
 					<div class="se-unit">
 						{#if fixed}<span class="fixed">{x.name}</span><span class="meta muted se-eq">the clocks need it</span>
 						{:else}
-							<input value={x.name} maxlength="20" placeholder="kg, lap, duck…" aria-label="Name of {x.name ? `the unit ${x.name}` : 'the new unit'}" onchange={(e) => rename(k, x, e.currentTarget.value.trim())} />
+							<input value={x.name} maxlength="20" placeholder="{exList('unit')}…" aria-label="Name of {x.name ? `the unit ${x.name}` : 'the new unit'}" onchange={(e) => rename(k, x, e.currentTarget.value.trim())} />
 							{#if x.id === base.id}<span class="meta muted se-eq">{shownUnits(k).length > 1 ? 'the base of its kind' : 'one of its kind'}</span>
 							{:else}
 								<span class="se-eq" aria-hidden="true">=</span><input class="num se-to" inputmode="decimal" value={worth(k, x)} aria-label="One {x.name || 'new unit'} is this many {base.name}" onchange={(e) => setWorth(k, x, e.currentTarget.value, e.currentTarget)} /><span class="meta muted">{base.name}</span>

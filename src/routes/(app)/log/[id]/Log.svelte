@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ex } from '#lib/turn.svelte.ts';
 	import { enhance } from '#lib/enhance.ts';
 	import { beforeNavigate, goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -1213,7 +1214,7 @@
 			{:else if m.type === 'text' && isLong(m)}
 				<NoteBox
 					label="{m.name}{m.required ? ', required' : ''}"
-					placeholder="Write here. Markdown works."
+					placeholder="{ex('logNote')} Markdown works."
 					rows={6}
 					bind:value={() => num(log[i].summary[m.id]), (v) => setOnce(i, m.id, v)}
 				/>

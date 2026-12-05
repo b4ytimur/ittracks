@@ -26,6 +26,8 @@
 	import DeleteAll from '#lib/settings/DeleteAll.svelte';
 	import UpdateCheck from '#lib/settings/UpdateCheck.svelte';
 	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
+	import { hintCount, HINTS_OFF } from '#lib/hints.ts';
+	import { forgetRetired } from '#lib/hints-client.svelte.ts';
 	import TaskTypes from '#lib/settings/TaskTypes.svelte';
 	import Units from '#lib/settings/Units.svelte';
 	import Vacations from '#lib/settings/Vacations.svelte';
@@ -112,6 +114,11 @@
 		drawn[line] = (drawn[line] ?? 0) + 1;
 		await tick();
 		controls()[at]?.focus();
+	}
+	/** Hints back, or off: what this tab retired is in the list it saves. */
+	async function setHints(hints: string[], said: string) {
+		forgetRetired();
+		await save('hints', { hints }, said);
 	}
 	async function save(line: string, set: SettingsSet, said: string, renames?: Record<string, string>, unitRenames?: Record<string, string>) {
 		const why = await saveSetting(set, () => Object.fromEntries(Object.keys(set).map((k) => [k, data.settings[k as keyof typeof data.settings]])) as SettingsSet, said, renames, unitRenames);
@@ -279,6 +286,12 @@
 		<div class="chips" role="radiogroup" aria-label="Start page">
 			{#each PAGES as p (p)}<label class="toggle"><input type="radio" class="vh" name="startpage" checked={views.startPage === p} onchange={() => view('startpage', { startPage: p }, { startPage: views.startPage as Page }, `The app opens on ${PAGE_LABEL[p]}.`)} /><span data-reserve={PAGE_LABEL[p]}>{PAGE_LABEL[p]}</span></label>{/each}
 		</div>
+	{:else if id === 'hints'}
+		<div class="option-row">
+			<label class="check"><input type="checkbox" class="pick" checked={!s.hints.includes(HINTS_OFF)} aria-describedby="hints-h" onchange={(e) => setHints(e.currentTarget.checked ? s.hints.filter((h) => h !== HINTS_OFF) : [...s.hints, HINTS_OFF], e.currentTarget.checked ? 'Hints are on.' : 'Hints are off.')} /> Show hints</label>
+			<p class="field-hint meta" id="hints-h">Off: no hint shows anywhere. Which ones you are done with is kept.</p>
+		</div>
+		{#if hintCount(s.hints).retired && !s.hints.includes(HINTS_OFF)}<div class="l-cluster"><button type="button" onclick={() => setHints([], 'Every hint shows again.')}>Show every hint again</button></div>{/if}
 	{:else if id === 'features'}
 		<div class="l-stack" style="--gap: var(--space-inline)">
 			{#each Object.keys(FEATURES) as FeatureKey[] as f (f)}

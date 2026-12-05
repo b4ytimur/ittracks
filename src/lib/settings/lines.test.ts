@@ -13,6 +13,7 @@ const now: Now = {
 	pastDays: null,
 	nudgeYesterday: true,
 	dayNote: false,
+	hints: [],
 	journalOff: false,
 	guidedSetup: true,
 	units: STARTER_KINDS,

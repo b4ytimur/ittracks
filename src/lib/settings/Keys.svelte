@@ -1,5 +1,6 @@
 <script lang="ts">
 	// Keys: each a row, revoking asks (it can't be undone), and a new one is shown once, here.
+	import { exList } from '#lib/turn.svelte.ts';
 	import { refreshAll } from '$app/navigation';
 	import { deserialize } from '$app/forms';
 	import Ask from '#lib/ui/Ask.svelte';
@@ -82,7 +83,7 @@
 {/if}
 {#if adding}
 	<form class="se-form l-stack" onsubmit={make}>
-		<div class="field"><label class="label" for="key-name">Name</label><input id="key-name" name="name" maxlength="60" placeholder="iPhone Shortcuts, Claude, backup script…" required /></div>
+		<div class="field"><label class="label" for="key-name">Name</label><input id="key-name" name="name" maxlength="60" placeholder="{exList('keyName')}…" required /></div>
 		<fieldset class="field-group l-stack" style="--gap: var(--space-inline)">
 			<legend class="label">It may</legend>
 			{#each Object.entries(scopes) as [s, text] (s)}
