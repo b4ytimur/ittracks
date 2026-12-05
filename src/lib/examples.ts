@@ -97,6 +97,34 @@ export const EXAMPLES = {
 	templateAbout: ['Who it is for and how it works', 'What it builds, week by week', 'Why it works, in two lines', 'What a first week looks like'],
 	/** A search across the Gallery. */
 	gallerySearch: ['reading', 'walking', 'sleep', 'water', 'journal', 'stretch']
+
+	// ---- More for the habit screens (keep each block's own) ----
+	//
+	//
+
+	// ---- More for the Task and Library screens (keep each block's own) ----
+	//
+	//
+
+	// ---- More for the log screens (keep each block's own) ----
+	//
+	//
+
+	// ---- More for views and lists (keep each block's own) ----
+	//
+	//
+
+	// ---- More for Settings (keep each block's own) ----
+	//
+	//
+
+	// ---- More for Stats (keep each block's own) ----
+	//
+	//
+
+	// ---- More for starting out, templates and the Gallery (keep each block's own) ----
+	//
+	//
 } as const satisfies Record<string, readonly string[]>;
 
 export type ExampleKind = keyof typeof EXAMPLES;
