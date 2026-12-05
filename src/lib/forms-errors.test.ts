@@ -18,3 +18,8 @@ it('says what is wrong with which field, in a sentence, instead of the checkerâ€
 it('keeps the words a check wrote itself', () => {
 	expect(first(z.object({ rowOne: z.string().trim().min(1, 'One row needs a word') }), { rowOne: '' })).toBe('One row needs a word');
 });
+
+it('names a key by its parent where its own name would mislead', () => {
+	expect(first(z.object({ progression: z.object({ after: z.number().min(2) }) }), { progression: { after: 1 } })).toBe('How many times in a row before a raise must be 2 or more.');
+	expect(first(z.object({ cue: z.object({ after: z.string().max(3) }) }), { cue: { after: 'abcd' } })).toBe('What it comes after can be 3 characters at most.');
+});

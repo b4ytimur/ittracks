@@ -375,10 +375,22 @@ const FIELD_WORDS: Record<string, string> = {
 	color: 'The colour',
 	icon: 'The icon'
 };
+/** Words for a key inside another, where its own name would mislead: the parent's key, a dot, the key. */
+const PATH_WORDS: Record<string, string> = {
+	'progression.after': 'How many times in a row before a raise',
+	'progression.by': 'How much a raise adds',
+	'cost.perDay': 'The cost a day',
+	'jar.goal': 'What you are saving for',
+	'reward.message': 'The message',
+	'cue.after': 'What it comes after',
+	'phases.length': 'A phase’s length'
+};
 const words = (path: PropertyKey[]): string => {
-	const key = [...path].reverse().find((p): p is string => typeof p === 'string');
+	const keys = path.filter((p): p is string => typeof p === 'string');
+	const key = keys.at(-1);
 	if (!key) return 'This';
-	return FIELD_WORDS[key] ?? key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+	const parent = keys.at(-2);
+	return (parent && PATH_WORDS[`${parent}.${key}`]) ?? FIELD_WORDS[key] ?? key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
 };
 /** The checks' own words where they wrote some; otherwise what is wrong and with what, in a sentence. */
 export function friendlyIssue(i: z.core.$ZodIssue): string {

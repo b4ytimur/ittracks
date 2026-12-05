@@ -88,7 +88,7 @@ const SCHEDULES = {
 		interval: { example: { kind: 'interval', every: 1 }, about: 'Every N days from start; every: 1 is daily.' },
 		rotation: {
 			example: { kind: 'rotation', step: 'variant', order: [{ variantId: 'A', restDays: 1 }, { variantId: 'B', restDays: 2 }], onMiss: 'wait', weekdays: [] },
-			about: 'Variants take turns: after A rest 1 day, then B, rest 2 days, then A again. weekdays limits which weekdays it may land on ([] = any). onMiss: wait (the missed Variant comes again) or skip (move on).'
+			about: 'Variants take turns: after A rest 1 day, then B, rest 2 days, then A again. weekdays is not used here (leave []): only a rotation by week keeps to weekdays. onMiss: wait (the missed Variant comes again) or skip (move on).'
 		},
 		cycle: { example: { kind: 'rotation', step: 'week', order: [{ variantId: 'Set A' }, { variantId: 'Set B' }], weekdays: [0, 3] }, about: 'Set A one week, Set B the next, on the given weekdays.' },
 		phases: {
