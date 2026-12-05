@@ -34,6 +34,7 @@
 	import { blocked } from '#lib/rules/core.ts';
 	import { checkHabit, habitPast, habitRules } from '#lib/rules/habit.ts';
 	import { lockedNow } from '#lib/rules/history.ts';
+	import AreaChips from '#lib/ui/AreaChips.svelte';
 
 	let {
 		data,
@@ -51,6 +52,8 @@
 		/** Start over from what the server has, with these lines open. */
 		onreset: (open?: string[], seed?: ScheduleForm | null) => unknown;
 	} = $props();
+	/** Areas made from the Area line, until the page's data has them. */
+	let madeAreas = $state<{ id: string; name: string }[]>([]);
 
 	type Slot = HabitForm['variants'][number]['slots'][number];
 
@@ -732,7 +735,7 @@
 		remind: reminderWords(f),
 		reframe: f.reframe,
 		notes: W.noteWords(f.notes),
-		area: data.areas.find((a) => a.id === f.areaId)?.name ?? 'None.',
+		area: [...data.areas, ...madeAreas].find((a) => a.id === f.areaId)?.name ?? 'None.',
 		inside: data.groups.find((g) => g.id === f.parentId)?.name ?? 'Nothing: it stands on its own.',
 		kind: f.direction === 'break' ? 'Break: something to stop.' : f.scoring === 'track' ? 'Track: something to keep a log of.' : 'Build: something to do.'
 	});
@@ -1332,17 +1335,10 @@
 {/snippet}
 
 {#snippet areaPart()}
-	{#if data.areas.length}
-		<div>
-			<span class="muted meta">Area</span>
-			<div class="chips">
-				<button type="button" class="toggle" aria-pressed={!h.areaId} onclick={() => (h.areaId = null)}>None</button>
-				{#each data.areas as a (a.id)}
-					<button type="button" class="toggle" aria-pressed={h.areaId === a.id} onclick={() => (h.areaId = a.id)}>{a.icon} {a.name}</button>
-				{/each}
-			</div>
-		</div>
-	{/if}
+	<div>
+		<span class="muted meta">Area</span>
+		<AreaChips areas={data.areas} bind:value={h.areaId} onadd={(a) => (madeAreas = [...madeAreas, a])} icons />
+	</div>
 {/snippet}
 
 {#snippet insidePart()}
@@ -1707,7 +1703,7 @@
 {#snippet aboutSection()}
 	<div class="card su-lines">
 		{#if shows('notes')}{@render line('notes', notesPart)}{/if}
-		{#if data.areas.length}{@render line('area', areaPart)}{/if}
+		{@render line('area', areaPart)}
 		{#if shows('inside')}{@render line('inside', insidePart, { question: moveQuestion, effect: movedIn && moveApplies === 'past' ? `Its past days count in ${parent?.name} too.` : undefined })}{/if}
 		{@render line('started', startField, { question: appliesQuestion })}
 		{@render line('kind', typePart)}

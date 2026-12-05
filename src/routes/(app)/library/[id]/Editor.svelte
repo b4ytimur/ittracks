@@ -26,6 +26,7 @@
 	import { units } from '#lib/units-here.ts';
 	import { groups } from '#lib/groupings-here.ts';
 	import { promptFor } from '#lib/journal.ts';
+	import AreaChips from '#lib/ui/AreaChips.svelte';
 
 	let {
 		data,
@@ -39,6 +40,8 @@
 		/** Start over from what the server has, with these lines open. */
 		onreset: (open?: string[]) => unknown;
 	} = $props();
+	/** Areas made from the Area line, until the page's data has them. */
+	let madeAreas = $state<{ id: string; name: string }[]>([]);
 
 	// The editor works on a local copy; the whole thing is sent as JSON on save.
 	let t = $state<TaskForm>(untrack(() => structuredClone(data.task)));
@@ -323,7 +326,7 @@
 		words: `One ${f.rowOne}, several ${f.rowMany}. ${f.betweenName} between them.`,
 		notes: W.noteWords(f.notes),
 		tags: W.listWords(f.tags.map((g) => `${g.name} ${groups().levelName(g.name, g.level)}`)),
-		area: data.areas.find((a) => a.id === f.areaId)?.name ?? 'None.',
+		area: [...data.areas, ...madeAreas].find((a) => a.id === f.areaId)?.name ?? 'None.',
 		collections: W.listWords(f.collectionIds.map((id) => data.collections.find((c) => c.id === id)?.name ?? ''), 'In none.')
 	});
 	const now = $derived(say(t));
@@ -382,10 +385,7 @@
 	<input id="task-name" bind:value={t.name} placeholder={ex('task')} maxlength="120" required />
 {/snippet}
 {#snippet areaPart()}
-	<div class="chips" role="group" aria-label="Area">
-		<button type="button" class="toggle" aria-pressed={!t.areaId} onclick={() => (t.areaId = null)}>None</button>
-		{#each data.areas as a (a.id)}<button type="button" class="toggle" aria-pressed={t.areaId === a.id} onclick={() => (t.areaId = a.id)}>{a.name}</button>{/each}
-	</div>
+	<AreaChips areas={data.areas} bind:value={t.areaId} onadd={(a) => (madeAreas = [...madeAreas, a])} />
 {/snippet}
 {#snippet collectionsPart()}
 	<div class="chips" role="group" aria-label="Collections">
