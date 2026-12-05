@@ -34,14 +34,15 @@ export function matches(rule: FillRule, tags: Record<string, number>, rank: Rank
  * 1. Keep Tasks that pass the must and must-not rules.
  * 2. Drop Tasks already used in this Occurrence.
  * 3. Rank by preferred Tags, then least recently done.
- * 4. Break ties with `random` (injectable for tests).
+ * 4. Break ties with `tie`, a number per Task: random by default, or `seededTie` so that every copy of
+ *    the data that agrees on the steps before picks the same Task for the same day.
  */
 export function pickTask(
 	rule: FillRule,
 	library: Candidate[],
 	rank: Rank,
 	alreadyPicked: Set<string> = new Set(),
-	random: () => number = Math.random
+	tie: (taskId: string) => number = Math.random
 ): string | null {
 	const level = (c: Candidate, tag: string) => rank(tag, c.tags[tag] ?? 0);
 
@@ -53,7 +54,22 @@ export function pickTask(
 	const recency = (c: Candidate) => c.lastDone ?? '';
 
 	const ranked = pool
-		.map((c) => ({ c, s: score(c), r: recency(c), tie: random() }))
+		.map((c) => ({ c, s: score(c), r: recency(c), tie: tie(c.id) }))
 		.sort((a, b) => b.s - a.s || a.r.localeCompare(b.r) || a.tie - b.tie);
 	return ranked[0].c.id;
+}
+
+/**
+ * A tie-break that is the same wherever it runs: a number in [0, 1) from the seed and the Task's id
+ * (FNV-1a), whatever order the Library is read in. Seed it with the habit, the day and the Slot.
+ */
+export function seededTie(seed: string): (taskId: string) => number {
+	return (taskId) => {
+		let h = 0x811c9dc5;
+		for (const ch of `${seed}|${taskId}`) {
+			h ^= ch.codePointAt(0)!;
+			h = Math.imul(h, 0x01000193);
+		}
+		return (h >>> 0) / 2 ** 32;
+	};
 }
