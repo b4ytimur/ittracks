@@ -141,3 +141,6 @@ vite.config.ts.timestamp-*
 
 # ---------- Desktop builds ----------
 /desktop/dist
+
+# ---------- Agent worktrees ----------
+.claude/worktrees/
