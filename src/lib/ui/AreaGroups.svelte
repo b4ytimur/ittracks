@@ -11,6 +11,7 @@
 	import EditableList from './EditableList.svelte';
 	import GroupHeading from './GroupHeading.svelte';
 	import { mergeOrder } from './list';
+	import { ex } from '#lib/turn.svelte.ts';
 	import type { Group } from '#lib/views.ts';
 
 	interface Area {
@@ -131,6 +132,7 @@
 		onmove={selecting ? undefined : (_, keys, text) => (void move(keys, text), true)}
 		onadd={selecting || !allAreas ? undefined : add}
 		addLabel="New Area"
+		addPlaceholder={ex('area')}
 	>
 		{#snippet row(g, ctx)}
 			{@const a = areaOf(g.key)}

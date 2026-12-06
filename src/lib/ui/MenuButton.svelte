@@ -13,6 +13,8 @@
 		onselect?: () => void;
 		/** One of a set, and whether it is the one now. */
 		checked?: boolean;
+		/** With checked: one of several that can be on together (a checklist), not the one of a set. */
+		multi?: boolean;
 		/** The ghost slot at the end of a list, as a menu row: dashed, with + in the ✓ column (TS.10). */
 		ghost?: boolean;
 		download?: boolean;
@@ -120,7 +122,7 @@
 		{:else if w.href}
 			<a role="menuitem" tabindex="-1" href={w.href} download={w.download ? '' : undefined}><span class="menu-label">{w.label}</span></a>
 		{:else}
-			<button type={w.action ? 'submit' : 'button'} class:menu-ghost={w.ghost} role={w.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={w.checked} tabindex="-1" form={w.action ? formOf(i) : undefined} onclick={() => (close(), w.onselect?.())}
+			<button type={w.action ? 'submit' : 'button'} class:menu-ghost={w.ghost} role={w.checked === undefined ? 'menuitem' : w.multi ? 'menuitemcheckbox' : 'menuitemradio'} aria-checked={w.checked} tabindex="-1" form={w.action ? formOf(i) : undefined} onclick={() => (close(), w.onselect?.())}
 				>{#if w.checked !== undefined || w.ghost}<span class="menu-check" aria-hidden="true">{w.ghost ? '+' : '✓'}</span>{/if}<span class="menu-label">{w.label}</span>{#if w.value}<span class="menu-note meta">{w.value}</span>{/if}</button
 			>
 		{/if}

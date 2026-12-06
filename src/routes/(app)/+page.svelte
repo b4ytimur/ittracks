@@ -19,8 +19,9 @@
 	import { addDays, daysBetween } from '#lib/engine/dates.ts';
 	import DayNote from '#lib/DayNote.svelte';
 	import Hint from '#lib/ui/Hint.svelte';
-	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
+	import Tour from '#lib/ui/Tour.svelte';
 	import { hintNow, type HintId } from '#lib/hints.ts';
+	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
 	import { ex } from '#lib/turn.svelte.ts';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import { PACKS } from '#lib/packs.ts';
@@ -366,6 +367,7 @@
 	/** A list was reordered by its grips: it goes into the one habit order (My order), shared with the Habits page. */
 	function reorderHabits(key: string, part: string[], said: string) {
 		const was = views.today.order;
+		retire('views-order');
 		const ids = [...data.build, ...data.tracking, ...data.breaking, ...data.paused, ...data.resting].map((b) => b.habitId);
 		moved({ order: mergeOrder([...was, ...ids.filter((id) => !was.includes(id))], movedPart(part, key, sunk)) }, said, async () => !!(await setToday({ order: was })));
 		return true;
@@ -513,22 +515,53 @@
 		return list;
 	});
 	const identityNames = $derived([...new Set([...data.build, ...data.breaking].flatMap((b) => b.identities))].sort());
-	const wordsCtx = $derived({ areas: data.areas, identities: hidden('identities') ? [] : identityNames, parts: data.ranges.length > 0, breaking: data.breaking.length > 0 });
+	const wordsCtx = $derived({ areas: data.areas, identities: hidden('identities') ? [] : identityNames, parts: data.ranges.length > 0, breaking: data.breaking.length > 0, identitiesOn: !hidden('identities') });
 	const words = $derived(todayWords(view, wordsCtx));
 	// Counted as the days block and History count a day.
 	const dueLeaves = $derived(countedRows(data.build));
 	const doneCount = $derived(dueLeaves.filter(isDone).length);
 	/** Everything due is done or skipped. */
 	const allDone = $derived(dueLeaves.length > 0 && doneCount === dueLeaves.length && view.direction !== 'break');
-	/** The view lets nothing through though there is something today. */
-	const nothingShown = $derived(!shownBuild.length && !doneFolded.length && !breakingShown.length && !timeHidden.size && !allDone);
+	/** A word of the sentence lets less through: what fits now, only what to build, to break or is done, an Area, an identity. */
+	const filtering = $derived(view.fits || view.direction !== 'all' || view.status === 'done' || view.areas.length > 0 || !!view.identity);
+	/** There is something that day (due, Breaking or tracked), and the sentence's filters let none of it through. */
+	const nothingShown = $derived(
+		filtering &&
+			data.build.length + data.breaking.length + data.tracking.length > 0 &&
+			!shownBuild.length &&
+			!doneFolded.length &&
+			!breakingShown.length &&
+			!trackingShown.length &&
+			!timeHidden.size &&
+			!allDone
+	);
+	/** Nothing is due today: the habit due next, to say when it is. */
+	const nextUp = $derived(data.past || data.build.length ? null : (data.resting.filter((r) => r.nextDue).sort((a, b) => a.nextDue!.localeCompare(b.nextDue!))[0] ?? null));
 
 	// ----- The date opens the days block (TS.5) -----
 	let strip = $state(false);
 	/** From 64rem the side column holds the days block, always shown (TS.11). */
 	const wide = new MediaQuery('min-width: 64rem');
-	// One at a time, in the hint line: 'done' while something is due, then 'days' while the days block is on screen.
-	const hintIds = $derived([...(data.build.some((b) => b.occurrence?.status === 'due') ? ['done' as const] : []), ...(wide.current || strip ? ['days' as const] : [])]);
+	// One at a time, under the sentence: 'done' while something is due, then the view's own (its words, a row's ›, the
+	// grips, a view of its own), and 'days' while the days block is on screen. The view's first look, a short tour, comes
+	// once 'done' is dealt with, while Today has no view of its own; nothing else stands while it does.
+	const seen = $derived(seenHints());
+	const dueNow = $derived(data.build.some((b) => b.occurrence?.status === 'due'));
+	const savedToday = $derived(views.saved.some((s) => s.page === 'today'));
+	const tourWhen = $derived(!data.past && !savedToday && (!dueNow || seen.includes('done')));
+	const touring = $derived(tourWhen && hintNow(seen, ['views-today']) === 'views-today');
+	const hintIds = $derived<HintId[]>([
+		...(dueNow ? ['done' as const] : []),
+		'views-sentence',
+		...(shownBuild.length || trackingShown.length ? ['views-open-row' as const] : []),
+		...(gripped && shownBuild.length + breakingShown.length + trackingShown.length >= 3 ? ['views-order' as const] : []),
+		...(wide.current || strip ? ['days' as const] : []),
+		...(savedToday ? [] : ['views-keep' as const])
+	]);
+	// The tour's first step says what the sentence's hint says: done with one, done with both.
+	$effect(() => {
+		if (seen.includes('views-today') && !seen.includes('views-sentence')) untrack(() => retire('views-sentence'));
+	});
 	/** Prepare for tomorrow, Paused and Not due today: at the end, each list under its own heading. */
 	const later = $derived((data.prep.length > 0 && !hidden('prep')) || data.paused.length > 0 || data.resting.length > 0 || data.later.length > 0);
 
@@ -592,7 +625,7 @@
 			says && item.multiVariant ? o.variantName : null,
 			g?.total ? rollupText(g) : null,
 			says && item.progress && st !== 'skipped' && (st === 'due' || isPartial(item.progress)) ? progressText(item.progress) : null,
-			shows(item.habitId, 'cue', r) ? cueLine(item.cue) : says ? (item.cue.time ?? item.cue.range) : null,
+			shows(item.habitId, 'cue', r) && !cueListed(item) ? cueLine(item.cue) : says ? (item.cue.time ?? item.cue.range) : null,
 			headlineOf(item, false, r)
 		]
 			.filter(Boolean)
@@ -606,10 +639,29 @@
 		if (st !== 'done' || !at || item.group) return null;
 		return at.date === data.today ? `Done ${at.time}` : `Logged ${shortDate(at.date)}`;
 	};
+	/**
+	 * An open row lists its when and where among its lines, with Hide or Show, instead of in its meta: a habit's always, a
+	 * group's while this view hides it, so a hidden when and where (and Breaking's if-then plan with it) can come back.
+	 */
+	const cueListed = (item: Item, open = opened.has(item.habitId)) => open && !!cueLine(item.cue) && (!item.group || view.hide.includes('cue'));
+	type Breaking = (typeof data.breaking)[number];
+	/**
+	 * The lines of a Breaking row the view can hide: its if-then plan (it goes with when and where), its reframe line and
+	 * its identities. An open row lists each with Hide or Show, so a hidden one comes back from the row as a habit's does.
+	 */
+	const breakLines = (b: Breaking) => {
+		const plan = b.ifThen;
+		const out: { k: LineKey; text: string }[] = [];
+		if (plan && (plan.then || plan.habit) && !hidden('ifThen')) out.push({ k: 'cue', text: `If I ${plan.when || 'feel the urge'}, I will ${[plan.then, plan.habit].filter(Boolean).join(' or ')}.` });
+		if (b.reframe && featureOn('reframe')) out.push({ k: 'reframe', text: b.reframe });
+		if (b.identities.length && featureOn('identities')) out.push({ k: 'identities', text: b.identities.join(' · ') });
+		return out;
+	};
 	/** The lines under a row's meta, as much as the view and the row say (TS.4); an open row lists the hidden kinds too (listed). */
 	const rowLines = (item: Item, st: string, open = opened.has(item.habitId)) => {
 		const o = item.occurrence!;
 		const out: { k: LineKey; text: string }[] = [];
+		if (cueListed(item, open)) out.push({ k: 'cue', text: cueLine(item.cue) });
 		if (item.levels?.minimum && st === 'due') out.push({ k: 'levels', text: `Minimum: ${item.levels.minimum}` });
 		if (item.bundle) out.push({ k: 'bundle', text: `${item.bundle.strict ? (o.status === 'done' ? 'Earned' : 'After this') : 'Pair with'}: ${item.bundle.reward}` });
 		if (item.reframe) out.push({ k: 'reframe', text: item.reframe });
@@ -822,8 +874,9 @@
 		<div class="l-cluster"><a class="button" href="/gallery">Gallery</a><a class="button" href="/habits/import">Add a file</a><a class="quiet" href="/habits/new">Step by step</a></div>
 	</section>
 {:else}
-	<ViewSentence bind:this={sentenceBar} page="today" bind:views bind:current={view} {words} starters={STARTERS()} reset={fromTemplate(views.template).defaults.today} say={(s) => sentence(todayWords(s, wordsCtx))} />
-	<Hint id={hintIds} />
+	<ViewSentence bind:this={sentenceBar} page="today" bind:views bind:current={view} {words} starters={STARTERS('today')} reset={fromTemplate(views.template).defaults.today} say={(s) => sentence(todayWords(s, wordsCtx))} />
+	<Tour id="views-today" when={tourWhen} />
+	<Hint id={hintIds} when={!touring} />
 
 	<div class="page-cols">
 		<div class="today-day">
@@ -832,7 +885,8 @@
 			{#if wide.current && !view.first && groups.length && !groups[0].label}<GroupHeading title={data.past ? 'Due that day' : 'Due today'} slotOpen={gripped} foldColumn />{/if}
 			{#if allDone}<p class="all-done">Everything due {data.past ? 'that day' : 'today'} is done.</p>{/if}
 			{#if data.past && !data.build.length}<p class="empty-range">Nothing was due that day.</p>{/if}
-			{#if nothingShown}<EmptyState kind="filtered" text="Nothing {data.past ? 'that day' : 'today'} matches {words[0].shown ?? 'this view'}." onclear={() => sentenceBar?.change({ ...view, fits: false, status: 'all', direction: 'all', areas: [], identity: null }, 'now shows everything', 'Everything')} />{/if}
+			{#if !data.past && !data.build.length}<EmptyState kind="range" text={nextUp ? `Nothing is due today. Next: ${nextUp.name}, ${dueWhen(nextUp.nextDue!)}.` : 'Nothing is due today.'} />{/if}
+			{#if nothingShown}<EmptyState kind="filtered" text="Nothing {data.past ? 'that day' : 'today'} shows for “{words[0].shown ?? 'this view'}”." onclear={() => sentenceBar?.change({ ...view, fits: false, status: 'all', direction: 'all', areas: [], identity: null }, 'now shows everything', 'Everything')} />{/if}
 			{#if tl}
 				<!-- By time: each time once, in the gutter, and a Now line between what is past and what is ahead. A past day is
 				     over, so it has none: all of it is past. -->
@@ -892,10 +946,10 @@
 
 <!-- A row's ›, after its name: it opens the row until the page is left (TS.4). A habit's and a tracker's always shows,
      since an open row holds its lines' Hide and Show and its Number; a group's or routine's only when opening it changes
-     the row (opens); a Breaking row's only while the row says less than all. -->
+     the row (opens); a Breaking row's only while the row says less than all, or while this view hides a line it has. -->
 {#snippet fold1(id: string, name: string, always: boolean)}
 	{#if always || opened.has(id) || rankOf(id) < 3}
-		<button type="button" class="fold row-fold" aria-expanded={opened.has(id)} aria-label="{opened.has(id) ? 'Less' : 'More'} about {name}" onclick={() => (opened.has(id) ? opened.delete(id) : opened.add(id))}><span class="chev" aria-hidden="true">›</span></button>
+		<button type="button" class="fold row-fold" aria-expanded={opened.has(id)} aria-label="{opened.has(id) ? 'Less' : 'More'} about {name}" onclick={() => (opened.has(id) ? opened.delete(id) : (opened.add(id), retire('views-open-row')))}><span class="chev" aria-hidden="true">›</span></button>
 	{/if}
 {/snippet}
 
@@ -1050,7 +1104,7 @@
 	<EditableList items={breakingShown} key={(b) => b.habitId} label={(b) => b.name} rowCard ariaLabel={limiting ? 'Limits' : 'Breaking'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(b)}
 			<a class="name" href="/habits/{b.habitId}/chain">{b.name}</a>
-			{@render fold1(b.habitId, b.name, false)}
+			{@render fold1(b.habitId, b.name, breakLines(b).some((l) => view.hide.includes(l.k)))}
 			<p class="meta-line">
 				{[
 					b.limit ? `${b.limit.used} of ${b.limit.max} ${b.limit.period === 'week' ? (data.past ? 'that week' : 'this week') : data.past ? 'that day' : 'today'}` : null,
@@ -1064,19 +1118,29 @@
 			</p>
 		{/snippet}
 		{#snippet lines(b)}
-			{@const plan = b.ifThen}
+			{@const kinds = breakLines(b)}
+			{@const open = opened.has(b.habitId)}
 			{#if b.limit && b.limit.used > b.limit.max}<p class="row-line warn meta">Over the limit.</p>{/if}
 			{#if b.limit?.next && rankOf(b.habitId) >= 2}<p class="row-line meta">{b.limit.next.max} from {shortDate(b.limit.next.date)}</p>{/if}
-			{#if plan && (plan.then || plan.habit) && !hidden('ifThen') && shows(b.habitId, 'cue')}
-				<p class="row-line meta">If I {plan.when || 'feel the urge'}, I will {[plan.then, plan.habit].filter(Boolean).join(' or ')}.</p>
+			{#if open && kinds.length}
+				<!-- Open: its plan, reframe line and identities, each with Hide or Show (a hidden one struck), as a habit's open row. -->
+				<div class="row-line open-lines">
+					{#each kinds as l (l.k)}
+						{@const off = view.hide.includes(l.k)}
+						<p class="meta" class:line-off={off}>
+							<span>{l.text}</span><button type="button" class="quiet" aria-label="{off ? 'Show' : 'Hide'} {LINE_SAID[l.k]} in this view" onclick={() => flipLine(l.k)}>{off ? 'Show' : 'Hide'}</button>
+						</p>
+					{/each}
+				</div>
+			{:else}
+				{#each kinds.filter((l) => l.k !== 'identities' && shows(b.habitId, l.k)) as l (l.k)}<p class="row-line meta">{l.text}</p>{/each}
 			{/if}
-			{#if b.reframe && !hidden('reframe') && shows(b.habitId, 'reframe')}<p class="row-line meta">{b.reframe}</p>{/if}
 			{#if b.cost && !hidden('cost') && !view.hide.includes('reward') && rankOf(b.habitId) >= 3}
 				<p class="row-line meta">Slips this month cost {fmt(b.cost.month)} {b.cost.unit}{b.cost.saved !== null ? ` · saved ${fmt(b.cost.saved)} ${b.cost.unit} so far` : ''}</p>
 			{/if}
 			{#if form?.habit === b.habitId && form?.error}<p class="row-line error meta">{form.error}</p>{/if}
 			{#if b.top.length && rankOf(b.habitId) >= 3}<p class="row-line meta">Most slips: {b.top.slice(0, 2).map(triggerLine).join(' · ')}</p>{/if}
-			{#if b.identities.length && shows(b.habitId, 'identities')}<p class="row-line meta">{b.identities.join(' · ')}</p>{/if}
+			{#if !open && b.identities.length && shows(b.habitId, 'identities')}<p class="row-line meta">{b.identities.join(' · ')}</p>{/if}
 			{#if listOpen === b.habitId}
 				{@const day = breakDay(b.habitId)}
 				<!-- The day's slips and resisted cravings, from ⋯: each changed or removed where it stands, with Undo. -->

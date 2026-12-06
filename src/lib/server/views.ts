@@ -57,6 +57,7 @@ export interface ViewsChanged {
 	id?: string;
 	/** The views before a template switch, for its Undo. */
 	previous?: ViewSettings;
+	/** What the rules warn about that this change brought; a warning that stood before it is left out. */
 	warnings: string[];
 }
 
@@ -158,9 +159,12 @@ export function changeViews(accountId: string, raw: unknown): ViewsChanged {
 			break;
 	}
 	next = viewSettings.parse(next);
-	const issues = checkViews(next, { ranges: getSettings(accountId).ranges.length });
+	const ctx = { ranges: getSettings(accountId).ranges.length };
+	const issues = checkViews(next, ctx);
 	const block = issues.find((i) => i.severity === 'block');
 	if (block) throw new ActionError('invalid', block.reason);
 	saveViews(accountId, next);
-	return { views: next, id, previous, warnings: issues.map((i) => i.reason) };
+	// Only what this change brought: a warning that stood before it is about something else (another page, an older view).
+	const stood = new Set(checkViews(v, ctx).map((i) => i.reason));
+	return { views: next, id, previous, warnings: issues.filter((i) => !stood.has(i.reason)).map((i) => i.reason) };
 }

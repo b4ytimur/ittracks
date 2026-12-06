@@ -7,6 +7,7 @@ import { getViews } from './settings';
 import { changeViews } from './views';
 import { viewState } from '#lib/views.ts';
 import { ownNumber } from '#lib/view-words.ts';
+import { addArea, deleteArea, restoreArea } from './repo/areas';
 
 let me: string;
 beforeAll(async () => {
@@ -70,4 +71,35 @@ it("undoing the days block's choice of what it shows keeps the habit chosen sinc
 	// The first line's Undo: what it showed before, and nothing else.
 	changeViews(me, { op: 'patch', today: { days: { show: 'year' } } });
 	expect(getViews(me).today.days).toEqual({ show: 'year', habit: 'gym' });
+});
+
+it('a deleted Area leaves the views kept to it, and comes back to them with its Undo', () => {
+	const garden = addArea(me, 'Garden')!.id;
+	const desk = addArea(me, 'Desk')!.id;
+	changeViews(me, { op: 'update', page: 'habits', view: 'default', state: viewState.parse({ areas: [garden, desk] }) });
+	const only = changeViews(me, { op: 'save', page: 'today', name: 'Garden only', state: viewState.parse({ areas: [garden] }) }).id!;
+	const other = changeViews(me, { op: 'save', page: 'history', name: 'Desk', state: viewState.parse({ areas: [desk] }) }).id!;
+
+	const gone = deleteArea(me, garden)!;
+	const v = getViews(me);
+	expect(v.defaults.habits?.areas).toEqual([desk]);
+	// Kept to it alone, a view shows every Area now, not nothing.
+	expect(v.saved.find((s) => s.id === only)?.state.areas).toEqual([]);
+	expect(v.saved.find((s) => s.id === other)?.state.areas).toEqual([desk]);
+	expect(gone.views?.sort()).toEqual(['default:habits', only].sort());
+
+	restoreArea(me, gone);
+	const back = getViews(me);
+	expect(back.defaults.habits?.areas).toEqual([desk, garden]);
+	expect(back.saved.find((s) => s.id === only)?.state.areas).toEqual([garden]);
+	// An Area no view was kept to says nothing about views.
+	expect(deleteArea(me, addArea(me, 'Shed')!.id)?.views).toBeUndefined();
+});
+
+it('warns only about what the change brought, not about a warning that stood before it on another page', () => {
+	const fits = changeViews(me, { op: 'save', page: 'today', name: 'Fits now', state: viewState.parse({ fits: true }) });
+	expect(fits.warnings).toEqual(['What fits now needs parts of your day, set in Settings']);
+	// A sort on History says nothing about Today's parts of the day.
+	expect(changeViews(me, { op: 'update', page: 'history', view: 'default', state: viewState.parse({ sort: 'name' }) }).warnings).toEqual([]);
+	changeViews(me, { op: 'delete', id: fits.id! });
 });

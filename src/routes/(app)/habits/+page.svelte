@@ -5,7 +5,12 @@
 	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
 	import { refreshAll } from '$app/navigation';
 	import ViewSentence from '#lib/ViewSentence.svelte';
-	import { habitsInMyOrder, habitsWords } from '#lib/view-words.ts';
+	import { habitsInMyOrder, habitsWords, sentence } from '#lib/view-words.ts';
+	import Hint from '#lib/ui/Hint.svelte';
+	import { hintNow, type HintId } from '#lib/hints.ts';
+	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
+	import { pick } from '#lib/examples.ts';
+	import { exFill, turnNow } from '#lib/turn.svelte.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import AreaGroups from '#lib/ui/AreaGroups.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
@@ -20,10 +25,10 @@
 	import { isFollow, isGroup } from '#lib/engine/schedule.ts';
 	import { consistencyText } from '#lib/engine/stats.ts';
 	import { saveLayout, viewOp } from '#lib/viewclient.ts';
-	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { inSentence } from '#lib/echo.ts';
 	import { goneAt } from '#lib/undelete.ts';
-	import { groupBy, keepsEmptyAreas, manualOrder, passes, type HabitLineKey } from '#lib/views.ts';
+	import { fromTemplate, groupBy, keepsEmptyAreas, manualOrder, passes, sameState, type HabitLineKey, type ViewState } from '#lib/views.ts';
 
 	let { data } = $props();
 
@@ -41,18 +46,33 @@
 
 	let views = $state(untrack(() => data.views));
 	let viewDismissed = $state(false);
-	async function switchView(id: string, name: string) {
-		const r = await viewOp({ op: 'template', id });
-		if (!r) return showToast("Couldn't switch. Are you online?");
-		const before = r.previous;
-		views = r.views;
-		viewDismissed = true;
-		showToast(`Switched to ${name}.`, async () => {
-			const back = await viewOp({ op: 'restore', views: before });
-			if (back) views = back.views;
-		});
+	let sentenceBar = $state<ReturnType<typeof ViewSentence>>();
+	/** The layout a ready-made habit suggests: switched as the view-name menu's Layout does, with Undo and Start clean. */
+	async function switchView(id: string) {
+		if (await sentenceBar?.switchTo(id)) viewDismissed = true;
 	}
 	let view = $state(untrack(() => data.initial));
+	/**
+	 * A change to the view from the side column: said in the band with Undo and Keep as new view, as the sentence's words
+	 * are. Pressing what is on already changes nothing, so the band says nothing.
+	 */
+	function setView(next: ViewState, said: string, called: string) {
+		if (sameState(next, view)) return;
+		if (sentenceBar) sentenceBar.change(next, said, called);
+		else view = next;
+	}
+	/** Every Area, or one Area on or off among those on, as the sentence's list of Areas does; said as what the list shows then. */
+	function sideArea(id: string | null) {
+		const a = id ? area(id) : undefined;
+		const areas = a ? (view.areas.includes(a.id) ? view.areas.filter((x) => x !== a.id) : [...view.areas, a.id]) : [];
+		const next = { ...view, areas };
+		setView(next, `now shows ${habitsWords(next, wordsCtx)[0].shown}`, a?.name ?? 'Every Area');
+	}
+	function sideIdentity(i: string) {
+		const off = view.identity === i;
+		setView({ ...view, identity: off ? null : i }, off ? 'now shows every identity' : `now shows only “${i}”`, off ? 'Every identity' : i);
+	}
+	const clearFilters = () => setView({ ...view, areas: [], identity: null, direction: 'all' }, 'now shows every habit', 'Every habit');
 	const show = (k: HabitLineKey) => views.habits.lines.includes(k);
 	/** The lines on each habit, kept for the account: the sentence's last word (TS.12). */
 	function setLines(lines: HabitLineKey[], said: string) {
@@ -85,9 +105,37 @@
 	const live = $derived(habits.filter((h) => !h.archived));
 	const wide = new MediaQuery('min-width: 64rem');
 	const sideSays = $derived([data.areas.length ? 'Areas' : '', identitiesOn ? 'Identities' : '', 'Add from'].filter(Boolean).join(', '));
+	const wordsCtx = $derived({ areas: data.areas, identities: identitiesOn ? identityNames : [], lines: views.habits.lines, setLines, identitiesOn });
+	const words = $derived(habitsWords(view, wordsCtx));
+	/** A group with nothing inside yet: what Put inside is for. */
+	const emptyGroup = $derived(habits.some((h) => !h.archived && isGroup(h.schedule) && !habits.some((x) => x.parentId === h.id)));
+	// One at a time, under the sentence: its words, then the grips and Put inside where they show, Select on a long list,
+	// and a view of its own while Habits has none.
+	const hintIds = $derived<HintId[]>([
+		'views-sentence',
+		...(gripped && shown.length >= 3 ? ['views-order' as const] : []),
+		...(gripped && emptyGroup && shown.length >= 2 ? ['views-nest' as const] : []),
+		...(shown.length >= 6 ? ['views-select' as const] : []),
+		...(views.saved.some((s) => s.page === 'habits') ? [] : ['views-keep' as const])
+	]);
+	/** With no habits yet: what one can be, said a few ways, each with this visit's examples. */
+	const emptyLine = exFill(
+		pick(
+			[
+				'A habit is something to build, like “{habit}”, or to break, like “{breakHabit}”. Start from the Gallery or make your own.',
+				'Build something such as “{habit}”, or ease off something such as “{breakHabit}”. New habit or the Gallery starts one.',
+				'Habits you add show here, such as “{habit}”. Pick one from the Gallery or make your own.',
+				'Anything you do, or want to do less of, can be a habit, like “{habit}”. Start with New habit.'
+			],
+			untrack(turnNow),
+			'habits-empty'
+		),
+		'habits-empty'
+	);
 
 	/** A list of siblings was reordered by its grips. It goes into the one shared order (My order, shared with Today) in the places those habits held. */
 	function reorder(part: string[], said: string) {
+		retireHint('views-order');
 		const order = mergeOrder(mine(habits).map((h) => h.id), part);
 		const before = views.today.order;
 		const back = () => (views.today = { ...views.today, order: before });
@@ -133,7 +181,7 @@
 		if (!r.ok) {
 			habits = habits.map((x) => (x.id === id ? { ...x, parentId: was.parentId } : x));
 			views.today = { ...views.today, order: was.order };
-			return showToast(r.error ?? "Couldn't move it. Are you online?");
+			return showError(r.error ?? `Couldn't move ${inSentence(h.name)}. It stays where it was.`);
 		}
 		saveLayout({ op: 'patch', today: { order } }, () => (views.today = { ...views.today, order: was.order }));
 		showToast(
@@ -149,6 +197,8 @@
 		);
 	}
 	function indent(id: string, into: string) {
+		retireHint('views-order');
+		retireHint('views-nest');
 		const h = byId(id);
 		const g = byId(into);
 		const last = mine(habits.filter((x) => x.parentId === into && x.id !== id)).at(-1);
@@ -176,7 +226,7 @@
 		const r = await runAction('/habits?/rename', { id: h.id, name });
 		if (!r.ok) {
 			habits = habits.map((x) => (x.id === h.id ? { ...x, name: before } : x));
-			return showToast(r.error ?? "Couldn't rename it. Are you online?");
+			return showError(r.error ?? `Couldn't rename ${before}. It keeps its old name.`);
 		}
 		showToast(`Renamed to “${name}”.`, undoWith('/habits?/rename', { id: h.id, name: before }));
 	}
@@ -189,7 +239,7 @@
 		const r = await runAction(to ? '/habits?/archive' : '/habits?/unarchive', { id: h.id });
 		if (!r.ok) {
 			habits = habits.map((x) => (x.id === h.id ? { ...x, archived: !to, deleteAfter: h.deleteAfter } : x));
-			return showToast(r.error ?? "Couldn't change it. Are you online?");
+			return showError(r.error ?? `Couldn't ${to ? 'archive' : 'bring back'} ${h.name}. It is as it was.`);
 		}
 		if (to) showToast(`Archived ${h.name}. Its logs are kept.`, undoWith('/habits?/unarchive', { id: h.id }));
 		// Undo puts a deleted one back to deleted, not just archived.
@@ -220,16 +270,20 @@
 	hint="{shown.length} {shown.length === 1 ? 'habit' : 'habits'}"
 	add={{ label: 'New habit', href: '/habits/new' }}
 	more={[...(identitiesOn ? [{ label: 'Identities', href: '/identities' }] : []), { label: 'Gallery', href: '/gallery' }, { label: 'Import a template file', href: '/habits/import' }]}
-	state={{ label: 'Select', pressed: selecting, onchange: (on) => (selecting = on), hint: 'Tick habits to change them together.' }}
+	state={{ label: 'Select', pressed: selecting, onchange: (on) => ((selecting = on), on && retireHint('views-select')), hint: 'Tick habits to change them together.' }}
 />
 
 {#if habits.length}
 	<ViewSentence
+		bind:this={sentenceBar}
 		page="habits"
 		bind:views
 		bind:current={view}
-		words={habitsWords(view, { areas: data.areas, identities: identitiesOn ? identityNames : [], lines: views.habits.lines, setLines })}
+		{words}
+		reset={fromTemplate(views.template).defaults.habits}
+		say={(s) => sentence(habitsWords(s, wordsCtx))}
 	/>
+	<Hint id={hintIds} />
 	{#if !wide.current}<details class="disclosure side-fold"><summary class="meta"><span class="chev" aria-hidden="true">›</span>{sideSays}</summary><div>{@render side()}</div></details>{/if}
 {/if}
 
@@ -239,19 +293,21 @@
 	{#if data.areas.length}
 		<GroupHeading title="Areas" />
 		<div class="side-card side-list" role="group" aria-label="Areas">
-			<button type="button" class="side-row" aria-pressed={!view.areas.length} onclick={() => (view = { ...view, areas: [] })}>Every Area<span class="num">{live.length}</span></button>
+			<button type="button" class="side-row" aria-pressed={!view.areas.length} onclick={() => sideArea(null)}>Every Area<span class="num">{live.length}</span></button>
 			{#each data.areas as a (a.id)}
-				{@const on = view.areas.length === 1 && view.areas[0] === a.id}
-				<button type="button" class="side-row" aria-pressed={on} onclick={() => (view = { ...view, areas: on ? [] : [a.id] })}>{a.name}<span class="num">{live.filter((h) => h.areaId === a.id).length}</span></button>
+				<button type="button" class="side-row" aria-pressed={view.areas.includes(a.id)} onclick={() => sideArea(a.id)}>{a.name}<span class="num">{live.filter((h) => h.areaId === a.id).length}</span></button>
 			{/each}
 		</div>
+	{:else}
+		<!-- One hint at a time: this one waits until the sentence's hints are done with. -->
+		<Hint id="views-areas" when={live.length >= 4 && hintNow(seenHints(), hintIds) === null} />
 	{/if}
 	{#if identitiesOn}
 		<GroupHeading title="Identities" />
 		{#if identityNames.length}
 			<div class="side-card side-list" role="group" aria-label="Identities">
 				{#each identityNames as i (i)}
-					<button type="button" class="side-row" aria-pressed={view.identity === i} onclick={() => (view = { ...view, identity: view.identity === i ? null : i })}>{i}<span class="num">{live.filter((h) => h.identities.includes(i)).length}</span></button>
+					<button type="button" class="side-row" aria-pressed={view.identity === i} onclick={() => sideIdentity(i)}>{i}<span class="num">{live.filter((h) => h.identities.includes(i)).length}</span></button>
 				{/each}
 			</div>
 		{/if}
@@ -275,15 +331,18 @@
 		{#if data.suggestView && !viewDismissed}
 			{@const sv = data.suggestView}
 			<div class="notice added">
-				<span class="notice-text">This habit works well with the <strong>{sv.name}</strong> view. {sv.summary}</span>
-				<span class="notice-acts"><button type="button" class="quiet" onclick={() => switchView(sv.id, sv.name)}>Switch to {sv.name}</button><button type="button" class="quiet" onclick={() => (viewDismissed = true)}>No thanks</button></span>
+				<span class="notice-text">This habit works well with the <strong>{sv.name}</strong> layout. {sv.summary} The view’s name in the line above switches layouts any time.</span>
+				<span class="notice-acts"><button type="button" class="quiet" onclick={() => switchView(sv.id)}>Switch to {sv.name}</button><button type="button" class="quiet" onclick={() => (viewDismissed = true)}>No thanks</button></span>
 			</div>
 		{/if}
 
 		{#if habits.length === 0}
-			<EmptyState text="A habit can be something to build, like a gym plan or language practice, or something to break, like smoking. Pick a ready-made one from the Gallery or make your own." />
+			<EmptyState text={emptyLine} />
+		{:else if !shown.length && (view.areas.length || view.identity || view.direction !== 'all')}
+			<EmptyState kind="filtered" text="No habit shows for “{words[0].shown}”." onclear={clearFilters} />
 		{:else if !shown.length}
-			<EmptyState kind="filtered" text="No habits match these filters." />
+			<!-- Every habit is archived: the way to see them is the sentence's "and the archived". -->
+			<EmptyState kind="filtered" text="Every habit is archived." clearLabel="Show the archived" onclear={() => setView({ ...view, archived: true }, 'now shows every habit and the archived', 'With archived')} />
 		{/if}
 
 		{#if selecting}

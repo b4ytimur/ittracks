@@ -142,6 +142,8 @@ export const EXAMPLES = {
 	//
 
 	// ---- More for views and lists (keep each block's own) ----
+	/** A saved view's name, by when or what it is for. */
+	viewName: ['Mornings', 'Weekdays', 'Just the essentials', 'Evenings', 'Focus', 'Weekend', 'Quick look'],
 	//
 	//
 

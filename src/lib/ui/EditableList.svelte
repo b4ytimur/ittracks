@@ -43,6 +43,7 @@
 		removeLabel = 'Remove',
 		onadd,
 		addLabel = 'Add',
+		addPlaceholder,
 		slotOpen = false,
 		row,
 		rowCard = false,
@@ -90,6 +91,8 @@
 		/** Adds to the list. With `rowCard`, a dashed slot at the end of the list takes the new one's name. */
 		onadd?: (name?: string) => void;
 		addLabel?: string;
+		/** With `rowCard`: an example in the slot's empty name box, one that turns between visits (ex()). */
+		addPlaceholder?: string;
 		/** With `rowCard`: the slot stays open with nothing in it, so names keep the column of grips nearby. */
 		slotOpen?: boolean;
 		row: Snippet<[T, RowContext]>;
@@ -638,6 +641,7 @@
 					<input
 						class="inline-text name"
 						aria-label={addLabel}
+						placeholder={addPlaceholder}
 						maxlength="120"
 						autofocus
 						bind:value={naming}

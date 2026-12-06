@@ -8,7 +8,11 @@
 	import DaysBlock from '#lib/days/DaysBlock.svelte';
 	import YearStrip from '#lib/days/YearStrip.svelte';
 	import { historyHref, type Count } from '#lib/days/days.ts';
-	import { historyWords } from '#lib/view-words.ts';
+	import { historyWords, sentence } from '#lib/view-words.ts';
+	import { fromTemplate } from '#lib/views.ts';
+	import Hint from '#lib/ui/Hint.svelte';
+	import type { HintId } from '#lib/hints.ts';
+	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
@@ -26,6 +30,7 @@
 
 	let views = $state(untrack(() => data.views));
 	let view = $state(untrack(() => data.initial));
+	let sentenceBar = $state<ReturnType<typeof ViewSentence>>();
 	/** Select days, the page's one second state. The Journal has none, so going there leaves it. */
 	let selecting = $state(false);
 	$effect.pre(() => {
@@ -102,6 +107,20 @@
 		e.preventDefault();
 		goto(at({ q: q.trim() }), { reset: false });
 	};
+	const wordsCtx = $derived({ areas: data.areas, habits: data.habits, values: views.history.values, setValues });
+	const viewWords = $derived(historyWords(view, wordsCtx));
+	/** Nothing filters the days any more: said in the band, with Undo and Keep as new view, as the sentence's words are. */
+	function clearFilters() {
+		const next = { ...view, habit: null, areas: [], status: 'all' as const };
+		if (sentenceBar) sentenceBar.change(next, 'now shows every day', 'Every day');
+		else view = next;
+	}
+	// One at a time, under the sentence: its words, Select days once there are days to tick, then a view of its own.
+	const hintIds = $derived<HintId[]>([
+		'views-sentence',
+		...(days.length >= 6 ? ['views-select-days' as const] : []),
+		...(views.saved.some((s) => s.page === 'history') ? [] : ['views-keep' as const])
+	]);
 	let openNotes = $state<Record<string, boolean>>({});
 	/** Long enough to fold: more than about four lines. */
 	const long = (text: string) => text.length > 280 || text.split('\n').length > 5;
@@ -115,7 +134,7 @@
 	hint={data.notesOnly
 		? `${days.length} ${days.length === 1 ? 'day' : 'days'} with something written`
 		: [`${withLogs} ${withLogs === 1 ? 'day' : 'days'} with logs`, yesterday.of ? `${yesterday.done} of ${yesterday.of} done yesterday` : ''].filter(Boolean).join(' · ')}
-	state={data.notesOnly ? undefined : { label: 'Select days', pressed: selecting, onchange: (on) => (selecting = on), hint: 'Tick days to skip them together.' }}
+	state={data.notesOnly ? undefined : { label: 'Select days', pressed: selecting, onchange: (on) => ((selecting = on), on && retireHint('views-select-days')), hint: 'Tick days to skip them together.' }}
 	add={data.canBackfill ? { label: 'Log a past day', href: '/day' } : undefined}
 	addHidden={!!data.setup}
 	more={[
@@ -136,16 +155,15 @@
 {/if}
 {#if !data.notesOnly && data.history.length}
 	<ViewSentence
+		bind:this={sentenceBar}
 		page="history"
 		bind:views
 		bind:current={view}
-		words={historyWords(view, {
-			areas: data.areas,
-			habits: data.habits,
-			values: views.history.values,
-			setValues
-		})}
+		words={viewWords}
+		reset={fromTemplate(views.template).defaults.history}
+		say={(s) => sentence(historyWords(s, wordsCtx))}
 	/>
+	<Hint id={hintIds} />
 {/if}
 
 <!-- The last 12 months across the top, folding to its heading; the days block at the top of the side column, or over the
@@ -188,7 +206,7 @@
 
 		{#if !days.length}
 			{#if data.q || data.mood}<EmptyState kind="range" text="Nothing matches." />
-			{:else if filtering}<EmptyState kind="filtered" text="Nothing in the last {data.days} days matches these filters." onclear={() => (view = { ...view, habit: null, areas: [], status: 'all' })} />
+			{:else if filtering}<EmptyState kind="filtered" text="Nothing in the last {data.days} days shows for “{viewWords[0].shown}”." onclear={clearFilters} />
 			{:else}<EmptyState kind="range" text={data.notesOnly ? `Nothing written in the last ${data.days} days. Journal fields, notes on logs and slips, and day notes show up here.` : `Nothing logged in the last ${data.days} days yet.`} />{/if}
 		{/if}
 

@@ -17,7 +17,9 @@ const body = z.discriminatedUnion('op', [
 		deleted: z.object({
 			row: z.object({ id, name, color, icon: z.string().max(8), sortOrder: z.number().int() }),
 			habitIds: z.array(id).max(2000),
-			taskIds: z.array(id).max(5000)
+			taskIds: z.array(id).max(5000),
+			// The views it was taken out of, so its Undo puts it back in them.
+			views: z.array(z.string().max(64)).max(500).optional()
 		})
 	})
 ]);

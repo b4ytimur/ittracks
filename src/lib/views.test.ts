@@ -22,6 +22,8 @@ import {
 	viewSettings,
 	viewState,
 	STARTERS,
+	freshName,
+	keptChanges,
 	emptyState,
 	type LineKey,
 	type ViewSettings,
@@ -376,12 +378,18 @@ describe('view rules', async () => {
 		v.open.today = 's1';
 		expect(checkViews(v, { ranges: 0 }).map((i) => i.severity)).toContain('block');
 	});
-	it('warns when a hidden feature is still used by a view or section', () => {
+	it('warns when a hidden feature is still used by a view', () => {
 		const v = fromTemplate('standard');
 		v.hidden = ['identities', 'prep'];
 		v.defaults.today = viewState.parse({ group: 'identity' });
 		const r = checkViews(v, { ranges: 0 });
-		expect(r.filter((i) => i.severity === 'warn').map((i) => i.path).sort()).toEqual(['hidden', 'today.sections']);
+		expect(r.filter((i) => i.severity === 'warn').map((i) => i.path).sort()).toEqual(['hidden']);
+	});
+	it("warns about nothing from Today's old sections, done and widgets, which no page shows", () => {
+		const v = fromTemplate('standard');
+		v.hidden = ['prep'];
+		v.today = { ...v.today, sections: [{ key: 'prep', show: true }, ...v.today.sections.filter((s) => s.key !== 'prep').map((s) => ({ ...s, show: false }))], done: 'hide', widgets: ['progress'] };
+		expect(checkViews(v, { ranges: 4 }).filter((i) => i.severity === 'warn')).toEqual([]);
 	});
 	it('warns about the time-aware view without parts of the day', () => {
 		expect(checkViews(fromTemplate('routine'), { ranges: 0 }).map((i) => i.path)).toContain('today.timeAware');
@@ -464,5 +472,43 @@ describe('empty Areas (MO: Areas are kept where they stand)', () => {
 	});
 	it('not grouped by Area, there are no Area headings to keep', () => {
 		for (const group of ['none', 'identity', 'direction', 'part']) expect(keepsEmptyAreas(viewState.parse({ group })), group).toBe(false);
+	});
+});
+
+describe('starting sentences, names and a layout switch', () => {
+	it('a page every template leaves alike has no starters; one with two kinds has both, each once', () => {
+		expect(STARTERS('habits')).toEqual([]);
+		expect(STARTERS('history')).toEqual([]);
+		// The plain by-name order is shared by most templates: it goes by Standard's name, not the first template's.
+		expect(STARTERS('library').map((x) => x.id)).toEqual(['standard', 'gym']);
+		expect(STARTERS('library').map((x) => x.name)).toEqual(['Standard', 'Week first']);
+		expect(STARTERS('library').map((x) => x.state.sort)).toEqual(['name', 'used']);
+		expect(STARTERS().map((x) => x.id)).toEqual(TEMPLATES.map((t) => t.id));
+	});
+	it('templates have plain names that say what they do', () => {
+		expect(TEMPLATES.map((t) => t.name)).toEqual(['Morning and evening routine', 'Standard', 'Minimal', 'Week first', 'Breaking first', 'Every number']);
+	});
+	it('a new view gets a name no view of the page has yet', () => {
+		expect(freshName(['Default'])).toBe('New view');
+		expect(freshName(['Default', 'New view', 'New view 2'])).toBe('New view 3');
+		expect(freshName(['Breaking first'], 'Breaking first')).toBe('Breaking first 2');
+	});
+	it('says what a layout switch keeps of yours, leaving out what no page reads', () => {
+		const v = fromTemplate('standard');
+		const today = { ...v.defaults.today!, group: 'area', rows: 'open' as const };
+		const mine: ViewSettings = { ...v, today: { ...v.today, done: 'hide' }, habits: { lines: ['schedule'] }, defaults: { ...v.defaults, today } };
+		mine.own = { ...recordDefault(mine, 'today', today), 'habits.lines': { add: [], remove: ['cue', 'area'] }, 'today.done': 'hide' };
+		expect(keptChanges(mine)).toEqual(['the lines on Habits', 'Today’s grouping', 'Today’s rows and number']);
+		expect(keptChanges(fromTemplate('minimal'))).toEqual([]);
+	});
+	it('a Today view that hides its headline says "without a number" instead, so it can be changed back', () => {
+		const base = fromTemplate('standard');
+		const v = readViews({
+			...base,
+			defaults: { ...base.defaults, today: { ...base.defaults.today!, hide: ['headline', 'reframe'] } },
+			saved: [{ id: 's1', name: 'Mine', page: 'today', state: { ...emptyState(), hide: ['headline'], num: 'week' } }]
+		});
+		expect(v.defaults.today).toMatchObject({ num: 'none', hide: ['reframe'] });
+		expect(v.saved[0].state).toMatchObject({ num: 'none', hide: [] });
 	});
 });

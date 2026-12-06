@@ -3,7 +3,8 @@ import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '../db';
 import { area, habit, task } from '../db/schema';
 import { AREA_COLORS } from '#lib/area-colors.ts';
-import { getSettings, saveSettings } from '../settings';
+import { getSettings, getViews, saveSettings, saveViews } from '../settings';
+import type { ViewState } from '#lib/views.ts';
 
 export interface AreaRow {
 	id: string;
@@ -85,11 +86,46 @@ export interface DeletedArea {
 	row: AreaRow & { sortOrder: number };
 	habitIds: string[];
 	taskIds: string[];
+	/** The views that were kept to it, so putting it back puts it back in them: "default:today" for a page default, else a saved view's id. */
+	views?: string[];
 }
 
-/** Delete an Area and say what it held, so it can be put back. Its habits and Tasks lose their Area. */
+/** Where a view stands in `DeletedArea.views`. */
+const viewKey = (page: string) => `default:${page}`;
+
+/**
+ * Views kept to an Area forget it when it goes, so a view filtered on it doesn't show nothing; a view kept to it alone
+ * shows every Area then. Says which views had it.
+ */
+function dropFromViews(accountId: string, id: string): string[] {
+	const v = getViews(accountId);
+	const had: string[] = [];
+	const drop = (key: string, s: ViewState): ViewState => {
+		if (!s.areas.includes(id)) return s;
+		had.push(key);
+		return { ...s, areas: s.areas.filter((x) => x !== id) };
+	};
+	const defaults = Object.fromEntries(Object.entries(v.defaults).map(([p, s]) => [p, drop(viewKey(p), s)]));
+	const saved = v.saved.map((s) => ({ ...s, state: drop(s.id, s.state) }));
+	if (had.length) saveViews(accountId, { ...v, defaults, saved });
+	return had;
+}
+
+/** The Area back in the views it was taken out of, where they are still there and don't have it already. */
+function putBackInViews(accountId: string, id: string, keys: string[]) {
+	if (!keys.length) return;
+	const v = getViews(accountId);
+	const put = (key: string, s: ViewState): ViewState => (keys.includes(key) && !s.areas.includes(id) ? { ...s, areas: [...s.areas, id] } : s);
+	saveViews(accountId, {
+		...v,
+		defaults: Object.fromEntries(Object.entries(v.defaults).map(([p, s]) => [p, put(viewKey(p), s)])),
+		saved: v.saved.map((s) => ({ ...s, state: put(s.id, s.state) }))
+	});
+}
+
+/** Delete an Area and say what it held, so it can be put back. Its habits and Tasks lose their Area, and views kept to it forget it. */
 export function deleteArea(accountId: string, id: string): DeletedArea | null {
-	return db.transaction((tx) => {
+	const gone = db.transaction((tx) => {
 		const row = tx.select().from(area).where(mine(accountId, id)).get();
 		if (!row) return null;
 		const habitIds = tx.select({ id: habit.id }).from(habit).where(eq(habit.areaId, id)).all().map((x) => x.id);
@@ -97,14 +133,19 @@ export function deleteArea(accountId: string, id: string): DeletedArea | null {
 		tx.delete(area).where(mine(accountId, id)).run();
 		return { row: { id: row.id, name: row.name, color: row.color, icon: row.icon, sortOrder: row.sortOrder }, habitIds, taskIds };
 	});
+	if (!gone) return null;
+	const views = dropFromViews(accountId, id);
+	return views.length ? { ...gone, views } : gone;
 }
 
-/** Put a deleted Area back with its id. Items given another Area since keep that one. */
+/** Put a deleted Area back with its id. Items given another Area since keep that one; the views it was taken out of have it again. */
 export function restoreArea(accountId: string, d: DeletedArea) {
-	db.transaction((tx) => {
+	const back = db.transaction((tx) => {
 		tx.insert(area).values({ ...d.row, accountId }).onConflictDoNothing().run();
-		if (!tx.select({ id: area.id }).from(area).where(mine(accountId, d.row.id)).get()) return;
+		if (!tx.select({ id: area.id }).from(area).where(mine(accountId, d.row.id)).get()) return false;
 		if (d.habitIds.length) tx.update(habit).set({ areaId: d.row.id }).where(and(eq(habit.accountId, accountId), inArray(habit.id, d.habitIds), isNull(habit.areaId))).run();
 		if (d.taskIds.length) tx.update(task).set({ areaId: d.row.id }).where(and(eq(task.accountId, accountId), inArray(task.id, d.taskIds), isNull(task.areaId))).run();
+		return true;
 	});
+	if (back) putBackInViews(accountId, d.row.id, d.views ?? []);
 }
