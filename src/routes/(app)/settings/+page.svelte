@@ -32,7 +32,7 @@
 	import UpdateCheck from '#lib/settings/UpdateCheck.svelte';
 	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
 	import { hintCount, hintNow, HINTS_OFF, type HintId } from '#lib/hints.ts';
-	import { forgetRetired, retireHint, seenHints } from '#lib/hints-client.svelte.ts';
+	import { forgetRetired, hintsHeld, retireHint, seenHints } from '#lib/hints-client.svelte.ts';
 	import { exFill } from '#lib/turn.svelte.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
@@ -149,10 +149,20 @@
 		await tick();
 		controls()[at]?.focus();
 	}
-	/** Hints back, or off: what this tab retired is in the list it saves. */
-	async function setHints(hints: string[], said: string) {
+	/**
+	 * Hints back, or off. It waits for the retires under way and saves over what the server holds then, so what this
+	 * tab retired is in the list it saves; this tab forgets its own retires only once the server has that list.
+	 */
+	async function setHints(change: (now: string[]) => string[], said: string) {
+		const was = await hintsHeld();
+		const why = await saveSetting({ hints: change(seenHints()) }, () => ({ hints: was }), said);
+		if (why === NO_ANSWER) showError(why, () => setHints(change, said));
+		if (why) return void failed('hints', why);
+		problem.hints = '';
 		forgetRetired();
-		await save('hints', { hints }, said);
+		// Show every hint again goes once none is retired: focus goes to Show hints, not to the page.
+		await tick();
+		if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('#line-hints > .su-body input')?.focus();
 	}
 	async function save(line: string, set: SettingsSet, said: string, renames?: Record<string, string>, unitRenames?: Record<string, string>) {
 		if (RETIRES[line]) retireHint(RETIRES[line]);
@@ -353,7 +363,7 @@
 	{:else if id === 'areas'}
 		<Areas areas={data.areas} bind:problem={() => problem.areas ?? '', (v) => (problem.areas = v)} />
 	{:else if id === 'shortcuts'}
-		<Shortcuts pinned={s.pinned} habits={quick} waiting={data.pinWaiting} bind:problem={() => problem.shortcuts ?? '', (v) => (problem.shortcuts = v)} />
+		<Shortcuts pinned={s.pinned} habits={data.habits.filter((h) => h.quick || s.pinned.includes(h.id))} waiting={data.pinWaiting} bind:problem={() => problem.shortcuts ?? '', (v) => (problem.shortcuts = v)} />
 	{:else if id === 'units'}
 		<Units kinds={s.units} used={data.usedUnits} bind:problem={() => problem.units ?? '', (v) => (problem.units = v)} onsave={(units, said, renames) => save('units', { units }, said, {}, renames)} />
 	{:else if id === 'measures'}
@@ -370,10 +380,13 @@
 		</div>
 	{:else if id === 'hints'}
 		<div class="option-row">
-			<label class="check"><input type="checkbox" class="pick" checked={!s.hints.includes(HINTS_OFF)} aria-describedby="hints-h" onchange={(e) => setHints(e.currentTarget.checked ? s.hints.filter((h) => h !== HINTS_OFF) : [...s.hints, HINTS_OFF], e.currentTarget.checked ? 'Hints are on.' : 'Hints are off.')} /> Show hints</label>
+			<label class="check"><input type="checkbox" class="pick" checked={!s.hints.includes(HINTS_OFF)} aria-describedby="hints-h" onchange={(e) => {
+					const on = e.currentTarget.checked;
+					setHints((now) => (on ? now.filter((h) => h !== HINTS_OFF) : [...now, HINTS_OFF]), on ? 'Hints are on.' : 'Hints are off.');
+				}} /> Show hints</label>
 			<p class="field-hint meta" id="hints-h">Off: no hint shows anywhere. Which ones you are done with is kept.</p>
 		</div>
-		{#if hintCount(s.hints).retired && !s.hints.includes(HINTS_OFF)}<div class="l-cluster"><button type="button" onclick={() => setHints([], 'Every hint shows again.')}>Show every hint again</button></div>{/if}
+		{#if hintCount(s.hints).retired && !s.hints.includes(HINTS_OFF)}<div class="l-cluster"><button type="button" onclick={() => setHints(() => [], 'Every hint shows again.')}>Show every hint again</button></div>{/if}
 	{:else if id === 'features'}
 		<div class="l-stack" style="--gap: var(--space-inline)">
 			{#each Object.keys(FEATURES) as FeatureKey[] as f (f)}

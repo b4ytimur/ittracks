@@ -88,6 +88,8 @@ export interface DeletedArea {
 	taskIds: string[];
 	/** The views that were kept to it, so putting it back puts it back in them: "default:today" for a page default, else a saved view's id. */
 	views?: string[];
+	/** Where it stood in each of those views' Areas, by the same key, so it goes back to its place. Undo data from before has none: it goes last. */
+	at?: Record<string, number>;
 }
 
 /** Where a view stands in `DeletedArea.views`. */
@@ -97,25 +99,33 @@ const viewKey = (page: string) => `default:${page}`;
  * Views kept to an Area forget it when it goes, so a view filtered on it doesn't show nothing; a view kept to it alone
  * shows every Area then. Says which views had it.
  */
-function dropFromViews(accountId: string, id: string): string[] {
+function dropFromViews(accountId: string, id: string): { views: string[]; at: Record<string, number> } {
 	const v = getViews(accountId);
 	const had: string[] = [];
+	const at: Record<string, number> = {};
 	const drop = (key: string, s: ViewState): ViewState => {
 		if (!s.areas.includes(id)) return s;
 		had.push(key);
+		at[key] = s.areas.indexOf(id);
 		return { ...s, areas: s.areas.filter((x) => x !== id) };
 	};
 	const defaults = Object.fromEntries(Object.entries(v.defaults).map(([p, s]) => [p, drop(viewKey(p), s)]));
 	const saved = v.saved.map((s) => ({ ...s, state: drop(s.id, s.state) }));
 	if (had.length) saveViews(accountId, { ...v, defaults, saved });
-	return had;
+	return { views: had, at };
 }
 
-/** The Area back in the views it was taken out of, where they are still there and don't have it already. */
-function putBackInViews(accountId: string, id: string, keys: string[]) {
+/** The Area back in the views it was taken out of, at the place it had, where they are still there and don't have it already. */
+function putBackInViews(accountId: string, id: string, keys: string[], at: Record<string, number> = {}) {
 	if (!keys.length) return;
 	const v = getViews(accountId);
-	const put = (key: string, s: ViewState): ViewState => (keys.includes(key) && !s.areas.includes(id) ? { ...s, areas: [...s.areas, id] } : s);
+	const put = (key: string, s: ViewState): ViewState => {
+		if (!keys.includes(key) || s.areas.includes(id)) return s;
+		const areas = [...s.areas];
+		const i = at[key];
+		areas.splice(Number.isInteger(i) && i >= 0 ? Math.min(i, areas.length) : areas.length, 0, id);
+		return { ...s, areas };
+	};
 	saveViews(accountId, {
 		...v,
 		defaults: Object.fromEntries(Object.entries(v.defaults).map(([p, s]) => [p, put(viewKey(p), s)])),
@@ -134,8 +144,8 @@ export function deleteArea(accountId: string, id: string): DeletedArea | null {
 		return { row: { id: row.id, name: row.name, color: row.color, icon: row.icon, sortOrder: row.sortOrder }, habitIds, taskIds };
 	});
 	if (!gone) return null;
-	const views = dropFromViews(accountId, id);
-	return views.length ? { ...gone, views } : gone;
+	const { views, at } = dropFromViews(accountId, id);
+	return views.length ? { ...gone, views, at } : gone;
 }
 
 /** Put a deleted Area back with its id. Items given another Area since keep that one; the views it was taken out of have it again. */
@@ -147,5 +157,5 @@ export function restoreArea(accountId: string, d: DeletedArea) {
 		if (d.taskIds.length) tx.update(task).set({ areaId: d.row.id }).where(and(eq(task.accountId, accountId), inArray(task.id, d.taskIds), isNull(task.areaId))).run();
 		return true;
 	});
-	if (back) putBackInViews(accountId, d.row.id, d.views ?? []);
+	if (back) putBackInViews(accountId, d.row.id, d.views ?? [], d.at);
 }

@@ -9,11 +9,14 @@ export const LOG_HINTS = {
 		'Log each row with its own Done button; changing a number logs nothing until then.',
 		'Log a row with Done, and untick it to take it back. A changed number logs nothing by itself.'
 	],
-	/** The log screen: values filled in are suggestions until touched or finished. */
+	/**
+	 * The log screen: values filled in are suggestions until touched; finishing keeps them in each Task with something
+	 * logged (src/lib/prefill.ts). Said without the button's name: a quick log's is Save.
+	 */
 	'log-suggestions': [
-		'Change any value filled in from last time or the target; each counts once touched, or when you press Finish.',
-		'Change the suggested numbers that differ from what you did; Finish keeps the rest.',
-		'Touch a suggested value to save it now, or press Finish to keep them all.'
+		'Change any value filled in from last time or the target; when you finish, the rest are kept in each Task you logged.',
+		'Touch a suggested value to keep it now; finishing keeps the rest wherever something is logged.',
+		'Keep a suggested value by touching it; the others are kept when you finish, in each Task with something logged.'
 	],
 	/** The log screen: ⋯ beside a Task swaps it for this day only. */
 	'log-swap': [
@@ -45,15 +48,15 @@ export const LOG_HINTS = {
 		'Add what you remember; after a few slips the row shows which ones come up most.',
 		'Leave time, place, company, feeling and the note empty if you like. Patterns show on the row over time.'
 	],
-	/** Today: a tracker's Log. */
+	/** Today: a tracker's button, Log (or Done, with nothing to fill in). */
 	'log-tracker': [
-		'Press Log on a tracker whenever there is something to note: trackers have no due days.',
-		'Keep a value with Log, with no streak to keep up; the row shows the last one.',
-		'Add a value to a tracker with Log, as often as you like.'
+		'Press the button on a tracker’s row whenever there is something to note: trackers have no due days.',
+		'Log a tracker as often as you like, with no streak to keep up; the row shows the last value.',
+		'Log a tracker from its row whenever there is something to note; nothing is ever missed.'
 	],
-	/** Today: Log on a habit that isn't due that day. */
+	/** Today: Log (or Done, with nothing to fill in) on a habit that isn't due that day. */
 	'log-extra': [
-		'Press Log beside a habit that isn’t due to log it anyway, as an extra day.',
+		'Press Log or Done beside a habit that isn’t due to log it anyway, as an extra day.',
 		'Log a habit you did on a day off from here; the extra day counts as done.',
 		'Log a habit off its days from here: an extra log is kept and counts as a day done, as any log does.'
 	],
@@ -90,14 +93,14 @@ export const LOG_TOURS = {
 			},
 			{
 				lines: [
-					'Numbers filled in come from last time or the target. They count once touched, or when you finish.',
-					'Filled-in values are suggestions until you change one or press Finish.'
+					'Touch a number filled in from last time or the target to keep it; Finish keeps the rest in each Task you logged.',
+					'Change a suggested value to keep it now; a Task left alone while you log others is named above Finish, with Keep them.'
 				]
 			},
 			{
 				lines: [
-					'Use ⋯ beside a Task to swap it for this day only. Change the plan, under the title, is for next time too.',
-					'Swap a Task for this day from its ⋯; change it for good with Change the plan, under the title.'
+					'Use ⋯ beside a Task to swap it for this day only; the plan stays as it is.',
+					'Swap a Task for another this time from the ⋯ beside it; Undo in the band swaps back.'
 				]
 			},
 			{

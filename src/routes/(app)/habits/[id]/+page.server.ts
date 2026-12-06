@@ -19,7 +19,7 @@ import { feelingsUsed, habitLogged } from '#lib/server/history.ts';
 import { identityFor, listIdentities } from '#lib/server/repo/identities.ts';
 import { listTagNames, listTasks, saveTask } from '#lib/server/repo/tasks.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
-import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, setPinned } from '#lib/server/settings.ts';
+import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, pinnable, setPinned } from '#lib/server/settings.ts';
 import { previewRaise, raiseFor, userToday } from '#lib/server/today.ts';
 import { raiseTargets } from '#lib/server/day-plan.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
@@ -294,7 +294,7 @@ export const actions: Actions = {
 		// Home screen shortcut, kept in Settings so the manifest can list it, by the same rule as every pin. A box left as
 		// it was changes nothing, so a habit waiting for room takes none by being saved.
 		const pin = (json as { pinned?: unknown }).pinned;
-		if (typeof pin === 'boolean' && pin !== getSettings(accountId).pinned.includes(id)) setPinned(accountId, id, pin);
+		if (typeof pin === 'boolean' && pin !== getSettings(accountId).pinned.includes(id) && (!pin || pinnable(accountId, id))) setPinned(accountId, id, pin);
 		// A new one opens on its own page, where the rest of it can be set, with what to do next.
 		const made = (json as { make?: unknown }).make;
 		redirect(303, params.id === 'new' ? `/habits/${id}?added=${made === 'group' || made === 'routine' ? made : ''}` : '/habits');

@@ -283,7 +283,8 @@
 		reset={fromTemplate(views.template).defaults.habits}
 		say={(s) => sentence(habitsWords(s, wordsCtx))}
 	/>
-	<Hint id={hintIds} />
+	<!-- Not while selecting: the band's select line has its own. -->
+	<Hint id={hintIds} when={!selecting} />
 	{#if !wide.current}<details class="disclosure side-fold"><summary class="meta"><span class="chev" aria-hidden="true">›</span>{sideSays}</summary><div>{@render side()}</div></details>{/if}
 {/if}
 
@@ -301,7 +302,7 @@
 		<div class="side-foot"><a class="quiet" href="/settings?g=track#areas">Change Areas</a></div>
 	{:else}
 		<!-- One hint at a time: this one waits until the sentence's hints are done with. -->
-		<Hint id="views-areas" when={live.length >= 4 && hintNow(seenHints(), hintIds) === null} />
+		<Hint id="views-areas" when={!selecting && live.length >= 4 && hintNow(seenHints(), hintIds) === null} />
 	{/if}
 	{#if identitiesOn}
 		<GroupHeading title="Identities" />

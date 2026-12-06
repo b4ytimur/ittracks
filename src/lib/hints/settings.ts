@@ -23,10 +23,11 @@ export const SETTINGS_HINTS = {
 		'Drag an Area’s ⠿ to reorder, press its name to rename it, or add one such as {area} at the end.',
 		'Change an Area where it stands: its name, its colour and icon, its place, or Delete with Undo.'
 	],
+	/** Units: a kind of your own. Each kind's own line already says what = and ± are, so this says what it doesn't. */
 	'settings-units-step': [
-		'Read = as how many of the first unit one of these is; logs in either unit convert by it.',
-		'Use ± for what the + and − buttons add when you log in that unit.',
-		'Set = once and logs in either unit convert; ± sets the step on the log screen.'
+		'Press + Kind to make units of your own, such as {unitKind}; they convert into each other and nothing else.',
+		'Make a kind such as {unitKind} with + Kind, then add its units with + Unit.',
+		'Start a kind of your own with + Kind; its units convert into each other once you add them.'
 	],
 	'settings-groupings-start': [
 		'Make a grouping such as {grouping}, add members such as {member}, then tag a Task with one.',
@@ -66,9 +67,9 @@ export const SETTINGS_TOURS = {
 		steps: [
 			{
 				lines: [
-					'Change a line and leave it; it saves by itself, and the band below has Undo.',
-					'Each change here saves when you leave the box; Undo in the band puts it back.',
-					'Leave a box to save it. There is no Save button, and every change has Undo.'
+					'Change a line and leave it; most save by themselves, with Undo in the band below.',
+					'Leave a box to save most lines; Undo in the band puts them back.',
+					'Leave a box to save it; only a few lines, such as a new password, have a button of their own.'
 				]
 			},
 			{

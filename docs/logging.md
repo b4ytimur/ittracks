@@ -4,7 +4,7 @@ Most logging happens on **Today**. Anything you log can be changed or undone lat
 
 ## Today
 
-Today lists your habits in sections: **Due today**, **Tracking** ([trackers](habits.md#trackers), each with its last value and **Log**), **Breaking and limiting**, **Prepare for tomorrow**, **Paused** and **Not due today** (each with **Log**, to log it anyway: see [A day a habit isn't due](#a-day-a-habit-isnt-due)). What shows, in what order and how rows look is up to you: see [Views and changing pages in place](views-and-edit-mode.md).
+Today lists your habits in sections: **Due today**, **Tracking** ([trackers](habits.md#trackers), each with its last value and **Log**, or **Done** when there is nothing to fill in), **Breaking and limiting**, **Prepare for tomorrow**, **Paused** and **Not due today** (each with **Log** or **Done**, to log it anyway: see [A day a habit isn't due](#a-day-a-habit-isnt-due)). What shows, in what order and how rows look is up to you: see [Views and changing pages in place](views-and-edit-mode.md).
 
 On a new account Today asks one thing: **What do you want to track?** Write it as you would say it, in English or German: "read 10 pages every evening", "walk 3 times a week", "stop hitting snooze", "track my mood". It reads back as a sentence: *Read · to do · 10 pages · every day · in the evening*. Press a word to change it, or the name to fix it, then **Start tracking**; Undo takes all of it back. What it doesn't understand stays in the name. The box stays on Today until you have three habits, and is always at the end of the Gallery. See [First steps](README.md#first-steps) for all it reads.
 

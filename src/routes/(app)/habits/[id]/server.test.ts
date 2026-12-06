@@ -8,6 +8,7 @@ import { createAccount } from '#lib/server/auth.ts';
 import { saveHabit } from '#lib/server/repo/habits.ts';
 import { saveTask } from '#lib/server/repo/tasks.ts';
 import { restoreSnapshot } from '#lib/server/snapshot.ts';
+import { getSettings } from '#lib/server/settings.ts';
 import { slot } from '#lib/server/db/schema.ts';
 import { eq } from 'drizzle-orm';
 import { habitForm, taskForm } from '#lib/forms.ts';
@@ -117,6 +118,18 @@ describe('a new habit by hand', () => {
 		const id = r.location.split('/')[2].split('?')[0];
 		expect(loaded(id, '?added=routine').justAdded).toBe('routine');
 		expect(loaded(id).justAdded).toBeNull();
+	});
+
+	it('puts a new habit to break in the app icon’s menu when its box is ticked, and never a group', async () => {
+		const save = async (form: object) => {
+			const r = (await post('save', 'new', { payload: JSON.stringify({ startDate: today, ...form, pinned: true }) })) as { location: string };
+			return r.location.split('/')[2].split('?')[0];
+		};
+		const slips = await save({ name: 'Late snacks', direction: 'break', variants: [], schedule: null });
+		const kept = await save({ name: 'Kept', direction: 'build', variants: [], schedule: { kind: 'group', target: null, minimum: null }, make: 'group' });
+		const pinned = getSettings(me).pinned;
+		expect(pinned).toContain(slips);
+		expect(pinned).not.toContain(kept);
 	});
 });
 

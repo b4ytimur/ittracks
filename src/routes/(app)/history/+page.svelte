@@ -163,7 +163,7 @@
 		reset={fromTemplate(views.template).defaults.history}
 		say={(s) => sentence(historyWords(s, wordsCtx))}
 	/>
-	<Hint id={hintIds} />
+	<Hint id={hintIds} when={!selecting} />
 {/if}
 
 <!-- The last 12 months across the top, folding to its heading; the days block at the top of the side column, or over the

@@ -1,7 +1,8 @@
 <script lang="ts">
 	// Your Areas, kept where they stand whatever the lists are grouped by: press a name to rename it, its grip moves it,
 	// Colour and icon opens its swatches under it, Delete is the row's verb and the slot at the end adds one. Each change
-	// is said in the band with Undo; what can't be saved stays as it was, and the line says why.
+	// is said in the band with Undo; what can't be saved stays as it was, and says why once: in the band with Retry when
+	// sending it again may work, else on the line.
 	import { tick } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { AREA_COLORS, COLOR_NAMES } from '#lib/area-colors.ts';
@@ -29,8 +30,10 @@
 	async function send(body: object): Promise<Record<string, unknown> | null> {
 		const r = await areaOp(body);
 		if (!r.ok) {
-			problem = r.error;
-			if (areaRetry(r.status)) showError(r.error, () => send(body));
+			// One place says it, so a screen reader hears it once: the band, with Retry, or the line.
+			const again = areaRetry(r.status);
+			problem = again ? '' : r.error;
+			if (again) showError(r.error, () => send(body));
 			if (r.status === 404) await refreshAll();
 			return null;
 		}

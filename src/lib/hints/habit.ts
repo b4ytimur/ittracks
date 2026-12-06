@@ -87,7 +87,7 @@ export const HABIT_HINTS = {
 	'habit-guided-limit': [
 		'Quit outright, or allow up to a limit that can drop over time.',
 		'Set a limit per day or week to cut down, and lower it bit by bit.',
-		'Add a cost per slip, and Today shows what staying clear saves.'
+		'Allow up to a limit to cut down; Lower the limit over time then brings it down each week or month.'
 	],
 	// The Check step: what comes after saving, true to the kind of habit. A habit to build has Start small right below.
 	'habit-next-build': [

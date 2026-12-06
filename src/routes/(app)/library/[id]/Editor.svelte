@@ -46,8 +46,8 @@
 		data: PageData;
 		form: ActionData;
 		openLines?: string[];
-		/** Start over from what the server has, with these lines open. */
-		onreset: (open?: string[]) => unknown;
+		/** Start over from what the server has, with these lines open, and focus on the first of `focus` there when it fell. */
+		onreset: (open?: string[], focus?: string[]) => unknown;
 	} = $props();
 	/** Areas made from the Area line, until the page's data has them. */
 	let madeAreas = $state<{ id: string; name: string }[]>([]);
@@ -367,6 +367,8 @@
 		return res && { status: res.status, r: await res.json().catch(() => ({})) };
 	}
 	let onServer = $state.raw(untrack(() => copy(data.task)));
+	/** Each line's save under way, so starting over can wait for it. */
+	const underway = new Map<string, Promise<unknown>>();
 	async function saveLine(id: string) {
 		const keys = LINES[id].fields.filter(changedKey);
 		clearTimeout(timers.get(id));
@@ -377,7 +379,10 @@
 		saving[id] = true;
 		const set = pick(sent, keys);
 		const was = pick(onServer, keys);
-		const a = await send({ set, was, keep: held, units: id === 'fields' ? JSON.parse(unitsPayload) : {} });
+		const sending = send({ set, was, keep: held, units: id === 'fields' ? JSON.parse(unitsPayload) : {} });
+		underway.set(id, sending);
+		const a = await sending;
+		underway.delete(id);
 		saving[id] = false;
 		if (!a) return void (problems[id] = 'Not saved: the app can’t be reached. It is tried again when you change something here.');
 		if (a.status === 409 && a.r.moved) return void (elsewhere = { id, moved: a.r.moved });
@@ -431,6 +436,20 @@
 	});
 	const flush = () => [...timers.keys()].forEach((id) => void saveLine(id));
 	beforeNavigate(flush);
+	/**
+	 * Start over from what is saved, after an action that changed more than a line (archive): each line's change waiting
+	 * to be saved is sent first, so the page made anew has it and no save of the old page lands after it. The control
+	 * pressed goes with the old page, so focus goes to the first of `focus`.
+	 */
+	async function startOver(...focus: string[]) {
+		for (let i = 0; i < 3 && (timers.size || underway.size); i++) {
+			flush();
+			await Promise.all(underway.values());
+		}
+		for (const w of timers.values()) clearTimeout(w);
+		timers.clear();
+		await onreset(Object.keys(opened).filter((k) => opened[k]), focus);
+	}
 	function cancelLine(id: string) {
 		Object.assign(t, pick(base, LINES[id].fields));
 		unitChoices = {};
@@ -492,7 +511,7 @@
 		const name = t.name;
 		const r = await runAction('?/archive', {});
 		if (!r.ok) return void showToast(r.error ? `${name} is not archived: ${r.error}.` : `${name} is not archived: the app can’t be reached. Try again.`);
-		await onreset(Object.keys(opened).filter((k) => opened[k]));
+		await startOver('.titlebar [aria-haspopup="menu"]');
 		const back = undoWith(`/library/${TASK}?/unarchive`, {});
 		showToast(`Archived ${name}. Its logs are kept.`, async () => {
 			if (!(await back())) return false;
@@ -1070,12 +1089,15 @@
 {#if typeCard}
 	<div class="card l-stack">
 		<span class="muted meta" id="type-label">Start from a type</span>
-		<div class="chips" role="group" aria-labelledby="type-label" onfocusout={() => (peek = '')} onmouseleave={() => (peek = '')}>
-			{#each data.types as type (type.key)}
-				<button type="button" class="toggle" aria-pressed={typeKey === type.key} aria-describedby="type-said" onclick={() => applyType(type)} onfocus={() => (peek = type.key)} onmouseenter={() => (peek = type.key)}>{type.name}</button>
+		<!-- Each type is described to a screen reader by its own words; the line under them shows them to the eye only, so
+		     nothing is said twice, and pointing at one says nothing. -->
+		<div class="chips" role="group" aria-labelledby="type-label" onfocusout={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && (peek = '')} onmouseleave={() => (peek = '')}>
+			{#each data.types as type, i (type.key)}
+				<button type="button" class="toggle" aria-pressed={typeKey === type.key} aria-describedby={type.description ? `type-said-${i}` : undefined} onclick={() => applyType(type)} onfocus={() => (peek = type.key)} onmouseenter={() => (peek = type.key)}>{type.name}</button>
+				{#if type.description}<span id="type-said-{i}" hidden>{type.description}</span>{/if}
 			{/each}
 		</div>
-		<p class="muted meta" id="type-said" aria-live="polite">{typeSaid || 'Point at a type to see what it logs.'}</p>
+		<p class="muted meta" aria-hidden="true">{typeSaid || 'Each type says here what it logs.'}</p>
 		<Hint id="task-type-start" when={!t.metrics.some((m) => m.name.trim()) || !!typeKey} />
 	</div>
 {/if}

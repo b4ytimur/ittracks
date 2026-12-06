@@ -77,8 +77,8 @@ export const EXAMPLES = {
 	feeling: ['Bored', 'Stressed', 'Tired', 'Lonely', 'Celebrating', 'Anxious'],
 	/** One free line for the day. */
 	dayNote: ['Anything about today.', 'One line about today is enough.', 'How did today go?', 'Something to remember from today.'],
-	/** A kind of unit, whose units convert into each other. */
-	unitKind: ['Distance', 'Weight', 'Volume', 'Pages', 'Money', 'Laps'],
+	/** A kind of unit, whose units convert into each other. Never a starter kind (src/lib/units.ts STARTER_KINDS): every account has those already. */
+	unitKind: ['Volume', 'Pages', 'Money', 'Laps', 'Servings', 'Energy'],
 	/** What one member of a grouping is called. */
 	groupingOne: ['muscle group', 'skill', 'room', 'subject', 'instrument', 'project'],
 	/** A Task type someone may save. */

@@ -11,6 +11,7 @@
 		suggested,
 		gallery,
 		after = null,
+		hint = true,
 		onadd,
 		onbuild,
 		oncancel
@@ -19,6 +20,8 @@
 		gallery: { group: string; cards: StatCard[] }[];
 		/** The card the new one goes after, by its title (its ⋯ › Add a card after this); otherwise it goes at the end. */
 		after?: string | null;
+		/** Whether its hint may show: not beside a hint of the page's. */
+		hint?: boolean;
 		onadd: (card: StatCard) => void;
 		onbuild: (card: StatCard) => void;
 		oncancel: () => void;
@@ -36,7 +39,7 @@
 		<h2 tabindex="-1" {@attach (h) => h.focus()}>{after ? `Add a card after “${after}”` : 'Add a card'}</h2>
 		<button type="button" class="quiet" onclick={oncancel}>Close</button>
 	</div>
-	<Hint id="stats-add-card" />
+	<Hint id="stats-add-card" when={hint} />
 	<!-- The other ways to add, first in the body and over the tabs: secondaries, since the view's one primary is elsewhere. -->
 	<div class="start l-stack">
 		<div><button type="button" onclick={() => onbuild(makeCard({ look: { chart: 'bars', size: 'wide' }, overTime: 'sum' }))}>Build your own</button></div>

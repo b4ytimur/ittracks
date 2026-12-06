@@ -93,6 +93,12 @@ describe('sending what waits', () => {
 		expect(keyOf({ url: '/log/1?/save', fields: [['payload', '{}']] })).toBe('/log/1?/save|');
 		expect(keyOf({ url: '/journal?/dayNote', fields: [['date', '2026-11-26'], ['text', 'x']] })).toBe('/journal?/dayNote|2026-11-26');
 	});
+	it('a habit’s log opened by its day: two days are two logs, and the same day’s again replaces it', () => {
+		const open = (date: string, variant?: string) => keyOf({ url: '/?/open', fields: [['habit', 'h1'], ['date', date], ...(variant ? [['variant', variant] as [string, string]] : []), ['done', '1']] });
+		expect(open('2026-12-04')).not.toBe(open('2026-12-03'));
+		expect(open('2026-12-03', 'A')).toBe(open('2026-12-03', 'B'));
+		expect(keyOf({ url: '/?/open', fields: [['habit', 'h1']] })).toBe('/?/open|h1');
+	});
 	it('what waits from earlier on the same page goes first, but not an older copy of this one, nor a refused one', () => {
 		const q = (id: string, url: string, fields: [string, string][] = [], refused?: string): Queued => ({ id, url, fields, label: 'Gym', at: 0, ...(refused ? { refused } : {}) });
 		const waiting = [

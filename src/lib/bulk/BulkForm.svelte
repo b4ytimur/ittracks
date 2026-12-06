@@ -2,7 +2,9 @@
 	// Asks for a bulk action's input from its field specs (fields.ts). One form for every action. A placeholder turns
 	// between visits; a unit change asks for another unit of the field's kind and its choices say what each does to a
 	// value, from the field's unit to the one typed; an Area that isn't there yet is made here (+ New Area), chosen,
-	// and said in the band with Undo.
+	// and said in the band with Undo. Focus goes to its name as it opens, and as it closes to the field's list (an Area
+	// chosen) or back to + New Area, never to the page.
+	import { tick } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { ex, exFill } from '#lib/turn.svelte.ts';
@@ -28,22 +30,38 @@
 	let adding = $state('');
 	let name = $state('');
 	let problem = $state('');
+	let busy = $state(false);
 	const send = (body: object) => fetch('/api/areas', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+	async function openArea(key: string) {
+		adding = key;
+		problem = '';
+		await tick();
+		document.getElementById(`${uid}-${key}-name`)?.focus();
+	}
+	/** The box closes: focus goes to the field's list when an Area was chosen, or back to + New Area. */
+	async function closeArea(key: string, chosen = false) {
+		adding = name = problem = '';
+		await tick();
+		document.getElementById(chosen ? `${uid}-${key}` : `${uid}-${key}-new`)?.focus();
+	}
 	async function addArea(key: string) {
+		if (busy) return;
 		const n = name.trim();
 		if (!n) return void (problem = 'Name the Area.');
 		const had = options('areas').find((o) => o.label.toLowerCase() === n.toLowerCase());
 		if (had) {
 			values[key] = had.value;
-			adding = name = problem = '';
-			return;
+			return void closeArea(key, true);
 		}
+		busy = true;
 		const r = await send({ op: 'add', name: n });
-		const a = r?.ok ? ((await r.json()) as { id: string; existed: boolean } | null) : null;
-		if (!a) return void (problem = r ? `Couldn’t add ${n}. Try another name.` : `Couldn’t add ${n}: the app couldn’t be reached. Try again.`);
+		const a = r?.ok ? ((await r.json().catch(() => null)) as { id: string; existed: boolean } | null) : null;
+		busy = false;
+		if (!a?.id) return void (problem = r ? `Couldn’t add ${n}. Try another name.` : `Couldn’t add ${n}: the app couldn’t be reached. Try again.`);
 		made = [...made, { value: a.id, label: n }];
 		values[key] = a.id;
-		adding = name = problem = '';
+		// Focus is on the field first, so the band's Undo hands it back there.
+		await closeArea(key, true);
 		if (!a.existed)
 			showToast(`Added the Area ${n}. Its colour and icon are on its heading on Habits.`, async () => {
 				const back = await send({ op: 'delete', id: a.id });
@@ -82,12 +100,13 @@
 					{#if f.empty !== undefined}<option value={null}>{f.empty}</option>{/if}
 					{#each options(f.source) as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
 				</select>
-				{#if f.source === 'areas' && adding !== f.key}<button type="button" class="quiet" onclick={() => ((adding = f.key), (problem = ''))}>+ New Area</button>{/if}
+				{#if f.source === 'areas' && adding !== f.key}<button type="button" class="quiet" id="{id}-new" onclick={() => void openArea(f.key)}>+ New Area</button>{/if}
 			</div>
 			{#if adding === f.key}
 				<div class="l-cluster whole">
 					<input
 						class="w-text"
+						id="{id}-name"
 						bind:value={name}
 						maxlength="40"
 						placeholder={ex('area')}
@@ -98,12 +117,12 @@
 								void addArea(f.key);
 							} else if (e.key === 'Escape') {
 								e.preventDefault();
-								adding = '';
+								void closeArea(f.key);
 							}
 						}}
 					/>
-					<button type="button" onclick={() => addArea(f.key)}>Add</button>
-					<button type="button" class="quiet" onclick={() => (adding = '')}>Cancel</button>
+					<button type="button" aria-disabled={busy} onclick={() => addArea(f.key)}>{busy ? 'Adding…' : 'Add'}</button>
+					<button type="button" class="quiet" onclick={() => void closeArea(f.key)}>Cancel</button>
 				</div>
 				{#if problem}<p class="error hint" role="alert">{problem}</p>{/if}
 			{/if}

@@ -38,6 +38,7 @@
 		gallery,
 		readonly = false,
 		adding = $bindable(false),
+		hints = true,
 		csv,
 		headlines = [],
 		onheadline,
@@ -54,6 +55,8 @@
 		/** Charts only: no editing and no grips (a Task's history). Otherwise each card has a grip: drag it, use the arrow keys, or tap it for the Move menu. */
 		readonly?: boolean;
 		adding?: boolean;
+		/** Whether its own hints may show: not while a hint of the page's (its tour) stands. */
+		hints?: boolean;
 		/** Link to a card's CSV, by card id. */
 		csv?: (cardId: string) => string;
 		/** Cards shown on Today (habit tab only). */
@@ -230,7 +233,7 @@
 </script>
 
 {#if adding}
-	<AddCard {suggested} {gallery} after={insertAt !== null && items[insertAt - 1] ? titleOf(items[insertAt - 1].card) : null} onadd={addNow} onbuild={(c) => (building = c)} oncancel={closePicker} />
+	<AddCard {suggested} {gallery} hint={hints} after={insertAt !== null && items[insertAt - 1] ? titleOf(items[insertAt - 1].card) : null} onadd={addNow} onbuild={(c) => (building = c)} oncancel={closePicker} />
 {/if}
 
 <EditableList

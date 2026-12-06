@@ -24,7 +24,12 @@ const body = z.discriminatedUnion('op', [
 			habitIds: z.array(id).max(2000),
 			taskIds: z.array(id).max(5000),
 			// The views it was taken out of, so its Undo puts it back in them.
-			views: z.array(z.string().max(64)).max(500).optional()
+			views: z.array(z.string().max(64)).max(500).optional(),
+			// Where it stood in each of them, so it goes back to its place.
+			at: z
+				.record(z.string().max(64), z.number().int().min(0).max(1000))
+				.refine((r) => Object.keys(r).length <= 500)
+				.optional()
 		})
 	})
 ]);

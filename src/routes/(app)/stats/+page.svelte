@@ -310,7 +310,8 @@
 			<p class="empty-range">This board has no cards yet. <button type="button" class="link" onclick={() => (adding = true)}>Add a card</button> from your habits, the Gallery, a question, or your own.</p>
 		{/if}
 
-		<Hint id={drillable ? ['stats-words', 'stats-drill'] : ['stats-words']} when={!touring && board.cards.length > 0} />
+		<!-- Above the cards, so not while the picker stands there with its own; the picker's waits for the tour. -->
+		<Hint id={drillable ? ['stats-words', 'stats-drill'] : ['stats-words']} when={!touring && !adding && board.cards.length > 0} />
 
 		<CardGrid
 			items={data.items}
@@ -322,6 +323,7 @@
 			suggested={data.suggested}
 			gallery={data.gallery}
 			bind:adding
+			hints={!touring}
 			{csv}
 			onclearfilter={clearFilter}
 		/>

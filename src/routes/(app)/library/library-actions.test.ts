@@ -58,6 +58,51 @@ describe('a Collection, line by line', () => {
 		expect(listCollections(me).find((c) => c.id === kid)?.parentId).toBe(top);
 	});
 
+	it('puts nothing into a Collection of another account named in a put back', async () => {
+		const other = await createAccount('library-actions-other', 'correct horse battery');
+		const theirs = saveCollection(other, null, { name: 'Theirs', parentId: null, filter: null, taskIds: [] })!;
+		const t = saveTask(me, null, taskForm.parse({ name: 'Mine to keep', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [], parts: [] }))!;
+		const loose = saveCollection(me, null, { name: 'Loose', parentId: null, filter: null, taskIds: [] })!;
+		const forged = { deleted: { id: theirs, name: 'Theirs', parentId: null, filter: null, taskIds: [t] }, children: [loose] };
+		await run(collectionActions.restore, theirs, { payload: JSON.stringify(forged) });
+		expect(listCollections(other).find((c) => c.id === theirs)?.taskIds).toEqual([]);
+		expect(listCollections(me).find((c) => c.id === loose)?.parentId).toBeNull();
+		expect(listCollections(me).some((c) => c.id === theirs)).toBe(false);
+	});
+
+	it('puts one back at the top when the parent it names is not a top-level Collection of this account', async () => {
+		const other = await createAccount('library-actions-parent', 'correct horse battery');
+		const theirs = saveCollection(other, null, { name: 'Theirs', parentId: null, filter: null, taskIds: [] })!;
+		const top = saveCollection(me, null, { name: 'Top two', parentId: null, filter: null, taskIds: [] })!;
+		const kid = saveCollection(me, null, { name: 'Kid two', parentId: top, filter: null, taskIds: [] })!;
+		const back = async (parentId: string) => {
+			const id = crypto.randomUUID();
+			await run(collectionActions.restore, id, { payload: JSON.stringify({ deleted: { id, name: `Back ${parentId.slice(0, 4)}`, parentId, filter: null, taskIds: [] }, children: [] }) });
+			return listCollections(me).find((c) => c.id === id);
+		};
+		expect((await back(theirs))?.parentId).toBeNull();
+		expect((await back(kid))?.parentId).toBeNull();
+		expect((await back(crypto.randomUUID()))?.parentId).toBeNull();
+		expect((await back(top))?.parentId).toBe(top);
+	});
+
+	it('keeps nesting one level deep when it is put back', async () => {
+		const outer = saveCollection(me, null, { name: 'Outer', parentId: null, filter: null, taskIds: [] })!;
+		const gone = saveCollection(me, null, { name: 'Gone', parentId: null, filter: null, taskIds: [] })!;
+		const was = saveCollection(me, null, { name: 'Was inside', parentId: gone, filter: null, taskIds: [] })!;
+		const r = await run(collectionActions.delete, gone, {});
+		// What was inside has one of its own by now: it stays at the top.
+		saveCollection(me, null, { name: 'Inside that', parentId: was, filter: null, taskIds: [] });
+		await run(collectionActions.restore, gone, { payload: JSON.stringify(r) });
+		expect(listCollections(me).find((c) => c.id === was)?.parentId).toBeNull();
+		// One that names a parent and others to take in goes back at the top, with them inside.
+		const solo = saveCollection(me, null, { name: 'Solo', parentId: null, filter: null, taskIds: [] })!;
+		const id = crypto.randomUUID();
+		await run(collectionActions.restore, id, { payload: JSON.stringify({ deleted: { id, name: 'Both', parentId: outer, filter: null, taskIds: [] }, children: [solo] }) });
+		expect(listCollections(me).find((c) => c.id === id)?.parentId).toBeNull();
+		expect(listCollections(me).find((c) => c.id === solo)?.parentId).toBe(id);
+	});
+
 	it('keeps what was typed when a new one is refused', async () => {
 		const sent = { name: 'Morning', parentId: null, smart: true, filter: { tags: [], areaId: null, text: '' }, taskIds: [] };
 		const r = await run(collectionActions.save, 'new', { payload: JSON.stringify(sent) });

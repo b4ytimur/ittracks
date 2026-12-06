@@ -95,13 +95,41 @@ describe('the app icon’s menu', () => {
 		expect(setPins(me, []).was).toEqual([ids[3], ids[0], ids[2], ids[4]]);
 		expect(getSettings(me).pinned).toEqual([]);
 	});
-	it('refuses a habit its quick log can’t log: one to break, or a group', async () => {
+	it('takes a habit to break, whose shortcut logs a slip, and pins no group anew', async () => {
 		await fresh();
 		const [a, b, c] = ['A', 'B', 'C'].map((x) => daily(x, 1));
 		db.update(habit).set({ direction: 'break', schedule: null }).where(eq(habit.id, b)).run();
 		db.update(habit).set({ schedule: { kind: 'group', target: 1, minimum: null } }).where(eq(habit.id, c)).run();
-		expect(setPins(me, [b, a, c]).now).toEqual([a]);
-		expect(getSettings(me).pinned).toEqual([a]);
+		expect(setPins(me, [b, a, c]).now).toEqual([b, a]);
+		expect(getSettings(me).pinned).toEqual([b, a]);
+	});
+	it('keeps a habit to break pinned from its page through a change in Settings, and its Undo', async () => {
+		await fresh();
+		const [a, b, s] = ['A', 'B', 'Snacks'].map((x) => daily(x, 1));
+		db.update(habit).set({ direction: 'break', schedule: null }).where(eq(habit.id, s)).run();
+		setPinned(me, a, true);
+		setPinned(me, s, true);
+		// Add, as Settings sends it: the whole list in order.
+		const r = setPins(me, [a, s, b]);
+		expect(r).toEqual({ was: [a, s], now: [a, s, b] });
+		// Take out, then Undo.
+		const out = setPins(me, [a, b]);
+		expect(setPins(me, out.was, true).now).toEqual([a, s, b]);
+	});
+	it('keeps every habit pinned already that is still there, a group too; an Undo puts back each of them', async () => {
+		await fresh();
+		const [a, b, g] = ['A', 'B', 'G'].map((x) => daily(x, 1));
+		setPinned(me, a, true);
+		setPinned(me, g, true);
+		// Made a group after it was pinned: it stays until it is taken out.
+		db.update(habit).set({ schedule: { kind: 'group', target: 1, minimum: null } }).where(eq(habit.id, g)).run();
+		expect(setPins(me, [g, a, b]).now).toEqual([g, a, b]);
+		const out = setPins(me, [a, b]);
+		expect(out.now).toEqual([a, b]);
+		expect(setPins(me, out.was, true).now).toEqual([g, a, b]);
+		// Taken out without an Undo, it is not pinned again as a group.
+		setPins(me, [a, b]);
+		expect(setPins(me, [a, b, g]).now).toEqual([a, b]);
 	});
 	it('an archived habit waits off the menu and holds no place, so pinning another pushes none out', async () => {
 		await fresh();

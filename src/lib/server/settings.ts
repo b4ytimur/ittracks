@@ -215,6 +215,12 @@ export function pinsNow(accountId: string): { menu: string[]; over: string[]; wa
 	return { menu: shown.slice(0, MAX_PINS), over: shown.slice(MAX_PINS), waiting };
 }
 
+/** Whether the account's habit can be pinned anew from the app: one its quick link logs (`quickLogs`), so not a group. */
+export function pinnable(accountId: string, habitId: string): boolean {
+	const h = db.select({ direction: habit.direction, schedule: habit.schedule }).from(habit).where(and(eq(habit.accountId, accountId), eq(habit.id, habitId))).get();
+	return !!h && quickLogs({ direction: h.direction, schedule: h.schedule as { kind: string } | null });
+}
+
 /**
  * Offer a habit as a home screen shortcut, or stop. The menu holds four: the oldest in it goes, and is named, so whoever
  * pinned can say so; `was` is the list before, for an Undo (setPins with `restore`). One in the menu already stays where
@@ -244,10 +250,12 @@ export function setPinned(accountId: string, habitId: string, pinned: boolean): 
 }
 
 /**
- * The app icon's menu exactly as given, in this order: the account's own habits that aren't archived and that a quick
- * log logs, four at most. A pinned habit that is archived or deleted may stay, waiting after the rest without a place,
- * and so may one past the four that was pinned already (one back from the archive with the menu full), until there is
- * room. An Undo (`restore`) puts back the list it was: those it held wait again, or stay past the four.
+ * The app icon's menu exactly as given, in this order: the account's own habits that aren't archived, four at most.
+ * One is pinned anew only when its quick link logs it (`quickLogs`: a habit to break logs a slip); one pinned already
+ * stays whatever it is, as a habit's page or the assistant may have pinned it. A pinned habit that is archived or
+ * deleted may stay, waiting after the rest without a place, and so may one past the four that was pinned already (one
+ * back from the archive with the menu full), until there is room. An Undo (`restore`) puts back the list it was: every
+ * habit in it that is still there comes back, and those it held wait again, or stay past the four.
  */
 export function setPins(accountId: string, ids: string[], restore = false): { was: string[]; now: string[] } {
 	const was = getSettings(accountId).pinned;
@@ -259,9 +267,9 @@ export function setPins(accountId: string, ids: string[], restore = false): { wa
 				.where(and(eq(habit.accountId, accountId), inArray(habit.id, given), eq(habit.archived, false), isNull(habit.deleteAfter)))
 				.all()
 		: [];
-	const own = new Set(rows.filter((h) => quickLogs({ direction: h.direction, schedule: h.schedule as { kind: string } | null })).map((h) => h.id));
 	// Only one that was pinned already can wait or stay past the four: an archived habit is never pinned anew.
 	const before = restore ? given : was;
+	const own = new Set(rows.filter((h) => before.includes(h.id) || quickLogs({ direction: h.direction, schedule: h.schedule as { kind: string } | null })).map((h) => h.id));
 	const waiting = waitingOf(accountId, given.filter((id) => before.includes(id)));
 	let places = MAX_PINS;
 	const now = [...given.filter((id) => own.has(id) && (places-- > 0 || before.includes(id))), ...given.filter((id) => waiting.has(id))];

@@ -16,11 +16,12 @@ import type { HintPool, TourPool } from './hints/types';
 
 const TODAY_HINTS = {
 	done: [
-		'When you did it, press the button on its row; Undo takes its place. ⋯ skips it or logs it in full. Its name opens everything about it.',
-		'Press a habit’s button once it is done; Undo stands in its place for a moment. ⋯ holds the levels, Skip and the full log.',
-		'Each row’s button logs it in one press. ⋯ beside it skips the day or opens the full log; the name opens the habit.'
+		'Press a row’s button once it is done; Undo takes its place, and ⋯ skips it or opens the full log.',
+		'Log a habit with the button on its row, and skip the day from the ⋯ beside it.',
+		'Use the button on a habit’s row once it is done; ⋯ skips the day, and the name opens the habit.'
 	],
-	days: ['Press a day to go to it.', 'Each tile is a day: press one to see it or log it late.', 'A day tile opens that day, to look back or fill in what you forgot.']
+	// A past day opens to look at; logging there depends on Settings › Logging past days, so no wording promises it.
+	days: ['Press a day to go to it.', 'Press a day tile to see how it went.', 'Open a past day by pressing its tile.']
 } as const satisfies HintPool;
 
 export const HINTS = { ...TODAY_HINTS, ...HABIT_HINTS, ...TASK_HINTS, ...LOG_HINTS, ...VIEWS_HINTS, ...SETTINGS_HINTS, ...STATS_HINTS, ...START_HINTS } as const satisfies HintPool;

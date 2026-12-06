@@ -229,9 +229,9 @@
 				if (item) void keepFocus(nameOf(item.habitId));
 			}
 		});
-	/** Resisted, now or earlier: said in the band, with Undo. */
+	/** Resisted, now or earlier: said in the band, with Undo. The earlier form closes, and focus waits on the row's name. */
 	const resisted =
-		(name: string): SubmitFunction =>
+		(name: string, habitId: string): SubmitFunction =>
 		() =>
 		async ({ result, update }) => {
 			if (result.type === 'error') return void showError(`Not counted: the server didn’t answer, so ${name} has no new resisted craving.`);
@@ -239,6 +239,7 @@
 			if (result.type === 'success' && result.data?.cravingId) {
 				retireHint('log-resisted');
 				earlierOpen = null;
+				await keepFocus(nameOf(habitId));
 				showToast(`Counted a resisted craving for ${name}.`, undoWith('/?/uncraving', { id: String(result.data.cravingId) }));
 			}
 		};
@@ -256,17 +257,25 @@
 		slipNote = !!sl?.notes;
 		feeling = sl?.feeling && b.triggers.some((t) => t.id === sl.feeling) ? sl.feeling : '';
 	}
-	function closeSlip() {
+	/** Close the slip form. Given its row, focus waits on the row's name, as the form's own buttons go with it. */
+	function closeSlip(habitId?: string) {
 		slipOpen = null;
 		slipEdit = null;
+		if (habitId) void keepFocus(nameOf(habitId));
 	}
-	/** Remove a slip of the day, with Undo that puts it back as it was. */
-	async function dropSlip(name: string, sl: DaySlip) {
+	/** Close the earlier form from its own button: focus waits on the row's name. */
+	function closeEarlier(habitId: string) {
+		earlierOpen = null;
+		void keepFocus(nameOf(habitId));
+	}
+	/** Remove a slip of the day, with Undo that puts it back as it was. With the last one gone, focus waits on the row's name. */
+	async function dropSlip(b: { habitId: string; name: string }, sl: DaySlip) {
 		const r = await runAction<{ unslipped?: Record<string, unknown> }>('/?/unslip', { id: sl.id });
-		if (!r.ok) return void showError(`Not removed: the server didn’t answer, so the slip of ${name} is still logged.`);
+		if (!r.ok) return void showError(`Not removed: the server didn’t answer, so the slip of ${b.name} is still logged.`);
 		if (slipEdit?.id === sl.id) closeSlip();
-		showToast(`Removed a slip of ${name}${sl.time ? ` at ${sl.time}` : ''}.`, r.data?.unslipped ? undoWith('/?/reslip', { slip: JSON.stringify(r.data.unslipped) }) : undefined);
+		showToast(`Removed a slip of ${b.name}${sl.time ? ` at ${sl.time}` : ''}.`, r.data?.unslipped ? undoWith('/?/reslip', { slip: JSON.stringify(r.data.unslipped) }) : undefined);
 		await refreshAll();
+		void keepFocus(nameOf(b.habitId));
 	}
 	/** Remove a resisted craving of the day, with Undo that counts it again at its time. */
 	async function dropCraving(b: { habitId: string; name: string }, c: { id: string; time: string | null }) {
@@ -274,6 +283,7 @@
 		if (!r.ok) return void showError(`Not removed: the server didn’t answer, so the craving of ${b.name} still counts.`);
 		showToast(`Removed a resisted craving of ${b.name}${c.time ? ` at ${c.time}` : ''}.`, undoWith('/?/craving', { habit: b.habitId, date: data.today, time: c.time ?? '' }));
 		await refreshAll();
+		void keepFocus(nameOf(b.habitId));
 	}
 	/** A break habit's ⋯: log a slip, a craving resisted earlier, and the day's slips and cravings to change or remove. */
 	function breakWays(b: { habitId: string; name: string; limit: unknown; triggers: { id: string }[] }): (Way | '-')[] {
@@ -1159,7 +1169,7 @@
 							<span>{b.limit ? 'Logged' : 'Slip'}: {slipText(sl)}</span>
 							<span class="l-cluster"
 								><button type="button" class="quiet" aria-label="Change the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => openSlip(b, sl)}>Change</button
-								><button type="button" class="quiet" aria-label="Remove the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => dropSlip(b.name, sl)}>Remove</button></span
+								><button type="button" class="quiet" aria-label="Remove the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => dropSlip(b, sl)}>Remove</button></span
 							>
 						</p>
 					{/each}
@@ -1175,7 +1185,7 @@
 			{#if earlierOpen === b.habitId}
 				<!-- An urge let pass a while ago: when it was, on the day shown or another. -->
 				<div class="row-line">
-					<form method="POST" action="?/craving" class="stack slip" use:enhance={resisted(b.name)}>
+					<form method="POST" action="?/craving" class="stack slip" use:enhance={resisted(b.name, b.habitId)}>
 						<input type="hidden" name="habit" value={b.habitId} />
 						<div class="row">
 							<label class="grow">Date <input name="date" type="date" value={data.today} min={b.startDate} max={data.now} required /></label>
@@ -1183,7 +1193,7 @@
 						</div>
 						<div class="l-cluster">
 							<button>Count it as resisted</button>
-							<button type="button" class="quiet" onclick={() => (earlierOpen = null)}>Close</button>
+							<button type="button" class="quiet" onclick={() => closeEarlier(b.habitId)}>Close</button>
 						</div>
 					</form>
 				</div>
@@ -1202,6 +1212,8 @@
 								return async ({ result, update }) => {
 									if (result.type === 'success') closeSlip();
 									await update({ reset: false });
+									// After the update, which puts focus on the page: it waits on the row's name.
+									if (result.type === 'success') await keepFocus(nameOf(b.habitId));
 									if (result.type !== 'success' || !result.data?.slipped) return;
 									retireHint('log-resisted');
 									if (told) retireHint('log-slip-details');
@@ -1255,7 +1267,7 @@
 							<div class="l-cluster">
 								<button>{slipEdit ? 'Save the change' : b.limit ? 'Log' : 'Log slip'}</button>
 								{#if !slipNote}<button type="button" class="quiet" onclick={() => (slipNote = true)}>Add a note</button>{/if}
-								<button type="button" class="quiet" onclick={closeSlip}>Close</button>
+								<button type="button" class="quiet" onclick={() => closeSlip(b.habitId)}>Close</button>
 							</div>
 						</form>
 					{/key}
@@ -1265,7 +1277,7 @@
 		{#snippet actions(b)}
 			<LogControl
 				name={b.name}
-				act={{ label: 'Resisted', action: '?/craving', fields: { habit: b.habitId, ...(data.past ? { date: data.today } : {}) }, submit: resisted(b.name) }}
+				act={{ label: 'Resisted', action: '?/craving', fields: { habit: b.habitId, ...(data.past ? { date: data.today } : {}) }, submit: resisted(b.name, b.habitId) }}
 				ways={breakWays(b)}
 			/>
 		{/snippet}

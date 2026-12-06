@@ -613,11 +613,9 @@ export function readViews(raw: unknown, opts: { groupByArea?: boolean } = {}): V
 		if (old.has(DEFAULT_VIEW)) v.defaults.today = { ...v.defaults.today, ...words, ...old.get(DEFAULT_VIEW) };
 		v.saved = v.saved.map((s) => (old.has(s.id) ? { ...s, state: { ...s.state, ...words, ...old.get(s.id) } } : s));
 	}
-	// "What is still to do" hid done habits whatever the done word said; the done word alone decides now. A hidden
-	// headline is the number word's "without a number", which the sentence says and changes.
-	const todo = (s: ViewState): ViewState => headless(s.status === 'due' ? { ...s, status: 'all' } : s);
-	if (v.defaults.today) v.defaults.today = todo(v.defaults.today);
-	v.saved = v.saved.map((s) => (s.page === 'today' ? { ...s, state: todo(s.state) } : s));
+	const settled = settleToday(v);
+	v.defaults = settled.defaults;
+	v.saved = settled.saved;
 	// A deleted saved view can't be what a page opens with, or the view it is on.
 	for (const p of PAGES) {
 		const o = v.open[p];
@@ -631,6 +629,21 @@ export function readViews(raw: unknown, opts: { groupByArea?: boolean } = {}): V
 
 /** A Today view that hides its headline line shows no number: said by the number word, so it can be changed back. */
 export const headless = (s: ViewState): ViewState => (s.hide.includes('headline') ? { ...s, num: 'none', hide: s.hide.filter((k) => k !== 'headline') } : s);
+
+/**
+ * A Today view's state as it is kept and read. "What is still to do" hid done habits whatever the done word said; the
+ * done word alone decides now. A hidden headline is the number word's "without a number", which the sentence says and changes.
+ */
+export const todayState = (s: ViewState): ViewState => headless(s.status === 'due' ? { ...s, status: 'all' } : s);
+
+/** Every Today view's state as it is kept and read: readViews and a change to the views (server/views.ts) both put them so, and what is saved is what is read back. */
+export function settleToday(v: ViewSettings): ViewSettings {
+	return {
+		...v,
+		defaults: v.defaults.today ? { ...v.defaults, today: todayState(v.defaults.today) } : v.defaults,
+		saved: v.saved.map((s) => (s.page === 'today' ? { ...s, state: todayState(s.state) } : s))
+	};
+}
 
 /** Today's views stored before their words were their own, by id, with what their old layout said about grouping. */
 function oldTodayStates(raw: unknown): Map<string, Partial<ViewState>> {

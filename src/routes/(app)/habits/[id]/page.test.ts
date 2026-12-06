@@ -121,6 +121,21 @@ describe("A habit's ⋯ and Today's suggestion", () => {
 	});
 });
 
+describe('Starting the page over after an action', () => {
+	it('marks the controls focus goes back to on the new page: Put inside, a pause’s Remove and Pause, Raise targets now', () => {
+		const m = { id: 'h2', name: 'Stretch', parentId: null, in: null };
+		const pause = { id: 'p1', start: '2026-11-20', end: '2026-11-21', note: null };
+		const b = html({ habit: habit({ variants: [], schedule: { kind: 'group', target: null, minimum: null } }), movable: [m] }, ['days']);
+		expect(b).toMatch(/<div class="row" data-put-inside=""><label class="grow[^"]*">A habit to put inside <select>/);
+		const p = html({ pauses: [pause] });
+		expect(p).toMatch(/<section class="card stack" id="pause">/);
+		expect(p).toContain('data-unpause="" aria-label="Remove the pause');
+		expect(p).toMatch(/<form class="row">[\s\S]*?<button>Pause<\/button><\/form>/);
+		const r = html({ habit: habit({ progression: { after: 6, by: 5, unit: 'percent' } }) }, ['raise']);
+		expect(r).toContain('id="line-raise"');
+	});
+});
+
 describe('Building a habit by hand', () => {
 	const isNew = { isNew: true, id: 'new', habit: habitForm.parse({ name: 'x', direction: 'build', startDate: '2026-11-27', variants: [], schedule: { kind: 'group', target: null, minimum: null } }) };
 	const fresh = { ...isNew, habit: { ...isNew.habit, name: '', schedule: null } };

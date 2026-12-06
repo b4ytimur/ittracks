@@ -81,7 +81,7 @@
 
 	<TodayNumber habit={data.habit.name} choices={today.choices} value={today.value} onpick={pickToday} />
 
-	<Hint id={['stats-words', 'stats-tab-today']} when={data.items.length > 0} />
+	<Hint id={['stats-words', 'stats-tab-today']} when={data.items.length > 0 && !adding} />
 
 	<CardGrid
 		items={data.items}

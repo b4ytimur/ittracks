@@ -1,6 +1,8 @@
 <script lang="ts">
 	// A note that saves itself a moment after you stop typing, and when you leave the page; offline it waits on this
-	// device and syncs later (the outbox). The day note and a routine's own note are this.
+	// device and syncs later (the outbox). The day note and a routine's own note are this. It keeps the note it was
+	// opened for: what is typed is saved there, even when a save waiting is sent after the page moved on. A note for
+	// another day or routine is a new one ({#key} where it stands).
 	import { untrack, type Snippet } from 'svelte';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import { save as send } from '#lib/outbox.svelte.ts';
@@ -31,6 +33,8 @@
 
 	let value = $state(untrack(() => text));
 	let saved = untrack(() => text);
+	/** Where it is kept, read once with the text it starts from. */
+	const target = untrack(() => ({ url, what, fields: fields.map(([k, v]) => [k, v] as [string, string]) }));
 	let status = $state<'idle' | 'saving' | 'saved' | 'local' | 'error'>('idle');
 	let why = $state('');
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -39,7 +43,7 @@
 		const now = value;
 		if (now === saved) return;
 		status = 'saving';
-		const a = await send(url, [...fields, ['text', now]], what);
+		const a = await send(target.url, [...target.fields, ['text', now]], target.what);
 		if (a.kind === 'refused') {
 			why = a.why;
 			status = 'error';

@@ -1,7 +1,9 @@
 <script lang="ts">
 	// The habits in the app icon's menu, in its order: the grip moves one, Take out removes it, and Add a habit opens the
 	// others while there is room; one is added only when it is pressed or picked with Enter, never as the arrows pass it.
-	// Each change is said in the band with Undo. Only habits a quick log logs are offered: the page passes those.
+	// Each change is said in the band with Undo. Only habits a quick link logs are offered: one to build that isn't a
+	// group, and one to break, whose shortcut logs a slip. The page passes those, and every habit pinned already, so a
+	// change here never drops one it doesn't offer (a habit's page or the assistant may have pinned it).
 	// A pinned habit that is archived or deleted waits under the list, off the menu and holding no place: it comes back
 	// with the habit, or Take out lets it go.
 	import { refreshAll } from '$app/navigation';
@@ -11,7 +13,7 @@
 	import MenuButton from '#lib/ui/MenuButton.svelte';
 	import { MAX_PINS } from './lines';
 
-	type Habit = { id: string; name: string };
+	type Habit = { id: string; name: string; direction?: string };
 	let {
 		pinned,
 		habits,
@@ -67,7 +69,7 @@
 		onremove={(h) => set(list.filter((x) => x.id !== h.id).map((x) => x.id), `${h.name} left the app icon’s menu.`)}
 		removeLabel="Take out"
 	>
-		{#snippet row(h)}<a class="name" href="/habits/{h.id}">{h.name}</a>{#if over.has(h.id)}<p class="meta-line meta">Not in the menu yet: it holds {MAX_PINS}. Take one out to make room.</p>{/if}{/snippet}
+		{#snippet row(h)}<a class="name" href="/habits/{h.id}">{h.name}</a>{#if h.direction === 'break'}<p class="meta-line meta">A tap logs a slip.</p>{/if}{#if over.has(h.id)}<p class="meta-line meta">Not in the menu yet: it holds {MAX_PINS}. Take one out to make room.</p>{/if}{/snippet}
 	</EditableList>
 {/if}
 {#each waiting as w (w.id)}
@@ -88,7 +90,7 @@
 		<span class="meta">{MAX_PINS - list.length} of {MAX_PINS} places left.</span>
 	</div>
 {:else if !habits.length}
-	<p class="meta">Add a habit to build first; then it can be put here. A habit you break and a group have no quick log to open.</p>
+	<p class="meta">Add a habit first; then it can be put here. A group can’t: it has nothing of its own to log.</p>
 {/if}
 <p class="meta muted">On a phone, add ittracks to the home screen first; on a computer, install it from the browser’s menu.</p>
 

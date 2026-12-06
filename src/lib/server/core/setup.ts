@@ -305,10 +305,14 @@ function resolveTask(run: Run, raw: Obj, id: string | null): Obj {
 			const mid = known ?? mKeys.id(m.id ?? `field:${i}:${low(m.name)}`);
 			const was = before?.metrics.find((x) => x.id === mid);
 			const choices = options(m.choices, was?.choices ?? [], new Keys()) as { id: string; name: string }[] | undefined;
-			// A choice's score by option id or name.
-			const scores = isObj(m.scores) && Array.isArray(choices)
-				? Object.fromEntries(Object.entries(m.scores).map(([k, v]) => [choices.find((c) => c.id === k || low(c.name) === low(k))?.id ?? k, v]))
-				: m.scores;
+			// A choice's score by option id or name. An option sent with an id that is given a new one here (a Task type's
+			// option, or a short key) keeps its score under the new id: options keep their order.
+			const sent = Array.isArray(m.choices) ? m.choices : [];
+			const optionId = (k: string) => {
+				const i = sent.findIndex((o) => isObj(o) && o.id === k);
+				return choices!.find((c) => c.id === k || low(c.name) === low(k))?.id ?? (i >= 0 ? choices![i]?.id : undefined) ?? k;
+			};
+			const scores = isObj(m.scores) && Array.isArray(choices) ? Object.fromEntries(Object.entries(m.scores).map(([k, v]) => [optionId(k), v])) : m.scores;
 			return { repeats: false, ...m, id: mid, ...(choices ? { choices } : {}), ...(scores !== undefined ? { scores } : {}) };
 		});
 	}
@@ -582,7 +586,9 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 		const change = resolveView(run, c.change);
 		const r = changeViews(run.accountId, change);
 		run.touched.views = true;
-		if (JSON.stringify(before) !== JSON.stringify(r.views)) run.undo.push({ k: 'views', before, after: r.views });
+		// The views as they read back, which is what setup_undo compares with.
+		const after = getViews(run.accountId);
+		if (JSON.stringify(before) !== JSON.stringify(after)) run.undo.push({ k: 'views', before, after });
 		const page = typeof change.page === 'string' && change.page in PAGE_LABEL ? PAGE_LABEL[change.page as keyof typeof PAGE_LABEL] : '';
 		const summary: Record<string, () => string> = {
 			save: () => `Add the view “${change.name}” to ${page}`,
@@ -988,7 +994,7 @@ export function readSetup(actor: Actor, input: { ref: string; as?: 'form' | 'tem
 					features: FEATURES,
 					templates: TEMPLATES.map((t) => ({ id: t.id, name: t.name, blurb: t.blurb })),
 					about:
-						'Each Today view keeps its own words in its state: rows (todayRows), num (todayHeadline; "last" is the last value its main field logged), done (todayDone), hide (todayLines), first, fits and status. todaySections and todayWidgets are kept only for older accounts, from before each view had its own words: no page reads them now.'
+						'Each Today view keeps its own words in its state: rows (todayRows), num (todayHeadline; "last" is the last value its main field logged), done (todayDone), hide (todayLines), first, fits and status. A hidden headline is kept as num "none" and status "due" as "all" (done says where finished habits go), so a view read back says those. todaySections and todayWidgets are kept only for older accounts, from before each view had its own words: no page reads them now.'
 				},
 				next: 'Change them with setup (op view, change: one view change; setup_guide topic "views").'
 			};

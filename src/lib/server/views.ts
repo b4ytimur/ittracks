@@ -12,12 +12,15 @@ import {
 	recordDefault,
 	recordPatch,
 	savedView,
+	settleToday,
 	switchTemplate,
 	templateById,
+	todayState,
 	viewSettings,
 	viewState,
 	viewStateOf,
-	type ViewSettings
+	type ViewSettings,
+	type ViewState
 } from '#lib/views.ts';
 import { ActionError } from './core/actor';
 
@@ -70,6 +73,9 @@ export function changeViews(accountId: string, raw: unknown): ViewsChanged {
 	const parsed = viewChange.safeParse(raw);
 	if (!parsed.success) throw new ActionError('invalid', 'Not a view change');
 	const b = parsed.data;
+	/** A Today view's state as it is kept, so what is saved here is what is read back (lib/views.ts readViews). */
+	const kept = (page: string, state: ViewState) => (page === 'today' ? todayState(state) : state);
+	if (b.op === 'update' || b.op === 'save') b.state = kept(b.page, b.state);
 	const sentRaw = raw as Record<string, Record<string, unknown> | undefined>;
 	const v = getViews(accountId);
 	let next: ViewSettings = v;
@@ -159,7 +165,7 @@ export function changeViews(accountId: string, raw: unknown): ViewsChanged {
 			next = b.views;
 			break;
 	}
-	next = viewSettings.parse(next);
+	next = settleToday(viewSettings.parse(next));
 	const ctx = { ranges: getSettings(accountId).ranges.length };
 	const issues = checkViews(next, ctx);
 	const block = issues.find((i) => i.severity === 'block');

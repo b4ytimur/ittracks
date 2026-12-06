@@ -50,13 +50,17 @@ export async function readAnswer(res: Response): Promise<Answer> {
 const field = (fields: [string, string][], k: string) => fields.find(([f]) => f === k)?.[1];
 /**
  * Two actions with the same key replace each other: the same action on the same log, or on the
- * same habit for actions that name a habit (a past day), or on the same date for the day note.
+ * same habit and day for actions that name a habit (a day's log opened by its habit and date, so
+ * one day's Done never replaces another day's), or on the same date for the day note.
  * An action that names a Slot (a swap, Pick another) replaces only itself on that Slot, so a swap
  * of another Slot in the same log is kept.
  */
 export const keyOf = (q: Pick<Queued, 'url' | 'fields'>) => {
 	const slot = field(q.fields, 'slot');
-	return q.url + '|' + (field(q.fields, 'occurrence') ?? field(q.fields, 'habit') ?? field(q.fields, 'date') ?? '') + (slot === undefined ? '' : `|${slot}`);
+	const habit = field(q.fields, 'habit');
+	const date = field(q.fields, 'date');
+	const what = field(q.fields, 'occurrence') ?? (habit !== undefined && date ? `${habit}|${date}` : habit) ?? date ?? '';
+	return q.url + '|' + what + (slot === undefined ? '' : `|${slot}`);
 };
 
 /**

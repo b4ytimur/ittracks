@@ -255,6 +255,36 @@ describe('setup', () => {
 		expect(views(run('setup_read', { ref: 'views' })).views.map((v) => v.name)).toEqual(['Default']);
 	});
 
+	it('undoes a Today view that hides its headline or asks for what is due, kept as no number and every habit', () => {
+		const was = getViews(me);
+		const state = { ...was.defaults.today, hide: ['headline'], status: 'due' };
+		const a = setup([{ op: 'view', change: { op: 'update', page: 'today', view: 'default', state } }, { op: 'view', change: { op: 'save', page: 'today', name: 'No number', state } }], { apply: true });
+		const now = getViews(me);
+		expect(now.defaults.today).toMatchObject({ num: 'none', status: 'all' });
+		expect(now.defaults.today?.hide).not.toContain('headline');
+		expect(now.saved.find((s) => s.name === 'No number')?.state).toMatchObject({ num: 'none', status: 'all' });
+		const u = run('setup_undo', { undo: a.undo }) as unknown as { kept?: string[] };
+		expect(u.kept ?? []).toEqual([]);
+		expect(getViews(me)).toEqual(was);
+	});
+
+	it('undoes a view change made with the delete of an Area it was kept to', () => {
+		const added = setup([{ op: 'area', area: 'Undo Fitness' }, { op: 'area', area: 'Undo Learning' }], { apply: true });
+		const was = getViews(me);
+		const a = setup(
+			[
+				{ op: 'view', change: { op: 'update', page: 'today', view: 'default', state: { ...was.defaults.today, areas: ['Undo Fitness', 'Undo Learning'] } } },
+				{ op: 'area', area: 'Undo Fitness', delete: true }
+			],
+			{ apply: true }
+		);
+		expect(getViews(me).defaults.today?.areas).toHaveLength(1);
+		const u = run('setup_undo', { undo: a.undo }) as unknown as { kept?: string[] };
+		expect(u.kept ?? []).toEqual([]);
+		expect(getViews(me)).toEqual(was);
+		run('setup_undo', { undo: added.undo });
+	});
+
 	it('needs edit access and a key that sees every habit', () => {
 		const reader: Actor = { ...app, scopes: new Set(['read']) };
 		fails(() => runAction(reader, 'setup', { changes: [{ op: 'archive', habit: 'Running' }] }), 'forbidden', /edit/);
@@ -281,6 +311,24 @@ describe('setup', () => {
 
 describe('setup: the account', () => {
 	const stats = () => getStats(me);
+
+	it('makes a Task from a type whose options carry numbers, keeping each number with its option, as the editor does', () => {
+		const types = getSettings(me).taskTypes ?? [];
+		saveSettings(me, {
+			taskTypes: [...types, { key: 'user-mood', name: 'Mood', description: '', restTimerEnabled: false, metrics: [{ name: 'How', type: 'choice', unit: '', repeats: false, step: null, better: 'less', choices: [{ name: 'Good', score: 1 }, { name: 'Bad', score: 5 }] }] }]
+		});
+		const a = setup([{ op: 'add_task', task: { name: 'Feeling', type: 'Mood' } }], { apply: true });
+		const how = getTaskForm(me, taskNamed('Feeling')!.id)!.metrics[0];
+		const byName = Object.fromEntries(how.choices.map((c) => [c.name, how.scores[c.id]]));
+		expect(byName).toEqual({ Good: 1, Bad: 5 });
+		expect(how.better).toBe('less');
+		// Options sent with short keys keep their numbers too, and by name as before.
+		setup([{ op: 'add_task', task: { name: 'Feeling keys', metrics: [{ name: 'How', type: 'choice', choices: [{ id: 'g', name: 'Good' }, { id: 'b', name: 'Bad' }], scores: { g: 2, Bad: 4 } }] } }], { apply: true });
+		const keyed = getTaskForm(me, taskNamed('Feeling keys')!.id)!.metrics[0];
+		expect(Object.fromEntries(keyed.choices.map((c) => [c.name, keyed.scores[c.id]]))).toEqual({ Good: 2, Bad: 4 });
+		run('setup_undo', { undo: a.undo });
+		saveSettings(me, { taskTypes: types });
+	});
 
 	it('adds a measure, a board with a card and a number on Today, and undo takes them away', () => {
 		const ex = EXAMPLES.filter((e) => e.changes.some((c) => c.op === 'measure' || c.op === 'stats')).flatMap((e) => e.changes as unknown[]);

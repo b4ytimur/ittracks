@@ -90,7 +90,8 @@ it('a deleted Area leaves the views kept to it, and comes back to them with its 
 
 	restoreArea(me, gone);
 	const back = getViews(me);
-	expect(back.defaults.habits?.areas).toEqual([desk, garden]);
+	// Back at the place it had in each.
+	expect(back.defaults.habits?.areas).toEqual([garden, desk]);
 	expect(back.saved.find((s) => s.id === only)?.state.areas).toEqual([garden]);
 	// An Area no view was kept to says nothing about views.
 	expect(deleteArea(me, addArea(me, 'Shed')!.id)?.views).toBeUndefined();
@@ -102,4 +103,32 @@ it('warns only about what the change brought, not about a warning that stood bef
 	// A sort on History says nothing about Today's parts of the day.
 	expect(changeViews(me, { op: 'update', page: 'history', view: 'default', state: viewState.parse({ sort: 'name' }) }).warnings).toEqual([]);
 	changeViews(me, { op: 'delete', id: fits.id! });
+});
+
+it('puts a deleted Area back where it stood in a view, and last for an Undo kept from before places were', () => {
+	const [a, b, c] = ['Pos A', 'Pos B', 'Pos C'].map((n) => addArea(me, n)!.id);
+	changeViews(me, { op: 'update', page: 'library', view: 'default', state: viewState.parse({ areas: [a, b, c] }) });
+	const gone = deleteArea(me, b)!;
+	expect(gone.at).toEqual({ 'default:library': 1 });
+	restoreArea(me, gone);
+	expect(getViews(me).defaults.library?.areas).toEqual([a, b, c]);
+	const old = deleteArea(me, a)!;
+	restoreArea(me, { ...old, at: undefined });
+	expect(getViews(me).defaults.library?.areas).toEqual([b, c, a]);
+});
+
+it('keeps a Today view that hides its headline as no number, and what it saves is what reads back', () => {
+	const today = getViews(me).defaults.today!;
+	const r = changeViews(me, { op: 'update', page: 'today', view: 'default', state: { ...today, hide: ['headline'], status: 'due' } });
+	expect(r.views.defaults.today).toMatchObject({ num: 'none', status: 'all' });
+	expect(r.views.defaults.today?.hide).not.toContain('headline');
+	expect(r.views).toEqual(getViews(me));
+	const saved = changeViews(me, { op: 'save', page: 'today', name: 'Headless', state: { ...today, hide: ['headline'] } });
+	expect(saved.views.saved.find((s) => s.id === saved.id)?.state).toMatchObject({ num: 'none' });
+	expect(saved.views).toEqual(getViews(me));
+	// A Habits view keeps what it was sent.
+	const habits = changeViews(me, { op: 'update', page: 'habits', view: 'default', state: viewState.parse({ status: 'due' }) });
+	expect(habits.views.defaults.habits?.status).toBe('due');
+	changeViews(me, { op: 'delete', id: saved.id! });
+	changeViews(me, { op: 'update', page: 'today', view: 'default', state: today });
 });

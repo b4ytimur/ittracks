@@ -130,6 +130,10 @@ describe('log_plan', () => {
 		expect(opened).toMatchObject({ status: 'due', extra: true });
 		// Left empty, it is no day of the habit: Today keeps it resting, with Start early.
 		expect(loadToday(me, today).resting.find((r) => r.name === 'Climb')).toMatchObject({ occurrence: null, earlyVariant: { name: 'B' } });
+		// The assistant's today says the same: resting, with Start early, and no log due.
+		const said = run('today', {});
+		expect(said.build.some((x: Answer) => x.habit === 'Climb')).toBe(false);
+		expect(said.resting.find((x: Answer) => x.habit === 'Climb')).toMatchObject({ startEarly: 'B' });
 		const r = run('log_plan', { habit: 'Climb', do: 'early' });
 		expect(r).toMatchObject({ occurrenceId: opened.id, status: 'due', variant: 'B' });
 		expect(db.select().from(occurrence).where(eq(occurrence.id, opened.id)).get()).toMatchObject({ extra: false });

@@ -58,8 +58,15 @@ describe('Settings › App icon shortcuts', () => {
 		expect(b).toContain('Archived, so it is off the menu and holds no place.');
 		expect(b).toContain('aria-label="Take out Gym"');
 	});
-	it('with no habit a quick log logs, says which ones can be put here', () => {
-		expect(html(Shortcuts, { pinned: [], habits: [] })).toContain('Add a habit to build first');
+	it('with no habit a quick link logs, says which ones can be put here', () => {
+		const b = html(Shortcuts, { pinned: [], habits: [] });
+		expect(b).toContain('Add a habit first');
+		expect(b).toContain('A group can’t');
+	});
+	it('says a habit to break logs a slip from the menu', () => {
+		const b = html(Shortcuts, { pinned: ['s1'], habits: [{ id: 's1', name: 'Snacks', direction: 'break' }, ...habits] });
+		expect(b).toContain('>Snacks<');
+		expect(b).toContain('A tap logs a slip.');
 	});
 });
 

@@ -19,7 +19,7 @@ export const TASK_HINTS = {
 	'task-per-row': [
 		'Pick For each when one log holds several rows, such as sets, laps or rounds; Once gives one value per log.',
 		'Give each row its own value with For each; Once per log keeps one value for the whole log.',
-		'Use rows for what repeats in one go, such as rounds, laps or batches; name them under Its words.'
+		'Use For each for what repeats in one go, such as rounds, laps or batches; Its words then names them.'
 	],
 	/** A Choice with fewer than two named options. */
 	'task-choice-two': [

@@ -68,8 +68,8 @@
 		openLines?: string[];
 		/** A schedule that was being changed here before, and isn't saved. */
 		seed?: ScheduleForm | null;
-		/** Start over from what the server has, with these lines open. */
-		onreset: (open?: string[], seed?: ScheduleForm | null) => unknown;
+		/** Start over from what the server has, with these lines open, and focus on the first of `focus` there when it fell. */
+		onreset: (open?: string[], seed?: ScheduleForm | null, focus?: string[]) => unknown;
 	} = $props();
 	/** Areas made from the Area line, until the page's data has them. */
 	let madeAreas = $state<{ id: string; name: string }[]>([]);
@@ -751,7 +751,7 @@
 		if (!r.ok || !r.data) return void showError(r.error ?? 'Targets aren’t raised: the app can’t be reached. Try again.', () => void raiseNow());
 		const { raised, undo } = r.data;
 		const name = h.name;
-		await onreset(Object.keys(opened).filter((k) => opened[k]));
+		await startOver('[data-raise-now]', '#line-raise .fold');
 		showToast(`Raised the targets of ${name}: ${raised.join('; ')}.`, async () => {
 			const back = await fetch('/api/undo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: undo }) }).catch(() => null);
 			if (!back?.ok) return back?.status === 409 ? `${name} changed again since, so its targets are left as they are.` : false;
@@ -764,7 +764,7 @@
 	async function answerHere(a: RaiseAnswer) {
 		if (answering) return;
 		answering = true;
-		await answerRaise(a, { id: data.id, name: h.name }, () => onreset(Object.keys(opened).filter((k) => opened[k])));
+		await answerRaise(a, { id: data.id, name: h.name }, () => startOver('[data-raise-now]', '#line-raise .fold'));
 		answering = false;
 	}
 	$effect(() => {
@@ -775,6 +775,20 @@
 	});
 	const flush = () => [...timers.keys()].forEach((id) => void saveLine(id));
 	beforeNavigate(flush);
+	/**
+	 * Start over from what is saved, after an action that changed more than a line (archive, a pause, a habit put
+	 * inside, a raise): each line's change waiting to be saved is sent first, so the page made anew has it and no save
+	 * of the old page lands after it. The control pressed goes with the old page, so focus goes to the first of `focus`.
+	 */
+	async function startOver(...focus: string[]) {
+		for (let i = 0; i < 3 && (timers.size || underway.size); i++) {
+			flush();
+			await Promise.all(underway.values());
+		}
+		for (const t of timers.values()) clearTimeout(t);
+		timers.clear();
+		await onreset(Object.keys(opened).filter((k) => opened[k]), null, focus);
+	}
 
 	// A held change is kept on this device until it is saved or cancelled.
 	const HELD = untrack(() => `habit-held:${data.id}`);
@@ -1135,7 +1149,7 @@
 		const r = await runAction(to ? '/habits?/archive' : '/habits?/unarchive', { id: HABIT });
 		if (!r.ok) return void showError(r.error ?? `${h.name} wasn’t ${to ? 'archived' : 'unarchived'}: the server didn’t answer. Try again.`);
 		showToast(to ? `Archived ${h.name}. Its logs are kept.` : `${h.name} is back on Today.`, undoWith(to ? '/habits?/unarchive' : '/habits?/archive', { id: HABIT }));
-		await onreset(Object.keys(opened).filter((k) => opened[k]));
+		await startOver('.titlebar [aria-haspopup="menu"]');
 	}
 
 	// ----- Habits inside a group or routine, put there from its page: at once, with Undo -----
@@ -1149,7 +1163,7 @@
 		if (!r.ok) return void showError(r.error ?? `${m.name} wasn’t moved: the server didn’t answer. Try again.`);
 		retireHint('habit-holds');
 		showToast(`Put ${m.name} inside ${h.name}, from today on.`, undoWith('/habits?/move', { id: m.id, parent: m.parentId ?? '' }));
-		await onreset(Object.keys(opened).filter((k) => opened[k]));
+		await startOver('[data-put-inside] select', '[data-put-inside] a');
 	}
 
 	// ----- Pauses: at once, with Undo -----
@@ -1172,14 +1186,14 @@
 		if (!r.ok) return void (pauseProblem = r.error ?? 'The pause wasn’t saved: the server didn’t answer. Try again.');
 		pauseNote = '';
 		showToast(`Paused ${h.name}, ${pauseSaid(p)}.`, undoWith(`/habits/${HABIT}?/unpause`, { id: r.data!.paused }));
-		await onreset(Object.keys(opened).filter((k) => opened[k]));
+		await startOver('#pause form button');
 	}
 	async function removePause(p: { id: string; start: string; end: string; note: string | null }) {
 		const r = await runAction(`/habits/${HABIT}?/unpause`, { id: p.id });
 		if (!r.ok) return void (pauseProblem = r.error ?? 'The pause wasn’t removed: the server didn’t answer. Try again.');
 		pauseProblem = '';
 		showToast(`Removed the pause, ${pauseSaid(p)}. Its days count again.`, undoWith(`/habits/${HABIT}?/pause`, { start: p.start, end: p.end, note: p.note ?? '' }));
-		await onreset(Object.keys(opened).filter((k) => opened[k]));
+		await startOver('#pause [data-unpause]', '#pause form button');
 	}
 </script>
 
@@ -1608,7 +1622,7 @@
 	{#if data.isNew}
 		<p class="muted meta">Habits go inside once it is saved: its page then has + New habit inside, and Put inside.</p>
 	{:else}
-		<div class="row">
+		<div class="row" data-put-inside>
 			{#if data.movable.length}
 				<label class="grow"
 					>A habit to put inside
@@ -2062,7 +2076,7 @@
 				<p class="muted meta">ittracks only suggests it. Nothing changes until you accept.</p>
 				{#if !data.isNew && base.progression && hasTargets}
 					<div class="l-cluster">
-						<button type="button" aria-disabled={raising} onclick={() => void raiseNow()}>{raising ? 'Raising…' : 'Raise targets now'}</button>
+						<button type="button" data-raise-now aria-disabled={raising} onclick={() => void raiseNow()}>{raising ? 'Raising…' : 'Raise targets now'}</button>
 						<span class="meta muted">One raise by {h.progression.by}{h.progression.unit === 'percent' ? '%' : h.progression.by === 1 ? ' step' : ' steps'}, without waiting for a suggestion.</span>
 					</div>
 				{/if}
@@ -2417,7 +2431,7 @@
 		{#each data.pauses as p (p.id)}
 			<div class="row" style="align-items: center">
 				<span class="grow">{pauseSaid(p)}{p.end < data.today ? ' (past)' : ''}</span>
-				<button type="button" class="quiet" aria-label="Remove the pause, {pauseSaid(p)}" onclick={() => removePause(p)}>Remove</button>
+				<button type="button" class="quiet" data-unpause aria-label="Remove the pause, {pauseSaid(p)}" onclick={() => removePause(p)}>Remove</button>
 			</div>
 		{/each}
 		<div class="chips" role="group" aria-label="Dates for a pause">

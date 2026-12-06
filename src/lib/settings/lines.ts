@@ -65,8 +65,8 @@ export interface Group {
 
 /** How many habits the app icon's menu holds. */
 export const MAX_PINS = 4;
-/** A habit the app icon's menu can hold: one its quick log logs, so a habit to build that isn't a group. */
-export const quickLogs = (h: { direction: string; schedule?: { kind: string } | null }) => h.direction === 'build' && h.schedule?.kind !== 'group';
+/** A habit the app icon's menu can take: one its quick link logs, so a habit to break (a tap logs a slip) or a habit to build that isn't a group. */
+export const quickLogs = (h: { direction: string; schedule?: { kind: string } | null }) => h.direction === 'break' || h.schedule?.kind !== 'group';
 
 const count = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 /** " 2 other copies." when copies other than the automatic ones are there. */
