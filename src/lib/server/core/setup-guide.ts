@@ -67,7 +67,7 @@ const OVERVIEW = {
 		tag: '{ tag, grouping } adds a tag to a grouping or moves it; name renames it; delete: true removes one no Task has.',
 		pause: '{ habit?, from, to, note } pauses a habit, or every habit (a vacation) without habit; remove: true ends the pause that covers from.',
 		delete: '{ habit or task }: deleted for good a day later (setup_undo works only until then). Prefer archive, which keeps every log.',
-		pin: '{ habit, pinned }: a home screen shortcut (four at most).',
+		pin: '{ habit, pinned }: a home screen shortcut. The menu holds four; setup_read ref "settings" lists them as shortcuts, and pinned ones off the menu (archived, deleted, or past the four) under shortcutsWaiting.',
 		pack: '{ pack, remove? }: copy a starter pack in, or take it out.',
 		collection: '{ collection?, set: { name, parent, tasks | filter }, delete? }: a Library Collection.',
 		remove_template: '{ template }: take a template out of My templates.',

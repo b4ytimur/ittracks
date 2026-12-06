@@ -3,8 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { packById } from '#lib/packs.ts';
 import { LINES_FOR } from '#lib/detail/sections.ts';
-import { AREA_NAME_MAX, areaFailure, areaNameProblem, areaRetry } from './areas';
-import { customPast, iconFit, measureStarts, newLineChoices, packContents, PART_PRESETS, partBack, partPresets, readDays, withPart } from './starts';
+import { AREA_ICON_MAX, AREA_NAME_MAX, areaFailure, areaNameProblem, areaRetry, iconFits } from './areas';
+import { customPast, iconFit, inDayOrder, measureStarts, newLineChoices, packContents, PART_PRESETS, partBack, partPresets, partRows, readDays, withPart } from './starts';
 
 const part = (name: string, start: string, end: string) => ({ name, start, end });
 
@@ -16,6 +16,34 @@ describe('parts of the day', () => {
 	});
 	it('puts a new part in the order of the day', () => {
 		expect(withPart([part('Evening', '18:00', '22:00')], part('Morning', '06:00', '10:00')).map((p) => p.name)).toEqual(['Morning', 'Evening']);
+	});
+	it('keeps the parts in the order of the day, counted from when it starts', () => {
+		const late = part('Late', '02:00', '04:00');
+		const morning = part('Morning', '06:00', '10:00');
+		const evening = part('Evening', '18:00', '22:00');
+		expect(inDayOrder([evening, late, morning]).map((p) => p.name)).toEqual(['Late', 'Morning', 'Evening']);
+		expect(inDayOrder([evening, late, morning], '04:00').map((p) => p.name)).toEqual(['Morning', 'Evening', 'Late']);
+		expect(withPart([morning, evening], late, '04:00').map((p) => p.name)).toEqual(['Morning', 'Evening', 'Late']);
+		// The same parts in another order are the same objects, so a page can tell which moved.
+		const order = [morning, evening];
+		expect(inDayOrder(order)).not.toBe(order);
+		expect(inDayOrder(order)[0]).toBe(morning);
+	});
+	it('keeps each part on its own row when a save puts it in another place, also after a rename', () => {
+		let made = 0;
+		const fresh = () => ++made;
+		const rows = partRows([part('Morning', '06:00', '10:00'), part('Evening', '18:00', '22:00')], null, [], fresh);
+		expect(rows.map((r) => [r.name, r.key])).toEqual([['Morning', 1], ['Evening', 2]]);
+		// Morning starts at 23:00 now and is saved: it comes back after Evening, with its own key.
+		const typed = rows.map((r) => (r.name === 'Morning' ? { ...r, start: '23:00', end: '23:30' } : r));
+		const saved = partRows([part('Evening', '18:00', '22:00'), part('Morning', '23:00', '23:30')], null, typed, fresh);
+		expect(saved.map((r) => [r.name, r.key])).toEqual([['Evening', 2], ['Morning', 1]]);
+		// Renamed, it keeps its key by the name it was saved under; a part new to the list gets a new one.
+		const renamed = saved.map((r) => (r.key === 1 ? { ...r, name: 'Late ' } : r));
+		const back = partRows([part('Early', '04:00', '05:00'), part('Evening', '18:00', '22:00'), part('Late', '23:00', '23:30')], null, renamed, fresh);
+		expect(back.map((r) => [r.name, r.key, r.was])).toEqual([['Early', 3, 'Early'], ['Evening', 2, 'Evening'], ['Late', 1, 'Late']]);
+		// A later day start puts them in its order, each still on its row.
+		expect(partRows(back, '05:00', back, fresh).map((r) => r.key)).toEqual([2, 1, 3]);
 	});
 	it('puts a part back at its ready times, or the first two free hours', () => {
 		expect(partBack([], 'Evening')).toEqual(part('Evening', '18:00', '22:00'));
@@ -79,12 +107,22 @@ describe('new habits', () => {
 });
 
 describe('Areas', () => {
-	it('cuts an icon only where a symbol ends', () => {
+	it('keeps one symbol or two letters, each whole, counted as they show', () => {
 		expect(iconFit(' Hm ')).toBe('Hm');
-		expect(iconFit('★★★★★★★★★★')).toBe('★★★★★★★★');
+		expect(iconFit('Home')).toBe('Ho');
+		expect(iconFit('★'.repeat(20))).toBe('★★');
 		const family = '👨‍👩‍👧';
 		expect(iconFit(family)).toBe(family);
-		expect(iconFit(`A${family}`)).toBe('A');
+		expect(iconFit(`A${family}B`)).toBe(`A${family}`);
+		expect(iconFit(`A${family}`, 1)).toBe('A');
+		// A family of four with skin tones is one symbol of 19 code units: kept whole, never cut to nothing.
+		const toned = '👨🏻‍👩🏻‍👧🏻‍👦🏻';
+		expect(toned.length).toBe(19);
+		expect(iconFit(toned, AREA_ICON_MAX)).toBe(toned);
+		expect(iconFit(`${toned}${toned}x`)).toBe(`${toned}${toned}`);
+		expect(iconFits(toned)).toBe(true);
+		expect(iconFits(`${toned}${toned}`)).toBe(true);
+		expect(iconFits('abc')).toBe(false);
 	});
 	it('says a long name is long, before it is sent, and never asks whether you are online', () => {
 		expect(areaNameProblem('Home')).toBe('');

@@ -21,7 +21,7 @@ import { usedRanges } from '#lib/server/repo/ranges.ts';
 import { addTag, moveTag, removeTag, renameTag } from '#lib/server/repo/tags.ts';
 import { addPause, changePause, pausesOf, removePause } from '#lib/server/pauses.ts';
 import { listVacations } from '#lib/server/repo/vacations.ts';
-import { getGroupings, getKinds, getNewLines, getPacks, getSettings, getViews, setPins } from '#lib/server/settings.ts';
+import { getGroupings, getKinds, getNewLines, getPacks, getSettings, getViews, setPins, waitingPins } from '#lib/server/settings.ts';
 import { getStats, seedFields } from '#lib/server/stats.ts';
 import { suggestions } from '#lib/stats/seed.ts';
 import { userToday } from '#lib/server/today.ts';
@@ -130,6 +130,8 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 				return when ? [{ id: h.id, name: h.name, when, remind: h.remind }] : [];
 			}),
 		habits,
+		/** Pinned habits that are archived or deleted: off the app icon's menu, holding no place, each with Take out. */
+		pinWaiting: waitingPins(accountId),
 		habitFields: numberFields(habits.map((h) => h.id)),
 		keys: listKeys(accountId),
 		scopes: SCOPES,
@@ -191,10 +193,11 @@ export const actions: Actions = {
 		if (!p) return fail(404, { error: 'That vacation is already gone.' });
 		removePause(locals.account!.id, id, userToday(locals.account!.id, cookies.get('tz')));
 	},
-	/** The app icon's menu, exactly: habit ids in order, comma-separated. Its Undo sends the list it was. */
+	/** The app icon's menu, exactly: habit ids in order, comma-separated. Its Undo sends the list it was, with `restore`. */
 	pins: async ({ request, locals }) => {
-		const ids = String((await request.formData()).get('ids') ?? '').split(',').filter(Boolean).slice(0, 50);
-		return { was: setPins(locals.account!.id, ids).was.join(',') };
+		const f = await request.formData();
+		const ids = String(f.get('ids') ?? '').split(',').filter(Boolean).slice(0, 50);
+		return { was: setPins(locals.account!.id, ids, f.get('restore') === '1').was.join(',') };
 	},
 	/** A member for a grouping: a tag no Task has yet. */
 	addTag: async ({ request, locals }) => {

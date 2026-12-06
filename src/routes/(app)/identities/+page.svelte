@@ -92,6 +92,8 @@
 	removeLabel="Delete"
 	onadd={add}
 	addLabel="New identity"
+	addPlaceholder={ex('identity')}
+	addMaxlength={120}
 >
 	{#snippet row(i)}
 		<span class="name"><InlineText value={i.statement} editing label="Change identity" onsave={(v) => rename(i, v)} /></span>

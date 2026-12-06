@@ -131,6 +131,24 @@ export const tagGroups = (accountId: string): Record<string, string> =>
 	);
 export const getGroups = (accountId: string): GroupTable => groupTable(getGroupings(accountId), tagGroups(accountId));
 
+/**
+ * Members put in no grouping, or in one that is gone, are in the first. Before another grouping becomes first, they are
+ * put in `first` by name, so they stay where they are. How many were; null when `first` isn't first any more.
+ */
+export function keepInFirst(accountId: string, first: string): number | null {
+	const ids = getGroupings(accountId).map((g) => g.id);
+	if (ids[0] !== first) return null;
+	const stray = db
+		.select({ id: tag.id, grouping: tag.grouping })
+		.from(tag)
+		.where(eq(tag.accountId, accountId))
+		.all()
+		.filter((t) => !t.grouping || !ids.includes(t.grouping))
+		.map((t) => t.id);
+	if (stray.length) db.update(tag).set({ grouping: first }).where(and(eq(tag.accountId, accountId), inArray(tag.id, stray))).run();
+	return stray.length;
+}
+
 /** The user's views, with defaults filled in. */
 export function getViews(accountId: string): ViewSettings {
 	const s = getSettings(accountId);
@@ -141,33 +159,112 @@ export function saveViews(accountId: string, views: ViewSettings) {
 	saveSettings(accountId, { views });
 }
 
+/** Pinned habits that are archived or deleted: they wait off the app icon's menu and hold no place in it, and come back to it with the habit. */
+function waitingOf(accountId: string, ids: string[]): Set<string> {
+	if (!ids.length) return new Set();
+	const rows = db
+		.select({ id: habit.id, archived: habit.archived, deleteAfter: habit.deleteAfter })
+		.from(habit)
+		.where(and(eq(habit.accountId, accountId), inArray(habit.id, ids)))
+		.all();
+	return new Set(rows.filter((h) => h.archived || h.deleteAfter !== null).map((h) => h.id));
+}
+
+/** The pinned habits that wait off the menu, in its order, for Settings to name with Take out. */
+export function waitingPins(accountId: string): { id: string; name: string; deleted: boolean }[] {
+	const pinned = getSettings(accountId).pinned;
+	if (!pinned.length) return [];
+	const rows = db
+		.select({ id: habit.id, name: habit.name, archived: habit.archived, deleteAfter: habit.deleteAfter })
+		.from(habit)
+		.where(and(eq(habit.accountId, accountId), inArray(habit.id, pinned)))
+		.all();
+	return pinned.flatMap((id) => rows.filter((h) => h.id === id && (h.archived || h.deleteAfter !== null)).map((h) => ({ id: h.id, name: h.name, deleted: h.deleteAfter !== null })));
+}
+
+/** The account's own habits that are there, not archived or deleted: those that hold a place in the menu. */
+function liveOf(accountId: string, ids: string[]): Set<string> {
+	if (!ids.length) return new Set();
+	const rows = db
+		.select({ id: habit.id })
+		.from(habit)
+		.where(and(eq(habit.accountId, accountId), inArray(habit.id, ids), eq(habit.archived, false), isNull(habit.deleteAfter)))
+		.all();
+	return new Set(rows.map((h) => h.id));
+}
+
 /**
- * Offer a habit as a home screen shortcut, or stop. The menu holds four: the oldest goes, and is named, so whoever
- * pinned can say so; `was` is the list before, for an Undo (setPins).
+ * The app icon's menu as it is: the first four pinned habits that are there, those past the four (back from the archive
+ * with the menu full) until there is room, and the archived or deleted ones, which wait for their habit.
+ */
+export function pinsNow(accountId: string): { menu: string[]; over: string[]; waiting: { id: string; deleted: boolean }[] } {
+	const pinned = getSettings(accountId).pinned;
+	const rows = pinned.length
+		? db
+				.select({ id: habit.id, archived: habit.archived, deleteAfter: habit.deleteAfter })
+				.from(habit)
+				.where(and(eq(habit.accountId, accountId), inArray(habit.id, pinned)))
+				.all()
+		: [];
+	const of = (id: string) => rows.find((h) => h.id === id);
+	const shown = pinned.filter((id) => of(id) && !of(id)!.archived && of(id)!.deleteAfter === null);
+	const waiting = pinned.flatMap((id) => {
+		const h = of(id);
+		return h && (h.archived || h.deleteAfter !== null) ? [{ id, deleted: h.deleteAfter !== null }] : [];
+	});
+	return { menu: shown.slice(0, MAX_PINS), over: shown.slice(MAX_PINS), waiting };
+}
+
+/**
+ * Offer a habit as a home screen shortcut, or stop. The menu holds four: the oldest in it goes, and is named, so whoever
+ * pinned can say so; `was` is the list before, for an Undo (setPins with `restore`). One in the menu already stays where
+ * it is. Archived and deleted habits wait after the rest and hold no place, so they never push one out, nor do they when
+ * they come back; one past the four stays there until there is room. A habit gone for good leaves the list.
  */
 export function setPinned(accountId: string, habitId: string, pinned: boolean): { was: string[]; dropped: string | null } {
 	const was = getSettings(accountId).pinned;
-	const rest = was.filter((x) => x !== habitId);
-	const next = pinned ? [...rest, habitId].slice(-MAX_PINS) : rest;
+	const live = liveOf(accountId, [...was, habitId]);
+	const waits = waitingOf(accountId, [...was, habitId]);
+	const shown = was.filter((x) => live.has(x));
+	const waiting = was.filter((x) => waits.has(x) && x !== habitId);
+	let next: string[];
+	let dropped: string | null = null;
+	if (!pinned) next = [...shown.filter((x) => x !== habitId), ...waiting];
+	else if (!live.has(habitId)) next = [...shown, ...waiting, ...(waits.has(habitId) ? [habitId] : [])];
+	else if (shown.slice(0, MAX_PINS).includes(habitId)) next = [...shown, ...waiting];
+	else {
+		const others = shown.filter((x) => x !== habitId);
+		const inMenu = others.slice(0, MAX_PINS);
+		const keep = inMenu.slice(-(MAX_PINS - 1));
+		dropped = inMenu.find((x) => !keep.includes(x)) ?? null;
+		next = [...keep, habitId, ...others.slice(MAX_PINS), ...waiting];
+	}
 	saveSettings(accountId, { pinned: next });
-	return { was, dropped: rest.find((x) => !next.includes(x)) ?? null };
+	return { was, dropped };
 }
 
 /**
  * The app icon's menu exactly as given, in this order: the account's own habits that aren't archived and that a quick
- * log logs, four at most.
+ * log logs, four at most. A pinned habit that is archived or deleted may stay, waiting after the rest without a place,
+ * and so may one past the four that was pinned already (one back from the archive with the menu full), until there is
+ * room. An Undo (`restore`) puts back the list it was: those it held wait again, or stay past the four.
  */
-export function setPins(accountId: string, ids: string[]): { was: string[]; now: string[] } {
+export function setPins(accountId: string, ids: string[], restore = false): { was: string[]; now: string[] } {
 	const was = getSettings(accountId).pinned;
-	const rows = ids.length
+	const given = [...new Set(ids)];
+	const rows = given.length
 		? db
 				.select({ id: habit.id, direction: habit.direction, schedule: habit.schedule })
 				.from(habit)
-				.where(and(eq(habit.accountId, accountId), inArray(habit.id, ids), eq(habit.archived, false), isNull(habit.deleteAfter)))
+				.where(and(eq(habit.accountId, accountId), inArray(habit.id, given), eq(habit.archived, false), isNull(habit.deleteAfter)))
 				.all()
 		: [];
 	const own = new Set(rows.filter((h) => quickLogs({ direction: h.direction, schedule: h.schedule as { kind: string } | null })).map((h) => h.id));
-	const now = [...new Set(ids)].filter((id) => own.has(id)).slice(0, MAX_PINS);
+	// Only one that was pinned already can wait or stay past the four: an archived habit is never pinned anew.
+	const before = restore ? given : was;
+	const waiting = waitingOf(accountId, given.filter((id) => before.includes(id)));
+	let places = MAX_PINS;
+	const now = [...given.filter((id) => own.has(id) && (places-- > 0 || before.includes(id))), ...given.filter((id) => waiting.has(id))];
 	saveSettings(accountId, { pinned: now });
 	return { was, now };
 }

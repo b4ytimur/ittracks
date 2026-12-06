@@ -9,7 +9,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { showError, showToast } from '#lib/toast.svelte.ts';
 	import { AREA_COLORS, COLOR_NAMES } from '#lib/area-colors.ts';
-	import { AREA_ICON_MAX, areaNameProblem, areaOp, areaRetry, areaUndo } from '#lib/settings/areas.ts';
+	import { AREA_ICON_MAX, AREA_NAME_MAX, areaNameProblem, areaOp, areaRetry, areaUndo } from '#lib/settings/areas.ts';
 	import { iconFit } from '#lib/settings/starts.ts';
 	import { ex } from '#lib/turn.svelte.ts';
 	import EditableList from './EditableList.svelte';
@@ -141,6 +141,7 @@
 		onadd={selecting || !allAreas ? undefined : add}
 		addLabel="New Area"
 		addPlaceholder={ex('area')}
+		addMaxlength={AREA_NAME_MAX}
 	>
 		{#snippet row(g, ctx)}
 			{@const a = areaOf(g.key)}

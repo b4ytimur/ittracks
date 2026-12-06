@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, metric, pause, task, tag as tagTable } from '../db/schema';
 import { patchSettings, settingsNow, type SettingsSet } from '../settings-patch';
-import { getPacks, getSettings, saveSettings, setPinned } from '../settings';
+import { getPacks, getSettings, pinsNow, saveSettings, setPinned } from '../settings';
 import { getStats } from '../stats';
 import { changeStats, type StatsChanged } from '../stats-change';
 import { addPause, pausesOf, removePause, restorePause, type PauseRow } from '../pauses';
@@ -412,16 +412,14 @@ export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 	pin: (run, c) => {
 		const id = run.habit(c.habit);
 		const pinned = c.pinned ?? true;
-		const before = getSettings(run.accountId).pinned;
-		setPinned(run.accountId, id, pinned);
+		const { was: before, dropped } = setPinned(run.accountId, id, pinned);
 		const after = getSettings(run.accountId).pinned;
 		if (JSON.stringify(before) !== JSON.stringify(after)) run.undo.push({ k: 'json', key: 'pinned', before, after } satisfies AccountUndo);
-		const dropped = before.filter((x) => !after.includes(x) && x !== id);
 		return {
 			op: c.op,
 			summary: pinned ? `Offer “${habitName(id)}” as a home screen shortcut` : `Stop offering “${habitName(id)}” as a home screen shortcut`,
 			habitId: id,
-			warnings: dropped.length ? [`The menu holds four, so “${habitName(dropped[0])}” leaves it.`] : []
+			warnings: dropped ? [`The menu holds four, so “${habitName(dropped)}” leaves it.`] : []
 		};
 	},
 
@@ -589,10 +587,22 @@ export function accountOf(accountId: string) {
 			.sort((a, b) => a.name.localeCompare(b.name)),
 		vacations: pausesOf(accountId, null).map((p) => ({ from: p.start, to: p.end, note: p.note })),
 		pauses: pausesAll(accountId),
-		shortcuts: s.pinned.map(habitName),
+		...shortcutsOf(accountId, habitName),
 		packs: getPacks(accountId).map((id) => packById(id)?.name ?? id),
 		collections: all.map((c) => ({ name: c.name, inside: all.find((x) => x.id === c.parentId)?.name ?? null, ...(c.filter ? { filter: c.filter } : { tasks: c.taskIds.map(taskName) }) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => t.template.name)
+	};
+}
+
+/**
+ * The app icon's menu as it is: `shortcuts` are the four in it, in order. `shortcutsWaiting` are pinned but off it: past
+ * the four until there is room, or archived or deleted until the habit is back.
+ */
+function shortcutsOf<T>(accountId: string, said: (id: string) => T) {
+	const p = pinsNow(accountId);
+	return {
+		shortcuts: p.menu.map(said),
+		shortcutsWaiting: [...p.over.map((id) => ({ habit: said(id), why: 'past the four, until there is room' })), ...p.waiting.map((w) => ({ habit: said(w.id), why: w.deleted ? 'deleted' : 'archived' }))]
 	};
 }
 
@@ -624,7 +634,7 @@ export function readAccount(accountId: string) {
 		tags: listTags(accountId).map((t) => ({ id: t.id, name: t.name, grouping: groupings.find((g) => g.id === t.grouping)?.name ?? null })),
 		vacations: pausesOf(accountId, null).map((p) => ({ from: p.start, to: p.end, note: p.note })),
 		pauses: pausesAll(accountId),
-		shortcuts: s.pinned.map((id) => ({ id, name: habitName(id) })),
+		...shortcutsOf(accountId, (id) => ({ id, name: habitName(id) })),
 		packs: PACKS.map((p) => ({ id: p.id, name: p.name, brings: p.brings, in: getPacks(accountId).includes(p.id) })),
 		collections: listCollections(accountId).map((c) => ({ id: c.id, name: c.name, parent: c.parentId, filter: c.filter, tasks: c.taskIds.map(taskName) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => ({ id: t.id, name: t.template.name })),

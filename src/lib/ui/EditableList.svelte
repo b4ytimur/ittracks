@@ -44,6 +44,7 @@
 		onadd,
 		addLabel = 'Add',
 		addPlaceholder,
+		addMaxlength = 120,
 		slotOpen = false,
 		row,
 		rowCard = false,
@@ -93,6 +94,8 @@
 		addLabel?: string;
 		/** With `rowCard`: an example in the slot's empty name box, one that turns between visits (ex()). */
 		addPlaceholder?: string;
+		/** With `rowCard`: the most characters the slot's name box takes, as many as the name can have. */
+		addMaxlength?: number;
 		/** With `rowCard`: the slot stays open with nothing in it, so names keep the column of grips nearby. */
 		slotOpen?: boolean;
 		row: Snippet<[T, RowContext]>;
@@ -642,7 +645,7 @@
 						class="inline-text name"
 						aria-label={addLabel}
 						placeholder={addPlaceholder}
-						maxlength="120"
+						maxlength={addMaxlength}
 						autofocus
 						bind:value={naming}
 						onkeydown={(e) => {

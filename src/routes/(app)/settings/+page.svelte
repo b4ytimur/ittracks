@@ -308,7 +308,7 @@
 	{#if id === 'daystart'}
 		<div class="field"><label class="label" for="daystart-t">Day starts at</label><input id="daystart-t" type="time" class="w-time" value={s.dayStart ?? '00:00'} onblur={(e) => e.currentTarget.value && e.currentTarget.value !== (s.dayStart ?? '00:00') && save('daystart', { dayStart: e.currentTarget.value }, `The day starts at ${e.currentTarget.value} now.`)} /></div>
 	{:else if id === 'parts'}
-		<Parts ranges={s.ranges} used={data.usedRanges} habits={data.habits} bind:problem={() => problem.parts ?? '', (v) => (problem.parts = v)} onsave={(ranges, said, renames) => save('parts', { ranges }, said, renames)} />
+		<Parts ranges={s.ranges} dayStart={s.dayStart} used={data.usedRanges} habits={data.habits} bind:problem={() => problem.parts ?? '', (v) => (problem.parts = v)} onsave={(ranges, said, renames) => save('parts', { ranges }, said, renames)} />
 	{:else if id === 'vacation'}
 		<Vacations vacations={data.vacations} today={data.today} bind:problem={() => problem.vacation ?? '', (v) => (problem.vacation = v)} />
 	{:else if id === 'past'}
@@ -353,7 +353,7 @@
 	{:else if id === 'areas'}
 		<Areas areas={data.areas} bind:problem={() => problem.areas ?? '', (v) => (problem.areas = v)} />
 	{:else if id === 'shortcuts'}
-		<Shortcuts pinned={s.pinned} habits={quick} bind:problem={() => problem.shortcuts ?? '', (v) => (problem.shortcuts = v)} />
+		<Shortcuts pinned={s.pinned} habits={quick} waiting={data.pinWaiting} bind:problem={() => problem.shortcuts ?? '', (v) => (problem.shortcuts = v)} />
 	{:else if id === 'units'}
 		<Units kinds={s.units} used={data.usedUnits} bind:problem={() => problem.units ?? '', (v) => (problem.units = v)} onsave={(units, said, renames) => save('units', { units }, said, {}, renames)} />
 	{:else if id === 'measures'}

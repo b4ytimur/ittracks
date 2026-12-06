@@ -1,13 +1,14 @@
 // A vacation changed where it stands: its dates or note move, and only the days it stops or starts covering count again,
-// so ending one early never brings back the misses of the days already away. The app icon's menu says which habit left.
+// so ending one early never brings back the misses of the days already away. The app icon's menu says which habit left,
+// and an archived habit in it holds no place. Before another grouping is first, members in none are put in the first.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { db } from './db';
-import { habit, occurrence } from './db/schema';
+import { habit, occurrence, tag } from './db/schema';
 import { createAccount } from './auth';
-import { getSettings, saveSettings, setPinned, setPins } from './settings';
+import { getGroupings, getSettings, keepInFirst, pinsNow, saveSettings, setPinned, setPins, waitingPins } from './settings';
 import { settleAll, userToday } from './today';
 import { saveHabit } from './repo/habits';
 import { addPause, changePause, pausesOf } from './pauses';
@@ -101,5 +102,78 @@ describe('the app icon’s menu', () => {
 		db.update(habit).set({ schedule: { kind: 'group', target: 1, minimum: null } }).where(eq(habit.id, c)).run();
 		expect(setPins(me, [b, a, c]).now).toEqual([a]);
 		expect(getSettings(me).pinned).toEqual([a]);
+	});
+	it('an archived habit waits off the menu and holds no place, so pinning another pushes none out', async () => {
+		await fresh();
+		const ids = ['A', 'B', 'C', 'D', 'E'].map((x) => daily(x, 1));
+		for (const id of ids.slice(0, 4)) setPinned(me, id, true);
+		db.update(habit).set({ archived: true }).where(eq(habit.id, ids[1])).run();
+		expect(setPinned(me, ids[4], true).dropped).toBeNull();
+		expect(getSettings(me).pinned).toEqual([ids[0], ids[2], ids[3], ids[4], ids[1]]);
+		expect(waitingPins(me)).toEqual([{ id: ids[1], name: 'B', deleted: false }]);
+		// Settings keeps it waiting while the menu changes, and takes it out only when asked.
+		expect(setPins(me, [ids[4], ids[0], ids[2], ids[3], ids[1]]).now).toEqual([ids[4], ids[0], ids[2], ids[3], ids[1]]);
+		expect(setPins(me, [ids[4], ids[0], ids[2], ids[3]]).now).toEqual([ids[4], ids[0], ids[2], ids[3]]);
+		expect(waitingPins(me)).toEqual([]);
+		// Back from the archive with the menu full, it is kept past the four until there is room; a new one is not.
+		db.update(habit).set({ archived: false }).where(eq(habit.id, ids[1])).run();
+		expect(setPins(me, [ids[4], ids[0], ids[2], ids[3], ids[1]]).now).toEqual([ids[4], ids[0], ids[2], ids[3]]);
+		saveSettings(me, { pinned: [ids[4], ids[0], ids[2], ids[3], ids[1]] });
+		expect(setPins(me, [ids[0], ids[4], ids[2], ids[3], ids[1]]).now).toEqual([ids[0], ids[4], ids[2], ids[3], ids[1]]);
+	});
+	it('the Undo of Take out puts back a waiting pin, and one past the four', async () => {
+		await fresh();
+		const ids = ['A', 'B', 'C', 'D', 'E'].map((x) => daily(x, 1));
+		for (const id of ids.slice(0, 4)) setPinned(me, id, true);
+		db.update(habit).set({ archived: true }).where(eq(habit.id, ids[1])).run();
+		setPinned(me, ids[4], true);
+		const was = getSettings(me).pinned;
+		// Take out, as Settings sends it, then its Undo.
+		expect(setPins(me, [ids[0], ids[2], ids[3], ids[4]]).was).toEqual(was);
+		expect(waitingPins(me)).toEqual([]);
+		expect(setPins(me, was, true).now).toEqual(was);
+		expect(waitingPins(me).map((w) => w.id)).toEqual([ids[1]]);
+		// Back from the archive with the menu full, it is past the four: taken out and undone, it is there again.
+		db.update(habit).set({ archived: false }).where(eq(habit.id, ids[1])).run();
+		setPins(me, [ids[0], ids[2], ids[3], ids[4]]);
+		expect(setPins(me, was, true).now).toEqual(was);
+		expect(pinsNow(me)).toEqual({ menu: [ids[0], ids[2], ids[3], ids[4]], over: [ids[1]], waiting: [] });
+		// Without the Undo, one that isn't pinned is never kept past the four.
+		setPins(me, [ids[0], ids[2], ids[3], ids[4]]);
+		expect(setPins(me, was).now).toEqual([ids[0], ids[2], ids[3], ids[4]]);
+	});
+	it('one back from the archive waits past the four, and never pushes out the one pinned while it was away', async () => {
+		await fresh();
+		const ids = ['A', 'B', 'C', 'D', 'E'].map((x) => daily(x, 1));
+		for (const id of ids.slice(0, 4)) setPinned(me, id, true);
+		db.update(habit).set({ archived: true }).where(eq(habit.id, ids[1])).run();
+		setPinned(me, ids[4], true);
+		db.update(habit).set({ archived: false }).where(eq(habit.id, ids[1])).run();
+		expect(pinsNow(me)).toEqual({ menu: [ids[0], ids[2], ids[3], ids[4]], over: [ids[1]], waiting: [] });
+		// Pinning another takes out only the oldest in the menu, and names it; the one past the four stays there.
+		const f = daily('F', 1);
+		expect(setPinned(me, f, true)).toEqual({ was: [ids[0], ids[2], ids[3], ids[4], ids[1]], dropped: ids[0] });
+		expect(pinsNow(me)).toEqual({ menu: [ids[2], ids[3], ids[4], f], over: [ids[1]], waiting: [] });
+		// One in the menu pinned again stays where it is, and none leaves.
+		expect(setPinned(me, ids[3], true).dropped).toBeNull();
+		expect(getSettings(me).pinned).toEqual([ids[2], ids[3], ids[4], f, ids[1]]);
+		// Pinned from its page, the one past the four takes a place, and the oldest in the menu leaves.
+		expect(setPinned(me, ids[1], true).dropped).toBe(ids[2]);
+		expect(pinsNow(me)).toEqual({ menu: [ids[3], ids[4], f, ids[1]], over: [], waiting: [] });
+	});
+});
+
+describe('the first grouping', () => {
+	it('keeps the members in no grouping where they are before another takes its place', async () => {
+		await fresh();
+		const first = getGroupings(me)[0].id;
+		saveSettings(me, { groupings: [...getGroupings(me), { id: 'skills', name: 'Skills', one: 'skill', levels: [{ id: 1, name: 'main', weight: 1 }] }] });
+		const loose = randomUUID();
+		const placed = randomUUID();
+		db.insert(tag).values([{ id: loose, accountId: me, name: 'core' }, { id: placed, accountId: me, name: 'listening', grouping: 'skills' }]).run();
+		expect(keepInFirst(me, 'skills')).toBeNull();
+		expect(keepInFirst(me, first)).toBe(1);
+		const where = Object.fromEntries(db.select().from(tag).where(eq(tag.accountId, me)).all().map((t) => [t.name, t.grouping]));
+		expect(where).toEqual({ core: first, listening: 'skills' });
 	});
 });

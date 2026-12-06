@@ -19,7 +19,7 @@ import { feelingsUsed, habitLogged } from '#lib/server/history.ts';
 import { identityFor, listIdentities } from '#lib/server/repo/identities.ts';
 import { listTagNames, listTasks, saveTask } from '#lib/server/repo/tasks.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
-import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, saveSettings } from '#lib/server/settings.ts';
+import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, setPinned } from '#lib/server/settings.ts';
 import { userToday } from '#lib/server/today.ts';
 import { ownedHabit } from '#lib/server/owned.ts';
 import { deviceTarget } from '#lib/server/notify.ts';
@@ -268,13 +268,10 @@ export const actions: Actions = {
 		if ('notFound' in r) error(404, 'Habit not found');
 		if ('error' in r) return fail(400, { error: r.error });
 		const { id } = r;
-		// Home screen shortcut, kept in Settings so the manifest can list it.
+		// Home screen shortcut, kept in Settings so the manifest can list it, by the same rule as every pin. A box left as
+		// it was changes nothing, so a habit waiting for room takes none by being saved.
 		const pin = (json as { pinned?: unknown }).pinned;
-		if (typeof pin === 'boolean') {
-			const s = getSettings(accountId);
-			const rest = s.pinned.filter((x) => x !== id);
-			saveSettings(accountId, { pinned: pin ? [...rest, id].slice(-4) : rest });
-		}
+		if (typeof pin === 'boolean' && pin !== getSettings(accountId).pinned.includes(id)) setPinned(accountId, id, pin);
 		// A new one opens on its own page, where the rest of it can be set, with what to do next.
 		const made = (json as { make?: unknown }).make;
 		redirect(303, params.id === 'new' ? `/habits/${id}?added=${made === 'group' || made === 'routine' ? made : ''}` : '/habits');

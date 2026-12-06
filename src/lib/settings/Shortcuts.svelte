@@ -2,6 +2,8 @@
 	// The habits in the app icon's menu, in its order: the grip moves one, Take out removes it, and Add a habit opens the
 	// others while there is room; one is added only when it is pressed or picked with Enter, never as the arrows pass it.
 	// Each change is said in the band with Undo. Only habits a quick log logs are offered: the page passes those.
+	// A pinned habit that is archived or deleted waits under the list, off the menu and holding no place: it comes back
+	// with the habit, or Take out lets it go.
 	import { refreshAll } from '$app/navigation';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
@@ -10,19 +12,34 @@
 	import { MAX_PINS } from './lines';
 
 	type Habit = { id: string; name: string };
-	let { pinned, habits, problem = $bindable('') }: { pinned: string[]; habits: Habit[]; problem?: string } = $props();
+	let {
+		pinned,
+		habits,
+		waiting = [],
+		problem = $bindable('')
+	}: {
+		pinned: string[];
+		habits: Habit[];
+		/** Pinned habits that are archived or deleted, in the menu's order. */
+		waiting?: (Habit & { deleted: boolean })[];
+		problem?: string;
+	} = $props();
 
 	let order = $state.raw<string[] | null>(null);
 	/** The pinned habits that are still there; an archived one waits off the menu. */
 	const list = $derived((order ?? pinned).flatMap((id) => habits.filter((h) => h.id === id)));
 	const others = $derived(habits.filter((h) => !pinned.includes(h.id)));
 	const full = $derived(list.length >= MAX_PINS);
+	/** Back from the archive with the menu full: shown here, off the menu until there is room. */
+	const over = $derived(new Set(list.slice(MAX_PINS).map((h) => h.id)));
 
-	async function set(ids: string[], said: string) {
+	/** The menu as given, with the waiting ones kept unless one is taken out. */
+	async function set(shown: string[], said: string, out?: string) {
+		const ids = [...shown, ...waiting.filter((w) => w.id !== out).map((w) => w.id)];
 		const r = await runAction<{ was: string }>('/settings?/pins', { ids: ids.join(',') });
 		if (!r.ok) return void (problem = r.error ?? 'Not saved: ittracks can’t be reached, so the menu is as it was. Try again.');
 		problem = '';
-		showToast(said, undoWith('/settings?/pins', { ids: r.data!.was }));
+		showToast(said, undoWith('/settings?/pins', { ids: r.data!.was, restore: '1' }));
 		await refreshAll();
 	}
 	async function add(id: string) {
@@ -50,9 +67,15 @@
 		onremove={(h) => set(list.filter((x) => x.id !== h.id).map((x) => x.id), `${h.name} left the app icon’s menu.`)}
 		removeLabel="Take out"
 	>
-		{#snippet row(h)}<a class="name" href="/habits/{h.id}">{h.name}</a>{/snippet}
+		{#snippet row(h)}<a class="name" href="/habits/{h.id}">{h.name}</a>{#if over.has(h.id)}<p class="meta-line meta">Not in the menu yet: it holds {MAX_PINS}. Take one out to make room.</p>{/if}{/snippet}
 	</EditableList>
 {/if}
+{#each waiting as w (w.id)}
+	<div class="act-row">
+		<span class="status-text">{w.name} <span class="meta muted">· {w.deleted ? 'Deleted' : 'Archived'}, so it is off the menu and holds no place. It comes back when the habit does.</span></span>
+		<button type="button" class="quiet" aria-label="Take out {w.name}" onclick={() => set(list.map((x) => x.id), `${w.name} left the app icon’s menu.`, w.id)}>Take out</button>
+	</div>
+{/each}
 {#if full}
 	<p class="meta">The menu holds {MAX_PINS}. Take one out to add another.</p>
 {:else if others.length}

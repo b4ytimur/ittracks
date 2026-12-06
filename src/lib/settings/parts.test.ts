@@ -1,8 +1,10 @@
 // The Settings lines that build things, drawn as a first visit sees them: Areas kept whatever the lists are grouped by,
-// the app icon's menu, vacations changed where they stand, ready parts of the day, and what a pack brings.
+// the app icon's menu with what waits off it, vacations changed where they stand, ready parts of the day in its order,
+// groupings in theirs, and what a pack brings.
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import Areas from './Areas.svelte';
+import Groupings from './Groupings.svelte';
 import Packs from './Packs.svelte';
 import Parts from './Parts.svelte';
 import Shortcuts from './Shortcuts.svelte';
@@ -50,6 +52,12 @@ describe('Settings › App icon shortcuts', () => {
 		expect(b).toContain('The menu holds 4. Take one out to add another.');
 		expect(b).not.toContain('>Add a habit<');
 	});
+	it('names an archived one under the list, holding no place, with Take out', () => {
+		const b = html(Shortcuts, { pinned: ['h0', 'gym', 'h1'], habits, waiting: [{ id: 'gym', name: 'Gym', deleted: false }] });
+		expect(b).toContain('2 of 4 places left.');
+		expect(b).toContain('Archived, so it is off the menu and holds no place.');
+		expect(b).toContain('aria-label="Take out Gym"');
+	});
 	it('with no habit a quick log logs, says which ones can be put here', () => {
 		expect(html(Shortcuts, { pinned: [], habits: [] })).toContain('Add a habit to build first');
 	});
@@ -72,6 +80,34 @@ describe('Settings › Parts of the day', () => {
 		expect(b).toContain('aria-label="Add Morning, 06:00 to 10:00"');
 		expect(b).toContain('Put Evening back');
 		expect(b).toContain('<a href="/habits/h1">Read</a>');
+	});
+	it('shows the parts in the order of the day from when it starts, and says they stay so', () => {
+		const ranges = [
+			{ name: 'Evening', start: '18:00', end: '22:00' },
+			{ name: 'Late', start: '02:00', end: '04:00' },
+			{ name: 'Morning', start: '06:00', end: '10:00' }
+		];
+		const b = html(Parts, { ranges, dayStart: '04:00', used: [], onsave: noop });
+		const at = (n: string) => b.indexOf(`aria-label="Name of ${n}"`);
+		expect(at('Morning')).toBeLessThan(at('Evening'));
+		expect(at('Evening')).toBeLessThan(at('Late'));
+		expect(b).toContain('The parts stay in the order of the day, from 04:00');
+	});
+});
+
+describe('Settings › Groupings', () => {
+	const tags = { id: 'tags', name: 'Tags', one: 'tag', levels: [{ id: 1, name: 'main', weight: 1 }] };
+	const skills = { id: 'skills', name: 'Skills', one: 'skill', levels: [{ id: 1, name: 'main', weight: 1 }] };
+	it('gives each grouping a grip once there are two, and says what the first is for', () => {
+		const b = html(Groupings, { groupings: [tags, skills], tags: [], onsave: noop });
+		expect(b).toContain('aria-label="Move Tags"');
+		expect(b).toContain('aria-label="Move Skills"');
+		expect(b).toContain('Drag or tap a grouping’s ⠿ to reorder; a member typed on a Task’s page goes to the first, Tags.');
+	});
+	it('with one, has nothing to move', () => {
+		const b = html(Groupings, { groupings: [tags], tags: [], onsave: noop });
+		expect(b).not.toContain('aria-label="Move Tags"');
+		expect(b).not.toContain('goes to the first');
 	});
 });
 

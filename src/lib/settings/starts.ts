@@ -2,6 +2,7 @@
 // formula with, what a pack brings, the lines a new habit can start with, and an Area's icon cut where a symbol ends.
 // Pure, so the Settings lines and their tests read the same.
 import type { DayRange } from '#lib/engine/day.ts';
+import { AREA_ICON_MAX, AREA_ICON_UNITS, symbolsOf } from '#lib/settings/areas.ts';
 import { PAST_DAYS_CHOICES, type PastDays } from '#lib/engine/backfill.ts';
 import type { Grouping } from '#lib/groupings.ts';
 import { PACKS, type Pack } from '#lib/packs.ts';
@@ -27,8 +28,37 @@ export const PART_PRESETS: DayRange[] = [
 /** The ready parts that can still be added: no part has the name, and none shares a minute with it. */
 export const partPresets = (ranges: readonly DayRange[]): DayRange[] => PART_PRESETS.filter((p) => !ranges.some((r) => same(r.name, p.name)) && !overlappingRanges([...ranges, p]));
 
+const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/**
+ * The parts in the order of the day, by when each starts, counted from when the day starts: with the day starting at
+ * 04:00, a part from 02:00 is the last of the day. Parts that start together keep their order.
+ */
+export function inDayOrder<R extends DayRange>(ranges: readonly R[], dayStart: string | null = null): R[] {
+	const from = dayStart ? minutes(dayStart) : 0;
+	const at = (r: R) => (minutes(r.start) - from + 1440) % 1440;
+	return [...ranges].sort((a, b) => at(a) - at(b));
+}
+
+/** A part of the day as Settings shows it: `was` is its saved name, and `key` stays with it wherever it moves. */
+export type PartRow = DayRange & { was: string; key: number };
+
+/**
+ * The saved parts as rows, in the order of the day. Each keeps the key of the row it was (by its name, or the name it was
+ * saved under), so the field being typed in moves with its part when a save puts it in another place; `fresh` keys the rest.
+ */
+export function partRows(ranges: readonly DayRange[], dayStart: string | null, had: readonly PartRow[], fresh: () => number): PartRow[] {
+	const taken = new Set<number>();
+	const keyOf = (r: DayRange) => {
+		const k = (had.find((x) => !taken.has(x.key) && x.name.trim() === r.name) ?? had.find((x) => !taken.has(x.key) && x.was === r.name))?.key ?? fresh();
+		taken.add(k);
+		return k;
+	};
+	return inDayOrder(ranges, dayStart).map((r) => ({ ...r, was: r.name, key: keyOf(r) }));
+}
+
 /** The parts in the order of the day, a new one in its place. */
-export const withPart = (ranges: readonly DayRange[], p: DayRange): DayRange[] => [...ranges, p].sort((a, b) => a.start.localeCompare(b.start));
+export const withPart = (ranges: readonly DayRange[], p: DayRange, dayStart: string | null = null): DayRange[] => inDayOrder([...ranges, p], dayStart);
 
 // ----- Logging past days -----
 
@@ -122,14 +152,14 @@ export const newLineChoices = (lines: readonly string[], hidden: readonly Featur
 
 // ----- Areas -----
 
-/** An Area's icon, at most `max` characters, cut only where a symbol ends, so no symbol is left half there. */
-export function iconFit(text: string, max = 8): string {
-	const t = text.trim();
-	if (t.length <= max) return t;
-	const parts = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(t)].map((s) => s.segment) : [...t];
+/**
+ * An Area's icon: at most `max` symbols or letters, cut only where a symbol ends, so none is left half there. The first is
+ * always kept whole, however many code units it takes; the ones after only while they fit in AREA_ICON_UNITS.
+ */
+export function iconFit(text: string, max = AREA_ICON_MAX): string {
 	let out = '';
-	for (const p of parts) {
-		if (out.length + p.length > max) break;
+	for (const [i, p] of symbolsOf(text.trim()).slice(0, max).entries()) {
+		if (i && out.length + p.length > AREA_ICON_UNITS) break;
 		out += p;
 	}
 	return out;

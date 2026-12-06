@@ -5,7 +5,7 @@ export async function statsOp<T = { ok: true; id?: string; warnings?: string[] }
 	});
 	if (!res.ok) {
 		const j = await res.json().catch(() => null);
-		throw new Error(j?.message ?? 'That change could not be saved');
+		throw new Error(j?.message ?? 'Not saved: ittracks couldn’t save that change, so nothing changed. Try again.');
 	}
 	return res.json();
 }

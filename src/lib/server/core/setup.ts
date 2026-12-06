@@ -986,7 +986,9 @@ export function readSetup(actor: Actor, input: { ref: string; as?: 'form' | 'tem
 					todayHeadline: STATS,
 					habitsLines: HABIT_LINES,
 					features: FEATURES,
-					templates: TEMPLATES.map((t) => ({ id: t.id, name: t.name, blurb: t.blurb }))
+					templates: TEMPLATES.map((t) => ({ id: t.id, name: t.name, blurb: t.blurb })),
+					about:
+						'Each Today view keeps its own words in its state: rows (todayRows), num (todayHeadline; "last" is the last value its main field logged), done (todayDone), hide (todayLines), first, fits and status. todaySections and todayWidgets are kept only for older accounts, from before each view had its own words: no page reads them now.'
 				},
 				next: 'Change them with setup (op view, change: one view change; setup_guide topic "views").'
 			};

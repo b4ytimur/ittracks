@@ -12,9 +12,9 @@ import { kindsProblem, unitKinds, unitTable, unitWord } from '#lib/units.ts';
 import { db } from './db';
 import { metric, task } from './db/schema';
 import { renameRanges } from './repo/ranges';
-import { getGroupings, getKinds, getNewLines, getPacks, getSettings, getTaskTypes, saveSettings, type Settings } from './settings';
+import { getGroupings, getKinds, getNewLines, getPacks, getSettings, getTaskTypes, keepInFirst, saveSettings, type Settings } from './settings';
 
-const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Pick a time like 04:00');
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Pick a time as HH:MM, from 00:00 to 23:59.');
 
 export const settingsFields = z
 	.object({
@@ -100,8 +100,15 @@ export function patchSettings(accountId: string, body: unknown): SettingsResult 
 	// What it clears with it belongs to this change too.
 	const changed = (Object.keys(settingsFields.shape) as (keyof SettingsSet)[]).filter((k) => ordered(cur[k]) !== ordered(clean[k]));
 	const pick = (s: Settings) => Object.fromEntries(changed.map((k) => [k, s[k] ?? null])) as SettingsSet;
+	// Members in no grouping are in the first: before another takes its place, they are put in it by name, so they stay.
+	const first = cur.groupings?.[0]?.id ?? '';
+	const keep = changed.includes('groupings') && !!first && clean.groupings?.[0]?.id !== first && !!clean.groupings?.some((g) => g.id === first);
 	// Types of an account from before there were packs are stored with the packs they came from.
-	if (changed.length) saveSettings(accountId, { ...Object.fromEntries(changed.map((k) => [k, clean[k]])), ...(changed.includes('taskTypes') ? { packs: getPacks(accountId) } : {}) } as Partial<Settings>);
+	if (changed.length)
+		db.transaction(() => {
+			if (keep) keepInFirst(accountId, first);
+			saveSettings(accountId, { ...Object.fromEntries(changed.map((k) => [k, clean[k]])), ...(changed.includes('taskTypes') ? { packs: getPacks(accountId) } : {}) } as Partial<Settings>);
+		});
 	// A rename counts when the old name is gone and the new one is there.
 	const has = (n: string) => clean.ranges.some((r) => r.name === n);
 	const renames = new Map(Object.entries(p.renames).filter(([from, to]) => from !== to && has(to) && !has(from)));

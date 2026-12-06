@@ -93,6 +93,8 @@
 	removeLabel="Delete"
 	onadd={add}
 	addLabel="New Area"
+	addPlaceholder={ex('area')}
+	addMaxlength={AREA_NAME_MAX}
 >
 	{#snippet row(a)}
 		<span class="name area-name"><span class="swatch" style:--c={a.color}></span>{#if a.icon}<span aria-hidden="true">{a.icon}</span>{/if}<InlineText value={a.name} editing label="Name of {a.name}" maxlength={AREA_NAME_MAX} onsave={(v) => change(a, { name: v })} /></span>

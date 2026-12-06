@@ -1,10 +1,10 @@
 // The app icon's menu: a pinned habit's shortcut logs it. A habit to break has no day to open, so its shortcut logs a
-// slip, and Today offers Undo for that slip. Against a real (in-memory) database.
+// slip, and Today offers Undo for that slip. One archived or deleted waits off the menu. Against a real (in-memory) database.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { slip } from '#lib/server/db/schema.ts';
+import { habit, slip } from '#lib/server/db/schema.ts';
 import { createAccount } from '#lib/server/auth.ts';
 import { saveHabit } from '#lib/server/repo/habits.ts';
 import { setPinned } from '#lib/server/settings.ts';
@@ -63,5 +63,16 @@ describe('the app icon menu', () => {
 		expect(slips).toHaveLength(1);
 		expect(said).toMatchObject({ kind: 'did', slip: slips[0].id });
 		expect(said?.text).toContain('Snacks: slip logged');
+	});
+
+	it('leaves out a pinned habit that is archived or deleted, so the next takes its place', async () => {
+		const v = crypto.randomUUID();
+		const walk = saveHabit(me, null, habitForm.parse({ name: 'Walk', direction: 'build', startDate: start, variants: [{ id: v, name: 'A', slots: [] }], schedule: { kind: 'interval', every: 1, start, variantId: v } }), start)!;
+		setPinned(me, walk, true);
+		expect((await shortcuts()).map((s) => s.name)).toContain('Log Walk');
+		db.update(habit).set({ deleteAfter: new Date(Date.now() + 60_000) }).where(eq(habit.id, walk)).run();
+		expect((await shortcuts()).map((s) => s.name)).not.toContain('Log Walk');
+		db.update(habit).set({ deleteAfter: null, archived: true }).where(eq(habit.id, reading)).run();
+		expect((await shortcuts()).map((s) => s.name)).toEqual(['Today', 'Log a slip: Snacks']);
 	});
 });

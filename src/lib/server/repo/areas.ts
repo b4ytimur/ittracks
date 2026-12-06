@@ -13,12 +13,12 @@ export interface AreaRow {
 	icon: string;
 }
 
-
+/** The four a new account starts with: names and colours, no icon (an icon is yours to give). Accounts seeded before keep theirs. */
 const STARTERS: Omit<AreaRow, 'id'>[] = [
-	{ name: 'Fitness', color: '#65a30d', icon: '💪' },
-	{ name: 'Learning', color: '#9333ea', icon: '📚' },
-	{ name: 'Health', color: '#16a34a', icon: '🍎' },
-	{ name: 'Mind', color: '#0891b2', icon: '🧘' }
+	{ name: 'Fitness', color: '#65a30d', icon: '' },
+	{ name: 'Learning', color: '#9333ea', icon: '' },
+	{ name: 'Health', color: '#16a34a', icon: '' },
+	{ name: 'Mind', color: '#0891b2', icon: '' }
 ];
 
 /** The account's Areas in order. The starting four are created the first time. */
