@@ -14,10 +14,14 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url, cookies }) => {
 	const accountId = locals.account!.id;
-	const showArchived = url.searchParams.has('archived');
-	const tasks = listTasks(accountId, { archived: showArchived, deleted: showArchived });
+	// Every Task, the archived and the deleted ones still to be put back too: the view's "and the archived" shows them.
+	const tasks = listTasks(accountId, { archived: true, deleted: true });
 	const usage = taskUsage(accountId);
 	const collections = listCollections(accountId);
+	const views = getViews(accountId);
+	// The old ?archived link still works: it turns the archived on, as the sentence's "and the archived" does.
+	const initial = initialState(views, 'library');
+	if (url.searchParams.has('archived')) initial.archived = true;
 	return {
 		tasks: tasks.map((t) => ({
 			...t,
@@ -36,9 +40,8 @@ export const load: PageServerLoad = ({ locals, url, cookies }) => {
 			smart: !!c.filter,
 			taskIds: [...collectionTasks(c, collections, tasks)]
 		})),
-		views: getViews(accountId),
-		initial: initialState(getViews(accountId), 'library'),
-		showArchived,
+		views,
+		initial,
 		/** For the bulk bar: today, and each Task's number fields with their units (Change a unit). */
 		today: userToday(accountId, cookies.get('tz')),
 		numberFields: db

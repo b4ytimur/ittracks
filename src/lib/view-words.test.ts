@@ -54,6 +54,24 @@ describe("Today's sentence (TS.1)", () => {
 		expect(word({ status: 'done' }, 'what').pick('scope:all')).toMatchObject({ status: 'all' });
 		expect(word({ direction: 'build' }, 'what').shown).toBe('only what to build');
 	});
+	it('what fits now goes with what to build, as one choice; breaking says why it never does', () => {
+		const what = word({}, 'what');
+		const nowdue = what.options.find((o) => o.value === 'scope:nowdue')!;
+		expect(nowdue).toMatchObject({ label: 'only what to build that fits now', said: 'now shows only what to build that fits now' });
+		expect(what.pick('scope:nowdue')).toMatchObject({ fits: true, direction: 'build', status: 'all' });
+		// The view that holds both says it, ticks it, and the others each take it apart.
+		const both = word({ fits: true, direction: 'build' }, 'what');
+		expect(both.shown).toBe('only what to build that fits now');
+		expect(both.value).toBe('scope:nowdue');
+		expect(both.pick('scope:due')).toMatchObject({ fits: false, direction: 'build' });
+		expect(both.pick('scope:now')).toMatchObject({ fits: true, direction: 'all' });
+		expect(what.options.find((o) => o.value === 'scope:brk')?.note).toBe('Break habits have no part of the day, so what fits now can’t narrow them.');
+		// Without parts of the day there is no what fits now to say anything about.
+		const noParts = word({}, 'what', { ...ctx, parts: false });
+		expect(noParts.options.map((o) => o.value)).not.toContain('scope:nowdue');
+		expect(noParts.options.find((o) => o.value === 'scope:brk')?.note).toBeUndefined();
+		expect(word({}, 'what', { ...ctx, breaking: false }).options.map((o) => o.value)).not.toContain('scope:nowdue');
+	});
 	it('Areas are each on or off, "without an Area" among them, and "in every Area" clears them', () => {
 		const what = word({ areas: ['a1'] }, 'what');
 		const area = (v: string) => what.options.find((o) => o.value === v)!;
@@ -220,6 +238,19 @@ describe('the same sentence on the other pages (TS.12)', () => {
 		expect(libraryWords(s, { areas: true })[0].shown).toBe('every Task in an Area in a Collection tagged core and legs matching “walk”');
 		const arch = libraryWords(viewState.parse({}), { areas: true, archived: true })[0];
 		expect(arch.pick('more:x:arch')).toMatchObject({ archived: true });
+	});
+	it("Library's Areas are each on or off, as on Habits and Today, and the archived are said while the view shows them", () => {
+		const areas2 = [...areas, { id: 'a2', name: 'Focus' }];
+		const c = { areas: true, areaList: areas2, archived: true };
+		const what = libraryWords(viewState.parse({ areas: ['a1'] }), c)[0];
+		expect(what.options.find((o) => o.value === 'more:a:a1')).toMatchObject({ checked: true, label: 'in Fitness' });
+		expect(what.pick('more:a:a2')).toMatchObject({ areas: ['a1', 'a2'] });
+		expect(what.pick('more:a:-')).toMatchObject({ areas: ['a1', ''] });
+		expect(what.pick('more:a:')).toMatchObject({ areas: [] });
+		expect(libraryWords(viewState.parse({ areas: ['a1', 'a2'] }), c)[0].shown).toBe('every Task in Fitness and Focus');
+		expect(libraryWords(viewState.parse({ areas: [''] }), c)[0].shown).toBe('every Task without an Area');
+		expect(libraryWords(viewState.parse({ archived: true }), c)[0].shown).toBe('every Task and the archived');
+		expect(what.options.find((o) => o.value === 'more:x:arch')?.said).toBe('now shows every Task in Fitness and the archived');
 	});
 	it('Library and History read theirs', () => {
 		expect(sentence(libraryWords(viewState.parse({ group: 'area', sort: 'name' }), { areas: true }))).toBe('every Task, by Area, by name.');

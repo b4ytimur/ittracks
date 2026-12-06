@@ -298,6 +298,7 @@
 				<button type="button" class="side-row" aria-pressed={view.areas.includes(a.id)} onclick={() => sideArea(a.id)}>{a.name}<span class="num">{live.filter((h) => h.areaId === a.id).length}</span></button>
 			{/each}
 		</div>
+		<div class="side-foot"><a class="quiet" href="/settings?g=track#areas">Change Areas</a></div>
 	{:else}
 		<!-- One hint at a time: this one waits until the sentence's hints are done with. -->
 		<Hint id="views-areas" when={live.length >= 4 && hintNow(seenHints(), hintIds) === null} />

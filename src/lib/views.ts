@@ -700,12 +700,29 @@ export function STARTERS(page: Page = 'today'): { id: string; name: string; stat
 	return out.length > 1 ? out : [];
 }
 
-/** A name for a new view that no view of the page has yet: "New view", then "New view 2". */
+/** The longest name a view may have; the server keeps to it (src/lib/server/views.ts). */
+export const VIEW_NAME_MAX = 40;
+
+/** At most `max` characters of a name, cut where a word ends when there is one to cut at. */
+function cutName(s: string, max: number): string {
+	const t = s.trim();
+	if (t.length <= max) return t;
+	const head = t.slice(0, max + 1);
+	const end = head.lastIndexOf(' ');
+	return (end > 0 ? head.slice(0, end) : t.slice(0, max)).trim();
+}
+
+/**
+ * A name for a new view that no view of the page has yet: "New view", then "New view 2". A long one (a Collection's
+ * or a scope's words) is cut to fit the name limit, number and all.
+ */
 export function freshName(names: string[], base = 'New view'): string {
-	if (!names.includes(base)) return base;
-	let n = 2;
-	while (names.includes(`${base} ${n}`)) n++;
-	return `${base} ${n}`;
+	const own = cutName(base, VIEW_NAME_MAX) || 'New view';
+	if (!names.includes(own)) return own;
+	for (let n = 2; ; n++) {
+		const name = `${cutName(own, VIEW_NAME_MAX - ` ${n}`.length)} ${n}`;
+		if (!names.includes(name)) return name;
+	}
 }
 
 /** The id of a page's own view, the page default. Every other view is a saved one, by its id. */
@@ -740,6 +757,18 @@ export function initialState(v: ViewSettings, page: Page): ViewState {
 }
 
 export const isHidden = (v: Pick<ViewSettings, 'hidden'>, f: FeatureKey) => v.hidden.includes(f);
+
+/**
+ * The views with each identity said by its sentence. A view an assistant made keeps the identity's id; the pages filter
+ * and say identities by their sentence, so they read the views through this. One that is a sentence already, or names
+ * an identity gone since, stays as it is.
+ */
+export function identityNames<V extends Pick<ViewSettings, 'defaults' | 'last' | 'saved'>>(v: V, identities: { id: string; statement: string }[]): V {
+	const said = new Map(identities.map((i) => [i.id, i.statement]));
+	const named = (s: ViewState): ViewState => (s.identity && said.has(s.identity) ? { ...s, identity: said.get(s.identity)! } : s);
+	const each = (r: Record<string, ViewState>) => Object.fromEntries(Object.entries(r).map(([p, s]) => [p, named(s)]));
+	return { ...v, defaults: each(v.defaults), last: each(v.last), saved: v.saved.map((s) => ({ ...s, state: named(s.state) })) };
+}
 
 /** Two states show the same thing. */
 export function sameState(a: ViewState, b: ViewState): boolean {

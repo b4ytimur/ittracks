@@ -7,6 +7,7 @@ import { checkViews } from '#lib/rules/views.ts';
 import {
 	DEFAULT_VIEW,
 	PAGES,
+	VIEW_NAME_MAX,
 	initialView,
 	recordDefault,
 	recordPatch,
@@ -27,12 +28,12 @@ export const viewChange = z.discriminatedUnion('op', [
 	/** Put the page on one of its views. */
 	z.object({ op: z.literal('select'), page, view: z.string().max(64) }),
 	/** A new named view with this state; the page is on it after. */
-	z.object({ op: z.literal('save'), page, name: z.string().trim().min(1).max(40), state: viewState }),
+	z.object({ op: z.literal('save'), page, name: z.string().trim().min(1).max(VIEW_NAME_MAX), state: viewState }),
 	z.object({ op: z.literal('delete'), id: z.string().max(64) }),
 	/** Undo of delete: the view back where it stood, the page on it, and what the page opens with when that was it. Nothing else changes. */
 	z.object({ op: z.literal('undelete'), view: savedView, index: z.number().int().min(0), open: z.boolean().default(false) }),
 	/** A saved view's new name, typed where it stands in the sentence (TS.10). */
-	z.object({ op: z.literal('rename'), id: z.string().max(64), name: z.string().trim().min(1).max(40) }),
+	z.object({ op: z.literal('rename'), id: z.string().max(64), name: z.string().trim().min(1).max(VIEW_NAME_MAX) }),
 	/** What the page opens with: "last", "default", or a saved view id. */
 	z.object({ op: z.literal('open'), page, value: z.string().max(64) }),
 	/** Change layout settings: Today, Habits list, History, hidden features, start page. */

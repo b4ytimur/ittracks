@@ -47,6 +47,7 @@ const need = (value: string, label: string, href: string): WordOption => ({ valu
 const NOTES: Record<string, string> = {
 	'scope:now': 'This part of the day, what is late, and anything without a time.',
 	'scope:due': 'Breaking and limiting stay out; trackers and done habits stay.',
+	'scope:nowdue': 'What to build in this part of the day, what is late, and anything without a time.',
 	'scope:done': 'What is done or skipped today, to look back on.',
 	time: 'What is next leads. A habit set after another follows it.',
 	mine: 'Drag ⠿ to move. Shared with Habits.',
@@ -94,22 +95,25 @@ const SCOPES = {
 	all: 'everything',
 	now: 'what fits now',
 	due: 'only what to build',
+	/** What fits now goes with what to build: both narrow the habits to build, so they are one choice too. */
+	nowdue: 'only what to build that fits now',
 	brk: 'only breaking',
 	done: 'only what is done'
 } as const;
 type Scope = keyof typeof SCOPES;
 const scopeOf = (s: ViewState): Scope[] => {
 	const on: Scope[] = [];
-	if (s.fits) on.push('now');
-	if (s.direction === 'build') on.push('due');
+	if (s.fits && s.direction === 'build') on.push('nowdue');
+	else if (s.fits) on.push('now');
+	else if (s.direction === 'build') on.push('due');
 	if (s.direction === 'break') on.push('brk');
 	if (s.status === 'done') on.push('done');
 	return on.length ? on : ['all'];
 };
 const scopeState = (k: Scope): Partial<ViewState> => ({
-	fits: k === 'now',
+	fits: k === 'now' || k === 'nowdue',
 	status: k === 'done' ? 'done' : 'all',
-	direction: k === 'due' ? 'build' : k === 'brk' ? 'break' : 'all'
+	direction: k === 'due' || k === 'nowdue' ? 'build' : k === 'brk' ? 'break' : 'all'
 });
 
 export interface TodayCtx {
@@ -132,7 +136,9 @@ export function whatWord(s: ViewState, c: TodayCtx): Word {
 	const scope = scopeOf(s);
 	const label = todayLabel(s, c);
 	const pure = scope.length === 1 && !s.areas.length && !s.identity;
-	const scopes = (Object.keys(SCOPES) as Scope[]).filter((k) => (k !== 'now' || c.parts) && ((k !== 'due' && k !== 'brk') || c.breaking));
+	const scopes = (Object.keys(SCOPES) as Scope[]).filter((k) => ((k !== 'now' && k !== 'nowdue') || c.parts) && ((k !== 'due' && k !== 'nowdue' && k !== 'brk') || c.breaking));
+	// Break habits have no part of the day, so what fits now can't narrow them: their choice says so, where it could.
+	const why = (k: Scope) => (k === 'brk' && c.parts ? 'Break habits have no part of the day, so what fits now can’t narrow them.' : undefined);
 	const areas = areaChoices(s, c.areas, (id) => `area:${id}`);
 	const said = (next: ViewState) => (next.areas.length || !s.areas.length ? `now shows ${todayLabel(next, c)}` : 'now shows every Area');
 	return {
@@ -143,7 +149,7 @@ export function whatWord(s: ViewState, c: TodayCtx): Word {
 		after: ',',
 		options: [
 			...(pure ? [] : [opt('_', label, `now shows ${label}`)]),
-			...scopes.map((k) => opt(`scope:${k}`, todayLabel({ ...s, ...scopeState(k) }, c), `now shows ${todayLabel({ ...s, ...scopeState(k) }, c)}`)),
+			...scopes.map((k) => opt(`scope:${k}`, todayLabel({ ...s, ...scopeState(k) }, c), `now shows ${todayLabel({ ...s, ...scopeState(k) }, c)}`, undefined, why(k))),
 			...(c.parts ? [] : [need('scope:now', 'what fits now: set parts of the day first', NEEDS.parts)]),
 			...areas.map((a) => ({ ...opt(a.value, a.label, said({ ...s, ...a.state }), a.name), checked: a.checked, act: a.act })),
 			...c.identities.map((i) => opt(`who:${i}`, `${SCOPES[scope[0]]} for “${i}”`, `now shows only “${i}”`, i)),
@@ -396,7 +402,7 @@ export function habitsWords(s: ViewState, c: HabitsCtx): Word[] {
 export interface LibraryCtx {
 	/** There are Areas. */
 	areas: boolean;
-	/** The Areas by name, to say and pick the one the list is kept to (the Library keeps to one). */
+	/** The Areas by name, to say and pick the ones the list is kept to, each on or off by itself. */
 	areaList?: Named[];
 	/** The Collections by name, to say the one the list is kept to. */
 	collections?: Named[];
@@ -406,13 +412,11 @@ export interface LibraryCtx {
 
 /** Library: "Default shows every Task tagged core, by Area, by name." Search, tags and Collections are set on the page and said here. */
 export function libraryWords(s: ViewState, c: LibraryCtx): Word[] {
-	const one = s.areas[0];
 	const label = (x: ViewState) => {
-		const a = x.areas[0];
 		const coll = x.collection ? c.collections?.find((y) => y.id === x.collection)?.name : undefined;
 		return [
 			'every Task',
-			a ? `in ${c.areaList?.find((y) => y.id === a)?.name ?? 'an Area'}` : '',
+			inAreas(c.areaList ?? [], x.areas),
 			x.collection ? (coll ? `in the Collection ${coll}` : 'in a Collection') : '',
 			x.tags.length ? `tagged ${and(x.tags)}` : '',
 			x.query.trim() ? `matching “${x.query.trim()}”` : '',
@@ -425,7 +429,7 @@ export function libraryWords(s: ViewState, c: LibraryCtx): Word[] {
 		s,
 		[{ value: 'all', label: 'every Task', state: { areas: [], tags: [], collection: null, query: '' }, name: 'Every Task', on: true }],
 		[
-			...(c.areaList ?? []).map((a) => ({ value: `a:${a.id}`, label: `in ${a.name}`, state: { areas: one === a.id ? [] : [a.id] }, name: a.name, checked: one === a.id })),
+			...areaChoices(s, c.areaList ?? [], (id) => `a:${id}`),
 			...(c.archived ? [{ value: 'x:arch', label: s.archived ? 'without the archived' : 'and the archived', state: { archived: !s.archived }, name: s.archived ? 'Without archived' : 'With archived' }] : [])
 		],
 		label

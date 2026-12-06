@@ -21,6 +21,7 @@
 		DEFAULT_VIEW,
 		PAGE_LABEL,
 		TEMPLATES,
+		VIEW_NAME_MAX,
 		freshName,
 		initialView,
 		keptChanges,
@@ -134,7 +135,11 @@
 		await flushViews();
 		const back = await viewTry({ op: 'update', page, view: from, state: before });
 		const r = 'error' in back ? back : await viewTry({ op: 'save', page, name: freshName(list.map((x) => x.name), called), state: after });
-		if ('error' in r || !r.id) return showError(`Couldn't keep it as a view${because('error' in r ? r.error : '')}. ${nameOf(from)} keeps the change.`);
+		if ('error' in r || !r.id) {
+			// The view went back before the save failed: it takes the change again, as the band says it keeps it.
+			if (!('error' in back)) store(from, after);
+			return showError(`Couldn't keep it as a view${because('error' in r ? r.error : '')}. ${nameOf(from)} keeps the change.`);
+		}
 		retireHint('views-keep');
 		views = r.views;
 		active = r.id;
@@ -417,7 +422,7 @@
 					value={name}
 					bind:open={() => naming !== null, (v) => !v && nameClosed()}
 					label="Name of {name}"
-					maxlength={40}
+					maxlength={VIEW_NAME_MAX}
 					onsave={(v) => rename(active, v)}
 				/></span
 			>

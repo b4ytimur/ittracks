@@ -7,7 +7,7 @@ A Task's page is one page of lines, like a [habit's](habits.md#a-habits-page): e
 
 ## Find Tasks
 
-The **Library** page lists your Tasks. Filter them with the search box (names and tags), an **Area**, a **Collection** or **Tags** (all picked tags must match). Sort and save filters like any page: see [Views](views-and-edit-mode.md#filters-and-saved-views).
+The **Library** page lists your Tasks. Filter them with the search box (names and tags), **Areas** (each on or off, or the Tasks without one), a **Collection** or **Tags** (all picked tags must match); the sentence above the list says what shows, and each change has **Undo**. Sort and save filters like any page: see [Views](views-and-edit-mode.md#filters-and-saved-views).
 
 **Collections** are folders of Tasks, one level deep. Make one with **+ Collection** beside the list, **⋯ → New collection**, or **+ New Collection** on a Task's Collections line. While the list is filtered by tags, an Area or a search, **⋯ → Save this filter as a smart Collection** starts one with those rules.
 

@@ -22,9 +22,11 @@ import {
 	viewSettings,
 	viewState,
 	STARTERS,
+	VIEW_NAME_MAX,
 	freshName,
 	keptChanges,
 	emptyState,
+	identityNames,
 	type LineKey,
 	type ViewSettings,
 	type ViewState
@@ -493,6 +495,17 @@ describe('starting sentences, names and a layout switch', () => {
 		expect(freshName(['Default', 'New view', 'New view 2'])).toBe('New view 3');
 		expect(freshName(['Breaking first'], 'Breaking first')).toBe('Breaking first 2');
 	});
+	it('cuts a long name to fit the name limit, its number too', () => {
+		const long = 'Only what to build that fits now in Fitness';
+		const one = freshName([], long);
+		expect(one).toBe('Only what to build that fits now in');
+		expect(one.length).toBeLessThanOrEqual(VIEW_NAME_MAX);
+		const two = freshName([one], long);
+		expect(two).toBe('Only what to build that fits now in 2');
+		expect(freshName([], 'Only what to build that fits now in Fitness, Gym')).toBe('Only what to build that fits now in');
+		expect(freshName([], 'x'.repeat(60))).toBe('x'.repeat(VIEW_NAME_MAX));
+		expect(freshName(['x'.repeat(VIEW_NAME_MAX)], 'x'.repeat(60))).toBe(`${'x'.repeat(VIEW_NAME_MAX - 2)} 2`);
+	});
 	it('says what a layout switch keeps of yours, leaving out what no page reads', () => {
 		const v = fromTemplate('standard');
 		const today = { ...v.defaults.today!, group: 'area', rows: 'open' as const };
@@ -510,5 +523,32 @@ describe('starting sentences, names and a layout switch', () => {
 		});
 		expect(v.defaults.today).toMatchObject({ num: 'none', hide: ['reframe'] });
 		expect(v.saved[0].state).toMatchObject({ num: 'none', hide: [] });
+	});
+});
+
+describe('an identity in a view, by id or by sentence', () => {
+	const who = [{ id: 'i1', statement: 'I am someone who reads' }];
+	it('reads an id as its sentence, in the defaults, the last state and every saved view', () => {
+		const base = fromTemplate('standard');
+		const v = identityNames<ViewSettings>(
+			{
+				...base,
+				defaults: { ...base.defaults, habits: viewState.parse({ identity: 'i1' }) },
+				last: { today: viewState.parse({ identity: 'i1' }) },
+				saved: [{ id: 's1', name: 'Readers', page: 'today', state: viewState.parse({ identity: 'i1', sort: 'name' }) }]
+			},
+			who
+		);
+		expect(v.defaults.habits?.identity).toBe('I am someone who reads');
+		expect(v.last.today?.identity).toBe('I am someone who reads');
+		expect(v.saved[0].state).toMatchObject({ identity: 'I am someone who reads', sort: 'name' });
+		expect(v.template).toBe('standard');
+	});
+	it('leaves a sentence, no identity and one gone since as they are', () => {
+		const base = fromTemplate('standard');
+		const v = identityNames<ViewSettings>({ ...base, defaults: { ...base.defaults, today: viewState.parse({ identity: 'I am someone who reads' }), habits: viewState.parse({ identity: 'gone' }) } }, who);
+		expect(v.defaults.today?.identity).toBe('I am someone who reads');
+		expect(v.defaults.habits?.identity).toBe('gone');
+		expect(v.defaults.history?.identity).toBeNull();
 	});
 });

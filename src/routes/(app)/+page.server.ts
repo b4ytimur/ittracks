@@ -8,7 +8,8 @@ import { getPacks, getSettings, getViews, saveSettings } from '#lib/server/setti
 import { startHabit, unstart } from '#lib/server/start.ts';
 import { takeFlash } from '#lib/server/flash.ts';
 import { listHabits } from '#lib/server/repo/habits.ts';
-import { PAGE_PATH, isHidden } from '#lib/views.ts';
+import { PAGE_PATH, identityNames, isHidden } from '#lib/views.ts';
+import { listIdentities } from '#lib/server/repo/identities.ts';
 import { getDayNote } from '#lib/server/journal.ts';
 import { finishFirstRun, showFirstRun } from '#lib/server/onboarding.ts';
 import { daysData } from '#lib/server/days.ts';
@@ -91,7 +92,8 @@ export const load: PageServerLoad = ({ locals, cookies, url, request }) => {
 		block: daysData(accountId, now, views.today.days, today),
 		/** What a quick link just did. */
 		flash: takeFlash(cookies),
-		views,
+		/** A view an assistant made names an identity by its id: Today filters and says it by its sentence. */
+		views: identityNames(views, listIdentities(accountId)),
 		ranges: settings.ranges,
 		/** When the user's day starts: by time, 01:00 comes after 23:00 when the day starts at 04:00. */
 		dayStart: settings.dayStart ?? '00:00',
