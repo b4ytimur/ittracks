@@ -1,0 +1,67 @@
+// The app icon's menu: a pinned habit's shortcut logs it. A habit to break has no day to open, so its shortcut logs a
+// slip, and Today offers Undo for that slip. Against a real (in-memory) database.
+import { beforeAll, describe, expect, it } from 'vitest';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { eq } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.ts';
+import { slip } from '#lib/server/db/schema.ts';
+import { createAccount } from '#lib/server/auth.ts';
+import { saveHabit } from '#lib/server/repo/habits.ts';
+import { setPinned } from '#lib/server/settings.ts';
+import { habitForm } from '#lib/forms.ts';
+import { GET } from './+server';
+import { load } from '../(app)/q/[habit]/+page.server';
+
+let me: string;
+let snacks: string;
+let reading: string;
+const start = '2020-01-01';
+
+beforeAll(async () => {
+	migrate(db, { migrationsFolder: './drizzle' });
+	me = await createAccount('app-icon-menu', 'correct horse battery');
+	snacks = saveHabit(me, null, habitForm.parse({ name: 'Snacks', direction: 'break', startDate: start, variants: [], schedule: null }), start)!;
+	const v = crypto.randomUUID();
+	reading = saveHabit(me, null, habitForm.parse({ name: 'Read', direction: 'build', startDate: start, variants: [{ id: v, name: 'A', slots: [] }], schedule: { kind: 'interval', every: 1, start, variantId: v } }), start)!;
+	setPinned(me, reading, true);
+	setPinned(me, snacks, true);
+});
+
+const shortcuts = async () => {
+	const res = await (GET as unknown as (e: unknown) => Promise<Response>)({ locals: { account: { id: me } } });
+	return ((await res.json()) as { shortcuts: { name: string; url: string }[] }).shortcuts;
+};
+
+/** Follow a shortcut signed in, as a tap on it does: what it says on Today, from its flash cookie. */
+const follow = (url: string, habit: string) => {
+	const jar: Record<string, string> = {};
+	const event = {
+		locals: { account: { id: me } },
+		params: { habit },
+		url: new URL(`http://x${url}`),
+		cookies: { get: (k: string) => jar[k], set: (k: string, v: string) => (jar[k] = v) }
+	};
+	try {
+		(load as unknown as (e: unknown) => unknown)(event);
+	} catch (thrown) {
+		expect(thrown).toMatchObject({ status: 303, location: '/' });
+	}
+	const raw = Object.values(jar)[0];
+	return raw ? (JSON.parse(raw) as { kind: string; text: string; slip?: string }) : null;
+};
+
+describe('the app icon menu', () => {
+	it('opens a habit to build as its quick log', async () => {
+		expect((await shortcuts()).find((s) => s.url.startsWith(`/q/${reading}`))).toMatchObject({ name: 'Log Read', url: `/q/${reading}` });
+	});
+
+	it('logs a slip for a pinned habit to break, with what Undo needs', async () => {
+		const s = (await shortcuts()).find((x) => x.url.startsWith(`/q/${snacks}`))!;
+		expect(s.name).toBe('Log a slip: Snacks');
+		const said = follow(s.url, snacks);
+		const slips = db.select().from(slip).where(eq(slip.habitId, snacks)).all();
+		expect(slips).toHaveLength(1);
+		expect(said).toMatchObject({ kind: 'did', slip: slips[0].id });
+		expect(said?.text).toContain('Snacks: slip logged');
+	});
+});

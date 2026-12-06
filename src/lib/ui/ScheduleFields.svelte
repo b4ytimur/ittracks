@@ -50,6 +50,17 @@
 	const many = $derived(variants.length > 1);
 	const shown = $derived(isPlainKind(kind));
 
+	/** Fixed weekdays with one Variant: a day on or off. */
+	function toggleDay(d: number) {
+		if (value.kind !== 'weekly' || !variants[0]) return;
+		const days = { ...value.days };
+		if (days[d]) delete days[d];
+		else days[d] = variants[0].id;
+		value.days = days;
+	}
+	/** The schedule's own start shows once it is asked for, or once it is another day than Started on. */
+	let ownDay = $state(false);
+
 	function toggleWeekday(d: number) {
 		if (value.kind !== 'rotation') return;
 		value.weekdays = value.weekdays.includes(d) ? value.weekdays.filter((x) => x !== d) : [...value.weekdays, d].sort();
@@ -74,6 +85,16 @@
 	const rotating = $derived(value.kind === 'rotation' ? variants.filter((v) => inRotation(v.id) || !subset) : []);
 </script>
 
+{#snippet ownStart(words: string)}
+	{#if showStart && 'start' in value}
+		{#if ownDay || value.start !== start}
+			<label>{words} <input class="w-text" type="date" bind:value={value.start} /></label>
+		{:else}
+			<p class="meta muted">Counted from the day it started. <button type="button" class="link" onclick={() => (ownDay = true)}>Count from another day</button></p>
+		{/if}
+	{/if}
+{/snippet}
+
 <label
 	>{label}
 	<select value={kind} onchange={(e) => pick(e.currentTarget.value)}>
@@ -85,7 +106,14 @@
 	</select>
 </label>
 
-{#if shown && value.kind === 'weekly'}
+{#if shown && value.kind === 'weekly' && !many}
+	<!-- One Variant: a day is on or off. -->
+	<div class="chips" role="group" aria-label="Days it is on">
+		{#each weekdayNames as day, d (day)}
+			<button type="button" class="toggle" aria-pressed={!!value.days[d]} onclick={() => toggleDay(d)}>{day}</button>
+		{/each}
+	</div>
+{:else if shown && value.kind === 'weekly'}
 	{#each weekdayNames as day, d (day)}
 		<div class="row">
 			<span style="width: 3rem">{day}</span>
@@ -103,7 +131,7 @@
 				aria-label="Variant on {day}"
 			>
 				<option value="">Rest</option>
-				{#each variants as v (v.id)}<option value={v.id}>{many ? v.name : 'Do it'}</option>{/each}
+				{#each variants as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
 			</select>
 		</div>
 	{/each}
@@ -121,8 +149,8 @@
 {:else if shown && value.kind === 'interval'}
 	<div class="row">
 		<label>Every N days <input class="w-num" type="number" min="1" max="365" bind:value={value.every} /></label>
-		{#if showStart}<label class="grow">Starting <input type="date" bind:value={value.start} /></label>{/if}
 	</div>
+	{@render ownStart('Counted from')}
 {:else if shown && value.kind === 'rotation'}
 	<label
 		>Rotate by
@@ -161,14 +189,14 @@
 			<label style="color: var(--ink)"><input type="radio" bind:group={value.onMiss} value="skip" /> Skip ahead to the next Variant</label>
 		</fieldset>
 	{:else}
-		<div class="chips" role="group" aria-label="Training days">
+		<div class="chips" role="group" aria-label="Days it is on">
 			{#each weekdayNames as day, d (day)}
 				<button type="button" class="toggle" aria-pressed={value.weekdays.includes(d)} onclick={() => toggleWeekday(d)}>{day}</button>
 			{/each}
 		</div>
 		<p class="muted">Variants take turns week by week, in the order listed above.</p>
 	{/if}
-	{#if showStart}<label>Starting <input type="date" bind:value={value.start} /></label>{/if}
+	{@render ownStart('Rotation starts on')}
 {/if}
 
 {#if shown && (value.kind === 'frequency' || value.kind === 'interval') && many}

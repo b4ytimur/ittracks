@@ -6,17 +6,22 @@ A habit is either:
 - **Track: just keep a log, nothing done or missed.** Weight, mood, sleep, money spent. See [Trackers](#trackers).
 - **Break: something to stop, with a slip counter.** It has no schedule. You log slips, and the counter shows days since the last one.
 
-Once a habit has logs, you can't switch it between build and break: build habits keep days and break habits keep slips, so switching would hide one or the other. Make a new habit instead. Build and Track keep the same days, so you can switch between them at any time.
+Once a habit has logs, you can't switch it between build and break: build habits keep days and break habits keep slips, so switching would hide one or the other. Under **Kind**, **a copy to break** (or **to build**) opens a new habit made from it the other way round. Build and Track keep the same days, so you can switch between them at any time.
 
 ## Create a habit
 
 Go to **Habits → New habit**. You choose how to start:
 
 - **Pick a ready-made habit**: opens the [Gallery](templates.md#the-gallery).
-- **Build it step by step**: four short steps (what you do, which days, when, and a check).
+- **Build it step by step**: four short steps, each with a line on what it does. A habit to build or track goes through **What** (its name, kind, Area and Tasks), **Days**, **When and where**, and **Check**. A habit to break goes through **What** (its name and **Counting from**), **Instead** (what you do when the urge comes, and the feelings you can log with a slip), **Limit and cost**, and **Check**. Check says what you made in words, and offers **Start small**: an easy Minimum that still counts.
 - **Copy one of my habits**: starts from a copy.
-- **Start blank in the full editor**: every option on one page.
+- **Make a group or routine**: **A group** or **A routine**, a habit that holds other habits. See [Groups and routines](groups-and-routines.md).
+- **Start blank in the full editor**: every option on one page. A new habit's **Kind** (Build, Track or Break) stands open right under its name, with its days.
 - **Start a daily journal**: see [Notes and journal](notes-and-journal.md#journal).
+
+Once saved, a new habit opens on its own page, which says it was made and offers **Add another like it** (a copy to change), and for a group or routine **+ New habit inside**. Everything else, such as Levels or a reminder, is added there.
+
+A habit made with **+ New habit inside** on a group's or routine's page starts inside it; inside a routine it follows the routine's days to begin with. Only what can sit there is offered: a group goes in another group but not in a routine, and **Copy one of my habits** lists no tracker or habit to break, as nothing on those is judged.
 
 To skip this choice and always open the full editor, untick **Ask how to start** in **Settings → New habits**. Which lines a new habit starts with is chosen at the end of its page, and of any habit's page, under the fold **On every new habit**: press the ones you want there from the start. It is kept per kind (habits, groups, trackers, habits you break).
 
@@ -27,19 +32,21 @@ A habit's page is one page of lines. Each line says what it means ("Weekly on Mo
 - What you change saves by itself, with **Undo** in the line above the tabs.
 - A change that would rewrite past days (the days, the start, Levels, the streak, a limit, what it sits inside) waits: the line says **not saved**, what it was and what saving does, with **Save** and **Cancel**. Left unsaved, it is kept on your device and is there when you come back. Its Undo puts back exactly what it replaced; what you logged since stays. It can be taken back for a day, as long as the habit wasn't changed again.
 - If another device changed the same line in the meantime, nothing is saved over it: choose **Show it** or **Keep mine**.
-- Lines that hold nothing aren't shown: add them with the buttons at the end.
+- Lines that hold nothing aren't shown: add them with the **+** buttons at the end. Point at one, or move to it with the keyboard, and the line under them says what it adds.
 - Tasks and Variants are moved by their ⠿ handle, with the mouse, a finger or the arrow keys.
+- A problem with a line, such as a weekly plan with no day picked, is said in that line while it is open, and at the end of the page while it is closed.
+- The first time you open a habit's page, a short tour says how it works. Small hints stand beside a thing until you use it or press **Got it**; **Settings → Hints** brings them back or turns them off.
 
 ## What you do: Variants, Slots and targets
 
 When a habit's page shows more than one section, each heading has a ⠿: drag it, use the arrow keys on it, or tap it for **Move up** and **Move down**. The order is the same on every habit of that kind (build habits, groups, trackers, habits you break), with Undo. While it isn't the order they came in, the page's ⋯ has **Reset section order**, also with Undo.
 
-A build habit holds one or more **Variants**. Most habits have one. Add more with **+ Another Variant (for A/B plans)** when you alternate plans, like Push day A and Pull day B. Each Variant can be renamed, moved, duplicated or removed. One you logged something on is archived instead: past days keep it, and **Bring back** stands under the list.
+A build habit holds one or more **Variants**. Most habits have one. Add more with **+ Another Variant (for A/B plans)** when you alternate plans, such as an easy and a full version. A new Variant takes the first letter no Variant has (A, B, C…), archived ones included. Each Variant can be renamed, moved, duplicated or removed. One you logged something on is archived instead: past days keep it, and **Bring back** stands under the list. When the days bring up only one of several Variants, a hint says to set them under **Days**.
 
 Each Variant holds **Slots**, one per thing you log:
 
-- **+ Task** puts a fixed Task from your [Library](tasks.md) in the Slot. Pick **+ New Task…** in the list to make one on the spot from a Task type.
-- **+ Auto-filled** picks a Task for you each time from tags you choose. See [auto-filled slots](tasks.md#auto-filled-slots).
+- **+ Task** adds a Slot with no Task picked yet, its list in focus: pick a Task from your [Library](tasks.md). Tasks this habit already uses come first; with many Tasks, **Find a Task** narrows the list. Pick **+ New Task…** to make one there from a Task type: **Enter** makes it, **Esc** lets it go. With an empty Library the button is **+ New Task**. A Slot is kept once it has a Task.
+- **+ Auto-filled** picks a Task for you each time from tags you choose, and says how many Library Tasks its rule matches as you set it. It shows once your Tasks have tags; until then a line points to the Library. See [auto-filled slots](tasks.md#auto-filled-slots).
 
 For each Slot you can set:
 
@@ -56,16 +63,16 @@ See [Schedules](schedules.md). **Started on** is the first day that can be logge
 
 Optional. A clear time and place make a habit easier to start.
 
-- **Time**, or **Or part of the day** (one or the other, not both).
-- **Where**, such as "in the park".
-- **After**: **Another habit** or **Something else I do** ("I pour my morning coffee"). This stacks the habit after something you already do.
-- **Reminder** is a line of its own. **Remind me** sends a push notification at the habit's time, or when its part of the day starts, or at a **Time of its own**. **What it says** replaces its words, and you pick what it offers besides **Done**: **Minimum** (with Levels) and **Snooze 30 min**. It comes once a day; move its time later after it came, and it comes again at the new time. This device's permission stands in the same line; **Settings → Reminders** lists every habit's reminder.
+- **Time**, or **Or part of the day** (one or the other, not both). Part of the day shows once you have parts of the day in **Settings → Parts of the day**; until then the line points there.
+- **Where**, such as "in the kitchen".
+- **After**: **Another habit** or **Something else I do** ("after lunch"). This stacks the habit after something you already do.
+- **Reminder** is a line of its own. **Remind me** sends a push notification at the habit's time, or when its part of the day starts, or at a **Time of its own**. **What it says** replaces its words; until you write some, the box shows what it says now. You pick what it offers besides **Done**: **Minimum** (with Levels) and **Snooze 30 min**. It comes once a day; move its time later after it came, and it comes again at the new time. This device's permission stands in the same line; **Settings → Reminders** lists every habit's reminder.
 
 Push needs HTTPS (or `localhost`). On iPhone and iPad it works only after adding the app to the Home Screen.
 
 ## Levels
 
-Tick **Use levels** to give the habit a two-minute **Minimum**, your **Target**, and a **Stretch**, each with a short description ("Put on running shoes", "Run 5 km", "Run 10 km"). Then set numbers per level in each Slot. On Today, the habit's **⋯** offers **Minimum**, **Target** and **Stretch** next to its button. Whether a Minimum day keeps the streak alive is a [streak setting](streaks.md#a-day-that-falls-short).
+Tick **Use levels** to give the habit a two-minute **Minimum**, your **Target**, and a **Stretch**, each with a short description ("1 page", "10 pages", "30 pages"). Then set numbers per level in each Slot, under **What you do**. On Today, the habit's **⋯** offers **Minimum**, **Target** and **Stretch** next to its button. Whether a Minimum day keeps the streak alive is a [streak setting](streaks.md#a-day-that-falls-short).
 
 ## Streak settings
 
@@ -73,19 +80,21 @@ Under **+ Streak and days you don't log**: how the streak counts, whether a shor
 
 ## More ways to make it stick (optional)
 
-- **Pair it with something you enjoy**: a treat to pair with the habit. Tick **Save it as a treat for after the habit is done** to keep it for afterwards.
-- **Prepare the day before**: steps shown on Today the day before the habit is due ("Lay out gym clothes").
-- **Reward**: **Celebrate when I finish** with your own message, and **Fill a jar toward a reward**: a pretend jar that adds an amount each time ("2 € toward new running shoes").
-- **Progression**: **Suggest raising my targets when I keep hitting them**. After a number of logs in a row at Target or better, Today offers to raise them by a percentage or by steps (each field's own +/− step). Press **Raise** or **Not yet**. Nothing changes until you accept, and past logs keep the targets they aimed for.
+Each comes with its **+** button at the end of the page.
+
+- **+ Treat**: something you enjoy to pair with the habit. Tick **Save it as a treat for after the habit is done** to keep it for afterwards.
+- **+ The day before**: steps shown on Today the day before the habit is due ("Fill the water bottle").
+- **+ Celebrate and jar**: **Celebrate when I finish** with your own message, and **Fill a jar toward a reward**: a pretend jar that adds an amount each time, toward something you name. A new jar, like a new cost, starts in the currency of your browser's language; change the unit to anything.
+- **+ Raise targets**: after a number of logs in a row at Target or better, Today offers to raise them by a percentage or by steps (each field's own +/− step). Press **Raise** or **Not yet**. Nothing changes until you accept, and past logs keep the targets they aimed for. It needs a number target on a Task; until there is one, a hint says so.
 
 Also on the page:
 
-- **Reframe**: a line to see on the card ("I get to do this today").
-- **Identity**: who this habit makes you ("I am a runner"). The **Identities** page lists them: tap a sentence to change it, drag its ⠿ (or tap it for **Move up** and **Move down**) to put them in your order, **Delete** one, or add one in the slot at the end. Each change has Undo, and deleting one keeps its habits. Each row says in words what stands for it. Nothing about identities is said when you log; an identity's line on Today is off for new accounts (a row opened with **›** on Today has **Show** for it).
+- **+ Reframe**: a line to see on the card ("I get to do this today").
+- **+ Identity**: who this habit makes you ("I am a learner"). The **Identities** page lists them: tap a sentence to change it, drag its ⠿ (or tap it for **Move up** and **Move down**) to put them in your order, **Delete** one, or add one in the slot at the end. Each change has Undo, and deleting one keeps its habits. Each row says in words what stands for it. Nothing about identities is said when you log; an identity's line on Today is off for new accounts (a row opened with **›** on Today has **Show** for it).
 - **Notes**: Markdown. See [Notes and journal](notes-and-journal.md).
-- **One-tap Done on Today (logs your targets)**, for habits with Tasks.
-- **In the app icon's menu**: the habit appears when you long-press the app icon. The menu holds four.
-- The habit's **quick-log link**. See [Integrations](integrations.md#quick-log-links).
+- **+ One-tap Done**: Done on Today logs your targets in one tap, for habits with Tasks.
+- **In the app icon's menu**: the habit appears when you long-press the app icon. Tapping it opens its quick log for today; for a habit to break it logs one slip, with Undo on Today. The menu holds four.
+- The habit's **quick-log link**: `?go=1` logs "same as last time"; for a habit to break, `?value=1` logs a slip and `?craving=1` a craving you resisted. See [Integrations](integrations.md#quick-log-links).
 
 Features you never use can be hidden app-wide in **Settings → Features**. See [Views](views-and-edit-mode.md#switch-features-off).
 
@@ -105,16 +114,16 @@ Switching a habit to Track keeps everything you logged, takes away its misses, a
 A break habit shows the days since your last slip. Log a slip whenever it happens and the counter goes back to 0.
 
 - **Counting from**: the day the counter starts.
-- **If-then plan**: "If I want a cigarette, then I will do 10 push-ups", or pick one of your build habits to do instead.
-- **Slip triggers**: feelings you can pick when you log a slip. Today shows which ones come up most. Renaming a feeling renames it in past slips too; removing one that past slips used archives it.
-- **Cost**: tick **Show what slips cost and what staying clean saves**. Set the **Cost per slip**, a **Unit** (€, kcal, min) and, optionally, **Slips a day before you started**, so Today can show the money saved. Money saved uses today's price for every day, so a new price changes past savings.
-- **Reduce instead of quitting**: tick **Allow up to a limit**. Set **Up to** N **per** day or week. The counter then shows days (or weeks) in a row within the limit. Tick **Lower the limit over time** to drop it **By** N **Every** week or month, **Down to** a floor. A changed limit applies from today; past days keep the limit they had.
+- **+ Instead**: "If I reach for my phone, then I will take three slow breaths", or pick one of your build habits to do instead.
+- **Feelings**: feelings you can pick when you log a slip. Today shows which ones come up most. Renaming a feeling renames it in past slips too; removing one that past slips used archives it.
+- **+ Cost**: set the **Cost per slip**, a **Unit** (it starts in the currency of your browser's language; any word works, such as min or points) and, optionally, **Slips a day before you started**, so Today can show what staying clear saves. Money saved uses today's price for every day, so a new price changes past savings.
+- **Limit**, to cut down instead of quitting: tick **Allow up to a limit**. Set **Up to** N **per** day or week. The counter then shows days (or weeks) in a row within the limit. Tick **Lower the limit over time** to drop it **By** N **Every** week or month, **Down to** a floor. A changed limit applies from today; past days keep the limit they had.
 
 Logging slips and resisted cravings is covered in [Logging](logging.md#slips-and-cravings).
 
 ## Archive, delete, duplicate
 
-- **Archive** hides the habit from Today and keeps its history. **Unarchive** brings it back. You can also archive from a habit's **⋯** on the [Habits page](views-and-edit-mode.md#habits).
+- **Archive**, in the page's **⋯**, hides the habit from Today and keeps its history, at once, with **Undo** in the band. The page stays and says it is archived. **Unarchive** brings it back. You can also archive from a habit's **⋯** on the [Habits page](views-and-edit-mode.md#habits).
 - **Delete** removes the habit and its history, with no question. **Undo** in the band brings it back. Until a day later it also waits among archived habits (**and the archived** in the Habits sentence) and on its own page, with **Put back**; then it goes for good with its logs.
 - **Duplicate** opens a copy in the editor.
 - **Share as template** downloads a file others can import. See [Templates](templates.md).

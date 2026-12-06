@@ -1,7 +1,7 @@
 // The schedule editor's rules, shared by the habit's own schedule and each of its phases.
 import { describe, expect, it } from 'vitest';
-import { addPhase, fitVariants, phaseDates, plainOfKind, removePhase, savedPlain, type PhaseRow } from './schedule';
-import { describeSchedule } from '../describe';
+import { addPhase, dependsOnLogs, fitVariants, nextDays, nextVariantName, phaseDates, plainOfKind, removePhase, savedPlain, type PhaseRow } from './schedule';
+import { describeAsks, describeSchedule } from '../describe';
 import type { ScheduleForm } from '../forms';
 
 const A = { id: 'a', name: 'Ramp-up' };
@@ -85,5 +85,50 @@ describe('schedule editor', () => {
 		const same = [{ id: 'x', name: 'Upper A' }, { id: 'y', name: 'Lower A' }, { id: 'z', name: 'Upper B' }];
 		expect(describeSchedule({ kind: 'follow', variantId: 'x', on: null, map: { la: 'y', ub: 'z' } }, parent, same)).toBe('Whenever Gym day is due, with the Variant of the same name');
 		expect(describeSchedule({ kind: 'follow', variantId: 'h', on: null }, parent, own)).toBe('Whenever Gym day is due');
+	});
+
+	it('names a new Variant with a letter no Variant has, the archived ones too, then by number', () => {
+		expect(nextVariantName([])).toBe('A');
+		expect(nextVariantName(['A', 'B', 'C'])).toBe('D');
+		// B was removed: the next one is B again, never a second C.
+		expect(nextVariantName(['A', 'C'])).toBe('B');
+		expect(nextVariantName(['a', ' b '])).toBe('C');
+		const all = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
+		expect(nextVariantName(all)).toBe('Variant 27');
+		expect(nextVariantName([...all, 'Variant 27'])).toBe('Variant 28');
+	});
+
+	it('says the next days a schedule brings up, each as if done, before it is saved', () => {
+		// 2026-12-07 is a Monday.
+		const weekly = { kind: 'weekly' as const, days: { '0': 'a', '2': 'a', '4': 'a' } };
+		expect(nextDays(weekly, '2026-12-07')).toEqual([
+			{ date: '2026-12-07', variantId: 'a' },
+			{ date: '2026-12-09', variantId: 'a' },
+			{ date: '2026-12-11', variantId: 'a' }
+		]);
+		// No day picked: nothing comes, and that is said.
+		expect(nextDays({ kind: 'weekly', days: {} }, '2026-12-07')).toEqual([]);
+		// A rotation waits for its Variant: done each time, it takes turns with its rest days.
+		const rot = { kind: 'rotation' as const, step: 'variant' as const, onMiss: 'wait' as const, weekdays: [], start: '2026-12-07', order: [{ variantId: 'a', restDays: 1 }, { variantId: 'b', restDays: 1 }] };
+		expect(nextDays(rot, '2026-12-07')?.map((d) => `${d.date} ${d.variantId}`)).toEqual(['2026-12-07 a', '2026-12-09 b', '2026-12-11 a']);
+		expect(nextDays({ kind: 'interval', every: 3, start: '2026-12-01', variantId: 'a' }, '2026-12-07')?.map((d) => d.date)).toEqual(['2026-12-07', '2026-12-10', '2026-12-13']);
+		// Any days of the week, a group, following a routine: no days of their own to show.
+		expect(nextDays({ kind: 'frequency', times: 3, period: 'week', variantId: 'a' }, '2026-12-07')).toBeNull();
+		expect(nextDays({ kind: 'group', target: null, minimum: null }, '2026-12-07')).toBeNull();
+		expect(nextDays(null, '2026-12-07')).toBeNull();
+		// What is logged moves a rotation by Variant and N a week, so a habit with logs shows no plan for them.
+		expect(dependsOnLogs(rot)).toBe(true);
+		expect(dependsOnLogs(weekly)).toBe(false);
+		expect(dependsOnLogs({ kind: 'phases', start: '2026-12-07', phases: [{ length: null, unit: 'week', schedule: rot }] })).toBe(true);
+	});
+
+	it('says common weekly sets the way the quick buttons name them', () => {
+		const days = (ds: number[]) => ({ kind: 'weekly' as const, days: Object.fromEntries(ds.map((d) => [String(d), 'a'])) });
+		expect(describeSchedule(days([0, 1, 2, 3, 4, 5, 6]))).toBe('Every day');
+		expect(describeSchedule(days([0, 1, 2, 3, 4]))).toBe('Weekdays');
+		expect(describeSchedule(days([5, 6]))).toBe('Weekends');
+		expect(describeSchedule(days([0, 2, 4]))).toBe('Weekly on Mon, Wed, Fri');
+		expect(describeAsks(days([0, 1, 2, 3, 4]))).toBe('Asks on weekdays');
+		expect(describeAsks(days([0, 1, 2, 3, 4, 5, 6]))).toBe('Asks every day');
 	});
 });

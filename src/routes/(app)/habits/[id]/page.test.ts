@@ -49,10 +49,14 @@ const data = (more: Record<string, unknown> = {}) => ({
 	archivedVariants: [],
 	hasLogs: false,
 	types: [],
+	movable: [],
+	taskTags: [],
+	make: null,
+	justAdded: null,
 	...more
 });
-const html = (d: Record<string, unknown>) =>
-	(render as (c: unknown, o: { props: Record<string, unknown> }) => { body: string })(Editor, { props: { data: data(d), form: null, onreset: () => {} } }).body.replace(/<!--.*?-->/g, '');
+const html = (d: Record<string, unknown>, openLines: string[] = []) =>
+	(render as (c: unknown, o: { props: Record<string, unknown> }) => { body: string })(Editor, { props: { data: data(d), form: null, onreset: () => {}, openLines } }).body.replace(/<!--.*?-->/g, '');
 const grips = (b: string) => b.match(/aria-label="Move [^"]+"/g) ?? [];
 
 describe("A habit's page", () => {
@@ -91,5 +95,90 @@ describe("A habit's page", () => {
 		expect(b).toMatch(/<details class="disclosure new-lines[^"]*"><summary class="meta"><span class="chev" aria-hidden="true">›<\/span>On every new habit<\/summary>/);
 		expect(b).toMatch(/<button type="button" class="toggle" aria-pressed="false">Levels<\/button>/);
 		expect(html({ habit: habit({ direction: 'break', variants: [], schedule: null }) })).toContain('</span>On every new habit you break</summary>');
+	});
+});
+
+describe('Building a habit by hand', () => {
+	const isNew = { isNew: true, id: 'new', habit: habitForm.parse({ name: 'x', direction: 'build', startDate: '2026-11-27', variants: [], schedule: { kind: 'group', target: null, minimum: null } }) };
+	const fresh = { ...isNew, habit: { ...isNew.habit, name: '', schedule: null } };
+	it('asks what kind of habit it is right under its name, open, on a new habit', () => {
+		const b = html(fresh);
+		const name = b.indexOf('id="line-name"');
+		const kind = b.indexOf('id="line-kind"');
+		expect(kind).toBeGreaterThan(name);
+		expect(kind).toBeLessThan(b.indexOf('id="line-days"'));
+		expect(b).toMatch(/<legend class="muted">Kind<\/legend>/);
+		// Once, never again under About.
+		expect(b.match(/id="line-kind"/g)).toHaveLength(1);
+	});
+	it('offers a group or a routine on the start page, keeping the habit it goes inside', () => {
+		const g = { id: 'g1', name: 'Morning', archived: false, startDate: '2026-11-01', holds: 2, routine: true, rotates: false, variants: [] };
+		const b = html({ ...fresh, mode: 'choose', groups: [g], habit: { ...fresh.habit, parentId: 'g1' } });
+		expect(b).toContain('Make a group or routine');
+		expect(b).toContain('href="?make=routine&amp;parent=g1"');
+		expect(b).toContain('href="?mode=guided&amp;parent=g1"');
+		expect(b).toContain('It goes inside Morning.');
+		// The Gallery can't put a habit inside one.
+		expect(b).not.toContain('href="/gallery"');
+		// A group can't sit in a routine: no way to make one there, and one line says why.
+		expect(b).not.toContain('?make=group');
+		expect(b).toContain("Morning is a routine, so a group can't go inside it for now.");
+		const inGroup = html({ ...fresh, mode: 'choose', groups: [{ ...g, id: 'g2', routine: false }], habit: { ...fresh.habit, parentId: 'g2' } });
+		expect(inGroup).toContain('href="?make=group&amp;parent=g2"');
+	});
+	it('copies into a group or routine only the habits that can sit in it', () => {
+		const g = { id: 'g1', name: 'Morning', archived: false, startDate: '2026-11-01', holds: 2, routine: true, rotates: false, variants: [] };
+		const habits = [
+			{ id: 'a', name: 'Read', direction: 'build', kind: 'build' },
+			{ id: 'b', name: 'Health', direction: 'build', kind: 'group' },
+			{ id: 'c', name: 'Weight', direction: 'build', kind: 'track' },
+			{ id: 'd', name: 'Snacks', direction: 'break', kind: 'break' }
+		];
+		const copies = (b: string) => [...b.matchAll(/href="\?from=(\w)(?:&amp;parent=(\w+))?"/g)].map((m) => `${m[1]}${m[2] ? `>${m[2]}` : ''}`);
+		expect(copies(html({ ...fresh, mode: 'choose', habits, groups: [g], habit: { ...fresh.habit, parentId: 'g1' } }))).toEqual(['a>g1']);
+		expect(copies(html({ ...fresh, mode: 'choose', habits, groups: [{ ...g, routine: false }], habit: { ...fresh.habit, parentId: 'g1' } }))).toEqual(['a>g1', 'b>g1']);
+		expect(copies(html({ ...fresh, mode: 'choose', habits }))).toEqual(['a', 'b', 'c', 'd']);
+	});
+	it('steps through a habit to break by what it is, instead, and its limit', () => {
+		const b = html({ ...fresh, mode: 'guided', habit: habitForm.parse({ name: 'x', direction: 'break', startDate: '2026-11-27', variants: [], schedule: null }) });
+		expect(b).toMatch(/1\. What<\/button>.*2\. Instead<\/button>.*3\. Limit and cost<\/button>.*4\. Check<\/button>/s);
+		expect(html({ ...fresh, mode: 'guided' })).toMatch(/2\. Days<\/button>.*3\. When and where<\/button>/s);
+	});
+	it('says it was just made at the top, and a routine just made holds habits before anything is inside', () => {
+		const inside = 'href="/habits/new?parent=h1">+ New habit inside';
+		const b = html({ justAdded: 'routine' });
+		expect(b).toContain('Made Gym.');
+		expect(b).toContain(inside);
+		expect(b).not.toContain('data-tour="habit-page"');
+		const plain = html({ justAdded: '' });
+		expect(plain).toContain('Made Gym.');
+		expect(plain).not.toContain(inside);
+		expect(html({})).not.toContain('Made Gym.');
+		expect(html({})).toContain('data-tour="habit-page"');
+	});
+	it('puts a habit to break in the app icon’s menu too, with its own quick links', () => {
+		const b = html({ habit: habit({ direction: 'break', variants: [], schedule: null }) });
+		expect(b).toContain("In the app icon's menu (long-press the icon; a tap logs a slip)");
+		expect(b).toContain('<code>?craving=1</code>');
+	});
+	it('leaves out + Auto-filled until the Library has tags, and says where they come from', () => {
+		const b = html({ tasks: [{ id: 't1', name: 'Reading' }] });
+		expect(b).not.toContain('+ Auto-filled');
+		expect(b).toContain('href="/library"');
+		expect(html({ tasks: [{ id: 't1', name: 'Reading' }], tags: ['focus'] })).toContain('+ Auto-filled');
+	});
+	it('picks weekdays with chips for one Variant, and shows the days ahead', () => {
+		const b = html({}, ['days']);
+		expect(b).toContain('aria-label="Days it is on"');
+		expect(b).toMatch(/<button type="button" class="toggle" aria-pressed="true">Tue<\/button>/);
+		expect(b).toMatch(/Next due: [^<]+\./);
+	});
+	it('says a weekly plan with no day never comes up, by its line', () => {
+		const b = html({ habit: habit({ schedule: { kind: 'weekly', days: {} } }) }, ['days']);
+		expect(b).toContain('Nothing comes up in the next two months.');
+		expect(b).toContain('Heads up: No day is picked, so it never comes up.');
+	});
+	it('a new group says habits go inside once it is saved', () => {
+		expect(html({ ...isNew, make: 'group' })).toContain('Habits go inside once it is saved');
 	});
 });

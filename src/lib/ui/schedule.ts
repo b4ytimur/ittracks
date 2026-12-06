@@ -1,9 +1,9 @@
 // What the schedule editor does to a schedule, as pure functions: a new schedule of a kind,
 // keeping it in step with the habit's Variants, and phases. The habit page and every phase use
 // the same ScheduleFields component, and both go through these.
-import type { PhaseForm, PlainScheduleForm } from '#lib/forms.ts';
-import type { ISODate } from '#lib/engine/dates.ts';
-import { phaseSpans, type Phases } from '#lib/engine/schedule.ts';
+import type { PhaseForm, PlainScheduleForm, ScheduleForm } from '#lib/forms.ts';
+import { addDays, type ISODate } from '#lib/engine/dates.ts';
+import { dueOn, phaseSpans, type Done, type Phases, type Schedule } from '#lib/engine/schedule.ts';
 
 export type PlainKind = PlainScheduleForm['kind'];
 export const plainKinds: PlainKind[] = ['weekly', 'frequency', 'interval', 'rotation'];
@@ -94,4 +94,42 @@ export function phaseDates(start: ISODate, rows: PhaseForm[]): { from: ISODate |
 		const s = spans.find((x) => x.index === i);
 		return s ? { from: s.from, to: s.to } : { from: null, to: null };
 	});
+}
+
+/** A new Variant's name: the first letter no Variant has (archived ones too), then "Variant 27" and on. */
+export function nextVariantName(names: readonly string[]): string {
+	const taken = new Set(names.map((n) => n.trim().toUpperCase()));
+	for (let i = 0; i < 26; i++) {
+		const letter = String.fromCharCode(65 + i);
+		if (!taken.has(letter)) return letter;
+	}
+	let n = 27;
+	while (taken.has(`VARIANT ${n}`)) n++;
+	return `Variant ${n}`;
+}
+
+/** Whether the days a schedule brings up depend on what was logged: a rotation that waits or skips, N times a week. */
+export function dependsOnLogs(s: ScheduleForm | PlainScheduleForm | null): boolean {
+	if (!s) return false;
+	if (s.kind === 'phases') return s.phases.some((p) => dependsOnLogs(p.schedule));
+	return s.kind === 'frequency' || (s.kind === 'rotation' && s.step === 'variant');
+}
+
+/**
+ * The next days a schedule brings up from `from`, each as if it were done: what the plan looks like ahead, before a
+ * save. Null where it has no days of its own to show: N times a week (any days), a group, following a routine.
+ */
+export function nextDays(s: ScheduleForm | null, from: ISODate, count = 3, look = 62): { date: ISODate; variantId: string }[] | null {
+	if (!s || s.kind === 'group' || s.kind === 'follow' || s.kind === 'frequency') return null;
+	if (s.kind === 'phases' && s.phases.some((p) => p.schedule.kind === 'frequency')) return null;
+	const history: Done[] = [];
+	const out: { date: ISODate; variantId: string }[] = [];
+	for (let i = 0; i < look && out.length < count; i++) {
+		const date = addDays(from, i);
+		const variantId = dueOn(s as Schedule, history, date);
+		if (!variantId) continue;
+		out.push({ date, variantId });
+		history.push({ date, variantId, status: 'done' });
+	}
+	return out;
 }

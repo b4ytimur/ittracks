@@ -1,27 +1,42 @@
+<script lang="ts" module>
+	/**
+	 * Habits made on this visit, with what each was made as ('group', 'routine' or ''). The page says "Made …" the first
+	 * time it opens one; made anew after that (an Undo, a Save, a cancelled change) it doesn't again, and a routine just
+	 * made keeps its rule showing. Written only in the browser.
+	 */
+	const made: Record<string, string> = {};
+</script>
+
 <script lang="ts">
-	import { ex, exList, exLevels } from '#lib/turn.svelte.ts';
+	import { ex, exList, exLevels, turnNow } from '#lib/turn.svelte.ts';
+	import { pick as pickOne } from '#lib/examples.ts';
+	import Hint from '#lib/ui/Hint.svelte';
+	import Tour from '#lib/ui/Tour.svelte';
+	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
+	import type { HintId } from '#lib/hints.ts';
+	import { myCurrency } from '#lib/detail/currency.ts';
 	import { page } from '$app/state';
 	import { deleteHere, goneAt } from '#lib/undelete.ts';
 	import { onMount, tick, untrack } from 'svelte';
-	import { beforeNavigate } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import type { ActionData, PageData } from './$types';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
 	import DeviceReminders from '#lib/settings/DeviceReminders.svelte';
-	import { noReminder, reminderWords } from '#lib/reminder.ts';
-	import { customOrder, everySection, KINDS, LINES_FOR, movedSections, SECTIONS, type Kind, type Section } from '#lib/detail/sections.ts';
+	import { noReminder, reminderBody, reminderWords } from '#lib/reminder.ts';
+	import { customOrder, everySection, fitsIn, KINDS, LINES_FOR, movedSections, SECTIONS, type Kind, type Section } from '#lib/detail/sections.ts';
 	import { saveSetting } from '#lib/settings/save.ts';
 	import * as W from '#lib/detail/words.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import RecordTabs from '#lib/detail/RecordTabs.svelte';
-	import { dismiss, showError, showToast } from '#lib/toast.svelte.ts';
+	import { dismiss, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { deserialize, type SubmitFunction } from '$app/forms';
 	import { enhance } from '#lib/enhance.ts';
 	import type { Snippet } from 'svelte';
 	import type { HabitForm, PlainScheduleForm, ScheduleForm } from '#lib/forms.ts';
 	import OptionList from '#lib/OptionList.svelte';
-	import { describeSchedule, lengthText } from '#lib/describe.ts';
+	import { describeAsks, describeSchedule, lengthText } from '#lib/describe.ts';
 	import FillRuleEditor from './FillRuleEditor.svelte';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import { limitOn, nextDrop } from '#lib/engine/limit.ts';
@@ -30,7 +45,8 @@
 	import { fitFollow, pairByName } from '#lib/engine/follow.ts';
 	import ScheduleFields from '#lib/ui/ScheduleFields.svelte';
 	import EditableList from '#lib/ui/EditableList.svelte';
-	import { addPhase, fitVariants, isPlainKind, phaseDates, plainOfKind, removePhase, savedPlain, type PhaseRow } from '#lib/ui/schedule.ts';
+	import { addPhase, dependsOnLogs, fitVariants, isPlainKind, nextDays, nextVariantName, phaseDates, plainOfKind, removePhase, savedPlain, type PhaseRow } from '#lib/ui/schedule.ts';
+	import type { Issue } from '#lib/rules/core.ts';
 	import { blocked } from '#lib/rules/core.ts';
 	import { checkHabit, habitPast, habitRules } from '#lib/rules/habit.ts';
 	import { lockedNow } from '#lib/rules/history.ts';
@@ -143,9 +159,9 @@
 	const tracker = $derived(h.direction === 'build' && h.scoring === 'track');
 	/** A build habit whose days are judged: what only those have shows on it. */
 	const scored = $derived(h.direction === 'build' && !tracker);
-	/** Following needs a routine to follow. Leaving it switches to a schedule of its own. */
+	/** Following needs a routine to follow. Leaving it switches to the schedule of its own it had last. */
 	$effect(() => {
-		if (kind === 'follow' && !parent?.routine) untrack(() => (kind = 'interval'));
+		if (kind === 'follow' && !parent?.routine) untrack(() => (kind = plain.kind));
 	});
 	/**
 	 * Starting to follow a routine (not the one it already followed when the page opened): its
@@ -171,8 +187,16 @@
 		const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
 		followOn = next.length === all.length ? null : next;
 	}
+	/** Just made, and what as: kept for this visit once the page has said it, so a remount or dropping ?added keeps it. */
+	const madeAs = $derived(typeof data.justAdded === 'string' ? data.justAdded : (made[data.id] ?? null));
+	/**
+	 * A habit with days of its own and no Tasks can hold habits: then it is a routine. One made as a routine shows its
+	 * rule from the start, before anything is inside it.
+	 */
+	const canHold = $derived(scored && kind !== 'group' && !h.variants.some((v) => v.slots.length));
+	const ruleShown = $derived(isRoutine || (canHold && (data.make === 'routine' || madeAs === 'routine' || groupTarget !== null || groupMinimum !== null)));
 	/** A routine's rule, kept with its schedule only when it isn't the default (all, no Minimum). */
-	const routineRule = $derived(isRoutine && (groupTarget !== null || groupMinimum !== null) ? { rollup: { target: groupTarget, minimum: groupMinimum } } : {});
+	const routineRule = $derived(ruleShown && (groupTarget !== null || groupMinimum !== null) ? { rollup: { target: groupTarget, minimum: groupMinimum } } : {});
 
 	/**
 	 * A new start date for the habit. The schedule's own start follows: along with it when the
@@ -278,14 +302,15 @@
 			method: 'POST',
 			body,
 			headers: { 'x-sveltekit-action': 'true' }
-		});
+		}).catch(() => null);
+		if (!res) return void (identityError = 'The identity wasn’t added: the server didn’t answer. Try again.');
 		const r = deserialize(await res.text());
 		if (r.type === 'success' && r.data) {
 			const { identityId, statement } = r.data as { identityId: string; statement: string };
 			identities.push({ id: identityId, statement });
 			h.identityIds = [...h.identityIds, identityId];
 			newIdentity = '';
-		} else identityError = 'Could not add that identity.';
+		} else identityError = (r.type === 'failure' && (r.data as { error?: string } | undefined)?.error) || 'The identity wasn’t added. Try again in a moment.';
 	}
 
 	function setTarget(map: Record<string, number>, metricId: string, value: string) {
@@ -305,7 +330,8 @@
 	/** "Today's limit: 10. Drops to 9 on Fri 27 Nov." A changed limit applies from today. */
 	const limitPreview = $derived.by(() => {
 		if (!h.limit) return '';
-		const today = new Date().toLocaleDateString('en-CA');
+		// The account's today, which follows its day start and timezone; not this device's date.
+		const today = data.today;
 		const saved = data.habit.limit;
 		const unchanged =
 			saved &&
@@ -322,8 +348,10 @@
 
 	// Text typed into "add" boxes but not added yet still counts when saving.
 	const pendingPrep = $derived(newPrep.trim() && !h.prep.includes(newPrep.trim()) ? [newPrep.trim()] : []);
+	/** The Variants as they are saved: a Slot with neither a Task nor a fill rule waits here until it has one. */
+	const filled = $derived(h.variants.map((v) => ({ ...v, slots: v.slots.filter((x) => x.taskId || x.fillRule) })));
 	// ----- Conflict rules (src/lib/rules): what is blocked right now, and why -----
-	const ruleForm = $derived({ ...h, schedule, cue } as HabitForm);
+	const ruleForm = $derived({ ...h, variants: filled, schedule, cue } as HabitForm);
 	const ruleCheck = $derived(checkHabit(ruleForm));
 	const timeBlock = $derived(blocked(habitRules, ruleForm, 'cue.time', {}));
 	const rangeBlock = $derived(blocked(habitRules, ruleForm, 'cue.range', {}));
@@ -334,9 +362,12 @@
 	const payload = $derived(
 		JSON.stringify({
 			...h,
+			variants: filled,
 			schedule,
 			cue,
 			pinned,
+			// Made as a group or routine: its page opens ready to put habits inside.
+			make: data.make,
 			scheduleApplies: scheduleEdited ? scheduleApplies : 'today',
 			prep: [...h.prep, ...pendingPrep]
 		})
@@ -348,6 +379,7 @@
 		const v = h.variants[0]?.id;
 		if (!v) return;
 		const days = (ds: number[]) => Object.fromEntries(ds.map((d) => [String(d), v]));
+		if (p === 'daily' && presetOn === 'daily') return;
 		if (p === 'daily') plain = { kind: 'weekly', days: days([0, 1, 2, 3, 4, 5, 6]) };
 		else if (p === 'weekdays') plain = { kind: 'weekly', days: days([0, 1, 2, 3, 4]) };
 		else if (p === 'mwf') plain = { kind: 'weekly', days: days([0, 2, 4]) };
@@ -364,6 +396,8 @@
 	}
 	const presetOn = $derived.by((): Preset | null => {
 		if (kind !== plain.kind) return null;
+		// A new habit starts every day, as every 1 day.
+		if (plain.kind === 'interval' && plain.every === 1) return 'daily';
 		if (plain.kind === 'frequency' && plain.times === 3 && plain.period === 'week') return 'three';
 		if (plain.kind === 'rotation' && plain.step === 'variant' && h.variants.length === 2) return 'ab';
 		if (plain.kind !== 'weekly') return null;
@@ -381,11 +415,13 @@
 	let newTaskError = $state('');
 	async function createTask(s: Slot) {
 		newTaskError = '';
+		if (!newTaskName.trim()) return void (newTaskError = 'Name the Task first.');
 		const body = new FormData();
 		body.set('name', newTaskName);
 		body.set('type', newTaskType);
 		body.set('areaId', h.areaId ?? '');
-		const res = await fetch('?/quickTask', { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
+		const res = await fetch('?/quickTask', { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } }).catch(() => null);
+		if (!res) return void (newTaskError = 'The Task wasn’t made: the server didn’t answer. Try again.');
 		const r = deserialize(await res.text());
 		if (r.type === 'success' && r.data?.newTask) {
 			const t = r.data.newTask as { id: string; name: string; repeats: boolean; metrics: { id: string; name: string; unit: string; step: number; less?: boolean }[] };
@@ -396,12 +432,21 @@
 			s.fillRule = null;
 			newTaskFor = null;
 			newTaskName = '';
-		} else newTaskError = 'Could not create that Task.';
+			tick().then(() => document.getElementById(`slot-task-${s.id}`)?.focus());
+		} else newTaskError = (r.type === 'failure' && (r.data as { taskError?: string } | undefined)?.taskError) || 'The Task wasn’t made. Try again in a moment.';
+	}
+	/** Not making a Task after all: a Slot made only for it goes too, so no empty one is left. */
+	function cancelTask(s: Slot, slots: Slot[]) {
+		newTaskFor = null;
+		newTaskError = '';
+		if (!s.taskId && !s.fillRule) slots.splice(slots.indexOf(s), 1);
 	}
 
+	/** Every Variant's name, the archived ones too, so a new one gets one of its own. */
+	const variantNames = () => [...h.variants, ...archivedVariants].map((v) => v.name);
 	function duplicateVariant(vi: number) {
 		const v = h.variants[vi];
-		const letter = String.fromCharCode(65 + h.variants.length);
+		const letter = nextVariantName(variantNames());
 		h.variants.splice(vi + 1, 0, {
 			id: crypto.randomUUID(),
 			name: `${v.name} copy`.slice(0, 120) || letter,
@@ -420,7 +465,8 @@
 		document.querySelector('#habit-form .save-error')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
 	};
 
-	const guidedSteps = ['What', 'When', 'Cue', 'Check'];
+	/** Step by step: a habit to build or track is what, its days, when and where; one to break is what, instead, its limit. */
+	const guidedSteps = $derived(h.direction === 'break' ? ['What', 'Instead', 'Limit and cost', 'Check'] : ['What', 'Days', 'When and where', 'Check']);
 	const canNext = $derived(step === 0 ? !!h.name.trim() : true);
 	const shortDate = (d: string) =>
 		new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -438,8 +484,7 @@
 	}
 
 	function addVariant() {
-		const letter = String.fromCharCode(65 + h.variants.length);
-		h.variants.push({ id: crypto.randomUUID(), name: letter, slots: [] });
+		h.variants.push({ id: crypto.randomUUID(), name: nextVariantName(variantNames()), slots: [] });
 	}
 
 	/** Slots whose numbers are open. One just added is. */
@@ -453,12 +498,33 @@
 			.filter(Boolean)
 			.join(' · ');
 
+	/** From this many Tasks in the Library, a Slot's picker has a box to find one by name. */
+	const FIND_FROM = 12;
+	/** What is typed in each Slot's find box. */
+	let taskFind = $state<Record<string, string>>({});
+	const found = (name: string, q: string | undefined) => !q?.trim() || name.toLowerCase().includes(q.trim().toLowerCase());
+	/** Tasks this habit already uses in its other Slots: picked first again. */
+	const tasksHere = (s: Slot) => {
+		const ids = new Set(h.variants.flatMap((v) => v.slots.filter((x) => x !== s && x.taskId).map((x) => x.taskId!)));
+		return tasks.filter((t) => ids.has(t.id));
+	};
+	/** The first open Slot with numbers and no target yet: the one place its hint stands. */
+	const targetHintAt = $derived(h.variants.flatMap((v) => v.slots).find((x) => openSlots[x.id] && x.taskId && metricsByTask[x.taskId]?.length && !Object.keys(x.targets).length)?.id ?? null);
+	/** With an empty Library, + New Task makes a Slot and asks for the Task's name at once. */
+	function newTaskSlot(slots: Slot[]) {
+		addSlot(slots, false);
+		newTaskFor = slots.at(-1)!.id;
+		newTaskName = '';
+		tick().then(() => document.getElementById(`new-task-${newTaskFor}`)?.focus());
+	}
+	/** A new Slot starts with no Task picked, its picker in focus: none is chosen for you. */
 	function addSlot(slots: Slot[], open: boolean) {
 		const id = crypto.randomUUID();
 		openSlots[id] = true;
+		if (!open) tick().then(() => document.getElementById(`slot-task-${id}`)?.focus());
 		slots.push({
 			id,
-			taskId: open ? null : (tasks[0]?.id ?? null),
+			taskId: null,
 			fillRule: open ? { must: {}, mustNot: {}, prefer: [] } : null,
 			sets: null,
 			targets: {},
@@ -506,7 +572,7 @@
 		inside: { label: 'Inside', fields: ['parentId', 'schedule'], held: true, effect: 'From today on. The days before keep where it was.' },
 		kind: { label: 'Kind', fields: ['direction', 'scoring'], held: true, effect: 'What only the other kind has goes. What you logged stays.' }
 	});
-	const full = $derived({ ...h, schedule, cue, prep: [...h.prep, ...pendingPrep] } as HabitForm);
+	const full = $derived({ ...h, variants: filled, schedule, cue, prep: [...h.prep, ...pendingPrep] } as HabitForm);
 	const ordered = (v: unknown): string =>
 		JSON.stringify(v ?? null, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 	const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v ?? null));
@@ -533,7 +599,8 @@
 	/** Two lines that share a field: the one that was opened for it holds it. */
 	const holds = (id: string) => !data.isNew && !!LINES[id].held && edited[id] && !(id !== 'days' && LINES[id].fields.every((k) => !changedKey(k) || k === 'schedule') && edited.days);
 
-	let opened = $state<Record<string, boolean>>(untrack(() => Object.fromEntries((data.isNew ? ["name", ...openLines] : openLines).map((k) => [k, true]))));
+	// A new habit opens with what it is, what kind, and its days standing open.
+	let opened = $state<Record<string, boolean>>(untrack(() => Object.fromEntries((data.isNew ? ['name', 'kind', 'days', ...openLines] : openLines).map((k) => [k, true]))));
 	let added = $state<Record<string, boolean>>({});
 	let problems = $state<Record<string, string>>({});
 	let saving = $state<Record<string, boolean>>({});
@@ -567,7 +634,7 @@
 		const a = await send(id, { set, was, applies, keep });
 		saving[id] = false;
 		if (!a) {
-			problems[id] = 'Not saved. Are you online? It is tried again when you change something here.';
+			problems[id] = 'Not saved: the server didn’t answer. It is tried again when you change something here.';
 			return;
 		}
 		if (a.status === 409 && a.r.moved) {
@@ -584,6 +651,7 @@
 		tell(id, keys, was, a.r.undo, a.r.said);
 		if (l.held) {
 			byDays = false;
+			retireHint('habit-held');
 			forgetHeld();
 			flush();
 			onreset(Object.keys(opened).filter((k) => opened[k] && k !== id));
@@ -691,6 +759,7 @@
 		watching = true;
 	});
 	function cancelLine(id: string) {
+		if (holds(id)) retireHint('habit-held');
 		if (LINES[id].fields.includes('schedule')) {
 			// The schedule's own controls start over with the page.
 			forgetHeld();
@@ -742,6 +811,65 @@
 	const now = $derived(say(full));
 	const before = $derived(say(base));
 
+	// ----- Rule problems stand by the line they are about -----
+	const LINE_OF: Record<string, string> = {
+		schedule: 'days',
+		startDate: 'started',
+		cue: 'when',
+		remind: 'remind',
+		reminder: 'remind',
+		limit: 'limit',
+		ifThen: 'instead',
+		levels: 'levels',
+		streakRule: 'streak',
+		minimumCounts: 'streak',
+		unlogged: 'streak',
+		quickDone: 'quick',
+		progression: 'raise',
+		cost: 'cost',
+		bundle: 'treat',
+		reward: 'reward',
+		parentId: 'inside',
+		direction: 'kind',
+		scoring: 'kind',
+		variants: 'what'
+	};
+	const lineOf = (i: Issue) => LINE_OF[i.path.split('.')[0]] ?? '';
+	/** A line's problems: what stops a save, then what is probably a mistake. */
+	const issuesOf = (id: string) => ({
+		errors: uniq(ruleCheck.errors.filter((i) => lineOf(i) === id).map((i) => i.reason)),
+		warnings: uniq(ruleCheck.warnings.filter((i) => lineOf(i) === id).map((i) => i.reason))
+	});
+	/** Where a line's problems show: in it while it is open (What you do always), at the end otherwise. */
+	const besideIt = (id: string) => id === 'what' ? sections.includes('what') : !!opened[id];
+
+	// ----- Hints: each stands by its thing, until that is used or Got it is pressed -----
+	const numbered = $derived(h.variants.some((v) => v.slots.some((x) => x.taskId && metricsByTask[x.taskId]?.length)));
+	const hasMinimums = $derived(h.variants.some((v) => v.slots.some((x) => Object.keys(x.minTargets).length)));
+	// One retire at a time: the others stand only while their thing is missing, so they go without one.
+	$effect(() => {
+		if (hasTargets) retireHint('habit-targets');
+	});
+	// A line opened by hand: how lines work is known.
+	const anyOpened = $derived(Object.entries(opened).some(([k, v]) => v && k !== 'name' && k !== 'days' && k !== 'kind'));
+	$effect(() => {
+		if (anyOpened && data.isNew) retireHint('habit-lines');
+	});
+	/** The days bring up only one of several Variants. */
+	const variantsIdle = $derived(h.variants.length > 1 && !!schedule && kind !== 'group' && variantsIn(schedule as Schedule).length < 2);
+
+	// ----- The days ahead, as the schedule stands -----
+	const dayWords = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+	const ahead = $derived.by(() => {
+		if (!build || (!data.isNew && data.hasLogs && dependsOnLogs(schedule))) return null;
+		const from = h.startDate > data.today ? h.startDate : data.today;
+		const days = nextDays(schedule, from);
+		if (!days) return null;
+		if (!days.length) return tracker ? 'It asks on no day in the next two months.' : 'Nothing comes up in the next two months.';
+		const name = (id: string) => (h.variants.length > 1 ? ` (${h.variants.find((v) => v.id === id)?.name ?? ''})` : '');
+		return `${tracker ? 'Asks next' : 'Next due'}: ${days.map((d) => (d.date === data.today ? 'today' : dayWords(d.date)) + name(d.variantId)).join(' · ')}.`;
+	});
+
 	const isGroupKind = $derived(kind === 'group');
 	const build = $derived(h.direction === 'build');
 	/** Lines that show only while they hold something, or were just added. */
@@ -792,6 +920,7 @@
 	}
 	async function moveSection(x: Section, shown: Section[]) {
 		const mine = (moving = movedSections(order, shown));
+		retireHint('habit-sections');
 		await arrange(mine, `Moved ${sectionTitle(x)} to ${shown.indexOf(x) + 1} of ${shown.length}, ${everyOne}.`);
 		if (moving === mine) moving = null; // a later move still saving keeps its own
 	}
@@ -810,15 +939,42 @@
 		const next = { ...data.newLines, [pageKind]: on ? [...now, id] : now.filter((x) => x !== id) };
 		const why = await saveSetting({ newLines: next }, () => ({ newLines: data.newLines }), on ? `Every new ${KINDS[pageKind]} starts with ${optional[id].word}.` : `A new ${KINDS[pageKind]} no longer starts with ${optional[id].word}.`);
 		if (why) showError(why);
+		else retireHint('habit-start-with');
 	}
 	const toAdd = $derived(Object.keys(optional).filter((id) => optional[id].can && !shows(id)));
 	let morePills = $state(false);
+	/** What each + adds, in a line: said under the row for the one pointed at or in focus, and read with it. */
+	const ADDS: Record<string, string> = {
+		when: 'a time, a place, or something it comes after, so it is easier to start.',
+		remind: 'a notification at its time, offering Done.',
+		instead: 'what you will do instead when the urge comes.',
+		levels: 'an easy Minimum, your Target and a Stretch, each said in words.',
+		streak: 'how misses count, and what a day you don’t log counts as.',
+		quick: 'Done on Today logs your targets in one tap.',
+		raise: 'Today suggests raising your targets once you keep reaching them.',
+		cost: 'what a slip costs, so Today can show what staying clear saves.',
+		identity: 'who this habit makes you; the Identities page shows what stands for each.',
+		treat: 'something you enjoy that goes with this habit, or comes after it.',
+		reward: 'a message when it is done, and a jar that fills toward a reward.',
+		prep: 'steps shown on Today the day before it is due.',
+		reframe: 'a line to see on its card.',
+		notes: 'your own notes, in Markdown.',
+		inside: 'it counts in a group or routine too, and shows inside it on Today.'
+	};
+	const turn = untrack(turnNow);
+	/** Under the + row while no + is pointed at: what the buttons do, said a different way each turn. */
+	const ROW_SAYS = ['Point at a +, or move to it, to see the line it adds to this habit.', 'Add more to this habit: each button says what it adds when it is in focus.', 'Add only what helps. Each + says what it adds when you point at it.'];
+	let pillAt = $state<string | null>(null);
+	/** Pills used on a new habit for lines it doesn't start with: On every new habit could have them. */
+	let addedHere = $state(0);
 	function add(id: string) {
+		if (data.isNew && !data.newLines[pageKind]?.includes(id)) addedHere++;
+		pillAt = null;
 		added[id] = true;
 		opened[id] = true;
 		if (id === 'levels') h.levels.enabled = true;
 		if (id === 'raise') h.progression ??= { after: 6, by: 5, unit: 'percent' };
-		if (id === 'cost') h.cost ??= { amount: 1, unit: '€', perDay: null };
+		if (id === 'cost') h.cost ??= { amount: 1, unit: myCurrency(), perDay: null };
 		if (id === 'quick') h.quickDone = true;
 		if (id === 'reward' && !h.reward.celebrate && !h.reward.jar) h.reward.celebrate = true;
 		tick().then(() => {
@@ -834,6 +990,40 @@
 			opened[id] = false;
 		}
 	}
+	/** What the step-by-step Check says comes next, for this kind of habit. */
+	const nextHint = $derived<HintId>(!build ? 'habit-next-break' : isGroupKind ? 'habit-next-group' : tracker ? 'habit-next-track' : 'habit-next-build');
+	/** Under the + row: why Raise targets isn't there, or that a line can be on every new one. One at a time. */
+	const addRowHints = $derived<HintId[]>([
+		...(scored && !isGroupKind && numbered && !hasTargets && !off('progression') && !shows('raise') ? (['habit-raise-target'] as const) : []),
+		...(data.isNew && addedHere > 0 && !Object.values(data.newLines).some((l) => l?.length) ? (['habit-start-with'] as const) : [])
+	]);
+	/** Just made, said once at the top of its page: the first time it opens, until Got it. */
+	let addedSeen = $state(untrack(() => data.id in made));
+	$effect(() => {
+		const as = data.justAdded;
+		if (typeof as !== 'string' || data.id in made) return;
+		made[data.id] = as;
+		// A reload doesn't say it again.
+		const u = new URL(page.url.href);
+		u.searchParams.delete('added');
+		void goto(u, { shallow: true, replace: true });
+	});
+	/** Habits the start page can copy: inside a group or routine, only the ones that can sit in it. */
+	const copyable = $derived(parent ? data.habits.filter((x) => fitsIn(x.kind, parent)) : data.habits);
+	/** What the start page keeps for the way chosen: the Area, and the habit it goes inside. */
+	const carried = $derived(`${data.habit.areaId ? `&area=${data.habit.areaId}` : ''}${data.habit.parentId ? `&parent=${data.habit.parentId}` : ''}`);
+	/** The step-by-step Check: what kind of habit it is, and what it logs. */
+	const checkKind = $derived(!build ? 'A habit to break' : isGroupKind ? 'A group' : tracker ? 'A tracker' : parent ? `Inside ${parent.name}` : 'A habit to build');
+	const checkTasks = $derived(
+		filled
+			.map((v) => {
+				const names = v.slots.map((x) => (x.fillRule ? 'an auto-filled Task' : (tasks.find((t) => t.id === x.taskId)?.name ?? ''))).filter(Boolean).join(', ');
+				return names && filled.length > 1 ? `${v.name}: ${names}` : names;
+			})
+			.filter(Boolean)
+			.join('; ')
+	);
+
 	// Only where the sections show (the full editor): the step-by-step new habit has none to reset.
 	const resetOrder = $derived<Way[]>(mode === 'full' && customOrder(data.detail[pageKind]) ? [{ label: 'Reset section order', onselect: () => void resetSections() }] : []);
 	const menu = $derived<(Way | '-')[]>(
@@ -844,7 +1034,7 @@
 					...(s0?.kind !== 'group' || data.inside.some((x) => !x.archived) ? [{ label: 'Share as a template', href: `/habits/${data.id}/share` }] : []),
 					...resetOrder,
 					'-' as const,
-					data.archived ? { label: 'Unarchive', action: '?/unarchive' } : { label: 'Archive', action: '?/archive' },
+					data.archived ? { label: 'Unarchive', onselect: () => void archive(false) } : { label: 'Archive', onselect: () => void archive(true) },
 					{ label: 'Delete…', onselect: () => deleteHere('habit', data.id, h.name, '/habits') }
 				]
 	);
@@ -853,15 +1043,67 @@
 		const a = await send('pinned', { set: {}, was: {}, pinned: v });
 		if (!a || a.status >= 400) {
 			pinned = !v;
-			showError('Not saved. Are you online?');
+			showError(v ? `${h.name} isn’t in the app icon’s menu: that wasn’t saved. Try again.` : `${h.name} is still in the app icon’s menu: that wasn’t saved. Try again.`);
 		}
+	}
+	/** Archive or unarchive here, at once, with Undo in the band. The page stays, saying it is archived. */
+	async function archive(to: boolean) {
+		const r = await runAction(to ? '/habits?/archive' : '/habits?/unarchive', { id: HABIT });
+		if (!r.ok) return void showError(r.error ?? `${h.name} wasn’t ${to ? 'archived' : 'unarchived'}: the server didn’t answer. Try again.`);
+		showToast(to ? `Archived ${h.name}. Its logs are kept.` : `${h.name} is back on Today.`, undoWith(to ? '/habits?/unarchive' : '/habits?/archive', { id: HABIT }));
+		await onreset(Object.keys(opened).filter((k) => opened[k]));
+	}
+
+	// ----- Habits inside a group or routine, put there from its page: at once, with Undo -----
+	let toPut = $state(untrack(() => data.movable?.[0]?.id ?? ''));
+	/** Put habits inside was asked for on a habit that holds none yet. */
+	let holding = $state(false);
+	async function putInside() {
+		const m = data.movable.find((x) => x.id === toPut);
+		if (!m) return;
+		const r = await runAction('/habits?/move', { id: m.id, parent: HABIT });
+		if (!r.ok) return void showError(r.error ?? `${m.name} wasn’t moved: the server didn’t answer. Try again.`);
+		retireHint('habit-holds');
+		showToast(`Put ${m.name} inside ${h.name}, from today on.`, undoWith('/habits?/move', { id: m.id, parent: m.parentId ?? '' }));
+		await onreset(Object.keys(opened).filter((k) => opened[k]));
+	}
+
+	// ----- Pauses: at once, with Undo -----
+	const dayAfter = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+	let pauseFrom = $state(untrack(() => data.today));
+	let pauseTo = $state(untrack(() => data.today));
+	let pauseNote = $state('');
+	let pauseProblem = $state('');
+	const PAUSE_PRESETS = $derived([
+		{ label: 'Today', from: data.today, to: data.today },
+		{ label: 'Next 7 days', from: data.today, to: dayAfter(data.today, 6) },
+		{ label: 'Last 7 days', from: dayAfter(data.today, -6), to: data.today }
+	]);
+	const pauseSaid = (p: { start: string; end: string; note: string | null }) => `${p.start === p.end ? shortDate(p.start) : `${shortDate(p.start)} to ${shortDate(p.end)}`}${p.note ? `, ${p.note}` : ''}`;
+	async function addPause() {
+		pauseProblem = !pauseFrom || !pauseTo || pauseTo < pauseFrom ? 'Pick a start and an end date, the end not before the start.' : '';
+		if (pauseProblem) return;
+		const p = { start: pauseFrom, end: pauseTo, note: pauseNote.trim() };
+		const r = await runAction<{ paused: string }>(`/habits/${HABIT}?/pause`, p);
+		if (!r.ok) return void (pauseProblem = r.error ?? 'The pause wasn’t saved: the server didn’t answer. Try again.');
+		pauseNote = '';
+		showToast(`Paused ${h.name}, ${pauseSaid(p)}.`, undoWith(`/habits/${HABIT}?/unpause`, { id: r.data!.paused }));
+		await onreset(Object.keys(opened).filter((k) => opened[k]));
+	}
+	async function removePause(p: { id: string; start: string; end: string; note: string | null }) {
+		const r = await runAction(`/habits/${HABIT}?/unpause`, { id: p.id });
+		if (!r.ok) return void (pauseProblem = r.error ?? 'The pause wasn’t removed: the server didn’t answer. Try again.');
+		pauseProblem = '';
+		showToast(`Removed the pause, ${pauseSaid(p)}. Its days count again.`, undoWith(`/habits/${HABIT}?/pause`, { start: p.start, end: p.end, note: p.note ?? '' }));
+		await onreset(Object.keys(opened).filter((k) => opened[k]));
 	}
 </script>
 
 <svelte:head><title>{data.isNew ? 'New habit' : h.name} · ittracks</title></svelte:head>
 
 {#snippet whatYouDo()}
-	{#if h.variants.length > 1}<p class="meta lead">Each Variant is a version of this habit, like Push day A and Pull day B.</p>{/if}
+	{#if h.variants.length > 1}<p class="meta lead">Each Variant is a version of this habit, such as {ex('variantPair')}. Its Tasks and targets are its own.</p>{/if}
+	<Hint id="habit-variants-days" when={variantsIdle} />
 	<EditableList
 		items={h.variants}
 		key={(v) => v.id}
@@ -903,28 +1145,54 @@
 								{:else}
 									<div class="stack su-slot-body">
 					{#if s.fillRule}
-						<FillRuleEditor bind:rule={s.fillRule} tags={data.tags} />
+						<FillRuleEditor bind:rule={s.fillRule} tags={data.tags} tasks={data.taskTags ?? []} />
 					{:else}
+						{@const mine = tasksHere(s)}
+						{@const rest = tasks.filter((t) => !mine.some((m) => m.id === t.id) && (t.id === s.taskId || found(t.name, taskFind[s.id])))}
+						{#if tasks.length > FIND_FROM}
+							<!-- Enter here narrows the list; it never saves the whole habit. -->
+							<label>Find a Task <input type="search" value={taskFind[s.id] ?? ''} oninput={(e) => (taskFind[s.id] = e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), document.getElementById(`slot-task-${s.id}`)?.focus())} placeholder={ex('taskSearch')} /></label>
+						{/if}
 						<label
 							>Task
 							<select
+								id="slot-task-{s.id}"
 								value={s.taskId ?? ''}
 								onchange={(e) => {
 									if (e.currentTarget.value === '__new') {
 										newTaskFor = s.id;
+										newTaskName = taskFind[s.id]?.trim() ?? '';
 										e.currentTarget.value = s.taskId ?? '';
-									} else s.taskId = e.currentTarget.value;
+									} else s.taskId = e.currentTarget.value || null;
 								}}
-								required
 							>
-								{#each tasks as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+								<option value="" disabled>Pick a Task</option>
+								{#if mine.length}
+									<optgroup label="In this habit">{#each mine as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>
+									{#if rest.length}<optgroup label="Library">{#each rest as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>{/if}
+								{:else}
+									{#each rest as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+								{/if}
 								<option value="__new">+ New Task…</option>
 							</select>
 						</label>
+						{#if !s.taskId && newTaskFor !== s.id}<p class="meta muted">{taskFind[s.id]?.trim() && !rest.length ? 'No Task by that name: pick + New Task to make it. ' : ''}This Slot is kept once a Task is picked.</p>{/if}
 					{/if}
 					{#if newTaskFor === s.id}
 						<div class="card stack newtask">
-							<label>New Task name <input bind:value={newTaskName} placeholder={ex('task')} /></label>
+							<label
+								>New Task name <input
+									id="new-task-{s.id}"
+									bind:value={newTaskName}
+									placeholder={ex('task')}
+									maxlength="120"
+									onkeydown={(e) => {
+										// Enter makes the Task here, never saves the whole habit; Esc lets it go.
+										if (e.key === 'Enter') (e.preventDefault(), void createTask(s));
+										else if (e.key === 'Escape') (e.preventDefault(), cancelTask(s, v.slots));
+									}}
+								/></label
+							>
 							<div class="chips">
 								{#each data.types as type (type.key)}
 									<button type="button" class="toggle" aria-pressed={newTaskType === type.key} onclick={() => (newTaskType = type.key)}>{type.name}</button>
@@ -932,10 +1200,10 @@
 							</div>
 							<p class="muted meta">{data.types.find((x) => x.key === newTaskType)?.description}</p>
 							<div class="row">
-								<button type="button" onclick={() => createTask(s)} disabled={!newTaskName.trim()}>Create and use</button>
-								<button type="button" onclick={() => (newTaskFor = null)}>Cancel</button>
+								<button type="button" onclick={() => createTask(s)}>Make it and use it</button>
+								<button type="button" onclick={() => cancelTask(s, v.slots)}>Cancel</button>
 							</div>
-							{#if newTaskError}<p class="error">{newTaskError}</p>{/if}
+							{#if newTaskError}<p class="error" role="alert">{newTaskError}</p>{/if}
 						</div>
 					{/if}
 					{#if s.taskId && !repeating.has(s.taskId) && data.withParts.includes(s.taskId)}
@@ -965,6 +1233,7 @@
 					{/if}
 					<!-- A tracker has no goal to aim for (rule T2). -->
 					{#if scored && !s.fillRule && s.taskId && metricsByTask[s.taskId]?.length}
+						<Hint id="habit-targets" when={s.id === targetHintAt} />
 						<table class="targets">
 							<thead>
 								<tr>
@@ -1009,10 +1278,14 @@
 				{#if tasks.length}
 					<button type="button" onclick={() => addSlot(v.slots, false)}>+ Task</button>
 				{:else}
-					<button type="button" onclick={() => { addSlot(v.slots, false); newTaskFor = v.slots.at(-1)!.id; }}>+ New Task</button>
+					<button type="button" onclick={() => newTaskSlot(v.slots)}>+ New Task</button>
 				{/if}
-				<button type="button" onclick={() => addSlot(v.slots, true)}>+ Auto-filled</button>
+				<!-- An auto-filled Slot picks by tags, so it waits for tags in the Library. -->
+				{#if data.tags.length}<button type="button" onclick={() => addSlot(v.slots, true)}>+ Auto-filled</button>{/if}
 			</div>
+			{#if !data.tags.length && v === h.variants[0]}
+				<p class="muted meta">Auto-filled Slots pick a Task by its tags each time: add tags to Tasks in the <a href="/library">Library</a> to use them.</p>
+			{/if}
 			{/if}
 			{#if !v.slots.length && !isRoutine}
 				<p class="muted meta">No Tasks means there's nothing to fill in: you just tick it off.</p>
@@ -1057,12 +1330,14 @@
 		</p>
 	{/if}
 
+	{#if ahead}<p class="meta">{ahead}</p>{/if}
+
 	{#if kind === 'phases'}
 		<p class="muted meta">
-			Each phase runs its own schedule from its first day, then the next one takes over. Use a Variant per phase to change the targets: 5 a day
-			with one Variant for a week, then 1 a day with another.
+			Each phase runs its own schedule from its first day, then the next one takes over. Use a Variant per phase to change the targets, such as
+			{ex('phasePlan')}.
 		</p>
-		<label>Starting <input class="w-text" type="date" bind:value={phasesStart} /></label>
+		<label>Phases start on <input class="w-text" type="date" bind:value={phasesStart} /></label>
 		<EditableList
 			items={phases}
 			key={(p) => p.key}
@@ -1142,12 +1417,13 @@
 		{/if}
 		<p class="muted meta">
 			{#if data.inside.length}
-				Inside: {data.inside.map((x) => x.name + (x.archived ? ' (archived)' : '')).join(', ')}.
+				Inside: {@render insideNames()}.
 			{:else}
-				Nothing inside yet. Open a habit and pick this group under Inside.
+				Nothing inside yet.
 			{/if}
 			On a day only some are due, "a number" means that many of the ones due.
 		</p>
+		{@render insideManage()}
 	{:else if kind === 'follow' && parent}
 		<p class="muted meta">
 			Due on {parent.name}'s days{followOn ? ', with the Variants picked here' : ''}. On Today it shows inside {parent.name}, and marking
@@ -1187,7 +1463,7 @@
 		{/if}
 	{/if}
 
-	{#if isRoutine}
+	{#if ruleShown}
 		<fieldset class="card">
 			<legend class="muted">On its days, judged from the habits inside</legend>
 			<label
@@ -1210,10 +1486,21 @@
 				<label>Habits for the Minimum <input class="w-num" type="number" min="1" max="100" bind:value={groupMinimum} /></label>
 			{/if}
 			<p class="muted meta">
-				Inside: {data.inside.map((x) => x.name + (x.archived ? ' (archived)' : '')).join(', ')}. Done on Today marks the ones due done; a day none of
-				them is due, you tick it off like any habit.
+				{#if data.inside.length}
+					Inside: {@render insideNames()}. Done on Today marks the ones due done; a day none of them is due, you tick it off like any habit.
+				{:else}
+					This counts once habits are inside. Done on Today then marks the ones due done.
+				{/if}
 			</p>
+			{@render insideManage()}
 		</fieldset>
+	{:else if canHold && !data.isNew}
+		<Hint id="habit-holds" when={!data.groups.some((g) => !g.routine || g.holds > 0)} />
+		{#if holding}
+			{@render insideManage()}
+		{:else}
+			<p class="meta muted"><button type="button" class="link" onclick={() => (holding = true)}>Put habits inside this one</button> to make it a routine.</p>
+		{/if}
 	{/if}
 
 	{#if kind === 'follow' && h.variants.length > 1 && (parent?.variants.length ?? 0) < 2}
@@ -1223,6 +1510,29 @@
 				{#each h.variants as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
 			</select>
 		</label>
+	{/if}
+{/snippet}
+
+{#snippet insideNames()}
+	{#each data.inside as x, i (x.id)}{i ? ', ' : ''}<a href="/habits/{x.id}">{x.name}</a>{x.archived ? ' (archived)' : ''}{/each}
+{/snippet}
+
+{#snippet insideManage()}
+	{#if data.isNew}
+		<p class="muted meta">Habits go inside once it is saved: its page then has + New habit inside, and Put inside.</p>
+	{:else}
+		<div class="row">
+			{#if data.movable.length}
+				<label class="grow"
+					>A habit to put inside
+					<select bind:value={toPut}>
+						{#each data.movable as m (m.id)}<option value={m.id}>{m.name}{m.in ? ` (now in ${m.in})` : ''}</option>{/each}
+					</select>
+				</label>
+				<button type="button" onclick={putInside}>Put inside</button>
+			{/if}
+			<a class="button" href="/habits/new?parent={data.id}">+ New habit inside</a>
+		</div>
 	{/if}
 {/snippet}
 
@@ -1247,6 +1557,9 @@
 		<p class="blocked">{timeBlock.reason}. <button type="button" class="link" onclick={() => (h.cue.range = null)}>Use a time instead</button></p>
 	{:else if rangeBlock && data.ranges.length}
 		<p class="blocked">{rangeBlock.reason}. <button type="button" class="link" onclick={() => (h.cue.time = null)}>Use a part of the day instead</button></p>
+	{:else if !data.ranges.length}
+		<!-- Parts of the day are the account's own: none yet, so the way to them. -->
+		<p class="meta muted">A part of the day, such as {ex('part').toLowerCase()}, can stand in for a time once you set parts of the day in <a href="/settings#parts">Settings</a>.</p>
 	{/if}
 	<label
 		>Where <input value={h.cue.place ?? ''} oninput={(e) => (h.cue.place = e.currentTarget.value)} placeholder={ex('place')} />
@@ -1281,10 +1594,11 @@
 	<label class="check"
 		><input type="checkbox" class="pick" bind:checked={h.remind} disabled={!!remindBlock && !h.remind} /> Remind me {r.time ? `at ${r.time}` : h.cue.time ? `at ${h.cue.time}` : h.cue.range ? `when the ${h.cue.range.toLowerCase()} starts` : ''}</label
 	>
-	{#if remindBlock && !h.remind}<p class="meta muted">{remindBlock.reason}, or a time of its own here.</p>{/if}
+	{#if remindBlock && !h.remind}<p class="meta muted">{data.ranges.length ? remindBlock.reason : 'Set a time under When and where first'}, or give it a time of its own here.</p>{/if}
 	<div class="row">
 		<label>Time of its own <input class="w-time" type="time" value={r.time ?? ''} onchange={(e) => change({ time: e.currentTarget.value || null })} /></label>
-		<label class="grow">What it says <input value={r.text} maxlength="120" placeholder="The place, and the Minimum" oninput={(e) => change({ text: e.currentTarget.value })} /></label>
+		<!-- What it says unless it is told otherwise: its time, its place and the Minimum, as the notification has them. -->
+		<label class="grow">What it says <input value={r.text} maxlength="120" placeholder={reminderBody({ ...full, reminder: { ...r, text: '' } }) || 'Its name, and nothing more'} oninput={(e) => change({ text: e.currentTarget.value })} /></label>
 	</div>
 	<p class="meta muted">Without a time it follows When and where. The notification offers Done{h.levels.enabled ? ', and what is ticked here' : ', and Snooze if you like'}.</p>
 	{#if h.levels.enabled}<label class="check"><input type="checkbox" class="pick" checked={r.minimum} onchange={(e) => change({ minimum: e.currentTarget.checked })} /> Minimum</label>{/if}
@@ -1317,7 +1631,7 @@
 	<!-- A tracker is judged by nothing, so it can't be a group, hold habits or sit in one (rules T1, checkLinks). -->
 	{@const noTrack = isGroupKind ? 'A group is judged by the habits inside it, so it can’t be a tracker' : isRoutine ? 'It holds habits, and a tracker counts nothing for them' : h.parentId ? 'Take it out of its group or routine first' : ''}
 	<fieldset class="card">
-		<legend class="muted">Type</legend>
+		<legend class="muted">Kind</legend>
 		<label style="color: var(--ink)"
 			><input type="radio" name="type" checked={type === 'build'} onchange={() => ((h.direction = 'build'), (h.scoring = 'habit'))} disabled={!!directionLocked && h.direction !== 'build'} /> Build: something to do</label
 		>
@@ -1329,7 +1643,7 @@
 			><input type="radio" name="type" checked={type === 'break'} onchange={() => ((h.direction = 'break'), (h.scoring = 'habit'))} disabled={!!directionLocked && h.direction !== 'break'} /> Break: something to stop, with
 			a slip counter</label
 		>
-		{#if directionLocked}<p class="muted meta" style="margin: var(--space-tight) 0 0">{directionLocked}.</p>{/if}
+		{#if directionLocked}<p class="muted meta" style="margin: var(--space-tight) 0 0">{directionLocked}: <a href="/habits/new?from={data.id}&direction={h.direction === 'break' ? 'build' : 'break'}">a copy to {h.direction === 'break' ? 'build' : 'break'}</a>.</p>{/if}
 		{#if noTrack && type !== 'track' && type !== 'break'}<p class="muted meta" style="margin: var(--space-tight) 0 0">Track: {noTrack.charAt(0).toLowerCase() + noTrack.slice(1)}.</p>{/if}
 	</fieldset>
 {/snippet}
@@ -1345,19 +1659,27 @@
 	{#if h.direction === 'build' && (data.groups.length || h.parentId)}
 		{@const groupsOnly = data.groups.filter((g) => !g.routine)}
 		<!-- A group is judged, never marked, so it can't sit in a routine (whose Done marks what is inside). -->
-		{@const routines = kind === 'group' ? [] : data.groups.filter((g) => g.routine)}
+		{@const routines = kind === 'group' ? [] : data.groups.filter((g) => g.routine && g.holds)}
+		<!-- A habit with days and no Tasks of its own becomes a routine once something is inside it. -->
+		{@const could = kind === 'group' ? [] : data.groups.filter((g) => g.routine && !g.holds)}
+		{@const holdsWord = (g: { holds: number; archived: boolean }) => `${g.holds ? `, holds ${g.holds}` : ''}${g.archived ? ' (archived)' : ''}`}
 		<label
 			>Inside
 			<select bind:value={h.parentId}>
 				<option value={null}>Not inside another habit</option>
 				{#if groupsOnly.length}
 					<optgroup label="Groups">
-						{#each groupsOnly as g (g.id)}<option value={g.id}>{g.name}{g.archived ? ' (archived)' : ''}</option>{/each}
+						{#each groupsOnly as g (g.id)}<option value={g.id}>{g.name}{holdsWord(g)}</option>{/each}
 					</optgroup>
 				{/if}
 				{#if routines.length}
-					<optgroup label="Routines (habits with no Tasks of their own)">
-						{#each routines as g (g.id)}<option value={g.id}>{g.name}{g.archived ? ' (archived)' : ''}</option>{/each}
+					<optgroup label="Routines">
+						{#each routines as g (g.id)}<option value={g.id}>{g.name}{holdsWord(g)}</option>{/each}
+					</optgroup>
+				{/if}
+				{#if could.length}
+					<optgroup label="Habits with no Tasks, to make a routine">
+						{#each could as g (g.id)}<option value={g.id}>{g.name}{holdsWord(g)}</option>{/each}
 					</optgroup>
 				{/if}
 			</select>
@@ -1415,7 +1737,7 @@
 			<label class="grow"
 				>Slips a day before you started
 				<input type="number" min="0" step="any" value={h.cost.perDay ?? ''}
-					oninput={(e) => h.cost && (h.cost.perDay = numOrNull(e.currentTarget.value))} placeholder="optional, such as {ex('amount')}" />
+					oninput={(e) => h.cost && (h.cost.perDay = numOrNull(e.currentTarget.value))} placeholder="optional, such as {ex('slipsADay')}" />
 			</label>
 		</div>
 	{/if}
@@ -1504,7 +1826,8 @@
 				<label>Minimum <input bind:value={h.levels.minimum} placeholder={exLevels()[0]} /></label>
 				<label>Target <input bind:value={h.levels.target} placeholder={exLevels()[1]} /></label>
 				<label>Stretch <input bind:value={h.levels.stretch} placeholder={exLevels()[2]} /></label>
-				<p class="muted meta">Set numbers for each level per Task in the Slots above. Whether a Minimum day counts is under Streak.</p>
+				<Hint id="habit-levels-numbers" when={numbered && !hasMinimums} />
+				<p class="muted meta">Set numbers for each level per Task under What you do. Whether a Minimum day counts is under Streak.</p>
 			{/if}
 {/snippet}
 
@@ -1533,6 +1856,7 @@
 				<label>Over the last N days <input class="w-num" type="number" min="7" max="365" bind:value={h.streakRule.days} /></label>
 			{/if}
 			{#if h.direction === 'build' && (kind !== 'group' || groupMinimum !== null)}
+				{@const short = ex('shortOf')}
 				<fieldset class="card">
 					<legend class="muted">A day that falls short of the target</legend>
 					<label style="color: var(--ink)"
@@ -1546,8 +1870,8 @@
 						{h.minimumCounts
 							? h.levels.enabled
 								? 'Doing the Minimum keeps the streak alive. Less than that is a miss once the day is over.'
-								: '5 of 6 glasses is a done day, shown as "Done · 5 of 6 glasses".'
-							: 'Good for medication: 1 of 2 doses is a miss once the day is over, shown as "Missed · 1 of 2 steps".'}
+								: `${short.charAt(0).toUpperCase()}${short.slice(1)} is a done day, shown as “Done · ${short}”.`
+							: `Good when every part matters: ${short} is a miss once the day is over, shown as “Missed · ${short}”.`}
 						What you logged always stays in History and Stats.
 					</p>
 				</fieldset>
@@ -1609,7 +1933,7 @@
 			><input
 				type="checkbox"
 				checked={!!h.reward.jar}
-				onchange={(e) => (h.reward.jar = e.currentTarget.checked ? { amount: 2, unit: '€', goal: '' } : null)}
+				onchange={(e) => (h.reward.jar = e.currentTarget.checked ? { amount: 2, unit: myCurrency(), goal: '' } : null)}
 			/> Fill a jar toward a reward</label
 		>
 		{#if h.reward.jar && !tracker}
@@ -1653,6 +1977,10 @@
 
 {#snippet line(id: string, body: Snippet, o: { lead?: boolean; question?: Snippet; effect?: string } = {})}
 	{@const l = LINES[id]}
+	{#snippet ask()}
+		<Hint id="habit-held" when={heldIds[0] === id} />
+		{@render o.question?.()}
+	{/snippet}
 	<SaidLine
 		{id}
 		label={l.label}
@@ -1667,14 +1995,22 @@
 		onsave={() => saveLine(id, appliesOf(id))}
 		oncancel={() => cancelLine(id)}
 		onremove={optional[id] ? () => remove(id) : undefined}
-		question={o.question}
+		question={ask}
 	>
 		{@render body()}
+		{@render issueLines(id)}
 	</SaidLine>
+{/snippet}
+
+{#snippet issueLines(id: string)}
+	{@const is = issuesOf(id)}
+	{#each is.errors as reason (reason)}<p class="error meta">{reason}</p>{/each}
+	{#each is.warnings as reason (reason)}<p class="meta">Heads up: {reason}</p>{/each}
 {/snippet}
 
 {#snippet whatSection()}
 	{@render whatYouDo()}
+	{@render issueLines('what')}
 	{#if problems.what}<p class="error meta" role="alert">{problems.what}</p>{/if}
 {/snippet}
 {#snippet countsSection()}
@@ -1706,7 +2042,7 @@
 		{@render line('area', areaPart)}
 		{#if shows('inside')}{@render line('inside', insidePart, { question: moveQuestion, effect: movedIn && moveApplies === 'past' ? `Its past days count in ${parent?.name} too.` : undefined })}{/if}
 		{@render line('started', startField, { question: appliesQuestion })}
-		{@render line('kind', typePart)}
+		{#if !data.isNew}{@render line('kind', typePart)}{/if}
 	</div>
 {/snippet}
 
@@ -1718,6 +2054,8 @@
 {#snippet lines()}
 	<div class="card su-lines">
 		{@render line('name', namePart, { lead: true })}
+		<!-- The first choice about a new habit: what kind it is. -->
+		{#if data.isNew}{@render line('kind', typePart)}{/if}
 		{#if build}
 			{@render line('days', schedulePart, { question: appliesQuestion })}
 		{:else}
@@ -1728,6 +2066,7 @@
 		{#if shows('instead')}{@render line('instead', insteadPart)}{/if}
 	</div>
 
+	<Hint id="habit-sections" when={!data.isNew && sections.length > 1 && !customOrder(data.detail[pageKind]) && seenHints().includes('habit-page')} />
 	<EditableList items={sections} key={(x) => x} label={sectionTitle} layout="bare" class="sections" ariaLabel="Sections, in this order {everyOne}" onmove={sections.length > 1 ? (m, order) => (void moveSection(m.key as Section, order as Section[]), true) : undefined}>
 		{#snippet row(x, ctx)}
 			<GroupHeading title={sectionTitle(x)} grip={ctx.grip} />
@@ -1737,18 +2076,24 @@
 
 	{#if toAdd.length}
 		<div class="chips add-more" role="group" aria-label="Add to this habit">
-			{#each morePills ? toAdd : toAdd.slice(0, 6) as id (id)}<button type="button" onclick={() => add(id)}>+ {optional[id].word}</button>{/each}
+			{#each morePills ? toAdd : toAdd.slice(0, 6) as id (id)}
+				<button type="button" aria-describedby="adds-{id}" onclick={() => add(id)} onfocus={() => (pillAt = id)} onblur={() => (pillAt = null)} onmouseenter={() => (pillAt = id)} onmouseleave={() => (pillAt = null)}>+ {optional[id].word}</button>
+				<span id="adds-{id}" hidden>{(ADDS[id] ?? '').charAt(0).toUpperCase() + (ADDS[id] ?? '').slice(1)}</span>
+			{/each}
 			{#if toAdd.length > 6 && !morePills}<button type="button" onclick={() => (morePills = true)}>More…</button>{/if}
 		</div>
+		<p class="meta muted" aria-hidden="true">{pillAt && ADDS[pillAt] ? `${optional[pillAt].word}: ${ADDS[pillAt]}` : pickOne(ROW_SAYS, turn, 'pills')}</p>
 	{/if}
+	<Hint id={addRowHints} when={addRowHints.length > 0} />
 
 	<details class="disclosure new-lines">
 		<summary class="meta"><span class="chev" aria-hidden="true">›</span>On every new {KINDS[pageKind]}</summary>
 		<div>{@render startToggles()}</div>
 	</details>
 
-	{#each uniq(ruleCheck.errors.map((i) => i.reason)) as reason (reason)}<p class="error">{reason}</p>{/each}
-	{#each uniq(ruleCheck.warnings.map((i) => i.reason)) as reason (reason)}<p class="meta">Heads up: {reason}</p>{/each}
+	<!-- What a closed line has wrong: an open one says it where it stands. -->
+	{#each uniq(ruleCheck.errors.filter((i) => !besideIt(lineOf(i))).map((i) => i.reason)) as reason (reason)}<p class="error">{reason}</p>{/each}
+	{#each uniq(ruleCheck.warnings.filter((i) => !besideIt(lineOf(i))).map((i) => i.reason)) as reason (reason)}<p class="meta">Heads up: {reason}</p>{/each}
 {/snippet}
 
 {#snippet namePart()}
@@ -1763,19 +2108,30 @@
 {/snippet}
 
 {#if mode === 'choose'}
-	<TitleLine title="New habit" back={{ href: '/habits', label: 'Habits' }} hint="How do you want to start?" />
+	<TitleLine title="New habit" back={{ href: '/habits', label: 'Habits' }} hint={parent ? `How do you want to start? It goes inside ${parent.name}.` : 'How do you want to start?'} />
 	<ul class="list">
-		<li><a class="card" href="/gallery"><strong>Pick a ready-made habit</strong><div class="muted meta">Gym plans, language practice, reading, quitting smoking and more. Adjust it after.</div></a></li>
-		<li><a class="card" href="?mode=guided{data.habit.areaId ? `&area=${data.habit.areaId}` : ''}"><strong>Build it step by step</strong><div class="muted meta">Four short steps: what you do, which days, when, and a check.</div></a></li>
-		{#if data.habits.length}
+		{#if !parent}<li><a class="card" href="/gallery"><strong>Pick a ready-made habit</strong><div class="muted meta">Ready-made habits to build, track or break, with their Tasks and days set. Adjust any of it after.</div></a></li>{/if}
+		<li><a class="card" href="?mode=guided{carried}"><strong>Build it step by step</strong><div class="muted meta">Four short steps, each with a line on what it does: what it is, its days, when and where, and a check.</div></a></li>
+		{#if copyable.length}
 			<li class="card">
 				<strong>Copy one of my habits</strong>
 				<div class="chips">
-					{#each data.habits as x (x.id)}<a class="toggle" href="?from={x.id}">{x.name}</a>{/each}
+					{#each copyable as x (x.id)}<a class="toggle" href="?from={x.id}{parent ? `&parent=${parent.id}` : ''}">{x.name}</a>{/each}
 				</div>
 			</li>
 		{/if}
-		<li><a class="card" href="?mode=full"><strong>Start blank in the full editor</strong><div class="muted meta">Every option on one page.</div></a></li>
+		<li class="card">
+			<strong>Make a group or routine</strong>
+			<div class="muted meta">
+				A habit that holds other habits. A group is done when enough of them are; a routine has days of its own, and Done on it marks the ones inside.
+				{#if parent?.routine}{parent.name} is a routine, so a group can't go inside it for now.{/if}
+			</div>
+			<div class="chips">
+				{#if !parent?.routine}<a class="toggle" href="?make=group{carried}">A group</a>{/if}
+				<a class="toggle" href="?make=routine{carried}">A routine</a>
+			</div>
+		</li>
+		<li><a class="card" href="?mode=full{carried}"><strong>Start blank in the full editor</strong><div class="muted meta">Every option on one page.</div></a></li>
 		{#if !data.hidden.includes('journal')}
 			<li><a class="card" href="/journal?setup"><strong>Start a daily journal</strong><div class="muted meta">A few lines each evening with a prompt, a mood to chart, and an optional day note on Today.</div></a></li>
 		{/if}
@@ -1789,6 +2145,18 @@
 	more={menu}
 />
 {#if !data.isNew}<RecordTabs habit={data.id} at="details" />{/if}
+{#if typeof data.justAdded === 'string' && !addedSeen}
+	<div class="notice" role="status">
+		<span class="notice-text">Made {h.name}. {build ? 'It is on Today when it is due.' : 'Its counter is on Today.'} Anything here can still be changed.</span>
+		<span class="notice-acts"
+			>{#if isGroupKind || ruleShown}<a class="quiet" href="/habits/new?parent={data.id}">+ New habit inside</a>{/if}<a class="quiet" href="/habits/new?from={data.id}">Add another like it</a><button type="button" class="quiet" onclick={() => (addedSeen = true)}>Got it</button></span
+		>
+	</div>
+{:else if !data.isNew}
+	<Tour id="habit-page" />
+{:else if mode === 'full'}
+	<Hint id="habit-lines" />
+{/if}
 
 {#if data.archived}
 	<form method="POST" action="?/unarchive" class="notice" use:enhance>
@@ -1811,9 +2179,12 @@
 
 {#if !data.isNew}
 	{@render lines()}
-	{#if build && !isGroupKind}
-		<label class="check pin"><input type="checkbox" class="pick" checked={pinned} onchange={(e) => setPinned(e.currentTarget.checked)} /> In the app icon's menu (long-press the icon)</label>
-		<p class="meta">Quick link for bookmarks or a QR code: <a href="/q/{data.id}">/q/{data.id.slice(0, 8)}…</a>. Add <code>?go=1</code> to log “same as last time” in one tap.</p>
+	{#if !build || !isGroupKind}
+		<label class="check pin"><input type="checkbox" class="pick" checked={pinned} onchange={(e) => setPinned(e.currentTarget.checked)} /> In the app icon's menu (long-press the icon{build ? '' : '; a tap logs a slip'})</label>
+		<p class="meta">
+			Quick link for bookmarks or a QR code: <a href="/q/{data.id}">/q/{data.id.slice(0, 8)}…</a>.
+			{#if build}Add <code>?go=1</code> to log “same as last time” in one tap.{:else}Add <code>?value=1</code> to log a slip in one tap, or <code>?craving=1</code> for a craving you resisted.{/if}
+		</p>
 	{/if}
 {:else}
 <form method="POST" action="?/save" class="stack" id="habit-form" use:enhance={keepOnError}>
@@ -1827,47 +2198,77 @@
 		</ol>
 
 		{#if step === 0}
-			<label>What's the habit called? <input bind:value={h.name} placeholder="{exList('habitShort', 3, 'guided')}" maxlength="120" required /></label>
+			<Hint id={build ? 'habit-guided-what' : 'habit-guided-break'} />
+			<label>What's the habit called? <input bind:value={h.name} placeholder="{build ? exList('habitShort', 3, 'guided') : exList('breakHabit', 2, 'guided')}" maxlength="120" required /></label>
 			{@render typePart()}
 			{@render areaPart()}
-			{@render insidePart()}
-			{#if h.direction === 'build'}
-				<h2>What you do</h2>
-				<p class="muted meta">Add the Tasks you log, like exercises or "new words". Leave it empty for a simple tick-off habit.</p>
-				{@render whatYouDo()}
+			{#if build}
+				{@render insidePart()}
+				{#if !isGroupKind}
+					<h2>What you do</h2>
+					<p class="muted meta">Leave it empty for a habit you just tick off.</p>
+					{@render whatYouDo()}
+					{@render issueLines('what')}
+				{/if}
 			{:else}
 				{@render startField()}
-				{@render insteadPart()}
-				{@render feelingsPart()}
-				{@render limitPart()}
 			{/if}
+		{:else if step === 1 && build}
+			<Hint id="habit-guided-days" />
+			<h2>{tracker ? 'Which days does it ask?' : 'Which days?'}</h2>
+			{@render schedulePart()}
+			{#if isGroupKind && h.variants.some((v) => v.slots.length)}<p class="meta">A group has no Tasks of its own, so the ones under What you do aren’t kept.</p>{/if}
+			{@render issueLines('days')}
 		{:else if step === 1}
-			{#if h.direction === 'build'}
-				<h2>Which days?</h2>
-				{@render schedulePart()}
-			{:else}
-				<p class="muted">Break habits are tracked every day, so there's no schedule to set.</p>
-			{/if}
-		{:else if step === 2}
+			<Hint id="habit-guided-instead" />
+			<h2>When the urge comes</h2>
+			{@render insteadPart()}
+			<h2>Feelings</h2>
+			{@render feelingsPart()}
+		{:else if step === 2 && build}
+			<Hint id="habit-guided-when" />
 			<h2>When and where</h2>
 			<p class="muted">Optional. A clear time and place make a habit easier to start.</p>
 			{@render cuePart()}
-			{@render remindPart()}
+			{#if !isGroupKind}{@render remindPart()}{/if}
+			{@render issueLines('when')}
+		{:else if step === 2}
+			<Hint id="habit-guided-limit" />
+			<h2>Quit or cut down</h2>
+			{@render limitPart()}
+			{@render issueLines('limit')}
+			{#if !off('cost')}
+				<h2>Cost</h2>
+				<label class="check"
+					><input type="checkbox" class="pick" checked={!!h.cost} onchange={(e) => (h.cost = e.currentTarget.checked ? { amount: 1, unit: myCurrency(), perDay: null } : null)} /> Count what slips cost, and what staying clear saves</label
+				>
+				{@render costPart()}
+			{/if}
 		{:else}
 			<h2>Check</h2>
 			<div class="card stack">
-				<div><strong>{h.name || 'Unnamed habit'}</strong> · {h.direction === 'break' ? 'Break habit' : describeSchedule(schedule, undefined, h.variants)}</div>
-				{#if h.direction === 'build'}
-					<div class="muted meta">
-						{h.variants.flatMap((v) => v.slots).length
-							? h.variants.flatMap((v) => v.slots.map((x) => (x.fillRule ? 'auto-filled' : tasks.find((t) => t.id === x.taskId)?.name))).filter(Boolean).join(', ')
-							: 'Nothing to fill in: just tick it off'}
-					</div>
+				<div><strong>{h.name || 'Unnamed habit'}</strong> · {checkKind}</div>
+				{#if build}
+					<div>{tracker ? describeAsks(schedule) : describeSchedule(schedule, parent ?? undefined, h.variants)}.</div>
+					{#if isGroupKind}
+						<div class="muted meta">Its days come from the habits inside it.</div>
+					{:else}
+						<div class="muted meta">{checkTasks || 'Nothing to fill in: you just tick it off.'}</div>
+					{/if}
+					{#if intention}<div class="intention">{intention}</div>{/if}
+					{#if scored}<div class="muted meta">Streak: {now.streak}</div>{/if}
+				{:else}
+					<div class="muted meta">{h.limit ? `Limit: ${now.limit}` : 'Counts the days since the last slip.'}</div>
+					{#if now.instead}<div class="muted meta">Instead: {now.instead}</div>{/if}
+					{#if h.cost}<div class="muted meta">Cost: {now.cost}</div>{/if}
 				{/if}
-				{#if intention}<div class="intention">{intention}</div>{/if}
-				<div class="muted meta">Streak: never miss twice (one miss is forgiven). Levels, identity and more are in the full editor any time.</div>
 			</div>
-			<label style="color: var(--ink)"><input type="checkbox" bind:checked={pinned} /> Add to home screen shortcuts</label>
+			<Hint id={nextHint} />
+			{#if scored && !isGroupKind && !off('levels')}
+				<label class="check"><input type="checkbox" class="pick" bind:checked={h.levels.enabled} /> Start small: an easy Minimum that still counts</label>
+				{#if h.levels.enabled}<label>Minimum <input bind:value={h.levels.minimum} placeholder={exLevels()[0]} maxlength="120" /></label>{/if}
+			{/if}
+			{#if !isGroupKind}<label class="check"><input type="checkbox" class="pick" bind:checked={pinned} /> In the app icon's menu (long-press the icon{build ? '' : '; a tap logs a slip'})</label>{/if}
 		{/if}
 
 		{#if form?.error}<p class="error save-error" role="alert">{form.error}</p>{/if}
@@ -1898,21 +2299,23 @@
 {#if !data.isNew && h.direction === 'build' && mode === 'full'}
 	<GroupHeading title="Pauses" />
 	<section class="card stack" id="pause">
-		<p class="muted meta">Paused days aren't due and never break the streak. For a break from every habit, use <a href="/settings#vacation">Vacation</a> in Settings.</p>
+		<p class="muted meta">Paused days aren't due and never break the streak; a pause over past days takes back the misses counted for them. For a break from every habit, use <a href="/settings#vacation">Vacation</a> in Settings.</p>
 		{#each data.pauses as p (p.id)}
-			<form method="POST" action="?/unpause" class="row" style="align-items: center" use:enhance>
-				<input type="hidden" name="id" value={p.id} />
-				<span class="grow">{shortDate(p.start)} to {shortDate(p.end)}{p.note ? ` · ${p.note}` : ''}{p.end < data.today ? ' (past)' : ''}</span>
-				<button class="quiet">Remove</button>
-			</form>
+			<div class="row" style="align-items: center">
+				<span class="grow">{pauseSaid(p)}{p.end < data.today ? ' (past)' : ''}</span>
+				<button type="button" class="quiet" aria-label="Remove the pause, {pauseSaid(p)}" onclick={() => removePause(p)}>Remove</button>
+			</div>
 		{/each}
-		<form method="POST" action="?/pause" class="row" use:enhance>
-			<label class="grow">From <input type="date" name="start" value={data.today} required /></label>
-			<label class="grow">To <input type="date" name="end" value={data.today} min={data.today} required /></label>
-			<label class="grow">Note <input name="note" placeholder="optional" /></label>
+		<div class="chips" role="group" aria-label="Dates for a pause">
+			{#each PAUSE_PRESETS as q (q.label)}<button type="button" class="toggle" aria-pressed={pauseFrom === q.from && pauseTo === q.to} onclick={() => ((pauseFrom = q.from), (pauseTo = q.to))}>{q.label}</button>{/each}
+		</div>
+		<form class="row" onsubmit={(e) => (e.preventDefault(), void addPause())}>
+			<label class="grow">From <input type="date" bind:value={pauseFrom} onchange={() => pauseTo < pauseFrom && (pauseTo = pauseFrom)} required /></label>
+			<label class="grow">To <input type="date" bind:value={pauseTo} min={pauseFrom || undefined} required /></label>
+			<label class="grow">Note <input bind:value={pauseNote} maxlength="120" placeholder="Optional, such as {ex('vacation').toLowerCase()}" /></label>
 			<button>Pause</button>
 		</form>
-		{#if form?.pauseError}<p class="error">{form.pauseError}</p>{/if}
+		{#if pauseProblem}<p class="error" role="alert">{pauseProblem}</p>{/if}
 	</section>
 {/if}
 {/if}

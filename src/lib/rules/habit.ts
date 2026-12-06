@@ -102,6 +102,16 @@ export const habitRules = defineRules<HabitForm, HabitCtx>({
 			(h) => h.schedule?.kind === 'rotation' && h.schedule.step === 'week' && h.schedule.weekdays.length === 0,
 			'Pick at least one weekday for a weekly rotation'
 		),
+		// S6: fixed weekdays with none picked never come up. A tracker's are when it asks, and none is "logged any day";
+		// one empty phase among others is a rest phase.
+		check(
+			(h) =>
+				notTracker(h) &&
+				((h.schedule?.kind === 'weekly' && !Object.keys(h.schedule.days).length) ||
+					(h.schedule?.kind === 'phases' && h.schedule.phases.every((p) => p.schedule.kind === 'weekly' && !Object.keys(p.schedule.days).length))),
+			'No day is picked, so it never comes up. Pick at least one day',
+			'warn'
+		),
 		// S4: these schedules only ever use one Variant.
 		check(
 			(h) => (h.schedule?.kind === 'frequency' || h.schedule?.kind === 'interval') && h.variants.length > 1,

@@ -100,8 +100,8 @@ export const noteDefaults = (): Pick<MetricForm, 'long' | 'starter' | 'prompts' 
 export type TaskForm = z.infer<typeof taskForm>;
 
 export const fillRule = z.object({
-	must: z.record(z.string(), z.number().int().min(1).max(3)).default({}),
-	mustNot: z.record(z.string(), z.number().int().min(0).max(2)).default({}),
+	must: z.record(z.string(), z.number().int().min(1).max(99)).default({}),
+	mustNot: z.record(z.string(), z.number().int().min(0).max(99)).default({}),
 	prefer: z.array(z.string()).default([])
 });
 
@@ -369,6 +369,7 @@ const FIELD_WORDS: Record<string, string> = {
 	end: 'The end date',
 	length: 'A phase’s length',
 	restDays: 'The rest days',
+	misses: 'The grace misses', max: 'The limit', floor: 'The lowest limit', by: 'How much it changes by', amount: 'The amount', perDay: 'Slips a day before you started', variantId: 'The Variant',
 	description: 'The description',
 	label: 'The question',
 	formula: 'The formula',

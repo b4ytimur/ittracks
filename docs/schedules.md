@@ -2,13 +2,15 @@
 
 A build habit's schedule decides which days it is due, and which Variant is due on each. Break habits have no schedule: they count every day.
 
-Set it under **Schedule** in the habit editor. The quick buttons cover common cases: **Every day**, **Weekdays**, **Mon, Wed, Fri**, **3 times a week** and **A/B with 1 rest day**. For anything else, pick one under **How often**.
+Set it under **Days** on the habit's page. The quick buttons cover common cases: **Every day** (what a new habit starts with), **Weekdays**, **Mon, Wed, Fri**, **3 times a week** and **A/B with 1 rest day**. For anything else, pick one under **How often**. The line says it in words: all seven days read "Every day", Monday to Friday "Weekdays".
+
+Under the choices, **Next due** says the next few days it comes up, with their Variant when it has several, before anything is saved. A plan that brings up no day in the next two months says so, and fixed weekdays with none picked get a warning, since the habit would never come up. A rotation by Variant, or N times a week, of a habit with logs shows no plan here: what you log moves them.
 
 ## Kinds of schedule
 
 ### On fixed weekdays
 
-Each weekday is **Rest** or a Variant. With one Variant it reads **Do it**. Use this for "Mon A, Wed B, Fri A".
+With one Variant, each weekday is a button: press the days it is on. With several, each weekday is **Rest** or a Variant. Use this for "Mon A, Wed B, Fri A".
 
 ### A number of times per week or month
 
@@ -16,7 +18,7 @@ Each weekday is **Rest** or a Variant. With one Variant it reads **Do it**. Use 
 
 ### Every few days
 
-**Every N days**, **Starting** on a date. Every 2 days is every other day.
+**Every N days**, counted from the day the habit started. Every 2 days is every other day. **Count from another day** gives it a day of its own (**Counted from**).
 
 ### Rotate through Variants
 
@@ -25,13 +27,13 @@ Variants take turns. **Rotate by**:
 - **Variant, with rest days between them.** Variants come in the order listed in the editor. Set **After <Variant>, rest N days** for each one. Use this for "A, then 2 rest days, then B, then 1 rest day". **If you miss a day**:
   - **Wait**: the Variant stays due until you do it. Each time its gap comes round again without it, that is one more miss.
   - **Skip ahead to the next Variant**: the rotation runs like a roster. A missed day is missed and the next Variant comes up on its own date. A log on a day off is an extra and doesn't move the roster.
-- **Week: a different Variant each week**, on the training days you pick. Variant 1 in week 1, Variant 2 in week 2, and round again.
+- **Week: a different Variant each week**, on the days you pick. Variant 1 in week 1, Variant 2 in week 2, and round again.
 
-Both take a **Starting** date.
+Both start on the day the habit started; **Count from another day** gives the rotation a day of its own (**Rotation starts on**).
 
 ### In phases: one schedule after another
 
-Phases run schedules one after another from a **Starting** date: "every day with Ramp-up for 1 week, then every day with Maintain from then on". Each phase has a length (**For** N **days** or **weeks**) or runs **from then on, with no end**, and a schedule of its own, picked the same way as any schedule above. The title of each phase shows the dates it runs.
+Phases run schedules one after another from **Phases start on**: "every day with Ramp-up for 1 week, then every day with Maintain from then on". Each phase has a length (**For** N **days** or **weeks**) or runs **from then on, with no end**, and a schedule of its own, picked the same way as any schedule above. The title of each phase shows the dates it runs.
 
 - **Targets change with the Variant.** Targets live on a Variant's Tasks, so give each phase its own Variant: Ramp-up aims for 5 glasses, Maintain for 1. Add Variants under **Variants** first.
 - **Each phase starts fresh.** Its schedule runs as if it began on the phase's first day: a rotation starts with its first Variant, every N days counts from that day, and N times a week only counts what you did in this phase. A phase that starts or ends part way through a week asks for its share of the weekly number, rounded down.
@@ -62,7 +64,7 @@ Today lists habits that aren't due under **Not due today**. Press **Start … ea
 
 ## Pause and vacation
 
-- **Pause one habit**: at the bottom of the habit editor, under **Pause**, pick **From**, **To** and an optional **Note**. Today shows it under **Paused** with **Streak is safe**.
+- **Pause one habit**: at the end of the habit's page, under **Pauses**, pick **From** and **To**, or press **Today**, **Next 7 days** or **Last 7 days**, and add an optional **Note**. **To** never goes before **From**. Past days can be paused too, for a week you were ill. **Pause** acts at once, with **Undo** in the band, and so does **Remove**. Today shows it under **Paused** with **Streak is safe**.
 - **Pause every habit**: **Settings → Vacation**.
 - **Pause many habits at once**: select them on the Habits page. See [Bulk editing](bulk-editing.md).
 

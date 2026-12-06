@@ -3,6 +3,14 @@ export const SECTIONS = { what: 'What you do', counts: 'How it counts', slip: 'W
 export type Section = keyof typeof SECTIONS;
 export const KINDS = { build: 'habit', group: 'group', track: 'tracker', break: 'habit you break' } as const;
 export type Kind = keyof typeof KINDS;
+/** A habit's kind, as its page and the start page name it. */
+export const kindOf = (h: { direction: string; scoring?: string | null; schedule: { kind: string } | null }): Kind =>
+	h.direction !== 'build' ? 'break' : h.schedule?.kind === 'group' ? 'group' : h.scoring === 'track' ? 'track' : 'build';
+/**
+ * Can a habit of this kind go inside this group or routine (the save checks the same)? A habit you break and a tracker
+ * sit in none, as nothing on them is judged; a group only in another group, as a routine's Done marks what is inside it.
+ */
+export const fitsIn = (kind: Kind, holder: { routine: boolean }): boolean => kind === 'build' || (kind === 'group' && !holder.routine);
 
 const ALL = Object.keys(SECTIONS) as Section[];
 /** Every section, the saved ones first in their order, so one that isn't shown now keeps its place. */

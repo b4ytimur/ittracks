@@ -99,6 +99,14 @@ export const EXAMPLES = {
 	gallerySearch: ['reading', 'walking', 'sleep', 'water', 'journal', 'stretch'],
 
 	// ---- More for the habit screens (keep each block's own) ----
+	/** A day short of its target, as its line reads: "3 of 4 pages". */
+	shortOf: ['3 of 4 pages', '20 of 30 minutes', '5 of 6 glasses', '2 of 3 rounds', '7 of 10 words'],
+	/** A plan in phases, said in a line. */
+	phasePlan: ['twice a week for a month, then three times a week', '10 minutes a day for two weeks, then 20', 'an easy Variant for a week, then the full one', 'every other day at first, then every day'],
+	/** Slips a day before someone started, for a habit to break. */
+	slipsADay: ['2', '3', '4', '5', '6'],
+	/** Two Variants of one habit, as a pair. */
+	variantPair: ['Easy and Hard', 'Short and Long', 'At home and Outside', 'Weekday and Weekend', 'Light and Full'],
 	//
 	//
 
