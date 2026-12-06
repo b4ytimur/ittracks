@@ -1,12 +1,12 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import { and, eq, isNull } from 'drizzle-orm';
 import { galleryItem, PACK_OF } from '#lib/gallery/index.ts';
 import { bringsLine } from '#lib/packs.ts';
 import { missingPacks, takePacks, undoPack, unitsWith } from '#lib/server/packs.ts';
 import { getUnits } from '#lib/server/settings.ts';
 import { userToday } from '#lib/server/today.ts';
-import { addTemplate, addedPath, readAddForm } from '#lib/server/repo/templates.ts';
-import { deleteSavedTemplate, getSavedTemplate } from '#lib/server/repo/saved-templates.ts';
+import { addTemplate, addedAnswer, readAddForm } from '#lib/server/repo/templates.ts';
+import { getSavedTemplate, removeSavedTemplate } from '#lib/server/repo/saved-templates.ts';
 import { db } from '#lib/server/db/index.ts';
 import { task } from '#lib/server/db/schema.ts';
 import { listHabits } from '#lib/server/repo/habits.ts';
@@ -52,7 +52,8 @@ export const actions: Actions = {
 	add: async ({ request, locals, params, cookies }) => {
 		const accountId = locals.account!.id;
 		// First, so its Tasks find their units and tags; taken out again when the habit isn't added.
-		const taken = takePacks(accountId, packsFor(accountId, params.slug).map((p) => p.id));
+		const brings = packsFor(accountId, params.slug);
+		const taken = takePacks(accountId, brings.map((p) => p.id));
 		const item = find(accountId, params.slug);
 		if (!item) error(404, 'Template not found');
 		const add = readAddForm(await request.formData(), item.template);
@@ -61,11 +62,12 @@ export const actions: Actions = {
 			if (taken) undoPack(accountId, taken);
 			return fail(400, { error: r.error });
 		}
-		return { added: { name: r.name, path: addedPath(r, add.tpl.view), made: r.made, pack: taken } };
+		return { added: addedAnswer(r, add.tpl.view, taken, brings.map((p) => p.name)) };
 	},
-	/** Take a template you saved out of your Gallery. The habits added from it stay. */
+	/** Take a template you saved out of your templates, with Undo (the Gallery's restore). The habits added from it stay. */
 	delete: ({ locals, params }) => {
-		if (!deleteSavedTemplate(locals.account!.id, params.slug)) error(404, 'Template not found');
-		redirect(303, '/gallery');
+		const removed = removeSavedTemplate(locals.account!.id, params.slug);
+		if (!removed) return fail(404, { error: 'That template is already gone from your templates.' });
+		return { removed };
 	}
 };

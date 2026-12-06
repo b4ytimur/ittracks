@@ -4,6 +4,28 @@ How to use ittracks, page by page. Each page is short and task-first: what a thi
 
 To use ittracks as an app on your own computer, see [Desktop app](desktop.md). To install or run your own server, see the [main README](../README.md#self-host). To run it privately on a Mac, a home server or a small VPS, with HTTPS and reachable only from your own devices, see [Private server with Tailscale](private-server.md).
 
+## First steps
+
+A new account opens on an empty **Today** that asks one thing: **What do you want to track?** Write it as you would say it, in English or German. The line under the box turns between visits and says what it reads, with examples:
+
+- what, how much and in what unit: "read 10 pages", "drink 2 l of water", "take vitamins 3 times a day";
+- how often or which days: "a day", "every other day", "3 times a week", "on weekdays", "on Mondays and Thursdays";
+- when: "in the evening", "before bed", "at 7:30", or a time on its own such as "7am";
+- "less", "stop", "quit" or "no" first for something to stop: "less phone in bed";
+- "track" first for a number to keep a log of, with nothing done or missed: "track my mood". How often and when say when it asks. With a number to reach, such as "log 8 glasses of water", it is a habit to do with that amount.
+
+It reads back as a sentence, such as *Read · to do · 10 pages · every day · in the evening*. Press the name to fix it, and any underlined word to change it: what kind it is (**to do**, **to keep track of**, **to stop**), how much, how often, when, and its Area once you have Areas. What it doesn't understand stays in the name. **Start tracking** puts it on Today, with **Undo** and **Open it** (its page, for a reminder and the rest). An amount becomes a Task in the Library, which is what you log. A part of the day it names is made in Settings the first time, and the message says so; Undo takes that back too, unless another habit uses it by then.
+
+The first time, a short tour above the box says what a habit is, where Tasks come from and where the Gallery is. Under the box are the other ways in:
+
+- **Or add one as it comes**: three small ready-made habits from the Gallery, such as **+ Daily walk**, a different three each visit. A press adds it with its suggested answers, with Undo;
+- the [starter packs](packs.md) as chips, each opening the Gallery on its habits (adding one brings the pack);
+- **Gallery**: ready-made habits and plans, see [Templates and the Gallery](templates.md);
+- **Add a template file**: a file someone shared;
+- **Step by step**: four short steps, what, which days, when and a check.
+
+With one or two habits, Today keeps a smaller box at the end, **What else do you want to track?**, and the same box is always at the end of the Gallery.
+
 ## Pages
 
 | Page | Covers |

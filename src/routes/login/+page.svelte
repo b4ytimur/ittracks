@@ -9,12 +9,12 @@
 	<form method="POST" class="card">
 		<div class="field">
 			<label class="label" for="user">Username</label>
-			<input id="user" name="username" value={form?.username ?? ''} autocomplete="username" required aria-invalid={form?.field === 'username' || undefined} aria-describedby="user-e" />
+			<input id="user" name="username" value={form?.username ?? ''} autocomplete="username" required aria-invalid={form?.field === 'username' || undefined} aria-describedby={form?.field === 'username' ? 'user-e' : undefined} />
 			{#if form?.field === 'username'}<p class="error meta" id="user-e" role="alert">{form.error}</p>{/if}
 		</div>
 		<div class="field">
 			<label class="label" for="pw">Password</label>
-			<input id="pw" name="password" type="password" autocomplete="current-password" required aria-invalid={form?.field === 'password' || undefined} aria-describedby="pw-e" />
+			<input id="pw" name="password" type="password" autocomplete="current-password" required aria-invalid={form?.field === 'password' || undefined} aria-describedby={form?.field === 'password' ? 'pw-e' : undefined} />
 			{#if form?.field === 'password'}<p class="error meta" id="pw-e" role="alert">{form.error}</p>{/if}
 		</div>
 		<div><button class="primary">Log in</button></div>

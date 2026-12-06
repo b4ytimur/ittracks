@@ -170,8 +170,20 @@ export const EXAMPLES = {
 	//
 
 	// ---- More for starting out, templates and the Gallery (keep each block's own) ----
-	//
-	//
+	/** The start of a line said in the box: what, and how much (src/lib/say/read.ts reads each). */
+	sayHow: ['Read 10 pages', 'Walk 20 minutes', 'Drink 2 l of water', 'Practise 15 minutes', 'Write 300 words', 'Stretch 10 minutes', 'Learn 5 words'],
+	/** How often or which days, as said in the box. */
+	sayWhen: ['on weekdays', '3 times a week', 'every other day', 'on Mondays and Thursdays', 'on weekends', 'twice a week', 'a day'],
+	/** A time or a part of the day, as said in the box. */
+	sayAt: ['in the morning', 'at 7:30', 'in the evening', 'after lunch', 'before bed', 'at 18:00'],
+	/** Something to stop or cut down, as said in the box. */
+	sayStop: ['Less phone in bed', 'Stop hitting snooze', 'No impulse buys', 'Stop leaving dishes overnight', 'Quit endless scrolling', 'No shopping when bored'],
+	/** Something to keep a log of, as said in the box. */
+	sayTrack: ['Track my mood', 'Track hours slept', 'Track money spent', 'Track my weight', 'Track screen time', 'Track my energy'],
+	/** A Gallery group a shared template goes in (src/lib/gallery/wants.ts). */
+	templateCategory: ['Gym', 'Cardio', 'Learning', 'Health', 'Mind', 'Routine'],
+	/** A unit a field can change to, for a bulk unit change. */
+	unitTo: ['lb', 'kg', 'mi', 'km', 'h', 'min'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ExampleKind = keyof typeof EXAMPLES;

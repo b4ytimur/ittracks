@@ -3,6 +3,7 @@
 // downloaded file would.
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { db } from '../db';
 import { savedTemplate } from '../db/schema';
 import { templateFile, type TemplateFile } from '#lib/template.ts';
@@ -55,4 +56,23 @@ export const savedTemplateRow = (accountId: string, id: string) =>
 
 export function restoreSavedTemplate(accountId: string, row: typeof savedTemplate.$inferSelect) {
 	db.insert(savedTemplate).values({ ...row, accountId, createdAt: new Date(row.createdAt) }).onConflictDoNothing().run();
+}
+
+/** Take a template out of your templates, and return it as it was, for its Undo; null when it isn't there. */
+export function removeSavedTemplate(accountId: string, id: string) {
+	const row = savedTemplateRow(accountId, id);
+	if (!row || !deleteSavedTemplate(accountId, id)) return null;
+	return { id: row.id, name: row.name, file: row.file, createdAt: row.createdAt.toISOString() };
+}
+
+const removed = z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(200), file: z.unknown(), createdAt: z.string().max(40) });
+
+/** Put back what removeSavedTemplate returned (its Undo, sent back by the browser): its name, or why it can't be. */
+export function putBackSavedTemplate(accountId: string, raw: unknown): { name: string } | { error: string } {
+	const r = removed.safeParse(raw);
+	if (!r.success) return { error: 'That template can’t be put back: what was sent isn’t one.' };
+	if (!templateFile.safeParse(r.data.file).success) return { error: 'That template can’t be put back: its file can’t be read.' };
+	const at = new Date(r.data.createdAt);
+	restoreSavedTemplate(accountId, { id: r.data.id, accountId, name: r.data.name, file: r.data.file, createdAt: Number.isNaN(at.getTime()) ? new Date() : at });
+	return { name: r.data.name };
 }

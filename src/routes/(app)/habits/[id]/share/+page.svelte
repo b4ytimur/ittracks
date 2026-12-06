@@ -1,29 +1,21 @@
 <script lang="ts">
 	import { ex, exList } from '#lib/turn.svelte.ts';
+	import { CATEGORY_ORDER, WANTS } from '#lib/gallery/wants.ts';
+	import { MAX_NUMBERS, shareStart } from './start';
 	import { untrack } from 'svelte';
 	import TemplateSentence from '#lib/say/TemplateSentence.svelte';
 	import { checkTemplate } from '#lib/template.ts';
 	import { runAction } from '#lib/toast.svelte.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import { weekdayNames } from '#lib/describe.ts';
-	import { shareForm, type ShareForm } from '#lib/share.ts';
+	import type { ShareForm } from '#lib/share.ts';
 	import { blocked, normalize } from '#lib/rules/core.ts';
 	import { checkShare, shareRules } from '#lib/rules/share.ts';
 
 	let { data, form } = $props();
 	const ctx = untrack(() => data.ctx);
 
-	let f = $state<ShareForm>(
-		untrack(() =>
-			shareForm.parse({
-				name: data.name,
-				includeArea: !!data.ctx.area,
-				includePool: data.ctx.pool > 0,
-				includeHowTo: data.ctx.howTo > 0,
-				suggestReminder: data.ctx.remind
-			})
-		)
-	);
+	let f = $state<ShareForm>(untrack(() => shareStart(data.name, data.ctx)));
 	let equipment = $state('');
 
 	/** The form as it goes out: options that can't apply are cleared, as on the server. */
@@ -70,11 +62,19 @@
 		return () => clearTimeout(t);
 	});
 	const dayList = (days: number[]) => days.map((d) => weekdayNames[d]).join(', ');
+	/** Three of the Gallery's groups and what each is shown under, for the Category line. */
+	const categoryWords = CATEGORY_ORDER.slice(0, 3)
+		.map((c) => `${c} under “${WANTS[c]}”`)
+		.join(', ');
 </script>
 
 <svelte:head><title>Share {data.name} · ittracks</title></svelte:head>
 
-<TitleLine title="Share as a template" back={{ href: `/habits/${data.id}`, label: data.name }} hint="A file someone else can add, with the questions you ask here. Your logs stay here, and a file you have sent stays sent." />
+<TitleLine
+	title="Share as a template"
+	back={{ href: `/habits/${data.id}`, label: data.name }}
+	hint="A file someone else can add, with the questions you ask here, or a template kept in your Gallery to add again. Your logs stay here, and a file you have sent stays sent."
+/>
 
 <form method="POST" action="/habits/{data.id}/template.json" class="stack" onsubmit={(e) => blocking.length && e.preventDefault()}>
 	<section class="card stack">
@@ -84,7 +84,11 @@
 		<details>
 			<summary class="meta">Gallery details (optional)</summary>
 			<div class="stack" style="margin-top: var(--space-inline)">
-				<label>Category <input bind:value={f.category} maxlength="40" placeholder="{exList('area')}…" /></label>
+				<label
+					>Category <input bind:value={f.category} maxlength="40" placeholder="{exList('templateCategory')}…" list="share-categories" aria-describedby="share-category-h" /></label
+				>
+				<datalist id="share-categories">{#each CATEGORY_ORDER as c (c)}<option value={c}>{WANTS[c]}</option>{/each}</datalist>
+				<p class="muted meta" id="share-category-h" style="margin: 0">The Gallery groups templates by it, under what someone wants: {categoryWords}.</p>
 				<div class="row">
 					<label class="grow"
 						>Days a week
@@ -197,8 +201,10 @@
 					<button type="button" class="quiet" onclick={() => f.numbers.splice(i, 1)}>Remove this question</button>
 				</fieldset>
 			{/each}
-			{#if data.metrics.length}
-				<button type="button" onclick={addNumber} disabled={f.numbers.length >= 8}>+ Ask for a starting number</button>
+			{#if data.metrics.length && f.numbers.length < MAX_NUMBERS}
+				<button type="button" onclick={addNumber}>+ Ask for a starting number</button>
+			{:else if data.metrics.length}
+				<p class="muted meta" style="margin: 0">Up to {MAX_NUMBERS} starting numbers, and with the days and the time 10 questions in all. Remove one to ask another.</p>
 			{:else}
 				<p class="muted meta" style="margin: 0">No fixed Task has a number to ask about.</p>
 			{/if}
@@ -215,7 +221,7 @@
 	{#if form?.error}<p class="error">{form.error}</p>{/if}
 	<div class="l-cluster">
 		<button class="primary" aria-disabled={blocking.length > 0}>Download the template</button>
-		<button formaction="?/save" aria-disabled={blocking.length > 0}>Save to my Gallery</button>
+		<button formaction="?/save" aria-disabled={blocking.length > 0}>Keep in your templates</button>
 	</div>
 	<!-- Last: first, it would make the first card a "* + *" of .stack, and its 16px would win over the hint line's 8. -->
 	<input type="hidden" name="share" value={JSON.stringify(clean)} />

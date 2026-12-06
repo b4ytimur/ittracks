@@ -424,7 +424,7 @@ export const actions: Actions = {
 	},
 	unstart: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const ok = unstart(locals.account!.id, field(f, 'habit'), field(f, 'task') || null, userToday(locals.account!.id, cookies.get('tz')));
+		const ok = unstart(locals.account!.id, field(f, 'habit'), field(f, 'task') || null, userToday(locals.account!.id, cookies.get('tz')), field(f, 'part') || null);
 		return ok ? undefined : fail(404, { error: 'It is already gone.' });
 	},
 	/** Start a rotation's next Variant today, ahead of its rest days. */

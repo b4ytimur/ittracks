@@ -24,8 +24,8 @@
 	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
 	import { ex } from '#lib/turn.svelte.ts';
 	import NoteBox from '#lib/NoteBox.svelte';
-	import { PACKS } from '#lib/packs.ts';
 	import Box from '#lib/say/Box.svelte';
+	import Start from '#lib/say/Start.svelte';
 	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
 	import { defaultStep } from '#lib/task-types.ts';
 	import { units } from '#lib/units-here.ts';
@@ -294,14 +294,6 @@
 	let problem = $state('');
 	async function startDay(at: string) {
 		problem = await saveSetting({ dayStart: at }, () => ({ dayStart: null }), at === '00:00' ? 'The day starts at midnight.' : `The day starts at ${at}.`);
-	}
-	// A pack from the line under the box.
-	async function packIn(id: string, name: string) {
-		const r = await fetch('/api/packs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'take', id }) }).catch(() => null);
-		const d = await r?.json().catch(() => ({}));
-		if (!r?.ok) return void showError(d?.error ?? 'Not added. Are you online?');
-		showToast(`${name} is yours now: its units, measures and Task types.`, async () => (await fetch('/api/packs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'undo', undo: d.undo }) }).catch(() => null))?.ok ?? false);
-		await refreshAll();
 	}
 	// A hint stands once, and goes for good when its thing is done.
 	const anyDone = $derived(data.build.some((b) => b.occurrence?.status === 'done'));
@@ -865,14 +857,7 @@
 {/if}
 
 {#if !data.build.length && !data.tracking.length && !data.resting.length && !data.breaking.length && !data.paused.length && !data.later.length}
-	<Box hint="Write it as you would say it: what, how much, how often. Anything you can count or do." />
-	<section class="ob-sec" aria-label="Or start from">
-		<p class="meta muted">Or start from</p>
-		<div class="chips">
-			{#each PACKS.filter((p) => !data.packs.includes(p.id)) as p (p.id)}<button type="button" class="toggle" onclick={() => packIn(p.id, p.name)}>{p.name}</button>{/each}
-		</div>
-		<div class="l-cluster"><a class="button" href="/gallery">Gallery</a><a class="button" href="/habits/import">Add a file</a><a class="quiet" href="/habits/new">Step by step</a></div>
-	</section>
+	<Start areas={data.areas} />
 {:else}
 	<ViewSentence bind:this={sentenceBar} page="today" bind:views bind:current={view} {words} starters={STARTERS('today')} reset={fromTemplate(views.template).defaults.today} say={(s) => sentence(todayWords(s, wordsCtx))} />
 	<Tour id="views-today" when={tourWhen} />
@@ -936,7 +921,7 @@
 {/if}
 
 {#if data.habitCount > 0 && data.habitCount < 3}
-	<section class="ob-sec" aria-label="Another habit"><Box question="What else do you want to track?" /></section>
+	<section class="ob-sec" aria-label="Another habit"><Box question="What else do you want to track?" areas={data.areas} /></section>
 {/if}
 
 {#snippet breaking()}

@@ -1,9 +1,14 @@
 <script lang="ts">
 	// A template as a sentence: its name, its days, and its questions as slots with their defaults, so
-	// adding it takes one press. Under it, in lines: what it adds, what it brings and what is yours
-	// already. Inside the page's own form; the fields are named for the server's add action.
+	// adding it takes one press. Under it, in lines: how it works (the rest of its description and its note),
+	// what it adds, what it brings and what is yours already. Inside the page's own form; the fields are named
+	// for the server's add action. A reminder it suggests is offered, never turned on by itself.
 	import { describeSchedule, weekdayNames } from '#lib/describe.ts';
+	import { addDays, weekday } from '#lib/engine/dates.ts';
+	import { retireHint } from '#lib/hints-client.svelte.ts';
+	import Markdown from '#lib/Markdown.svelte';
 	import { applyAnswers, fromTemplate, hasPlanStart, type TemplateAnswers, type TemplateFile } from '#lib/template.ts';
+	import Hint from '#lib/ui/Hint.svelte';
 
 	let {
 		tpl,
@@ -11,7 +16,8 @@
 		libraryNames,
 		habitNames = [],
 		areaNames = [],
-		brings = ''
+		brings = '',
+		hints = false
 	}: {
 		tpl: TemplateFile;
 		today: string;
@@ -23,6 +29,8 @@
 		areaNames?: string[];
 		/** The packs that come with it, in words. */
 		brings?: string;
+		/** Hints about its questions and your own Tasks: on a page that adds it, not in a preview. */
+		hints?: boolean;
 	} = $props();
 
 	// svelte-ignore state_referenced_locally
@@ -30,18 +38,36 @@
 	let separate = $state(false);
 	// svelte-ignore state_referenced_locally
 	let answers = $state<TemplateAnswers>(Object.fromEntries(tpl.questions.map((q) => [q.key, structuredClone(q.default)])));
-	// svelte-ignore state_referenced_locally
-	let remind = $state(tpl.habit.remind);
+	/** Offered when the template suggests it; off until ticked. */
+	let remind = $state(false);
 	let addAreas = $state(true);
 	/** When its plan starts, for one with days that count from a start (a rotation, phases). */
 	// svelte-ignore state_referenced_locally
 	let start = $state(today);
 	const asks = $derived(hasPlanStart(tpl));
+	/** Plans mostly start today, tomorrow or on a week's first day. */
+	const starts = $derived([
+		{ label: 'Today', day: today },
+		{ label: 'Tomorrow', day: addDays(today, 1) },
+		{ label: 'Next Monday', day: addDays(today, 7 - weekday(today)) }
+	]);
 
 	const toggleDay = (key: string, d: number) => {
 		const cur = (answers[key] as number[]) ?? [];
 		answers[key] = cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort();
 	};
+	/** N times a week keeps only how many days are picked, so it asks for a number of days, not which. */
+	const perWeek = $derived.by(() => {
+		const sch = tpl.habit.schedule as { kind?: string; period?: string } | null;
+		return sch?.kind === 'frequency' && sch.period === 'week';
+	});
+	const setCount = (key: string, n: number) => (answers[key] = Array.from({ length: Math.min(7, Math.max(1, Math.round(n) || 1)) }, (_, i) => i));
+	const daysOf = (key: string) => (answers[key] as number[]) ?? [];
+	/** The file's own days, said when none are picked: adding keeps those. */
+	const fileDays = (key: string) => (tpl.questions.find((q) => q.key === key)?.default as number[] | undefined)?.map((d) => weekdayNames[d]).join(', ') ?? '';
+	/** The rest of its description after the line under the title, and the habit's own note: how it works. */
+	const more = $derived(tpl.description.split('\n').slice(1).join('\n').trim());
+	const how = $derived(!!(more || tpl.habit.notes.trim()));
 	// The same steps the server runs, so what is said is what gets added.
 	const made = $derived.by(() => {
 		let n = 0;
@@ -57,6 +83,7 @@
 	});
 	const stop = $derived(made.habit.direction === 'break');
 	const cue = $derived(made.filled.habit.cue?.time ?? made.filled.habit.cue?.range ?? '');
+	const cueWords = $derived(/^\d/.test(cue) ? `at ${cue}` : `when ${cue.toLowerCase()} starts`);
 	const mine = (n: string) => libraryNames.includes(n.trim().toLowerCase());
 	const reused = $derived(tpl.tasks.filter((t) => mine(t.name)));
 	const sameName = $derived(habitNames.includes(name.trim().toLowerCase()));
@@ -72,19 +99,27 @@
 	const fields = (t: TemplateFile['tasks'][number]) => t.metrics.map((m) => `${lower(m.name)}${m.unit ? ` in ${m.unit}` : ''}`).join(', ') || 'a tick';
 </script>
 
+<Hint id="template-questions" when={hints && tpl.questions.length > 0} />
 <div class="card ob-sent">
 	<p class="ob-said"><strong>{name.trim() || tpl.name}</strong>{stop ? ' · to stop. A slip is logged when it happens.' : ` · ${lower(made.days)}${cue ? ` · ${/^\d/.test(cue) ? `at ${cue}` : `in the ${cue.toLowerCase()}`}` : ''}`}</p>
 	{#each tpl.questions as q (q.key)}
-		{#if q.kind === 'days'}
-			<div class="field" role="group" aria-label={q.label}>
+		{#if q.kind === 'days' && perWeek}
+			<div class="field">
+				<label class="label" for="q-{q.key}">How many days a week</label>
+				<input id="q-{q.key}" type="number" class="w-num" min="1" max="7" step="1" value={daysOf(q.key).length || 1} oninput={(e) => setCount(q.key, Number(e.currentTarget.value))} />
+				{#each daysOf(q.key) as d (d)}<input type="hidden" name="q_{q.key}" value={d} />{/each}
+			</div>
+		{:else if q.kind === 'days'}
+			<div class="field" role="group" aria-label={q.label} aria-describedby={daysOf(q.key).length ? undefined : `q-${q.key}-none`}>
 				<span class="label">{q.label}</span>
 				<div class="chips">
 					{#each weekdayNames as w, d (w)}
-						{@const on = ((answers[q.key] as number[]) ?? []).includes(d)}
+						{@const on = daysOf(q.key).includes(d)}
 						<button type="button" class="toggle" aria-pressed={on} onclick={() => toggleDay(q.key, d)}>{w}</button>
 						{#if on}<input type="hidden" name="q_{q.key}" value={d} />{/if}
 					{/each}
 				</div>
+				{#if !daysOf(q.key).length}<p class="meta" id="q-{q.key}-none">Pick at least one day; with none it keeps {fileDays(q.key)}.</p>{/if}
 			</div>
 		{:else if q.kind === 'number'}
 			<div class="field"><label class="label" for="q-{q.key}">{q.label}{q.unit ? ` (${q.unit})` : ''}</label><input id="q-{q.key}" type="number" step="any" class="w-num" name="q_{q.key}" bind:value={answers[q.key]} /></div>
@@ -95,7 +130,12 @@
 	{#if asks}
 		<div class="field">
 			<label class="label" for="tpl-start">Its plan starts on</label>
-			<input id="tpl-start" type="date" class="w-text" name="start" bind:value={start} required />
+			<div class="l-cluster">
+				<input id="tpl-start" type="date" class="w-text" name="start" bind:value={start} required />
+				<div class="chips" role="group" aria-label="Start on">
+					{#each starts as d (d.label)}<button type="button" class="toggle" aria-pressed={start === d.day} onclick={() => (start = d.day)}>{d.label}</button>{/each}
+				</div>
+			</div>
 			<p class="meta">{start < today ? 'A day before today puts you where the plan is now. Nothing before today counts.' : start > today ? 'Nothing is due before then.' : 'Today, unless you pick another day.'}</p>
 		</div>
 	{/if}
@@ -105,6 +145,16 @@
 		{#if sameName}<p class="meta">You already have a habit called “{name.trim()}”. This adds a second one.</p>{/if}
 	</div>
 </div>
+
+{#if how}
+	<details class="disclosure how">
+		<summary class="meta"><span class="chev" aria-hidden="true">›</span>How it works</summary>
+		<div class="l-stack">
+			{#if more}<Markdown text={more} />{/if}
+			{#if tpl.habit.notes.trim()}<Markdown text={tpl.habit.notes} />{/if}
+		</div>
+	</details>
+{/if}
 
 <section class="ob-sec" aria-label="What it adds">
 	<h2 class="section-title">What it adds</h2>
@@ -117,19 +167,25 @@
 		{#if areas.length && !newAreas.length}<li class="meta muted">It goes in your {areas.length === 1 ? 'Area' : 'Areas'} {areas.join(', ')}.</li>{/if}
 	</ul>
 	{#if reused.length}
-		<label class="check"><input type="checkbox" class="pick" name="separate" bind:checked={separate} /> Make separate Tasks instead of using {reused.length === 1 ? `your ${reused[0].name}` : `your ${reused.length}`}</label>
+		<label class="check"
+			><input type="checkbox" class="pick" name="separate" bind:checked={separate} onchange={() => retireHint('template-reuse')} /> Make separate Tasks instead of using {reused.length === 1 ? `your ${reused[0].name}` : `your ${reused.length}`}</label
+		>
+		<Hint id="template-reuse" when={hints} />
 	{/if}
 	{#if newAreas.length}
 		<label class="check"><input type="checkbox" class="pick" name="addAreas" bind:checked={addAreas} /> Add the {newAreas.length === 1 ? 'Area' : 'Areas'} {newAreas.join(', ')}</label>
 	{:else}<input type="hidden" name="addAreas" value="on" />{/if}
 	{#if tpl.habit.remind && !stop && cue}
-		<label class="check"><input type="checkbox" class="pick" name="remind" bind:checked={remind} /> Remind me</label>
+		<label class="check"><input type="checkbox" class="pick" name="remind" bind:checked={remind} /> Remind me {cueWords}; the template suggests it</label>
 	{/if}
 </section>
 
 <style>
 	p {
 		margin: 0;
+	}
+	.how {
+		margin-block-start: var(--space-group);
 	}
 	.adds {
 		list-style: none;

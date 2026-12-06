@@ -95,7 +95,7 @@ export const BULK = {
 		fields: [
 			{ key: 'from', label: 'From', kind: 'date', initial: 1 },
 			{ key: 'to', label: 'To', kind: 'date', initial: 7 },
-			{ key: 'note', label: 'Note', kind: 'text', placeholder: 'Holiday, sick…', optional: true }
+			{ key: 'note', label: 'Note', kind: 'text', placeholder: '{vacation}', optional: true }
 		]
 	},
 	skip: {
@@ -138,16 +138,17 @@ export const BULK = {
 		}),
 		fields: [
 			{ key: 'field', label: 'Field', kind: 'select', source: 'fields' },
-			{ key: 'to', label: 'New unit', kind: 'text', placeholder: 'lb', suggest: 'units' },
+			{ key: 'to', label: 'New unit', kind: 'text', placeholder: '{unitTo}', suggest: 'units', unitOf: 'field' },
 			{
 				key: 'values',
 				label: 'Past values',
 				kind: 'choice',
 				options: [
-					{ value: 'convert', label: 'Convert them (60 kg becomes 132.277 lb)' },
-					{ value: 'relabel', label: 'Keep the numbers (60 kg becomes 60 lb)' }
+					{ value: 'convert', label: 'Convert them' },
+					{ value: 'relabel', label: 'Keep the numbers' }
 				],
-				initial: 'convert'
+				initial: 'convert',
+				example: { unit: 'to', field: 'field' }
 			},
 			{ key: 'inside', label: 'Tasks inside them', kind: 'toggle', on: 'Change them too', off: 'Leave them', initial: true }
 		]

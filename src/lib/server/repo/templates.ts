@@ -4,7 +4,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db';
 import { metric, task } from '../db/schema';
 import { applyAnswers, fromTemplate, type TemplateAnswers, type TemplateFile } from '#lib/template.ts';
-import { habitForm, type HabitForm, type TaskForm } from '#lib/forms.ts';
+import { firstError, habitForm, type HabitForm, type TaskForm } from '#lib/forms.ts';
 import { MAX_DEPTH } from '#lib/engine/parts.ts';
 import { saveTask, taskUsage } from './tasks';
 import { checkHabitForm, checkLinks, saveHabit } from './habits';
@@ -24,9 +24,23 @@ export interface AddResult {
 	made: { habits: string[]; tasks: string[] };
 }
 
-/** Where adding a template lands: Habits, saying what was added (and the view it suggests). */
-export const addedPath = (r: AddResult, view: string | null) =>
-	`/habits?added=${encodeURIComponent(r.name)}&created=${r.created}&reused=${r.reused}&inside=${r.inside}${view ? `&view=${encodeURIComponent(view)}` : ''}`;
+/** Where adding a template lands: Habits, with the view it suggests. What was added is said in the band (src/lib/say/add.ts). */
+export const addedPath = (view: string | null) => `/habits${view ? `?view=${encodeURIComponent(view)}` : ''}`;
+
+/** What an add action answers: what was added, in numbers for the band's line, the packs it brought, where to go, and what its Undo takes back. */
+export const addedAnswer = (r: AddResult, view: string | null, pack: unknown, packs: string[] = []) => ({
+	name: r.name,
+	created: r.created,
+	reused: r.reused,
+	inside: r.inside,
+	packs: pack ? packs : [],
+	path: addedPath(view),
+	made: r.made,
+	pack
+});
+
+/** A sentence that goes on after a colon, with its stop: "the name can’t be empty." */
+const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`.replace(/([^.!?])$/, '$1.');
 
 /** Thrown inside the save to undo everything written so far. */
 class Refused extends Error {}
@@ -60,7 +74,11 @@ export function addTemplate(
 		before.add(c.key);
 	}
 	const habits = [habit, ...children.map((c) => c.habit)];
-	if (habits.some((h) => !habitForm.safeParse(h).success)) return { error: 'The template has an invalid habit or schedule.' };
+	// Which habit, and what about it: the first that can't be saved as it is.
+	for (const h of habits) {
+		const p = habitForm.safeParse(h);
+		if (!p.success) return { error: `The template can't be added: “${h.name}”: ${lowerFirst(firstError(p.error))} Nothing was changed.` };
+	}
 	// A shared template can't bring in options that block each other. The habits inside are
 	// checked once they know the habit they sit in, as they are saved.
 	const conflict = [...tasks.flatMap((t) => checkTask(t.form).errors), ...checkHabitForm(habit).errors][0];
@@ -185,7 +203,8 @@ export function readAddForm(f: FormData, tpl: TemplateFile) {
 		tpl: named,
 		answers,
 		reuse: f.get('separate') !== 'on',
-		remind: plain ? tpl.habit.remind : f.get('remind') === 'on',
+		// A reminder is only turned on when the person ticks it: Add on a row never turns one on.
+		remind: !plain && f.get('remind') === 'on',
 		addAreas: f.get('addAreas') === 'on',
 		start: /^\d{4}-\d{2}-\d{2}$/.test(start) && !Number.isNaN(Date.parse(start)) ? start : undefined
 	};

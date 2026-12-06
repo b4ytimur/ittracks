@@ -2,12 +2,17 @@
 	// The selection bar: how many are ticked, select all shown, and one button per bulk action
 	// for this kind of row (catalog.ts). An action asks for its input, previews exactly what it
 	// will do (and what it leaves as it is, and why), then applies it in one go with Undo.
-	// It talks to the same `bulk` action as the API and the MCP server.
+	// It talks to the same `bulk` action as the API and the MCP server. While Select is on, the bar stands in the band
+	// in place of the change's line, so its head offers "Undo the last change" while the server can take it back.
+	// Undoing it in either place takes the other away.
 	import { untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
-	import { band, showToast } from '#lib/toast.svelte.ts';
+	import { retireHint } from '#lib/hints-client.svelte.ts';
+	import { band, dismissAbout, showToast } from '#lib/toast.svelte.ts';
+	import Hint from '#lib/ui/Hint.svelte';
 	import { barSays, buttonsFor, openingButton, takesAnswer, TARGETS, type BulkButton, type TargetKind } from './catalog';
 	import { initialValues, type FieldSources } from './fields';
+	import { forgetLast, keepLast, last } from './last.svelte';
 	import BulkForm from './BulkForm.svelte';
 
 	interface Line {
@@ -81,13 +86,13 @@
 		else for (const id of visible) selected.add(id);
 	}
 
-	async function call(name: string, input: unknown): Promise<{ ok: true; result: unknown } | { ok: false; error: string }> {
+	async function call(name: string, input: unknown): Promise<{ ok: true; result: unknown } | { ok: false; error: string; code?: string }> {
 		try {
 			const r = await fetch(`/api/v1/actions/${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
 			const body = await r.json();
-			return body.ok ? { ok: true, result: body.result } : { ok: false, error: body.error?.message ?? 'Something went wrong.' };
+			return body.ok ? { ok: true, result: body.result } : { ok: false, error: body.error?.message ?? 'Something went wrong.', code: body.error?.code };
 		} catch {
-			return { ok: false, error: "Couldn't reach the server. Are you online?" };
+			return { ok: false, error: 'Nothing was changed: the app couldn’t be reached. Try again.' };
 		}
 	}
 
@@ -123,14 +128,33 @@
 		await onchanged();
 		// Applying made the bar inert, which drops focus: it goes back to the action's own button.
 		if (document.activeElement === document.body) document.querySelector<HTMLElement>(`.selbar [data-act="${act}"]`)?.focus();
+		retireHint('bulk-first');
 		if (!a.batch) return void showToast(a.summary);
-		showToast(`${a.summary}.`, async () => {
-			const u = await call('bulk_undo', { batch: a.batch });
-			if (!u.ok) return u.error;
-			const res = u.result as { kept: number };
-			await onchanged();
-			showToast(res.kept ? `Undone. ${res.kept} changed again since, so ${res.kept === 1 ? 'it was' : 'they were'} kept.` : 'Undone.');
-		});
+		const batch = a.batch;
+		keepLast(batch, a.summary);
+		showToast(`${a.summary}.`, () => undo(batch), about(batch));
+	}
+
+	/** What the band's line for a bulk change is about, so an Undo from the bar can take it away. */
+	const about = (batch: string) => `bulk:${batch}`;
+	/** Take a bulk change back, from its line in the band or from the bar's head; says what was kept. A failure the server
+	 *  can still take back later (offline, a server error) keeps both ways; one it never can (undone already, gone) drops the bar's. */
+	async function undo(batch: string) {
+		const u = await call('bulk_undo', { batch });
+		if (!u.ok) {
+			if (u.code === 'conflict' || u.code === 'not_found') forgetLast(batch);
+			return u.error;
+		}
+		forgetLast(batch);
+		dismissAbout(about(batch));
+		const res = u.result as { kept: number };
+		await onchanged();
+		showToast(res.kept ? `Undone. ${res.kept} changed again since, so ${res.kept === 1 ? 'it was' : 'they were'} kept.` : 'Undone.');
+	}
+	async function undoLast() {
+		if (!last.batch) return;
+		const why = await undo(last.batch);
+		if (typeof why === 'string') error = why;
 	}
 
 	// A new selection or input makes an old preview wrong: ask again, a moment after the last change.
@@ -181,7 +205,10 @@
 			<span class="selbar-count num" aria-live="polite">{ids.length ? `${ids.length} selected` : 'None selected'}</span>
 			{#if visible.length && !allShown}<button class="link meta" type="button" onclick={selectAll}>Select all {visible.length}</button>{/if}
 			{#if ids.length}<button class="link meta" type="button" onclick={() => selected.clear()}>Clear</button>{/if}
+			{#if last.batch && !busy}<button class="link meta" type="button" aria-label="Undo the last change: {last.summary}" onclick={undoLast}>Undo the last change</button>{/if}
 		</p>
+		{#if !ids.length}<Hint id="bulk-first" />{/if}
+		{#if error && !(open && ids.length)}<p class="selbar-say error" role="alert">{error}</p>{/if}
 		{#if ids.length}
 			<div class="chips selbar-acts" role="group" aria-label="Change" inert={busy}>
 				{#each buttons as b (b.id)}

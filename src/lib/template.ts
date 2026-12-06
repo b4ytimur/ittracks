@@ -8,6 +8,7 @@ import {
 	bundleForm,
 	costForm,
 	fillRule,
+	friendlyIssue,
 	levelsForm,
 	progressionForm,
 	rewardForm,
@@ -738,5 +739,8 @@ export function checkTemplate(text: string): { ok: true; tpl: TemplateFile } | {
 	const p = templateFile.safeParse(json);
 	if (p.success) return { ok: true, tpl: p.data };
 	const at = p.error.issues[0];
-	return { ok: false, why: `That template is broken${at?.path.length ? ` at ${at.path.join(' › ')}` : ''}. Nothing was changed.` };
+	return {
+		ok: false,
+		why: `That template is broken${at?.path.length ? ` at ${at.path.join(' › ')}` : ''}${at ? `: ${friendlyIssue(at).replace(/\.$/, '')}` : ''}. Nothing was changed. Ask whoever made it for the file again, or make the habit by hand.`
+	};
 }
