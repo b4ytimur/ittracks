@@ -244,7 +244,7 @@ const TOPICS = {
 		changes: OVERVIEW.changes,
 		examples: [
 			{ op: 'settings', set: { pastDays: 3, dayNote: true } },
-			{ op: 'area', area: 'Health', set: { color: '#16a34a', icon: '💪' } },
+			{ op: 'area', area: 'Health', set: { color: '#16a34a', icon: '★' } },
 			{ op: 'identity', identity: 'I am a runner' },
 			{ op: 'tag', tag: 'glutes', grouping: 'Muscle groups' },
 			{ op: 'pause', habit: 'Running', from: '2026-12-01', to: '2026-12-07', note: 'Sick' },
@@ -255,7 +255,7 @@ const TOPICS = {
 		taskType: schema(taskTypeSchema)
 	}),
 	stats: () => ({
-		about: 'Stats changes, one per setup change ({ op: "stats", change }). Boards and cards may be named instead of ids; habits by name. board.add { name, template? } (setup_read ref "stats" lists templates); board.patch { board, name?, range?, filter? }; board.delete / board.move { board, dir: -1 or 1 }; card.save { where: { board } or { habit } (a habit\'s Stats tab), card, index? }: a card with an id it has replaces it; card.delete { where, card }; card.order { where, ids }; habit.reset { habit }: its tab back to automatic cards; headline { habit, card or null }: the number on Today; open { value: "last" or a board }. A card takes the fields series takes (source, fields, task, measure, combine, bucket, split, habits, tags; a measure may be named) plus title, chart, size, range ("page" follows the board), goal, goalMax, previous, rolling (0, 7, 30), running, stacked, top; or the stored card shape (cardSchema). Measures are their own change ({ op: "measure" }). analysis_options lists sources, measures, combines, buckets and splits.',
+		about: 'Stats changes, one per setup change ({ op: "stats", change }). Boards and cards may be named instead of ids; habits by name. board.add { name, template? } (setup_read ref "stats" lists templates); board.patch { board, name?, range?, filter? }; board.delete / board.move { board, dir: -1 or 1 }; card.save { where: { board } or { habit } (a habit\'s Stats tab), card, index? }: a card with an id it has replaces it; card.delete { where, card }; card.order { where, ids }; habit.reset { habit }: its tab back to automatic cards; headline { habit, card or null }: the number on Today (picked last, it takes the place of the one picked in the habit\'s row); open { value: "last" or a board }. A card takes the fields series takes (source, fields, task, measure, combine, bucket, split, habits, tags; a measure may be named) plus title, chart, size, range ("page" follows the board), goal, goalMax, previous, rolling (0, 7, 30), running, stacked, top; or the stored card shape (cardSchema). Measures are their own change ({ op: "measure" }). analysis_options lists sources, measures, combines, buckets and splits.',
 		examples: EXAMPLES.filter((e) => e.changes.some((c) => c.op === 'stats' || c.op === 'measure')),
 		measureSchema: schema(customMeasure),
 		cardSchema: schema(statCard),

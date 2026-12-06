@@ -8,6 +8,7 @@
 	import { autoTitle } from '#lib/stats/catalog.ts';
 	import { keepFocus } from '#lib/ui/focus.ts';
 	import { MAX_BOARDS, newId, type StatCard } from '#lib/stats/model.ts';
+	import { STATS } from '#lib/views.ts';
 	import CardGrid from '#lib/stats/ui/CardGrid.svelte';
 	import TodayNumber from '#lib/stats/ui/TodayNumber.svelte';
 	import Hint from '#lib/ui/Hint.svelte';
@@ -43,8 +44,10 @@
 		const board = { id, name, cards: data.items.map((i) => i.card), range: '30d', filter: { areas: [], tags: [], habit: null, identity: null, direction: 'all' }, template: null };
 		await op({ op: 'board.restore', board, index: MAX_BOARDS, open: false }, `Copied these cards to the board “${name}” on Stats.`, undoOp({ op: 'board.delete', id }));
 	}
+	/** The Number picked in its row on Today, which shows instead of the one picked here until one is picked here. */
+	const row = $derived(data.row ?? null);
 	async function headline(card: StatCard, title: string) {
-		const h = headlineChange(data.habit, data.headline, card, title);
+		const h = headlineChange(data.habit, data.headline, card, title, row);
 		if (await op(h.change, h.said, undoOp(h.undo))) retireHint('stats-tab-today');
 	}
 	const offer = $derived({ catalog: data.catalog, measures: data.measures, hidden: data.hidden });
@@ -52,12 +55,13 @@
 		todayChoices(
 			data.todayOptions ?? [],
 			data.items.filter((i) => i.card.look.chart === 'tile' || chartsOf(i.card, offer).includes('tile')).map((i) => ({ card: i.card, title: i.card.title || autoTitle(i.card, data.catalog, data.measures) })),
-			data.headline
+			data.headline,
+			row ? (row === 'none' ? 'No number' : STATS[row]) : null
 		)
 	);
 	async function pickToday(pick: TodayChoice) {
 		if (pick.value === today.value) return;
-		const h = todayChange(data.habit, data.headline, pick);
+		const h = todayChange(data.habit, data.headline, pick, row);
 		if (await op(h.change, h.said, undoOp(h.undo))) retireHint('stats-tab-today');
 	}
 </script>
@@ -90,7 +94,7 @@
 		gallery={data.gallery}
 		bind:adding
 		csv={(id) => `/stats/export?habit=${data.habit.id}&card=${id}`}
-		headlines={data.headline ? [data.headline.id] : []}
+		headlines={data.headline && !row ? [data.headline.id] : []}
 		onheadline={headline}
 	/>
 	{#if !data.items.length && !adding}

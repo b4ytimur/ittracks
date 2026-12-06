@@ -10,7 +10,7 @@
 	import { outbox } from '#lib/outbox.svelte.ts';
 	import ViewSentence from '#lib/ViewSentence.svelte';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
-	import { inMyOrder, ownNumber, sentence, todayWords } from '#lib/view-words.ts';
+	import { inMyOrder, numberMenu, ownNumber, sentence, todayWords } from '#lib/view-words.ts';
 	import { saveLayout } from '#lib/viewclient.ts';
 	import { headlineKind, headlineText } from '#lib/engine/stats.ts';
 	import { isPartial, progressText } from '#lib/engine/progress.ts';
@@ -22,7 +22,10 @@
 	import Tour from '#lib/ui/Tour.svelte';
 	import { hintNow, type HintId } from '#lib/hints.ts';
 	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
-	import { ex } from '#lib/turn.svelte.ts';
+	import { ex, exFill, turnNow } from '#lib/turn.svelte.ts';
+	import { pick } from '#lib/examples.ts';
+	import { EMPTY_TODAY_LINES } from '#lib/hints/start.ts';
+	import { answerRaise, type RaiseAnswer } from '#lib/log/raise.ts';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import Box from '#lib/say/Box.svelte';
 	import Start from '#lib/say/Start.svelte';
@@ -45,7 +48,6 @@
 	import { countedRows, statusCount } from '#lib/days/days.ts';
 	import {
 		STARTERS,
-		STATS,
 		fromTemplate,
 		groupBy,
 		initialState,
@@ -326,12 +328,18 @@
 	const shows = (id: string, k: LineKey, r = rankOf(id)) => featureOn(k) && !view.hide.includes(k) && r >= NEED[k];
 	/** An open row lists the hidden kinds too, each with its verb (TS.9). */
 	const listed = (id: string, k: LineKey, open = opened.has(id)) => featureOn(k) && (open || shows(id, k));
-	/** A tracker shows its last value unless it has a number of its own; its logs read "logged". */
+	/**
+	 * A tracker shows its last value unless it has a number of its own; its logs read "logged". A number picked on the
+	 * habit's Stats tab shows until the row's own Number picks another; picked for this habit, it shows also where the
+	 * view's number is Nothing, as the row's own does, so its Number menu says what the row shows.
+	 */
 	const headlineOf = (item: Item, tracker = false, r = rankOf(item.habitId)) => {
 		if (!r) return ''; // names only, and the row not opened
-		const kind = headlineKind(views.today.headlineFor[item.habitId], view.num, tracker);
+		const own = views.today.headlineFor[item.habitId];
+		if (!own && data.headlines[item.habitId]) return data.headlines[item.habitId];
+		const kind = headlineKind(own, view.num, tracker);
 		if (kind === 'none') return '';
-		return data.headlines[item.habitId] ?? headlineText(kind, item.stats, item.streak, { last: item.last, tracker });
+		return headlineText(kind, item.stats, item.streak, { last: item.last, tracker });
 	};
 	const LINE_SAID: Record<LineKey, string> = { cue: 'when and where', headline: 'the number', levels: 'the Minimum', bundle: 'treats', reframe: 'reframe lines', reward: 'jars and savings', identities: 'identities', progression: 'suggestions to raise' };
 	/** Hide or show one kind of line in this view, from a row opened with ›. */
@@ -368,8 +376,20 @@
 	function setHeadline(item: { habitId: string; name: string }, v: StatKey | '') {
 		const was = views.today.headlineFor[item.habitId] ?? '';
 		if (was === v) return;
-		const { next, said } = ownNumber(views.today.headlineFor, item.habitId, item.name, v);
+		const { next, said: own } = ownNumber(views.today.headlineFor, item.habitId, item.name, v);
+		// Without a number of its own, a habit with one picked on its Stats tab shows that one.
+		const said = v === '' && data.headlines[item.habitId] ? `${item.name} now shows its Stats number.` : own;
 		moved({ headlineFor: next }, said, async () => !!(await setToday({ headlineFor: ownNumber(views.today.headlineFor, item.habitId, item.name, was).next })));
+	}
+
+	/** Raise or Not yet, from a row: at once, said in the band with Undo; the line goes, so focus waits on the row's name. */
+	const answering = new SvelteSet<string>();
+	async function answer(a: RaiseAnswer, item: { habitId: string; name: string }) {
+		if (answering.has(item.habitId)) return;
+		answering.add(item.habitId);
+		await answerRaise(a, { id: item.habitId, name: item.name }, refreshAll);
+		answering.delete(item.habitId);
+		void keepFocus(nameOf(item.habitId));
 	}
 
 	// The time of day, for "what fits now". Ticks once a minute.
@@ -527,6 +547,10 @@
 			!timeHidden.size &&
 			!allDone
 	);
+	/** No habit at all on this day, in any list: Today is the start. */
+	const noHabits = $derived(!data.build.length && !data.tracking.length && !data.resting.length && !data.breaking.length && !data.paused.length && !data.later.length);
+	/** The line under the title then, one of a few, picked once a visit. */
+	const emptyLine = untrack(() => exFill(pick(EMPTY_TODAY_LINES, turnNow(), 'today-empty')));
 	/** Nothing is due today: the habit due next, to say when it is. */
 	const nextUp = $derived(data.past || data.build.length ? null : (data.resting.filter((r) => r.nextDue).sort((a, b) => a.nextDue!.localeCompare(b.nextDue!))[0] ?? null));
 
@@ -542,9 +566,12 @@
 	const savedToday = $derived(views.saved.some((s) => s.page === 'today'));
 	const tourWhen = $derived(!data.past && !savedToday && (!dueNow || seen.includes('done')));
 	const touring = $derived(tourWhen && hintNow(seen, ['views-today']) === 'views-today');
+	/** A habit counted toward one number is still open: its + has a hint of its own. */
+	const amountOpen = $derived(!locked && filtered.some((b) => b.progress?.kind === 'amount' && isOpen(statusOf(b.occurrence!)) && !pending[b.occurrence!.id]));
 	const hintIds = $derived<HintId[]>([
 		...(dueNow ? ['done' as const] : []),
 		'views-sentence',
+		...(amountOpen ? ['log-amount' as const] : []),
 		...(shownBuild.length || trackingShown.length ? ['views-open-row' as const] : []),
 		...(gripped && shownBuild.length + breakingShown.length + trackingShown.length >= 3 ? ['views-order' as const] : []),
 		...(wide.current || strip ? ['days' as const] : []),
@@ -637,9 +664,13 @@
 	 */
 	const cueListed = (item: Item, open = opened.has(item.habitId)) => open && !!cueLine(item.cue) && (!item.group || view.hide.includes('cue'));
 	type Breaking = (typeof data.breaking)[number];
+	/** What a Breaking row's slips cost: this month, and what was saved so far. Hidden with jars and savings. */
+	const costLine = (b: Breaking) =>
+		b.cost && !hidden('cost') ? `Slips this month cost ${fmt(b.cost.month)} ${b.cost.unit}${b.cost.saved !== null ? ` · saved ${fmt(b.cost.saved)} ${b.cost.unit} so far` : ''}` : '';
 	/**
-	 * The lines of a Breaking row the view can hide: its if-then plan (it goes with when and where), its reframe line and
-	 * its identities. An open row lists each with Hide or Show, so a hidden one comes back from the row as a habit's does.
+	 * The lines of a Breaking row the view can hide: its if-then plan (it goes with when and where), its reframe line, its
+	 * identities and what its slips cost. An open row lists each with Hide or Show, so a hidden one comes back from the
+	 * row as a habit's does.
 	 */
 	const breakLines = (b: Breaking) => {
 		const plan = b.ifThen;
@@ -647,6 +678,7 @@
 		if (plan && (plan.then || plan.habit) && !hidden('ifThen')) out.push({ k: 'cue', text: `If I ${plan.when || 'feel the urge'}, I will ${[plan.then, plan.habit].filter(Boolean).join(' or ')}.` });
 		if (b.reframe && featureOn('reframe')) out.push({ k: 'reframe', text: b.reframe });
 		if (b.identities.length && featureOn('identities')) out.push({ k: 'identities', text: b.identities.join(' · ') });
+		if (costLine(b)) out.push({ k: 'reward', text: costLine(b) });
 		return out;
 	};
 	/** The lines under a row's meta, as much as the view and the row say (TS.4); an open row lists the hidden kinds too (listed). */
@@ -782,7 +814,8 @@
 {#snippet dayLine()}
 	<span class="today-line">
 		{#if wide.current}<span class="date">{dateLabel}</span>{:else}<button type="button" class="date" aria-expanded={strip} aria-controls="today-strip" onclick={() => (strip = !strip)}>{dateLabel} <span class="chev" aria-hidden="true">›</span></button>{/if}
-		<span class="num">{doneCount} of {dueLeaves.length} done</span>
+		<!-- No habits yet: a line toward the box below, in place of a count of nothing. Nothing due: no count either. -->
+		{#if noHabits}<span class="today-empty">{emptyLine}</span>{:else if dueLeaves.length}<span class="num">{doneCount} of {dueLeaves.length} done</span>{/if}
 	</span>
 {/snippet}
 <TitleLine {title} hint={dayLine}>
@@ -856,7 +889,7 @@
 	</div>
 {/if}
 
-{#if !data.build.length && !data.tracking.length && !data.resting.length && !data.breaking.length && !data.paused.length && !data.later.length}
+{#if noHabits}
 	<Start areas={data.areas} />
 {:else}
 	<ViewSentence bind:this={sentenceBar} page="today" bind:views bind:current={view} {words} starters={STARTERS('today')} reset={fromTemplate(views.template).defaults.today} say={(s) => sentence(todayWords(s, wordsCtx))} />
@@ -938,24 +971,16 @@
 	{/if}
 {/snippet}
 
-<!-- An open row's Number: the habit's own number instead of the view's, a ruled word as the sentence's are. -->
+<!-- An open row's Number: the habit's own number instead of the view's, a ruled word as the sentence's are. A number
+     picked on the habit's Stats tab stands in for the view's while it has one, with the way to its Stats tab to pick
+     another there. -->
 {#snippet numberWord(item: { habitId: string; name: string }, tracker: boolean)}
-	{@const own = views.today.headlineFor[item.habitId]}
-	{@const usual = tracker ? 'last' : view.num}
-	{@const shown = STATS[own ?? usual]}
+	{@const n = numberMenu(item.habitId, views.today.headlineFor[item.habitId], tracker ? 'last' : view.num, data.headlines[item.habitId], (v) => setHeadline(item, v))}
 	<p class="meta">
 		<span>Number</span>
 		<span class="number-word"
-			><MenuButton
-				class="word-button"
-				label="Number on {item.name}: {shown}"
-				menuLabel="Number on {item.name}"
-				items={[
-					{ label: "This view's", value: STATS[usual], checked: !own, onselect: () => setHeadline(item, '') },
-					'-',
-					...(Object.keys(STATS) as StatKey[]).map((k) => ({ label: STATS[k], checked: own === k, onselect: () => setHeadline(item, k) }))
-				]}
-				>{#snippet trigger()}<span class="shown">{shown.toLowerCase()}</span>{/snippet}</MenuButton
+			><MenuButton class="word-button" label="Number on {item.name}: {n.shown}" menuLabel="Number on {item.name}" items={n.items}
+				>{#snippet trigger()}<span class="shown">{n.shown}</span>{/snippet}</MenuButton
 			></span
 		>
 	</p>
@@ -1032,15 +1057,15 @@
 				>You've hit your targets {p.hits} times in a row. Raise them by {p.by}{p.unit === 'percent' ? '%' : p.by === 1 ? ' step' : ' steps'}? {p.changes.join(' · ')}</span
 			>
 			<span class="notice-acts">
-				{#if !off}
-					<form method="POST" action="?/raise" use:enhance><input type="hidden" name="habit" value={item.habitId} /><button class="quiet" aria-label="Raise the targets of {item.name}">Raise</button></form>
-					<form method="POST" action="?/notYet" use:enhance><input type="hidden" name="habit" value={item.habitId} /><button class="quiet" aria-label="Not yet for {item.name}">Not yet</button></form>
+				<!-- A row opened with › answers it too while this view hides the line. -->
+				{#if !off || open}
+					<button type="button" class="quiet" aria-label="Raise the targets of {item.name}" aria-disabled={answering.has(item.habitId)} onclick={() => answer('raise', item)}>Raise</button>
+					<button type="button" class="quiet" aria-label="Not yet for {item.name}" aria-disabled={answering.has(item.habitId)} onclick={() => answer('notYet', item)}>Not yet</button>
 				{/if}
 				{#if open}<button type="button" class="quiet" aria-label="{off ? 'Show' : 'Hide'} {LINE_SAID.progression} in this view" onclick={() => flipLine('progression')}>{off ? 'Show' : 'Hide'}</button>{/if}
 			</span>
 		</div>
 	{/if}
-	{#if form?.raised === item.habitId}<p class="row-line meta">Targets raised. Keep going.</p>{/if}
 {/snippet}
 
 {#snippet verb(item: Item)}
@@ -1118,10 +1143,9 @@
 					{/each}
 				</div>
 			{:else}
-				{#each kinds.filter((l) => l.k !== 'identities' && shows(b.habitId, l.k)) as l (l.k)}<p class="row-line meta">{l.text}</p>{/each}
-			{/if}
-			{#if b.cost && !hidden('cost') && !view.hide.includes('reward') && rankOf(b.habitId) >= 3}
-				<p class="row-line meta">Slips this month cost {fmt(b.cost.month)} {b.cost.unit}{b.cost.saved !== null ? ` · saved ${fmt(b.cost.saved)} ${b.cost.unit} so far` : ''}</p>
+				{#each kinds.filter((l) => l.k !== 'identities' && l.k !== 'reward' && shows(b.habitId, l.k)) as l (l.k)}<p class="row-line meta">{l.text}</p>{/each}
+				<!-- What slips cost goes with the Cost feature, not Rewards: only the view's jars and savings hide it. -->
+				{#if costLine(b) && !view.hide.includes('reward') && rankOf(b.habitId) >= 3}<p class="row-line meta">{costLine(b)}</p>{/if}
 			{/if}
 			{#if form?.habit === b.habitId && form?.error}<p class="row-line error meta">{form.error}</p>{/if}
 			{#if b.top.length && rankOf(b.habitId) >= 3}<p class="row-line meta">Most slips: {b.top.slice(0, 2).map(triggerLine).join(' · ')}</p>{/if}
@@ -1387,6 +1411,7 @@
 	/* Under the title: the date, which opens the days block, and the one count (TS.5). */
 	.today-line {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--space-inline);
@@ -1410,6 +1435,9 @@
 	}
 	.today-line .num {
 		color: var(--ink);
+	}
+	.today-empty {
+		overflow-wrap: anywhere;
 	}
 	.today-strip {
 		margin-block-end: var(--space-group);

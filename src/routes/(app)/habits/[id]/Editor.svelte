@@ -52,6 +52,8 @@
 	import { checkHabit, habitPast, habitRules } from '#lib/rules/habit.ts';
 	import { lockedNow } from '#lib/rules/history.ts';
 	import AreaChips from '#lib/ui/AreaChips.svelte';
+	import Box from '#lib/say/Box.svelte';
+	import { answerRaise, type RaiseAnswer } from '#lib/log/raise.ts';
 
 	let {
 		data,
@@ -757,6 +759,14 @@
 			return true;
 		});
 	}
+	/** Today's suggestion, answered here: Raise or Not yet, as on Today, with Undo; the page starts over from what is saved. */
+	let answering = $state(false);
+	async function answerHere(a: RaiseAnswer) {
+		if (answering) return;
+		answering = true;
+		await answerRaise(a, { id: data.id, name: h.name }, () => onreset(Object.keys(opened).filter((k) => opened[k])));
+		answering = false;
+	}
 	$effect(() => {
 		if (data.isNew) return;
 		const ids = Object.keys(LINES).filter((id) => !LINES[id].held && edited[id] && !(id === 'what' && byDays));
@@ -1073,6 +1083,26 @@
 			.join('; ')
 	);
 
+	/**
+	 * Keep as a template, from ⋯: kept in one press as the Share page starts (no questions), said in the band with the Undo
+	 * that takes it out of your templates again, and opened in the Gallery.
+	 */
+	const keepSubmit: SubmitFunction = () => async ({ result, update }) => {
+		const name = h.name;
+		if (result.type === 'failure') return void showError(`${name} isn’t kept as a template: ${String((result.data as { error?: string } | undefined)?.error ?? 'it couldn’t be made into one')}.`);
+		if (result.type === 'error') return void showError(`${name} isn’t kept as a template: ittracks can’t be reached. Try again.`);
+		if (result.type === 'redirect') {
+			const at = result.location.split('?')[0];
+			const back = `/habits/${data.id}`;
+			showToast(`Kept ${name} in your templates.`, async () => {
+				const r = await runAction(`${at}?/delete`, {});
+				if (!r.ok) return r.error ?? false;
+				if (page.url.pathname === at) await goto(back);
+				return true;
+			});
+		}
+		await update();
+	};
 	// Only where the sections show (the full editor): the step-by-step new habit has none to reset.
 	const resetOrder = $derived<Way[]>(mode === 'full' && customOrder(data.detail[pageKind]) ? [{ label: 'Reset section order', onselect: () => void resetSections() }] : []);
 	const menu = $derived<(Way | '-')[]>(
@@ -1080,7 +1110,12 @@
 			? resetOrder
 			: [
 					{ label: 'Duplicate', href: `/habits/new?from=${data.id}` },
-					...(s0?.kind !== 'group' || data.inside.some((x) => !x.archived) ? [{ label: 'Share as a template', href: `/habits/${data.id}/share` }] : []),
+					...(s0?.kind !== 'group' || data.inside.some((x) => !x.archived)
+						? [
+								{ label: 'Share as a template', href: `/habits/${data.id}/share` },
+								{ label: 'Keep as a template', value: 'In your templates, in the Gallery', action: `/habits/${data.id}/share?/keep`, fields: {}, submit: keepSubmit }
+							]
+						: []),
 					...resetOrder,
 					'-' as const,
 					data.archived ? { label: 'Unarchive', onselect: () => void archive(false) } : { label: 'Archive', onselect: () => void archive(true) },
@@ -2086,6 +2121,17 @@
 		{#if shows('quick')}{@render line('quick', quickPart)}{/if}
 		{#if shows('raise')}{@render line('raise', raisePart)}{/if}
 	</div>
+	{#if data.raise && shows('raise') && !off('progression')}
+		{@const p = data.raise}
+		<!-- What Today asks of this habit now, answered here too. -->
+		<div class="notice raise-ask">
+			<span class="notice-text meta">Today suggests raising the targets: they were hit {p.hits} times in a row. Raise them by {p.by}{p.unit === 'percent' ? '%' : p.by === 1 ? ' step' : ' steps'}?{p.changes.length ? ` ${p.changes.join(' · ')}` : ''}</span>
+			<span class="notice-acts">
+				<button type="button" class="quiet" aria-label="Raise the targets of {h.name}" aria-disabled={answering} onclick={() => void answerHere('raise')}>Raise</button>
+				<button type="button" class="quiet" aria-label="Not yet for {h.name}" aria-disabled={answering} onclick={() => void answerHere('notYet')}>Not yet</button>
+			</span>
+		</div>
+	{/if}
 {/snippet}
 {#snippet slipSection()}
 	<div class="card su-lines">
@@ -2176,6 +2222,8 @@
 {#if mode === 'choose'}
 	<TitleLine title="New habit" back={{ href: '/habits', label: 'Habits' }} hint={parent ? `How do you want to start? It goes inside ${parent.name}.` : 'How do you want to start?'} />
 	<ul class="list">
+		<!-- Said in a line, as on Today: started at once, with Undo and Open it in the band. Not inside a group: it starts on its own. -->
+		{#if !parent}<li class="card say-card"><Box question="What do you want to track?" areas={data.areas} /></li>{/if}
 		{#if !parent}<li><a class="card" href="/gallery"><strong>Pick a ready-made habit</strong><div class="muted meta">Ready-made habits to build, track or break, with their Tasks and days set. Adjust any of it after.</div></a></li>{/if}
 		<li><a class="card" href="?mode=guided{carried}"><strong>Build it step by step</strong><div class="muted meta">Four short steps, each with a line on what it does: what it is, its days, when and where, and a check.</div></a></li>
 		{#if copyable.length}
@@ -2498,5 +2546,13 @@
 	}
 	.newtask {
 		border-color: var(--accent);
+	}
+	/* The box in its card takes the card's padding, not a margin of its own. */
+	.say-card :global(.ob-box) {
+		margin-block: 0;
+	}
+	/* Today's suggestion stands under the line it answers. */
+	.raise-ask {
+		margin-block-start: var(--space-group);
 	}
 </style>

@@ -5,7 +5,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { randomUUID } from 'node:crypto';
 import { db } from './db';
 import { createAccount } from './auth';
-import { saveSettings } from './settings';
+import { getViews, saveSettings, saveViews } from './settings';
 import { userToday } from './today';
 import { saveHabit } from './repo/habits';
 import { catalogFor, getStats, headlineTexts, saveStats, statsContext } from './stats';
@@ -61,6 +61,30 @@ it('a number picked without a card on the tab stays when a card is removed or th
 	changeStats(me, { op: 'card.save', where: { habit: run }, card: { ...first, look: { ...first.look, size: 'full' } } });
 	changeStats(me, { op: 'habit.reset', habit: run });
 	expect(getStats(me).headlines[run]?.id).toBe('opt-direct');
+	changeStats(me, { op: 'headline', habit: run, card: null });
+});
+
+it('a number picked for Today takes the place of the Number picked in its row, and its Undo puts that back', () => {
+	const rowNum = () => getViews(me).today.headlineFor[run];
+	const pickInRow = (k: 'total' | 'streak') => {
+		const v = getViews(me);
+		saveViews(me, { ...v, today: { ...v.today, headlineFor: { ...v.today.headlineFor, [run]: k } } });
+	};
+	pickInRow('total');
+	changeStats(me, { op: 'headline', habit: run, card: own() });
+	expect(rowNum()).toBeUndefined();
+	expect(getStats(me).headlines[run]?.id).toBe('opt-direct');
+	// The Undo: no number from Stats, and the row's own back.
+	changeStats(me, { op: 'headline', habit: run, card: null, row: 'total' });
+	expect(rowNum()).toBe('total');
+	expect(getStats(me).headlines[run]).toBeUndefined();
+	// The usual number, picked on On Today, takes the row's own off too: the view's number shows.
+	changeStats(me, { op: 'headline', habit: run, card: null });
+	expect(rowNum()).toBeUndefined();
+	// A change to the tab's cards leaves the row's own number alone.
+	pickInRow('streak');
+	changeStats(me, { op: 'habit.reset', habit: run });
+	expect(rowNum()).toBe('streak');
 	changeStats(me, { op: 'headline', habit: run, card: null });
 });
 

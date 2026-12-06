@@ -20,7 +20,7 @@ import { identityFor, listIdentities } from '#lib/server/repo/identities.ts';
 import { listTagNames, listTasks, saveTask } from '#lib/server/repo/tasks.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, setPinned } from '#lib/server/settings.ts';
-import { previewRaise, userToday } from '#lib/server/today.ts';
+import { previewRaise, raiseFor, userToday } from '#lib/server/today.ts';
 import { raiseTargets } from '#lib/server/day-plan.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
 import { appActor } from '#lib/server/core/actor.ts';
@@ -71,6 +71,13 @@ function repeatingTasks(taskIds: string[]): string[] {
 				.map((m) => m.taskId)
 		)
 	];
+}
+
+/** The raise Today suggests for a habit now, or null: only for a habit that is judged and not archived, as Today shows it. */
+function raiseOf(accountId: string, id: string) {
+	const h = ownedHabit(accountId, id);
+	if (!h || h.archived || h.deleteAfter || h.direction !== 'build' || h.scoring === 'track') return null;
+	return raiseFor(h);
 }
 
 const blank = (today: string): HabitForm => ({
@@ -233,6 +240,8 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 		hidden: getViews(accountId).hidden,
 		pinned: !isNew && settings.pinned.includes(params.id),
 		archived: !isNew && !!ownedHabit(accountId, params.id)?.archived,
+		/** The raise Today suggests now, if any: the Raise targets line answers it too (Today's /?/raise and /?/notYet). */
+		raise: isNew ? null : raiseOf(accountId, params.id),
 		/** Deleted: when it goes for good. Until then it can be put back. */
 		deleteAfter: isNew ? null : (ownedHabit(accountId, params.id)?.deleteAfter?.getTime() ?? null),
 		pauses: isNew

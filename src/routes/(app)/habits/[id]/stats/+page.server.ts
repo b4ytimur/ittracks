@@ -14,7 +14,8 @@ export const load: PageServerLoad = ({ locals, params, cookies }) => {
 	const s = getStats(accountId);
 	const custom = s.habitCards[h.id];
 	const cards = custom ?? habitCards(P, h);
-	const hidden = getViews(accountId).hidden;
+	const views = getViews(accountId);
+	const hidden = views.hidden;
 	const catalog = catalogFor(accountId, P);
 	const only = { habits: [h.id] };
 	return {
@@ -22,6 +23,8 @@ export const load: PageServerLoad = ({ locals, params, cookies }) => {
 		customized: !!custom,
 		items: itemsFor(cards, P, { catalog, stats: s, hidden, today, board: { range: '30d', filter: { areas: [], tags: [], habit: h.id, identity: null, direction: 'all' } } }),
 		headline: s.headlines[h.id] ?? null,
+		// The Number picked in its row on Today: it shows instead, until a number is picked here.
+		row: views.today.headlineFor[h.id] ?? null,
 		// The numbers its fields make, for the On Today line beside the cards.
 		todayOptions: headlineOptions(P, h).map(({ key, label, card }) => ({ key, label, card })),
 		catalog,

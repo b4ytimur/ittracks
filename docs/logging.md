@@ -35,6 +35,16 @@ Each habit that is due has one control: the usual way to log it on the button, a
 
 A habit you finish keeps its place for a moment, with its reward and **Undo**; then it goes where finished habits go. The line above the tabs keeps the Undo of your last ten changes, also on other pages. A finished row keeps its own **Undo** after a reload, in its **⋯**; when the day was logged with one tap (Done or Same as last) and nothing was saved since, it takes away what that tap wrote. The same **⋯** has **Open the log** (or **Add a note…**), and on a log of today with values in it, **Clear the log**: the log goes, values too, and the habit is open again. The band's **Undo** puts it back as it was.
 
+### Raise the targets?
+
+A habit with **Raise targets** on asks once its targets were hit enough times in a row at Target or better (times it was logged, not days): its row says so, with what each target would become, and offers **Raise** and **Not yet**. **Raise** changes them from now on; past logs keep what they aimed for. **Not yet** keeps them, and the count starts again from today: the band says how many more times it takes. Either says what it did in the band, with **Undo**, which puts the targets and the count back as they were. A row that says less than every line carries **Raise?** instead; open it with **›** to answer. A row opened with **›** answers it even while the view hides suggestions to raise. The habit's own page asks the same, under its **Raise targets** line, so it can be answered on any day.
+
+### A row's number
+
+An open row's **Number** picks the number that habit shows instead of the view's (a streak, consistency, this week's count, times done, the last value, or none), with **Undo**. When a number is picked on the habit's [Stats tab](stats.md), it shows, also in a view whose number is Nothing; **Its Stats number** comes first in that menu, with what it comes to now, and **Pick another on its Stats tab** goes there. Any other number picked here shows instead, until **Its Stats number** is picked here again or a number is picked on the Stats tab: the number picked last is the one Today shows.
+
+Under Today's title are the date and how many of the day's habits are done. With nothing due there is no count, and with no habits yet the line points to the box below.
+
 ### A day a habit isn't due
 
 **Not due today** lists habits with nothing due today. Each has **Log**, which makes a log for today and opens it in full; a habit with nothing to fill in has **Done** instead, which logs it at once, with **Undo**. A habit with several Variants lists them behind **⋯**: "Log: Pieces" for one with Tasks, "Done: Rest" for one with nothing to fill in. The day is an extra: it shows on Today and in History, and it counts as a day done, as any log does, streak included. A log opened and left empty is no extra: the habit stays under **Not due today**, and the empty log goes when the day ends. Undo of an extra Done takes the day away again. A habit paused today has no Log: its pause says it isn't today. A rotation resting today also has **Start early**.
@@ -103,7 +113,7 @@ A break habit on Today shows its counter: days since the last slip, or days with
 - **⋯ → Resisted earlier…** counts an urge from a while ago: its date and time.
 - **⋯ → Slips today…** (or **Resisted cravings today…**, or **Logged today…** for a habit with a limit, as the day has them) lists the day's slips and resisted cravings. **Change** opens a slip in the form as it was; saving it replaces it. **Remove** takes one away. Each says so in the band, with **Undo**.
 
-Today shows the feelings that come up most ("Most slips: Stressed").
+Today shows the feelings that come up most ("Most slips: Stressed"), and with a cost set, what slips cost this month and what was saved. A row opened with **›** lists its if-then plan, reframe line, identities and cost line with **Hide** or **Show**, so one the view hides comes back from the row.
 
 ## History and the chain
 

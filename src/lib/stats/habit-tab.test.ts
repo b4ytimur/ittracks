@@ -77,6 +77,32 @@ describe('todayChoices: the On Today line', () => {
 	});
 });
 
+describe('the On Today line while its row on Today has a Number of its own', () => {
+	const options = [{ key: 'week:m', label: 'Minutes this week', card: makeCard({ id: 'week:m', title: 'Minutes this week' }) }];
+	const tab = [{ card: done, title: 'Done' }];
+	it('says the row’s number is the one Today shows, also over one picked here', () => {
+		const t = todayChoices(options, tab, done, 'Streak');
+		expect(t.value).toBe('row');
+		expect(t.choices.find((c) => c.value === 'row')?.label).toBe('Streak, picked in its row on Today');
+		expect(todayChoices(options, tab, null, 'Streak').value).toBe('row');
+	});
+	it('a pick here, the usual number included, is sent; its Undo puts back the row’s number too', () => {
+		const t = todayChoices(options, tab, done, 'Streak');
+		expect(todayChange(gym, done, t.choices[0], 'streak')).toEqual({
+			change: { op: 'headline', habit: 'h1', card: null },
+			said: 'Today shows the usual number for Gym again',
+			undo: { op: 'headline', habit: 'h1', card: done, row: 'streak' }
+		});
+	});
+	it('Show on Today on the card Stats has shows it, rather than stopping it', () => {
+		expect(headlineChange(gym, done, done, 'Done', 'total')).toEqual({
+			change: { op: 'headline', habit: 'h1', card: done },
+			said: 'Today shows “Done” for Gym',
+			undo: { op: 'headline', habit: 'h1', card: done, row: 'total' }
+		});
+	});
+});
+
 describe('tabMore: the title line ⋯', () => {
 	it('has Back to the automatic cards only while the tab has its own cards', () => {
 		const reset = () => {};

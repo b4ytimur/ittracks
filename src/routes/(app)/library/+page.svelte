@@ -156,7 +156,7 @@
 		return [...byName.values()]
 			// Fields with a unit first: those are the ones a unit change is for.
 			.sort((a, b) => Number(a.units.has('no unit')) - Number(b.units.has('no unit')) || b.tasks.size - a.tasks.size || a.name.localeCompare(b.name))
-			.map((g) => ({ value: g.name, label: `${g.name} · ${g.tasks.size} ${g.tasks.size === 1 ? 'Task' : 'Tasks'} · ${[...g.units].join(', ')}` }));
+			.map((g) => ({ value: g.name, label: `${g.name} · ${g.tasks.size} ${g.tasks.size === 1 ? 'Task' : 'Tasks'} · ${[...g.units].join(', ')}`, units: [...g.units] }));
 	}
 	const sources = (ids: string[]) => ({ fields: fieldsIn(ids), units: unitOptions(units().names()) });
 

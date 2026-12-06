@@ -269,7 +269,7 @@
 	title="Habits"
 	hint="{shown.length} {shown.length === 1 ? 'habit' : 'habits'}"
 	add={{ label: 'New habit', href: '/habits/new' }}
-	more={[...(identitiesOn ? [{ label: 'Identities', href: '/identities' }] : []), { label: 'Gallery', href: '/gallery' }, { label: 'Import a template file', href: '/habits/import' }]}
+	more={[...(identitiesOn ? [{ label: 'Identities', href: '/identities' }] : []), { label: 'Gallery', href: '/gallery' }, { label: 'Add a template file', href: '/habits/import' }]}
 	state={{ label: 'Select', pressed: selecting, onchange: (on) => ((selecting = on), on && retireHint('views-select')), hint: 'Tick habits to change them together.' }}
 />
 
@@ -315,7 +315,7 @@
 		<div class="side-foot"><a class="quiet" href="/identities">{identityNames.length ? 'Open Identities' : 'Say who you want to be'}</a></div>
 	{/if}
 	<GroupHeading title="Add from" />
-	<div class="side-foot"><a class="button" href="/gallery">Gallery</a><a class="button" href="/habits/import">A file</a></div>
+	<div class="side-foot"><a class="button" href="/gallery">Gallery</a><a class="button" href="/habits/import">Add a template file</a></div>
 {/snippet}
 
 <div class="page-cols">

@@ -6,7 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, habitIdentity, metric, task } from '../db/schema';
 import { createAccount } from '../auth';
-import { getSettings, saveSettings } from '../settings';
+import { getSettings, getViews, saveSettings, saveViews } from '../settings';
 import { getStats } from '../stats';
 import { pausesOf } from '../pauses';
 import { listAreas } from '../repo/areas';
@@ -329,6 +329,37 @@ describe('setup: the account', () => {
 		fails(() => run('setup_undo', { undo: a.undo }), 'conflict', /already undone/);
 		expect(stats().measures).toEqual([]);
 		expect(stats().boards.some((b) => b.name === 'Running')).toBe(false);
+	});
+
+	it('a number for Today takes the place of the one picked in the row, reads only what Today shows, and undo puts it back', () => {
+		const running = habitNamed('Running')!.id;
+		const rowNum = () => getViews(me).today.headlineFor[running];
+		const pickInRow = (k: 'total' | 'streak') => {
+			const v = getViews(me);
+			saveViews(me, { ...v, today: { ...v.today, headlineFor: { ...v.today.headlineFor, [running]: k } } });
+		};
+		const shown = () => (run('setup_read', { ref: 'stats' }) as unknown as { todayNumbers: Record<string, unknown> }).todayNumbers;
+		pickInRow('total');
+		const a = setup([{ op: 'stats', change: { op: 'headline', habit: 'Running', card: { title: 'Runs this week', source: 'outcomes', combine: 'count', range: 'week' } } }], { apply: true });
+		expect(rowNum()).toBeUndefined();
+		expect(Object.keys(shown())).toContain('Running');
+		// Picked in the row since: Today shows that one, so it isn't read as on Today.
+		pickInRow('streak');
+		expect(Object.keys(shown())).not.toContain('Running');
+		expect((run('setup_undo', { undo: a.undo }) as unknown as { kept: string[] }).kept[0]).toMatch(/picked again since/);
+		expect(rowNum()).toBe('streak');
+		// Undone with nothing picked since: the row's own number is back.
+		const v = getViews(me);
+		const { [running]: _, ...rest } = v.today.headlineFor;
+		saveViews(me, { ...v, today: { ...v.today, headlineFor: rest } });
+		pickInRow('total');
+		const b = setup([{ op: 'stats', change: { op: 'headline', habit: 'Running', card: null } }], { apply: true });
+		expect(rowNum()).toBeUndefined();
+		expect((run('setup_undo', { undo: b.undo }) as unknown as { kept: string[] }).kept).toEqual([]);
+		expect(rowNum()).toBe('total');
+		const w = getViews(me);
+		const { [running]: __, ...left } = w.today.headlineFor;
+		saveViews(me, { ...w, today: { ...w.today, headlineFor: left } });
 	});
 
 	it('finds the measure on the list by name when a turned-off one has the same name', () => {

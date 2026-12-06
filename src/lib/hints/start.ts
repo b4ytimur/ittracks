@@ -23,9 +23,9 @@ export const START_HINTS = {
 	],
 	/** On the Gallery, while none of your own is kept there. */
 	'gallery-yours': [
-		'Keep one of your habits here: open it, then ⋯ › Share as a template › Keep in your templates.',
-		'Keep a habit from its ⋯ › Share as a template; it shows at the top here, ready to add again.',
-		'Set up something you’d use again? Keep it here from its ⋯ › Share as a template.'
+		'Keep one of your habits here: open it, then ⋯ › Keep as a template.',
+		'Keep a habit from its ⋯ › Keep as a template; it shows at the top here, ready to add again.',
+		'Use Share as a template, in a habit’s ⋯, to keep it here with questions to answer when it is added.'
 	],
 	/** Under the file field on import. */
 	'import-file': [
@@ -97,10 +97,13 @@ export const GALLERY_LINES = [
 	'Add one as it comes, or open it first to fit it to you.'
 ] as const;
 
-/** The line under Today's title while there are no habits yet, in place of "0 of 0 done" (asked of Today's title line). */
+/**
+ * The line under Today's title while there are no habits yet, in place of "0 of 0 done" (asked of Today's title line).
+ * Each is one verb-first sentence pointing at the ways in below; how to word a habit is the box's own line (SAY_LINES).
+ */
 export const EMPTY_TODAY_LINES = [
-	'Nothing to log yet: say a habit below, or pick one.',
-	'No habits yet. Write one in the box below to start.',
-	'Start below: say a habit in a line, or open the Gallery.',
-	'Nothing is due yet; what you start below shows here.'
+	'Say a habit in the box below to start.',
+	'Write a habit below, or open the Gallery.',
+	'Start below: say a habit in a line, or pick a ready-made one.',
+	'Add a ready-made habit below in one press, or say your own.'
 ] as const;

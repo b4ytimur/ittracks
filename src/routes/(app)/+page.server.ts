@@ -2,7 +2,8 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { craving, entry, habit, occurrence, slip, slot, variant } from '#lib/server/db/schema.ts';
-import { loadPrep, loadToday, recount, timeIn, userToday } from '#lib/server/today.ts';
+import { loadPrep, loadToday, previewRaise, recount, timeIn, userToday } from '#lib/server/today.ts';
+import { withSnapshot } from '#lib/server/snapshot.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { getPacks, getSettings, getViews, saveSettings } from '#lib/server/settings.ts';
 import { startHabit, unstart } from '#lib/server/start.ts';
@@ -280,20 +281,29 @@ export const actions: Actions = {
 		if (!h || !h.prep?.includes(item)) error(404);
 		tickPrep(actorOf(locals, cookies), h, item, field(f, 'done') === 'true', userToday(locals.account!.id, cookies.get('tz')));
 	},
-	/** Accept a progression suggestion: raise Target and Stretch in every Slot. */
+	/**
+	 * Accept a progression suggestion, on Today or the habit's page: raise Target and Stretch in every Slot. It answers
+	 * with what was raised ("Bench press: Reps 8→9") and the Undo that puts the targets and the count back (/api/undo).
+	 */
 	raise: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const h = ownedHabit(locals.account!.id, field(f, 'habit'));
-		if (!h?.progression) error(404);
-		raiseTargets(actorOf(locals, cookies), h, userToday(locals.account!.id, cookies.get('tz')));
-		return { raised: h.id };
+		const accountId = locals.account!.id;
+		const h = ownedHabit(accountId, field(f, 'habit'));
+		if (!h) error(404);
+		if (!h.progression) return fail(400, { error: `The targets of ${h.name} aren’t raised: it has no Raise targets line any more.` });
+		const variants = db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, h.id), eq(variant.archived, false))).all();
+		const lines = previewRaise(h.progression, variants.map((v) => v.id));
+		const { undo } = withSnapshot(accountId, h.id, () => raiseTargets(actorOf(locals, cookies), h, userToday(accountId, cookies.get('tz'))));
+		return { raised: { habit: h.id, name: h.name, lines }, undo };
 	},
-	/** Not yet: start counting again from today. */
+	/** Not yet: the targets stay, and the count starts again from today. It answers with the Undo that brings the suggestion back. */
 	notYet: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const h = ownedHabit(locals.account!.id, field(f, 'habit'));
+		const accountId = locals.account!.id;
+		const h = ownedHabit(accountId, field(f, 'habit'));
 		if (!h) error(404);
-		notYet(actorOf(locals, cookies), h.id, userToday(locals.account!.id, cookies.get('tz')));
+		const { undo } = withSnapshot(accountId, h.id, () => notYet(actorOf(locals, cookies), h.id, userToday(accountId, cookies.get('tz'))));
+		return { kept: { habit: h.id, name: h.name, after: h.progression?.after ?? null }, undo };
 	},
 	/** Same as last time: copy the last log and finish. */
 	same: async ({ request, locals, cookies }) => {

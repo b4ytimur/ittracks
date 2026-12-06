@@ -3,7 +3,7 @@
 // measure an assistant makes is checked and saved exactly like one made by hand.
 import { z } from 'zod';
 import { boardsOf, catalogFor, getStats, saveStats, statsContext } from './stats';
-import { getViews } from './settings';
+import { getViews, saveViews } from './settings';
 import { cardRules, checkCard, checkStatsSettings } from '#lib/rules/stats.ts';
 import { normalize } from '#lib/rules/core.ts';
 import type { Prepared } from '#lib/stats/engine.ts';
@@ -11,7 +11,7 @@ import { autoTitle, statCtx, type Catalog } from '#lib/stats/catalog.ts';
 import { formulaProblem } from '#lib/stats/formula.ts';
 import { withChart } from '#lib/stats/sentence.ts';
 import { boardFrom, habitCards, seedById } from '#lib/stats/auto.ts';
-import { manualOrder } from '#lib/views.ts';
+import { manualOrder, STATS, type StatKey } from '#lib/views.ts';
 import { cardsUsing, board, boardFilter, customMeasure, MAX_BOARDS, MAX_CARDS, MAX_FILTER, newId, rangeValue, statCard, statsSettings, type BoardFilter, type StatCard, type StatsSettings } from '#lib/stats/model.ts';
 import { ActionError } from './core/actor';
 
@@ -47,7 +47,9 @@ export const statsChange = z.discriminatedUnion('op', [
 	z.object({ op: z.literal('habit.restore'), habit: id, cards: z.array(statCard).max(MAX_CARDS), headline: statCard.nullable().default(null) }),
 	z.object({ op: z.literal('open'), value: id }),
 	z.object({ op: z.literal('last'), id }),
-	z.object({ op: z.literal('headline'), habit: id, card: statCard.nullable() }),
+	/** The number Today shows for a habit. Picked last, it takes the place of the Number picked in the habit's row on
+	 *  Today; `row` is that Number put back (the Undo of a pick that took it off). */
+	z.object({ op: z.literal('headline'), habit: id, card: statCard.nullable(), row: z.enum(Object.keys(STATS) as [StatKey, ...StatKey[]]).optional() }),
 	z.object({ op: z.literal('measure.save'), measure: customMeasure }),
 	z.object({ op: z.literal('measure.delete'), id })
 ]);
@@ -278,5 +280,15 @@ export function changeStats(accountId: string, raw: unknown, tz?: string): Stats
 	const block = issues.find((i) => i.severity === 'block');
 	if (block) throw new ActionError('invalid', block.reason);
 	saveStats(accountId, next);
+	// The number picked last is the one Today shows: a pick here takes the row's own Number off, and its Undo puts it back.
+	if (b.op === 'headline') rowNumber(accountId, b.habit, b.row ?? null);
 	return { stats: next, id: added, used, warnings: issues.map((i) => i.reason) };
+}
+
+/** A habit's own Number on Today, as its row picks it (views.today.headlineFor): set, or taken off with null. */
+export function rowNumber(accountId: string, habitId: string, to: StatKey | null) {
+	const v = getViews(accountId);
+	const { [habitId]: was, ...rest } = v.today.headlineFor;
+	if ((was ?? null) === to) return;
+	saveViews(accountId, { ...v, today: { ...v.today, headlineFor: to ? { ...rest, [habitId]: to } : rest } });
 }

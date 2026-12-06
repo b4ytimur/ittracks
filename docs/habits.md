@@ -12,6 +12,7 @@ Once a habit has logs, you can't switch it between build and break: build habits
 
 Go to **Habits → New habit**. You choose how to start:
 
+- **What do you want to track?**: say it in a line, in the same box as on an empty Today (see [First steps](README.md#first-steps)). **Start tracking** starts it at once, and the band says so, with **Undo** and **Open it**. It isn't offered when the habit goes inside a group or routine.
 - **Pick a ready-made habit**: opens the [Gallery](templates.md#the-gallery).
 - **Build it step by step**: four short steps, each with a line on what it does. A habit to build or track goes through **What** (its name, kind, Area and Tasks), **Days**, **When and where**, and **Check**. A habit to break goes through **What** (its name and **Counting from**), **Instead** (what you do when the urge comes, and the feelings you can log with a slip), **Limit and cost**, and **Check**. Check says what you made in words, and offers **Start small**: an easy Minimum that still counts.
 - **Copy one of my habits**: starts from a copy.

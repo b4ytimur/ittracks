@@ -8,9 +8,9 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, metric, pause, task, tag as tagTable } from '../db/schema';
 import { patchSettings, settingsNow, type SettingsSet } from '../settings-patch';
-import { getPacks, getSettings, pinsNow, saveSettings, setPinned } from '../settings';
+import { getPacks, getSettings, getViews, pinsNow, saveSettings, setPinned } from '../settings';
 import { getStats } from '../stats';
-import { changeStats, type StatsChanged } from '../stats-change';
+import { changeStats, rowNumber, type StatsChanged } from '../stats-change';
 import { addPause, pausesOf, removePause, restorePause, type PauseRow } from '../pauses';
 import { addArea, changeArea, deleteArea, listAreas, moveAreas, restoreArea, type DeletedArea } from '../repo/areas';
 import { addIdentity, deleteIdentity, listIdentities, orderIdentities, renameIdentity, restoreIdentity, unaddIdentity, type DeletedIdentity } from '../repo/identities';
@@ -23,6 +23,7 @@ import { PACKS, packById } from '#lib/packs.ts';
 import { autoTitle } from '#lib/stats/catalog.ts';
 import { boardSeeds, seedById } from '#lib/stats/auto.ts';
 import { customMeasure, isCustom, newId, perLogLabel, perLogOf, PER_LOG, type CustomMeasure, type StatCard } from '#lib/stats/model.ts';
+import type { StatKey } from '#lib/views.ts';
 import { formulaProblem } from '#lib/stats/formula.ts';
 import { ActionError, type Actor } from './actor';
 import { cardOf } from './analysis';
@@ -80,7 +81,8 @@ export type AccountUndo =
 	| { k: 'trash'; t: 'habit' | 'task'; id: string; archived: boolean }
 	| { k: 'pack'; undo: PackUndo }
 	| { k: 'collection'; added?: string; before?: CollectionRow; deleted?: CollectionRow; children?: string[] }
-	| { k: 'unsaved'; row: NonNullable<ReturnType<typeof savedTemplateRow>> };
+	| { k: 'unsaved'; row: NonNullable<ReturnType<typeof savedTemplateRow>> }
+	| { k: 'row'; habit: string; num: StatKey };
 
 interface Result {
 	op: AccountOp;
@@ -117,9 +119,13 @@ const measureOf = (measures: CustomMeasure[], r: string) => measures.find((m) =>
 /** Run a change to Stats and keep how to put Stats back. */
 function statsStep(run: SetupRun, change: unknown): StatsChanged {
 	const before = getSettings(run.accountId).stats ?? null;
+	// A number picked for Today takes the Number picked in the habit's row off (stats-change): its Undo puts that back too.
+	const habit = isObj(change) && change.op === 'headline' && typeof change.habit === 'string' ? change.habit : null;
+	const num = habit ? getViews(run.accountId).today.headlineFor[habit] : undefined;
 	const r = changeStats(run.accountId, change, run.actor.tz);
 	const after = getSettings(run.accountId).stats ?? null;
 	if (JSON.stringify(before) !== JSON.stringify(after)) run.undo.push({ k: 'json', key: 'stats', before, after } satisfies AccountUndo);
+	if (habit && num && !getViews(run.accountId).today.headlineFor[habit]) run.undo.push({ k: 'row', habit, num } satisfies AccountUndo);
 	return r;
 }
 
@@ -549,10 +555,20 @@ export function undoAccount(actor: Actor, u: AccountUndo, today: string): string
 		case 'unsaved':
 			restoreSavedTemplate(accountId, u.row);
 			return null;
+		case 'row':
+			if (getViews(accountId).today.headlineFor[u.habit]) return `the number on Today for “${habitName(u.habit)}” was picked again since, so it stays`;
+			rowNumber(accountId, u.habit, u.num);
+			return null;
 	}
 }
 
 // ---------- reading ----------
+
+/** The numbers Stats puts on Today that Today shows: a habit whose row picked a Number of its own since shows that one. */
+const todayShown = (accountId: string, headlines: Record<string, StatCard>) => {
+	const own = getViews(accountId).today.headlineFor;
+	return Object.entries(headlines).filter(([h]) => !own[h]);
+};
 
 /** A card's name as Stats shows it. */
 const cardTitle = (c: StatCard, measures: CustomMeasure[]) => c.title || `${perLogLabel(c.perLog, measures)} of ${c.what.source}`;
@@ -564,6 +580,7 @@ const cardTitle = (c: StatCard, measures: CustomMeasure[]) => c.title || `${perL
 export function accountOf(accountId: string) {
 	const s = settingsNow(accountId);
 	const st = getStats(accountId);
+	const shown = todayShown(accountId, st.headlines);
 	const groupings = s.groupings!;
 	const all = listCollections(accountId);
 	return {
@@ -579,7 +596,7 @@ export function accountOf(accountId: string) {
 		measures: st.measures,
 		boards: st.boards.map((b) => ({ name: b.name, range: b.range, cards: b.cards.map((c) => cardTitle(c, st.measures)) })),
 		habitStatsTabs: Object.fromEntries(Object.entries(st.habitCards).map(([h, cards]) => [habitName(h), cards.map((c) => cardTitle(c, st.measures))])),
-		todayNumbers: Object.fromEntries(Object.entries(st.headlines).map(([h, c]) => [habitName(h), cardTitle(c, st.measures)])),
+		todayNumbers: Object.fromEntries(shown.map(([h, c]) => [habitName(h), cardTitle(c, st.measures)])),
 		areas: listAreas(accountId).map((a) => ({ name: a.name, color: a.color, icon: a.icon })),
 		identities: listIdentities(accountId).map((i) => i.statement),
 		tags: listTags(accountId)
@@ -652,7 +669,7 @@ export function readStats(actor: Actor) {
 		measures: st.measures,
 		boards: st.boards.map((b) => ({ ...b, cards: b.cards.map(named) })),
 		habitStatsTabs: Object.fromEntries(Object.entries(st.habitCards).map(([h, cards]) => [habitName(h), { habitId: h, cards: cards.map(named) }])),
-		todayNumbers: Object.fromEntries(Object.entries(st.headlines).map(([h, c]) => [habitName(h), named(c)])),
+		todayNumbers: Object.fromEntries(todayShown(actor.accountId, st.headlines).map(([h, c]) => [habitName(h), named(c)])),
 		boardTemplates: boardSeeds(getPacks(actor.accountId)).map((b) => ({ id: b.id, name: b.name, blurb: b.blurb })),
 		next: 'Change it with setup (op stats, change: one Stats change; op measure for measures). setup_guide topic "stats" has the shapes; analysis_options lists sources, measures, splits and buckets.'
 	};

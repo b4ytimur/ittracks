@@ -240,6 +240,34 @@ export function ownNumber(all: Record<string, StatKey>, id: string, name: string
 	return { next, said: `${name} now shows ${v === '' ? "the view's number" : v === 'none' ? 'no number' : STATS[v].toLowerCase()}.` };
 }
 
+/** A number picked on a habit's Stats tab, as Today has it ("Pages this week: 42"): its name and what it comes to now. */
+export function statsNumber(text: string): { name: string; value: string } {
+	const at = text.indexOf(': ');
+	return at > 0 ? { name: text.slice(0, at), value: text.slice(at + 2) } : { name: '', value: text };
+}
+
+/** One choice in a row's Number menu, as MenuButton takes it. */
+type NumberWay = { label: string; value?: string; href?: string; checked?: boolean; onselect?: () => void } | '-';
+
+/**
+ * An open row's Number on Today: what its word says, and its menu. `own` is the number the row picked, `usual` the
+ * view's (a tracker's last value), and `picked` the number picked on its Stats tab ("Pages this week: 42"), which stands
+ * in for the view's while it has one, with the way to that tab to pick another. The word says what the row shows.
+ */
+export function numberMenu(habitId: string, own: StatKey | undefined, usual: StatKey, picked: string | null | undefined, set: (v: StatKey | '') => void): { shown: string; items: NumberWay[] } {
+	const p = picked ? statsNumber(picked) : null;
+	const first: NumberWay[] = p
+		? [
+				{ label: `Its Stats number${p.name ? `: ${p.name}` : ''}`, value: p.value, checked: !own, onselect: () => set('') },
+				{ label: 'Pick another on its Stats tab', href: `/habits/${habitId}/stats` }
+			]
+		: [{ label: "This view's", value: STATS[usual], checked: !own, onselect: () => set('') }];
+	return {
+		shown: own ? STATS[own].toLowerCase() : p ? 'its Stats number' : STATS[usual].toLowerCase(),
+		items: [...first, '-', ...(Object.keys(STATS) as StatKey[]).map((k) => ({ label: STATS[k], checked: own === k, onselect: () => set(k) }))]
+	};
+}
+
 const ROWS_SAID = { names: 'names only', short: 'short rows', open: 'open rows', full: 'every line' } as const;
 const NUMS = { streak: 'streaks', consistency: 'consistency', week: 'this week’s count', total: 'times done', last: 'the last value', none: '' } as const satisfies Record<StatKey, string>;
 const DONE_SAID: Record<keyof typeof DONE_MODES, [string, string]> = {

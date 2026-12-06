@@ -61,6 +61,8 @@ Each habit has a **Stats** tab (from its editor or chain) with cards made automa
 
 **On Today**, above the cards, says which number Today shows for the habit and changes it: **the usual number**, a number made from its fields (*Minutes this week*, *Pages so far*, *Latest score*), or one of its cards that can be drawn as one number. **Show on Today** in a card's ⋯ does the same from the card, and **Stop showing on Today** goes back to the usual number. A number picked without a card on the tab stays when the tab's cards change; one taken from a card goes with that card, and the card's **Undo** brings both back. Each change has **Undo**.
 
+The number picked last is the one Today shows. When the habit's row on Today picked a **Number** of its own since, On Today says so ("Streak, picked in its row on Today") and no card says **Stop showing on Today**. Picking here, the usual number included, takes the row's own number off; the **Undo** puts it back. An assistant's change to the number on Today does the same, and reads only the numbers Today shows.
+
 **Last times** on a Task's page shows its charts.
 
 ## Measures
