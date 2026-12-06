@@ -134,6 +134,10 @@ export const EXAMPLES = {
 	partsOf: ['the stations of a circuit', 'the pieces of a practice session', 'the chapters of a study block', 'the rooms of a cleaning round'],
 
 	// ---- More for the log screens (keep each block's own) ----
+	/** Who a slip happened with ("Such as …"). */
+	slipWith: ['alone', 'friends', 'family', 'colleagues', 'a partner', 'a group'],
+	/** A note on a slip. */
+	slipNote: ['What led up to it.', 'What might help next time.', 'How it felt after.', 'Anything worth remembering.'],
 	//
 	//
 

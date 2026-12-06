@@ -1,0 +1,95 @@
+<script lang="ts">
+	// A note that saves itself a moment after you stop typing, and when you leave the page; offline it waits on this
+	// device and syncs later (the outbox). The day note and a routine's own note are this.
+	import { untrack, type Snippet } from 'svelte';
+	import NoteBox from '#lib/NoteBox.svelte';
+	import { save as send } from '#lib/outbox.svelte.ts';
+
+	let {
+		text,
+		url,
+		fields,
+		label,
+		what,
+		placeholder,
+		rows = 3,
+		foot
+	}: {
+		text: string;
+		/** The form action that keeps it. */
+		url: string;
+		/** What that action is sent besides the text. */
+		fields: [string, string][];
+		label: string;
+		/** The note in the words of a save that waits: "Day note". */
+		what: string;
+		placeholder?: string;
+		rows?: number;
+		/** What stands at the end of its status line (a link). */
+		foot?: Snippet;
+	} = $props();
+
+	let value = $state(untrack(() => text));
+	let saved = untrack(() => text);
+	let status = $state<'idle' | 'saving' | 'saved' | 'local' | 'error'>('idle');
+	let why = $state('');
+	let timer: ReturnType<typeof setTimeout> | undefined;
+
+	async function save() {
+		const now = value;
+		if (now === saved) return;
+		status = 'saving';
+		const a = await send(url, [...fields, ['text', now]], what);
+		if (a.kind === 'refused') {
+			why = a.why;
+			status = 'error';
+			return;
+		}
+		saved = now;
+		status = a.kind === 'saved' ? 'saved' : 'local';
+	}
+
+	$effect(() => {
+		void value;
+		untrack(() => {
+			if (value === saved) return;
+			clearTimeout(timer);
+			timer = setTimeout(save, 1200);
+		});
+		return () => clearTimeout(timer);
+	});
+
+	// Leaving the page right after typing still saves.
+	$effect(() => {
+		const flush = () => {
+			if (value !== saved) {
+				clearTimeout(timer);
+				void save();
+			}
+		};
+		window.addEventListener('pagehide', flush);
+		return () => {
+			window.removeEventListener('pagehide', flush);
+			flush();
+		};
+	});
+
+	const statusText = $derived(
+		{ idle: '', saving: 'Saving…', saved: 'Saved', local: 'Saved on this device', error: `Couldn't save: ${why} It will try again when you type.` }[status]
+	);
+</script>
+
+<NoteBox bind:value {label} {rows} {placeholder} />
+<div class="foot">
+	<span class="muted meta" role="status">{statusText}</span>
+	{@render foot?.()}
+</div>
+
+<style>
+	.foot {
+		display: flex;
+		justify-content: space-between;
+		gap: var(--space-inline);
+		margin-top: var(--space-tight);
+	}
+</style>

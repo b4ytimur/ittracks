@@ -4,6 +4,7 @@
 	// comes up over the list. Arrows move through the search and the rows, Enter in the search takes the top match,
 	// Esc closes, and focus goes back to where it was (the Task's ⋯).
 	import { noRows, type PickRow } from './places';
+	import { ex } from '#lib/turn.svelte.ts';
 
 	let {
 		title,
@@ -67,7 +68,7 @@
 			<div class="search">
 				<label
 					><span class="vh">Search the Library</span>
-					<input bind:this={search} bind:value={query} type="search" placeholder="Search the Library" autocomplete="off" autocorrect="off" enterkeyhint="go" onkeydown={searchKeys} /></label
+					<input bind:this={search} bind:value={query} type="search" placeholder="Search the Library, such as “{ex('taskSearch')}”" autocomplete="off" autocorrect="off" enterkeyhint="go" onkeydown={searchKeys} /></label
 				>
 				<button
 					type="button"

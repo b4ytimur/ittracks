@@ -2,7 +2,7 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { queueable } from '#lib/queueable.ts';
 	import { undoShows } from '#lib/echo.ts';
-	import { band, dismiss, dismissAbout, hold, release, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { band, dismiss, dismissAbout, hold, release, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import type { ActionResult, SubmitFunction } from '$app/forms';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
@@ -20,9 +20,12 @@
 	import DayNote from '#lib/DayNote.svelte';
 	import Hint from '#lib/ui/Hint.svelte';
 	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
+	import { hintNow, type HintId } from '#lib/hints.ts';
+	import { ex } from '#lib/turn.svelte.ts';
+	import NoteBox from '#lib/NoteBox.svelte';
 	import { PACKS } from '#lib/packs.ts';
 	import Box from '#lib/say/Box.svelte';
-	import { saveSetting } from '#lib/settings/save.ts';
+	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
 	import { defaultStep } from '#lib/task-types.ts';
 	import { units } from '#lib/units-here.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
@@ -56,7 +59,18 @@
 	} from '#lib/views.ts';
 
 	let { data, form } = $props();
+	// ----- A break habit's ⋯: a slip, a craving resisted earlier, and the day's slips and cravings to change or remove -----
+	type DaySlip = NonNullable<typeof data.breakDays>[string]['slips'][number];
+	/** The break habit whose slip form is open, and the slip it changes (none: a new one). */
 	let slipOpen = $state<string | null>(null);
+	let slipEdit = $state<DaySlip | null>(null);
+	/** The slip form's date, and whether its note is open. */
+	let slipDate = $state('');
+	let slipNote = $state(false);
+	/** Resisted earlier…: the break habit whose form is open. */
+	let earlierOpen = $state<string | null>(null);
+	/** The break habit whose day of slips and cravings is listed. */
+	let listOpen = $state<string | null>(null);
 	/**
 	 * A row that was just finished keeps its place for a moment, with its reward and its own Undo;
 	 * then it goes where finished rows go, and the band has the Undo.
@@ -68,7 +82,7 @@
 		const jar = item?.reward?.jar;
 		const words = item?.reward?.celebrate
 			? [
-					item.reward.message || 'Nice work.',
+					item.reward.message || ex('cheer', habitId),
 					jar ? `${fmt(jar.total)} ${jar.unit}${jar.goal ? ` toward ${jar.goal}` : ''}` : ''
 				]
 					.filter(Boolean)
@@ -79,7 +93,7 @@
 			undo:
 				undo &&
 				(async () => {
-					if (!(await undo())) return void showError('Not undone. Are you online?');
+					if (!(await undo())) return void showError(`Not undone: the server didn’t answer, so ${item?.name ?? 'it'} is still logged.`);
 					if (entry) dismiss(entry);
 					// Due again before it loses its hold, so the row never leaves the list (focus stays its own).
 					await refreshAll();
@@ -205,21 +219,71 @@
 				if (result.type !== 'success') return;
 				const p = result.data?.plus as { value: number; target: number; unit: string; done: boolean; less?: boolean } | undefined;
 				if (!p) return;
+				retireHint('log-amount');
 				const n = (x: number) => String(Math.round(x * 100) / 100);
 				showToast(`${name}: ${n(p.value)} of ${p.less ? 'at most ' : ''}${n(p.target)}${p.unit ? ` ${p.unit}` : ''}${p.done ? '. Done!' : '.'}`, undoWith('/?/plus', { occurrence: occurrenceId, by: '-1' }));
 				const item = data.build.find((b) => b.occurrence?.id === occurrenceId);
 				if (item) void keepFocus(nameOf(item.habitId));
 			}
 		});
-	const resisted: SubmitFunction =
+	/** Resisted, now or earlier: said in the band, with Undo. */
+	const resisted =
+		(name: string): SubmitFunction =>
 		() =>
 		async ({ result, update }) => {
+			if (result.type === 'error') return void showError(`Not counted: the server didn’t answer, so ${name} has no new resisted craving.`);
 			await update();
 			if (result.type === 'success' && result.data?.cravingId) {
-				const id = String(result.data.cravingId);
-				showToast('Craving resisted. Nice.', undoWith('/?/uncraving', { id }));
+				retireHint('log-resisted');
+				earlierOpen = null;
+				showToast(`Counted a resisted craving for ${name}.`, undoWith('/?/uncraving', { id: String(result.data.cravingId) }));
 			}
 		};
+	/** The day's slips and cravings of a break habit (none when the data has none). */
+	const breakDay = (id: string) => data.breakDays?.[id] ?? { slips: [] as DaySlip[], cravings: [] as { id: string; time: string | null }[], with: [] as string[] };
+	/** One slip in words: "14:20 · ×2 · At work · Stressed · with friends". */
+	const slipText = (sl: DaySlip) =>
+		[sl.time, sl.count > 1 ? `×${sl.count}` : '', sl.place, sl.feelingName, sl.withWhom ? (/^alone$/i.test(sl.withWhom) ? 'alone' : `with ${sl.withWhom}`) : '', sl.notes?.trim().split('\n')[0]].filter(Boolean).join(' · ') || 'No details';
+	/** Open the slip form, new or to change one slip; one form open at a time. */
+	function openSlip(b: { habitId: string; triggers: { id: string }[] }, sl: DaySlip | null = null) {
+		slipOpen = b.habitId;
+		slipEdit = sl;
+		earlierOpen = null;
+		slipDate = data.today;
+		slipNote = !!sl?.notes;
+		feeling = sl?.feeling && b.triggers.some((t) => t.id === sl.feeling) ? sl.feeling : '';
+	}
+	function closeSlip() {
+		slipOpen = null;
+		slipEdit = null;
+	}
+	/** Remove a slip of the day, with Undo that puts it back as it was. */
+	async function dropSlip(name: string, sl: DaySlip) {
+		const r = await runAction<{ unslipped?: Record<string, unknown> }>('/?/unslip', { id: sl.id });
+		if (!r.ok) return void showError(`Not removed: the server didn’t answer, so the slip of ${name} is still logged.`);
+		if (slipEdit?.id === sl.id) closeSlip();
+		showToast(`Removed a slip of ${name}${sl.time ? ` at ${sl.time}` : ''}.`, r.data?.unslipped ? undoWith('/?/reslip', { slip: JSON.stringify(r.data.unslipped) }) : undefined);
+		await refreshAll();
+	}
+	/** Remove a resisted craving of the day, with Undo that counts it again at its time. */
+	async function dropCraving(b: { habitId: string; name: string }, c: { id: string; time: string | null }) {
+		const r = await runAction('/?/uncraving', { id: c.id });
+		if (!r.ok) return void showError(`Not removed: the server didn’t answer, so the craving of ${b.name} still counts.`);
+		showToast(`Removed a resisted craving of ${b.name}${c.time ? ` at ${c.time}` : ''}.`, undoWith('/?/craving', { habit: b.habitId, date: data.today, time: c.time ?? '' }));
+		await refreshAll();
+	}
+	/** A break habit's ⋯: log a slip, a craving resisted earlier, and the day's slips and cravings to change or remove. */
+	function breakWays(b: { habitId: string; name: string; limit: unknown; triggers: { id: string }[] }): (Way | '-')[] {
+		const d = breakDay(b.habitId);
+		const when = data.past ? 'that day' : 'today';
+		// "Slips today…", "Slips and resisted cravings today…"; a limit's are all "Logged today…".
+		const what = !d.slips.length && !d.cravings.length ? '' : b.limit ? 'Logged' : [d.slips.length ? 'Slips' : '', d.cravings.length ? (d.slips.length ? 'resisted cravings' : 'Resisted cravings') : ''].filter(Boolean).join(' and ');
+		return [
+			{ label: b.limit ? 'Log one…' : 'Log a slip…', onselect: () => (slipOpen === b.habitId && !slipEdit ? closeSlip() : openSlip(b)) },
+			{ label: 'Resisted earlier…', onselect: () => ((earlierOpen = earlierOpen === b.habitId ? null : b.habitId), closeSlip()) },
+			...(what ? ['-' as const, { label: `${what} ${when}…`, onselect: () => (listOpen = listOpen === b.habitId ? null : b.habitId) }] : [])
+		];
+	}
 	const stepLabel = (p: { type: string; unit: string; step: number | null }) => {
 		const step = p.step ?? defaultStep(p.type, p.unit, units());
 		return `+${step}${p.type === 'duration' || (p.type === 'number' && p.unit) ? ` ${p.unit}` : ''}`;
@@ -579,23 +643,83 @@
 		const log = quick(o.id, item.name);
 		const skip: Way = { label: data.past ? 'Skip' : 'Skip today', action: '?/skip', fields, submit: quick(o.id, item.name, 'skipped') };
 		if (item.group) return { act: { label: 'Start', href: `/log/${o.id}` }, ways: [{ label: 'Mark all done', action: '?/done', fields, submit: log }, '-', skip] };
-		const details: Way[] = o.slotCount ? [{ label: 'Log details…', href: `/log/${o.id}` }] : [];
+		// The log screen, by what it is for here: a habit with nothing to fill in has its level and note there.
+		const details: Way[] = [{ label: !o.slotCount ? 'Add a note…' : item.progress?.kind === 'amount' ? 'Add an amount…' : 'Open the log', href: `/log/${o.id}` }];
 		const post = o.slotCount ? '?/quick' : '?/done';
+		// A past day nothing is logged on yet can be logged as another of its Variants (done another way that day): Log opens
+		// one with Tasks, Done logs one with nothing to fill in. A log holding anything, missed or not, keeps its Variant.
+		const others = data.past && item.multiVariant && !data.logged?.includes(o.id) ? (data.variants?.[item.habitId] ?? []).filter((v) => v.name !== o.variantName) : [];
+		const variants: (Way | '-')[] = others.length
+			? [
+					...others.map((v): Way => (v.slotted ? { label: `Log ${v.name}…`, action: '?/open', fields: { habit: item.habitId, date: data.today, variant: v.id }, submit: openSubmit(item.name, false) } : { label: `Done as ${v.name}`, action: '?/open', fields: { habit: item.habitId, date: data.today, variant: v.id, done: '1' }, submit: log })),
+					'-'
+				]
+			: [];
 		const levels: Way[] =
 			item.levels && featureOn('levels') && !item.inProgress && (o.slotCount === 0 || item.quickDone || item.canRepeat)
 				? (['minimum', 'target', 'stretch'] as const).map((l) => ({ label: levelName[l], value: item.levels![l], action: post, fields: { ...fields, level: l }, submit: log }))
 				: [];
-		const rest = [...levels, ...details, '-' as const, skip];
+		const rest = [...variants, ...levels, ...details, '-' as const, skip];
 		if (item.progress?.kind === 'amount' && !pending[o.id])
-			return { act: { label: stepLabel(item.progress), action: '?/plus', fields, submit: plus(o.id, item.name) }, ways: [...(details.length ? [] : [{ label: 'Log details…', href: `/log/${o.id}` }]), ...rest] };
+			return { act: { label: stepLabel(item.progress), action: '?/plus', fields, submit: plus(o.id, item.name) }, ways: rest };
 		if (o.slotCount) {
 			const usual = usualWay(item);
 			if (usual === 'resume') return { act: { label: 'Resume', href: `/log/${o.id}` }, ways: [skip] };
 			if (usual === 'done') return { act: { label: 'Done', action: '?/quick', fields, submit: log }, ways: rest };
 			if (usual === 'same') return { act: { label: 'Same as last', action: '?/same', fields, submit: log }, ways: rest };
-			return { act: { label: 'Log', href: `/log/${o.id}` }, ways: [...levels, ...(levels.length ? ['-' as const] : []), skip] };
+			return { act: { label: 'Log', href: `/log/${o.id}` }, ways: [...variants, ...levels, ...(levels.length ? ['-' as const] : []), skip] };
 		}
-		return { act: { label: 'Done', action: '?/done', fields, submit: log }, ways: levels.length ? rest : [skip] };
+		return { act: { label: 'Done', action: '?/done', fields, submit: log }, ways: rest };
+	}
+
+	/**
+	 * Log on a day a habit has no log: Done logs it here, offline too (it waits); Log opens the full log, and with no answer
+	 * says so where it stands.
+	 */
+	const openSubmit =
+		(name: string, plain: boolean, hint?: HintId): SubmitFunction =>
+		(input) => {
+			if (hint) retireHint(hint);
+			if (plain) return queueable(name, { onQueued: () => showToast(`Logged ${name}. It will sync when you're back online.`), after: afterDid })(input);
+			return async ({ result, update }) => {
+				if (result.type === 'error') return void showError(`Not opened: the server didn’t answer, so ${name} has no log yet.`);
+				await update();
+			};
+		};
+	/** Clear the log, from a finished row's ⋯: said in the band, with the Undo that puts the log back as it was. */
+	const clearSubmit =
+		(item: Item): SubmitFunction =>
+		() =>
+		async ({ result, update }) => {
+			if (result.type === 'error') return void showError(`Not cleared: the server didn’t answer, so ${item.name} keeps its log.`);
+			await update();
+			const c = result.type === 'success' ? (result.data?.cleared as { occurrence: string; habit: string; snapshot: string; after: string } | undefined) : undefined;
+			if (!c) return;
+			dismissAbout(c.occurrence);
+			// Refused when the day was logged again since: the band says so, and what is logged now stays.
+			showToast(`Cleared the log of ${c.habit}. It is open again.`, async () => {
+				const r = await runAction('/?/restore', { snapshot: c.snapshot, after: c.after });
+				return r.ok || (r.error ?? false);
+			});
+			void keepFocus(nameOf(item.habitId));
+		};
+	/**
+	 * One hint at a time beside the day: the open slip form's, then Breaking's, Tracking's and the end lists' (each in its
+	 * own section, so none stack).
+	 */
+	const sideHint = $derived(
+		hintNow(seenHints(), [
+			...(slipOpen && !slipEdit ? (['log-slip-details'] as const) : []),
+			...(breakingShown.length ? (['log-resisted'] as const) : []),
+			...(trackingShown.length && !locked ? (['log-tracker'] as const) : []),
+			...(data.resting.length && !locked && later && view.direction === 'all' && !view.fits ? (['log-extra'] as const) : [])
+		])
+	);
+	/** The day note while it is off: turned on from the end of Today, with Undo. */
+	let dayNoteWhy = $state('');
+	async function addDayNote() {
+		const why = await saveSetting({ dayNote: true }, () => ({ dayNote: false }), 'The day note is on, at the end of Today. Settings › Day note turns it off.');
+		dayNoteWhy = why === NO_ANSWER ? 'Not turned on: the server didn’t answer, so the day note is still off.' : why;
 	}
 
 	const triggerLine = (t: { kind: string; label: string; percent: number }) =>
@@ -892,16 +1016,18 @@
 		{@const w = waysOf(item)}
 		<LogControl name={item.name} act={w.act} ways={w.ways} primary={item.habitId === upNext} />
 	{:else}
-		<!-- Logged: the control says what it came to, its ⋯ holds View and Undo; for the hold, Undo stands in for ⋯.
-		     One Undo at a time: the band's while its line is this one, else the row's (after a reload too). A routine done
-		     only through the habits inside it has nothing of its own to undo; offline, nothing until it syncs. -->
+		<!-- Logged: the control says what it came to, its ⋯ holds Open the log (Add a note… for a habit with nothing to fill in),
+		     Undo, and on a log of today with values, Clear the log; for the hold, Undo stands in for ⋯. One Undo at a time:
+		     the band's while its line is this one, else the row's (after a reload too). A routine done only through the habits
+		     inside it has nothing of its own to undo; offline, nothing until it syncs. -->
 		{@const ways = pending[o.id]
 			? []
 			: [
-					...(item.group || o.slotCount > 0 ? [{ label: 'View', href: `/log/${o.id}` }] : []),
+					{ label: item.group || o.slotCount > 0 || locked ? 'Open the log' : 'Add a note…', href: `/log/${o.id}` },
 					...(!locked && !undoShows(band.entries, o.id) && (!item.group || item.group.undoable)
 						? [{ label: 'Undo', action: '?/undo', fields: { occurrence: o.id }, submit: (() => async ({ result, update }) => { await update(); if (result.type === 'success') reopened(item); }) satisfies SubmitFunction }]
-						: [])
+						: []),
+					...(!locked && !data.past && !item.group && o.slotCount > 0 && st === 'done' ? [{ label: 'Clear the log', action: '?/clear', fields: { occurrence: o.id }, submit: clearSubmit(item) }] : [])
 				]}
 		<LogControl name={item.name} done={{ word: doneWord(item, st), said: ended(item) ?? doneWord(item, st), skipped: st === 'skipped' }} undo={pending[o.id] ? undefined : just.get(item.habitId)?.undo} {ways} />
 	{/if}
@@ -920,6 +1046,7 @@
 {/snippet}
 
 {#snippet breakingSection()}
+	<Hint id="log-resisted" when={sideHint === 'log-resisted'} />
 	<EditableList items={breakingShown} key={(b) => b.habitId} label={(b) => b.name} rowCard ariaLabel={limiting ? 'Limits' : 'Breaking'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(b)}
 			<a class="name" href="/habits/{b.habitId}/chain">{b.name}</a>
@@ -950,56 +1077,123 @@
 			{#if form?.habit === b.habitId && form?.error}<p class="row-line error meta">{form.error}</p>{/if}
 			{#if b.top.length && rankOf(b.habitId) >= 3}<p class="row-line meta">Most slips: {b.top.slice(0, 2).map(triggerLine).join(' · ')}</p>{/if}
 			{#if b.identities.length && shows(b.habitId, 'identities')}<p class="row-line meta">{b.identities.join(' · ')}</p>{/if}
-			{#if slipOpen === b.habitId}
+			{#if listOpen === b.habitId}
+				{@const day = breakDay(b.habitId)}
+				<!-- The day's slips and resisted cravings, from ⋯: each changed or removed where it stands, with Undo. -->
+				<div class="row-line open-lines" role="group" aria-label="{b.name}, {data.past ? 'that day' : 'today'}">
+					{#each day.slips as sl (sl.id)}
+						<p class="meta">
+							<span>{b.limit ? 'Logged' : 'Slip'}: {slipText(sl)}</span>
+							<span class="l-cluster"
+								><button type="button" class="quiet" aria-label="Change the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => openSlip(b, sl)}>Change</button
+								><button type="button" class="quiet" aria-label="Remove the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => dropSlip(b.name, sl)}>Remove</button></span
+							>
+						</p>
+					{/each}
+					{#each day.cravings as c (c.id)}
+						<p class="meta">
+							<span>Resisted{c.time ? ` at ${c.time}` : ''}</span>
+							<button type="button" class="quiet" aria-label="Remove the craving resisted{c.time ? ` at ${c.time}` : ''} for {b.name}" onclick={() => dropCraving(b, c)}>Remove</button>
+						</p>
+					{/each}
+					{#if !day.slips.length && !day.cravings.length}<p class="meta"><span>Nothing logged {data.past ? 'that day' : 'today'} any more.</span></p>{/if}
+				</div>
+			{/if}
+			{#if earlierOpen === b.habitId}
+				<!-- An urge let pass a while ago: when it was, on the day shown or another. -->
 				<div class="row-line">
+					<form method="POST" action="?/craving" class="stack slip" use:enhance={resisted(b.name)}>
+						<input type="hidden" name="habit" value={b.habitId} />
+						<div class="row">
+							<label class="grow">Date <input name="date" type="date" value={data.today} min={b.startDate} max={data.now} required /></label>
+							<label>Time <input class="w-time" name="time" type="time" /></label>
+						</div>
+						<div class="l-cluster">
+							<button>Count it as resisted</button>
+							<button type="button" class="quiet" onclick={() => (earlierOpen = null)}>Close</button>
+						</div>
+					</form>
+				</div>
+			{/if}
+			{#if slipOpen === b.habitId}
+				{@const day = breakDay(b.habitId)}
+				<div class="row-line">
+					{#key slipEdit?.id}
 						<form
 							method="POST"
 							action="?/slip"
 							class="stack slip"
-							use:enhance={() =>
-								async ({ result, update }) => {
-									if (result.type === 'success') slipOpen = null;
+							use:enhance={({ formData }) => {
+								// Something past Count, Date and Time filled in: the hint about them has done its work.
+								const told = ['place', 'withWhom', 'feeling', 'notes'].some((k) => String(formData.get(k) ?? '').trim());
+								return async ({ result, update }) => {
+									if (result.type === 'success') closeSlip();
 									await update({ reset: false });
-									if (result.type === 'success' && result.data?.slipped) {
-										const sl = result.data.slipped as { id: string; habit: string };
-										showToast(b.limit ? `Logged one for ${sl.habit}.` : `Slip logged for ${sl.habit}.`, undoWith('/?/unslip', { id: sl.id }));
-									}
-								}}
+									if (result.type !== 'success' || !result.data?.slipped) return;
+									retireHint('log-resisted');
+									if (told) retireHint('log-slip-details');
+									const sl = result.data.slipped as { id: string; habit: string };
+									const was = result.data.replaced as Record<string, unknown> | undefined;
+									if (was) showToast(`Changed a ${b.limit ? 'log' : 'slip'} of ${sl.habit}.`, undoWith('/?/reslip', { slip: JSON.stringify(was), drop: sl.id }));
+									else showToast(b.limit ? `Logged one for ${sl.habit}.` : `Slip logged for ${sl.habit}.`, undoWith('/?/unslip', { id: sl.id }));
+								};
+							}}
 						>
+							<Hint id="log-slip-details" when={sideHint === 'log-slip-details'} />
 							<input type="hidden" name="habit" value={b.habitId} />
+							{#if slipEdit}<input type="hidden" name="replaces" value={slipEdit.id} />{/if}
 							<div class="row">
-								<label>Count <input class="w-num" name="count" type="number" min="1" max="1000" step="1" value="1" required /></label>
-								<label class="grow"
-									>Date <input name="date" type="date" value={data.today} min={b.startDate} max={data.now} required /></label
-								>
-								<label>Time <input class="w-time" name="time" type="time" value={data.past ? '' : nowTime()} /></label>
+								<label>Count <input class="w-num" name="count" type="number" min="1" max="1000" step="1" value={slipEdit?.count ?? 1} required /></label>
+								<label class="grow">Date <input name="date" type="date" bind:value={slipDate} min={b.startDate} max={data.now} required /></label>
+								<label>Time <input class="w-time" name="time" type="time" value={slipEdit ? (slipEdit.time ?? '') : data.past ? '' : nowTime()} /></label>
+							</div>
+							<!-- The two days a slip is most often logged for, one press each. -->
+							<div class="chips" role="group" aria-label="Date of the {b.limit ? 'log' : 'slip'}">
+								{#each [[data.now, 'Today'], [addDays(data.now, -1), 'Yesterday']] as [d, word] (d)}
+									{#if d >= b.startDate}<button type="button" class="toggle" aria-pressed={slipDate === d} onclick={() => (slipDate = d)}>{word}</button>{/if}
+								{/each}
 							</div>
 							<div>
-								<span class="muted meta">How were you feeling? (optional)</span>
 								<input type="hidden" name="feeling" value={feeling} />
-								<div class="chips">
-									{#each b.triggers as t (t.id)}
-										<button type="button" class="toggle" aria-pressed={feeling === t.id} onclick={() => (feeling = feeling === t.id ? '' : t.id)}>{t.name}</button>
-									{/each}
-								</div>
+								{#if b.triggers.length}
+									<span class="muted meta">How were you feeling? (optional)</span>
+									<div class="chips">
+										{#each b.triggers as t (t.id)}
+											<button type="button" class="toggle" aria-pressed={feeling === t.id} onclick={() => (feeling = feeling === t.id ? '' : t.id)}>{t.name}</button>
+										{/each}
+									</div>
+								{:else}
+									<p class="muted meta">No feelings to pick yet. <a href="/habits/{b.habitId}#line-feelings">Add feelings to {b.name}</a> to see which ones come up most.</p>
+								{/if}
 							</div>
 							<div class="row">
-								<label class="grow">Where <input name="place" list="places-{b.habitId}" placeholder="optional" /></label>
-								<label class="grow">With <input name="withWhom" placeholder="optional" /></label>
+								<label class="grow">Where <input name="place" list="places-{b.habitId}" value={slipEdit?.place ?? ''} placeholder="Such as {ex('slipPlace', b.habitId).toLowerCase()}" /></label>
+								<label class="grow">With <input name="withWhom" list="with-{b.habitId}" value={slipEdit?.withWhom ?? ''} placeholder="Such as {ex('slipWith', b.habitId)}" /></label>
 							</div>
 							<datalist id="places-{b.habitId}">
 								{#each b.places as p (p)}<option value={p}></option>{/each}
 							</datalist>
-							<button>{b.limit ? 'Log' : 'Log slip'}</button>
+							<datalist id="with-{b.habitId}">
+								{#each day.with as w (w)}<option value={w}></option>{/each}
+							</datalist>
+							{#if slipNote}
+								<NoteBox name="notes" label="Note" rows={2} value={slipEdit?.notes ?? ''} placeholder="{ex('slipNote', b.habitId)} Markdown works." />
+							{/if}
+							<div class="l-cluster">
+								<button>{slipEdit ? 'Save the change' : b.limit ? 'Log' : 'Log slip'}</button>
+								{#if !slipNote}<button type="button" class="quiet" onclick={() => (slipNote = true)}>Add a note</button>{/if}
+								<button type="button" class="quiet" onclick={closeSlip}>Close</button>
+							</div>
 						</form>
+					{/key}
 				</div>
 			{/if}
 		{/snippet}
 		{#snippet actions(b)}
 			<LogControl
 				name={b.name}
-				act={{ label: 'Resisted', action: '?/craving', fields: { habit: b.habitId, ...(data.past ? { date: data.today } : {}) }, submit: resisted }}
-				ways={[{ label: b.limit ? 'Log one…' : 'Log a slip…', onselect: () => ((slipOpen = slipOpen === b.habitId ? null : b.habitId), (feeling = '')) }]}
+				act={{ label: 'Resisted', action: '?/craving', fields: { habit: b.habitId, ...(data.past ? { date: data.today } : {}) }, submit: resisted(b.name) }}
+				ways={breakWays(b)}
 			/>
 		{/snippet}
 	</EditableList>
@@ -1035,13 +1229,14 @@
 			<p class="meta-line">Paused until {shortDate(item.pausedUntil!)}. Streak is safe.</p>
 		{/snippet}
 		{#snippet actions(item)}
-			{#if data.past && !locked && !item.group}{@render openOn(item)}{/if}
+			{#if data.past && !locked && !item.group}{@render openOn(item, 'log-extra')}{/if}
 			<a class="quiet" href="/habits/{item.habitId}#pause" aria-label="Change the pause of {item.name}">Change</a>
 		{/snippet}
 	</EditableList>
 {/snippet}
 
 {#snippet trackingSection()}
+	<Hint id="log-tracker" when={sideHint === 'log-tracker'} />
 	<EditableList items={trackingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Tracking" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
 			<span class="name">{item.name}</span>
@@ -1052,38 +1247,44 @@
 			{#if opened.has(item.habitId)}<div class="row-line open-lines">{@render numberWord(item, true)}</div>{/if}
 		{/snippet}
 		{#snippet actions(item)}
-			{#if !data.past}<a class="quiet" href="/q/{item.habitId}" data-sveltekit-preload-data="false" aria-label="Log {item.name}">Log</a>
-			{:else if !locked}{@render openOn(item)}{/if}
+			{#if !locked}{@render openOn(item, 'log-tracker')}{/if}
 		{/snippet}
 	</EditableList>
 {/snippet}
 
 {#snippet restingSection()}
+	<Hint id="log-extra" when={sideHint === 'log-extra'} />
 	<EditableList items={restingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel={data.past ? 'Not logged that day' : 'Not due today'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
 			<span class="name">{item.name}</span>
 			{#if item.nextDue || item.streak}<p class="meta-line">{[item.nextDue ? `Due ${dueWhen(item.nextDue)}` : '', item.streak].filter(Boolean).join(' · ')}</p>{/if}
 		{/snippet}
 		{#snippet actions(item)}
-			{#if data.past}{#if !locked && !item.group}{@render openOn(item)}{/if}
-			{:else if item.earlyVariant}
+			{#if !data.past && item.earlyVariant}
 				<form method="POST" action="?/early" use:enhance>
 					<input type="hidden" name="habit" value={item.habitId} />
 					<input type="hidden" name="variant" value={item.earlyVariant.id} />
 					<button class="quiet" aria-label="Start early: {item.multiVariant ? item.earlyVariant.name : item.name}">Start early</button>
 				</form>
 			{/if}
+			<!-- Logged anyway, today too: an extra day, kept and shown, which counts as a day done as any log does. -->
+			{#if !locked && !item.group}{@render openOn(item, 'log-extra')}{/if}
 		{/snippet}
 	</EditableList>
 {/snippet}
 
-<!-- A past day: a habit's log on that day, made when there is none (a tracker's, or one on a day it wasn't due). -->
-{#snippet openOn(item: { habitId: string; name: string })}
-	<form method="POST" action="?/open" use:enhance>
-		<input type="hidden" name="habit" value={item.habitId} />
-		<input type="hidden" name="date" value={data.today} />
-		<button class="quiet" aria-label="Log {item.name} for {title}">Log</button>
-	</form>
+<!-- A habit's log on a day it has none (a tracker's, or a day it wasn't due): Done when there is nothing to fill in, else
+     Log, which opens the full log; its Variants behind ⋯ when it has several, each with Done or Log by what it holds. -->
+{#snippet openOn(item: { habitId: string; name: string }, hint: 'log-extra' | 'log-tracker')}
+	{@const vs = data.variants?.[item.habitId] ?? []}
+	{@const plain = !!data.plain?.includes(item.habitId)}
+	{@const fields = { habit: item.habitId, date: data.today }}
+	{@const verb = plain ? 'Done' : 'Log'}
+	<LogControl
+		name="{item.name}{data.past ? `, ${title}` : ''}"
+		act={{ label: verb, action: '?/open', fields: plain ? { ...fields, done: '1' } : fields, submit: openSubmit(item.name, plain, hint) }}
+		ways={vs.map((v) => ({ label: `${v.slotted ? 'Log' : 'Done'}: ${v.name}`, action: '?/open', fields: { ...fields, variant: v.id, ...(v.slotted ? {} : { done: '1' }) }, submit: openSubmit(item.name, !v.slotted, hint) }))}
+	/>
 {/snippet}
 
 {#snippet laterSection()}
@@ -1104,7 +1305,11 @@
 	</EditableList>
 {/snippet}
 
-{#if data.dayNote !== null}<DayNote date={data.today} text={data.dayNote} />{/if}
+{#if data.dayNote !== null}<DayNote date={data.today} text={data.dayNote} />
+{:else if data.dayNoteOff && !locked}
+	<!-- The day note is off: one quiet way to turn it on, here where it would be. -->
+	<p class="meta day-note-way"><button type="button" class="link" onclick={addDayNote}>Add a day note</button>{#if dayNoteWhy} <span class="error">{dayNoteWhy}</span>{/if}</p>
+{/if}
 
 {#if form?.error && !form?.habit}<p class="error">{form.error}</p>{/if}
 
@@ -1116,6 +1321,13 @@
 		margin-inline-start: var(--space-indent);
 	}
 	.slip {
+		margin-top: var(--space-group);
+	}
+	/* A slip's Change and Remove stay together at the line's end, as one verb does. */
+	.open-lines > p > .l-cluster {
+		flex: none;
+	}
+	.day-note-way {
 		margin-top: var(--space-group);
 	}
 	.grow,

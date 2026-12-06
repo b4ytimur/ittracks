@@ -9,7 +9,7 @@
 	import Timer from './Timer.svelte';
 	import Place from '#lib/log/Place.svelte';
 	import EditPlaces, { type EditPlace } from '#lib/log/EditPlaces.svelte';
-	import { inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '#lib/log/plan.ts';
+	import { clockText, inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '#lib/log/plan.ts';
 	import { circuitsOf, roundWords, type Circuit } from '#lib/log/circuit.ts';
 	import { cap, cursor, follow, rowsText, rowText, valueText, type Cursor, type Field, type RowState } from '#lib/log/run.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
@@ -30,6 +30,10 @@
 	import { starterFor, untouched } from '#lib/journal.ts';
 	import { saveSetting } from '#lib/settings/save.ts';
 	import { hasLog, isSuggestion, keepsSuggestions, onlySuggested, setByHand, type PlaceStart } from '#lib/prefill.ts';
+	import Hint from '#lib/ui/Hint.svelte';
+	import Tour from '#lib/ui/Tour.svelte';
+	import { hintNow, type HintId } from '#lib/hints.ts';
+	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
 
 	import type { ActionData, PageData } from './$types';
 	import { backLabel } from '#lib/back.ts';
@@ -98,6 +102,8 @@
 	}
 
 	const isLong = (m: Metric) => m.type === 'text' && m.long;
+	/** A change to the plan or a Task that got no answer: what failed, and that nothing changed. */
+	const NO_ANSWER = 'Not saved: the server didn’t answer, so nothing changed. Try again once you’re connected.';
 	/** Long text fields that are still empty start with their prompt and starter text (never last time's text). */
 	function withStarters(summary: Values, t: NonNullable<Item['task']>): Values {
 		for (const m of t.metrics) {
@@ -530,22 +536,39 @@
 	let finishForm = $state<HTMLFormElement>();
 	const unticked = $derived(untickedSets());
 	const suggested = $derived(suggestionsConfirmed ? [] : suggestedPlaces());
-	/** Required fields that are still empty, by name. */
-	function missing(): string[] {
-		const out: string[] = [];
+	/** Required fields that are still empty: where each is (its place, field and row) and its name. */
+	function gapsAt(): { i: number; id: string; set: number | null; name: string }[] {
+		const out: { i: number; id: string; set: number | null; name: string }[] = [];
 		items.forEach((it, i) => {
 			const t = it.task;
 			if (!t || (stationIn.has(i) && !answered(i))) return;
 			for (const m of t.metrics.filter((x) => x.required)) {
+				const row = m.repeats ? log[i].sets.findIndex((s) => (s.done || quickMode) && empty(s.values[m.id])) : -1;
 				const bad = m.repeats
-					? log[i].sets.some((s) => (s.done || quickMode) && empty(s.values[m.id])) || !log[i].sets.length
+					? row >= 0 || !log[i].sets.length
 					: isLong(m)
 						? untouched(m, log[i].summary[m.id], data.occurrence.date)
 						: empty(log[i].summary[m.id]);
-				if (bad) out.push(`${t.name}: ${m.name}`);
+				if (bad) out.push({ i, id: m.id, set: m.repeats ? Math.max(0, row) : null, name: `${t.name}: ${m.name}` });
 			}
 		});
 		return out;
+	}
+	/** Required fields that are still empty, by name. */
+	const missing = (): string[] => gapsAt().map((g) => g.name);
+	/** Finish was refused for an empty field: open its place (and row) and put the cursor in it. */
+	async function showMissing() {
+		const gap = gapsAt()[0];
+		if (!gap) return;
+		const key = placeKey(items[gap.i]);
+		if (isPlace(gap.i)) openRow(gap.i, gap.set);
+		await tick();
+		const box = document.querySelector(`[data-place="${CSS.escape(key)}"]`);
+		const field =
+			box?.querySelector<HTMLElement>(`[data-field="${CSS.escape(gap.id)}"] :is(input:not([type='checkbox']), select, textarea, input)`) ??
+			box?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea');
+		field?.scrollIntoView({ block: 'center' });
+		field?.focus({ preventScroll: true });
 	}
 
 	// ----- Running the log: one open row; Done is the only thing that logs a set -----
@@ -630,6 +653,7 @@
 	const metricsOf = (it: Item) => repeatingOf(it) as Field[];
 
 	function doneRow(i: number, set: number, keyboard: boolean) {
+		retireHint('log-rows');
 		const it = items[i];
 		const key = placeKey(it);
 		const c = circuits.get(i);
@@ -667,6 +691,7 @@
 		if (c) markRound(c, set, on);
 		else log[i].sets[set].done = on;
 		if (on) {
+			retireHint('log-rows');
 			if (!c) places[key].sets = follow(log[i].sets, baseOf(i)?.sets ?? [], set, metricsOf(items[i]));
 			const t = items[i].task;
 			if (t?.restTimerEnabled && stage === 'run' && !data.past) startRest(t.restTimerSeconds, t.name, `/log/${data.occurrence.id}`, t.betweenName);
@@ -702,7 +727,7 @@
 		const key = placeKey(items[i]);
 		at = null;
 		if (gone)
-			showToast(`Removed ${items[i].task?.rowOne} ${log[i].sets.length + 1} of ${inSentence(items[i].task?.name ?? '')}, for this log.`, () => {
+			showToast(`Removed ${items[i].task?.rowOne} ${log[i].sets.length + 1}${gone.done ? ', done,' : ''} of ${inSentence(items[i].task?.name ?? '')}, for this log.`, () => {
 				if (!mounted) return 'Open the log to put it back.';
 				places[key].sets.push(gone);
 			});
@@ -729,15 +754,35 @@
 		if (why) return showError(why);
 		picked = null;
 	}
-	/** In the title line's ⋯, as checked items. */
-	const layoutWays = $derived<Way[]>(
-		runPlaces.length > 1 && !quickMode
-			? [
-					{ label: 'One open at a time', checked: layout === 'current', onselect: () => void setLayout('current') },
-					{ label: 'All open', checked: layout === 'all', onselect: () => void setLayout('all') }
-				]
-			: []
-	);
+	/** In the title line's ⋯: how the places stand, as checked items, then Skip while it is still to log. */
+	const layoutWays = $derived.by((): (Way | '-')[] => {
+		const layouts: Way[] =
+			runPlaces.length > 1 && !quickMode
+				? [
+						{ label: 'One open at a time', checked: layout === 'current', onselect: () => void setLayout('current') },
+						{ label: 'All open', checked: layout === 'all', onselect: () => void setLayout('all') }
+					]
+				: [];
+		const skip: Way[] = stage === 'run' && data.occurrence.status !== 'skipped' ? [{ label: data.past ? `Skip ${dateLabel}` : 'Skip today', onselect: () => void skipHere() }] : [];
+		return [...layouts, ...(layouts.length && skip.length ? ['-' as const] : []), ...skip];
+	});
+	/**
+	 * Skip from the log: what is logged here is saved first and kept, then the day is skipped and you go back, where the
+	 * band says so with Undo. Offline it waits, in order, as the log's saves do.
+	 */
+	async function skipHere() {
+		const first = await saveFirst();
+		if (first.kind === 'refused') return void showError(`${first.why} Nothing was skipped.`);
+		endRest();
+		const a = await save('/?/skip', [['occurrence', data.occurrence.id]], data.habitName);
+		if (a.kind === 'refused') return void showError(`Not skipped: ${a.why}`);
+		// A past day's values are kept on this device until Finish: they stay, should the day be opened again.
+		if (!data.past) clearDraft();
+		const back = data.back;
+		if (a.kind === 'later') showToast(`Skipped ${data.habitName}. It will sync when you're back online.`);
+		else showToast(`Skipped ${data.habitName}${data.past ? `, ${dateLabel}` : ''}.`, undoWith('/?/undo', { occurrence: data.occurrence.id, clear: '' }), data.occurrence.id);
+		await goto(back);
+	}
 
 	/** Correcting a finished log: one Undo per visit, back to what it was. It works from any page. */
 	const was = untrack(() => ({ payload: data.occurrence.status === 'done' ? payload(true, true) : '', log: structuredClone($state.snapshot(places)), notes: data.occurrence.notes, level: data.occurrence.level, rev: data.rev }));
@@ -837,7 +882,7 @@
 			const v = targetAt(it, m.id);
 			return v === undefined ? [] : [`${v} ${m.unit ?? m.name.toLowerCase()}`];
 		});
-		const rest = t.restTimerEnabled ? `${t.betweenName.toLowerCase()} ${t.restTimerSeconds % 60 ? `${t.restTimerSeconds} s` : `${t.restTimerSeconds / 60} min`}` : '';
+		const rest = t.restTimerEnabled ? `${t.betweenName.toLowerCase()} ${clockText(t.restTimerSeconds)}` : '';
 		return [insteadOf(it), `${n} ${n === 1 ? t.rowOne : t.rowMany}`, ...targets, rest].filter(Boolean).join(' · ');
 	};
 	const foldedAt = (i: number) => {
@@ -865,13 +910,14 @@
 			if (s && t && (inRows(it) || s.sets)) {
 				const n = inRows(it) ? log[g.at[0]].sets.length : s.sets!;
 				const w = inRows(it) || !it.kids ? { one: t.rowOne, many: t.rowMany } : roundWords(t);
-				g.numbers.push({ id: '', label: cap(w.many), text: `${n} ${n === 1 ? w.one : w.many}` });
+				g.numbers.push({ id: '', label: cap(w.many), text: `${n} ${n === 1 ? w.one : w.many}`, kind: 'count' });
 			}
 			// A Task swapped in for this log has no targets of its own in the plan.
 			if (s && t && s.taskId === t.id)
-				for (const m of t.metrics.filter((x) => isNumeric(x) && s.targets[x.id] !== undefined)) g.numbers.push({ id: m.id, label: m.name, text: `${s.targets[m.id]} ${m.unit || m.name.toLowerCase()}` });
+				for (const m of t.metrics.filter((x) => isNumeric(x) && s.targets[x.id] !== undefined))
+					g.numbers.push({ id: m.id, label: m.name, text: `${s.targets[m.id]} ${m.unit || (m.type === 'duration' ? 'min' : m.name.toLowerCase())}`, kind: m.type === 'duration' ? 'minutes' : m.type === 'number' ? 'number' : 'count' });
 			// The clock between rows is the Task's, everywhere.
-			if (t && (inRows(it) || it.kids)) g.numbers.push({ id: 'pause', label: t.betweenName, text: t.restTimerEnabled ? `${t.betweenName.toLowerCase()} ${t.restTimerSeconds} s` : `no ${t.betweenName.toLowerCase()}` });
+			if (t && (inRows(it) || it.kids)) g.numbers.push({ id: 'pause', label: t.betweenName, text: t.restTimerEnabled ? `${t.betweenName.toLowerCase()} ${clockText(t.restTimerSeconds)}` : `no ${t.betweenName.toLowerCase()}`, kind: 'seconds' });
 			// The rounds of a circuit keep their order.
 			if (g.at.length === 1 || !g.at.some((i) => items[i].roundHead || items[i].path.includes('#')))
 				for (const i of g.at) {
@@ -892,7 +938,7 @@
 	 */
 	async function edit(url: string, set: object, was: object, words: string, local?: (back: boolean) => void, pick?: (back: boolean) => Promise<boolean>) {
 		const a = await patch(url, set, was);
-		if (!a) return void showError('Not saved. Are you online?', () => void edit(url, set, was, words, local, pick));
+		if (!a) return void showError(NO_ANSWER, () => void edit(url, set, was, words, local, pick));
 		if (!a.ok) {
 			showError(a.why || 'Not saved.');
 			return void refreshAll();
@@ -930,7 +976,7 @@
 			const seconds = Math.min(3600, Math.round(n));
 			const set = seconds ? { restTimerEnabled: true, restTimerSeconds: seconds } : { restTimerEnabled: false, restTimerSeconds: t.restTimerSeconds };
 			if (JSON.stringify(set) === JSON.stringify(was)) return;
-			return void edit(`/api/tasks/${t.id}`, set, was, seconds ? `${t.betweenName} after ${t.rowMany} of ${inSentence(p.name)} is ${seconds} s now, everywhere.` : `No ${t.betweenName.toLowerCase()} after ${t.rowMany} of ${inSentence(p.name)} any more.`);
+			return void edit(`/api/tasks/${t.id}`, set, was, seconds ? `${t.betweenName} after ${t.rowMany} of ${inSentence(p.name)} is ${clockText(seconds)} now, everywhere.` : `No ${t.betweenName.toLowerCase()} after ${t.rowMany} of ${inSentence(p.name)} any more.`);
 		}
 		if (!id) {
 			const count = Math.max(1, Math.round(n));
@@ -961,7 +1007,7 @@
 		// What is ticked here is saved first, so the log keeps its place.
 		const gone = async () => {
 			const first = await saveFirst();
-			if (first.kind !== 'saved') return void showError(first.kind === 'refused' ? first.why : 'Not saved. Are you online?');
+			if (first.kind !== 'saved') return void showError(first.kind === 'refused' ? first.why : NO_ANSWER);
 			await editPlan(withoutSlot(data.plan!, p.id), `Took ${inSentence(p.name)} out of ${inSentence(data.habitName)}, from now on.${here ? ' This log keeps it.' : ''}`);
 		};
 		void gone();
@@ -973,7 +1019,8 @@
 	}
 	function editAdd(task: string) {
 		const name = data.library.find((l) => l.id === task)?.name;
-		void editPlan(withTask(data.plan!, data.variantId!, crypto.randomUUID(), task), `Added ${inSentence(name ?? '')} to ${inSentence(data.habitName)}, from now on.`);
+		// A new Slot starts with its Task's last time, or one row, and no target: its numbers here set them.
+		void editPlan(withTask(data.plan!, data.variantId!, crypto.randomUUID(), task), `Added ${inSentence(name ?? '')} to ${inSentence(data.habitName)}, from now on, with no target yet. Press its numbers to set them.`);
 	}
 	function editRows(key: string, rows: RowState[], moved: RowState) {
 		const before = [...places[key].sets];
@@ -1003,6 +1050,7 @@
 	 */
 	async function swapTask(it: Item, task?: string) {
 		if (task && task === it.task?.id) return;
+		retireHint('log-swap');
 		// Queued, it would say the Task is in use while the card can't show it: nothing is swapped.
 		if (task && away(task)) return void showError(`Not swapped: ${inSentence(nameOf(task) ?? 'that Task')} needs a connection.`);
 		const first = await saveFirst();
@@ -1055,7 +1103,7 @@
 	/**
 	 * Keep in the plan: a Task becomes its fixed Slot's own in this Variant, from now on, with the Slot's place and sets,
 	 * aiming for what it did here today, else its last time (see aimFor). One plan change: its Undo puts the Slot back
-	 * exactly, and today stays on the Task it shows. Offline: "Not saved. Are you online?" with Retry.
+	 * exactly, and today stays on the Task it shows. Offline: "Not saved: the server didn’t answer…" with Retry.
 	 */
 	async function keepInPlan(slot: string, task: string): Promise<string | void> {
 		if (!mounted) return 'Open the log to keep it in the plan.';
@@ -1064,24 +1112,24 @@
 		if (s.taskId === task) return;
 		// A swap of this Slot still waiting to be sent goes first: after the plan changed, it would be no pick, and Undo
 		// of the keep would put today back on the old Task.
-		if (offlinePicks[slot] && !(await sendAhead(`/log/${data.occurrence.id}?/aim`, []))) return void showError('Not saved. Are you online?', () => void keepInPlan(slot, task));
+		if (offlinePicks[slot] && !(await sendAhead(`/log/${data.occurrence.id}?/aim`, []))) return void showError(NO_ANSWER, () => void keepInPlan(slot, task));
 		const at = items.find((x) => x.slotId === slot && x.depth === 0);
 		// The pick an earlier Keep left, which this change takes away: its Undo puts it back, and Keep's Undo still finds it.
 		let dropped: string | null = null;
 		// With no swap today the place follows the plan and changes too (Replace…): what is ticked is saved first, as Remove does.
 		if (at?.task?.id === s.taskId) {
 			const first = await saveFirst();
-			if (first.kind !== 'saved') return void showError(first.kind === 'refused' ? first.why : 'Not saved. Are you online?', first.kind === 'refused' ? undefined : () => void keepInPlan(slot, task));
+			if (first.kind !== 'saved') return void showError(first.kind === 'refused' ? first.why : NO_ANSWER, first.kind === 'refused' ? undefined : () => void keepInPlan(slot, task));
 			// An earlier Keep leaves today's pick on the Task it kept (its Undo needs it), and a pick wins over the plan:
 			// back to the Slot's own Task there is no pick, so the plan change reaches today.
 			const own = await runAction<{ was: string | null }>(`/log/${data.occurrence.id}?/swap`, { slot, task: s.taskId });
-			if (!own.ok) return void showError(own.error ?? 'Not saved. Are you online?', () => void keepInPlan(slot, task));
+			if (!own.ok) return void showError(own.error ?? NO_ANSWER, () => void keepInPlan(slot, task));
 			dropped = own.data?.was ?? null;
 		}
 		// What it did in this Slot today: in its place, and before a swap took it away.
 		const today = loggedAt([...items.flatMap((it, i) => entriesAt(it, i, false)), ...elsewhere()], task, at?.path ?? slot);
 		const a = await runAction<{ targets: Record<string, number>; aim: string }>(`/log/${data.occurrence.id}?/aim`, { slot, task, today: JSON.stringify(today) });
-		if (!a.ok || !a.data) return void showError(a.error ?? 'Not saved. Are you online?', () => void keepInPlan(slot, task));
+		if (!a.ok || !a.data) return void showError(a.error ?? NO_ANSWER, () => void keepInPlan(slot, task));
 		// The plan as it stands now: it may have loaded again while that was on its way.
 		const plan = data.plan;
 		const was = plan && slotIn(plan, slot);
@@ -1093,6 +1141,8 @@
 	}
 	/** The swap picker, for a place, and what had focus before it, to go back to. `plan`: Replace…, from now on. */
 	let picking = $state<{ it: Item; from: HTMLElement | null; plan?: boolean } | null>(null);
+	/** + Task… while changing the plan: the Library's picker, and what had focus before it. */
+	let adding = $state<{ from: HTMLElement | null } | null>(null);
 	const nameOf = (id: string) => data.library.find((l) => l.id === id)?.name ?? data.alts[id]?.task.name;
 	const dayText = (date: string) => LIST.format(new Date(date + 'T12:00:00'));
 	/** "Instead of Bench press, today only": a fixed Slot whose Task is swapped for this log. */
@@ -1107,7 +1157,8 @@
 		const key = placeKey(it);
 		const info: Way[] = [
 			...(it.task?.notes.trim() ? [{ label: howTo === key ? 'Hide how to' : 'How to', onselect: () => (howTo = howTo === key ? null : key) }] : []),
-			...(it.task ? [{ label: 'Last 7 times', href: `/library/${it.task.id}` }] : [])
+			// Its editor, with its last times and charts. Leaving saves the log first.
+			...(it.task ? [{ label: 'Open the Task', href: `/library/${it.task.id}` }] : [])
 		];
 		const swaps = stage === 'run' && it.depth === 0 ? swapWays(it) : [];
 		return [...info, ...(info.length && swaps.length ? ['-' as const] : []), ...swaps];
@@ -1147,6 +1198,37 @@
 			.join(' · ')
 	);
 
+	// ----- Hints: a tour on a first log with rows, then one hint at a time under the title (src/lib/hints/log.ts) -----
+	const tourHere = $derived(stage === 'run' && !quickMode && !editing && runPlaces.length > 0);
+	const touring = $derived(tourHere && hintNow(seenHints(), ['log-first']) === 'log-first');
+	/** A time field with its timer on this log. */
+	const timed = $derived(stage === 'run' && !quickMode && !data.past && items.some((it) => it.task?.metrics.some((m) => m.type === 'duration' && !m.repeats)));
+	const logHints = $derived.by((): HintId[] => [
+		...(stage === 'run' && runPlaces.length > 0 && !setsDone ? (['log-rows'] as const) : []),
+		...(isOpen && items.some((it, i) => it.previous.length > 0 || Object.keys(starts[i]?.prefill ?? {}).length > 0) ? (['log-suggestions'] as const) : []),
+		...(stage === 'run' && !data.past && items.some((it) => it.depth === 0 && it.own) && data.library.filter((l) => !l.archived).length > 1 ? (['log-swap'] as const) : []),
+		...(canEdit ? (['log-plan'] as const) : []),
+		...(timed ? (['log-timer'] as const) : [])
+	]);
+
+	// ----- Adding to a field that adds up (a day's water, pages): what is typed goes onto the total -----
+	function addAmount(i: number, m: Metric, unit: string, form: HTMLFormElement) {
+		const box = form.elements.namedItem('add') as HTMLInputElement;
+		const n = Number(box.value.trim().replace(',', '.').replace(/^[−–]/, '-'));
+		if (!box.value.trim() || !Number.isFinite(n)) return void (said = `Type a number to add to ${m.name}.`);
+		const was = log[i].summary[m.id] as number;
+		const now = Math.round((was + n) * 1000) / 1000;
+		setOnce(i, m.id, m.type === 'number' ? now : Math.max(0, now));
+		box.value = '';
+		const key = placeKey(items[i]);
+		const u = unit ? ` ${unit}` : '';
+		showToast(`Added ${n}${u} to ${m.name}: ${log[i].summary[m.id]}${u} now.`, () => {
+			if (!mounted) return 'Open the log to take it back.';
+			const at = places[key];
+			if (at) setByHand(at, m.id, was);
+		});
+	}
+
 	const prevSummary = (i: number) => items[i].previous.find(isSummary) ?? {};
 	const num = (v: unknown) => (v === null || v === undefined || v === '' ? '' : String(v));
 	const stepOf = (m: Metric) => m.step ?? defaultStep(m.type, m.unit, units());
@@ -1165,7 +1247,18 @@
 	back={{ href: data.back, label: backLabel(data.back) }}
 	{hint}
 	more={layoutWays}
-	state={canEdit ? { label: 'Change the plan', pressed: editing, onchange: (on) => (changing = on), hint: `Changing ${data.variantName}, from now on. Esc also leaves.`, way: 'hint' } : undefined}
+	state={canEdit
+		? {
+				label: 'Change the plan',
+				pressed: editing,
+				onchange: (on) => {
+					changing = on;
+					if (on) retireHint('log-plan');
+				},
+				hint: `Changing ${data.variantName}, from now on. Esc also leaves.`,
+				way: 'hint'
+			}
+		: undefined}
 />
 {#if saveState === 'refused' && !theirs}<p class="error" role="alert">Not saved: {refusedWhy}</p>{/if}
 <p class="vh" role="status">{said}</p>
@@ -1173,6 +1266,9 @@
 {#if stage === 'read'}
 	<div class="notice"><span class="notice-text">This day is further back than Settings allow logging, so it can only be looked at.</span><span class="notice-acts"><a class="quiet" href="/settings#past">Change it in Settings</a></span></div>
 {/if}
+<!-- One place for what the log screen teaches: its tour on a first log with rows, then one hint at a time. -->
+<Tour id="log-first" when={tourHere} />
+<Hint id={logHints} when={!touring && !editing} />
 
 <!-- Only when it holds the level: empty, its 16px under the hint line's 8 would be a gap no other screen has. -->
 {#if data.levels && !quickMode}
@@ -1192,7 +1288,7 @@
 	{#each metrics as m (m.id)}
 		{@const prev = prevSummary(i)[m.id]}
 		{@const unit = m.unit || (m.type === 'duration' ? 'min' : '')}
-		<div class="field">
+		<div class="field" data-field={m.id}>
 			{#if m.type === 'checkbox'}
 				<label class="check"><input type="checkbox" class="tick" disabled={stage === 'read'} checked={!!log[i].summary[m.id]} onchange={(e) => setOnce(i, m.id, e.currentTarget.checked)} /> {m.name}{m.required ? ', required' : ''}</label>
 			{:else if m.type === 'choice' && (m.choices?.length ?? 0) <= 7}
@@ -1214,7 +1310,7 @@
 			{:else if m.type === 'text' && isLong(m)}
 				<NoteBox
 					label="{m.name}{m.required ? ', required' : ''}"
-					placeholder="{ex('logNote')} Markdown works."
+					placeholder="{ex('logNote', m.id)} Markdown works."
 					rows={6}
 					bind:value={() => num(log[i].summary[m.id]), (v) => setOnce(i, m.id, v)}
 				/>
@@ -1230,14 +1326,26 @@
 					label="{m.name} for {it.task?.name}"
 					disabled={stage === 'read'}
 					caption={[targetAt(it, m.id) !== undefined ? `${data.levels ? levelNames[level] : 'Target'} ${targetAt(it, m.id)}` : '', prev !== undefined && isOpen ? `last time ${prev}` : ''].filter(Boolean).join(' · ')}
+					min={m.type === 'number' ? -Infinity : 0}
 					onchange={(v) => setOnce(i, m.id, v)}
 				/>
+				<!-- A field that adds up through the day: a number typed here goes onto what it holds, so nobody does the sum. -->
+				{#if m.sameDay === 'add' && stage !== 'read' && typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id)}
+					<form class="l-cluster" onsubmit={(e) => (e.preventDefault(), addAmount(i, m, unit, e.currentTarget))}>
+						<label class="meta" for="add-{i}-{m.id}">So far {num(log[i].summary[m.id])} {unit || m.name.toLowerCase()}. Add</label>
+						<input id="add-{i}-{m.id}" name="add" class="w-num num" inputmode="decimal" autocomplete="off" enterkeyhint="done" />
+						<button type="submit" class="quiet" aria-label="Add to {m.name} for {it.task?.name}">Add</button>
+					</form>
+				{/if}
 				{#if m.type === 'duration' && !quickMode && !data.past && stage === 'run'}
 					<Timer
 						bind:value={() => log[i].summary[m.id] as number | null, (v) => setOnce(i, m.id, v)}
 						replace={isPrefill(i, m.id)}
 						target={targetAt(it, m.id) ?? null}
 						storageKey="timer:{data.occurrence.id}:{m.id}"
+						settingsKey="timer-settings:{m.id}"
+						name="{m.name} for {it.task?.name}"
+						onstop={() => retireHint('log-timer')}
 					/>
 				{/if}
 			{/if}
@@ -1273,7 +1381,7 @@
 									<div class="field">
 										{#if m.type === 'checkbox'}<label class="check"><input type="checkbox" class="tick" disabled={stage === 'read'} checked={!!row.values[m.id]} onchange={(e) => setStation(j, n, m.id, e.currentTarget.checked)} /> {m.name}</label>
 										{:else if m.type === 'choice'}<label class="label" for="st-{key}-{n}-{m.id}">{m.name}</label><select id="st-{key}-{n}-{m.id}" disabled={stage === 'read'} value={num(row.values[m.id])} onchange={(e) => setStation(j, n, m.id, e.currentTarget.value || null)}><option value=""></option>{#each m.choices ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select>
-										{:else if isNumeric(m)}<span class="label">{m.name}{m.unit ? ` (${m.unit})` : ''}</span><NumberField value={row.values[m.id] as number | null} step={stepOf(m)} unit={m.unit ?? ''} label="{m.name} for {t.name}, {word} {k + 1}" disabled={stage === 'read'} onchange={(v) => setStation(j, n, m.id, v)} />
+										{:else if isNumeric(m)}<span class="label">{m.name}{m.unit ? ` (${m.unit})` : ''}</span><NumberField value={row.values[m.id] as number | null} step={stepOf(m)} unit={m.unit ?? ''} label="{m.name} for {t.name}, {word} {k + 1}" disabled={stage === 'read'} min={m.type === 'number' ? -Infinity : 0} onchange={(v) => setStation(j, n, m.id, v)} />
 										{:else}<label class="label" for="st-{key}-{n}-{m.id}">{m.name}</label><input id="st-{key}-{n}-{m.id}" disabled={stage === 'read'} value={num(row.values[m.id])} oninput={(e) => setStation(j, n, m.id, e.currentTarget.value)} />{/if}
 									</div>
 								{/each}
@@ -1294,7 +1402,7 @@
 {/snippet}
 
 {#if editing}
-	<EditPlaces places={editPlaces} open={items.find((it) => placeKey(it) === row?.key)?.slotId ?? null} onorder={editOrder} onname={editName} onnumber={editNumber} onrows={editRows} onremove={editRemove} onadd={editAdd} onreplace={(p) => (picking = { it: items.find((x) => x.slotId === p.id && x.depth === 0)!, from: document.activeElement as HTMLElement | null, plan: true })} library={data.library.filter((l) => !l.archived)} />
+	<EditPlaces places={editPlaces} open={items.find((it) => placeKey(it) === row?.key)?.slotId ?? null} onorder={editOrder} onname={editName} onnumber={editNumber} onrows={editRows} onremove={editRemove} onadd={() => (adding = { from: document.activeElement as HTMLElement | null })} onreplace={(p) => (picking = { it: items.find((x) => x.slotId === p.id && x.depth === 0)!, from: document.activeElement as HTMLElement | null, plan: true })} />
 {:else}
 <ul class="elist lg-page lg-places" aria-label="What to log">
 	{#each items as it, i (placeKey(it))}
@@ -1304,19 +1412,18 @@
 		{#if stationIn.has(i)}<!-- in its round -->{:else}
 		{#if it.roundHead && !quickMode}<li class="lg-heading"><h2 class="card-title">{it.roundHead}</h2></li>{/if}
 		{#if t && isYesNo(it)}
-			{#if !quickMode}
-				<li class="row lg-row" class:done={log[i].tick} data-place={key} style:margin-inline-start="calc({it.depth} * var(--space-indent))">
-					<div class="card">
-						<span class="slot"></span>
-						<div class="content"><label class="lg-tick-label" for="tick-{i}">{t.name}</label>{#if insteadOf(it)}<p class="meta-line">{insteadOf(it)}</p>{/if}{@render extraOf(it)}</div>
-						<div class="verb">
-							<input id="tick-{i}" type="checkbox" class="tick hit" disabled={stage === 'read'} bind:checked={log[i].tick} aria-label="{t.name} done" />
-							{#if menuOf(it).length && stage === 'run'}<MenuButton class="quiet glyph lg-more" label="More for {t.name}" items={menuOf(it)} />{/if}
-						</div>
+			<!-- A tick is the whole log of a Yes-or-no Task or a step: a quick log keeps it too, or a checklist would save nothing. -->
+			<li class="row lg-row" class:done={log[i].tick} data-place={key} style:margin-inline-start="calc({it.depth} * var(--space-indent))">
+				<div class="card">
+					<span class="slot"></span>
+					<div class="content"><label class="lg-tick-label" for="tick-{i}">{t.name}</label>{#if insteadOf(it)}<p class="meta-line">{insteadOf(it)}</p>{/if}{@render extraOf(it)}</div>
+					<div class="verb">
+						<input id="tick-{i}" type="checkbox" class="tick hit" disabled={stage === 'read'} bind:checked={log[i].tick} aria-label="{t.name} done" />
+						{#if menuOf(it).length && stage === 'run' && !quickMode}<MenuButton class="quiet glyph lg-more" label="More for {t.name}" items={menuOf(it)} />{/if}
 					</div>
-				</li>
-			{/if}
-		{:else if !t || !quickMode || shownMetrics(t.metrics).length}
+				</div>
+			</li>
+		{:else if !t || !quickMode || shownMetrics(t.metrics).length || it.kids > 0}
 			<li class="holder lg-place" class:lg-folded={foldedAt(i)} class:lg-folds={foldedAt(i)} class:done={isPlace(i) && rowsAt(i).length > 0 && rowsAt(i).every((x) => x.done)} data-place={key} style:margin-inline-start="calc({it.depth} * var(--space-indent))">
 				{#if t && circuits.has(i)}
 					{@const c = circuits.get(i)!}
@@ -1389,7 +1496,7 @@
 						<div class="content">
 							<h2 class="name">{t?.name ?? 'No matching Task'}</h2>
 							{#if insteadOf(it)}<p class="meta-line">{insteadOf(it)}</p>{/if}
-							{#if !t}<p class="meta-line">Nothing in your <a href="/library">Library</a> matches this place's rules.</p>{:else if recapOf(t.id)}<p class="meta-line">{recapOf(t.id, true)}</p>{/if}
+							{#if !t}<p class="meta-line">Nothing in your <a href="/library">Library</a> matches this place's rules.{#if stage === 'run' && !quickMode && menuOf(it).length} Pick a Task for {oneDay} from ⋯.{/if}</p>{:else if recapOf(t.id)}<p class="meta-line">{recapOf(t.id, true)}</p>{/if}
 							{@render extraOf(it)}
 						</div>
 						{#if menuOf(it).length && stage === 'run' && !quickMode}<div class="verb"><MenuButton class="quiet glyph lg-more" label="More for {t?.name ?? 'this place'}" items={menuOf(it)} /></div>{/if}
@@ -1405,7 +1512,7 @@
 												{#if isNumeric(m)}
 													<div class="field">
 														<span class="label">{m.name}{m.unit ? ` (${m.unit})` : ''}</span>
-														<NumberField value={x.values[m.id] as number | null} step={stepOf(m)} unit={m.unit ?? ''} label="{m.name} for {t.name}, {t.rowOne} {k + 1}" onchange={(v) => (x.values[m.id] = v)} />
+														<NumberField value={x.values[m.id] as number | null} step={stepOf(m)} unit={m.unit ?? ''} label="{m.name} for {t.name}, {t.rowOne} {k + 1}" min={m.type === 'number' ? -Infinity : 0} onchange={(v) => (x.values[m.id] = v)} />
 													</div>
 												{:else if m.type === 'choice'}
 													<label class="field"><span class="label">{m.name}</span>
@@ -1447,15 +1554,28 @@
 	/>
 {/if}
 
+{#if adding}
+	{@const a = adding}
+	<SwapSheet
+		title="Add a Task"
+		groups={(query) => swapGroups({ library: data.library, used: [], like: null, current: null, query, day: dayText, away: () => false })}
+		onpick={editAdd}
+		onclose={() => {
+			a.from?.focus();
+			adding = null;
+		}}
+	/>
+{/if}
+
 <div class="lg-end" class:lg-editing={editing}>
-	{#if items.length === 0}<p class="empty-first">Nothing to log here. Add Tasks to it in the habit's editor, or finish it as it is.</p>{/if}
+	{#if items.length === 0}<p class="empty-first">Nothing to log here. Add Tasks to it in <a href="/habits/{data.habitId}">the habit's editor</a>, or finish it as it is.</p>{/if}
 	{#if data.orphanNames.length && !quickMode}
 		<p class="notice"><span class="notice-text meta">This log also has values for {data.orphanNames.join(', ')}, which {data.orphanNames.length === 1 ? 'is' : 'are'} no longer in this habit. They are kept.</span></p>
 	{/if}
 	{#if quickMode}
-		<p class="meta"><a href="/log/{data.occurrence.id}">Open the full log</a> to change anything else.</p>
+		<p class="meta">A quick log shows the fields marked for quick logs. <a href="/log/{data.occurrence.id}">Open the full log</a> for the rest: levels, swaps and the note.</p>
 	{:else}
-		{#if stage === 'read'}{#if notes}<Markdown text={notes} small />{/if}{:else}<NoteBox bind:value={notes} label="Note" rows={2} />{/if}
+		{#if stage === 'read'}{#if notes}<Markdown text={notes} small />{/if}{:else}<NoteBox bind:value={notes} label="Note" rows={2} placeholder="{ex('logNote')} Markdown works." />{/if}
 	{/if}
 	{#if problem}<div class="notice" data-tone="error" role="alert"><span class="notice-text">{problem}</span></div>{/if}
 	{#if form?.error}<div class="notice" data-tone="error" role="alert"><span class="notice-text">{form.error}</span></div>{/if}
@@ -1479,7 +1599,7 @@
 	{#if stage === 'run' && suggested.length}
 		<div class="notice lg-before" data-tone="warn">
 			<span class="notice-text">{suggested.length > 4 ? `${suggested.slice(0, 4).join(', ')} and ${suggested.length - 4} more` : suggested.join(', ')} still {suggested.length === 1 ? 'shows' : 'show'} last time’s values or targets. Nothing is logged there, so it won’t be saved.</span>
-			<span class="notice-acts"><button type="button" class="quiet" onclick={() => (suggestionsConfirmed = true)}>Keep {suggested.length === 1 ? 'it' : 'them'}</button></span>
+			<span class="notice-acts"><button type="button" class="quiet" onclick={() => ((suggestionsConfirmed = true), retireHint('log-suggestions'))}>Keep {suggested.length === 1 ? 'it' : 'them'}</button></span>
 		</div>
 	{/if}
 	{#if stage === 'run'}
@@ -1494,6 +1614,7 @@
 			if (gaps.length) {
 				problem = `Fill in ${gaps.join(', ')}.`;
 				cancel();
+				void showMissing();
 				return;
 			}
 			endRest();
@@ -1516,13 +1637,16 @@
 					return;
 				}
 				if (result.type === 'failure' && result.data?.stale) return changedElsewhere(result.data.stale, 'finish');
-				if (result.type === 'redirect' || result.type === 'success') clearDraft();
+				if (result.type === 'redirect' || result.type === 'success') {
+					clearDraft();
+					retireHint('log-suggestions');
+				}
 				await update({ reset: false });
 			};
 		}}
 	>
 		<input type="hidden" name="payload" value={payload(true)} />
-		<button class="lg-finish" class:primary={!setsLeft || quickMode} bind:this={finishButton}>{quickMode ? 'Save' : 'Finish'}</button>
+		<button class="lg-finish" class:primary={!setsLeft || quickMode} bind:this={finishButton} aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter">{quickMode ? 'Save' : 'Finish'}</button>
 	</form>
 	{#if canRepeat && !quickMode}
 		<button type="button" class="lg-wide" onclick={sameAsLast}>{started ? 'Fill the rest as last time and finish' : 'Same as last time'}</button>

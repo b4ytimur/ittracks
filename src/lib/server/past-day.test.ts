@@ -85,7 +85,8 @@ describe('a past day on Today', () => {
 		const r = await post('open', { habit: rest, date: d(-2) });
 		const row = rowOn(rest, d(-2));
 		expect(row).toBeDefined();
-		expect(r).toEqual({ location: `/log/${row!.id}?quick` });
+		// The full log: made by hand, it has no reason to be short.
+		expect(r).toEqual({ location: `/log/${row!.id}` });
 	});
 
 	it('Undo on a past day takes the log away, values too, so it is not judged done again', async () => {

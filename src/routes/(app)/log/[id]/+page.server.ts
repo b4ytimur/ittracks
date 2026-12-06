@@ -18,7 +18,7 @@ import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { ActionError, appActor } from '#lib/server/core/actor.ts';
 import { hasParts, ownTask, rerollSlot, swapLibrary, swapSlot, usedBefore, type Used } from '#lib/server/day-plan.ts';
 import { emit } from '#lib/server/core/events.ts';
-import { doneOcc, leftOpen, reopenOcc, skipOcc, undoClears } from '#lib/server/core/log.ts';
+import { doneOcc, leftOpen, reopenOcc, skipOcc, undoClears, writeLogNote } from '#lib/server/core/log.ts';
 import { routineDay, routineSteps, undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { contentOf, staleSave } from '#lib/server/stale.ts';
 import { revOf } from '#lib/logrev.ts';
@@ -66,6 +66,8 @@ export interface LogTask {
 			step: number | null;
 			required: boolean;
 			quick: boolean;
+			/** A number logged again the same day: added to what it holds (a day's water), or put in its place. */
+			sameDay: 'add' | 'replace';
 			long: boolean;
 			starter: string;
 			prompts: string[];
@@ -101,7 +103,7 @@ function loadTask(id: string, kept: Set<string>) {
 			.orderBy(asc(metric.sortOrder))
 			.all()
 			.filter((m) => !m.archived || kept.has(m.id))
-			.map(({ id, name, type, unit, repeats, times, choices, prefill, step, required, quick, long, starter, prompts, promptOrder }) => ({
+			.map(({ id, name, type, unit, repeats, times, choices, prefill, step, required, quick, sameDay, long, starter, prompts, promptOrder }) => ({
 				id,
 				name,
 				type,
@@ -114,6 +116,7 @@ function loadTask(id: string, kept: Set<string>) {
 				step,
 				required,
 				quick,
+				sameDay,
 				long: type === 'text' && long,
 				starter: starter ?? '',
 				prompts: prompts ?? [],
@@ -154,7 +157,8 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 	const back = safeBack(url.searchParams.get('back')) ?? (past ? `/?day=${o.occ.date}` : '/');
 	// A routine's day: the habits inside it are its places.
 	const routine = routineSteps(accountId, params.id);
-	if (routine) return { routine, today, back, canLog: !past || windowFor(accountId, o.occ.date, today) === 'ok' };
+	// Its own note, the routine's day as a whole.
+	if (routine) return { routine, today, back, canLog: !past || windowFor(accountId, o.occ.date, today) === 'ok', note: o.occ.notes ?? '' };
 	const win = windowFor(accountId, o.occ.date, today);
 	const v = o.occ.variantId
 		? db.select().from(variant).where(eq(variant.id, o.occ.variantId)).get()
@@ -321,6 +325,19 @@ export const actions: Actions = {
 	stepSkip: async (event) => {
 		const { occ, actor } = step(event, await event.request.formData());
 		return { undo: withRoutineUndo(occ, () => skipOcc(actor, occ)).undo };
+	},
+	/** The routine's own note, a moment after typing. Saved as any log's note is (write_log_note). */
+	note: async (event) => {
+		const f = await event.request.formData();
+		const { occ, actor } = step(event, f);
+		const text = String(f.get('text') ?? '').slice(0, NOTE_MAX);
+		try {
+			writeLogNote(actor, { habit: occ.habitId, date: occ.date, text });
+		} catch (e) {
+			if (e instanceof ActionError) return fail(400, { error: e.message });
+			throw e;
+		}
+		return { noted: true };
 	},
 	stepUndo: async (event) => {
 		const f = await event.request.formData();

@@ -170,6 +170,14 @@ export const scheduleAt = (h: { schedule: unknown; earlierSchedules: EarlierSche
 
 const hasEntries = (id: string) => !!db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, id)).get();
 
+/**
+ * A log opened on a day the habit isn't due (an extra) with nothing in it yet: no value, no note, nothing done inside a
+ * routine. It is no day of the habit until something is logged, so Today keeps the habit under Not due today; a day
+ * that ends with it so goes away (settlePast).
+ */
+export const emptyExtra = (o: { id: string; status: string; extra: boolean; notes: string | null; rollup?: { done: number } | null }) =>
+	o.extra && o.status === 'due' && !o.notes && !o.rollup?.done && !hasEntries(o.id);
+
 /** For a habit that follows its parent now or did before: what the parent had due each day. */
 function followsAt(h: Pick<Settling, 'id' | 'earlierSchedules'>, schedule: unknown, today: string): ParentDue | undefined {
 	const follows = isFollow(schedule as Schedule) || !!h.earlierSchedules?.some((e) => isFollow(e.schedule));
@@ -631,11 +639,12 @@ export function ensureToday(accountId: string, habitId: string, schedule: Schedu
 	const own = ensureOwnToday(accountId, habitId, schedule, today);
 	if (!inTree(habitId)) return own;
 	settleTree(accountId, today, true);
-	return db
+	const row = db
 		.select()
 		.from(occurrence)
 		.where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, today)))
-		.get() ?? null;
+		.get();
+	return row && !emptyExtra(row) ? row : null;
 }
 
 /** Habits whose today is being made, so a loop in old parent links can't recurse forever. */
@@ -669,7 +678,10 @@ function ensureOwnToday(accountId: string, habitId: string, schedule: ScheduleFo
 		.where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, today)))
 		.get();
 	const paused = !!pauseOn(pauses, habitId, today);
-	if (existing) return paused && existing.status === 'due' ? null : isFollow(schedule) ? replanFollower(accountId, existing, schedule, today) : existing;
+	if (existing && paused && existing.status === 'due') return null;
+	// Opened on a day off and left empty: today is what the schedule says, as if it weren't there.
+	if (existing && emptyExtra(existing)) return plannedFrom(accountId, existing, schedule, today);
+	if (existing) return isFollow(schedule) ? replanFollower(accountId, existing, schedule, today) : existing;
 	if (paused) return null;
 	const variantId = dueOn(schedule as Schedule, history(habitId, today), today, followDue(habitId, schedule, today));
 	if (!variantId) return null;
@@ -694,6 +706,18 @@ function replanFollower(accountId: string, occ: typeof occurrence.$inferSelect, 
 	const picks = pickForVariant(accountId, planned);
 	db.update(occurrence).set({ variantId: planned, picks }).where(eq(occurrence.id, occ.id)).run();
 	return { ...occ, variantId: planned, picks };
+}
+
+/**
+ * An empty extra on a day the schedule has due after all (a weekly target, a schedule edited since): it becomes that
+ * day's log, with the Variant planned. On a day still off, there is no log of today (null), and the empty one waits.
+ */
+function plannedFrom(accountId: string, occ: typeof occurrence.$inferSelect, schedule: ScheduleForm, today: string) {
+	const planned = dueOn(schedule as Schedule, history(occ.habitId, today), today, followDue(occ.habitId, schedule, today));
+	if (!planned) return null;
+	const picks = planned === occ.variantId ? occ.picks : pickForVariant(accountId, planned);
+	db.update(occurrence).set({ extra: false, variantId: planned, picks }).where(eq(occurrence.id, occ.id)).run();
+	return { ...occ, extra: false, variantId: planned, picks };
 }
 
 /** The habit this one sits in. */

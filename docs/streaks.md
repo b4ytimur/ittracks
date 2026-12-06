@@ -15,7 +15,7 @@ The streak counts due days, not calendar days: a habit due Monday, Wednesday and
 
 What each day counts as:
 
-- **Done** adds one.
+- **Done** adds one, also on a day it wasn't due (an extra day, logged from **Not due today**).
 - **Skipped** counts neither way: it doesn't add to the streak and doesn't break it.
 - **Paused** days (a pause or a vacation) aren't due, so they never count.
 - **Missed** breaks the streak under the rule above.

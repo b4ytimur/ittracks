@@ -71,7 +71,12 @@
 			<div class="tools" role="toolbar" aria-label="{label}: formatting">
 				<button type="button" aria-label="Bold" onclick={() => wrap('**', '**', 'bold')}><b>B</b></button>
 				<button type="button" aria-label="List" onclick={list}>•</button>
-				<button type="button" aria-label="Link" onclick={() => wrap('[', '](https://)', 'link')}>🔗</button>
+				<!-- Two links of a chain, drawn in the ink: no emoji, as Bold's B and List's bullet are letters. -->
+				<button type="button" aria-label="Link" onclick={() => wrap('[', '](https://)', 'link')}
+					><svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"
+						><path d="M6.5 9.5l3-3" /><path d="M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1" /><path d="M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" /></svg
+					></button
+				>
 			</div>
 		{/if}
 		<Segmented options={[{ value: 'write', label: 'Write' }, { value: 'preview', label: 'Preview' }]} bind:value={view} label="{label}: view" />

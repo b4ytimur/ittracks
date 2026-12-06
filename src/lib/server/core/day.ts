@@ -102,7 +102,9 @@ export function occurrenceFor(actor: Actor, day: Day, opts: { extra?: boolean; v
 		const occ = ensureToday(actor.accountId, h.id, schedule, today);
 		if (occ) return db.select().from(occurrence).where(eq(occurrence.id, occ.id)).get()!;
 		if (pauseOn(pausesOf(actor.accountId), h.id, today)) throw new ActionError('not_due', `${h.name} is paused today.`);
-		if (!opts.extra && !isTracker(h)) throw new ActionError('not_due', `${h.name} isn't due today. To log it anyway, send extra: true (or add &extra=1 to a link).`);
+		// A log already opened today on a day off (an extra with nothing in it yet) is still that log.
+		const opened = !!db.select({ id: occurrence.id }).from(occurrence).where(and(eq(occurrence.habitId, h.id), eq(occurrence.date, today))).get();
+		if (!opts.extra && !isTracker(h) && !opened) throw new ActionError('not_due', `${h.name} isn't due today. To log it anyway, send extra: true (or add &extra=1 to a link).`);
 	} else {
 		const existing = db.select().from(occurrence).where(and(eq(occurrence.habitId, h.id), eq(occurrence.date, date))).get();
 		if (existing) return existing;

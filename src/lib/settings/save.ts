@@ -14,7 +14,7 @@ async function send(body: object): Promise<{ status: number; r: Partial<Answer> 
 }
 
 /** What saveSetting answers when nothing answered. Nothing is reloaded then: that would show an error page. */
-export const NO_ANSWER = 'Not saved. Are you online?';
+export const NO_ANSWER = 'Not saved: the server didn’t answer, so the setting is as it was.';
 
 let queue: Promise<unknown> = Promise.resolve();
 
