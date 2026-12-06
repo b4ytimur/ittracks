@@ -88,3 +88,17 @@ describe('the point of a chart', () => {
 		expect(pointOf(r({ empty: true }))).toBe('');
 	});
 });
+
+describe('words on a habit tab and for Tasks with nothing logged', () => {
+	const fresh = { ...catalog, tasks: [...catalog.tasks, { id: 'new', name: 'Stretch', areaId: null, tags: [], measures: [], targets: false, logged: 0 }] };
+	it('a Task card can switch to a Task with no logs yet; other cards offer only what has logs', () => {
+		const labels = (c: StatCard) => subjects(c, { ...o, catalog: fresh }).map((s) => s.label);
+		expect(labels(volume)).toContain('Stretch (no logs yet)');
+		expect(labels(card({ what: { source: 'outcomes' }, perLog: 'done' }))).not.toContain('Stretch (no logs yet)');
+	});
+	it("calls the page's range the tab's on a habit tab", () => {
+		const range = (x: Offer) => slotsOf(volume, x).find((s) => s.key === 'range')!.options[0].label;
+		expect(range(o)).toBe("the board's range");
+		expect(range({ ...o, pageWord: 'this tab’s range' })).toBe('this tab’s range');
+	});
+});

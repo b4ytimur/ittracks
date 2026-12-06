@@ -42,3 +42,6 @@ export function boardSaid(name: string, p: { range: string } | { filter: BoardFi
 	}
 	return filtersOn(p.filter) ? `Changed the filter of “${name}”.` : `Cleared the filter of “${name}”.`;
 }
+
+/** A copy's name: the board's, with "(copy)", within a board name's 40 letters. */
+export const copyName = (name: string): string => `${name.length > 33 ? name.slice(0, 33).trimEnd() : name} (copy)`;

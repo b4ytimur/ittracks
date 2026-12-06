@@ -108,8 +108,11 @@ const habitName = (id: string) => db.select({ name: habit.name }).from(habit).wh
 const taskName = (id: string) => db.select({ name: task.name }).from(task).where(eq(task.id, id)).get()?.name ?? id;
 const groupingOf = (accountId: string, r: string) => pick(settingsNow(accountId).groupings!, r, (g) => g.name, 'grouping');
 
+/** The measures in the order a name finds them: those on the list first, then those turned off (kept for their cards),
+ *  as a turned-off measure's name is free for a new one and the new one is the one meant. */
+const byName = (measures: CustomMeasure[]) => [...measures.filter((m) => !m.off), ...measures.filter((m) => m.off)];
 /** A measure by id or name. */
-const measureOf = (measures: CustomMeasure[], r: string) => pick(measures, r, (m) => m.name, 'measure');
+const measureOf = (measures: CustomMeasure[], r: string) => measures.find((m) => m.id === r) ?? pick(byName(measures), r, (m) => m.name, 'measure');
 
 /** Run a change to Stats and keep how to put Stats back. */
 function statsStep(run: SetupRun, change: unknown): StatsChanged {
@@ -128,7 +131,7 @@ function cardFrom(run: SetupRun, raw: Record<string, unknown>, measures: CustomM
 	const measureId = (m: unknown) => {
 		if (typeof m !== 'string' || !m) return m;
 		if (m in PER_LOG || isCustom(m)) return m;
-		const hit = measures.find((x) => x.id === m || low(x.name) === low(m));
+		const hit = measures.find((x) => x.id === m) ?? byName(measures).find((x) => low(x.name) === low(m));
 		return hit ? perLogOf(hit) : m;
 	};
 	const habits = (xs: unknown) => (Array.isArray(xs) ? xs.map((h) => run.habit(String(h))) : undefined);
@@ -259,7 +262,7 @@ export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 		}
 		if (!c.set) throw invalid('measure takes set: the measure (name, formula, …), or delete: true.');
 		const name = typeof c.set.name === 'string' ? c.set.name : hit?.name;
-		if (!hit && s.measures.some((m) => low(m.name) === low(name))) throw new ActionError('conflict', `There is already a measure called “${name}”. Name it in measure to change it.`);
+		if (!hit && s.measures.some((m) => !m.off && low(m.name) === low(name))) throw new ActionError('conflict', `There is already a measure called “${name}”. Name it in measure to change it.`);
 		const parsed = customMeasure.safeParse({ ...(hit ?? { id: newId() }), ...c.set });
 		if (!parsed.success) throw invalid(`The measure: ${parsed.error.issues[0].path.join('.')} ${parsed.error.issues[0].message}`);
 		const m = parsed.data;

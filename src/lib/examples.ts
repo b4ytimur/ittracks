@@ -164,6 +164,8 @@ export const EXAMPLES = {
 	scriptUse: ['A backup each night', 'A weekly CSV for a spreadsheet', 'Your logs in a notebook', 'A dashboard of your own', 'A copy to another drive'],
 
 	// ---- More for Stats (keep each block's own) ----
+	/** A question one Stats card asks of the logs. */
+	cardQuestion: ['days done this week', 'minutes per week', 'pages so far', 'the latest score', 'how often it was done', 'which weekdays it happens on', 'glasses per day'],
 	//
 	//
 

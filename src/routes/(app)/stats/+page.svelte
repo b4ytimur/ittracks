@@ -1,26 +1,45 @@
 <script lang="ts">
 	import { ex } from '#lib/turn.svelte.ts';
+	import { tick } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { showToast } from '#lib/toast.svelte.ts';
-	import { boardSaid, filtersOn } from '#lib/stats/boards.ts';
+	import { hintNow } from '#lib/hints.ts';
+	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
+	import { boardSaid, copyName, filtersOn } from '#lib/stats/boards.ts';
 	import { statsOp, undoOp } from '#lib/stats/client.ts';
-	import { RANGES, rangeLabel, type BoardFilter } from '#lib/stats/model.ts';
+	import { newId, RANGES, rangeLabel, type BoardFilter } from '#lib/stats/model.ts';
+	import { sinceReady } from '#lib/stats/builder-words.ts';
 	import BoardTabs from '#lib/stats/ui/BoardTabs.svelte';
 	import CardGrid from '#lib/stats/ui/CardGrid.svelte';
-	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import Hint from '#lib/ui/Hint.svelte';
+	import Tour from '#lib/ui/Tour.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import type { Way } from '#lib/ui/MenuButton.svelte';
 
 	let { data } = $props();
 
 	// No Edit: a card's words, chart and size change where they stand, its grip moves it, and the board's own acts
-	// (rename, move, delete) are in the Boards ⋯, with its tabs dragged to move them (BoardTabs).
+	// (rename, copy, move, delete) are in the Boards ⋯, with its tabs dragged to move them (BoardTabs).
 	let adding = $state(false);
 	let newBoard = $state(false);
 	let boardName = $state('');
 
 	const board = $derived(data.board);
 	const filterCount = $derived(board ? filtersOn(board.filter) : 0);
+	// The New board panel and the since date belong to the board they were opened on.
+	let openOn = $state<string | null>(null);
+	$effect(() => {
+		const id = board?.id ?? null;
+		if (id === openOn) return;
+		openOn = id;
+		newBoard = false;
+		sinceOpen = false;
+	});
+
+	// A first look at Stats with nothing on it: its tour, and no hint beside it while it stands.
+	const tourWhen = $derived(!board || board.cards.length === 0 || !data.logged);
+	const touring = $derived(tourWhen && hintNow(seenHints(), ['stats-tour']) === 'stats-tour');
+	const drillable = $derived(data.items.some((i) => i.result && !i.result.empty && ['bars', 'line', 'calendar'].includes(i.result.chart)));
 
 	async function op(body: Record<string, unknown>, done?: string) {
 		try {
@@ -54,6 +73,7 @@
 		if (await op({ op: 'board.patch', id, ...p })) showToast(said, undoOp({ op: 'board.patch', id, ...was }));
 	}
 	const setFilter = (f: Partial<BoardFilter>) => patch({ filter: f });
+	const clearFilter = () => setFilter({ areas: [], tags: [], habit: null, identity: null, direction: 'all' });
 	/** An Area or Tag on or off: its Undo turns that one back on the filter as it is then, so one toggled since stays. */
 	async function toggle(list: 'areas' | 'tags', value: string) {
 		if (!board) return;
@@ -63,15 +83,63 @@
 		if (await op({ op: 'board.patch', id, toggle: [{ list, value, on }] })) showToast(said, undoOp({ op: 'board.patch', id, toggle: [{ list, value, on: !on }] }));
 	}
 
+	// ----- Since a date: the last range pill opens a date box in place -----
+	// A date box gives a date after each part typed, so a typed date is kept on Enter or on leaving the box, and one
+	// picked from its calendar at once; never part way through typing.
+	let sinceOpen = $state(false);
+	let sincePill = $state<HTMLButtonElement>();
+	let sinceBox = $state<HTMLInputElement>();
+	let sinceTyped = false;
+	const since = $derived(board?.range.startsWith('since:') ? board.range.slice(6) : '');
+	async function closeSince(refocus = true) {
+		sinceOpen = false;
+		sinceTyped = false;
+		if (!refocus) return;
+		await tick();
+		sincePill?.focus();
+	}
+	/** Close the box, keeping the date in it when it is typed in full. */
+	function keepSince(refocus: boolean) {
+		if (!sinceOpen) return;
+		const d = sinceBox?.value ?? '';
+		void closeSince(refocus);
+		if (sinceReady(d)) void patch({ range: `since:${d}` });
+	}
+	function sinceKey(e: KeyboardEvent) {
+		if (e.key === 'Enter') return void (e.preventDefault(), keepSince(true));
+		if (e.key === 'Escape') return void (e.preventDefault(), closeSince());
+		sinceTyped = true;
+	}
+
 	async function addBoard(template: string | null) {
 		const r = await op({ op: 'board.add', template, name: template ? undefined : boardName.trim() || 'New board' });
 		if (r?.id) {
-			newBoard = false;
+			retireHint('stats-boards-menu');
 			boardName = '';
 			await goto(`?board=${r.id}`);
+			newBoard = false;
 			// An empty board opens its card picker; Close leaves the title line's New card.
 			if (!template) adding = true;
 		}
+	}
+	/** A copy of this board with its cards, right after it; its Undo takes the copy away. */
+	async function copyBoard() {
+		if (!board) return;
+		const from = $state.snapshot(board);
+		const copy = { ...from, id: newId(), name: copyName(from.name), template: null };
+		const index = data.boards.findIndex((b) => b.id === from.id) + 1;
+		if (!(await op({ op: 'board.restore', board: copy, index, open: false }))) return;
+		retireHint('stats-boards-menu');
+		await goto(`?board=${copy.id}`);
+		showToast(`Copied “${from.name}” to “${copy.name}”.`, async () => {
+			try {
+				await statsOp({ op: 'board.delete', id: copy.id });
+			} catch (e) {
+				return (e as Error).message;
+			}
+			await goto(`/stats?board=${from.id}`);
+			return true;
+		});
 	}
 	async function deleteBoard() {
 		if (!board) return;
@@ -97,6 +165,10 @@
 				]
 			: []
 	);
+	const boardWays = $derived<Way[]>([
+		{ label: 'New board…', onselect: () => (newBoard = true) },
+		...(board ? [{ label: 'Copy this board', onselect: copyBoard }] : [])
+	]);
 	/** The title line's ⋯: what reaches past this board. */
 	const more: Way[] = [
 		{ label: 'Download every log as CSV', href: '/stats/export?all=1', download: true },
@@ -105,6 +177,33 @@
 </script>
 
 <svelte:head><title>Stats · ittracks</title></svelte:head>
+
+{#snippet newBoardPanel(first: boolean)}
+	<section class="card new" aria-labelledby="new-board-title">
+		<div class="bar">
+			<!-- Opened from the Boards ⋯, focus comes to it, so the templates are the next stop. -->
+			<h2 id="new-board-title" tabindex="-1" {@attach (h) => void (!first && h.focus())}>{first ? 'Make a board' : 'New board'}</h2>
+			{#if !first}<button type="button" class="quiet" onclick={() => (newBoard = false)}>Close</button>{/if}
+		</div>
+		<p class="muted meta">
+			{first ? 'A board is a page of cards, each reading your logs one way. ' : ''}Start from a template, made from the habits and Tasks you already have, or start empty.
+		</p>
+		<ul class="list templates">
+			{#each data.templates as t (t.id)}
+				<li>
+					<button type="button" class="tpl" onclick={() => addBoard(t.id)}>
+						<strong>{t.name}</strong>
+						<span class="muted meta">{t.blurb}</span>
+					</button>
+				</li>
+			{/each}
+		</ul>
+		<form class="row" onsubmit={(e) => (e.preventDefault(), addBoard(null))}>
+			<label class="grow">Or an empty board called <input bind:value={boardName} maxlength="40" placeholder={ex('board')} /></label>
+			<button>Create</button>
+		</form>
+	</section>
+{/snippet}
 
 <div class="stats-page page-wide">
 	<TitleLine
@@ -115,36 +214,38 @@
 		{more}
 	/>
 
-	<BoardTabs boards={data.boards} current={board?.id ?? null} before={[{ label: 'New board…', onselect: () => (newBoard = true) }]} after={opensWith} ondelete={deleteBoard} />
+	<Tour id="stats-tour" when={tourWhen} />
 
-	{#if newBoard}
-		<section class="card new">
-			<h2>New board</h2>
-			<p class="muted meta">Start from a template, made from the habits and Tasks you already have, or start empty.</p>
-			<ul class="list templates">
-				{#each data.templates as t (t.id)}
-					<li>
-						<button type="button" class="tpl" onclick={() => addBoard(t.id)}>
-							<strong>{t.name}</strong>
-							<span class="muted meta">{t.blurb}</span>
-						</button>
-					</li>
-				{/each}
-			</ul>
-			<form class="row" onsubmit={(e) => (e.preventDefault(), addBoard(null))}>
-				<label class="grow">Or an empty board called <input bind:value={boardName} maxlength="40" placeholder={ex('board')} /></label>
-				<button>Create</button>
-			</form>
-		</section>
-	{/if}
+	<BoardTabs boards={data.boards} current={board?.id ?? null} before={boardWays} after={opensWith} ondelete={deleteBoard} />
+	<Hint id="stats-boards-menu" when={!touring && !newBoard && data.boards.length > 0 && data.boards.every((b) => b.template)} />
 
 	{#if !board}
-		<p class="muted">No boards yet. Add one to see your numbers.</p>
+		<!-- No boards: the add itself, not a pointer to the ⋯. -->
+		{@render newBoardPanel(true)}
 	{:else}
+		{#if newBoard}{@render newBoardPanel(false)}{/if}
 		<div class="filters">
 			<div class="chips" role="group" aria-label="Range">
 				{#each Object.entries(RANGES) as [k, label] (k)}<button type="button" class="toggle" aria-pressed={board.range === k} onclick={() => patch({ range: k })}>{label}</button>{/each}
-				{#if board.range.startsWith('since:')}<button type="button" class="toggle" aria-pressed="true">{rangeLabel(board.range)}</button>{/if}
+				<!-- Pressed while the box is open, it keeps the date there; the box keeps its focus until then. -->
+				<button type="button" class="toggle" bind:this={sincePill} aria-pressed={!!since} aria-expanded={sinceOpen} onmousedown={(e) => sinceOpen && e.preventDefault()} onclick={() => (sinceOpen ? keepSince(true) : (sinceOpen = true))}>{since ? rangeLabel(board.range) : 'Since a date…'}</button>
+				{#if sinceOpen}
+					<label class="since">
+						<span class="vh">Since</span>
+						<input
+							type="date"
+							class="w-text"
+							bind:this={sinceBox}
+							value={since}
+							max={data.today}
+							onkeydown={sinceKey}
+							onpointerdown={() => (sinceTyped = false)}
+							onchange={() => !sinceTyped && keepSince(true)}
+							onblur={() => keepSince(false)}
+							{@attach (el) => (el as HTMLInputElement).focus()}
+						/>
+					</label>
+				{/if}
 			</div>
 			<details class="filter">
 				<summary class="toggle">Filter{filterCount ? ` (${filterCount})` : ''}</summary>
@@ -194,7 +295,7 @@
 						</div>
 					{/if}
 					{#if filterCount}
-						<button type="button" onclick={() => setFilter({ areas: [], tags: [], habit: null, identity: null, direction: 'all' })}>Clear filters</button>
+						<button type="button" onclick={clearFilter}>Clear filters</button>
 					{/if}
 				</div>
 			</details>
@@ -204,8 +305,12 @@
 			<p class="muted">Log a habit and your numbers show up here.</p>
 		{/if}
 
-		<!-- New card in the title line is the board's one add, as on a habit's Stats. -->
-		{#if board.cards.length === 0 && !adding}<EmptyState text="This board has no cards yet." />{/if}
+		<!-- New card in the title line is the board's one add, as on a habit's Stats; an empty board offers it in place too. -->
+		{#if board.cards.length === 0 && !adding}
+			<p class="empty-range">This board has no cards yet. <button type="button" class="link" onclick={() => (adding = true)}>Add a card</button> from your habits, the Gallery, a question, or your own.</p>
+		{/if}
+
+		<Hint id={drillable ? ['stats-words', 'stats-drill'] : ['stats-words']} when={!touring && board.cards.length > 0} />
 
 		<CardGrid
 			items={data.items}
@@ -218,6 +323,7 @@
 			gallery={data.gallery}
 			bind:adding
 			{csv}
+			onclearfilter={clearFilter}
 		/>
 	{/if}
 </div>
@@ -254,6 +360,10 @@
 	/* The range pills and Filter share one line, so the chips' own top margin goes. */
 	.filters > .chips {
 		margin-block-start: 0;
+	}
+	/* The since date stands in the row of pills, as wide as a date. */
+	.since {
+		display: inline-flex;
 	}
 	.filter {
 		position: relative;

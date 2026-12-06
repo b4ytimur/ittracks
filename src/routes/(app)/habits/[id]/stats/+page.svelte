@@ -1,11 +1,16 @@
 <script lang="ts">
 	import { refreshAll } from '$app/navigation';
 	import { showToast } from '#lib/toast.svelte.ts';
+	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import { statsOp, undoOp } from '#lib/stats/client.ts';
-	import { headlineChange, tabMore } from '#lib/stats/habit-tab.ts';
+	import { headlineChange, tabMore, todayChange, todayChoices, type TodayChoice } from '#lib/stats/habit-tab.ts';
+	import { chartsOf } from '#lib/stats/sentence.ts';
+	import { autoTitle } from '#lib/stats/catalog.ts';
 	import { keepFocus } from '#lib/ui/focus.ts';
-	import type { StatCard } from '#lib/stats/model.ts';
+	import { MAX_BOARDS, newId, type StatCard } from '#lib/stats/model.ts';
 	import CardGrid from '#lib/stats/ui/CardGrid.svelte';
+	import TodayNumber from '#lib/stats/ui/TodayNumber.svelte';
+	import Hint from '#lib/ui/Hint.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import RecordTabs from '#lib/detail/RecordTabs.svelte';
 
@@ -18,8 +23,10 @@
 			await statsOp(body);
 			await refreshAll();
 			showToast(done, undo);
+			return true;
 		} catch (e) {
 			showToast((e as Error).message);
+			return false;
 		}
 	}
 	/** Back to the automatic cards; its Undo puts these cards, and the number Today showed from one, back. */
@@ -29,9 +36,29 @@
 		// The ⋯ goes with the cards of its own: focus that fell to the page goes to New card beside it.
 		void keepFocus('.titlebar [data-add]');
 	}
-	function headline(card: StatCard, title: string) {
+	/** A board on Stats made of these cards, after the others; its Undo takes the board away. */
+	async function copyToBoard() {
+		const id = newId();
+		const name = data.habit.name.slice(0, 40);
+		const board = { id, name, cards: data.items.map((i) => i.card), range: '30d', filter: { areas: [], tags: [], habit: null, identity: null, direction: 'all' }, template: null };
+		await op({ op: 'board.restore', board, index: MAX_BOARDS, open: false }, `Copied these cards to the board “${name}” on Stats.`, undoOp({ op: 'board.delete', id }));
+	}
+	async function headline(card: StatCard, title: string) {
 		const h = headlineChange(data.habit, data.headline, card, title);
-		op(h.change, h.said, undoOp(h.undo));
+		if (await op(h.change, h.said, undoOp(h.undo))) retireHint('stats-tab-today');
+	}
+	const offer = $derived({ catalog: data.catalog, measures: data.measures, hidden: data.hidden });
+	const today = $derived(
+		todayChoices(
+			data.todayOptions ?? [],
+			data.items.filter((i) => i.card.look.chart === 'tile' || chartsOf(i.card, offer).includes('tile')).map((i) => ({ card: i.card, title: i.card.title || autoTitle(i.card, data.catalog, data.measures) })),
+			data.headline
+		)
+	);
+	async function pickToday(pick: TodayChoice) {
+		if (pick.value === today.value) return;
+		const h = todayChange(data.habit, data.headline, pick);
+		if (await op(h.change, h.said, undoOp(h.undo))) retireHint('stats-tab-today');
 	}
 </script>
 
@@ -44,9 +71,13 @@
 		hint={data.customized ? 'Your own cards' : 'Made from what it logs'}
 		add={{ label: 'New card', onclick: () => (adding = true) }}
 		addHidden={adding}
-		more={tabMore(data.customized, reset)}
+		more={tabMore(data.customized, reset, data.items.length ? copyToBoard : undefined)}
 	/>
 	<RecordTabs habit={data.habit.id} at="stats" />
+
+	<TodayNumber habit={data.habit.name} choices={today.choices} value={today.value} onpick={pickToday} />
+
+	<Hint id={['stats-words', 'stats-tab-today']} when={data.items.length > 0} />
 
 	<CardGrid
 		items={data.items}
@@ -62,7 +93,10 @@
 		headlines={data.headline ? [data.headline.id] : []}
 		onheadline={headline}
 	/>
-	{#if !data.customized}
+	{#if !data.items.length && !adding}
+		<p class="empty-range">This habit has no cards yet. <button type="button" class="link" onclick={() => (adding = true)}>Add a card</button> from what it logs, the Gallery, a question, or your own.</p>
+	{/if}
+	{#if !data.customized && data.items.length}
 		<p class="muted meta foot">These cards are made from what {data.habit.name} logs. Change one in its words or its ⋯, or move one by its ⠿, to make them your own.</p>
 	{/if}
 </div>

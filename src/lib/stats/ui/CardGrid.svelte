@@ -4,13 +4,15 @@
 	// laid out as a grid, so moving cards works as everywhere else.
 	import { refreshAll } from '$app/navigation';
 	import { dismiss, showError, showToast } from '#lib/toast.svelte.ts';
+	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import type { CardResult, DrillRow, ValueKind } from '../engine';
 	import type { Catalog } from '../catalog';
-	import type { BoardFilter, Chart, CustomMeasure, Size, StatCard } from '../model';
+	import { newId, type BoardFilter, type Chart, type CustomMeasure, type Size, type StatCard } from '../model';
 	import { autoTitle } from '../catalog';
-	import { fit, measureLabel, withChart, type Offer, type SlotKey } from '../sentence';
+	import { chartsOf, fit, measureLabel, withChart, type Offer, type SlotKey } from '../sentence';
 	import { statsOp, undoOp } from '../client';
 	import { cardAdded } from '../habit-tab';
+	import { filtersOn } from '../boards';
 	import { keepFocus } from '#lib/ui/focus.ts';
 	import StatCardView from './StatCardView.svelte';
 	import CardBuilder from './CardBuilder.svelte';
@@ -38,7 +40,8 @@
 		adding = $bindable(false),
 		csv,
 		headlines = [],
-		onheadline
+		onheadline,
+		onclearfilter
 	}: {
 		items: Item[];
 		where: { board: string } | { habit: string };
@@ -56,16 +59,24 @@
 		/** Cards shown on Today (habit tab only). */
 		headlines?: string[];
 		onheadline?: (card: StatCard, title: string) => void;
+		/** The page's Filter cleared, offered on a card that is empty with it on (a board). */
+		onclearfilter?: () => void;
 	} = $props();
 
 	let building = $state<StatCard | null>(null);
+	/** The card being built as it stands, so one left unsaved can come back from the band. */
+	let draft: StatCard | null = null;
+	/** Where a new card goes: after the card whose ⋯ asked for it, else at the end. */
+	let insertAt = $state<number | null>(null);
 	/** The cards as shown: moved at once here, then refreshed from the server. */
 	let shown = $derived(items);
 	let saving = $state(false);
 	/** The logs behind one mark, unfolded in its card; one card at a time. */
 	let drill = $state<{ card: string; title: string; rows: DrillRow[] | null; unit: string; kind: ValueKind; all: boolean } | null>(null);
-	const offer = $derived<Offer>({ catalog, measures, hidden });
+	const tab = $derived('habit' in where);
+	const offer = $derived<Offer>({ catalog, measures, hidden, pageWord: tab ? 'this tab’s range' : undefined });
 	const titleOf = (c: StatCard) => c.title || autoTitle(c, catalog, measures) || measureLabel(c.perLog, measures);
+	const boardFiltered = $derived(filtersOn(board.filter) > 0 && !tab);
 
 	async function op(body: Record<string, unknown>) {
 		try {
@@ -81,20 +92,37 @@
 	async function save(card: StatCard) {
 		saving = true;
 		const at = where;
-		const r = await op({ op: 'card.save', where: at, card });
+		const r = await op({ op: 'card.save', where: at, card, ...(insertAt !== null ? { index: insertAt } : {}) });
 		saving = false;
 		if (r) {
+			draft = null;
 			building = null;
+			retireHint('stats-builder');
+			if (card.compare.goal !== null || card.compare.goalFromTargets) retireHint('stats-goal');
 			added(card, at, r);
 		}
+	}
+	/** The builder closes. A new card that was changed and not saved can come back with the band's Undo. */
+	function leaveBuilder() {
+		const was = building;
+		const d = draft;
+		building = null;
+		draft = null;
+		if (was && d && JSON.stringify(d) !== JSON.stringify(was))
+			showToast('Left the new card without saving it.', () => {
+				building = d;
+				return true;
+			});
 	}
 	/** The picker closes; focus that fell to the page goes back to the title line's New card, which opened it. */
 	function closePicker() {
 		adding = false;
+		insertAt = null;
 		void keepFocus('.titlebar [data-add]');
 	}
 	/** One band line for a new card; its Undo takes the card off again. */
 	function added(card: StatCard, at: typeof where, r: { id?: string; warnings?: string[] }) {
+		retireHint('stats-add-card');
 		closePicker();
 		const a = cardAdded(at, r.id ?? card.id, titleOf(card), r.warnings);
 		showToast(a.said, undoOp(a.undo));
@@ -119,6 +147,7 @@
 			return false;
 		}
 		problem = '';
+		if (card.compare.goal !== null || card.compare.goalFromTargets) retireHint('stats-goal');
 		if (s.entry !== null) dismiss(s.entry);
 		s.entry = showToast(`Changed “${titleOf(card)}”.`, async () => {
 			settings = null;
@@ -129,15 +158,32 @@
 	}
 	async function addNow(card: StatCard) {
 		const at = where;
-		const r = await op({ op: 'card.save', where: at, card });
+		const r = await op({ op: 'card.save', where: at, card, ...(insertAt !== null ? { index: insertAt } : {}) });
 		if (r) added(card, at, r);
+	}
+	/** Add a card after this one: the picker opens, and what it adds goes in here. */
+	function addAfter(item: Item) {
+		insertAt = items.indexOf(item) + 1;
+		adding = true;
+	}
+	/** A copy right after it, with Undo that takes the copy off. */
+	async function duplicate(item: Item, title: string) {
+		const at = where;
+		const card = { ...($state.snapshot(item.card) as StatCard), id: newId() };
+		if (await op({ op: 'card.save', where: at, card, index: items.indexOf(item) + 1 })) showToast(`Copied “${title}”; the copy is right after it.`, undoOp({ op: 'card.delete', where: at, id: card.id }));
 	}
 	async function remove(item: Item, title: string) {
 		const index = items.indexOf(item);
 		const at = where; // The band outlives this board, so its Undo keeps where it was.
-		const card = $state.snapshot(item.card);
+		const card = $state.snapshot(item.card) as StatCard;
+		// The number Today showed from it goes with it, and comes back with the Undo.
+		const today = 'habit' in at && headlines.includes(card.id);
 		const r = await op({ op: 'card.delete', where: at, id: card.id });
-		if (r) showToast(`Removed “${title}”`, async () => !!(await op({ op: 'card.save', where: at, card, index })));
+		if (r)
+			showToast(`Removed “${title}”${today ? ', and Today shows the usual number again' : ''}`, async () => {
+				if (!(await op({ op: 'card.save', where: at, card, index }))) return false;
+				return !today || 'board' in at || !!(await op({ op: 'headline', habit: at.habit, card }));
+			});
 	}
 	async function reorder(order: string[], said: string) {
 		const before = shown;
@@ -155,16 +201,21 @@
 		if (r) showToast(said, async () => !!(await op({ op: 'card.save', where: at, card: before })));
 	}
 	function pickWord(item: Item, key: SlotKey, v: string) {
+		retireHint('stats-words');
 		const r = fit($state.snapshot(item.card) as StatCard, key, v, offer);
-		if (!r) return void showToast('Nothing on this card goes with that.');
+		if (!r) return void showToast('Nothing on this card goes with that, so it stays as it was.');
 		// A title it was given by itself goes with what it says now.
 		const card = item.card.title === autoTitle(item.card, catalog, measures) ? { ...r.card, title: '' } : r.card;
 		change(item, card, r.moved || `Changed “${titleOf(item.card)}”.`);
 	}
 	const setChart = (item: Item, chart: Chart) => change(item, withChart($state.snapshot(item.card) as StatCard, chart, offer), `Changed how “${titleOf(item.card)}” is drawn.`);
 	const resize = (item: Item, size: Size) => change(item, { ...($state.snapshot(item.card) as StatCard), look: { ...item.card.look, size } }, `Resized “${titleOf(item.card)}”.`);
+	const clearOwn = (item: Item) => change(item, { ...($state.snapshot(item.card) as StatCard), filter: { ...item.card.filter, tags: [], areas: [] } }, `Cleared the tags and Areas “${titleOf(item.card)}” was narrowed to.`);
+	/** A card can stand on Today when it can be drawn as one number; one that is there can always stop. */
+	const canToday = (c: StatCard) => headlines.includes(c.id) || c.look.chart === 'tile' || chartsOf(c, offer).includes('tile');
 
 	async function openDrill(item: Item, from: string, to: string, series: string | null) {
+		retireHint('stats-drill');
 		const label = series ? (item.result?.series.find((x) => x.key === series)?.label ?? item.result?.breakdown?.find((b) => b.key === series)?.label ?? item.result?.rows?.find((x) => x.key === series)?.label ?? '') : '';
 		drill = { card: item.card.id, title: [label, from === to ? from : `${from} to ${to}`].filter(Boolean).join(' · '), rows: null, unit: '', kind: 'number', all: false };
 		const mine = drill;
@@ -179,7 +230,7 @@
 </script>
 
 {#if adding}
-	<AddCard {suggested} {gallery} onadd={addNow} onbuild={(c) => (building = c)} oncancel={closePicker} />
+	<AddCard {suggested} {gallery} after={insertAt !== null && items[insertAt - 1] ? titleOf(items[insertAt - 1].card) : null} onadd={addNow} onbuild={(c) => (building = c)} oncancel={closePicker} />
 {/if}
 
 <EditableList
@@ -195,6 +246,7 @@
 >
 	{#snippet row(item, ctx)}
 		{@const title = titleOf(item.card)}
+		{@const own = item.card.filter.tags.length + item.card.filter.areas.length}
 		<StatCardView
 			card={item.card}
 			r={item.result}
@@ -206,30 +258,35 @@
 			csvHref={csv?.(item.card.id)}
 			grip={ctx.grip}
 			logs={drill?.card === item.card.id ? drill : null}
+			empty={own ? 'own' : boardFiltered ? 'board' : 'range'}
 			onpick={readonly ? undefined : (k, v) => pickWord(item, k, v)}
 			onchart={readonly ? undefined : (c) => setChart(item, c)}
 			onsize={readonly ? undefined : (x) => resize(item, x)}
 			onedit={readonly ? undefined : () => openSettings(item)}
 			onremove={readonly ? undefined : () => remove(item, title)}
+			onduplicate={readonly ? undefined : () => duplicate(item, title)}
+			onrename={readonly ? undefined : (v) => change(item, { ...($state.snapshot(item.card) as StatCard), title: v }, `Renamed “${title}” to “${v}”.`)}
+			onaddafter={readonly ? undefined : () => addAfter(item)}
+			onclear={readonly ? undefined : own ? () => clearOwn(item) : boardFiltered ? onclearfilter : undefined}
 			ondrill={item.result ? (from, to, series) => openDrill(item, from, to, series) : undefined}
 			onclose={() => (drill = null)}
 			onall={() => drill && (drill = { ...drill, all: true })}
-			onheadline={onheadline && item.card.look.chart === 'tile' ? () => onheadline(item.card, title) : undefined}
+			onheadline={onheadline && canToday(item.card) ? () => onheadline(item.card, title) : undefined}
 			headline={headlines.includes(item.card.id)}
 		/>
 	{/snippet}
 </EditableList>
 
 {#if building}
-	<dialog class="card-settings" aria-label="A new card" onclose={() => (building = null)} {@attach (d) => (d as HTMLDialogElement).showModal()}>
-		<CardBuilder initial={building} {catalog} {measures} {hidden} {board} {saving} onsave={save} oncancel={() => (building = null)} />
+	<dialog class="card-settings" aria-label="A new card" onclose={leaveBuilder} {@attach (d) => (d as HTMLDialogElement).showModal()}>
+		<CardBuilder initial={building} {catalog} {measures} {hidden} {board} {saving} filtered={boardFiltered} pageWord={tab ? 'Same as this tab' : 'Same as the board'} onsave={save} oncancel={leaveBuilder} ondraft={(d) => (draft = d)} />
 	</dialog>
 {/if}
 
 {#if settings}
 	{@const s = settings}
 	<dialog class="card-settings" aria-label="All settings of {titleOf(s.was)}" onclose={() => (settings = null)} {@attach (d) => (d as HTMLDialogElement).showModal()}>
-		<CardBuilder live initial={s.card} {catalog} {measures} {hidden} {board} {problem} onsave={(card) => saveSettings(s, card)} oncancel={() => (settings = null)} />
+		<CardBuilder live initial={s.card} {catalog} {measures} {hidden} {board} {problem} filtered={boardFiltered} pageWord={tab ? 'Same as this tab' : 'Same as the board'} onsave={(card) => saveSettings(s, card)} oncancel={() => (settings = null)} />
 	</dialog>
 {/if}
 

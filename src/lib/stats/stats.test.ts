@@ -404,6 +404,20 @@ describe('auto cards and templates', () => {
 		expect(habitCards(P, P.habits.get('smoke')!).map((c) => c.title)).toContain('Money saved');
 	});
 
+	it('offers in the Gallery only the groups whose cards can show something here', () => {
+		const groups = (h?: string) => galleryCards(P, h ? P.habits.get(h) : undefined).map((g) => g.group);
+		expect(groups()).toEqual(expect.arrayContaining(['Habits', 'Your fields', 'Breaking habits']));
+		expect(groups('read')).not.toContain('Breaking habits');
+		expect(groups('smoke')).not.toContain('Habits');
+		// One card of each kind a field can show, from the account's own fields.
+		const mine = galleryCards(P).find((g) => g.group === 'Your fields')!.cards.map((c) => c.look.chart);
+		expect(mine).toEqual(expect.arrayContaining(['line', 'records', 'sessions']));
+	});
+
+	it('keeps every Today number id within a card id’s 64 letters', () => {
+		for (const h of P.ds.habits) for (const o of headlineOptions(P, h)) expect(o.card.id.length, o.key).toBeLessThanOrEqual(64);
+	});
+
 	it('offers headline numbers from the habit fields', () => {
 		expect(headlineOptions(P, P.habits.get('read')!).map((o) => o.label)).toEqual(expect.arrayContaining(['Minutes this week', 'Pages so far']));
 	});
@@ -471,6 +485,13 @@ describe('stats rules', () => {
 		expect(issues({ what: { source: 'task', taskId: 'bench' }, perLog: 'custom:gone' }).join()).toMatch(/fix it under Measures in Settings/);
 		expect(checkCard(makeCard({ what: { source: 'task', taskId: 'bench' }, perLog: 'volume' }), statCtx(makeCard({ what: { source: 'task', taskId: 'bench' }, perLog: 'volume' }), catalog, { measures: [] })).map((i) => i.reason).join()).toMatch(/fix it under Measures in Settings/);
 		expect(checkStatsSettings(emptyStats())).toEqual([]);
+	});
+
+	it('lets a turned-off measure give up its name, and clashes only once it is back on the list', () => {
+		const vol = { id: 'v1', name: 'Volume', formula: '[Weight] * [Reps]', per: 'set' as const, combine: 'sum' as const, unit: '' };
+		const named = (off: boolean) => checkStatsSettings({ ...emptyStats(), measures: [{ ...vol, off }, { ...vol, id: 'v2' }] }).map((i) => i.reason);
+		expect(named(true)).toEqual([]);
+		expect(named(false).join()).toMatch(/same name/);
 	});
 });
 

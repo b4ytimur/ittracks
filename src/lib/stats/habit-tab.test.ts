@@ -1,7 +1,7 @@
 // A habit's Stats tab without Edit: its title line, its grips, the number Today shows, and the Undo that says why it failed.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
-import { cardAdded, headlineChange, tabMore } from './habit-tab';
+import { cardAdded, headlineChange, tabMore, todayChange, todayChoices } from './habit-tab';
 import { undoOp } from './client';
 import { makeCard } from './model';
 import Page from '../../routes/(app)/habits/[id]/stats/+page.svelte';
@@ -26,9 +26,54 @@ describe('headlineChange: a tile on Today and its Undo', () => {
 	it('the tile Today shows stops showing; Undo shows it again', () => {
 		expect(headlineChange(gym, done, done, 'Done')).toEqual({
 			change: { op: 'headline', habit: 'h1', card: null },
-			said: 'Today shows the usual headline again',
+			said: 'Today shows the usual number for Gym again',
 			undo: { op: 'headline', habit: 'h1', card: done }
 		});
+	});
+});
+
+describe('headlineChange: a card drawn otherwise', () => {
+	it('says Today shows it as one number', () => {
+		const bars = makeCard({ id: 'c3', title: 'Pages per week', look: { chart: 'bars' } });
+		expect(headlineChange(gym, null, bars, 'Pages per week').said).toBe('Today shows “Pages per week” for Gym, as one number');
+	});
+});
+
+describe('todayChoices: the On Today line', () => {
+	const minutes = makeCard({ id: 'week:m', title: 'Minutes this week' });
+	const options = [{ key: 'week:m', label: 'Minutes this week', card: minutes }];
+	const tab = [
+		{ card: done, title: 'Done' },
+		{ card: makeCard({ id: 'c4', title: 'Minutes this week' }), title: 'Minutes this week' }
+	];
+	it('offers the usual number, the numbers its fields make and its cards, each once', () => {
+		const t = todayChoices(options, tab, null);
+		expect(t.value).toBe('usual');
+		expect(t.choices.map((c) => c.label)).toEqual(['the usual number', 'Minutes this week', 'Done']);
+	});
+	it('shows which one Today shows now, also one picked elsewhere', () => {
+		expect(todayChoices(options, tab, minutes).value).toBe('opt:week:m');
+		expect(todayChoices(options, tab, done).value).toBe('card:c1');
+		const other = makeCard({ id: 'zz', title: 'Km this week' });
+		const t = todayChoices(options, tab, other);
+		expect(t.value).toBe('now:zz');
+		expect(t.choices.at(-1)?.label).toBe('Km this week');
+	});
+	it('lists a tab card with a field number’s words once, as the one on, when Today shows it', () => {
+		const t = todayChoices(options, tab, tab[1].card);
+		expect(t.value).toBe('card:c4');
+		expect(t.choices.map((c) => c.label)).toEqual(['the usual number', 'Done', 'Minutes this week']);
+		expect(t.choices.find((c) => c.value === t.value)?.card).toBe(tab[1].card);
+	});
+	it('picking one sends it, and the usual number sends none; each Undo puts back the one before', () => {
+		const t = todayChoices(options, tab, done);
+		expect(todayChange(gym, done, t.choices[1])).toEqual({
+			change: { op: 'headline', habit: 'h1', card: minutes },
+			said: 'Today shows “Minutes this week” for Gym',
+			undo: { op: 'headline', habit: 'h1', card: done }
+		});
+		expect(todayChange(gym, done, t.choices[0]).change.card).toBeNull();
+		expect(todayChange(gym, done, t.choices[0]).said).toBe('Today shows the usual number for Gym again');
 	});
 });
 
@@ -37,6 +82,12 @@ describe('tabMore: the title line ⋯', () => {
 		const reset = () => {};
 		expect(tabMore(true, reset)).toEqual([{ label: 'Back to the automatic cards', onselect: reset }]);
 		expect(tabMore(false, reset)).toEqual([]);
+	});
+	it('copies the cards to a new board when it is given a way to', () => {
+		const reset = () => {};
+		const copy = () => {};
+		expect(tabMore(false, reset, copy)).toEqual([{ label: 'Copy these cards to a new board', onselect: copy }]);
+		expect(tabMore(true, reset, copy).map((w) => w.label)).toEqual(['Back to the automatic cards', 'Copy these cards to a new board']);
 	});
 });
 
@@ -86,9 +137,10 @@ describe('the tab', () => {
 		expect(b).toMatch(/<ul[^>]*class="[^"]*\bgrips\b/);
 		expect(b.match(/aria-label="Move Done|aria-label="Move This week/g)?.length).toBe(2);
 	});
-	it('made from its logs: no ⋯, and the line under the cards names the words, the ⋯ and the grip', () => {
+	it('made from its logs: the ⋯ only copies the cards to a board, and the line under the cards names the words, the ⋯ and the grip', () => {
 		const b = html(false);
-		expect(b).not.toContain('More on Gym');
+		expect(b).toContain('Copy these cards to a new board');
+		expect(b).not.toContain('Back to the automatic cards');
 		expect(b).toContain('Made from what it logs');
 		expect(b).toContain('Change one in its words or its ⋯, or move one by its ⠿');
 	});

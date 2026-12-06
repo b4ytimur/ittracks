@@ -19,7 +19,7 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 	const catalog = catalogFor(accountId, P);
 	return {
 		today,
-		boards: s.boards.map((b) => ({ id: b.id, name: b.name, cards: b.cards.length })),
+		boards: s.boards.map((b) => ({ id: b.id, name: b.name, cards: b.cards.length, template: b.template })),
 		board,
 		items: board ? itemsFor(board.cards, P, { catalog, stats: s, hidden, today, board }) : [],
 		catalog,

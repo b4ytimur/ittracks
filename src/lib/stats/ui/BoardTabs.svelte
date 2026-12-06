@@ -7,6 +7,7 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { tick } from 'svelte';
 	import { showToast } from '#lib/toast.svelte.ts';
+	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import InlineText from '#lib/ui/InlineText.svelte';
 	import MenuButton, { menuFit, menuKeys, menuNudge, type Way } from '#lib/ui/MenuButton.svelte';
 	import { gridDrop, moveKey, pressMoved } from '#lib/ui/list.ts';
@@ -64,8 +65,10 @@
 		if (focused) tick().then(() => tabOf(id)?.focus());
 		// Stats without a board in its address opens the last board, else the first: a move must not change the board shown.
 		if (current) await statsOp({ op: 'last', id: current }).catch(() => {});
-		if (await op({ op: 'board.order', ids: order })) showToast(movedSaid(was, order, id), undoOp({ op: 'board.order', ids }));
-		else shown = was;
+		if (await op({ op: 'board.order', ids: order })) {
+			retireHint('stats-boards-menu');
+			showToast(movedSaid(was, order, id), undoOp({ op: 'board.order', ids }));
+		} else shown = was;
 	}
 
 	// ----- Rename this board: the current tab becomes its name's box -----
@@ -91,7 +94,9 @@
 	async function saveName(v: string) {
 		const id = current;
 		const was = name;
-		if (id && (await op({ op: 'board.patch', id, name: v }))) showToast(`Renamed “${was}” to “${v}”.`, undoOp({ op: 'board.patch', id, name: was }));
+		if (!id || !(await op({ op: 'board.patch', id, name: v }))) return;
+		retireHint('stats-boards-menu');
+		showToast(`Renamed “${was}” to “${v}”.`, undoOp({ op: 'board.patch', id, name: was }));
 	}
 
 	// ----- Move…: the places this board can go, in a menu under the ⋯ -----

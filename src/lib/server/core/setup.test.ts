@@ -331,6 +331,32 @@ describe('setup: the account', () => {
 		expect(stats().boards.some((b) => b.name === 'Running')).toBe(false);
 	});
 
+	it('finds the measure on the list by name when a turned-off one has the same name', () => {
+		const add = (formula: string) => setup([{ op: 'measure', set: { name: 'Stride', formula } }], { apply: true });
+		const a = add('[Distance]');
+		const first = stats().measures.find((m) => m.name === 'Stride')!.id;
+		const c = setup([{ op: 'stats', change: { op: 'card.save', where: { habit: 'Running' }, card: { title: 'Stride', source: 'task', task: 'Run', measure: 'Stride', combine: 'sum' } } }], { apply: true });
+		const off = setup([{ op: 'measure', measure: 'Stride', delete: true }], { apply: true });
+		expect(stats().measures.find((m) => m.id === first)!.off).toBe(true);
+
+		// Its name is free while it is off: a new Stride is made, and its name finds the new one, not the old.
+		const b = add('[Distance] / [Time]');
+		const second = stats().measures.find((m) => m.name === 'Stride' && !m.off)!.id;
+		expect(second).not.toBe(first);
+		const u = setup([{ op: 'measure', measure: 'stride', set: { unit: 'km/min' } }], { apply: true });
+		expect(stats().measures.find((m) => m.id === second)!.unit).toBe('km/min');
+		expect(stats().measures.find((m) => m.id === first)!.unit).toBe('');
+		const c2 = setup([{ op: 'stats', change: { op: 'card.save', where: { habit: 'Running' }, card: { title: 'Stride now', source: 'task', task: 'Run', measure: 'Stride', combine: 'sum' } } }], { apply: true });
+		const running = habitNamed('Running')!.id;
+		expect(stats().habitCards[running].find((x) => x.title === 'Stride now')!.perLog).toBe(`custom:${second}`);
+		// By its id, the turned-off one is still found.
+		const byId = setup([{ op: 'measure', measure: first, set: { unit: 'old' } }]);
+		expect(byId.summary[0]).toMatch(/^Change the measure “Stride”: unit/);
+
+		for (const x of [c2, u, b, off, c, a]) expect((run('setup_undo', { undo: x.undo }) as unknown as { kept: string[] }).kept).toEqual([]);
+		expect(stats().measures).toEqual([]);
+	});
+
 	it("reads one Task's field when a field card names the Task, not every field of that name", () => {
 		const hold = { name: 'Hold', type: 'duration', unit: 's', repeats: true };
 		const a = setup(

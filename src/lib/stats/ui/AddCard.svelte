@@ -1,17 +1,24 @@
 <script lang="ts">
-	// Adding a card: cards made from your own habits, a gallery of common questions, or your own.
+	// Adding a card: cards made from your own habits, a gallery of common questions, a question to start from, or your
+	// own. Each ready card says in a line what it draws.
 	import { untrack } from 'svelte';
+	import Hint from '#lib/ui/Hint.svelte';
 	import { CHARTS, makeCard, type StatCard } from '../model';
+	import { CHART_ABOUT } from '../builder-words';
+	import { QUESTIONS } from '../questions';
 
 	let {
 		suggested,
 		gallery,
+		after = null,
 		onadd,
 		onbuild,
 		oncancel
 	}: {
 		suggested: { group: string; cards: StatCard[] }[];
 		gallery: { group: string; cards: StatCard[] }[];
+		/** The card the new one goes after, by its title (its ⋯ › Add a card after this); otherwise it goes at the end. */
+		after?: string | null;
 		onadd: (card: StatCard) => void;
 		onbuild: (card: StatCard) => void;
 		oncancel: () => void;
@@ -26,11 +33,20 @@
 <section class="card add">
 	<div class="bar">
 		<!-- Focus comes here as it opens: the title line's New card, which opened it, steps back while it is open. -->
-		<h2 tabindex="-1" {@attach (h) => h.focus()}>Add a card</h2>
+		<h2 tabindex="-1" {@attach (h) => h.focus()}>{after ? `Add a card after “${after}”` : 'Add a card'}</h2>
 		<button type="button" class="quiet" onclick={oncancel}>Close</button>
 	</div>
-	<!-- The other way to add, first in the body and over the tabs: a secondary, since the view's one primary is elsewhere. -->
-	<button type="button" class="build" onclick={() => onbuild(makeCard({ look: { chart: 'bars', size: 'wide' }, overTime: 'sum' }))}>Build your own</button>
+	<Hint id="stats-add-card" />
+	<!-- The other ways to add, first in the body and over the tabs: secondaries, since the view's one primary is elsewhere. -->
+	<div class="start l-stack">
+		<div><button type="button" onclick={() => onbuild(makeCard({ look: { chart: 'bars', size: 'wide' }, overTime: 'sum' }))}>Build your own</button></div>
+		<div class="questions">
+			<p class="meta muted">Or start from a question, and pick what it is about next:</p>
+			<div class="chips">
+				{#each QUESTIONS as q (q.label)}<button type="button" class="toggle" onclick={() => onbuild(q.card())}>{q.label}</button>{/each}
+			</div>
+		</div>
+	</div>
 	<div class="subtabs">
 		<div class="subtabs-row" role="tablist" aria-label="Cards to add">
 			<button type="button" class="tab" role="tab" id="{uid}-suggested" aria-controls="{uid}-panel" aria-selected={tab === 'suggested'} data-reserve="From your habits" onclick={() => (tab = 'suggested')}>From your habits</button>
@@ -45,7 +61,7 @@
 					<li class="item">
 						<div class="grow">
 							<div>{c.title}</div>
-							<div class="muted meta">{CHARTS[c.look.chart]}</div>
+							<div class="muted meta">{CHARTS[c.look.chart]}: {CHART_ABOUT[c.look.chart].charAt(0).toLowerCase()}{CHART_ABOUT[c.look.chart].slice(1)}</div>
 						</div>
 						<button type="button" class="quiet" onclick={() => onbuild(fresh(c))}>Change first</button>
 						<button type="button" class="quiet" onclick={() => onadd(fresh(c))}>Add</button>
@@ -53,7 +69,14 @@
 				{/each}
 			</ul>
 		{:else}
-			<p class="muted">Add a habit with fields you log, and cards made from it show up here.</p>
+			{#if tab === 'suggested'}
+				<p class="muted">
+					Cards made from your habits show up here once a habit has fields to fill in when you log it.
+					<a href="/habits/new?mode=guided">New habit</a> · <a href="/library">Add a field to a Task</a> · <button type="button" class="link" onclick={() => (tab = 'gallery')}>See the Gallery</button>
+				</p>
+			{:else}
+				<p class="muted">The Gallery fills in once you have a habit. <a href="/habits/new?mode=guided">New habit</a></p>
+			{/if}
 		{/each}
 	</div>
 </section>
@@ -61,9 +84,13 @@
 <style>
 	.add h2 {
 		margin: 0;
+		overflow-wrap: anywhere;
 	}
-	.build {
+	.start {
 		margin-block-end: var(--space-group);
+	}
+	.questions .chips {
+		margin-block-start: var(--space-tight);
 	}
 	.groups {
 		max-height: 28rem;

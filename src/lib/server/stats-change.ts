@@ -7,8 +7,9 @@ import { getViews } from './settings';
 import { cardRules, checkCard, checkStatsSettings } from '#lib/rules/stats.ts';
 import { normalize } from '#lib/rules/core.ts';
 import type { Prepared } from '#lib/stats/engine.ts';
-import { statCtx, type Catalog } from '#lib/stats/catalog.ts';
+import { autoTitle, statCtx, type Catalog } from '#lib/stats/catalog.ts';
 import { formulaProblem } from '#lib/stats/formula.ts';
+import { withChart } from '#lib/stats/sentence.ts';
 import { boardFrom, habitCards, seedById } from '#lib/stats/auto.ts';
 import { manualOrder } from '#lib/views.ts';
 import { cardsUsing, board, boardFilter, customMeasure, MAX_BOARDS, MAX_CARDS, MAX_FILTER, newId, rangeValue, statCard, statsSettings, type BoardFilter, type StatCard, type StatsSettings } from '#lib/stats/model.ts';
@@ -77,8 +78,14 @@ function cleanCard(card: StatCard, catalog: Catalog, s: StatsSettings, hidden: s
 	return c;
 }
 
-/** A card as Today shows it: always a single number. */
-const asTile = (card: StatCard): StatCard => ({ ...card, look: { ...card.look, chart: 'tile' } });
+/** A card as Today shows it: always a single number, made the way the card's own chart word makes one (no split,
+ *  no stacking, no rolling line), so a card the page offers for Today is one Today takes. */
+const asTile = (card: StatCard, catalog: Catalog, s: StatsSettings, hidden: string[]): StatCard => ({
+	...withChart(card, 'tile', { catalog, measures: s.measures, hidden }),
+	grouping: undefined
+});
+/** Today says a number with its name ("Minutes this week: 45 min"), so a card that goes by what it says keeps those words. */
+const named = (card: StatCard, catalog: Catalog, s: StatsSettings): StatCard => (card.title.trim() ? card : { ...card, title: autoTitle(card, catalog, s.measures) });
 
 /** A card made on a habit's Stats tab reads that habit, unless it picked habits itself. */
 const forHabit = (card: StatCard, habitId: string): StatCard =>
@@ -131,10 +138,11 @@ export function changeStats(accountId: string, raw: unknown, tz?: string): Stats
 		];
 	};
 
-	/** Keep a habit's Today number in step with its cards: drop it when its card is gone. */
-	const syncHeadline = (habitId: string, cards: StatCard[]) => {
+	/** Keep a habit's Today number in step with its cards: drop it when the card it came from is gone. One picked
+	 *  without a card on the tab (headline with a card of its own) was never among them, so it stays. */
+	const syncHeadline = (habitId: string, before: StatCard[], after: StatCard[]) => {
 		const hl = s.headlines[habitId];
-		if (!hl || cards.some((c) => c.id === hl.id)) return;
+		if (!hl || !before.some((c) => c.id === hl.id) || after.some((c) => c.id === hl.id)) return;
 		const { [habitId]: _, ...rest } = s.headlines;
 		s = { ...s, headlines: rest };
 	};
@@ -195,8 +203,8 @@ export function changeStats(accountId: string, raw: unknown, tz?: string): Stats
 			added = card.id;
 			// An edited card that is also the habit's Today number: Today shows the new version.
 			if ('habit' in b.where && s.headlines[b.where.habit]?.id === card.id) {
-				const tile = tryClean(asTile(card), catalog, s, hidden);
-				if (typeof tile !== 'string') s = { ...s, headlines: { ...s.headlines, [b.where.habit]: tile } };
+				const tile = tryClean(asTile(card, catalog, s, hidden), catalog, s, hidden);
+				if (typeof tile !== 'string') s = { ...s, headlines: { ...s.headlines, [b.where.habit]: named(tile, catalog, s) } };
 			}
 			break;
 		}
@@ -204,7 +212,7 @@ export function changeStats(accountId: string, raw: unknown, tz?: string): Stats
 			const [cards, put] = cardsAt(b.where);
 			const left = cards.filter((c) => c.id !== b.id);
 			put(left);
-			if ('habit' in b.where) syncHeadline(b.where.habit, left);
+			if ('habit' in b.where) syncHeadline(b.where.habit, cards, left);
 			break;
 		}
 		case 'card.order': {
@@ -213,11 +221,12 @@ export function changeStats(accountId: string, raw: unknown, tz?: string): Stats
 			break;
 		}
 		case 'habit.reset': {
+			const own = s.habitCards[b.habit] ?? [];
 			const { [b.habit]: _, ...rest } = s.habitCards;
 			s = { ...s, habitCards: rest };
 			const h = P!.habits.get(b.habit);
 			// A Today number from an automatic card stays (its id is stable); one from your own card goes.
-			syncHeadline(b.habit, h ? habitCards(P!, h) : []);
+			syncHeadline(b.habit, own, h ? habitCards(P!, h) : []);
 			break;
 		}
 		case 'habit.restore':
@@ -240,7 +249,8 @@ export function changeStats(accountId: string, raw: unknown, tz?: string): Stats
 			const { [b.habit]: _, ...rest } = s.headlines;
 			// Only habits that are still there keep a Today number.
 			const kept = Object.fromEntries(Object.entries(rest).filter(([k]) => P!.habits.has(k)));
-			s = { ...s, headlines: b.card ? { ...kept, [b.habit]: cleanCard(asTile(forHabit(b.card, b.habit)), catalogFor(accountId, P!), s, hidden) } : kept };
+			const catalog = catalogFor(accountId, P!);
+			s = { ...s, headlines: b.card ? { ...kept, [b.habit]: named(cleanCard(asTile(forHabit(b.card, b.habit), catalog, s, hidden), catalog, s, hidden), catalog, s) } : kept };
 			break;
 		}
 		case 'measure.save': {
