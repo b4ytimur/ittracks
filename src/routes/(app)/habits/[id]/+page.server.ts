@@ -20,7 +20,10 @@ import { identityFor, listIdentities } from '#lib/server/repo/identities.ts';
 import { listTagNames, listTasks, saveTask } from '#lib/server/repo/tasks.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, setPinned } from '#lib/server/settings.ts';
-import { userToday } from '#lib/server/today.ts';
+import { previewRaise, userToday } from '#lib/server/today.ts';
+import { raiseTargets } from '#lib/server/day-plan.ts';
+import { withSnapshot } from '#lib/server/snapshot.ts';
+import { appActor } from '#lib/server/core/actor.ts';
 import { ownedHabit } from '#lib/server/owned.ts';
 import { deviceTarget } from '#lib/server/notify.ts';
 import { trash } from '#lib/server/trash.ts';
@@ -33,6 +36,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { metric, occurrence, pause, slot, taskPart, variant } from '#lib/server/db/schema.ts';
 import { isGroup, variantsIn, type Schedule } from '#lib/engine/schedule.ts';
+import { nextVariantName } from '#lib/ui/schedule.ts';
 import { descendants } from '#lib/engine/tree.ts';
 import { fitsIn, kindOf } from '#lib/detail/sections.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -127,6 +131,14 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 		!isNew || source || make ? 'full' : asked === 'guided' || asked === 'full' ? asked : settings.guidedSetup ? 'choose' : 'full';
 	const library = listTasks(accountId);
 	const tasks = library.map(({ id, name }) => ({ id, name }));
+	// Made from a Task (?task=, as its "Use it in a new habit" asks): that Task fills the first Slot, and names the habit
+	// until it is given a name of its own. Not for a copy, nor a group or a routine, which hold habits instead.
+	const fromTask = isNew && !source && !make ? tasks.find((t) => t.id === url.searchParams.get('task')) : undefined;
+	if (fromTask) {
+		const variantId = randomUUID();
+		form.variants = [{ id: variantId, name: nextVariantName([]), slots: [{ id: randomUUID(), taskId: fromTask.id, fillRule: null, sets: null, targets: {}, minTargets: {}, stretchTargets: {} }] }];
+		form.name ||= fromTask.name;
+	}
 	const allHabits = listHabits(accountId);
 	// Habits this one can sit in: groups, and routines (a habit with a schedule and no Tasks of
 	// its own). Not itself, nor one inside it. Its current parent stays listed even when
@@ -174,6 +186,8 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 		isNew,
 		mode,
 		copiedFrom: source?.name ?? null,
+		/** Made from this Task: it is in the first Slot. */
+		fromTask: fromTask ?? null,
 		habit: form,
 		fixed,
 		tasks,
@@ -311,6 +325,22 @@ export const actions: Actions = {
 					.map((m) => ({ id: m.id, name: m.name, unit: m.unit || (m.type === 'duration' ? 'min' : ''), step: m.step ?? defaultStep(m.type, m.unit, units) }))
 			}
 		};
+	},
+	/**
+	 * Raise targets now, by the habit's own step, without waiting for Today to suggest it: one raise, the same as
+	 * accepting a suggestion (Target and Stretch in every Slot; past logs keep what they aimed for), with its Undo.
+	 */
+	raiseNow: ({ locals, params, cookies }) => {
+		const accountId = locals.account!.id;
+		const h = ownedHabit(accountId, params.id);
+		if (!h) error(404);
+		if (!h.progression) return fail(400, { error: 'Targets aren’t raised: set how much to raise them by first.' });
+		const variants = db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, h.id), eq(variant.archived, false))).all();
+		const raised = previewRaise(h.progression, variants.map((v) => v.id));
+		if (!raised.length) return fail(400, { error: 'Targets aren’t raised: no Task under What you do has a number target yet.' });
+		const tz = cookies.get('tz');
+		const { undo } = withSnapshot(accountId, h.id, () => raiseTargets(appActor(accountId, tz), h, userToday(accountId, tz)));
+		return { raised, undo };
 	},
 	/** Identity created from inside the editor; the page adds it to the Habit. */
 	identity: async ({ request, locals }) => {

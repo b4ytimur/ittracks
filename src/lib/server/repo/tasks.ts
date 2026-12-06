@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, countDistinct, eq, inArray, isNull, max } from 'drizzle-orm';
 import { db } from '../db';
 import { collection, collectionTask, entry, habit, metric, occurrence, slot, tag, task, taskPart, taskTag, variant } from '../db/schema';
-import { name as nameRule, type PartForm, type TaskForm } from '#lib/forms.ts';
+import { name as nameRule, rowWords, type MetricForm, type PartForm, type TaskForm } from '#lib/forms.ts';
 import { checkParts, edgesOf } from '#lib/engine/parts.ts';
 import { descendants } from '#lib/engine/tree.ts';
 import { checkTaskPast, type TaskPast } from '#lib/rules/task.ts';
@@ -87,6 +87,61 @@ export function findTag<T extends { name: string }>(tags: readonly T[], name: st
 	return tags.find((t) => t.name === name.trim()) ?? tags.find((t) => t.name.toLowerCase() === low) ?? null;
 }
 
+/** A new Task with only a name: no fields, nothing inside it, and a new Task's own words for its rows. */
+export const blankTask = (name = ''): TaskForm => ({
+	name,
+	notes: '',
+	restTimerEnabled: false,
+	restTimerSeconds: 90,
+	...rowWords(),
+	tags: [],
+	metrics: [],
+	parts: [],
+	areaId: null,
+	collectionIds: []
+});
+
+/** A Metric row as the editor has it. */
+const metricFormOf = (m: typeof metric.$inferSelect): MetricForm => ({
+	id: m.id,
+	name: m.name,
+	type: m.type,
+	unit: m.unit ?? '',
+	repeats: m.repeats,
+	times: m.times,
+	better: m.better,
+	sameDay: m.sameDay,
+	// Archived options stay with past logs; the editor offers the rest.
+	choices: activeOptions(m.choices).map(({ id, name }) => ({ id, name })),
+	prefill: m.prefill,
+	step: m.step,
+	required: m.required,
+	quick: m.quick,
+	long: m.long,
+	starter: m.starter ?? '',
+	prompts: m.prompts ?? [],
+	promptOrder: m.promptOrder,
+	scores: Object.fromEntries(Object.entries(m.scores ?? {}).filter(([k]) => activeOptions(m.choices).some((o) => o.id === k)))
+});
+
+/**
+ * Fields taken off a Task that still have logged values, so they were archived: History and Stats keep them, and the
+ * Task's page can put one back as it was. Put back, it is saved like any field, with this id.
+ */
+export function archivedFields(accountId: string, taskId: string): MetricForm[] {
+	const owned = db.select({ id: task.id }).from(task).where(and(eq(task.id, taskId), eq(task.accountId, accountId))).get();
+	if (!owned) return [];
+	const logged = taskLogged(taskId).metrics;
+	return db
+		.select()
+		.from(metric)
+		.where(and(eq(metric.taskId, taskId), eq(metric.archived, true)))
+		.orderBy(asc(metric.sortOrder))
+		.all()
+		.filter((m) => logged.has(m.id))
+		.map(metricFormOf);
+}
+
 /** A Task as the editor needs it, or null if it is not this account's. */
 export function getTaskForm(accountId: string, id: string): TaskForm | null {
 	const t = db
@@ -110,27 +165,7 @@ export function getTaskForm(accountId: string, id: string): TaskForm | null {
 			.where(and(eq(metric.taskId, id), eq(metric.archived, false)))
 			.orderBy(asc(metric.sortOrder))
 			.all()
-			.map((m) => ({
-				id: m.id,
-				name: m.name,
-				type: m.type,
-				unit: m.unit ?? '',
-				repeats: m.repeats,
-				times: m.times,
-				better: m.better,
-				sameDay: m.sameDay,
-				// Archived options stay with past logs; the editor offers the rest.
-				choices: activeOptions(m.choices).map(({ id, name }) => ({ id, name })),
-				prefill: m.prefill,
-				step: m.step,
-				required: m.required,
-				quick: m.quick,
-				long: m.long,
-				starter: m.starter ?? '',
-				prompts: m.prompts ?? [],
-				promptOrder: m.promptOrder,
-				scores: Object.fromEntries(Object.entries(m.scores ?? {}).filter(([k]) => activeOptions(m.choices).some((o) => o.id === k)))
-			})),
+			.map(metricFormOf),
 		parts: partsOfTask(id),
 		areaId: t.areaId,
 		collectionIds: db
@@ -240,7 +275,10 @@ export function libraryForParts(accountId: string, selfId: string | null): PartC
  */
 export function checkTaskEdit(accountId: string, id: string, f: TaskForm, units: Record<string, UnitChoice> = {}): TaskPast | null {
 	const before = getTaskForm(accountId, id);
-	return before ? checkTaskPast(before, f, taskLogged(id), getUnits(accountId), units) : null;
+	if (!before) return null;
+	// An archived field put back is checked against what it was, so its logged values keep their kind and unit.
+	const back = archivedFields(accountId, id).filter((m) => f.metrics.some((x) => x.id === m.id));
+	return checkTaskPast({ ...before, metrics: [...before.metrics, ...back] }, f, taskLogged(id), getUnits(accountId), units);
 }
 
 /**

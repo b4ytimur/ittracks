@@ -45,6 +45,7 @@
 	import { fitFollow, pairByName } from '#lib/engine/follow.ts';
 	import ScheduleFields from '#lib/ui/ScheduleFields.svelte';
 	import EditableList from '#lib/ui/EditableList.svelte';
+	import InlineText from '#lib/ui/InlineText.svelte';
 	import { addPhase, dependsOnLogs, fitVariants, isPlainKind, nextDays, nextVariantName, phaseDates, plainOfKind, removePhase, savedPlain, type PhaseRow } from '#lib/ui/schedule.ts';
 	import type { Issue } from '#lib/rules/core.ts';
 	import { blocked } from '#lib/rules/core.ts';
@@ -318,11 +319,19 @@
 		else map[metricId] = Number(value);
 	}
 
-	let newPrep = $state('');
-	function addPrep() {
-		const t = newPrep.trim();
-		if (t && !h.prep.includes(t)) h.prep = [...h.prep, t];
-		newPrep = '';
+	// Steps for the day before: each said once, in order, 20 at most.
+	let prepProblem = $state('');
+	function addPrep(name = '') {
+		const t = name.trim().slice(0, 120);
+		prepProblem = !t ? '' : h.prep.includes(t) ? `${t} is a step already.` : h.prep.length >= 20 ? 'The day before holds 20 steps at most.' : '';
+		if (t && !prepProblem) h.prep = [...h.prep, t];
+	}
+	function renamePrep(was: string, name: string) {
+		const t = name.trim().slice(0, 120);
+		if (!t || t === was) return;
+		if (h.prep.includes(t)) return void (prepProblem = `${t} is a step already, so ${was} keeps its words.`);
+		prepProblem = '';
+		h.prep = h.prep.map((x) => (x === was ? t : x));
 	}
 	const hasTargets = $derived(h.variants.some((v) => v.slots.some((s) => Object.keys(s.targets).length)));
 	const numOrNull = (v: string) => (v === '' ? null : Number(v));
@@ -346,8 +355,6 @@
 		return `Limit ${per}: ${limitOn(l, today)}.${next ? ` Drops to ${next.max} on ${when(next.date)}.` : ''}${unchanged ? '' : ' Changes apply from today.'}`;
 	});
 
-	// Text typed into "add" boxes but not added yet still counts when saving.
-	const pendingPrep = $derived(newPrep.trim() && !h.prep.includes(newPrep.trim()) ? [newPrep.trim()] : []);
 	/** The Variants as they are saved: a Slot with neither a Task nor a fill rule waits here until it has one. */
 	const filled = $derived(h.variants.map((v) => ({ ...v, slots: v.slots.filter((x) => x.taskId || x.fillRule) })));
 	// ----- Conflict rules (src/lib/rules): what is blocked right now, and why -----
@@ -368,8 +375,7 @@
 			pinned,
 			// Made as a group or routine: its page opens ready to put habits inside.
 			make: data.make,
-			scheduleApplies: scheduleEdited ? scheduleApplies : 'today',
-			prep: [...h.prep, ...pendingPrep]
+			scheduleApplies: scheduleEdited ? scheduleApplies : 'today'
 		})
 	);
 
@@ -572,7 +578,7 @@
 		inside: { label: 'Inside', fields: ['parentId', 'schedule'], held: true, effect: 'From today on. The days before keep where it was.' },
 		kind: { label: 'Kind', fields: ['direction', 'scoring'], held: true, effect: 'What only the other kind has goes. What you logged stays.' }
 	});
-	const full = $derived({ ...h, variants: filled, schedule, cue, prep: [...h.prep, ...pendingPrep] } as HabitForm);
+	const full = $derived({ ...h, variants: filled, schedule, cue } as HabitForm);
 	const ordered = (v: unknown): string =>
 		JSON.stringify(v ?? null, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 	const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v ?? null));
@@ -600,7 +606,8 @@
 	const holds = (id: string) => !data.isNew && !!LINES[id].held && edited[id] && !(id !== 'days' && LINES[id].fields.every((k) => !changedKey(k) || k === 'schedule') && edited.days);
 
 	// A new habit opens with what it is, what kind, and its days standing open.
-	let opened = $state<Record<string, boolean>>(untrack(() => Object.fromEntries((data.isNew ? ['name', 'kind', 'days', ...openLines] : openLines).map((k) => [k, true]))));
+	// Made from a Task, What you do stands open too, with the Task in its first Slot to set a target on.
+	let opened = $state<Record<string, boolean>>(untrack(() => Object.fromEntries((data.isNew ? ['name', 'kind', 'days', ...(data.fromTask ? ['what'] : []), ...openLines] : openLines).map((k) => [k, true]))));
 	let added = $state<Record<string, boolean>>({});
 	let problems = $state<Record<string, string>>({});
 	let saving = $state<Record<string, boolean>>({});
@@ -618,32 +625,41 @@
 	}
 	const pick = (f: HabitForm, keys: Key[]) => Object.fromEntries(keys.map((k) => [k, copy(f[k])])) as Partial<HabitForm>;
 
-	async function saveLine(id: string, applies: 'today' | 'past' = 'today') {
+	/** Each line's save under way, so a step that starts from what is saved can wait for it. */
+	const underway = new Map<string, Promise<unknown>>();
+	/** Save a line's change. True when the server has the line as it is here: saved now, or nothing to save. */
+	async function saveLine(id: string, applies: 'today' | 'past' = 'today'): Promise<boolean> {
 		const l = LINES[id];
 		const keys = keysOf(id);
 		clearTimeout(timers.get(id));
 		timers.delete(id);
-		if (!keys.length) return;
+		if (!keys.length) return true;
 		// One at a time per line; the one under way looks again when it is done.
-		if (saving[id]) return void (l.held || wait(id));
+		if (saving[id]) {
+			if (!l.held) wait(id);
+			return false;
+		}
 		saving[id] = true;
 		const set = pick(full, keys);
 		const was = pick(onServer, keys);
 		const gone = keys.includes('variants') && base.variants.some((v) => !set.variants!.some((x) => x.id === v.id));
 		const keep = !!l.held || gone;
-		const a = await send(id, { set, was, applies, keep });
+		const sending = send(id, { set, was, applies, keep });
+		underway.set(id, sending);
+		const a = await sending;
+		underway.delete(id);
 		saving[id] = false;
 		if (!a) {
 			problems[id] = 'Not saved: the server didn’t answer. It is tried again when you change something here.';
-			return;
+			return false;
 		}
 		if (a.status === 409 && a.r.moved) {
 			elsewhere = { id, moved: a.r.moved };
-			return;
+			return false;
 		}
 		if (!a.r.form) {
 			problems[id] = a.r.error ?? 'Not saved.';
-			return;
+			return false;
 		}
 		problems[id] = '';
 		base = { ...base, ...set };
@@ -655,10 +671,14 @@
 			forgetHeld();
 			flush();
 			onreset(Object.keys(opened).filter((k) => opened[k] && k !== id));
-			return;
+			return true;
 		}
 		// Changed while it was being saved.
-		if (!l.held && keys.some(changedKey)) wait(id);
+		if (!l.held && keys.some(changedKey)) {
+			wait(id);
+			return false;
+		}
+		return true;
 	}
 	/** The band says what changed, with its way back. It works from any page. */
 	function tell(id: string, keys: Key[], was: Partial<HabitForm>, undo?: string, also?: string) {
@@ -707,6 +727,35 @@
 	function wait(id: string) {
 		clearTimeout(timers.get(id));
 		timers.set(id, setTimeout(() => saveLine(id), 800));
+	}
+	/**
+	 * Raise targets now: what is being changed in What you do and Raise targets is saved first, so the raise starts from
+	 * it. A save under way is waited for. When either line isn't saved, nothing is raised, and its line stays as typed.
+	 */
+	let raising = $state(false);
+	async function raiseNow() {
+		if (raising) return;
+		raising = true;
+		for (const id of ['what', 'raise']) {
+			await underway.get(id);
+			if (await saveLine(id)) continue;
+			raising = false;
+			opened[id] = true;
+			const why = elsewhere?.id === id ? 'Choose which to keep in the notice.' : problems[id] ? 'Its line says why.' : 'Try again once it is saved.';
+			return void showError(`Targets aren’t raised: ${LINES[id].label} isn’t saved, and the raise starts from it. ${why}`, () => void raiseNow());
+		}
+		const r = await runAction<{ raised: string[]; undo: string }>('?/raiseNow', {});
+		raising = false;
+		if (!r.ok || !r.data) return void showError(r.error ?? 'Targets aren’t raised: the app can’t be reached. Try again.', () => void raiseNow());
+		const { raised, undo } = r.data;
+		const name = h.name;
+		await onreset(Object.keys(opened).filter((k) => opened[k]));
+		showToast(`Raised the targets of ${name}: ${raised.join('; ')}.`, async () => {
+			const back = await fetch('/api/undo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: undo }) }).catch(() => null);
+			if (!back?.ok) return back?.status === 409 ? `${name} changed again since, so its targets are left as they are.` : false;
+			await onreset();
+			return true;
+		});
 	}
 	$effect(() => {
 		if (data.isNew) return;
@@ -885,7 +934,7 @@
 		identity: { on: h.identityIds.length > 0, can: !off('identities'), clear: () => (h.identityIds = []), word: 'Identity' },
 		treat: { on: !!h.bundle.reward, can: build && !off('rewards'), clear: () => (h.bundle = { reward: '', strict: false }), word: 'Treat' },
 		reward: { on: h.reward.celebrate || !!h.reward.jar, can: build && !off('rewards'), clear: () => (h.reward = { celebrate: false, message: '', jar: null }), word: 'Celebrate and jar' },
-		prep: { on: h.prep.length > 0, can: build && !off('prep'), clear: () => ((h.prep = []), (newPrep = '')), word: 'The day before' },
+		prep: { on: h.prep.length > 0, can: build && !off('prep'), clear: () => ((h.prep = []), (prepProblem = '')), word: 'The day before' },
 		reframe: { on: !!h.reframe, can: !off('reframe'), clear: () => (h.reframe = ''), word: 'Reframe' },
 		notes: { on: !!h.notes, can: true, clear: () => (h.notes = ''), word: 'Notes' },
 		inside: { on: !!h.parentId || !!base.parentId, can: scored && data.groups.length > 0, clear: () => (h.parentId = null), word: 'Inside a group or routine' }
@@ -1011,7 +1060,7 @@
 	/** Habits the start page can copy: inside a group or routine, only the ones that can sit in it. */
 	const copyable = $derived(parent ? data.habits.filter((x) => fitsIn(x.kind, parent)) : data.habits);
 	/** What the start page keeps for the way chosen: the Area, and the habit it goes inside. */
-	const carried = $derived(`${data.habit.areaId ? `&area=${data.habit.areaId}` : ''}${data.habit.parentId ? `&parent=${data.habit.parentId}` : ''}`);
+	const carried = $derived(`${data.habit.areaId ? `&area=${data.habit.areaId}` : ''}${data.habit.parentId ? `&parent=${data.habit.parentId}` : ''}${data.fromTask ? `&task=${data.fromTask.id}` : ''}`);
 	/** The step-by-step Check: what kind of habit it is, and what it logs. */
 	const checkKind = $derived(!build ? 'A habit to break' : isGroupKind ? 'A group' : tracker ? 'A tracker' : parent ? `Inside ${parent.name}` : 'A habit to build');
 	const checkTasks = $derived(
@@ -1122,6 +1171,9 @@
 							<MenuButton class="quiet glyph" label="More for {v.name}" items={[{ label: 'Duplicate', onselect: () => duplicateVariant(h.variants.indexOf(v)) }, { label: usedVariant(v.id) ? 'Archive' : 'Remove', value: usedVariant(v.id) ? 'Past days keep it.' : undefined, onselect: () => removeVariant(v) }]} />
 						</div>
 					</div>
+				{:else if !isRoutine}
+					<!-- One Variant: its name still heads its log, so it can be renamed here. -->
+					<p class="meta muted">On its log this is called <InlineText editing value={v.name} label="Name of the Variant" onsave={(x) => (v.name = x.trim().slice(0, 120) || v.name)} />.</p>
 				{/if}
 				<div class="shelf">
 					<EditableList
@@ -1907,18 +1959,26 @@
 {/snippet}
 
 {#snippet prepPart()}
-		<p class="muted">Steps that make tomorrow easier. They show on Today the day before this habit is due.</p>
-		{#each h.prep as item, pi (item)}
-			<div class="row">
-				<span class="grow">{item}</span>
-				<button type="button" class="quiet" aria-label="Remove {item}" onclick={() => h.prep.splice(pi, 1)}>Remove</button>
-			</div>
-		{/each}
-		<div class="row">
-			<input class="grow" bind:value={newPrep} placeholder={ex('prep')} aria-label="New prep step"
-				onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), addPrep())} />
-			<button type="button" onclick={addPrep}>Add</button>
-		</div>
+		<p class="muted">Steps that make tomorrow easier. They show on Today the day before this habit is due, in this order.</p>
+		<!-- Drag a step by its grip, press its name to reword it; the slot at the end takes a new one. -->
+		<EditableList
+			items={h.prep}
+			key={(p) => p}
+			label={(p) => p}
+			rowCard
+			slotOpen
+			ariaLabel="Steps the day before"
+			onmove={(_, order) => (h.prep = order)}
+			onremove={(p) => (h.prep = h.prep.filter((x) => x !== p))}
+			onadd={(name) => addPrep(name)}
+			addLabel="Add a step"
+			addPlaceholder={ex('prep')}
+		>
+			{#snippet row(p)}
+				<span class="name"><InlineText editing value={p} label="Reword {p}" maxlength={120} onsave={(v) => renamePrep(p, v)} /></span>
+			{/snippet}
+		</EditableList>
+		{#if prepProblem}<p class="error meta" role="alert">{prepProblem}</p>{/if}
 {/snippet}
 
 {#snippet rewardPart()}
@@ -1965,6 +2025,12 @@
 					</p>
 				{/if}
 				<p class="muted meta">ittracks only suggests it. Nothing changes until you accept.</p>
+				{#if !data.isNew && base.progression && hasTargets}
+					<div class="l-cluster">
+						<button type="button" aria-disabled={raising} onclick={() => void raiseNow()}>{raising ? 'Raising…' : 'Raise targets now'}</button>
+						<span class="meta muted">One raise by {h.progression.by}{h.progression.unit === 'percent' ? '%' : h.progression.by === 1 ? ' step' : ' steps'}, without waiting for a suggestion.</span>
+					</div>
+				{/if}
 			{/if}
 {/snippet}
 
@@ -2141,7 +2207,7 @@
 <TitleLine
 	title={data.isNew ? (data.copiedFrom ? `Copy of ${data.copiedFrom}` : 'New habit') : h.name || 'Habit'}
 	back={{ href: '/habits', label: 'Habits' }}
-	hint={data.isNew ? undefined : `${now.days && build ? now.days : now.limit} ${heldIds.length ? 'A change isn’t saved yet.' : ''}`.trim()}
+	hint={data.isNew ? (data.fromTask && build ? `It starts with ${data.fromTask.name} under What you do.` : undefined) : `${now.days && build ? now.days : now.limit} ${heldIds.length ? 'A change isn’t saved yet.' : ''}`.trim()}
 	more={menu}
 />
 {#if !data.isNew}<RecordTabs habit={data.id} at="details" />{/if}

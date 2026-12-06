@@ -12,6 +12,7 @@ import { ownTypes } from '#lib/server/settings-patch.ts';
 import { starterGroupings } from '#lib/groupings.ts';
 import { taskForm } from '#lib/forms.ts';
 import { typeFromTask } from '#lib/task-types.ts';
+import { PACKS } from '#lib/packs.ts';
 import { actions as collectionActions } from './collections/[id]/+page.server';
 import { actions as taskActions } from './[id]/+page.server';
 import { actions as listActions } from './+page.server';
@@ -88,6 +89,20 @@ describe('a Task type of one’s own', () => {
 		expect(ownTypes(me).find((t) => t.key === target.key)?.name).toBe('Swim');
 		await run(taskActions.undoType, 'new', { payload: JSON.stringify({ key: r.key, was: r.was }) });
 		expect(ownTypes(me).find((t) => t.key === target.key)?.name).toBe('Плавание');
+	});
+
+	it('never makes a second type of a name a pack’s or a plain type has, and saves over one’s own of that name', async () => {
+		saveSettings(me, { packs: ['gym'], taskTypes: [...ownTypes(me), ...PACKS.find((p) => p.id === 'gym')!.types] });
+		const before = ownTypes(me).length;
+		const pack = await run(taskActions.saveType, 'new', { type: JSON.stringify({ replace: null, type: typeFromTask('strength', form()) }) });
+		expect(failed(pack)?.typeError).toMatch(/^Not saved: Strength comes with the Gym pack/);
+		const plain = await run(taskActions.saveType, 'new', { type: JSON.stringify({ replace: null, type: typeFromTask('COUNT', form()) }) });
+		expect(failed(plain)?.typeError).toMatch(/Count is always there/);
+		expect(ownTypes(me)).toHaveLength(before);
+		// One's own, typed in another case, is saved over, with what it was for Undo.
+		const mine = await run(taskActions.saveType, 'new', { type: JSON.stringify({ replace: null, type: typeFromTask('бег', form()) }) });
+		expect(mine).toMatchObject({ typeSaved: 'бег', was: { name: 'Бег' } });
+		expect(ownTypes(me)).toHaveLength(before);
 	});
 
 	it('says what to do when a field has no name', async () => {

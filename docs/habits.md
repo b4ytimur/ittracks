@@ -21,6 +21,8 @@ Go to **Habits → New habit**. You choose how to start:
 
 Once saved, a new habit opens on its own page, which says it was made and offers **Add another like it** (a copy to change), and for a group or routine **+ New habit inside**. Everything else, such as Levels or a reminder, is added there.
 
+A habit made from a Task (**Use it in a new habit** in the band after a new Task is saved, or **⋯ → Use in a new habit** on a Task's page) starts with that Task in its first Slot and **What you do** open, to set a target, and takes the Task's name until you give it one.
+
 A habit made with **+ New habit inside** on a group's or routine's page starts inside it; inside a routine it follows the routine's days to begin with. Only what can sit there is offered: a group goes in another group but not in a routine, and **Copy one of my habits** lists no tracker or habit to break, as nothing on those is judged.
 
 To skip this choice and always open the full editor, untick **Ask how to start** in **Settings → New habits**. Which lines a new habit starts with is chosen at the end of its page, and of any habit's page, under the fold **On every new habit**: press the ones you want there from the start. It is kept per kind (habits, groups, trackers, habits you break).
@@ -41,7 +43,7 @@ A habit's page is one page of lines. Each line says what it means ("Weekly on Mo
 
 When a habit's page shows more than one section, each heading has a ⠿: drag it, use the arrow keys on it, or tap it for **Move up** and **Move down**. The order is the same on every habit of that kind (build habits, groups, trackers, habits you break), with Undo. While it isn't the order they came in, the page's ⋯ has **Reset section order**, also with Undo.
 
-A build habit holds one or more **Variants**. Most habits have one. Add more with **+ Another Variant (for A/B plans)** when you alternate plans, such as an easy and a full version. A new Variant takes the first letter no Variant has (A, B, C…), archived ones included. Each Variant can be renamed, moved, duplicated or removed. One you logged something on is archived instead: past days keep it, and **Bring back** stands under the list. When the days bring up only one of several Variants, a hint says to set them under **Days**.
+A build habit holds one or more **Variants**. Most habits have one. Add more with **+ Another Variant (for A/B plans)** when you alternate plans, such as an easy and a full version. A new Variant takes the first letter no Variant has (A, B, C…), archived ones included. Each Variant can be renamed, moved, duplicated or removed. With only one, its name still heads its log: press it in **On its log this is called…** to rename it. One you logged something on is archived instead: past days keep it, and **Bring back** stands under the list. When the days bring up only one of several Variants, a hint says to set them under **Days**.
 
 Each Variant holds **Slots**, one per thing you log:
 
@@ -83,9 +85,9 @@ Under **+ Streak and days you don't log**: how the streak counts, whether a shor
 Each comes with its **+** button at the end of the page.
 
 - **+ Treat**: something you enjoy to pair with the habit. Tick **Save it as a treat for after the habit is done** to keep it for afterwards.
-- **+ The day before**: steps shown on Today the day before the habit is due ("Fill the water bottle").
+- **+ The day before**: steps shown on Today the day before the habit is due ("Fill the water bottle"), in their order here. Type a step in the slot at the end (Enter adds it and leaves the slot open for the next), drag ⠿ to reorder, press a step's words to reword it, and **Remove** one. Each step is said once, 20 at most.
 - **+ Celebrate and jar**: **Celebrate when I finish** with your own message, and **Fill a jar toward a reward**: a pretend jar that adds an amount each time, toward something you name. A new jar, like a new cost, starts in the currency of your browser's language; change the unit to anything.
-- **+ Raise targets**: after a number of logs in a row at Target or better, Today offers to raise them by a percentage or by steps (each field's own +/− step). Press **Raise** or **Not yet**. Nothing changes until you accept, and past logs keep the targets they aimed for. It needs a number target on a Task; until there is one, a hint says so.
+- **+ Raise targets**: after a number of logs in a row at Target or better, Today offers to raise them by a percentage or by steps (each field's own +/− step). Press **Raise** or **Not yet**. Nothing changes until you accept, and past logs keep the targets they aimed for. It needs a number target on a Task; until there is one, a hint says so. Once it is saved, **Raise targets now** in its line makes one raise at once, without waiting for a suggestion: the band says what each target became, with **Undo**, and the count toward the next suggestion starts again.
 
 Also on the page:
 

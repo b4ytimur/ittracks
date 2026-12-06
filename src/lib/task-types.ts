@@ -172,6 +172,93 @@ export function typeKeyFor(name: string, own: readonly Pick<TaskType, 'key' | 'n
 	return key;
 }
 
+/** The type already called `name` (any case, spaces around it aside), other than the one with `except` as its key. */
+export function typeNamed<T extends Pick<TaskType, 'key' | 'name'>>(name: string, types: readonly T[], except = ''): T | null {
+	const low = name.trim().toLowerCase();
+	return (low && types.find((t) => t.key !== except && t.name.trim().toLowerCase() === low)) || null;
+}
+
+/** A name no type has yet, for a copy: "Strength (copy)", then "Strength (copy 2)". Kept to 40 characters. */
+export function copyName(name: string, types: readonly Pick<TaskType, 'key' | 'name'>[]): string {
+	const base = name.trim().slice(0, 31);
+	for (let n = 1; ; n++) {
+		const next = `${base} (copy${n > 1 ? ` ${n}` : ''})`;
+		if (!typeNamed(next, types)) return next;
+	}
+}
+
+/**
+ * Why a type keeps its fields as they are, or null for one of your own: a plain one is always there, and a pack's
+ * goes when its pack is taken out, so a change to it would go too.
+ */
+export function fixedType(key: string, packs: readonly { name: string; types: readonly { key: string }[] }[]): string | null {
+	if (PLAIN_TASK_TYPES.some((t) => t.key === key)) return 'is always there';
+	const p = packs.find((x) => x.types.some((t) => t.key === key));
+	return p ? `comes with the ${p.name} pack` : null;
+}
+
+/**
+ * Where a Task's fields saved as a type go: in place of `replace` (one of your own), in place of your own type of
+ * the same name (any case), or a new one. A name a pack's or a plain type has is refused, and so is the name of
+ * another type when one is being replaced: two types never share a name.
+ */
+export function typeSaveTarget(
+	name: string,
+	replace: string | null,
+	types: readonly Pick<TaskType, 'key' | 'name'>[],
+	fixed: (key: string) => string | null
+): { key: string; replaces: string | null } | { error: string } {
+	const target = (replace && types.find((t) => t.key === replace && !fixed(t.key))) || null;
+	const named = typeNamed(name, types, target?.key);
+	if (named && (target || fixed(named.key))) {
+		const why = fixed(named.key);
+		return {
+			error: why
+				? `${named.name} ${why}, so its fields stay as they are. Give this type a name of its own, such as ${copyName(named.name, types)}.`
+				: `Another type is called ${named.name}: give this one a name of its own.`
+		};
+	}
+	return { key: target?.key ?? typeKeyFor(name, types), replaces: target?.key ?? named?.key ?? null };
+}
+
+/** A type's field as a new one starts: its name and kind, once per log, a minute for a duration. */
+export const newTypeField = (name: string, type: TaskTypeMetric['type']): TaskTypeMetric => ({
+	name: name.trim(),
+	type,
+	unit: type === 'duration' ? 'min' : '',
+	repeats: false,
+	step: null
+});
+
+/**
+ * What stops a type's fields from saving, in a sentence, or ''. A field needs a name of its own, as a Task's does
+ * (a type keeps its fields by name), and a Choice two options, or a Task started from it can't be saved.
+ */
+export function typeFieldsProblem(metrics: readonly TaskTypeMetric[]): string {
+	const names = metrics.map((m) => m.name.trim().toLowerCase());
+	if (names.some((n) => !n)) return 'Name every field: a type keeps its fields by name.';
+	const twice = metrics.find((m, i) => names.indexOf(m.name.trim().toLowerCase()) !== i);
+	if (twice) return `Two fields are called ${twice.name.trim()}: give each a name of its own.`;
+	const thin = metrics.find((m) => m.type === 'choice' && (m.choices ?? []).filter((c) => c.name.trim()).length < 2);
+	if (thin) return `${thin.name.trim()} is a Choice: give it two options or more.`;
+	if (metrics.length > 20) return 'A type holds 20 fields at most.';
+	return '';
+}
+
+/** A Choice's options typed in one line, split at commas: names only, each once, numbers kept by name. */
+export function optionsFromText(text: string, had: readonly { name: string; score?: number }[] = []): { name: string; score?: number }[] {
+	const seen = new Set<string>();
+	return text
+		.split(',')
+		.map((s) => s.trim().slice(0, 40))
+		.filter((s) => s && !seen.has(s.toLowerCase()) && seen.add(s.toLowerCase()))
+		.slice(0, 50)
+		.map((name) => {
+			const score = had.find((c) => c.name.toLowerCase() === name.toLowerCase())?.score;
+			return typeof score === 'number' ? { name, score } : { name };
+		});
+}
+
 /** A type as it can be saved again: a word that was stored empty goes back to a new Task's own. */
 export function cleanType(t: TaskType): TaskType {
 	if (!t.words || Object.values(t.words).every((w) => w.trim())) return t;

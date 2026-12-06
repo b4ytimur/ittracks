@@ -1545,6 +1545,7 @@
 	<SwapSheet
 		title={p.plan ? `Replace ${plan}` : like ? `Instead of ${like.name}` : 'A Task for this Slot'}
 		groups={(query) => swapGroups({ library: data.library, used: p.it.used, like, current: p.plan ? p.it.own : (p.it.task?.id ?? null), query, day: dayText, away: (id) => !p.plan && away(id) })}
+		library={data.library}
 		onpick={(id) => void (p.plan ? keepOrSay(p.it.slotId, id) : swapTask(p.it, id))}
 		onclose={() => {
 			// Before it goes: `p` is `picking`, null once that is cleared.
@@ -1559,6 +1560,7 @@
 	<SwapSheet
 		title="Add a Task"
 		groups={(query) => swapGroups({ library: data.library, used: [], like: null, current: null, query, day: dayText, away: () => false })}
+		library={data.library}
 		onpick={editAdd}
 		onclose={() => {
 			a.from?.focus();

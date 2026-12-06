@@ -57,7 +57,8 @@ export const metricRules = defineRules<MetricForm>({
 	],
 	required: independent,
 	times: [onlyWhen((m) => m.repeats && isNumericType(m.type), 'Only a number in a row is written after a ×', false)],
-	better: [onlyWhen((m) => isNumericType(m.type), 'Only a number can be better or worse', null)],
+	// A Choice with a number per option is charted as those numbers, so a lower one can be the better one (effort, pain).
+	better: [onlyWhen((m) => isNumericType(m.type) || (m.type === 'choice' && Object.keys(m.scores ?? {}).length > 0), 'Only a number, or a Choice with a number per option, can be better or worse', null)],
 	// T3: a second log the same day adds to a number or replaces it. Other kinds always replace, and a
 	// field logged per set gets a new row instead.
 	sameDay: [onlyWhen((m) => isNumericType(m.type) && !m.repeats, 'Only a number logged once per log can add up during a day', 'add')]

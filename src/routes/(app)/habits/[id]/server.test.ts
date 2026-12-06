@@ -6,7 +6,11 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { db } from '#lib/server/db/index.ts';
 import { createAccount } from '#lib/server/auth.ts';
 import { saveHabit } from '#lib/server/repo/habits.ts';
-import { habitForm } from '#lib/forms.ts';
+import { saveTask } from '#lib/server/repo/tasks.ts';
+import { restoreSnapshot } from '#lib/server/snapshot.ts';
+import { slot } from '#lib/server/db/schema.ts';
+import { eq } from 'drizzle-orm';
+import { habitForm, taskForm } from '#lib/forms.ts';
 import { actions, load } from './+page.server';
 
 let me: string;
@@ -19,7 +23,7 @@ const event = (id: string, query = '', body?: FormData) => ({
 	cookies: { get: () => undefined },
 	request: new Request('http://x/', { method: 'POST', body })
 });
-const loaded = (id: string, query = '') => (load as unknown as (e: unknown) => Record<string, unknown> & { habit: { parentId: string | null; schedule: { kind: string } | null } })(event(id, query));
+const loaded = (id: string, query = '') => (load as unknown as (e: unknown) => Record<string, unknown> & { habit: { parentId: string | null; schedule: { kind: string } | null }; fromTask?: unknown })(event(id, query));
 const post = async (name: keyof typeof actions, id: string, fields: Record<string, string>) => {
 	const body = new FormData();
 	for (const [k, v] of Object.entries(fields)) body.set(k, v);
@@ -113,6 +117,45 @@ describe('a new habit by hand', () => {
 		const id = r.location.split('/')[2].split('?')[0];
 		expect(loaded(id, '?added=routine').justAdded).toBe('routine');
 		expect(loaded(id).justAdded).toBeNull();
+	});
+});
+
+describe('a new habit made from a Task', () => {
+	it('starts with that Task in its first Slot, named after it until it has a name of its own', () => {
+		const t = saveTask(me, null, taskForm.parse({ name: 'Hill walk', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [], parts: [] }))!;
+		const d = loaded('new', `?mode=full&task=${t}`) as unknown as { habit: { name: string; variants: { name: string; slots: { taskId: string | null }[] }[] }; fromTask: { id: string; name: string } | null };
+		expect(d.fromTask).toEqual({ id: t, name: 'Hill walk' });
+		expect(d.habit.name).toBe('Hill walk');
+		expect(d.habit.variants).toHaveLength(1);
+		expect(d.habit.variants[0]).toMatchObject({ name: 'A', slots: [{ taskId: t }] });
+		// Not for a group or a routine, a copy, or a Task that isn't in the Library.
+		expect(loaded('new', `?make=group&task=${t}`).fromTask).toBeNull();
+		expect(loaded('new', `?from=${routine}&task=${t}`).fromTask).toBeNull();
+		expect(loaded('new', `?mode=full&task=${uuid()}`).fromTask).toBeNull();
+	});
+});
+
+describe('raising targets now, from the progression line', () => {
+	it('raises Target in every Slot by the habit’s own step, and Undo puts them back', async () => {
+		const m = uuid();
+		const t = saveTask(me, null, taskForm.parse({ name: 'Push-ups', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [{ id: m, name: 'Reps', type: 'count', repeats: false, step: 1 }], parts: [] }))!;
+		const v = uuid();
+		const s = uuid();
+		const id = saveHabit(me, null, habitForm.parse({ name: 'Strong', direction: 'build', startDate: today, variants: [{ id: v, name: 'A', slots: [{ id: s, taskId: t, fillRule: null, sets: null, targets: { [m]: 10 } }] }], schedule: { kind: 'interval', every: 1, start: today, variantId: v }, progression: { after: 6, by: 2, unit: 'steps' } }), today)!;
+		const r = (await post('raiseNow', id, {})) as { raised: string[]; undo: string };
+		expect(r.raised).toEqual(['Push-ups: Reps 10→12']);
+		expect(db.select().from(slot).where(eq(slot.id, s)).get()?.targets).toEqual({ [m]: 12 });
+		expect(restoreSnapshot(me, r.undo)).toBe(true);
+		expect(db.select().from(slot).where(eq(slot.id, s)).get()?.targets).toEqual({ [m]: 10 });
+	});
+
+	it('says why nothing was raised: no step set, or no number target', async () => {
+		const none = (await post('raiseNow', routine, {})) as { status: number; data: { error: string } };
+		expect(none).toMatchObject({ status: 400, data: { error: expect.stringMatching(/set how much to raise them by/) } });
+		const v = uuid();
+		const bare = saveHabit(me, null, habitForm.parse({ name: 'Bare', direction: 'build', startDate: today, variants: [{ id: v, name: 'A', slots: [] }], schedule: { kind: 'interval', every: 1, start: today, variantId: v }, progression: { after: 6, by: 5, unit: 'percent' } }), today)!;
+		const empty = (await post('raiseNow', bare, {})) as { status: number; data: { error: string } };
+		expect(empty.data.error).toMatch(/no Task under What you do has a number target/);
 	});
 });
 

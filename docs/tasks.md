@@ -28,7 +28,20 @@ On a Task's row in the Library, **⋯** holds **Rename**, **Duplicate** (the cop
 4. Set the fields under **What you log**, or **Copy fields from…** another Task: they come over whole, with options, numbers and prompts.
 5. **Save task**. The Task opens on its own page, where every line saves by itself, and **Undo** in the band takes the new Task away. Enter in a box never saves the new Task early: in an option it moves to the next one, and in a new tag, Area or Collection it adds it.
 
-To reuse a set of fields, use **⋯ → Save fields as a type…** (or **Save these fields as a Task type** under the lines), name it and save. A type keeps the fields with their units, options and their numbers, prompts and starter text, the row words and the countdown. **Save as → In place of** replaces one of your own types with these fields. **Undo** in the band takes a saved type back. In **Settings → Task types** you rename a type, change what it says under the types, switch its countdown, and change its row words.
+To reuse a set of fields, use **⋯ → Save fields as a type…** (or **Save these fields as a Task type** under the lines), name it and save. A type keeps the fields with their units, options and their numbers, prompts and starter text, the row words and the countdown. **Save as → In place of** replaces one of your own types with these fields, and so does a name one of your own types has, in any case: the page says so before you save. A name a [pack's](packs.md) type or a plain one (Count, Timed, Yes or no) has isn't taken: those keep their fields, and the page says so and suggests a name of its own. **Undo** in the band takes a saved type back.
+
+### Task types in Settings
+
+**Settings → Task types** lists your types, each as a line that opens where it stands. Change its name (two types never share one), what it says under the types, its fields, its countdown and its row words (**One row**, **Several rows**, **The pause between rows**). Each change saves by itself, with **Undo** in the band.
+
+- **+ Type** makes a new one: give it a name, and **Start with** no fields or the fields of any type you have.
+- **Its fields**: change a field's name, kind and unit, tick **For each** row, drag ⠿ to reorder, and **Remove**. A Choice takes its options typed with commas between. Add a field with its name and kind, then **+ Field**. Fields that can't be saved yet (a field with no name, two with one name, a Choice short of two options) wait, and the line says what they need. Option numbers, prompts and the rest of a field's settings are set on a Task; save its fields as the type again to keep them.
+- A type a pack brought keeps the fields the pack gave it, since taking the pack out takes its types away. **Copy to change** makes one of your own from it, named "(copy)", to change as you like.
+- **Delete** takes a type away; Tasks made from it stay as they are.
+
+## Use a Task in a habit
+
+After **Save task**, the band's **Use it in a new habit** opens a new habit with the Task already in its first Slot, named after the Task until you name it. A saved Task's **⋯ → Use in a new habit** does the same. In a habit's editor, **+ New Task…** in a Slot makes one there and puts it in the Slot. On a log, **Swap for another…** and **Change the plan → + Task…** offer **Add "name" to the Library** when nothing there has the name you typed (Enter does it too): the new Task is made with that name and picked at once. A name an archived Task has offers **Unarchive "name" and use it** instead, and the name of the Task in that Slot now says so. The pick's own **Undo** in the band takes the pick back; the Task stays in the Library, where you can open it later to say what it logs, or archive or delete it.
 
 ## Fields (Metrics)
 
@@ -48,7 +61,7 @@ Options per field:
 - **Unit** (numbers, counts and durations). See [Units](units.md).
 - **Once per log** or **For each** row (named by the Task's [own words](#a-tasks-own-words)), right under the name: one value for the whole log (total minutes), or a value in every row of it (every set, lap or round).
 - **Options** (choices): a new Choice starts with two to name, and a set of options that go together fills them in one press. Enter in an option moves to the next, adding one after the last.
-- **Give each option a number, so Stats can chart it** (choices), such as a scale from 5 down to 1.
+- **Give each option a number, so Stats can chart it** (choices), such as a scale from 5 down to 1. With numbers on, **Less is better** makes the lower number the better day in Stats, for something like effort or pain.
 - **Several lines (Markdown), for a journal entry or a reflection** (text), with optional **Starter text** and **Prompts**. See [Notes and journal](notes-and-journal.md#writing-fields).
 - **When logging**, which says what it holds while closed: **Start with** last time's value, the target (numbers only) or blank; and the **+/− step** for the buttons on the log screen.
 - **A second quick log the same day** (numbers logged once per log): **Adds to it**, for what adds up over a day, or **Replaces it**, for a reading taken again. It applies to [quick-log links](integrations.md#quick-log-links) and to an AI assistant logging a value; the log screen always shows the day's value to change.
@@ -61,7 +74,7 @@ Drag ⠿ to reorder fields, or use the arrow keys on it.
 
 - A field's type can't change once it has values, except between number, count and duration (they all store a number). Add a new field instead.
 - **Once per log** or **For each** row is fixed once the field has values.
-- Removing a field that has values **archives** it: its values stay in History and Stats.
+- Removing a field that has values **archives** it: its values stay in History and Stats. Under **What you log** it is listed as taken off, with **Put back**, which brings it back as it was, with its values lined up again. Targets that habits had set on it don't come back with it; set them again in the habit.
 - Renaming a choice option renames it in past logs too. Removing one that was logged archives it.
 - A changed option number applies from today; past days keep the numbers they had.
 - A unit change asks whether to convert past values or keep their numbers. See [Units](units.md#change-a-unit).
@@ -73,7 +86,7 @@ Press **+ Pause between entries** (named by the Task's own words), tick **Start 
 
 ## A Task's own words
 
-A new Task calls one row of what it logs an **entry**, several **entries**, and the clock between two **Pause**. A type can bring its own, such as set, sets and Rest. Change them on its page under **Its words**, such as lap, laps and Breathe. The log, the clock, its page and the messages use them.
+A new Task calls one row of what it logs an **entry**, several **entries**, and the pause between two **Pause**. A type can bring its own, such as set, sets and Rest. Change them on its page under **Its words** (**One row**, **Several rows**, **The pause between rows**), such as lap, laps and Breathe. The log, the clock, its page and the messages use them.
 
 Under a field's **When logging**:
 

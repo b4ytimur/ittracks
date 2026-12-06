@@ -26,7 +26,8 @@
 	import { noteDefaults, rowWords, type MetricForm, type TaskForm } from '#lib/forms.ts';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import OptionList from '#lib/OptionList.svelte';
-	import { defaultStep, freshFields, metricsFromType, typeFromTask, type TaskType } from '#lib/task-types.ts';
+	import { defaultStep, fixedType, freshFields, metricsFromType, typeFromTask, typeSaveTarget, type TaskType } from '#lib/task-types.ts';
+	import { PACKS } from '#lib/packs.ts';
 	import { blocked } from '#lib/rules/core.ts';
 	import { checkTask, checkTaskPast, metricPast, metricRules, readyToSave, taskRules, unfinishedMetric } from '#lib/rules/task.ts';
 	import { allowedNow, lockedNow } from '#lib/rules/history.ts';
@@ -70,7 +71,16 @@
 
 	// History policies (src/lib/rules/history.ts): what an edit may do to data already logged.
 	let unitChoices = $state<Record<string, UnitChoice>>({});
-	const past = $derived(data.isNew ? null : checkTaskPast(data.task, t, data.logged, units(), unitChoices));
+	/** Fields taken off with logs kept, and put back on this visit: checked against what they were, as the server does. */
+	const putBack = $derived(data.archivedFields.filter((a) => t.metrics.some((m) => m.id === a.id)));
+	const past = $derived(data.isNew ? null : checkTaskPast({ ...data.task, metrics: [...data.task.metrics, ...putBack] }, t, data.logged, units(), unitChoices));
+	/** The ones still off, each with Put back. */
+	const takenOff = $derived(data.archivedFields.filter((a) => !t.metrics.some((m) => m.id === a.id)));
+	/** Put a field back as it was, with its id: its logs line up again, and the line saves it with Undo in the band. */
+	function bringBack(m: MetricForm) {
+		t.metrics.push(structuredClone($state.snapshot(m)) as MetricForm);
+		void focusOn(`${rowOf(m.id)} button[aria-expanded]`);
+	}
 	const isLogged = (id: string) => data.logged.metrics.includes(id);
 	/** A part with anything logged under it: removing it archives it, so past logs keep their place. */
 	const partLogged = (id: string) => data.logged.parts.includes(id);
@@ -99,7 +109,7 @@
 	}
 	/** Sets on this Task repeat what's inside it, unless it has fields of its own logged per set. */
 	const roundsHere = $derived(t.parts.length > 0 && !t.metrics.some((m) => m.repeats));
-	const savedMetric = (id: string) => data.task.metrics.find((x) => x.id === id);
+	const savedMetric = (id: string) => data.task.metrics.find((x) => x.id === id) ?? data.archivedFields.find((x) => x.id === id);
 	/** May this field switch to `type` now? Logged numbers can only become another kind of number. */
 	const typeOk = (m: MetricForm, type: string) => {
 		const was = savedMetric(m.id);
@@ -119,6 +129,8 @@
 	function toggleScores(m: MetricForm, on: boolean) {
 		// A falling scale by default: the first option is the best (Great = 5 ... Bad = 1).
 		m.scores = on ? Object.fromEntries(m.choices.map((c, i) => [c.id, m.choices.length - i])) : {};
+		// With no numbers there is no lower one to be better.
+		if (!on) m.better = null;
 	}
 	/** Set or clear the number of option `c` (its id). */
 	function setScore(m: MetricForm, c: string, v: string) {
@@ -226,9 +238,16 @@
 	let typeOpen = $state(false);
 	let typeProblem = $state('');
 	const unnamedField = $derived(t.metrics.some((m) => !m.name.trim()));
+	/** Why a type keeps its fields: a plain one, or a pack's. Only one's own can be saved over. */
+	const fixed = (key: string) => fixedType(key, PACKS);
+	const mineTypes = $derived(data.types.filter((x) => !fixed(x.key)));
+	const replaceName = $derived(mineTypes.find((x) => x.key === typeReplace)?.name ?? '');
+	/** Where the fields would go, said before they are sent: in place of one's own of that name, or refused for a name another type has. */
+	const typeTarget = $derived(typeName.trim() || typeReplace ? typeSaveTarget(typeName || replaceName, typeReplace || null, data.types, fixed) : null);
+	const typeClash = $derived(typeTarget && 'error' in typeTarget ? typeTarget.error : '');
 	/** A new type named as one of one's own already is (any case): it is saved in place of that one, said before and after. */
-	const sameType = $derived(typeReplace || !typeName.trim() ? null : (data.ownTypes.find((x) => x.name.trim().toLowerCase() === typeName.trim().toLowerCase()) ?? null));
-	const typePayload = $derived(JSON.stringify({ replace: typeReplace || null, type: typeFromTask(typeName || data.ownTypes.find((x) => x.key === typeReplace)?.name || '', t) }));
+	const sameType = $derived(!typeReplace && typeTarget && 'replaces' in typeTarget && typeTarget.replaces ? (mineTypes.find((x) => x.key === typeTarget.replaces) ?? null) : null);
+	const typePayload = $derived(JSON.stringify({ replace: typeReplace || null, type: typeFromTask(typeName || replaceName, t) }));
 	async function openTypeSave() {
 		typeOpen = true;
 		await tick();
@@ -240,7 +259,7 @@
 			? 'Name every field first, since a type keeps its fields by name.'
 			: !typeName.trim() && !typeReplace
 				? 'Give the type a name first.'
-				: '';
+				: typeClash;
 		if (typeProblem) return cancel();
 		return async ({ result, update }) => {
 			await update({ reset: false });
@@ -262,10 +281,16 @@
 		await goto(result.location);
 		if (!id) return;
 		const drop = undoWith(`/library/${id}?/delete`, {});
-		showToast(`Added ${name} to the Library.`, async () => {
-			if (!(await drop())) return false;
-			if (page.url.pathname === `/library/${id}`) await goto('/library');
-		});
+		showToast(
+			`Added ${name} to the Library.`,
+			async () => {
+				if (!(await drop())) return false;
+				if (page.url.pathname === `/library/${id}`) await goto('/library');
+			},
+			undefined,
+			// On to a habit that logs it: the new habit starts with this Task in its first Slot.
+			{ label: 'Use it in a new habit', run: () => goto(`/habits/new?task=${id}`) }
+		);
 	}
 
 	const allCollections = $derived([...data.collections, ...madeCollections.filter((m) => !data.collections.some((c) => c.id === m.id))]);
@@ -453,6 +478,8 @@
 		data.isNew
 			? saveTypeWay
 			: [
+					// An archived Task isn't offered to habits until it is back.
+					...(data.archived ? [] : [{ label: 'Use in a new habit', href: `/habits/new?task=${data.taskId}` }]),
 					{ label: 'Duplicate', action: '?/duplicate' },
 					...saveTypeWay,
 					'-' as const,
@@ -487,6 +514,8 @@
 	 * their numbers, so none left hidden keeps it from saving; named ones stay for a switch back.
 	 */
 	function typeChanged(m: MetricForm) {
+		// Better or worse goes with numbers: a field that has none any more drops it.
+		if (!isNumeric(m) && !(m.type === 'choice' && scored(m))) m.better = null;
 		if (m.type === 'choice') {
 			if (!m.choices.length) m.choices = [0, 1].map(() => ({ id: crypto.randomUUID(), name: '' }));
 			return;
@@ -526,7 +555,7 @@
 		return [
 			num && !m.repeats ? (m.sameDay === 'replace' ? 'a second log replaces it' : 'adds up over a day') : '',
 			num && m.repeats && m.times ? 'after a ×' : '',
-			num && m.better === 'less' ? 'less is better' : '',
+			(num || (m.type === 'choice' && scored(m))) && m.better === 'less' ? 'less is better' : '',
 			starts,
 			num ? `step ${m.step ?? defaultStep(m.type, m.unit, units())}` : '',
 			m.required ? 'required' : '',
@@ -585,7 +614,7 @@
 	/** The line under a new Task's title, at rest; it turns between visits. */
 	const restLine = turnPick(TASK_REST_LINES, turnNow(), 'task-title');
 	/** Several named fields on a saved Task not made from a type, and no type of one's own yet: worth saving as one. */
-	const typeWorth = $derived(!data.isNew && !typeKey && t.metrics.filter((m) => m.name.trim()).length >= 2 && !data.ownTypes.some((x) => x.key.startsWith('user-')));
+	const typeWorth = $derived(!data.isNew && !typeKey && t.metrics.filter((m) => m.name.trim()).length >= 2 && !mineTypes.length);
 
 	/** Enter in a box of the new Task's form goes no further than the box: Save task is pressed, never reached by Enter. */
 	function keepEnter(form: HTMLFormElement) {
@@ -683,11 +712,11 @@
 {/snippet}
 {#snippet wordsPart()}
 	{@const sample = ex('rowWords').split(' · ')}
-	<p class="meta">What this Task calls one row of what you log, and the clock between two. The log, its clock and the messages use them.</p>
+	<p class="meta">What this Task calls one row of what you log, and the pause between two. The log, its clock and the messages use them.</p>
 	<div class="row">
-		<label class="grow">One <input bind:value={t.rowOne} maxlength="20" placeholder={sample[0]} /></label>
-		<label class="grow">Several <input bind:value={t.rowMany} maxlength="20" placeholder={sample[1]} /></label>
-		<label class="grow">The clock <input bind:value={t.betweenName} maxlength="20" placeholder={sample[2]} /></label>
+		<label class="grow">One row <input bind:value={t.rowOne} maxlength="20" placeholder={sample[0]} /></label>
+		<label class="grow">Several rows <input bind:value={t.rowMany} maxlength="20" placeholder={sample[1]} /></label>
+		<label class="grow">The pause between rows <input bind:value={t.betweenName} maxlength="20" placeholder={sample[2]} /></label>
 	</div>
 {/snippet}
 {#snippet fieldsPart()}
@@ -798,6 +827,11 @@
 						><input type="checkbox" checked={scored(m)} onchange={(e) => toggleScores(m, e.currentTarget.checked)} /> Give each option a number, so Stats can chart it ({ex('scoreScale')})</label
 					>
 					{#if scored(m) && isLogged(m.id)}<p class="muted meta">A changed number counts from today on: past days keep the numbers they had.</p>{/if}
+					{#if scored(m)}
+						<label style="color: var(--ink)"
+							><input type="checkbox" checked={m.better === 'less'} onchange={(e) => (m.better = e.currentTarget.checked ? 'less' : null)} /> Less is better: a lower number is the better day in Stats</label
+						>
+					{/if}
 				{/if}
 			{/if}
 			{#if m.type === 'text'}
@@ -903,6 +937,9 @@
 		{/if}
 	</div>
 	{#if copyProblem}<p class="error meta" role="alert">{copyProblem}</p>{/if}
+	{#each takenOff as m (m.id)}
+		<p class="meta muted">{m.name} was taken off; its logs are kept. <button type="button" class="quiet" aria-label="Put back {m.name}" onclick={() => bringBack(m)}>Put back</button></p>
+	{/each}
 	<Hint id="task-save-type" when={typeWorth} />
 {/snippet}
 {#snippet partsPart()}
@@ -1105,21 +1142,22 @@
 			<form method="POST" action="?/saveType" class="row" use:enhance={typeSubmit}>
 				<input type="hidden" name="type" value={typePayload} />
 				<label class="grow"
-					>Its name <input id="type-name" bind:value={typeName} maxlength="40" placeholder={typeReplace ? (data.ownTypes.find((x) => x.key === typeReplace)?.name ?? '') : `Such as ${ex('taskType')}`} /></label
+					>Its name <input id="type-name" bind:value={typeName} maxlength="40" placeholder={typeReplace ? replaceName : `Such as ${ex('taskType')}`} aria-invalid={typeClash ? 'true' : undefined} /></label
 				>
-				{#if data.ownTypes.length}
+				{#if mineTypes.length}
 					<label
 						>Save as
 						<select bind:value={typeReplace} style="width: auto">
 							<option value="">A new type</option>
-							{#each data.ownTypes as o (o.key)}<option value={o.key}>In place of {o.name}</option>{/each}
+							{#each mineTypes as o (o.key)}<option value={o.key}>In place of {o.name}</option>{/each}
 						</select>
 					</label>
 				{/if}
 				<button>Save type</button>
 			</form>
-			{#if sameType}<p class="meta muted">Saves in place of your type {sameType.name}, with Undo in the band.</p>{/if}
-			{#if typeProblem || form?.typeError}<p class="error meta" role="alert">{typeProblem || form?.typeError}</p>{/if}
+			{#if typeClash}<p class="meta" role="status">{typeClash}</p>{:else if sameType}<p class="meta muted">Saves in place of your type {sameType.name}, with Undo in the band.</p>{/if}
+			{#if (typeProblem && typeProblem !== typeClash) || form?.typeError}<p class="error meta" role="alert">{(typeProblem !== typeClash && typeProblem) || form?.typeError}</p>{/if}
+			<p class="meta muted">Types are changed in <a href="/settings#types">Settings › Task types</a>.</p>
 		</div>
 	</details>
 {/if}

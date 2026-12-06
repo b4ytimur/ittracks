@@ -2,8 +2,10 @@ import { userToday } from '#lib/server/today.ts';
 import { trash } from '#lib/server/trash.ts';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { firstError, rowWords, type TaskForm } from '#lib/forms.ts';
+import { firstError } from '#lib/forms.ts';
 import {
+	archivedFields,
+	blankTask,
 	libraryForParts,
 	duplicateTask,
 	getTaskForm,
@@ -20,7 +22,8 @@ import { addTag, listTags } from '#lib/server/repo/tags.ts';
 import { getGroupings, getPacks, getTaskTypes, saveSettings } from '#lib/server/settings.ts';
 import { ownTypes } from '#lib/server/settings-patch.ts';
 import { groupTable } from '#lib/groupings.ts';
-import { fieldsSaid, taskTypeSchema, typeKeyFor } from '#lib/task-types.ts';
+import { fieldsSaid, fixedType, PLAIN_TASK_TYPES, taskTypeSchema, typeSaveTarget } from '#lib/task-types.ts';
+import { PACKS } from '#lib/packs.ts';
 import { db } from '#lib/server/db/index.ts';
 import { task } from '#lib/server/db/schema.ts';
 import { and, eq } from 'drizzle-orm';
@@ -29,19 +32,6 @@ import { getViews } from '#lib/server/settings.ts';
 import { taskCards } from '#lib/stats/auto.ts';
 import { saveTaskChecked } from '#lib/server/core/save.ts';
 import type { Actions, PageServerLoad } from './$types';
-
-const blank = (): TaskForm => ({
-	name: '',
-	notes: '',
-	restTimerEnabled: false,
-	restTimerSeconds: 90,
-	...rowWords(),
-	tags: [],
-	metrics: [],
-	parts: [],
-	areaId: null,
-	collectionIds: []
-});
 
 /** Charts of everything this Task has logged (its history, from the stats engine). */
 function taskHistory(accountId: string, taskId: string, tz: string | undefined) {
@@ -56,7 +46,7 @@ function taskHistory(accountId: string, taskId: string, tz: string | undefined) 
 export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 	const accountId = locals.account!.id;
 	const isNew = params.id === 'new';
-	const form = isNew ? blank() : getTaskForm(accountId, params.id);
+	const form = isNew ? blankTask() : getTaskForm(accountId, params.id);
 	if (!form) error(404, 'Task not found');
 	const collections = listCollections(accountId);
 	if (isNew) {
@@ -90,8 +80,8 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 		/** Every Collection: hand-picked ones can be chosen, smart ones are named. */
 		collections: collections.map((c) => ({ id: c.id, name: c.name, parentId: c.parentId, smart: !!c.filter })),
 		types: getTaskTypes(accountId),
-		/** Types of one's own (packs' too), which a save can replace. */
-		ownTypes: ownTypes(accountId).map(({ key, name }) => ({ key, name })),
+		/** Fields taken off with logs kept: Put back brings one back as it was. */
+		archivedFields: isNew ? [] : archivedFields(accountId, params.id),
 		usage: isNew ? null : (taskUsage(accountId).get(params.id) ?? { habits: [], inside: [], lastLogged: null, timesLogged: 0 }),
 		/** Fields with logged values, parts with logs under them and options picked: the history policies guard their edits. */
 		logged: isNew ? { metrics: [] as string[], parts: [] as string[], options: [] as string[] } : taskLoggedLists(params.id),
@@ -170,7 +160,10 @@ export const actions: Actions = {
 		const accountId = locals.account!.id;
 		const own = ownTypes(accountId);
 		const { type: t, replace } = parsed.data;
-		const key = replace && own.some((x) => x.key === replace) ? replace : typeKeyFor(t.name, own);
+		// One of your own of that name is replaced; a pack's or a plain one keeps its fields, and two never share a name.
+		const to = typeSaveTarget(t.name, replace, [...own, ...PLAIN_TASK_TYPES], (k) => fixedType(k, PACKS));
+		if ('error' in to) return fail(400, { typeError: `Not saved: ${to.error}` });
+		const { key } = to;
 		const was = own.find((x) => x.key === key) ?? null;
 		const type = { ...t, key, description: fieldsSaid(t) };
 		saveSettings(accountId, { taskTypes: [...own.filter((x) => x.key !== key), type].slice(-60), packs: getPacks(accountId) });
@@ -207,7 +200,7 @@ export const actions: Actions = {
 	/** A new Library Task with only a name, made from the parts picker to go inside this one. */
 	quickTask: async ({ request, locals, cookies }) => {
 		const name = (await field(request, 'name')).trim();
-		const r = saveTaskChecked(appActor(locals.account!.id, cookies.get('tz')), null, { ...blank(), name });
+		const r = saveTaskChecked(appActor(locals.account!.id, cookies.get('tz')), null, blankTask(name));
 		if ('error' in r) return fail(400, { error: r.error });
 		return { id: r.id, name: r.name };
 	},

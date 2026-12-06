@@ -158,8 +158,8 @@
 		if (RETIRES[line]) retireHint(RETIRES[line]);
 		const why = await saveSetting(set, () => Object.fromEntries(Object.keys(set).map((k) => [k, data.settings[k as keyof typeof data.settings]])) as SettingsSet, said, renames, unitRenames);
 		if (why === NO_ANSWER) showError(why, () => save(line, set, said, renames, unitRenames));
-		// These keep what is being typed.
-		if (why && !['parts', 'units', 'groupings'].includes(line)) return void failed(line, why);
+		// These keep what is being typed (Task types: fields waiting for what they need, and the field being added).
+		if (why && !['parts', 'units', 'groupings', 'types'].includes(line)) return void failed(line, why);
 		problem[line] = why;
 	}
 	async function view(line: string, body: Record<string, unknown>, back: Record<string, unknown>, said: string) {
