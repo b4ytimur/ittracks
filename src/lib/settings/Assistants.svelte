@@ -58,7 +58,7 @@
 				await refreshAll();
 			} else problem = (r.type === 'failure' && (r.data as { error?: string })?.error) || 'Not made.';
 		} catch {
-			problem = 'Not made. Are you online?';
+			problem = 'Not made: ittracks can’t be reached. Try again.';
 		}
 		busy = false;
 	}

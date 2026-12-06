@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Which Area a habit or Task is in: None and each Area as chips, and + New Area at the end, so the first Area (or a
 	// missing one) is made where it is needed, not on another page. A new Area is added at once, chosen, and said in the
-	// band with Undo; its colour and icon are set on its heading on Habits.
+	// band with Undo; its colour, icon and place are set in Settings › Areas, whatever a list is grouped by.
 	import { refreshAll } from '$app/navigation';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { ex } from '#lib/turn.svelte.ts';
@@ -57,7 +57,7 @@
 		name = '';
 		problem = '';
 		if (!a.existed)
-			showToast(`Added the Area ${n}. Its colour and icon are on its heading on Habits.`, async () => {
+			showToast(`Added the Area ${n}. Set its colour and icon in Settings, under Areas.`, async () => {
 				const back = await send({ op: 'delete', id: a.id });
 				if (!back?.ok) return false;
 				made = made.filter((m) => m.id !== a.id);

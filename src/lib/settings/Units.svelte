@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Your kinds of units, each a line inside the line. What you type is saved as you leave it; what
-	// can't be saved stays in its box, and the line says why.
+	// can't be saved stays in its box, and the line says why. A unit's other words and which one the others are counted
+	// in are under each kind; what is off the list, kept for the fields that use it, can be put back.
 	import { exList } from '#lib/turn.svelte.ts';
 	import { untrack } from 'svelte';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
@@ -44,13 +45,24 @@
 	const read = (t: string) => Number(t.trim().replace(',', '.'));
 	const words = (k: UnitKind) => `${shownUnits(k).map((x) => x.name || 'a new unit').join(', ')}.${k.id === TIME ? '' : ` Shown in ${k.shown || 'nothing yet'}.`}`;
 
+	/** One that is on the list again: without its `off`, as it is stored. */
+	const on = <T extends { off?: boolean }>(x: T): T => {
+		const { off: _, ...rest } = x;
+		return rest as T;
+	};
+	/** A kind that is half made, said as what it still needs; '' when none is. */
+	const halfMade = (ks: UnitKind[]) => {
+		const k = ks.find((y) => !y.off && (!y.name.trim() || !y.units.some((x) => x.name.trim())) && (y.name.trim() || y.units.some((x) => x.name.trim())));
+		return !k ? '' : k.name.trim() ? `Not saved yet. Give ${k.name.trim()} a unit.` : 'Not saved yet. Give the new kind a name.';
+	};
 	function save(next: UnitKind[], said: string, renames: Record<string, string> = {}, gone = '') {
 		rows = next;
-		// Half-made ones stay here until they have their names.
+		// Half-made ones stay here until they have their names, and the line says what each still needs.
 		const whole = next.filter((k) => k.name.trim() && k.units.some((x) => x.name.trim())).map((k) => ({ ...k, name: k.name.trim(), units: k.units.filter((x) => x.name.trim()) }));
 		const lost = kinds.find((k) => k.id !== gone && !whole.some((w) => w.id === k.id));
-		problem = lost ? `Not saved. ${lost.name} needs a name.` : kindsProblem(whole);
-		if (problem || JSON.stringify(whole) === JSON.stringify(kinds)) return;
+		const wrong = lost ? `Not saved. ${lost.name} needs a name.` : kindsProblem(whole);
+		problem = wrong || halfMade(next);
+		if (wrong || JSON.stringify(whole) === JSON.stringify(kinds)) return;
 		onsave(whole, said, renames);
 	}
 	const edit = (kind: string, f: (k: UnitKind) => UnitKind) => rows.map((k) => (k.id === kind ? f($state.snapshot(k) as UnitKind) : ($state.snapshot(k) as UnitKind)));
@@ -91,6 +103,23 @@
 		const n = k.units.reduce((a, x) => a + uses(x), 0);
 		save(n ? edit(k.id, (y) => ({ ...y, off: true })) : rows.filter((y) => y.id !== k.id).map((y) => $state.snapshot(y) as UnitKind), `Deleted ${k.name || 'a kind'}.${n ? ` ${keepers(n, 'its units')}` : ''}`, {}, k.id);
 	}
+	/** Another word for a unit, such as kilos for kg: anything written that way is in it. Saved on Enter or as the box is left. */
+	function addWord(k: UnitKind, x: Unit, box: HTMLInputElement) {
+		const w = box.value.trim();
+		if (!w) return;
+		const other = table.find(w);
+		if (other && other.id !== x.id) return void (problem = `Not saved. “${w}” means ${other.name} already.`);
+		if (x.also.length >= 20) return void (problem = `Not saved. ${x.name} has 20 other words, the most it can have.`);
+		box.value = '';
+		if (unitWord(w) === unitWord(x.name) || x.also.some((y) => unitWord(y) === unitWord(w))) return;
+		save(editUnit(k.id, x.id, { also: [...x.also, w] }), `“${w}” means ${x.name} now.`);
+	}
+	const dropWord = (k: UnitKind, x: Unit, w: string) => save(editUnit(k.id, x.id, { also: x.also.filter((y) => y !== w) }), `“${w}” no longer means ${x.name}.`);
+	/** The others are counted in this one now; every unit is worth what it was. */
+	const makeBase = (k: UnitKind, x: Unit) => save(edit(k.id, (y) => ({ ...y, units: y.units.map((z) => ({ ...z, per: Number((z.per / x.per).toPrecision(12)) })) })), `The others in ${k.name} are counted in ${x.name} now.`);
+	const putBack = (k: UnitKind, x: Unit) => save(edit(k.id, (y) => ({ ...y, units: y.units.map((z) => (z.id === x.id ? on(z) : z)) })), `${x.name} is on your list again.`);
+	const putKindBack = (k: UnitKind) => save(edit(k.id, (y) => on(y)), `${k.name} is on your list again.`);
+	const offUnits = (k: UnitKind) => k.units.filter((x) => x.off && x.name);
 	const addUnit = (k: UnitKind) => (rows = edit(k.id, (y) => ({ ...y, units: [...y.units, { id: crypto.randomUUID(), name: '', per: 1, step: 1, also: [] }] })));
 	function addKind() {
 		const id = crypto.randomUUID();
@@ -112,14 +141,16 @@
 				</div>
 			{/if}
 			<div class="l-stack" style="--gap: var(--space-inline)">
+				{#if shownUnits(k).length > 1}<p class="field-hint meta">= is how many {baseOf(k).name || 'of the first unit'} one is. ± is what + and − add when you log in it.</p>
+				{:else}<p class="field-hint meta">± is what + and − add when you log in it. Add a second unit and the two convert.</p>{/if}
 				{#each shownUnits(k) as x (x.id)}
 					{@const base = baseOf(k)}
 					{@const fixed = k.id === TIME && FIXED.includes(x.name)}
 					<div class="se-unit">
 						{#if fixed}<span class="fixed">{x.name}</span><span class="meta muted se-eq">the clocks need it</span>
 						{:else}
-							<input value={x.name} maxlength="20" placeholder="{exList('unit')}…" aria-label="Name of {x.name ? `the unit ${x.name}` : 'the new unit'}" onchange={(e) => rename(k, x, e.currentTarget.value.trim())} />
-							{#if x.id === base.id}<span class="meta muted se-eq">{shownUnits(k).length > 1 ? 'the base of its kind' : 'one of its kind'}</span>
+							<input value={x.name} maxlength="20" placeholder={shownUnits(k).some((y) => y.name) ? `Another unit of ${k.name || 'this kind'}` : `${exList('unitOwn', 2, k.id)}…`} aria-label="Name of {x.name ? `the unit ${x.name}` : 'the new unit'}" onchange={(e) => rename(k, x, e.currentTarget.value.trim())} />
+							{#if x.id === base.id}<span class="meta muted se-eq">{shownUnits(k).length > 1 ? 'the others are counted in it' : 'one of its kind'}</span>
 							{:else}
 								<span class="se-eq" aria-hidden="true">=</span><input class="num se-to" inputmode="decimal" value={worth(k, x)} aria-label="One {x.name || 'new unit'} is this many {base.name}" onchange={(e) => setWorth(k, x, e.currentTarget.value, e.currentTarget)} /><span class="meta muted">{base.name}</span>
 							{/if}
@@ -129,6 +160,28 @@
 					</div>
 				{/each}
 			</div>
+			{#if offUnits(k).length}
+				<p class="meta muted">Off, kept for the fields that use {offUnits(k).length === 1 ? 'it' : 'them'}: {#each offUnits(k) as x, i (x.id)}{i ? ', ' : ''}{x.name} <button type="button" class="link" onclick={() => putBack(k, x)} aria-label="Put {x.name} back on the list">Put back</button>{/each}</p>
+			{/if}
+			{#if shownUnits(k).some((x) => x.name)}
+				<details>
+					<summary class="meta">Other words for {shownUnits(k).length > 1 ? 'these units, and which the others are counted in' : 'this unit'}</summary>
+					<div class="l-stack words">
+						{#each shownUnits(k).filter((x) => x.name) as x (x.id)}
+							<div class="field">
+								<span class="label" id="aw-{x.id}">{x.name} is also written as</span>
+								<div class="chips" role="group" aria-labelledby="aw-{x.id}">
+									{#each x.also as w (w)}<button type="button" class="toggle" aria-label="Take “{w}” off {x.name}" onclick={() => dropWord(k, x, w)}>{w} <span aria-hidden="true">×</span></button>{/each}
+									<form class="l-cluster" onsubmit={(e) => (e.preventDefault(), addWord(k, x, e.currentTarget.querySelector('input')!))}>
+										<input class="w-num" maxlength="20" aria-label="Another word for {x.name}" placeholder="+ Word" onchange={(e) => addWord(k, x, e.currentTarget)} />
+									</form>
+								</div>
+								{#if shownUnits(k).length > 1 && x.id !== baseOf(k).id}<div><button type="button" class="quiet" onclick={() => makeBase(k, x)}>Count the others in {x.name}</button></div>{/if}
+							</div>
+						{/each}
+					</div>
+				</details>
+			{/if}
 			<div class="l-cluster">
 				<button type="button" onclick={() => addUnit(k)}>+ Unit</button>
 				{#if k.id !== TIME}<button type="button" class="quiet se-del" onclick={() => removeKind(k)}>Delete {k.name || 'it'}</button>{/if}
@@ -137,6 +190,9 @@
 	{/each}
 </div>
 <div><button type="button" onclick={addKind}>+ Kind</button></div>
+{#if rows.some((k) => k.off)}
+	<p class="meta muted">Off, kept for the fields that use them: {#each rows.filter((k) => k.off) as k, i (k.id)}{i ? ', ' : ''}{k.name} <button type="button" class="link" onclick={() => putKindBack(k)} aria-label="Put {k.name} back on the list">Put back</button>{/each}</p>
+{/if}
 
 <style>
 	.fixed {
@@ -150,5 +206,12 @@
 	}
 	.step input {
 		width: 4rem;
+	}
+	p {
+		margin: 0;
+	}
+	.words {
+		--gap: var(--space-inline);
+		padding-block: var(--space-inline);
 	}
 </style>

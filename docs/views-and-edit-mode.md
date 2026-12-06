@@ -83,7 +83,7 @@ The Library has no Edit either. A Task's **⋯** holds **Rename** and **Archive*
 
 ### Areas
 
-Group Habits or the Library by Area. Each Area's heading has its ⠿ grip, to reorder the Areas, and a **⋯** with **Rename** (its name opens where it stands), **Colour and icon**, and **Delete** (with Undo; nothing in it is deleted). While nothing filters the list, empty Areas show too, and **New Area** at the end adds one, its box showing an example name. **by Area** is offered even before there is an Area, so the first one can be added there; a habit's or Task's Area line has **+ New Area** too.
+**Settings → Areas** changes them whatever a list is grouped by: rename, colour and icon, order, delete and add, each with Undo. Group Habits or the Library by Area. Each Area's heading has its ⠿ grip, to reorder the Areas, and a **⋯** with **Rename** (its name opens where it stands), **Colour and icon**, and **Delete** (with Undo; nothing in it is deleted). While nothing filters the list, empty Areas show too, and **New Area** at the end adds one, its box showing an example name. **by Area** is offered even before there is an Area, so the first one can be added there; a habit's or Task's Area line has **+ New Area** too.
 
 Changing a habit's Area counts from today on, like moving it into a group: Stats and History keep its past days in the Area they had, so moving a chore from one person's Area to another's doesn't move the credit for what was done before. The band offers **Past days too** to put every day in the new Area, with an Undo. A bulk Area change also counts from today on.
 

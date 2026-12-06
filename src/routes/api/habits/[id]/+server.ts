@@ -1,5 +1,8 @@
 // Change one line of a habit.
 import { error, json } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.ts';
+import { habit } from '#lib/server/db/schema.ts';
 import { habitPatch, patchHabit } from '#lib/server/habit-patch.ts';
 import { ownedHabit } from '#lib/server/owned.ts';
 import { setPinned } from '#lib/server/settings.ts';
@@ -12,8 +15,10 @@ export const PATCH: RequestHandler = async ({ request, locals, params, cookies }
 	if (!p.success) error(400, 'Not a change to a habit');
 	if (p.data.pinned !== undefined) {
 		if (!ownedHabit(locals.account.id, params.id)) error(404);
-		setPinned(locals.account.id, params.id, p.data.pinned);
-		return json({ ok: true });
+		// The menu holds four: the one that left is named, and `was` is the list before, for an Undo (/settings?/pins).
+		const { was, dropped } = setPinned(locals.account.id, params.id, p.data.pinned);
+		const name = dropped ? (db.select({ name: habit.name }).from(habit).where(eq(habit.id, dropped)).get()?.name ?? null) : null;
+		return json({ ok: true, was, dropped: dropped && name ? { id: dropped, name } : null });
 	}
 	const r = patchHabit(locals.account.id, params.id, p.data, userToday(locals.account.id, cookies.get('tz')));
 	if ('error' in r) return json({ error: r.error }, { status: r.status });

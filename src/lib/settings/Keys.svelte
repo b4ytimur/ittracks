@@ -44,13 +44,13 @@
 				await refreshAll();
 			} else problem = (r.type === 'failure' && (r.data as { error?: string })?.error) || 'Not made.';
 		} catch {
-			problem = 'Not made. Are you online?';
+			problem = 'Not made: ittracks can’t be reached. Try again.';
 		}
 		busy = false;
 	}
 	async function revoke(k: { id: string; name: string }) {
 		const r = await runAction('/settings?/revokeKey', { id: k.id });
-		problem = r.ok ? '' : (r.error ?? 'Not revoked. Are you online?');
+		problem = r.ok ? '' : (r.error ?? 'Not revoked: ittracks can’t be reached, so the key still works. Try again.');
 		if (!r.ok) return;
 		showToast(`Revoked ${k.name}.`);
 		await refreshAll();

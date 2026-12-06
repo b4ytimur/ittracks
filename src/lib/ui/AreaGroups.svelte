@@ -4,14 +4,17 @@
 	// Colour and icon, and Delete, each said in the band with Undo, and a New Area slot ends the list while every Area shows
 	// (`allAreas`). None of it shows while the page selects: a tap ticks rows then. Grouped by Area every heading's slot is open, so the page opens its
 	// rows' slots too (EditableList's slotOpen); otherwise `slotOpen` says whether the rows have grips or checkboxes.
+	// Settings › Areas changes the same Areas whatever a list is grouped by (src/lib/settings/Areas.svelte).
 	import { tick, type Snippet } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { showError, showToast } from '#lib/toast.svelte.ts';
 	import { AREA_COLORS, COLOR_NAMES } from '#lib/area-colors.ts';
+	import { AREA_ICON_MAX, areaNameProblem, areaOp, areaRetry, areaUndo } from '#lib/settings/areas.ts';
+	import { iconFit } from '#lib/settings/starts.ts';
+	import { ex } from '#lib/turn.svelte.ts';
 	import EditableList from './EditableList.svelte';
 	import GroupHeading from './GroupHeading.svelte';
 	import { mergeOrder } from './list';
-	import { ex } from '#lib/turn.svelte.ts';
 	import type { Group } from '#lib/views.ts';
 
 	interface Area {
@@ -54,19 +57,22 @@
 		return i < 0 ? 999 : i;
 	};
 
-	const send = (body: object) => fetch('/api/areas', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-	const undo = (body: object) => async () => !!(await send(body))?.ok;
+	const undo = areaUndo;
+	/** Send it; a refusal says what failed and what to do, and one that got no answer can be sent again. */
 	async function call(body: object): Promise<Record<string, unknown> | null> {
-		const r = await send(body);
-		if (!r?.ok) {
-			showError('Not saved. Are you online?');
+		const r = await areaOp(body);
+		if (!r.ok) {
+			showError(r.error, areaRetry(r.status) ? () => call(body) : undefined);
+			if (r.status === 404) await refreshAll();
 			return null;
 		}
-		const out = await r.json();
 		await refreshAll();
-		return out;
+		return r.data;
 	}
 	async function change(a: Area, values: { name?: string; color?: string; icon?: string }) {
+		// A name too long for an Area is said as that, before anything is sent.
+		const wrong = values.name !== undefined ? areaNameProblem(values.name) : '';
+		if (wrong) return void showError(wrong);
 		const was = 'name' in values ? { name: a.name } : 'icon' in values ? { icon: a.icon } : { color: a.color };
 		if (!(await call({ op: 'change', id: a.id, ...values }))) return;
 		showToast(values.name ? `Renamed ${a.name} to ${values.name}.` : `${a.name} has a new ${'icon' in values ? 'icon' : 'colour'}.`, undo({ op: 'change', id: a.id, ...was }));
@@ -77,6 +83,8 @@
 	}
 	async function add(name?: string) {
 		if (!name) return;
+		const wrong = areaNameProblem(name);
+		if (wrong) return void showError(wrong);
 		const r = await call({ op: 'add', name });
 		if (r?.existed) showToast(`There is an Area called ${name} already.`);
 		else if (r) showToast(`Added ${name}.`, undo({ op: 'delete', id: r.id }));
@@ -154,7 +162,8 @@
 							><span class="swatch" data-size="picker" style:--c={c}></span></button
 						>
 					{/each}
-					<input class="icon" aria-label="Icon of {a.name}" placeholder="Icon" maxlength="8" value={a.icon} onchange={(e) => (unpick(g.key), change(a, { icon: e.currentTarget.value.trim() }))} />
+					<label class="other-color"><span class="vh">Another colour for {a.name}</span><input type="color" value={a.color} onchange={(e) => (unpick(g.key), e.currentTarget.value !== a.color && change(a, { color: e.currentTarget.value }))} /></label>
+					<input class="icon" aria-label="Icon of {a.name}: one symbol or up to two letters" title="One symbol or up to two letters" placeholder={ex('areaIcon', a.id)} value={a.icon} onchange={(e) => (unpick(g.key), change(a, { icon: iconFit(e.currentTarget.value, AREA_ICON_MAX) }))} />
 				</div>
 			{/if}
 			{@render group(g)}
@@ -169,7 +178,8 @@
 		gap: var(--space-inline);
 		margin-block-end: var(--space-inline);
 	}
-	.pick-color {
+	.pick-color,
+	.other-color {
 		display: grid;
 		place-items: center;
 		width: var(--control-md);
@@ -182,5 +192,12 @@
 	}
 	.icon {
 		width: 4.5rem;
+	}
+	.other-color input {
+		width: var(--control-md);
+		height: var(--control-md);
+		padding: 0;
+		border-radius: var(--radius-control);
+		cursor: pointer;
 	}
 </style>

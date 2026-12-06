@@ -5,10 +5,33 @@ Settings is one page. Every setting is a line: its name, and in words how it sta
 - A change is saved as you leave the control, and the band at the bottom has its **Undo**. There is no Save button.
 - A value that can't be saved stays in the box, and the line says why. Nothing is changed until it can.
 - A setting that changed on another device since you opened the page is never overwritten: the line says so and shows what it is now.
-- **Find a setting** searches names, words and what a setting does. Press a group's title to fold it; that is remembered on this device. A search opens what it finds.
-- **Set where they act** names the place for what is changed elsewhere, such as Areas (on Habits) or Today's layout (on Today).
+- The page shows one group at a time, every line in it open. On a wide screen the groups stand beside it; on a phone the page lists the groups, each with how its lines stand, and a group opens as a page of its own.
+- **Find a setting** searches names, words and what a setting does, in every group at once.
+- **Set where they act** names the place for what is changed elsewhere, such as what a page shows (the sentence under its title), Stats boards and Identities.
+- The first visit has a short tour: how lines save, finding one, and where the building blocks are. After it, each group shows one hint at a time beside the line it is about. **Settings → Hints** brings them back or turns them off.
 
 Addresses from before, such as `/settings/past-days`, open the line.
+
+## Your day
+
+- **Parts of the day**: with few parts, ready ones (Morning, Midday, Afternoon, Evening, Night) are a press away, each only while it fits beside yours; rename it or change its times after. When habits are still set for a part that is gone, the line names them, each a link to its page, and **Put {part} back** adds it again under its name, at its usual times when they are free.
+- **Vacation**: each vacation is a line of its own. Open it to change its dates or note where they stand. One under way has **End today**: today counts again, and the days already away stay paused. **Remove** counts every day of it again, as if you had not been away. A vacation can cover days already gone; their misses are taken back. Every change has Undo.
+- **Logging past days**: besides the choices, **Another number of days** takes any number from 1 to 3650.
+
+## What you track
+
+- **Areas**: every Area, whatever the lists are grouped by. Press a name to rename it (40 characters at most), drag its ⠿ (or tap it for **Move up** and **Move down**) to change the order, and **Colour and icon** opens its swatches, **Another colour** for any colour, and its icon (one symbol or up to two letters). **Delete** keeps what was in it, with no Area; Undo puts it back with them. **New Area** at the end adds one. Each row says how many habits and Tasks are in it.
+- **New habits**: whether + Habit asks how to start, and the lines every new habit, group, tracker or habit you break shows from the start. The rest come with their + button on the habit's page.
+- **Units**: see [Units](units.md).
+- **Measures**: a measure works a number out of the fields you log. Your fields stand under the formula: press one to put it where the cursor is. A new measure can **Start from** a ready one (the packs' measures, and a few plain ones such as pages per minute). Under **How it reads fields, and where it shows**, each choice says what it does; **Whole numbers** shows it as a count, and **Worth aiming for**, shown when the card it gets by itself is by grouping, draws a band on that card from the least to the most worth doing for each member. A measure off your list, kept for the cards that count by it, can be put back. See [Stats](stats.md#measures).
+- **Groupings**: a grouping's members are tags a Task carries, each at a level. Levels go strongest first: drag a level's ⠿ to change its order, since its place is its strength; its number is what a log counts toward that member on Stats (1 in full, 0.5 half, 0 not at all). A Task gets members on its own page in the Library. A level off the list, kept for the Tasks that have it, can be put back. See [Groupings and levels](tasks.md#groupings-and-levels).
+- **Starter packs**: see [Starter packs](packs.md).
+
+A row that is half made, such as a kind with no unit yet or a grouping with no name, stays where it is, and the line says what it still needs.
+
+## App icon shortcuts
+
+**Settings → App icon shortcuts** lists the habits in the installed app's icon menu (long-press the icon), up to four, in the menu's order. Drag one's ⠿ to change the order, **Take out** removes one, and **Add a habit** opens the others and adds the one you press while there is room. Only a habit to build that isn't a group can be put there, since those are the ones a quick log logs. When the menu is full, take one out first. Each change has Undo. On a habit's page, ticking a fifth takes the oldest out.
 
 ## Two things that ask
 

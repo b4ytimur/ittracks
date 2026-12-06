@@ -10,6 +10,7 @@ Nothing about one kind of tracking is built in. What belongs to a gym, a run or 
 | Reading | The Task type Book, the Stats board Reading |
 | Study | The Task type Study, the Stats board Learner |
 
+- **What {pack} brings**, under each pack, lists its units, groupings with their members, measures, Task types (with their fields) and Stats boards, and marks what you have already: **yours is kept**, or a kind it **adds to**.
 - A pack is **copied in and yours**: change or delete any of it under [Units](units.md), [Groupings](tasks.md#groupings-and-levels), [Measures](stats.md#measures) and Task types. What you already have under the same name is left as it is.
 - **Taking a pack out** removes only what nothing uses, and says what stays.
 - Both have Undo. An Undo is refused when something of it was changed since.

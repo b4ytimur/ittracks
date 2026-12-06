@@ -90,7 +90,7 @@ Each comes with its **+** button at the end of the page.
 Also on the page:
 
 - **+ Reframe**: a line to see on the card ("I get to do this today").
-- **+ Identity**: who this habit makes you ("I am a learner"). The **Identities** page lists them: tap a sentence to change it, drag its ⠿ (or tap it for **Move up** and **Move down**) to put them in your order, **Delete** one, or add one in the slot at the end. Each change has Undo, and deleting one keeps its habits. Each row says in words what stands for it. Nothing about identities is said when you log; an identity's line on Today is off for new accounts (a row opened with **›** on Today has **Show** for it).
+- **+ Identity**: who this habit makes you ("I am a learner"). The **Identities** page lists them: tap a sentence to change it, drag its ⠿ (or tap it for **Move up** and **Move down**) to put them in your order, **Delete** one, or add one in the slot at the end. Each change has Undo, and deleting one keeps its habits. Each row says in words what stands for it, and lists its habits: **+ Habit** gives it another from there, and **×** takes one off. Nothing about identities is said when you log; an identity's line on Today is off for new accounts (a row opened with **›** on Today has **Show** for it).
 - **Notes**: Markdown. See [Notes and journal](notes-and-journal.md).
 - **+ One-tap Done**: Done on Today logs your targets in one tap, for habits with Tasks.
 - **In the app icon's menu**: the habit appears when you long-press the app icon. Tapping it opens its quick log for today; for a habit to break it logs one slip, with Undo on Today. The menu holds four.

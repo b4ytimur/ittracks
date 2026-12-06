@@ -148,8 +148,20 @@ export const EXAMPLES = {
 	//
 
 	// ---- More for Settings (keep each block's own) ----
-	//
-	//
+	/** One level of a grouping, for a box that holds one. */
+	levelName: ['main', 'also', 'a little', 'lead', 'support', 'focus', 'some', 'warm-up'],
+	/** A unit in a kind of your own. */
+	unitOwn: ['cups', 'laps', 'sessions', 'chapters', 'points', 'rounds'],
+	/** An Area's icon: one symbol or two letters. */
+	areaIcon: ['★', 'A', '♪', '✓', '◆', 'Hm'],
+	/** The one line a quick-log link answers with. */
+	quickAnswer: ['Read: 12 of 20 pages', 'Walk: done', 'Stretch: 10 of 15 minutes', 'Water: 6 of 8 glasses', 'Practice: 25 of 30 minutes'],
+	/** A shortcut's name, said as one would say it. */
+	linkName: ['Log reading', 'Log a walk', 'Log practice', 'Log water', 'Log a stretch'],
+	/** A measure's line among a Task's records. */
+	recordLine: ['Best score', 'Longest session', 'Most pages in a log', 'Most in one session', 'Fastest time'],
+	/** What a script with a key can do. */
+	scriptUse: ['A backup each night', 'A weekly CSV for a spreadsheet', 'Your logs in a notebook', 'A dashboard of your own', 'A copy to another drive'],
 
 	// ---- More for Stats (keep each block's own) ----
 	//

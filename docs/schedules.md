@@ -65,7 +65,7 @@ Today lists habits that aren't due under **Not due today**. Press **Start … ea
 ## Pause and vacation
 
 - **Pause one habit**: at the end of the habit's page, under **Pauses**, pick **From** and **To**, or press **Today**, **Next 7 days** or **Last 7 days**, and add an optional **Note**. **To** never goes before **From**. Past days can be paused too, for a week you were ill. **Pause** acts at once, with **Undo** in the band, and so does **Remove**. Today shows it under **Paused** with **Streak is safe**.
-- **Pause every habit**: **Settings → Vacation**.
+- **Pause every habit**: **Settings → Vacation**. Each vacation's dates and note change where they stand, and one under way has **End today**, which keeps the days already away paused.
 - **Pause many habits at once**: select them on the Habits page. See [Bulk editing](bulk-editing.md).
 
 Paused days aren't due and never count as missed. A pause over past days takes back the misses already counted for them. Break-habit counters keep running through a vacation.

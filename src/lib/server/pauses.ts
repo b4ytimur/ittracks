@@ -20,6 +20,21 @@ export function addPause(accountId: string, habitId: string | null, start: strin
 	return { id };
 }
 
+/**
+ * Change a pause's dates or note where it stands. Only the days it stops or starts covering are counted again: days it
+ * still covers stay paused, so ending a vacation early never brings back the misses of the days already away.
+ * Returns what it was, so its Undo can put that back.
+ */
+export function changePause(accountId: string, id: string, start: string, end: string, note: string | null, today: string): { was: PauseRow } | { error: string } {
+	if (!isDate(start) || !isDate(end) || end < start) return { error: 'Pick a start and an end date, the end not before the start.' };
+	const where = and(eq(pause.id, id), eq(pause.accountId, accountId));
+	const was = db.select().from(pause).where(where).get();
+	if (!was) return { error: 'That pause is already gone.' };
+	db.update(pause).set({ start, end, note: note?.slice(0, 120) || null }).where(where).run();
+	if (start !== was.start || end !== was.end) repaused(accountId, was.habitId, start < was.start ? start : was.start, end > was.end ? end : was.end, today);
+	return { was };
+}
+
 /** Take a pause away; its days count again. Returns what it was, so it can be put back. */
 export function removePause(accountId: string, id: string, today: string): PauseRow | null {
 	const where = and(eq(pause.id, id), eq(pause.accountId, accountId));

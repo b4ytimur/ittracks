@@ -1,20 +1,25 @@
 <script lang="ts">
 	// The parts of the day, changed where they stand. A row is saved as it is left; one that can't be
-	// yet says why and waits.
+	// yet says why and waits. Ready parts that still fit are a press away, and a part that habits are still set for
+	// after it went can be put back under its name.
 	import { ex } from '#lib/turn.svelte.ts';
 	import { untrack } from 'svelte';
 	import type { DayRange } from '#lib/engine/day.ts';
 	import { overlappingRanges } from '#lib/rules/settings.ts';
+	import { partBack, partPresets, withPart } from './starts';
 
 	let {
 		ranges,
 		used,
+		habits = [],
 		problem = $bindable(''),
 		onsave
 	}: {
 		ranges: DayRange[];
 		/** The part each habit that has one is set for. */
 		used: string[];
+		/** The habits that aren't archived, with the part each is set for. */
+		habits?: { id: string; name: string; range: string | null }[];
 		problem?: string;
 		onsave: (ranges: DayRange[], said: string, renames: Record<string, string>) => void;
 	} = $props();
@@ -65,6 +70,13 @@
 		rows.push({ name: '', start, end, was: '' });
 	}
 	const missing = $derived([...new Set(used)].filter((n) => !ranges.some((r) => r.name === n)));
+	const presets = $derived(partPresets(ranges));
+	const hhmm = (r: DayRange) => `${r.start}–${r.end}`;
+	function putBack(name: string) {
+		const p = partBack(ranges, name);
+		if (!p) return void (problem = `Not saved yet. The day has no two free hours for ${name}; shorten a part first.`);
+		onsave(withPart(ranges, p), `Put ${name} back, ${p.start} to ${p.end}. Its habits have their time again.`, {});
+	}
 </script>
 
 {#each rows as r, i (i)}
@@ -78,10 +90,21 @@
 		<button type="button" class="quiet glyph" aria-label="Remove {name}" onclick={() => remove(i)}>×</button>
 	</div>
 {/each}
-<div><button type="button" onclick={add}>+ Part</button></div>
-{#if missing.length}
-	<p class="meta muted">Still set for a part that is gone: {missing.map((n) => `${n} (${setFor(n)} ${setFor(n) === 1 ? 'habit' : 'habits'})`).join(', ')}.</p>
+{#if presets.length && ranges.length < 4}
+	<div class="chips" role="group" aria-label="Ready parts of the day">
+		{#each presets as p (p.name)}<button type="button" class="toggle" aria-label="Add {p.name}, {p.start} to {p.end}" onclick={() => onsave(withPart(ranges, p), `Added ${p.name}, ${p.start} to ${p.end}. Rename it or change its times here.`, {})}>+ {p.name} <span class="num">{hhmm(p)}</span></button>{/each}
+	</div>
 {/if}
+<div><button type="button" onclick={add}>+ Part</button></div>
+{#each missing as n (n)}
+	{@const on = habits.filter((h) => h.range === n)}
+	<div class="notice" data-tone="warn">
+		<p class="notice-text">
+			{n} is gone, and {setFor(n) === 1 ? '1 habit is' : `${setFor(n)} habits are`} still set for it, with no time or reminder{#if on.length}: {#each on as h, i (h.id)}{i ? ', ' : ''}<a href="/habits/{h.id}">{h.name}</a>{/each}{/if}.
+		</p>
+		<span class="notice-acts"><button type="button" class="quiet" onclick={() => putBack(n)}>Put {n} back</button></span>
+	</div>
+{/each}
 
 <style>
 	p {

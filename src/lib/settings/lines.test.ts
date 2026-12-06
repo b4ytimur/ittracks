@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { starterGroupings } from '#lib/groupings.ts';
 import { STARTER_KINDS } from '#lib/units.ts';
 import { FEATURES } from '#lib/views.ts';
-import { FEATURE_HIDES, matches, settingGroups, type Now } from './lines';
+import { ELSEWHERE, FEATURE_HIDES, matches, settingGroups, type Now } from './lines';
 
 const now: Now = {
 	today: '2026-11-25',
 	username: 'me',
 	dayStart: null,
 	ranges: [],
+	areas: [],
+	pinned: [],
 	vacations: [],
 	pastDays: null,
 	nudgeYesterday: true,
@@ -77,6 +79,19 @@ describe('the words of a setting', () => {
 		const backup = { ...now.backup, copies: [copy('automatic', '2026-11-25T00:00:00Z'), copy('before-restore', '2026-11-24T00:00:00Z'), copy('before-restore', '2026-11-23T00:00:00Z')] };
 		expect(words('backups', { backup })).toBe('Off. 2 other copies.');
 		expect(words('backups')).toBe('Off.');
+	});
+	it('Areas and the app icon’s menu are lines of their own, not places elsewhere', () => {
+		expect(words('areas')).toBe('None yet.');
+		expect(words('areas', { areas: [{ name: 'Home' }, { name: 'Work' }] })).toBe('Home, Work.');
+		expect(words('shortcuts')).toBe('None yet.');
+		expect(words('shortcuts', { pinned: ['Read', 'Walk'] })).toBe('Read, Walk.');
+		expect(ELSEWHERE.map((e) => e.label)).not.toContain('Areas');
+		expect(ELSEWHERE.map((e) => e.label)).not.toContain('App icon shortcuts');
+		const areas = settingGroups(now).flatMap((g) => g.lines).find((l) => l.id === 'areas')!;
+		for (const q of ['color', 'colour', 'icon', 'emoji', 'order']) expect(matches(q, areas.label, areas.words, areas.says, areas.also), q).toBe(true);
+	});
+	it('a custom number of past days is said as it is', () => {
+		expect(words('past', { pastDays: 14, nudgeYesterday: false })).toBe('Up to 14 days back.');
 	});
 	it('finds a line by every word typed, in any order', () => {
 		expect(matches('back DAYS', 'Logging past days', 'Up to a week back')).toBe(true);

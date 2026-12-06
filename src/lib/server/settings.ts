@@ -1,10 +1,11 @@
 import { LINES_FOR, type Kind } from '#lib/detail/sections.ts';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { db } from './db';
-import { settings, tag } from './db/schema';
+import { habit, settings, tag } from './db/schema';
 import type { DayRange } from '#lib/engine/day.ts';
 import type { PastDays } from '#lib/engine/backfill.ts';
 import { PACKS, PACKS_BEFORE } from '#lib/packs.ts';
+import { MAX_PINS, quickLogs } from '#lib/settings/lines.ts';
 import { PLAIN_TASK_TYPES, type TaskType } from '#lib/task-types.ts';
 import { DEFAULT_WEIGHTS, groupTable, readGroupings, starterGroupings, type Grouping, type GroupTable, type Weights } from '#lib/groupings.ts';
 import { readKinds, STARTER_KINDS, TIME, unitTable, type UnitKind, type UnitTable } from '#lib/units.ts';
@@ -140,8 +141,33 @@ export function saveViews(accountId: string, views: ViewSettings) {
 	saveSettings(accountId, { views });
 }
 
-/** Offer a habit as a home screen shortcut, or stop. The menu holds four: the oldest goes. */
-export function setPinned(accountId: string, habitId: string, pinned: boolean) {
-	const rest = getSettings(accountId).pinned.filter((x) => x !== habitId);
-	saveSettings(accountId, { pinned: pinned ? [...rest, habitId].slice(-4) : rest });
+/**
+ * Offer a habit as a home screen shortcut, or stop. The menu holds four: the oldest goes, and is named, so whoever
+ * pinned can say so; `was` is the list before, for an Undo (setPins).
+ */
+export function setPinned(accountId: string, habitId: string, pinned: boolean): { was: string[]; dropped: string | null } {
+	const was = getSettings(accountId).pinned;
+	const rest = was.filter((x) => x !== habitId);
+	const next = pinned ? [...rest, habitId].slice(-MAX_PINS) : rest;
+	saveSettings(accountId, { pinned: next });
+	return { was, dropped: rest.find((x) => !next.includes(x)) ?? null };
+}
+
+/**
+ * The app icon's menu exactly as given, in this order: the account's own habits that aren't archived and that a quick
+ * log logs, four at most.
+ */
+export function setPins(accountId: string, ids: string[]): { was: string[]; now: string[] } {
+	const was = getSettings(accountId).pinned;
+	const rows = ids.length
+		? db
+				.select({ id: habit.id, direction: habit.direction, schedule: habit.schedule })
+				.from(habit)
+				.where(and(eq(habit.accountId, accountId), inArray(habit.id, ids), eq(habit.archived, false), isNull(habit.deleteAfter)))
+				.all()
+		: [];
+	const own = new Set(rows.filter((h) => quickLogs({ direction: h.direction, schedule: h.schedule as { kind: string } | null })).map((h) => h.id));
+	const now = [...new Set(ids)].filter((id) => own.has(id)).slice(0, MAX_PINS);
+	saveSettings(accountId, { pinned: now });
+	return { was, now };
 }
