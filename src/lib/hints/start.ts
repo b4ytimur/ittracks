@@ -21,6 +21,12 @@ export const START_HINTS = {
 		'Tick this for a separate Task with no history; yours keeps what you logged on it.',
 		'Tick this only if this habit should log apart from the Task you have.'
 	],
+	/** Under a template's Tasks, on its page and on import: they can be renamed or left out before adding. */
+	'template-tasks': [
+		'Press a Task’s name to rename it, or press Leave out on one you don’t want; the rest comes as the template has it.',
+		'Rename a Task by pressing its name; Leave out drops it from what is added, and Put back brings it back.',
+		'Leave out a Task you won’t do, before adding; the sentence and the list above follow.'
+	],
 	/** On the Gallery, while none of your own is kept there. */
 	'gallery-yours': [
 		'Keep one of your habits here: open it, then ⋯ › Keep as a template.',

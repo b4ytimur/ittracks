@@ -6,6 +6,7 @@ import { showToast } from '#lib/toast.svelte.ts';
 import { addedLine, type AddedCounts } from './added';
 
 export interface Added extends AddedCounts {
+	habitId: string;
 	path: string;
 	made: unknown;
 	pack: unknown;
@@ -14,8 +15,8 @@ export const undoAdd = (a: Added) => async () => {
 	const r = await fetch('/api/templates', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ made: a.made, pack: a.pack }) }).catch(() => null);
 	return r?.ok ?? false;
 };
-/** Returns why it wasn't added, or ''. */
-export async function addFrom(url: string, body: FormData, to?: string): Promise<string> {
+/** Returns why it wasn't added, or ''. `to`: where to go next, or how to find it from what was added (its own page). */
+export async function addFrom(url: string, body: FormData, to?: string | ((a: Added) => string)): Promise<string> {
 	try {
 		const res = await fetch(url, { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
 		const r = deserialize(await res.text());
@@ -23,7 +24,7 @@ export async function addFrom(url: string, body: FormData, to?: string): Promise
 		const a = (r.data as { added: Added }).added;
 		showToast(addedLine(a), undoAdd(a));
 		retireHint('start-tour');
-		await goto(to ?? a.path, { refreshAll: true });
+		await goto(typeof to === 'function' ? to(a) : (to ?? a.path), { refreshAll: true });
 		return '';
 	} catch {
 		return 'Not added: the app couldn’t be reached. Nothing was changed; press Add again.';

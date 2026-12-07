@@ -44,6 +44,8 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 		),
 		habitNames: names(listHabits(accountId)),
 		areaNames: names(listAreas(accountId)),
+		/** Your Areas, to pick the one it goes in. */
+		areas: listAreas(accountId).map(({ id, name }) => ({ id, name })),
 		today: userToday(accountId, cookies.get('tz'))
 	};
 };

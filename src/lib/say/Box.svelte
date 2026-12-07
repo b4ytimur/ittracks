@@ -36,7 +36,7 @@
 	} = $props();
 
 	/** What the server started (src/lib/server/start.ts), for the band and its Undo. */
-	type Started = { habit: string; task: string | null; name: string; part: { name: string; start: string; end: string } | null };
+	type Started = { habit: string; task: string | null; name: string; part: { name: string; start: string; end: string } | null; undo: string };
 
 	const id = $props.id();
 	/** Words changed by hand, until something else is said. */
@@ -90,7 +90,7 @@
 		const r = await runAction<{ started: Started }>('/?/start', { said: JSON.stringify(read) });
 		busy = false;
 		if (!r.ok || !r.data) return void (problem = r.error ?? 'Not started: the app couldn’t be reached. What you wrote is still here, so press Start tracking again.');
-		const { habit, task, name, part } = r.data.started;
+		const { habit, name, part, undo } = r.data.started;
 		const k = kind;
 		text = '';
 		own = {};
@@ -98,7 +98,7 @@
 		retireHint('start-tour');
 		showToast(
 			`${name} ${where(k)}.${part ? ` ${part.name} (${part.start}–${part.end}) is a new part of the day, in Settings.` : ''}`,
-			undoWith('/?/unstart', { habit, task: task ?? '', part: part?.name ?? '' }),
+			undoWith('/?/unstart', { undo }),
 			undefined,
 			{ label: 'Open it', run: () => goto(`/habits/${habit}`) }
 		);

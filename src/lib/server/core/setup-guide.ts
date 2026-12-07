@@ -60,7 +60,7 @@ const OVERVIEW = {
 		save_template: '{ habit, name?, description? }: keep it, with the habits inside it and its Tasks, in My templates in the Gallery.',
 		view: '{ change: one view change }: a saved view (filter, sort, grouping, and for Today the rows, number and done items) on Today, Habits, Library or History, which view a page is on or opens with, the Today and Habits layout, hidden features, the start page, or a view template. Topic "views"; setup_read ref "views" shows them and every option.',
 		settings: '{ set: { only the settings that change }, renames?, unitRenames? }: day start, parts of the day, logging past days, the day note, new habits, units, groupings, Task types. A list is replaced whole. Topic "account".',
-		measure: '{ set: { name, formula, unit, per, combine } } adds one; { measure: "<name>", set } changes it; { measure, delete: true } deletes it (or turns it off while cards count by it). Topic "stats".',
+		measure: '{ set: { name, formula, unit, per, combine } } adds one; { measure: "<name>", set } changes it; { measure, delete: true } deletes it (or turns it off while cards count by it). A turned-off measure no longer holds its name: set may add a new one with it, and the name then finds the new one (the turned-off one by its id). Topic "stats".',
 		stats: '{ change: one Stats change }: boards, cards on a board or a habit\'s Stats tab, the number on Today. Topic "stats".',
 		area: '{ area: "<name>", set: { name, color, icon } } adds or changes one; delete: true; or { order: [names] }.',
 		identity: '{ identity: "<sentence>" } adds one; with statement: rewords it; delete: true; or { order }.',

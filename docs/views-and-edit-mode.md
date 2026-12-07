@@ -25,7 +25,7 @@ Some ready-made habits suggest a layout. The Habits page offers it once, with **
 
 ## Filters and saved views
 
-Today, Habits, Library and History each show their view as a sentence, such as "Default shows everything, by time, short rows with streaks, done at the end." Each underlined word opens its choices: Areas, build or break, status, identity, habit, archived, sort and grouping (what each page offers differs). A view an assistant made may name an identity by its id; Today and Habits read it by its sentence, the same as one you picked. A word with nothing to choose is said plainly, without the underline.
+Today, Habits, Library and History each show their view as a sentence, such as "Default shows everything, by time, short rows with streaks, done at the end." Each underlined word opens its choices: Areas, build or break, status, identity, habit, archived, sort and grouping (what each page offers differs). A view an assistant made may name an identity by its id; Today and Habits read it by its sentence, the same as one you picked. The Undo of a layout switch and of **Delete view** keeps it by its id, so rewording the identity later still finds the view's habits. A word with nothing to choose is said plainly, without the underline.
 
 - Sorts include **Time of day**, **My order**, **Name**, **Streak at risk first**, **Consistency**, **Newest first**, **Most logged** and **Last logged**.
 - Grouping includes **Area**, **Part of day**, **Identity** and **Build / break**.

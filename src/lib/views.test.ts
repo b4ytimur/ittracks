@@ -27,6 +27,7 @@ import {
 	keptChanges,
 	emptyState,
 	identityNames,
+	identityIdIn,
 	type LineKey,
 	type ViewSettings,
 	type ViewState
@@ -550,5 +551,11 @@ describe('an identity in a view, by id or by sentence', () => {
 		expect(v.defaults.today?.identity).toBe('I am someone who reads');
 		expect(v.defaults.habits?.identity).toBe('gone');
 		expect(v.defaults.history?.identity).toBeNull();
+	});
+	it('puts the id back for a sentence an identity says, and leaves an id, no identity and an unknown sentence', () => {
+		expect(identityIdIn(viewState.parse({ identity: 'I am someone who reads', sort: 'name' }), who)).toMatchObject({ identity: 'i1', sort: 'name' });
+		expect(identityIdIn(viewState.parse({ identity: 'i1' }), who).identity).toBe('i1');
+		expect(identityIdIn(viewState.parse({}), who).identity).toBeNull();
+		expect(identityIdIn(viewState.parse({ identity: 'I am a swimmer' }), who).identity).toBe('I am a swimmer');
 	});
 });

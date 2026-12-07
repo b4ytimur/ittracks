@@ -16,9 +16,11 @@ export const actions: Actions = {
 			return fail(400, {
 				error: 'This data came from the ittracks app and has no password yet. On the server, run: docker compose exec ittracks node scripts/set-password.mjs',
 				field: 'password',
-				username
+				username,
+				forgot: false
 			});
-		if (!id) return fail(400, { error: 'Wrong username or password.', field: 'password', username });
+		// A forgotten password is set again on the server; the page says how (src/routes/login/+page.svelte).
+		if (!id) return fail(400, { error: 'Wrong username or password.', field: 'password', username, forgot: true });
 		startSession(id, cookies, url.protocol === 'https:');
 		redirect(303, '/');
 	}

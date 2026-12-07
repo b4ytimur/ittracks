@@ -4,7 +4,7 @@
 // function the app's own screen does (settings-patch, stats-change, pauses, repo/*), so a change an
 // assistant makes is checked exactly like one made by hand, and says how to take it back.
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, metric, pause, task, tag as tagTable } from '../db/schema';
 import { patchSettings, settingsNow, type SettingsSet } from '../settings-patch';
@@ -107,7 +107,9 @@ function pick<T extends { id: string }>(items: T[], r: string, name: (x: T) => s
 	return hit;
 }
 const habitName = (id: string) => db.select({ name: habit.name }).from(habit).where(eq(habit.id, id)).get()?.name ?? id;
-const taskName = (id: string) => db.select({ name: task.name }).from(task).where(eq(task.id, id)).get()?.name ?? id;
+/** A Task's name, only from this account's own Library; anything else is said by the id it was given. */
+export const taskName = (accountId: string, id: string) =>
+	db.select({ name: task.name }).from(task).where(and(eq(task.id, id), eq(task.accountId, accountId))).get()?.name ?? id;
 const groupingOf = (accountId: string, r: string) => pick(settingsNow(accountId).groupings!, r, (g) => g.name, 'grouping');
 
 /** The measures in the order a name finds them: those on the list first, then those turned off (kept for their cards),
@@ -404,7 +406,7 @@ export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 		if (!c.habit === !c.task) throw invalid('delete takes a habit or a task.');
 		const t = c.habit ? 'habit' : 'task';
 		const id = c.habit ? run.habit(c.habit) : run.task(c.task!);
-		const name = t === 'habit' ? habitName(id) : taskName(id);
+		const name = t === 'habit' ? habitName(id) : taskName(run.accountId, id);
 		const r = trash(run.accountId, t, id, run.today);
 		if (!r) throw notFound(`No ${t} “${c.habit ?? c.task}”.`);
 		run.undo.push({ k: 'trash', t, id, archived: r.archived } satisfies AccountUndo);
@@ -606,7 +608,7 @@ export function accountOf(accountId: string) {
 		pauses: pausesAll(accountId),
 		...shortcutsOf(accountId, habitName),
 		packs: getPacks(accountId).map((id) => packById(id)?.name ?? id),
-		collections: all.map((c) => ({ name: c.name, inside: all.find((x) => x.id === c.parentId)?.name ?? null, ...(c.filter ? { filter: c.filter } : { tasks: c.taskIds.map(taskName) }) })),
+		collections: all.map((c) => ({ name: c.name, inside: all.find((x) => x.id === c.parentId)?.name ?? null, ...(c.filter ? { filter: c.filter } : { tasks: c.taskIds.map((id) => taskName(accountId, id)) }) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => t.template.name)
 	};
 }
@@ -653,7 +655,7 @@ export function readAccount(accountId: string) {
 		pauses: pausesAll(accountId),
 		...shortcutsOf(accountId, (id) => ({ id, name: habitName(id) })),
 		packs: PACKS.map((p) => ({ id: p.id, name: p.name, brings: p.brings, in: getPacks(accountId).includes(p.id) })),
-		collections: listCollections(accountId).map((c) => ({ id: c.id, name: c.name, parent: c.parentId, filter: c.filter, tasks: c.taskIds.map(taskName) })),
+		collections: listCollections(accountId).map((c) => ({ id: c.id, name: c.name, parent: c.parentId, filter: c.filter, tasks: c.taskIds.map((id) => taskName(accountId, id)) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => ({ id: t.id, name: t.template.name })),
 		next: 'Change settings with setup (op settings, set: only the keys that change; a list is replaced whole). Areas, identities, tags, pauses, packs, Collections: setup_guide topic "account".'
 	};

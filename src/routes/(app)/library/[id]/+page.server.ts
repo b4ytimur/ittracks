@@ -33,6 +33,9 @@ import { taskCards } from '#lib/stats/auto.ts';
 import { saveTaskChecked } from '#lib/server/core/save.ts';
 import type { Actions, PageServerLoad } from './$types';
 
+/** The most Task types of one's own there can be, as Settings keeps them (settings-patch: taskTypes). */
+const MOST_TYPES = 60;
+
 /** Charts of everything this Task has logged (its history, from the stats engine). */
 function taskHistory(accountId: string, taskId: string, tz: string | undefined) {
 	const { P, today } = statsContext(accountId, tz);
@@ -166,7 +169,15 @@ export const actions: Actions = {
 		const { key } = to;
 		const was = own.find((x) => x.key === key) ?? null;
 		const type = { ...t, key, description: fieldsSaid(t) };
-		saveSettings(accountId, { taskTypes: [...own.filter((x) => x.key !== key), type].slice(-60), packs: getPacks(accountId) });
+		const next = [...own.filter((x) => x.key !== key), type];
+		// Past the most there can be, nothing is dropped to make room: Undo could not bring it back.
+		if (next.length > MOST_TYPES)
+			return fail(400, {
+				typeError: was
+					? `Not saved: you have more than ${MOST_TYPES} Task types of your own. Remove one in Settings › Task types first.`
+					: `Not saved: you have ${MOST_TYPES} Task types of your own, the most there can be. Save it in place of one, or remove one in Settings › Task types.`
+			});
+		saveSettings(accountId, { taskTypes: next, packs: getPacks(accountId) });
 		return { typeSaved: t.name, key, was };
 	},
 	/** Take a saved type back: gone, or as it was before it was replaced. */

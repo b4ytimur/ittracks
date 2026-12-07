@@ -8,7 +8,7 @@ vi.mock('$app/forms', () => ({
 	}
 }));
 
-import { ahead, keyOf, readAnswer, sendAll, waitingSwaps, type Queued } from './queue';
+import { adds, ahead, keyOf, readAnswer, sendAll, waitingOn, waitingSwaps, type Queued } from './queue';
 
 // As the running app answers them (SvelteKit 2): a refusal and a redirect are 200.
 const res = (status: number, body: unknown) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
@@ -127,5 +127,36 @@ describe('sending what waits', () => {
 		];
 		expect(waitingSwaps(waiting, '/log/1?/swap')).toEqual({ a: 'incline', b: 'lunge' });
 		expect(waitingSwaps([], '/log/1?/swap')).toEqual({});
+	});
+});
+
+describe('a +1 adds', () => {
+	it('each tap waiting is its own: none replaces another, though they name the same log', () => {
+		const tap = (id: string) => keyOf({ id, url: '/?/plus', fields: [['occurrence', '1']] });
+		expect(adds('/?/plus')).toBe(true);
+		expect(adds('/?/done')).toBe(false);
+		expect(tap('a')).not.toBe(tap('b'));
+		expect(tap('a')).toBe(tap('a'));
+		// Set-to-value actions still replace an older copy, whatever their ids.
+		expect(keyOf({ id: 'a', url: '/?/done', fields: [['occurrence', '1']] })).toBe(keyOf({ id: 'b', url: '/?/done', fields: [['occurrence', '1']] }));
+	});
+	it('what waits before a +1 on its page goes first, older taps too', () => {
+		const q = (id: string, url: string): Queued => ({ id, url, fields: [['occurrence', '1']], label: 'Water', at: 0 });
+		expect(ahead([q('one', '/?/plus'), q('two', '/?/plus')], { url: '/?/plus', fields: [['occurrence', '1']] })).toEqual(['one', 'two']);
+	});
+	it('a +1 waiting leaves its log open and counts as a tap; a Done or a finishing save finishes it', () => {
+		const q = (id: string, url: string, fields: [string, string][], refused?: string): Queued => ({ id, url, fields, label: 'Water', at: 0, ...(refused ? { refused } : {}) });
+		const w = waitingOn([
+			q('a', '/?/plus', [['occurrence', 'o1']]),
+			q('b', '/?/plus', [['occurrence', 'o1']]),
+			q('c', '/?/plus', [['occurrence', 'o1'], ['by', '-1']]),
+			q('d', '/?/plus', [['occurrence', 'o3']], 'Too far back.'),
+			q('e', '/?/done', [['occurrence', 'o2']]),
+			q('f', '/?/undo', [['occurrence', 'o4']]),
+			q('g', '/log/o5?/save', [['payload', '{"finish":true}']]),
+			q('h', '/log/o6?/save', [['payload', '{"finish":false}']])
+		]);
+		expect([...w.finished].sort()).toEqual(['o2', 'o5']);
+		expect(Object.fromEntries(w.taps)).toEqual({ o1: 1 });
 	});
 });

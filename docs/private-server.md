@@ -202,6 +202,22 @@ Database changes run by themselves when the app starts. `docker image prune` fre
 
 An update can change the database so that an older version can't read it. To go back, use both the older code and the backup from before the update: `git checkout <the version you noted>`, [restore](#restore) the backup, and run `docker compose up -d --build`. `git checkout main` returns to the latest version later.
 
+## A forgotten password
+
+There is no reset by email: a new password is set on the server, by whoever can run commands there. In the ittracks folder:
+
+```sh
+docker compose exec ittracks node scripts/set-password.mjs --reset <username>
+```
+
+1. Put the name you sign in with in place of `<username>`. A name that isn't there is refused, and the names that are there are listed.
+2. Type the new password, at least 8 characters, then type it again. Neither shows as you type, and it is never printed or written to a log.
+3. Every device signed in as that account is signed out. Sign in on each with the new password; what was logged offline on a phone waits there and is sent once it is signed in again.
+
+Without a terminal to type in (a script, say), put the new password in the `ITTRACKS_NEW_PASSWORD` environment variable instead, for example with `docker compose exec -e ITTRACKS_NEW_PASSWORD ittracks …` after setting it in the shell. A command line with the password written in it stays in the shell's history, so prefer typing it when you can.
+
+Data that came from the ittracks desktop app has no password at all. Run the same command without `--reset` to give it a username and a password; the login page says so when you try to sign in to it.
+
 ## Turn it off
 
 - Stop the app: `docker compose down`. The `data` folder stays.
@@ -216,3 +232,4 @@ An update can change the database so that an older version can't read it. To go 
 | The address answers with an error | Check the app runs: `docker compose ps`, then `docker compose logs ittracks` |
 | A certificate warning | Check **Enable HTTPS** on the admin console's DNS page |
 | A change to `.env` has no effect | Run `docker compose up -d`. A restart alone keeps the old settings |
+| "Wrong username or password", and the password is forgotten | Set a new one on the server: [A forgotten password](#a-forgotten-password) |

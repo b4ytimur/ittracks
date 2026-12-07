@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { db } from './db';
 import { habit, metric, slot, task, variant } from './db/schema';
 import { createAccount } from './auth';
-import { startHabit, unstart } from './start';
+import { startHabit, unstart, unstartNamed } from './start';
 import { getSettings, getUnits, saveSettings } from './settings';
 import { getHabitForm } from './repo/habits';
 import { readHabit } from '#lib/say/read.ts';
@@ -53,28 +53,53 @@ describe('a habit from its sentence', () => {
 		expect(getHabitForm(me, start('gym 3x a week').habit)!.schedule).toMatchObject({ kind: 'frequency', times: 3, period: 'week' });
 		expect(getHabitForm(me, start('stop smoking').habit)).toMatchObject({ direction: 'break', name: 'Smoking' });
 	});
-	it('its Undo takes the habit and its Task back', () => {
+	it('its Undo takes the habit and its Task back, once', () => {
 		const r = start('read 10 pages');
-		expect(unstart(me, r.habit, r.task, today)).toBe(true);
+		expect(unstart(me, r.undo, today)).toBe(true);
 		expect(db.select().from(habit).where(eq(habit.id, r.habit)).get()!.deleteAfter).not.toBeNull();
 		expect(db.select().from(task).where(eq(task.id, r.task!)).get()!.deleteAfter).not.toBeNull();
+		expect(unstart(me, r.undo, today)).toBe(false);
 	});
 	it('its Undo takes back the part of the day it made, unless another habit uses it by then', () => {
 		const r = start('read every evening');
 		expect(r.part).toEqual({ name: 'Evening', start: '17:00', end: '22:00' });
-		expect(unstart(me, r.habit, r.task, today, r.part!.name)).toBe(true);
+		expect(unstart(me, r.undo, today)).toBe(true);
 		expect(getSettings(me).ranges).toEqual([]);
 		const a = start('read every evening');
 		const b = start('floss in the evening');
 		expect(b.part).toBeNull();
-		unstart(me, a.habit, a.task, today, a.part!.name);
+		unstart(me, a.undo, today);
 		expect(getSettings(me).ranges.map((x) => x.name)).toEqual(['Evening']);
+	});
+	it('a habit in the trash still counts as using the part, since it can be put back', () => {
+		const a = start('read every evening');
+		const b = start('floss in the evening');
+		unstartNamed(me, b.habit, b.task, today);
+		expect(unstart(me, a.undo, today)).toBe(true);
+		expect(getSettings(me).ranges.map((x) => x.name)).toEqual(['Evening']);
+	});
+	it('the part that goes is the one the start noted, whatever a page sends', () => {
+		saveSettings(me, { ranges: [{ name: 'Lunch', start: '12:00', end: '13:00' }] });
+		const r = start('read 10 pages');
+		expect(r.part).toBeNull();
+		expect(unstart(me, r.undo, today)).toBe(true);
+		expect(getSettings(me).ranges.map((x) => x.name)).toEqual(['Lunch']);
+		// Another account's note does nothing here.
+		const other = start('read every evening');
+		expect(unstart(crypto.randomUUID(), other.undo, today)).toBe(false);
+		expect(getSettings(me).ranges.map((x) => x.name)).toEqual(['Lunch', 'Evening']);
+	});
+	it('a part whose hours were changed since stays', () => {
+		const r = start('read every evening');
+		saveSettings(me, { ranges: [{ name: 'Evening', start: '18:00', end: '23:00' }] });
+		unstart(me, r.undo, today);
+		expect(getSettings(me).ranges).toEqual([{ name: 'Evening', start: '18:00', end: '23:00' }]);
 	});
 	it('a part that was there already is never taken back', () => {
 		saveSettings(me, { ranges: [{ name: 'Evening', start: '18:00', end: '23:00' }] });
 		const r = start('read every evening');
 		expect(r.part).toBeNull();
-		unstart(me, r.habit, r.task, today, null);
+		unstart(me, r.undo, today);
 		expect(getSettings(me).ranges).toHaveLength(1);
 	});
 	it('something to keep track of is a tracker, with one field to log and no target', () => {

@@ -2,11 +2,11 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { craving, entry, habit, occurrence, slip, slot, variant } from '#lib/server/db/schema.ts';
-import { loadPrep, loadToday, previewRaise, recount, timeIn, userToday } from '#lib/server/today.ts';
+import { emptyExtra, loadPrep, loadToday, previewRaise, recount, timeIn, userToday } from '#lib/server/today.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { getPacks, getSettings, getViews, saveSettings } from '#lib/server/settings.ts';
-import { startHabit, unstart } from '#lib/server/start.ts';
+import { startHabit, unstart, unstartNamed } from '#lib/server/start.ts';
 import { takeFlash } from '#lib/server/flash.ts';
 import { listHabits } from '#lib/server/repo/habits.ts';
 import { PAGE_PATH, identityNames, isHidden } from '#lib/views.ts';
@@ -169,10 +169,13 @@ function extraWays(ids: string[]) {
 /** A slip as Undo puts it back. */
 const slipCopy = (s: typeof slip.$inferSelect) => ({ habitId: s.habitId, date: s.date, count: s.count, time: s.time, place: s.place, feeling: s.feeling, withWhom: s.withWhom, notes: s.notes });
 
-/** A log made only to log a day off (an extra) and opened again with nothing in it goes: the habit isn't due today after all. */
+/**
+ * A log made only to log a day off (an extra) and opened again with nothing in it goes: the habit isn't due today after
+ * all. Nothing in it is what Today means by it too (emptyExtra): a routine's day with habits done inside it stays.
+ */
 function dropEmptyExtra(occId: string) {
 	const o = db.select().from(occurrence).where(eq(occurrence.id, occId)).get();
-	if (!o || !o.extra || o.status !== 'due' || o.notes || hasLog(o.id)) return;
+	if (!o || !emptyExtra(o)) return;
 	db.delete(occurrence).where(eq(occurrence.id, o.id)).run();
 }
 
@@ -434,9 +437,12 @@ export const actions: Actions = {
 		const r = startHabit(locals.account!.id, said, userToday(locals.account!.id, cookies.get('tz')));
 		return 'error' in r ? fail(400, { error: r.error }) : { started: r };
 	},
+	/** Its Undo, by the note the start kept; a page from before names only the habit and its Task. */
 	unstart: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const ok = unstart(locals.account!.id, field(f, 'habit'), field(f, 'task') || null, userToday(locals.account!.id, cookies.get('tz')), field(f, 'part') || null);
+		const accountId = locals.account!.id;
+		const today = userToday(accountId, cookies.get('tz'));
+		const ok = field(f, 'undo') ? unstart(accountId, field(f, 'undo'), today) : unstartNamed(accountId, field(f, 'habit'), field(f, 'task') || null, today);
 		return ok ? undefined : fail(404, { error: 'It is already gone.' });
 	},
 	/** Start a rotation's next Variant today, ahead of its rest days. */

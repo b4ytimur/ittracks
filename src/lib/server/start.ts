@@ -1,10 +1,13 @@
 // A habit from the sentence it was said in: the habit (or tracker), the Task its amount is logged on, and
 // the part of the day it names. Its Undo takes all of it back.
 import { randomUUID } from 'node:crypto';
+import { and, eq, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import { firstError, habitForm, noteDefaults, rowWords, taskForm, type ScheduleForm } from '#lib/forms.ts';
 import { DEFAULT_RANGES } from '#lib/engine/day.ts';
 import { overlappingRanges } from '#lib/rules/settings.ts';
+import { db } from './db';
+import { undoSnapshot } from './db/schema';
 import { listHabits, saveHabit } from './repo/habits';
 import { saveTask } from './repo/tasks';
 import { getSettings, getUnits, saveSettings } from './settings';
@@ -38,6 +41,20 @@ export interface Started {
 	name: string;
 	/** A part of the day made for it, with its hours: "Evening, 17:00–22:00". */
 	part: { name: string; start: string; end: string } | null;
+	/** The server's own note of what it made, which its Undo names: the browser never says what goes. */
+	undo: string;
+}
+
+/** What the note holds. Kept with the other Undo notes (src/lib/server/snapshot.ts), and for as long. */
+type Kept = { started: Omit<Started, 'name' | 'undo'> };
+const KEEP_MS = 24 * 3600_000;
+
+/** Note what a sentence made, for its Undo; returns the note's id. */
+function keep(accountId: string, started: Kept['started'], now = Date.now()): string {
+	const id = randomUUID();
+	db.delete(undoSnapshot).where(and(eq(undoSnapshot.accountId, accountId), lt(undoSnapshot.createdAt, new Date(now - KEEP_MS)))).run();
+	db.insert(undoSnapshot).values({ id, accountId, data: { started } satisfies Kept }).run();
+	return id;
 }
 
 /** The part's own name in the account, made when it isn't there (`made`); or the time it starts, when its hours are taken. */
@@ -68,7 +85,8 @@ export function startHabit(accountId: string, raw: unknown, today: string): Star
 	if (s.stop) {
 		const f = habitForm.safeParse({ name: s.name, direction: 'break', startDate: today, variants: [], schedule: null, areaId: s.areaId });
 		if (!f.success) return { error: firstError(f.error) };
-		return { habit: saveHabit(accountId, null, f.data, today)!, task: null, name: s.name, part: null };
+		const habit = saveHabit(accountId, null, f.data, today)!;
+		return { habit, task: null, name: s.name, part: null, undo: keep(accountId, { habit, task: null, part: null }) };
 	}
 	const variantId = randomUUID();
 	const days = s.days;
@@ -115,17 +133,36 @@ export function startHabit(accountId: string, raw: unknown, today: string): Star
 		cue: { time: s.time, place: null, afterHabitId: null, afterText: null, range: null, ...(cue ? ('range' in cue ? { range: cue.range } : cue) : {}) }
 	});
 	if (!f.success) return { error: firstError(f.error) };
-	return { habit: saveHabit(accountId, null, f.data, today)!, task, name: s.name, part: cue && 'made' in cue ? (cue.made ?? null) : null };
+	const habit = saveHabit(accountId, null, f.data, today)!;
+	const part = cue && 'made' in cue ? (cue.made ?? null) : null;
+	return { habit, task, name: s.name, part, undo: keep(accountId, { habit, task, part }) };
 }
 
-/** Take back what was just started: the habit, its Task and the part of the day it made, for as long as a delete can be undone. A part another habit uses by then stays. */
-export function unstart(accountId: string, habit: string, task: string | null, today: string, part: string | null = null): boolean {
+/**
+ * Take back what was just started, by the note startHabit kept (`undo`): the habit, its Task and the part of the day
+ * it made, for as long as a delete can be undone. The part stays when another habit names it by then, one in the
+ * trash too (it can still be put back), or when its hours were changed since: then it is someone's own.
+ */
+export function unstart(accountId: string, undo: string, today: string): boolean {
+	const row = undo ? db.select().from(undoSnapshot).where(and(eq(undoSnapshot.id, undo), eq(undoSnapshot.accountId, accountId))).get() : undefined;
+	const made = (row?.data as Partial<Kept> | null | undefined)?.started;
+	if (!row || !made?.habit) return false;
+	db.delete(undoSnapshot).where(eq(undoSnapshot.id, row.id)).run();
+	const gone = unstartNamed(accountId, made.habit, made.task, today);
+	const part = made.part;
+	if (gone && part) {
+		const same = (name: string | null | undefined) => name?.trim().toLowerCase() === part.name.trim().toLowerCase();
+		const used = listHabits(accountId, { archived: true, deleted: true }).some((h) => h.id !== made.habit && same(h.cue?.range));
+		const ranges = getSettings(accountId).ranges;
+		const left = ranges.filter((r) => !(r.name === part.name && r.start === part.start && r.end === part.end));
+		if (!used && left.length < ranges.length) saveSettings(accountId, { ranges: left });
+	}
+	return gone;
+}
+
+/** The habit and its Task by the ids a page names (a page from before the note was kept): those go, never a part of the day. */
+export function unstartNamed(accountId: string, habit: string, task: string | null, today: string): boolean {
 	const gone = !!trash(accountId, 'habit', habit, today);
 	if (task) trash(accountId, 'task', task, today);
-	if (gone && part) {
-		const used = listHabits(accountId, { archived: true }).some((h) => h.id !== habit && h.cue?.range?.trim().toLowerCase() === part.trim().toLowerCase());
-		const ranges = getSettings(accountId).ranges;
-		if (!used && ranges.some((r) => r.name === part)) saveSettings(accountId, { ranges: ranges.filter((r) => r.name !== part) });
-	}
 	return gone;
 }

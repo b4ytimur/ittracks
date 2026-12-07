@@ -94,6 +94,14 @@ To install it on your phone, open it in the browser and choose "Add to Home Scre
 
 Run it from a normal folder (not one reached through a symlink), so that Docker Desktop creates `./data` on your computer. Creating the folder first with `mkdir data` also works.
 
+Forgot your password? Set a new one on the server, in the folder with `docker-compose.yml`:
+
+```sh
+docker compose exec ittracks node scripts/set-password.mjs --reset <username>
+```
+
+It asks for the new password twice, without showing it, and signs that account out on every device; sign in again with the new one. Outside Docker, run `node scripts/set-password.mjs --reset <username>` in the app's folder. Where there is no terminal to ask in (a script, say), it reads the new password from the `ITTRACKS_NEW_PASSWORD` environment variable instead. The login page says the same under **Wrong username or password**. Only someone who can run commands on the server can do this, which is the point: there is no reset by email.
+
 Settings → Data → **Backups** writes a consistent copy of the whole database to a folder on the server every hour, 6 hours, day or week, and keeps the newest copies you ask for. In Docker the default folder is `/data/backups`, which is `./data/backups` next to `docker-compose.yml`; another drive has to be mounted into the container first. See [Private server: Data and backups](docs/private-server.md#data-and-backups).
 
 ### Example data

@@ -32,6 +32,7 @@ On **Habits**, open **⋯ → Add a template file**, or press **Add a template f
 - **Its plan starts on**, for a rotation, an interval or phases: today unless you pick another day, or press **Today**, **Tomorrow** or **Next Monday**. A later day starts it then. An earlier day puts you where the plan is now (the day a roster's Night 1 was, or a club plan's first Monday), and nothing before today counts.
 - **How it works**, folded, when the template has more to say: the rest of its description and the habit's own note, if the file brings one. Notes come from a stranger, so they show with raw HTML off.
 - **What it adds**: the habits inside it, what each Variant has in it, its Tasks and what they log, and the [packs](packs.md) that come with it (those the file names that you haven't taken). Undo takes them out again. A Task with the same name as one in your Library is yours, used as it is, unless you tick **Make separate Tasks**.
+- Each Task can change before it is added. Press its name to rename it: a name you already have in your Library uses your Task, as above. **Leave out** takes a Task you don't want out of every Variant, with the Tasks inside it that nothing else uses and a starting number only it was asked for; **Put back** brings it back. A Variant whose Tasks are all left out is still added and keeps its days, with nothing to fill in: you just tick it off, and **What it adds** says so on its row. The sentence and the list follow, so what you see is what is added.
 - Areas you don't have yet, with a box to add them, and **Remind me** when the template suggests a reminder and the habit has a time or part of the day. It is off until you tick it: a reminder is never turned on by itself.
 
 A program's habits are added all at once: if one can't go where the file puts it, nothing is added, and the message names the habit and what is wrong with it. Adding says what it added in the band (its habits inside, new Tasks, yours it used and the packs it brought) with Undo: what it made goes again, except a Task another habit uses by then. Anything can be changed on the habit's page afterwards.
@@ -39,6 +40,11 @@ A program's habits are added all at once: if one can't go where the file puts it
 ## The Gallery
 
 **Habits → Gallery** has ready-made habits: gym plans (Push Pull Legs, Beginner 5×5, Upper/Lower, full body, home bodyweight), running, walking, stretching, language practice, reading, instrument practice, meditation, journaling, gratitude, water, sleep on time, a morning routine, and habits to break (quit smoking, less social media, no added sugar).
+
+Open a template to see it as above, before anything is added, with two more things:
+
+- **Goes in**: the Area the habit goes in, picked from yours. The one the template suggests is picked at first; when you don't have it yet it is offered by name and adding makes it, the line under it says so. **None** keeps it out of every Area, and **+ New Area** makes one there and then, with Undo. Its Tasks go in the same Area, unless the file gives one its own.
+- **Add and change it**, beside the Add button: it adds the habit the same way, with Undo in the band, and opens the habit's page next, to set what the template doesn't ask about.
 
 Templates you keep (from a habit's **⋯ → Keep as a template** or the Share page) are at the top, under **Your templates**, newest first. Open one to add it again (a whole program adds all its habits at once), **Download the file** to send it to someone, or **Remove from your templates**: it goes at once, with Undo, and the habits you added from it stay. Kept templates are part of the full export in Settings, so they move with your data. Until you keep one, the Gallery says how.
 

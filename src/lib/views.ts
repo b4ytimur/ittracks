@@ -783,6 +783,16 @@ export function identityNames<V extends Pick<ViewSettings, 'defaults' | 'last' |
 	return { ...v, defaults: each(v.defaults), last: each(v.last), saved: v.saved.map((s) => ({ ...s, state: named(s.state) })) };
 }
 
+/**
+ * The other way, for a view a page hands back whole (a deleted view put back): an identity said by its sentence is kept
+ * by its id again, as an assistant keeps it, so rewording the identity later still finds the view's habits. One that
+ * is an id already, or a sentence no identity says, stays as it is.
+ */
+export function identityIdIn<S extends { identity?: unknown }>(s: S, identities: { id: string; statement: string }[]): S {
+	const hit = typeof s.identity === 'string' ? identities.find((i) => i.statement === s.identity) : undefined;
+	return hit ? { ...s, identity: hit.id } : s;
+}
+
 /** Two states show the same thing. */
 export function sameState(a: ViewState, b: ViewState): boolean {
 	return JSON.stringify(viewState.parse(a)) === JSON.stringify(viewState.parse(b));

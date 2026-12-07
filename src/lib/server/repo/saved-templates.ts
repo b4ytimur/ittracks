@@ -71,8 +71,10 @@ const removed = z.object({ id: z.string().uuid(), name: z.string().trim().min(1)
 export function putBackSavedTemplate(accountId: string, raw: unknown): { name: string } | { error: string } {
 	const r = removed.safeParse(raw);
 	if (!r.success) return { error: 'That template can’t be put back: what was sent isn’t one.' };
-	if (!templateFile.safeParse(r.data.file).success) return { error: 'That template can’t be put back: its file can’t be read.' };
+	// What goes back is the file as this server reads it, with its own name, never the text the browser sent.
+	const file = templateFile.safeParse(r.data.file);
+	if (!file.success) return { error: 'That template can’t be put back: its file can’t be read.' };
 	const at = new Date(r.data.createdAt);
-	restoreSavedTemplate(accountId, { id: r.data.id, accountId, name: r.data.name, file: r.data.file, createdAt: Number.isNaN(at.getTime()) ? new Date() : at });
-	return { name: r.data.name };
+	restoreSavedTemplate(accountId, { id: r.data.id, accountId, name: file.data.name, file: file.data, createdAt: Number.isNaN(at.getTime()) ? new Date() : at });
+	return { name: file.data.name };
 }

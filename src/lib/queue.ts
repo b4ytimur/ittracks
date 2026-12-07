@@ -48,19 +48,28 @@ export async function readAnswer(res: Response): Promise<Answer> {
 }
 
 const field = (fields: [string, string][], k: string) => fields.find(([f]) => f === k)?.[1];
+
+/** Actions that add to what is there instead of setting it: +1 toward a target. Every tap counts. */
+const ADDS = ['plus'];
+/** Does this action add to what is there (see ADDS)? */
+export const adds = (url: string) => ADDS.includes(url.split('?/')[1] ?? '');
+
 /**
  * Two actions with the same key replace each other: the same action on the same log, or on the
  * same habit and day for actions that name a habit (a day's log opened by its habit and date, so
  * one day's Done never replaces another day's), or on the same date for the day note.
  * An action that names a Slot (a swap, Pick another) replaces only itself on that Slot, so a swap
  * of another Slot in the same log is kept.
+ * An action that adds (a +1) never replaces another nor is replaced: given its id, its key is its own,
+ * so two taps made offline both count once they are sent.
  */
-export const keyOf = (q: Pick<Queued, 'url' | 'fields'>) => {
+export const keyOf = (q: Pick<Queued, 'url' | 'fields'> & { id?: string }) => {
 	const slot = field(q.fields, 'slot');
 	const habit = field(q.fields, 'habit');
 	const date = field(q.fields, 'date');
 	const what = field(q.fields, 'occurrence') ?? (habit !== undefined && date ? `${habit}|${date}` : habit) ?? date ?? '';
-	return q.url + '|' + what + (slot === undefined ? '' : `|${slot}`);
+	const key = q.url + '|' + what + (slot === undefined ? '' : `|${slot}`);
+	return q.id && adds(q.url) ? `${key}#${q.id}` : key;
 };
 
 /**
@@ -70,6 +79,28 @@ export const keyOf = (q: Pick<Queued, 'url' | 'fields'>) => {
  */
 export const ahead = (items: Queued[], q: Pick<Queued, 'url' | 'fields'>) =>
 	items.filter((x) => !x.refused && x.url.split('?')[0] === q.url.split('?')[0] && keyOf(x) !== keyOf(q)).map((x) => x.id);
+
+/**
+ * What waits for each log, by its occurrence: finished (a Done, a Skip, a log's save that finishes it), or taps
+ * toward its number (each +1 one more, a take-back one less). A +1 never finishes a log by itself: Today adds its
+ * taps to the row's number, and the row is done only once they reach the target.
+ * A refused one waits for someone to look at it, so the row shows what the server has.
+ */
+export function waitingOn(items: Queued[]): { finished: Set<string>; taps: Map<string, number> } {
+	const finished = new Set<string>();
+	const taps = new Map<string, number>();
+	for (const q of items) {
+		if (q.refused) continue;
+		const occ = field(q.fields, 'occurrence');
+		if (occ && adds(q.url)) taps.set(occ, (taps.get(occ) ?? 0) + (field(q.fields, 'by') === '-1' ? -1 : 1));
+		else if (occ && !q.url.includes('undo')) finished.add(occ);
+		else {
+			const m = q.url.match(/^\/log\/([^/?]+)/);
+			if (m && field(q.fields, 'payload')?.includes('"finish":true')) finished.add(m[1]);
+		}
+	}
+	return { finished, taps };
+}
 
 /**
  * The swaps of a log (its `?/swap` url) that wait to be sent, by Slot: the Task each Slot shows until they sync.

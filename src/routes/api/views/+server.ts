@@ -3,17 +3,31 @@ import { error, json } from '@sveltejs/kit';
 import { ActionError } from '#lib/server/core/actor.ts';
 import { listIdentities } from '#lib/server/repo/identities.ts';
 import { changeViews } from '#lib/server/views.ts';
-import { identityNames } from '#lib/views.ts';
+import { identityIdIn, identityNames } from '#lib/views.ts';
 import type { RequestHandler } from './$types';
+
+type Identities = ReturnType<typeof listIdentities>;
+
+/**
+ * A deleted view put back comes as the page had it, its identity said by the sentence: it is kept by the identity's id
+ * again, so a view an assistant made filters by the id as before.
+ */
+function asKept(raw: unknown, ids: Identities): unknown {
+	const b = raw as { op?: unknown; view?: { state?: unknown } } | null;
+	if (!b || b.op !== 'undelete' || !b.view?.state || typeof b.view.state !== 'object') return raw;
+	return { ...b, view: { ...b.view, state: identityIdIn(b.view.state as { identity?: unknown }, ids) } };
+}
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.account) error(401);
 	const raw = await request.json().catch(() => null);
 	try {
-		const r = changeViews(locals.account.id, raw);
-		// The pages read identities by their sentence, as their loads hand them over: a view an assistant made keeps the id.
 		const ids = listIdentities(locals.account.id);
-		return json({ ok: true, ...r, views: identityNames(r.views, ids), ...(r.previous ? { previous: identityNames(r.previous, ids) } : {}) });
+		const r = changeViews(locals.account.id, asKept(raw, ids));
+		// The pages read identities by their sentence, as their loads hand them over: a view an assistant made keeps the id.
+		// The views before a layout switch go back as they are kept, ids too: the page only sends them back for its Undo,
+		// which then puts back exactly what was there.
+		return json({ ok: true, ...r, views: identityNames(r.views, ids) });
 	} catch (e) {
 		if (e instanceof ActionError) error(400, e.message);
 		throw e;

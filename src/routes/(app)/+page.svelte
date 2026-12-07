@@ -8,12 +8,13 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { outbox } from '#lib/outbox.svelte.ts';
+	import { waitingOn } from '#lib/queue.ts';
 	import ViewSentence from '#lib/ViewSentence.svelte';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
 	import { inMyOrder, numberMenu, ownNumber, sentence, todayWords } from '#lib/view-words.ts';
 	import { saveLayout } from '#lib/viewclient.ts';
 	import { headlineKind, headlineText } from '#lib/engine/stats.ts';
-	import { isPartial, progressText } from '#lib/engine/progress.ts';
+	import { isPartial, meets, progressText } from '#lib/engine/progress.ts';
 	import { leftText, rollupDay, rollupText, type LeftOpen } from '#lib/engine/rollup.ts';
 	import { refreshAll } from '$app/navigation';
 	import { addDays, daysBetween } from '#lib/engine/dates.ts';
@@ -120,18 +121,28 @@
 
 	/** Actions taken offline, shown as done until they sync. */
 	let pending = $state<Record<string, 'done' | 'skipped'>>({});
-	/** Logs finished offline and still waiting in the outbox count as done here. */
+	/** What waits in the outbox for each log here: finished offline, or +1 taps not sent yet. */
+	const waiting = $derived(waitingOn(outbox.items));
+	/** A habit's one number with the taps that wait added: two taps offline on 3 of 8 glasses show 5 of 8. */
+	const shownProgress = (item: Item) => {
+		const p = item.progress;
+		const taps = item.occurrence ? (waiting.taps.get(item.occurrence.id) ?? 0) : 0;
+		if (p?.kind !== 'amount' || !taps) return p;
+		const step = p.step ?? defaultStep(p.type, p.unit, units());
+		return { ...p, value: Math.max(0, Math.round((p.value + taps * step) * 1000) / 1000) };
+	};
+	/**
+	 * Logs finished offline and still waiting in the outbox count as done here. A +1 waiting leaves its row open, so the
+	 * next tap can be made; the row is done once its waiting taps reach the target, as the server will make it.
+	 */
 	const queuedDone = $derived(
-		new Set(
-			outbox.items.flatMap((q) => {
-				if (q.refused) return [];
-				const occ = q.fields.find(([k]) => k === 'occurrence')?.[1];
-				if (occ && !q.url.includes('undo')) return [occ];
-				const m = q.url.match(/^\/log\/([^/?]+)/);
-				const p = q.fields.find(([k]) => k === 'payload')?.[1];
-				return m && p?.includes('"finish":true') ? [m[1]] : [];
+		new Set([
+			...waiting.finished,
+			...data.build.flatMap((b) => {
+				const p = b.occurrence && waiting.taps.get(b.occurrence.id) ? shownProgress(b) : null;
+				return p?.kind === 'amount' && !p.less && meets(p.value, p.target, false) ? [b.occurrence!.id] : [];
 			})
-		)
+		])
 	);
 	const statusOf = (o: { id: string; status: string }): string =>
 		pending[o.id] ?? (queuedDone.has(o.id) && isOpen(o.status) ? 'done' : o.status);
@@ -217,7 +228,12 @@
 	/** +1 from Today: count one more toward the target, with Undo taking that tap back. */
 	const plus = (occurrenceId: string, name: string) =>
 		queueable(`${name}`, {
-			onQueued: () => showToast(`Counted for ${name}. It will sync when you're back online.`),
+			// The row counts the tap at once ("5 of 8 glasses") and stays open for the next one.
+			onQueued: () => {
+				const item = data.build.find((b) => b.occurrence?.id === occurrenceId);
+				const p = item ? shownProgress(item) : null;
+				showToast(`Counted for ${name}${p ? `: ${progressText(p)}` : ''}. It will sync when you're back online.`);
+			},
 			after: (result) => {
 				if (result.type !== 'success') return;
 				const p = result.data?.plus as { value: number; target: number; unit: string; done: boolean; less?: boolean } | undefined;
@@ -645,6 +661,7 @@
 		const o = item.occurrence!;
 		const st = item.group ? groupNow(item).status : statusOf(o);
 		const g = item.group ? groupNow(item) : null;
+		const progress = shownProgress(item);
 		const open = r >= 2;
 		const says = r >= 1;
 		return [
@@ -653,7 +670,7 @@
 			st === 'due' && item.inProgress ? 'In progress' : null,
 			says && item.multiVariant ? o.variantName : null,
 			g?.total ? rollupText(g) : null,
-			says && item.progress && st !== 'skipped' && (st === 'due' || isPartial(item.progress)) ? progressText(item.progress) : null,
+			says && progress && st !== 'skipped' && (st === 'due' || isPartial(progress)) ? progressText(progress) : null,
 			shows(item.habitId, 'cue', r) && !cueListed(item) ? cueLine(item.cue) : says ? (item.cue.time ?? item.cue.range) : null,
 			headlineOf(item, false, r)
 		]

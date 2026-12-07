@@ -23,7 +23,7 @@ Each habit that is due has one control: the usual way to log it on the button, a
 | Button | Does |
 | --- | --- |
 | **Done** | A habit with nothing to fill in: marks it done. A habit with Tasks and **One-tap Done** on: logs your targets. One-tap Done comes before **Same as last** |
-| **+1**, **+5 min**, **+2.5 kg**… | A habit with one number to reach (glasses of water, minutes read): counts one step toward the target. The step is the field's **+/− step** |
+| **+1**, **+5 min**, **+2.5 kg**… | A habit with one number to reach (glasses of water, minutes read): counts one step toward the target. The step is the field's **+/− step**. Offline, each tap waits on its own and the row counts it at once, so two taps show two more and count two once they are sent |
 | **Log** | Opens the log screen |
 | **Same as last** | Copies your last log and finishes it, with Undo. A Task that log left empty stays empty. Shown when that log has values to repeat, or one tick; a log of only ticked steps (a morning and an evening dose) or of readings that start blank opens with **Log** instead |
 | **Resume** | A log you started and haven't finished |
@@ -47,7 +47,7 @@ Under Today's title are the date and how many of the day's habits are done. With
 
 ### A day a habit isn't due
 
-**Not due today** lists habits with nothing due today. Each has **Log**, which makes a log for today and opens it in full; a habit with nothing to fill in has **Done** instead, which logs it at once, with **Undo**. A habit with several Variants lists them behind **⋯**: "Log: Pieces" for one with Tasks, "Done: Rest" for one with nothing to fill in. The day is an extra: it shows on Today and in History, and it counts as a day done, as any log does, streak included. A log opened and left empty is no extra: the habit stays under **Not due today**, and the empty log goes when the day ends. Undo of an extra Done takes the day away again. A habit paused today has no Log: its pause says it isn't today. A rotation resting today also has **Start early**.
+**Not due today** lists habits with nothing due today. Each has **Log**, which makes a log for today and opens it in full; a habit with nothing to fill in has **Done** instead, which logs it at once, with **Undo**. A habit with several Variants lists them behind **⋯**: "Log: Pieces" for one with Tasks, "Done: Rest" for one with nothing to fill in. The day is an extra: it shows on Today and in History, and it counts as a day done, as any log does, streak included. A log opened and left empty is no extra: the habit stays under **Not due today**, and the empty log goes when the day ends. Undo of an extra Done takes the day away again, unless something is in it (a value, a note, a habit done inside a routine). A habit paused today has no Log: its pause says it isn't today. A rotation resting today also has **Start early**.
 
 **Tracking** works the same way: **Log** opens today's log in full, made when there is none.
 
