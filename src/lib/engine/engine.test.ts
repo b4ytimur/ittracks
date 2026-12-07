@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { dueOn, nextInRotation, type Done, type Rotation, type Schedule } from './schedule';
+import { dueOn, nextInRotation, turnOf, type Done, type Rotation, type Schedule } from './schedule';
+import { missedDays } from './unlogged';
 import { pickTask, type Candidate } from './fill';
 import { buildStreak, daysSinceSlip, longestRun } from './streak';
 
@@ -87,6 +88,53 @@ describe('rotation by Variant', () => {
 	it('a skip moves the rotation forward like a done', () => {
 		const h: Done[] = [{ date: MON, variantId: 'A', status: 'skipped' }];
 		expect(dueOn(wait, h, '2026-11-26')).toBe('B');
+	});
+
+	describe('a Variant that comes more than once (A, B, A, C)', () => {
+		const twice: Rotation = { ...wait, order: ['A', 'B', 'A', 'C'].map((variantId) => ({ variantId, restDays: 0 })) };
+		const done = (date: string, variantId: string): Done => ({ date, variantId, status: 'done' });
+
+		it('takes each turn in order, so the second A is followed by C', () => {
+			expect(dueOn(twice, [done(MON, 'A')], '2026-11-24')).toBe('B');
+			expect(dueOn(twice, [done(MON, 'A'), done('2026-11-24', 'B')], '2026-11-25')).toBe('A');
+			expect(dueOn(twice, [done(MON, 'A'), done('2026-11-24', 'B'), done('2026-11-25', 'A')], '2026-11-26')).toBe('C');
+			expect(dueOn(twice, [done(MON, 'A'), done('2026-11-24', 'B'), done('2026-11-25', 'A'), done('2026-11-26', 'C')], '2026-11-27')).toBe('A');
+		});
+
+		it('keeps the rest days of the turn taken', () => {
+			const rests: Rotation = { ...twice, order: [{ variantId: 'A', restDays: 0 }, { variantId: 'B', restDays: 0 }, { variantId: 'A', restDays: 3 }, { variantId: 'C', restDays: 0 }] };
+			expect(nextInRotation(rests, [done(MON, 'A'), done('2026-11-24', 'B'), done('2026-11-25', 'A')], '2026-11-26')).toEqual({ variantId: 'C', dueFrom: '2026-11-29' });
+		});
+
+		it('skipping ahead counts the turns missed before a log', () => {
+			const skipping: Rotation = { ...twice, onMiss: 'skip' };
+			// B was missed on the 24th, so the A on the 25th is the second A.
+			const h = [done(MON, 'A'), done('2026-11-25', 'A')];
+			expect(turnOf(skipping, h)).toBe(2);
+			expect(dueOn(skipping, h, '2026-11-26')).toBe('C');
+		});
+
+		it('a Variant that comes once is found by its id, as before', () => {
+			expect(turnOf(twice, [done(MON, 'C')])).toBe(3);
+			expect(turnOf(twice, [done(MON, 'gone')])).toBe(-1);
+			expect(turnOf(twice, [])).toBe(-1);
+		});
+
+		it('counts the misses of a waiting rotation from the turn taken', () => {
+			const rows = [
+				{ date: MON, status: 'done' as const, variantId: 'A' },
+				{ date: '2026-11-24', status: 'done' as const, variantId: 'B' },
+				{ date: '2026-11-25', status: 'done' as const, variantId: 'A' }
+			];
+			expect(missedDays(twice, rows, MON, '2026-11-26', '2026-11-27')).toEqual([
+				{ date: '2026-11-26', variantId: 'C' },
+				{ date: '2026-11-27', variantId: 'C' }
+			]);
+			expect(missedDays({ ...twice, onMiss: 'skip' }, rows, MON, '2026-11-26', '2026-11-27')).toEqual([
+				{ date: '2026-11-26', variantId: 'C' },
+				{ date: '2026-11-27', variantId: 'A' }
+			]);
+		});
 	});
 });
 

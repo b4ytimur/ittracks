@@ -19,6 +19,7 @@ export const load: PageServerLoad = ({ locals, params, cookies }) => {
 	const catalog = catalogFor(accountId, P);
 	const only = { habits: [h.id] };
 	return {
+		today,
 		habit: { id: h.id, name: h.name, direction: h.direction },
 		customized: !!custom,
 		items: itemsFor(cards, P, { catalog, stats: s, hidden, today, board: { range: '30d', filter: { areas: [], tags: [], habit: h.id, identity: null, direction: 'all' } } }),

@@ -73,3 +73,31 @@ describe('the card builder', () => {
 		expect(b).not.toContain('marked below');
 	});
 });
+
+describe('the habits a card can read, and its since date', () => {
+	const withArchived: Catalog = {
+		...catalog,
+		habits: [
+			{ id: 'h0', name: 'Stretch', direction: 'build', archived: true, areaId: null, hasCost: false, logged: 9 },
+			...catalog.habits,
+			{ id: 'h2', name: 'Walk', direction: 'build', archived: false, areaId: null, hasCost: false, logged: 1 }
+		]
+	};
+	const page = (initial: StatCard, today?: string) =>
+		render(CardBuilder, { props: { initial, catalog: withArchived, measures: [], hidden: [], board, today, onsave: () => {}, oncancel: () => {} } }).body.replace(/<!--.*?-->/g, '');
+	it('offers archived habits after the live ones, marked, so a card can read their history', () => {
+		const b = page(makeCard({ what: { source: 'outcomes' }, perLog: 'done' }));
+		const names = [...b.matchAll(/class="toggle" aria-pressed="(?:true|false)">([^<]+)<\/button>/g)].map((m) => m[1]);
+		const habits = names.filter((n) => ['Read', 'Walk', 'Stretch (archived)'].includes(n));
+		expect(habits).toEqual(['Read', 'Walk', 'Stretch (archived)']);
+		expect(names).not.toContain('Stretch');
+	});
+	it('keeps a card that names an archived habit, pressed', () => {
+		const b = page(makeCard({ what: { source: 'outcomes' }, perLog: 'done', filter: { habits: ['h0'] } }));
+		expect(b).toContain('aria-pressed="true">Stretch (archived)</button>');
+	});
+	it('takes the account’s today for the latest date since can be', () => {
+		const b = page(makeCard({ what: { source: 'outcomes' }, perLog: 'done', range: 'since:2026-01-01' }), '2026-03-04');
+		expect(b).toMatch(/type="date"[^>]*max="2026-03-04"/);
+	});
+});

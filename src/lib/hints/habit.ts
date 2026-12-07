@@ -21,6 +21,13 @@ export const HABIT_HINTS = {
 		'Set under Days when each Variant is due, or pick Rotate through Variants so they take turns.',
 		'Give a second Variant days of its own under Days.'
 	],
+	// A rotation's order, its own list of turns (ScheduleFields): + Turn lets a Variant come more than once. True of any
+	// rotation, by Variant or by week, with one turn or many. Retired once a turn is added.
+	'habit-rotation-order': [
+		'Press + Turn for another turn in the order: a Variant can come more than once in each round.',
+		'Add turns with + Turn; the same Variant can take two or more turns in one round.',
+		'Use + Turn when a Variant should come up more than once before the round starts again.'
+	],
 	// A Slot with number fields and no target yet.
 	'habit-targets': [
 		'Leave a target empty to log freely. With one, the day is done once you reach it.',

@@ -26,7 +26,13 @@ const data = (b: ReturnType<typeof board> | null, logged = 4) => ({
 	open: 'last',
 	suggested: [],
 	gallery: [],
-	templates: [{ id: 'overview', name: 'Overview', blurb: 'Done this week and more.' }],
+	templates: {
+		first: [{ id: 'overview', name: 'Overview', blurb: 'Done this week and more.' }],
+		more: [
+			{ id: 'gym', name: 'Gym', blurb: 'Sessions per week and more.', pack: { id: 'gym', name: 'Gym' } },
+			{ id: 'time', name: 'Time', blurb: 'Time per week and more.', like: 'Reading' }
+		]
+	},
 	logged
 });
 const html = (d: ReturnType<typeof data>) => render(Page, { props: { data: d as never } }).body.replace(/<!--.*?-->/g, '');
@@ -38,6 +44,18 @@ describe('the Stats page', () => {
 		expect(b).toContain('Done this week and more.');
 		expect(b).toMatch(/Or an empty board called/);
 		expect(b).not.toContain('No boards yet');
+	});
+	it('lists every template: those of packs you haven’t taken say they bring the pack, plain ones what replaced them', () => {
+		const b = html(data(null));
+		expect(b).toContain('More templates, from packs and in plain words');
+		expect(b).toMatch(/<strong>Gym<\/strong>[\s\S]*?Adds the Gym pack too\./);
+		expect(b).toMatch(/<strong>Time<\/strong>[\s\S]*?The plain version of Reading\./);
+	});
+	it('the board’s One habit lists archived habits after the live ones, marked', () => {
+		const d = data(board(2));
+		const withArchived = { ...d, catalog: { ...catalog, habits: [{ ...catalog.habits[0], id: 'h0', name: 'Stretch', archived: true }, ...catalog.habits] } };
+		const b = html(withArchived as typeof d);
+		expect(b).toMatch(/<option value="h1">Read<\/option>[\s\S]*<option value="h0">Stretch \(archived\)<\/option>/);
 	});
 	it('an empty board offers its first card where the cards would be', () => {
 		const b = html(data(board(0)));

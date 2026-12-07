@@ -1,6 +1,7 @@
 <script lang="ts">
 	// A note that saves itself a moment after you stop typing, and when you leave the page; offline it waits on this
-	// device and syncs later (the outbox). The day note and a routine's own note are this. It keeps the note it was
+	// device and syncs later (the outbox). The day note, a routine's own note and a habit's note on a past day not finished
+	// (the log screen, the day's row on Today) are this. It keeps the note it was
 	// opened for: what is typed is saved there, even when a save waiting is sent after the page moved on. A note for
 	// another day or routine is a new one ({#key} where it stands).
 	import { untrack, type Snippet } from 'svelte';
@@ -15,8 +16,11 @@
 		what,
 		placeholder,
 		rows = 3,
-		foot
+		foot,
+		value = $bindable(untrack(() => text)),
+		onsend
 	}: {
+		/** The note as it is kept now. */
 		text: string;
 		/** The form action that keeps it. */
 		url: string;
@@ -29,9 +33,12 @@
 		rows?: number;
 		/** What stands at the end of its status line (a link). */
 		foot?: Snippet;
+		/** What is typed, for a page that also sends it along with something else (a log's Finish). */
+		value?: string;
+		/** Each save, as it is sent: the text it keeps. */
+		onsend?: (text: string) => void;
 	} = $props();
 
-	let value = $state(untrack(() => text));
 	let saved = untrack(() => text);
 	/** Where it is kept, read once with the text it starts from. */
 	const target = untrack(() => ({ url, what, fields: fields.map(([k, v]) => [k, v] as [string, string]) }));
@@ -43,6 +50,7 @@
 		const now = value;
 		if (now === saved) return;
 		status = 'saving';
+		onsend?.(now);
 		const a = await send(target.url, [...target.fields, ['text', now]], target.what);
 		if (a.kind === 'refused') {
 			why = a.why;

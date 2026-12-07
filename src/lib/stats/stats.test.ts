@@ -16,7 +16,7 @@ import {
 	type Prepared
 } from './engine';
 import { emptyStats, makeCard, readStats, type StatCardInput } from './model';
-import { boardFrom, boardSeeds, galleryCards, habitCards, headlineOptions, startingBoards, suggestedCards, taskCards } from './auto';
+import { boardFrom, boardOffers, boardSeeds, galleryCards, habitCards, headlineOptions, seedById, startingBoards, suggestedCards, taskCards } from './auto';
 import { perLogChoices, statCtx } from './catalog';
 import { catalogOf } from './catalog-of';
 import { checkCard, checkStatsSettings } from '../rules/stats';
@@ -429,6 +429,22 @@ describe('auto cards and templates', () => {
 		expect(boardSeeds([]).map((x) => x.name)).toEqual(['Overview', 'Measures', 'Time', 'Numbers', 'Breaking habits']);
 		expect(boardSeeds(['gym', 'reading']).map((x) => x.name)).toEqual(['Overview', 'Numbers', 'Breaking habits', 'Gym', 'Reading']);
 		expect(boardFrom(boardSeeds(['gym']).find((x) => x.id === 'gym')!, P).cards[0].title).toBe('Sessions per week');
+	});
+
+	it('offers every board template: the plain ones a pack replaced, and those of packs not taken with their pack', () => {
+		const none = boardOffers([]);
+		expect(none.first.map((x) => x.name)).toEqual(boardSeeds([]).map((x) => x.name));
+		expect(none.more.map((x) => [x.name, x.pack?.name])).toEqual([
+			['Gym', 'Gym'],
+			['Reading', 'Reading'],
+			['Learner', 'Study']
+		]);
+		const gym = boardOffers(['gym']);
+		expect(gym.first.map((x) => x.name)).toContain('Gym');
+		expect(gym.more.find((x) => x.name === 'Measures')).toEqual(expect.objectContaining({ like: 'Gym' }));
+		expect(gym.more.some((x) => x.pack?.id === 'gym')).toBe(false);
+		// Every one of them is a template the server makes a board from.
+		for (const x of [...none.first, ...none.more, ...gym.more]) expect(seedById(x.id), x.id).toBeDefined();
 	});
 
 	it('never builds a card the rules would block', () => {

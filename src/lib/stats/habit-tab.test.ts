@@ -115,6 +115,9 @@ describe('tabMore: the title line ⋯', () => {
 		expect(tabMore(false, reset, copy)).toEqual([{ label: 'Copy these cards to a new board', onselect: copy }]);
 		expect(tabMore(true, reset, copy).map((w) => w.label)).toEqual(['Back to the automatic cards', 'Copy these cards to a new board']);
 	});
+	it('opens Insights about this habit first, when given its address', () => {
+		expect(tabMore(false, () => {}, undefined, '/stats/insights?habit=h1')).toEqual([{ label: 'Insights: ask about this habit', href: '/stats/insights?habit=h1' }]);
+	});
 });
 
 describe('cardAdded: the line New card posts', () => {

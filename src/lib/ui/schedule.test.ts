@@ -1,6 +1,6 @@
 // The schedule editor's rules, shared by the habit's own schedule and each of its phases.
 import { describe, expect, it } from 'vitest';
-import { addPhase, dependsOnLogs, fitVariants, nextDays, nextVariantName, phaseDates, plainOfKind, removePhase, savedPlain, type PhaseRow } from './schedule';
+import { addPhase, dependsOnLogs, fitVariants, idleVariants, nextDays, nextTurn, nextVariantName, phaseDates, plainOfKind, rejoined, removePhase, savedPlain, withTurn, type PhaseRow } from './schedule';
 import { describeAsks, describeSchedule } from '../describe';
 import type { ScheduleForm } from '../forms';
 
@@ -15,17 +15,53 @@ describe('schedule editor', () => {
 		expect(plainOfKind('weekly', null, [A], '2026-11-01')).toEqual({ kind: 'weekly', days: { '0': 'a', '2': 'a', '4': 'a' } });
 	});
 
-	it('keeps only Variants the habit has; a rotation follows the habit\'s order', () => {
-		expect(fitVariants({ kind: 'weekly', days: { '0': 'a', '1': 'gone' } }, [A, B], true)).toEqual({ kind: 'weekly', days: { '0': 'a' } });
-		expect(fitVariants({ kind: 'frequency', times: 2, period: 'week', variantId: 'gone' }, [A, B], true)).toMatchObject({ variantId: 'a' });
+	it('keeps only Variants the habit has; a rotation keeps its own order', () => {
+		expect(fitVariants({ kind: 'weekly', days: { '0': 'a', '1': 'gone' } }, [A, B])).toEqual({ kind: 'weekly', days: { '0': 'a' } });
+		expect(fitVariants({ kind: 'frequency', times: 2, period: 'week', variantId: 'gone' }, [A, B])).toMatchObject({ variantId: 'a' });
 		const rot = { kind: 'rotation' as const, step: 'variant' as const, onMiss: 'wait' as const, weekdays: [3], start: '2026-11-01', order: [{ variantId: 'b', restDays: 2 }] };
-		// The habit's own rotation goes through every Variant; a phase's keeps the ones it picked.
-		expect(fitVariants(rot, [A, B], true)).toMatchObject({ weekdays: [3], order: [{ variantId: 'a', restDays: 1 }, { variantId: 'b', restDays: 2 }] });
+		// The order is the rotation's own: the Variant list's order and the Variants with no turn leave it as it is.
+		expect(fitVariants(rot, [A, B])).toEqual(rot);
 		// Saved, a rotation by Variant has no weekdays; the editor keeps them for switching to weeks.
-		expect(savedPlain(rot, [A, B], true)).toMatchObject({ weekdays: [] });
-		expect(savedPlain({ ...rot, step: 'week', weekdays: [4, 0] }, [A, B], true)).toMatchObject({ weekdays: [0, 4] });
-		expect(fitVariants(rot, [A, B], false)).toMatchObject({ order: [{ variantId: 'b', restDays: 2 }] });
-		expect(fitVariants({ ...rot, order: [{ variantId: 'gone', restDays: 0 }] }, [A, B], false)).toMatchObject({ order: [{ variantId: 'a', restDays: 1 }] });
+		expect(savedPlain(rot, [A, B])).toMatchObject({ weekdays: [] });
+		expect(savedPlain({ ...rot, step: 'week', weekdays: [4, 0] }, [A, B])).toMatchObject({ weekdays: [0, 4] });
+		// Only the turns of a Variant that is gone go; never all of them.
+		expect(fitVariants({ ...rot, order: [{ variantId: 'gone', restDays: 0 }] }, [A, B])).toMatchObject({ order: [{ variantId: 'a', restDays: 0 }] });
+	});
+
+	it('keeps an order made elsewhere, a Variant there twice included, through every save', () => {
+		const C = { id: 'c', name: 'Easy' };
+		const order = ['a', 'b', 'a', 'c'].map((variantId, i) => ({ variantId, restDays: i }));
+		const rot = { kind: 'rotation' as const, step: 'variant' as const, onMiss: 'skip' as const, weekdays: [], start: '2026-11-01', order };
+		// Listed C, B, A in the editor, the rotation still goes A, B, A, C.
+		expect(savedPlain(rot, [C, B, A])).toEqual(rot);
+		// B archived: its turn goes, the rest stand in their order.
+		expect(fitVariants(rot, [A, C])).toMatchObject({ order: [order[0], order[2], order[3]] });
+	});
+
+	it('adds a turn: a Variant with none first, then the one after the last turn, resting as the last does', () => {
+		const C = { id: 'c', name: 'Easy' };
+		expect(idleVariants([{ variantId: 'a', restDays: 1 }], [A, B, C])).toEqual([B, C]);
+		expect(nextTurn([{ variantId: 'a', restDays: 2 }], [A, B, C])).toEqual({ variantId: 'b', restDays: 2 });
+		// Every Variant has a turn: A, B goes on with A.
+		expect(nextTurn([{ variantId: 'a', restDays: 1 }, { variantId: 'b', restDays: 3 }], [A, B])).toEqual({ variantId: 'a', restDays: 3 });
+		expect(nextTurn([], [A, B])).toEqual({ variantId: 'a', restDays: 1 });
+	});
+
+	it('gives a Variant added to the habit a turn at the end of its rotation, once', () => {
+		const rot = { kind: 'rotation' as const, step: 'variant' as const, onMiss: 'wait' as const, weekdays: [], start: '2026-11-01', order: [{ variantId: 'a', restDays: 2 }] };
+		expect(withTurn(rot, 'b')).toMatchObject({ order: [{ variantId: 'a', restDays: 2 }, { variantId: 'b', restDays: 2 }] });
+		expect(withTurn(rot, 'a')).toBe(rot);
+		const weekly = { kind: 'weekly' as const, days: { '0': 'a' } };
+		expect(withTurn(weekly, 'b')).toBe(weekly);
+	});
+
+	it('gives a Variant added while another kind was picked a turn when the rotation comes back, and leaves out one left out', () => {
+		const C = { id: 'c', name: 'Easy' };
+		const D = { id: 'd', name: 'Long' };
+		const rot = { kind: 'rotation' as const, step: 'variant' as const, onMiss: 'wait' as const, weekdays: [], start: '2026-11-01', order: [{ variantId: 'a', restDays: 2 }] };
+		// B was there and had no turn on purpose; C and D came since, in the habit's order.
+		expect(rejoined(rot, ['a', 'b'], [A, B, C, D])).toMatchObject({ order: [{ variantId: 'a', restDays: 2 }, { variantId: 'c', restDays: 2 }, { variantId: 'd', restDays: 2 }] });
+		expect(rejoined(rot, ['a', 'b'], [A, B])).toBe(rot);
 	});
 
 	it('adds a phase that runs on with no end, giving the one before it a length', () => {
@@ -120,6 +156,16 @@ describe('schedule editor', () => {
 		expect(dependsOnLogs(rot)).toBe(true);
 		expect(dependsOnLogs(weekly)).toBe(false);
 		expect(dependsOnLogs({ kind: 'phases', start: '2026-12-07', phases: [{ length: null, unit: 'week', schedule: rot }] })).toBe(true);
+		// A Variant with two turns: the plan ahead goes A, B, A, then the turn after the second A.
+		const twice = { ...rot, order: ['a', 'b', 'a', 'c'].map((variantId) => ({ variantId, restDays: 0 })) };
+		expect(nextDays(twice, '2026-12-07', 5)?.map((d) => d.variantId)).toEqual(['a', 'b', 'a', 'c', 'a']);
+	});
+
+	it('says a rotation by its Variants, and its turns when one comes more than once', () => {
+		const rot = { kind: 'rotation' as const, step: 'variant' as const, onMiss: 'wait' as const, weekdays: [], start: '2026-12-07', order: [{ variantId: 'a', restDays: 1 }, { variantId: 'b', restDays: 1 }] };
+		expect(describeSchedule(rot)).toBe('Rotation of 2 Variants with rest days');
+		expect(describeSchedule({ ...rot, order: [...rot.order, { variantId: 'a', restDays: 2 }] })).toBe('Rotation of 2 Variants in 3 turns with rest days');
+		expect(describeSchedule({ ...rot, step: 'week', weekdays: [0], order: rot.order.slice(0, 1) })).toBe('Rotates weekly through 1 Variant');
 	});
 
 	it('says common weekly sets the way the quick buttons name them', () => {

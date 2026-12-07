@@ -42,7 +42,8 @@
 		csv,
 		headlines = [],
 		onheadline,
-		onclearfilter
+		onclearfilter,
+		today
 	}: {
 		items: Item[];
 		where: { board: string } | { habit: string };
@@ -64,6 +65,8 @@
 		onheadline?: (card: StatCard, title: string) => void;
 		/** The page's Filter cleared, offered on a card that is empty with it on (a board). */
 		onclearfilter?: () => void;
+		/** The account's today, for the builder's since date; the device's date when left out. */
+		today?: string;
 	} = $props();
 
 	let building = $state<StatCard | null>(null);
@@ -180,12 +183,12 @@
 		const at = where; // The band outlives this board, so its Undo keeps where it was.
 		const card = $state.snapshot(item.card) as StatCard;
 		// The number Today showed from it goes with it, and comes back with the Undo.
-		const today = 'habit' in at && headlines.includes(card.id);
+		const onToday = 'habit' in at && headlines.includes(card.id);
 		const r = await op({ op: 'card.delete', where: at, id: card.id });
 		if (r)
-			showToast(`Removed “${title}”${today ? ', and Today shows the usual number again' : ''}`, async () => {
+			showToast(`Removed “${title}”${onToday ? ', and Today shows the usual number again' : ''}`, async () => {
 				if (!(await op({ op: 'card.save', where: at, card, index }))) return false;
-				return !today || 'board' in at || !!(await op({ op: 'headline', habit: at.habit, card }));
+				return !onToday || 'board' in at || !!(await op({ op: 'headline', habit: at.habit, card }));
 			});
 	}
 	async function reorder(order: string[], said: string) {
@@ -282,14 +285,14 @@
 
 {#if building}
 	<dialog class="card-settings" aria-label="A new card" onclose={leaveBuilder} {@attach (d) => (d as HTMLDialogElement).showModal()}>
-		<CardBuilder initial={building} {catalog} {measures} {hidden} {board} {saving} filtered={boardFiltered} pageWord={tab ? 'Same as this tab' : 'Same as the board'} onsave={save} oncancel={leaveBuilder} ondraft={(d) => (draft = d)} />
+		<CardBuilder initial={building} {catalog} {measures} {hidden} {board} {saving} {today} filtered={boardFiltered} pageWord={tab ? 'Same as this tab' : 'Same as the board'} onsave={save} oncancel={leaveBuilder} ondraft={(d) => (draft = d)} />
 	</dialog>
 {/if}
 
 {#if settings}
 	{@const s = settings}
 	<dialog class="card-settings" aria-label="All settings of {titleOf(s.was)}" onclose={() => (settings = null)} {@attach (d) => (d as HTMLDialogElement).showModal()}>
-		<CardBuilder live initial={s.card} {catalog} {measures} {hidden} {board} {problem} filtered={boardFiltered} pageWord={tab ? 'Same as this tab' : 'Same as the board'} onsave={(card) => saveSettings(s, card)} oncancel={() => (settings = null)} />
+		<CardBuilder live initial={s.card} {catalog} {measures} {hidden} {board} {problem} {today} filtered={boardFiltered} pageWord={tab ? 'Same as this tab' : 'Same as the board'} onsave={(card) => saveSettings(s, card)} oncancel={() => (settings = null)} />
 	</dialog>
 {/if}
 

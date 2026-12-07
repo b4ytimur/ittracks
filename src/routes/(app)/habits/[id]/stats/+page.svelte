@@ -75,13 +75,13 @@
 		hint={data.customized ? 'Your own cards' : 'Made from what it logs'}
 		add={{ label: 'New card', onclick: () => (adding = true) }}
 		addHidden={adding}
-		more={tabMore(data.customized, reset, data.items.length ? copyToBoard : undefined)}
+		more={tabMore(data.customized, reset, data.items.length ? copyToBoard : undefined, `/stats/insights?habit=${data.habit.id}`)}
 	/>
 	<RecordTabs habit={data.habit.id} at="stats" />
 
 	<TodayNumber habit={data.habit.name} choices={today.choices} value={today.value} onpick={pickToday} />
 
-	<Hint id={['stats-words', 'stats-tab-today']} when={data.items.length > 0 && !adding} />
+	<Hint id={['stats-words', 'stats-tab-today', 'stats-insights']} when={data.items.length > 0 && !adding} />
 
 	<CardGrid
 		items={data.items}
@@ -94,6 +94,7 @@
 		gallery={data.gallery}
 		bind:adding
 		csv={(id) => `/stats/export?habit=${data.habit.id}&card=${id}`}
+		today={data.today}
 		headlines={data.headline && !row ? [data.headline.id] : []}
 		onheadline={headline}
 	/>

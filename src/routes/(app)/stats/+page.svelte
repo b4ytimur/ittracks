@@ -2,11 +2,12 @@
 	import { ex } from '#lib/turn.svelte.ts';
 	import { tick } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
-	import { showToast } from '#lib/toast.svelte.ts';
+	import { showError, showToast } from '#lib/toast.svelte.ts';
 	import { hintNow } from '#lib/hints.ts';
 	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
-	import { boardSaid, copyName, filtersOn } from '#lib/stats/boards.ts';
-	import { statsOp, undoOp } from '#lib/stats/client.ts';
+	import { boardSaid, copyName, filtersOn, habitPick, liveFirst } from '#lib/stats/boards.ts';
+	import { addBoard, putBoardBack, sameBoard, statsOp, unaddBoard, undoOp } from '#lib/stats/client.ts';
+	import type { BoardOffer } from '#lib/stats/auto.ts';
 	import { newId, RANGES, rangeLabel, type BoardFilter } from '#lib/stats/model.ts';
 	import { sinceReady } from '#lib/stats/builder-words.ts';
 	import BoardTabs from '#lib/stats/ui/BoardTabs.svelte';
@@ -111,16 +112,48 @@
 		sinceTyped = true;
 	}
 
-	async function addBoard(template: string | null) {
-		const r = await op({ op: 'board.add', template, name: template ? undefined : boardName.trim() || 'New board' });
-		if (r?.id) {
-			retireHint('stats-boards-menu');
-			boardName = '';
-			await goto(`?board=${r.id}`);
-			newBoard = false;
-			// An empty board opens its card picker; Close leaves the title line's New card.
-			if (!template) adding = true;
+	/** A board from a template, or an empty one by its name (addBoard in client.ts, with the pack a template may bring).
+	 *  One Undo takes the board away, and the pack with it. */
+	let making = $state(false);
+	async function makeBoard(t: BoardOffer | null) {
+		if (making) return;
+		making = true;
+		const from = board?.id ?? null;
+		const name = t ? t.name : boardName.trim() || 'New board';
+		const r = await addBoard(t, name);
+		making = false;
+		if (!r.ok) {
+			// A pack taken in on the way changed the page, whether it went back or stays.
+			if (r.took) await refreshAll().catch(() => {});
+			showError(r.error, () => void makeBoard(t));
+			if (r.packStays) showError(r.packStays);
+			return;
 		}
+		const { id, pack } = r;
+		await refreshAll().catch(() => {});
+		retireHint('stats-boards-menu');
+		boardName = '';
+		await goto(`?board=${id}`);
+		newBoard = false;
+		// An empty board opens its card picker; Close leaves the title line's New card.
+		if (!t) adding = true;
+		// The board as it was made: cards added or anything changed since don't go without a way back.
+		const made = data.board?.id === id ? $state.snapshot(data.board) : null;
+		showToast(pack ? `Added the board “${name}”, and the ${pack.name} pack with it.` : `Added the board “${name}”.`, async () => {
+			const u = await unaddBoard(id, pack);
+			if (!u.ok) return u.error;
+			await goto(from ? `/stats?board=${from}` : '/stats');
+			// The board is gone either way; a pack that can't go back stays, and the band says why.
+			if (u.packStays) showError(`Took the board “${name}” away. ${u.packStays}`);
+			const gone = u.gone;
+			if (gone && !sameBoard(gone.board, made))
+				showToast(`Deleted the board “${gone.board.name}”, with its changes since it was added.`, async () => {
+					const back = await putBoardBack(gone, u.packBack && pack ? pack.id : null);
+					if (back === true) await goto(`/stats?board=${gone.board.id}`);
+					return back;
+				});
+			return true;
+		});
 	}
 	/** A copy of this board with its cards, right after it; its Undo takes the copy away. */
 	async function copyBoard() {
@@ -171,12 +204,23 @@
 	]);
 	/** The title line's ⋯: what reaches past this board. */
 	const more: Way[] = [
+		{ label: 'Insights: ask your logs a question', href: '/stats/insights' },
 		{ label: 'Download every log as CSV', href: '/stats/export?all=1', download: true },
 		{ label: 'Your measures', href: '/settings#measures' }
 	];
 </script>
 
 <svelte:head><title>Stats · ittracks</title></svelte:head>
+
+{#snippet template(t: BoardOffer)}
+	<li>
+		<button type="button" class="tpl" aria-busy={making} onclick={() => makeBoard(t)}>
+			<strong>{t.name}</strong>
+			<span class="muted meta">{t.blurb}</span>
+			{#if t.pack}<span class="meta">Adds the {t.pack.name} pack too.</span>{:else if t.like}<span class="meta">The plain version of {t.like}.</span>{/if}
+		</button>
+	</li>
+{/snippet}
 
 {#snippet newBoardPanel(first: boolean)}
 	<section class="card new" aria-labelledby="new-board-title">
@@ -189,16 +233,16 @@
 			{first ? 'A board is a page of cards, each reading your logs one way. ' : ''}Start from a template, made from the habits and Tasks you already have, or start empty.
 		</p>
 		<ul class="list templates">
-			{#each data.templates as t (t.id)}
-				<li>
-					<button type="button" class="tpl" onclick={() => addBoard(t.id)}>
-						<strong>{t.name}</strong>
-						<span class="muted meta">{t.blurb}</span>
-					</button>
-				</li>
-			{/each}
+			{#each data.templates.first as t (t.id)}{@render template(t)}{/each}
 		</ul>
-		<form class="row" onsubmit={(e) => (e.preventDefault(), addBoard(null))}>
+		{#if data.templates.more.length}
+			<!-- The rest: plain ones a pack of yours replaced, and those of packs you haven't taken, which bring their pack. -->
+			<p class="muted meta more-label" id="more-templates">More templates, from packs and in plain words</p>
+			<ul class="list templates" aria-labelledby="more-templates">
+				{#each data.templates.more as t (t.id)}{@render template(t)}{/each}
+			</ul>
+		{/if}
+		<form class="row" onsubmit={(e) => (e.preventDefault(), makeBoard(null))}>
 			<label class="grow">Or an empty board called <input bind:value={boardName} maxlength="40" placeholder={ex('board')} /></label>
 			<button>Create</button>
 		</form>
@@ -262,7 +306,8 @@
 						One habit
 						<select value={board.filter.habit ?? ''} onchange={(e) => setFilter({ habit: (e.currentTarget as HTMLSelectElement).value || null })}>
 							<option value="">Every habit</option>
-							{#each data.catalog.habits.filter((h) => !h.archived) as h (h.id)}<option value={h.id}>{h.name}</option>{/each}
+							<!-- Archived ones after the live ones: a board can still read their history. -->
+							{#each liveFirst(data.catalog.habits) as h (h.id)}<option value={h.id}>{habitPick(h)}</option>{/each}
 						</select>
 					</label>
 					{#if data.catalog.identities.length}
@@ -311,7 +356,7 @@
 		{/if}
 
 		<!-- Above the cards, so not while the picker stands there with its own; the picker's waits for the tour. -->
-		<Hint id={drillable ? ['stats-words', 'stats-drill'] : ['stats-words']} when={!touring && !adding && board.cards.length > 0} />
+		<Hint id={drillable ? ['stats-words', 'stats-drill', 'stats-insights'] : ['stats-words', 'stats-insights']} when={!touring && !adding && board.cards.length > 0} />
 
 		<CardGrid
 			items={data.items}
@@ -324,6 +369,7 @@
 			gallery={data.gallery}
 			bind:adding
 			hints={!touring}
+			today={data.today}
 			{csv}
 			onclearfilter={clearFilter}
 		/>
@@ -343,6 +389,9 @@
 	}
 	.templates li + li {
 		margin-top: 0;
+	}
+	.more-label {
+		margin: 0 0 var(--space-inline);
 	}
 	.tpl {
 		width: 100%;

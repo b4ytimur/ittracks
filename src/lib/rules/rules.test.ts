@@ -158,6 +158,18 @@ describe('habit rules', () => {
 		expect(checkHabit(h).errors[0].path).toBe('schedule');
 	});
 
+	it('S7: a Variant with no turn in the rotation warns; one with two turns is fine', () => {
+		const h: HabitForm = {
+			...base(),
+			schedule: { kind: 'rotation', step: 'variant', order: [{ variantId: V, restDays: 1 }, { variantId: V, restDays: 2 }], onMiss: 'wait', weekdays: [], start: '2026-11-01' }
+		};
+		expect(checkHabit(h).warnings).toEqual([]);
+		h.variants.push({ id: H, name: 'B', slots: [] });
+		const r = checkHabit(h);
+		expect(r.errors).toEqual([]);
+		expect(r.warnings.map((w) => w.reason)).toEqual(['A Variant takes no turn in the rotation, so it never comes up. Give it a turn, or remove it']);
+	});
+
 	it('P1-P3: phases after one with no end are refused, weekly rotations need days, unused Variants warn', () => {
 		const daily = { kind: 'weekly' as const, days: { '0': V } };
 		const h: HabitForm = {

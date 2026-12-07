@@ -110,9 +110,18 @@ export const load: PageServerLoad = ({ locals, cookies, url, request }) => {
 		/** Habits with nothing to fill in: Done logs them on such a day without opening a log. */
 		plain: extra.plain,
 		/** On a past day, the logs that hold something already, missed or not: they keep their Variant, so no other is offered. */
-		logged: past ? loaded.build.filter((b) => b.multiVariant && b.occurrence && hasLog(b.occurrence.id)).map((b) => b.occurrence!.id) : []
+		logged: past ? loaded.build.filter((b) => b.multiVariant && b.occurrence && hasLog(b.occurrence.id)).map((b) => b.occurrence!.id) : [],
+		/** On a past day, each log's note by its id, to add to or change from its row (the log's ?/note keeps it, its status as it is). */
+		notes: past ? notesOf(loaded.build.flatMap((b) => (b.occurrence ? [b.occurrence.id] : []))) : {}
 	};
 };
+
+/** The notes these logs hold, by log; a log with none is left out. */
+function notesOf(ids: string[]): Record<string, string> {
+	if (!ids.length) return {};
+	const rows = db.select({ id: occurrence.id, notes: occurrence.notes }).from(occurrence).where(inArray(occurrence.id, ids)).all();
+	return Object.fromEntries(rows.flatMap((r) => (r.notes?.trim() ? [[r.id, r.notes] as const] : [])));
+}
 
 export interface DaySlip {
 	id: string;

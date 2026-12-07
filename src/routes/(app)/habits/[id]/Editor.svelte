@@ -13,7 +13,7 @@
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
 	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
-	import type { HintId } from '#lib/hints.ts';
+	import { hintNow, type HintId } from '#lib/hints.ts';
 	import { myCurrency } from '#lib/detail/currency.ts';
 	import { page } from '$app/state';
 	import { deleteHere, goneAt } from '#lib/undelete.ts';
@@ -46,7 +46,7 @@
 	import ScheduleFields from '#lib/ui/ScheduleFields.svelte';
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
-	import { addPhase, dependsOnLogs, fitVariants, isPlainKind, nextDays, nextVariantName, phaseDates, plainOfKind, removePhase, savedPlain, type PhaseRow } from '#lib/ui/schedule.ts';
+	import { addPhase, dependsOnLogs, fitVariants, isPlainKind, nextDays, nextVariantName, phaseDates, plainOfKind, removePhase, savedPlain, withTurn, type PhaseRow } from '#lib/ui/schedule.ts';
 	import type { Issue } from '#lib/rules/core.ts';
 	import { blocked } from '#lib/rules/core.ts';
 	import { checkHabit, habitPast, habitRules } from '#lib/rules/habit.ts';
@@ -108,27 +108,31 @@
 	const savedSchedule = untrack(() => data.habit.schedule);
 	const savedStart = untrack(() => data.habit.startDate);
 	let kind = $state<ScheduleForm['kind']>(s0?.kind ?? 'interval');
+	/** A rotation's turns of Variants the habit no longer has go as it opens, so each turn shows one it has. Its own order stays. */
+	const turnsFit = (s: PlainScheduleForm): PlainScheduleForm => (s.kind === 'rotation' ? fitVariants(s, untrack(() => data.habit.variants)) : s);
 	/**
 	 * The schedule with days of its own (weekdays, N a week, every N days, a rotation). While
 	 * phases, a group or following is picked it keeps the last one, which a first phase starts from.
 	 */
 	let plain = $state<PlainScheduleForm>(
 		untrack(() =>
-			s0 && isPlainKind(s0.kind)
-				? (({ rollup: _, ...rest }) => rest)(s0 as PlainScheduleForm & { rollup?: unknown }) as PlainScheduleForm
-				: s0?.kind === 'phases'
-					? structuredClone(s0.phases[0].schedule)
-					: { kind: 'interval', every: 1, start: savedStart, variantId: data.habit.variants[0]?.id ?? '' }
+			turnsFit(
+				s0 && isPlainKind(s0.kind)
+					? (({ rollup: _, ...rest }) => rest)(s0 as PlainScheduleForm & { rollup?: unknown }) as PlainScheduleForm
+					: s0?.kind === 'phases'
+						? structuredClone(s0.phases[0].schedule)
+						: { kind: 'interval', every: 1, start: savedStart, variantId: data.habit.variants[0]?.id ?? '' }
+			)
 		)
 	);
 	/** Phases: schedules one after another, from `phasesStart`. */
 	let phaseKey = 0;
 	let phasesStart = $state(s0?.kind === 'phases' ? s0.start : savedStart);
-	let phases = $state<PhaseRow[]>(s0?.kind === 'phases' ? s0.phases.map((p) => ({ ...structuredClone(p), key: `p${phaseKey++}` })) : []);
+	let phases = $state<PhaseRow[]>(s0?.kind === 'phases' ? s0.phases.map((p) => ({ ...structuredClone(p), schedule: turnsFit(structuredClone(p.schedule)), key: `p${phaseKey++}` })) : []);
 	/** Picking phases for the first time: one week of the schedule set so far, then the same from then on, to change. */
 	$effect(() => {
 		if (kind === 'phases' && untrack(() => phases.length === 0)) {
-			const first = fitVariants($state.snapshot(plain), untrack(() => h.variants), true);
+			const first = fitVariants($state.snapshot(plain), untrack(() => h.variants));
 			phases = addPhase([{ key: `p${phaseKey++}`, length: 1, unit: 'week', schedule: first }], `p${phaseKey++}`, first);
 		}
 	});
@@ -220,7 +224,7 @@
 		else if (v < plain.start) plain.start = (scheduleStartBy(plain as Schedule, v) as { start: string }).start;
 	}
 
-	/** The Schedule as it will be saved, with only Variants the habit has. Rotations follow the Variant order. */
+	/** The Schedule as it will be saved, with only Variants the habit has. A rotation keeps its own order of turns. */
 	const schedule = $derived.by((): ScheduleForm | null => {
 		if (h.direction === 'break') return null;
 		const ids = new Set(h.variants.map((v) => v.id));
@@ -229,7 +233,7 @@
 				return tidyPhases({
 					kind,
 					start: phasesStart,
-					phases: phases.map(({ key: _, ...p }) => ({ ...p, schedule: savedPlain(p.schedule, h.variants, false) })),
+					phases: phases.map(({ key: _, ...p }) => ({ ...p, schedule: savedPlain(p.schedule, h.variants) })),
 					...routineRule
 				});
 			case 'group':
@@ -241,7 +245,7 @@
 					parent?.variants.map((v) => v.id)
 				);
 			default:
-				return { ...savedPlain(plain, h.variants, true), ...routineRule };
+				return { ...savedPlain(plain, h.variants), ...routineRule };
 		}
 	});
 	/** The routine and this habit each go through Variants on their own, so their days can drift apart. */
@@ -455,11 +459,22 @@
 	function duplicateVariant(vi: number) {
 		const v = h.variants[vi];
 		const letter = nextVariantName(variantNames());
+		const id = crypto.randomUUID();
 		h.variants.splice(vi + 1, 0, {
-			id: crypto.randomUUID(),
+			id,
 			name: `${v.name} copy`.slice(0, 120) || letter,
 			slots: v.slots.map((x) => ({ ...structuredClone($state.snapshot(x)), id: crypto.randomUUID() }))
 		});
+		joinRotation(id);
+	}
+	/**
+	 * A rotation has its own order of turns, apart from the Variant list. A Variant added to the habit takes a turn at
+	 * the end of the habit's own rotation (a phase's rotation keeps the turns it has); one removed leaves every order.
+	 */
+	const joinRotation = (id: string) => untrack(() => (plain = withTurn($state.snapshot(plain), id)));
+	function leaveRotations() {
+		if (plain.kind === 'rotation') plain = fitVariants($state.snapshot(plain), h.variants);
+		for (const p of phases) if (p.schedule.kind === 'rotation') p.schedule = fitVariants($state.snapshot(p.schedule), h.variants);
 	}
 
 	/**
@@ -485,14 +500,18 @@
 	function removeVariant(v: HabitForm['variants'][number]) {
 		if (usedVariant(v.id)) archivedVariants.push($state.snapshot(v) as typeof v);
 		h.variants = h.variants.filter((x) => x.id !== v.id);
+		leaveRotations();
 	}
 	function bringBack(v: HabitForm['variants'][number]) {
 		archivedVariants = archivedVariants.filter((x) => x.id !== v.id);
 		h.variants.push($state.snapshot(v) as typeof v);
+		joinRotation(v.id);
 	}
 
 	function addVariant() {
-		h.variants.push({ id: crypto.randomUUID(), name: nextVariantName(variantNames()), slots: [] });
+		const id = crypto.randomUUID();
+		h.variants.push({ id, name: nextVariantName(variantNames()), slots: [] });
+		joinRotation(id);
 	}
 
 	/** Slots whose numbers are open. One just added is. */
@@ -930,6 +949,12 @@
 	});
 	/** The days bring up only one of several Variants. */
 	const variantsIdle = $derived(h.variants.length > 1 && !!schedule && kind !== 'group' && variantsIn(schedule as Schedule).length < 2);
+	/** Its hint stands at the top of What you do now, so the targets' hint further down waits (one hint per section). */
+	const variantsHintShows = $derived(variantsIdle && hintNow(seenHints(), ['habit-variants-days']) !== null);
+	/** A hint stands in the days already (the guided step's, or a held change's), so a rotation's order waits with its own. */
+	const daysHintShows = $derived(
+		(mode === 'guided' && step === 1 && hintNow(seenHints(), ['habit-guided-days']) !== null) || (heldIds[0] === 'days' && hintNow(seenHints(), ['habit-held']) !== null)
+	);
 
 	// ----- The days ahead, as the schedule stands -----
 	const dayWords = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -1334,7 +1359,8 @@
 					{/if}
 					<!-- A tracker has no goal to aim for (rule T2). -->
 					{#if scored && !s.fillRule && s.taskId && metricsByTask[s.taskId]?.length}
-						<Hint id="habit-targets" when={s.id === targetHintAt} />
+						<!-- One hint in What you do at a time: this one waits while the Variants' hint stands at its top. -->
+						<Hint id="habit-targets" when={s.id === targetHintAt && !variantsHintShows} />
 						<table class="targets">
 							<thead>
 								<tr>
@@ -1417,6 +1443,7 @@
 		bind:kind
 		variants={h.variants}
 		start={h.startDate}
+		hint={!daysHintShows}
 		more={[
 			{ value: 'phases', label: 'In phases: one schedule after another' },
 			{ value: 'group', label: 'From the habits inside it (a group)' },
@@ -1483,7 +1510,7 @@
 							</select>
 						</label>
 					</div>
-					<ScheduleFields bind:value={p.schedule} variants={h.variants} start={phasesStart} subset showStart={false} label="Schedule in this phase" />
+					<ScheduleFields bind:value={p.schedule} variants={h.variants} start={phasesStart} inPhase showStart={false} label="Schedule in this phase" />
 				</div>
 			{/snippet}
 		</EditableList>

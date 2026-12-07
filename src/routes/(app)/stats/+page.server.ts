@@ -1,7 +1,6 @@
 import { boardsOf, catalogFor, itemsFor, statsContext } from '#lib/server/stats.ts';
-import { getViews } from '#lib/server/settings.ts';
-import { getPacks } from '#lib/server/settings.ts';
-import { boardSeeds, galleryCards, suggestedCards } from '#lib/stats/auto.ts';
+import { getPacks, getViews } from '#lib/server/settings.ts';
+import { boardOffers, galleryCards, suggestedCards } from '#lib/stats/auto.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, cookies, url }) => {
@@ -28,7 +27,8 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 		open: s.open,
 		suggested: suggestedCards(P),
 		gallery: galleryCards(P),
-		templates: boardSeeds(getPacks(accountId)).map(({ id, name, blurb }) => ({ id, name, blurb })),
+		// Every board template: yours first, then the plain ones a pack replaced and those of packs you haven't taken.
+		templates: boardOffers(getPacks(accountId)),
 		logged: P.logs.length + P.ds.occurrences.filter((o) => o.status !== 'due').length + P.ds.slips.length
 	};
 };

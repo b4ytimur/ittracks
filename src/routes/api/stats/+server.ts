@@ -53,7 +53,7 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 
 	try {
 		const r = changeStats(accountId, b, tz);
-		return json({ ok: true, id: r.id, used: r.used, warnings: r.warnings });
+		return json({ ok: true, id: r.id, used: r.used, warnings: r.warnings, gone: r.gone });
 	} catch (e) {
 		if (e instanceof ActionError) error(e.code === 'not_found' ? 404 : 400, e.message);
 		throw e;

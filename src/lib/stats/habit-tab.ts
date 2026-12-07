@@ -65,9 +65,10 @@ export function todayChange(habit: { id: string; name: string }, now: StatCard |
 	};
 }
 
-/** The title line's ⋯: Back to the automatic cards, only while the tab has cards of its own (with none, it would do
- *  nothing), and a board made of these cards when there are any. */
-export const tabMore = (customized: boolean, reset: () => void, copy?: () => void) => [
+/** The title line's ⋯: Insights about this habit, Back to the automatic cards, only while the tab has cards of its own
+ *  (with none, it would do nothing), and a board made of these cards when there are any. */
+export const tabMore = (customized: boolean, reset: () => void, copy?: () => void, insights?: string): { label: string; onselect?: () => void; href?: string }[] => [
+	...(insights ? [{ label: 'Insights: ask about this habit', href: insights }] : []),
 	...(customized ? [{ label: 'Back to the automatic cards', onselect: reset }] : []),
 	...(copy ? [{ label: 'Copy these cards to a new board', onselect: copy }] : [])
 ];

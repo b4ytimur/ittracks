@@ -23,9 +23,10 @@
 	import { postAction, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { inSentence } from '#lib/echo.ts';
 	import { differs, revOf, type LogContent } from '#lib/logrev.ts';
-	import { besides, carryOver, doneBefore, doneLine, fromDraft, keptText, loggedAt, placeKey, setsToDo, startedLog, swapGroups, swapText, usedText, waitingText, withWaiting, type Logged } from '#lib/log/places.ts';
+	import { besides, carryOver, doneBefore, doneLine, fromDraft, keptText, loggedAt, notedDraft, placeKey, setsToDo, startedLog, swapGroups, swapText, usedText, waitingText, withBase, withWaiting, type Logged } from '#lib/log/places.ts';
 	import SwapSheet from '#lib/log/SwapSheet.svelte';
 	import NoteBox from '#lib/NoteBox.svelte';
+	import SavedNote from '#lib/log/SavedNote.svelte';
 	import Markdown from '#lib/Markdown.svelte';
 	import { starterFor, untouched } from '#lib/journal.ts';
 	import { saveSetting } from '#lib/settings/save.ts';
@@ -253,11 +254,17 @@
 		// as long as the server's log is still the one this draft grew from.
 		if (d && data.occurrence.status !== 'done' && (!d.synced || d.bases?.includes(data.rev))) {
 			Object.assign(places, fromDraft(d.log, items));
-			notes = d.notes;
 			level = d.level;
 			held = d.held ?? {};
 			// Not what is on the server now: if that changed since, the save says so.
 			if (d.bases?.length) bases = d.bases;
+			const noteBase = data.noteBase;
+			if (noteBase) {
+				// A past day not finished keeps its note on the server: the draft's only while it is the newer one.
+				const back = notedDraft({ notes: d.notes, bases }, { rev: data.rev, notes: data.occurrence.notes }, (text) => revOf({ ...noteBase, notes: text }));
+				notes = back.notes;
+				bases = back.bases;
+			} else notes = d.notes;
 		}
 		restoreOffer();
 		return () => clearTimeout(saveTimer);
@@ -288,6 +295,13 @@
 			/* storage blocked */
 		}
 	}
+	const hasDraft = () => {
+		try {
+			return localStorage.getItem(DRAFT) !== null;
+		} catch {
+			return false;
+		}
+	};
 	const clearDraft = () => {
 		try {
 			localStorage.removeItem(DRAFT);
@@ -332,10 +346,24 @@
 	/** What is being sent may be on the server before its answer is here: later saves may grow from it. */
 	function sending(body: string): string {
 		const rev = revOf(JSON.parse(body) as LogContent);
-		bases = [...bases.filter((b) => b !== rev), rev].slice(-20);
+		bases = withBase(bases, rev);
 		if (isOpen) writeDraft(false);
 		return rev;
 	}
+
+	/**
+	 * A past day's note keeps itself (?/note) while the rest waits for Finish: the version of the log each note sent
+	 * leaves on the server is one Finish may grow from, so finishing after a note is never taken for another device's change.
+	 * It goes in the draft too, so a reload or coming back later still knows it. A draft cleared (Finish, Same as last
+	 * time) stays gone: a note sent as the page leaves after it doesn't bring it back.
+	 */
+	function noteSent(text: string) {
+		if (!data.noteBase) return;
+		bases = withBase(bases, revOf({ ...data.noteBase, notes: text }));
+		if (isOpen && hasDraft()) writeDraft(false);
+	}
+	/** What the day stays while only its note is kept. */
+	const keptAs = $derived(data.occurrence.status === 'skipped' ? 'skipped' : data.occurrence.status === 'missed' ? 'missed' : 'open');
 
 	function changedElsewhere(now: unknown, from: 'autosave' | 'finish') {
 		clearTimeout(saveTimer);
@@ -1577,7 +1605,23 @@
 	{#if quickMode}
 		<p class="meta">A quick log shows the fields marked for quick logs. <a href="/log/{data.occurrence.id}">Open the full log</a> for the rest: levels, swaps and the note.</p>
 	{:else}
-		{#if stage === 'read'}{#if notes}<Markdown text={notes} small />{/if}{:else}<NoteBox bind:value={notes} label="Note" rows={2} placeholder="{ex('logNote')} Markdown works." />{/if}
+		{#if stage === 'read'}{#if notes}<Markdown text={notes} small />{/if}
+		{:else if data.noteBase && stage === 'run'}
+			<!-- A past day not finished (skipped, missed or open): its note keeps itself, and the day stays as it is until Finish. -->
+			<SavedNote
+				text={data.occurrence.notes}
+				bind:value={notes}
+				url="/log/{data.occurrence.id}?/note"
+				fields={[['occurrence', data.occurrence.id]]}
+				label="Note"
+				what="{data.habitName}: note"
+				rows={2}
+				placeholder="{ex('logNote')} Markdown works."
+				onsend={noteSent}
+			>
+				{#snippet foot()}<span class="meta muted">Saves by itself. The day stays {keptAs} until you finish it.</span>{/snippet}
+			</SavedNote>
+		{:else}<NoteBox bind:value={notes} label="Note" rows={2} placeholder="{ex('logNote')} Markdown works." />{/if}
 	{/if}
 	{#if problem}<div class="notice" data-tone="error" role="alert"><span class="notice-text">{problem}</span></div>{/if}
 	{#if form?.error}<div class="notice" data-tone="error" role="alert"><span class="notice-text">{form.error}</span></div>{/if}

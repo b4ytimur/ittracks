@@ -69,10 +69,13 @@ export function describeSchedule(
 			return `${s.times} times a ${s.period}`;
 		case 'interval':
 			return s.every === 1 ? 'Every day' : `Every ${s.every} days`;
-		case 'rotation':
-			return s.step === 'week'
-				? `Rotates weekly through ${s.order.length} Variants`
-				: `Rotation of ${s.order.length} Variants with rest days`;
+		case 'rotation': {
+			// A Variant can take more than one turn (A, B, A, C): then the turns are counted too.
+			const n = new Set(s.order.map((o) => o.variantId)).size;
+			const variants = `${n} Variant${n === 1 ? '' : 's'}`;
+			const turns = n < s.order.length ? ` in ${s.order.length} turns` : '';
+			return s.step === 'week' ? `Rotates weekly through ${variants}${turns}` : `Rotation of ${variants}${turns} with rest days`;
+		}
 		case 'group':
 			return groupRuleText(s);
 		case 'follow': {

@@ -44,6 +44,24 @@ export const STATS_HINTS = {
 		'Pick which number Today shows for this habit in the On Today line above the cards.',
 		'Choose under On Today which of these numbers Today shows for this habit.',
 		'Put one of this habit’s numbers on Today with the On Today line, or Show on Today in a card’s ⋯.'
+	],
+	/** Last in the cards' hint place on a board and a habit's tab: Insights is in the title line's ⋯. Retired by opening it. */
+	'stats-insights': [
+		'Ask whether something is going up or down, or which days go best, from ⋯ › Insights.',
+		'Open Insights from ⋯ beside New card to ask your logs a question in plain words.',
+		'Find Insights in ⋯ next to New card: before and after a date, weekdays, and what goes together.'
+	],
+	/** Under Insights' title until the first question is changed. */
+	'insights-ask': [
+		'Pick a question, then what it is about; the answer below changes with each pick.',
+		'Choose what to ask about, such as a habit or a field like {field}, and read the answer under it.',
+		'Change the question or the range above, and the answer says how sure it can be and why.'
+	],
+	/** The same place next: the numbers behind an answer. Retired by opening them. */
+	'insights-numbers': [
+		'Open The numbers behind it to see the tests an answer comes from.',
+		'Look under The numbers behind it for the exact figures and the methods used.',
+		'Press The numbers behind it for the same figures the assistant gets, tests and all.'
 	]
 } as const satisfies HintPool;
 

@@ -6,12 +6,12 @@ The first time Stats opens with nothing on it yet, a short tour says what a boar
 
 ## Boards
 
-- **⋯ → New board…**, next to the boards, starts one from a template, made from the habits and Tasks you already have, or empty. The templates are plain (Overview, Measures, Time, Numbers, Breaking habits); a [pack](packs.md) you have names its own in place of the plain one (Gym, Reading, Learner). **Close** puts the panel away without making a board. With no boards at all, the page shows the templates and the empty board in place.
+- **⋯ → New board…**, next to the boards, starts one from a template, made from the habits and Tasks you already have, or empty. The templates are plain (Overview, Measures, Time, Numbers, Breaking habits); a [pack](packs.md) you have names its own in place of the plain one (Gym, Reading, Learner). Under **More templates, from packs and in plain words** are the rest: the plain ones a pack of yours replaced (*The plain version of Gym*), and those of packs you haven't added, which say so (*Adds the Gym pack too*): picking one adds the pack first, so the board is made with its measures. Every new board has **Undo**, which takes the board away, and a pack it added with it. When the board changed since (cards added, a new name), the band keeps it as it was, with its own **Undo** that puts it back in its place; a pack that can't go back stays, and the band says why. When a board can't be made after its pack was added, the pack goes back too. **Close** puts the panel away without making a board. With no boards at all, the page shows the templates and the empty board in place.
 - **⋯ → Copy this board** puts a copy, with all its cards, right after it. **Undo** takes the copy away.
-- Each board has a range, as buttons (**This week**, **Last 7 days**, **This month**, **Last 30 days**, **Last 90 days**, **This year**, **Last 12 months**, **All time**, and **Since a date…**, which opens a date box in place and then reads *Since 3 Mar 2026*), and a **Filter**: building or breaking habits, one habit, an identity, Areas and tags.
+- Each board has a range, as buttons (**This week**, **Last 7 days**, **This month**, **Last 30 days**, **Last 90 days**, **This year**, **Last 12 months**, **All time**, and **Since a date…**, which opens a date box in place and then reads *Since 3 Mar 2026*), and a **Filter**: building or breaking habits, one habit, an identity, Areas and tags. **One habit** lists archived habits after the live ones, marked *(archived)*, so a board can still show their history.
 - Drag a board's tab to move the board (on a touch screen, hold it first), or press **Alt** with **←** or **→** on a focused tab.
 - The **⋯** beside the tabs also holds **Rename this board** (its name opens as a box in the tab), **Move…** (the places it can go: **First**, **After Gym**, …), **Delete board**, and whether Stats opens with the last board or with this one. Every move, rename and delete has **Undo**.
-- The **⋯** in the title line downloads every log as CSV and opens your measures.
+- The **⋯** in the title line opens [Insights](#insights), downloads every log as CSV and opens your measures.
 
 ## Cards
 
@@ -46,8 +46,8 @@ Leaving a new card you changed without saving it posts a line in the band; its *
 | **Card type** | **Number**, **Bars**, **Line**, **Calendar**, **Goal progress**, **Records**, **Table**, **Streak**, **Breakdown**, **Pattern grid**, **Recent sessions**, with a line on what the chosen one draws |
 | **One bar per** (bars), **One point per** (line), **Its trend, one step per** (number), **A goal for each** (goal progress) | **Each session**, **Day**, **Week**, **Month**, **Quarter**, **Year**, **Whole range**, or **Automatic** |
 | **A bar of its own for each**, **A line of its own for each**, **One part for each**, **One row for each** | **Nothing: all together**, Habit, Task, a **grouping** of tags, Area, Variant, Level, Weekday, Part of the day, Choice option, Set number, Field |
-| **Range** | **Same as the board** (on a habit's tab, **Same as this tab**), a fixed range, or **Since a date…**. Clearing the date goes back to the range the card had before. |
-| **Only some habits, tags or Areas** | Narrows the card within the board |
+| **Range** | **Same as the board** (on a habit's tab, **Same as this tab**), a fixed range, or **Since a date…**, up to your today (in your time zone). Clearing the date goes back to the range the card had before. |
+| **Only some habits, tags or Areas** | Narrows the card within the board. Archived habits come after the live ones, marked *(archived)*: a card can read their history, and says it shows history only. |
 | **Compare and goals** | **Show the change from the period before**, a **Goal** line (and **Up to, for a goal range**, once there is a goal), **Use the targets from the plan as the goal**, **Running total**, and **Smooth with a rolling average** over 7 or 30 days. With a preview to read, it offers what the card reads now as the goal to start from. |
 | **Look** | **Size**, and how many bars, lines, parts, rows, habits or sessions it shows, only where the card type uses it (a whole number from 1 to 20) |
 
@@ -57,13 +57,28 @@ A habit's logs count in the Area it had on their day, both when a card splits by
 
 ## A habit's Stats tab
 
-Each habit has a **Stats** tab (from its editor or chain) with cards made automatically from what it logs. It has no Edit: its cards change like any card, in their words and their ⋯, and move by their ⠿. **New card** is in its title line. The first change makes the cards your own; while they are, the **⋯** in the title line has **Back to the automatic cards**, with **Undo**. The same ⋯ has **Copy these cards to a new board**.
+Each habit has a **Stats** tab (from its editor or chain) with cards made automatically from what it logs. It has no Edit: its cards change like any card, in their words and their ⋯, and move by their ⠿. **New card** is in its title line. The first change makes the cards your own; while they are, the **⋯** in the title line has **Back to the automatic cards**, with **Undo**. The same ⋯ has **Insights: ask about this habit**, which opens [Insights](#insights) on this habit, and **Copy these cards to a new board**.
 
 **On Today**, above the cards, says which number Today shows for the habit and changes it: **the usual number**, a number made from its fields (*Minutes this week*, *Pages so far*, *Latest score*), or one of its cards that can be drawn as one number. **Show on Today** in a card's ⋯ does the same from the card, and **Stop showing on Today** goes back to the usual number. A number picked without a card on the tab stays when the tab's cards change; one taken from a card goes with that card, and the card's **Undo** brings both back. Each change has **Undo**.
 
 The number picked last is the one Today shows. When the habit's row on Today picked a **Number** of its own since, On Today says so ("Streak, picked in its row on Today") and no card says **Stop showing on Today**. Picking here, the usual number included, takes the row's own number off; the **Undo** puts it back. An assistant's change to the number on Today does the same, and reads only the numbers Today shows.
 
 **Last times** on a Task's page shows its charts.
+
+## Insights
+
+**Insights** asks one question of your logs at a time and answers it in plain words. Open it from the **⋯** in Stats' title line, or from a habit's Stats tab (it then starts on that habit, and its back link goes to the tab). It only reads: nothing there changes a log, a board or a setting.
+
+Pick a question:
+
+- **Is it going up or down?** Whether it rose, fell or stayed about level over the range, by how much a day (a week for 6 months or a year), and the clearest shift, when there is one.
+- **Which days of the week stand out?** The highest and the lowest days, or **Weekdays and the weekend**, and which days stand out from the rest.
+- **Before and after a date**: pick the first day after a change (a new routine, a move). It compares as many days after it as before it, up to 90 each side.
+- **Does it go with something else?** On days with more of one, does the other come out higher or lower, and how strong the link is. **Pair each day with the day after** compares a day with the next one.
+
+Then pick what it is about: a habit, done or missed (or **Every habit**), a breaking habit's slips, or a field you log (a number logged per set reads its best set; counts and times per set add up). Archived ones are last, under **Archived**. **Over** picks the range: the last 30 or 90 days, 6 months or a year. Every pick is part of the address: the answer changes at once, and a saved link opens the same question.
+
+Each answer says what it found, how sure it can be ("Unlikely to be chance", "Could easily be chance"), what it is based on (how many days, from when to when) and what to keep in mind: too few days, gaps, that a trend says what happened and not what comes next, that before and after isn't an experiment, that a link doesn't show a cause. **The numbers behind it** holds the exact figures and the tests used: the same ones an assistant gets from the statistics tools (see [Integrations](integrations.md)).
 
 ## Measures
 

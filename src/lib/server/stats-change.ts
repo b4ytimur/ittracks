@@ -12,7 +12,7 @@ import { formulaProblem } from '#lib/stats/formula.ts';
 import { withChart } from '#lib/stats/sentence.ts';
 import { boardFrom, habitCards, seedById } from '#lib/stats/auto.ts';
 import { manualOrder, STATS, type StatKey } from '#lib/views.ts';
-import { cardsUsing, board, boardFilter, customMeasure, MAX_BOARDS, MAX_CARDS, MAX_FILTER, newId, rangeValue, statCard, statsSettings, type BoardFilter, type StatCard, type StatsSettings } from '#lib/stats/model.ts';
+import { cardsUsing, board, boardFilter, customMeasure, MAX_BOARDS, MAX_CARDS, MAX_FILTER, newId, rangeValue, statCard, statsSettings, type Board, type BoardFilter, type StatCard, type StatsSettings } from '#lib/stats/model.ts';
 import { ActionError } from './core/actor';
 
 const id = z.string().max(64);
@@ -64,6 +64,8 @@ export interface StatsChanged {
 	warnings: string[];
 	/** Nothing to save (`last` was already that board). */
 	same?: true;
+	/** board.delete: the board as it was, its place and whether Stats opened with it, which board.restore puts back. */
+	gone?: { board: Board; index: number; open: boolean };
 }
 
 /** Check a card against the rules and clear what can't apply. Gives the blocking reason instead when a rule refuses it. */
@@ -118,6 +120,7 @@ export function changeStats(accountId: string, raw: unknown, tz?: string): Stats
 	const P: Prepared | null = NEEDS_DATA.includes(b.op) ? statsContext(accountId, tz).P : null;
 	let s = P ? boardsOf(accountId, P) : getStats(accountId);
 	let added: string | undefined;
+	let gone: StatsChanged['gone'];
 	let used = 0;
 
 	/** The cards at `w`, and a setter that writes them back. */
@@ -172,9 +175,12 @@ export function changeStats(accountId: string, raw: unknown, tz?: string): Stats
 			s = { ...s, boards: s.boards.map((x) => (x.id === b.id ? { ...x, name: b.name ?? x.name, range: b.range ?? x.range, filter: toggled({ ...x.filter, ...b.filter }) } : x)) };
 			break;
 		}
-		case 'board.delete':
+		case 'board.delete': {
+			const i = s.boards.findIndex((x) => x.id === b.id);
+			if (i >= 0) gone = { board: s.boards[i], index: i, open: s.open === b.id };
 			s = { ...s, boards: s.boards.filter((x) => x.id !== b.id), open: s.open === b.id ? 'last' : s.open, last: s.last === b.id ? null : s.last };
 			break;
+		}
 		case 'board.move':
 			s = { ...s, boards: move(s.boards, s.boards.findIndex((x) => x.id === b.id), b.dir) };
 			break;
@@ -282,7 +288,7 @@ export function changeStats(accountId: string, raw: unknown, tz?: string): Stats
 	saveStats(accountId, next);
 	// The number picked last is the one Today shows: a pick here takes the row's own Number off, and its Undo puts it back.
 	if (b.op === 'headline') rowNumber(accountId, b.habit, b.row ?? null);
-	return { stats: next, id: added, used, warnings: issues.map((i) => i.reason) };
+	return { stats: next, id: added, used, warnings: issues.map((i) => i.reason), ...(gone ? { gone } : {}) };
 }
 
 /** A habit's own Number on Today, as its row picks it (views.today.headlineFor): set, or taken off with null. */

@@ -24,10 +24,20 @@ With one Variant, each weekday is a button: press the days it is on. With severa
 
 Variants take turns. **Rotate by**:
 
-- **Variant, with rest days between them.** Variants come in the order listed in the editor. Set **After <Variant>, rest N days** for each one. Use this for "A, then 2 rest days, then B, then 1 rest day". **If you miss a day**:
+- **Variant, with rest days between them.** Each turn is a Variant and **then rest N days**. Use this for "A, then 2 rest days, then B, then 1 rest day". **If you miss a day**:
   - **Wait**: the Variant stays due until you do it. Each time its gap comes round again without it, that is one more miss.
   - **Skip ahead to the next Variant**: the rotation runs like a roster. A missed day is missed and the next Variant comes up on its own date. A log on a day off is an extra and doesn't move the roster.
-- **Week: a different Variant each week**, on the days you pick. Variant 1 in week 1, Variant 2 in week 2, and round again.
+- **Week: a different Variant each week**, on the days you pick. Turn 1 in week 1, turn 2 in week 2, and round again.
+
+**Order** lists the turns, and the rotation goes through them in that order, then round again. It is the rotation's own order, apart from the Variant list: moving a Variant under **Variants** doesn't change it.
+
+- **Move a turn** by its grip: drag it, use the up and down arrow keys on it, or press it for **Move up** and **Move down**.
+- **Pick each turn's Variant** in its row. A Variant can take more than one turn, such as A, B, A, C: each of its turns keeps its own rest days, and the rotation knows which of them came last.
+- **+ Turn** adds one at the end: a Variant with no turn yet, or else the one after the last turn's. **Remove** takes a turn out; the last one stays.
+- A Variant added under **Variants** gets a turn at the end of the habit's own rotation, also one added while another choice was picked under **How often**. One removed or archived leaves the order, and the others keep their places.
+- A Variant with no turn never comes up, and the editor says so.
+
+An order set up elsewhere, by an assistant or a template, stays as it was when you change other parts of the habit.
 
 Both start on the day the habit started; **Count from another day** gives the rotation a day of its own (**Rotation starts on**).
 
@@ -37,7 +47,7 @@ Phases run schedules one after another from **Phases start on**: "every day with
 
 - **Targets change with the Variant.** Targets live on a Variant's Tasks, so give each phase its own Variant: Ramp-up aims for 5 glasses, Maintain for 1. Add Variants under **Variants** first.
 - **Each phase starts fresh.** Its schedule runs as if it began on the phase's first day: a rotation starts with its first Variant, every N days counts from that day, and N times a week only counts what you did in this phase. A phase that starts or ends part way through a week asks for its share of the weekly number, rounded down.
-- **A rotation in a phase** picks which Variants take part, under **Variants in this rotation**.
+- **A rotation in a phase** has its own **Order** of turns, set the same way: only the Variants with a turn take part. A Variant added under **Variants** doesn't join a phase's rotation by itself.
 - **An end date.** When the last phase has a length, nothing is due after it: a 10-day course is one phase of 10 days. Pick **from then on** on the last phase to keep going.
 - **Add, remove and reorder** phases with **+ phase**, **Remove** and the handle. A new phase runs from then on, and the one before it gets a length. Only the last phase can run with no end; the editor refuses a phase after one that never ends, and warns about a Variant no phase uses.
 

@@ -28,6 +28,7 @@
 	import { EMPTY_TODAY_LINES } from '#lib/hints/start.ts';
 	import { answerRaise, type RaiseAnswer } from '#lib/log/raise.ts';
 	import NoteBox from '#lib/NoteBox.svelte';
+	import SavedNote from '#lib/log/SavedNote.svelte';
 	import Box from '#lib/say/Box.svelte';
 	import Start from '#lib/say/Start.svelte';
 	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
@@ -40,7 +41,7 @@
 	import StatusTag from '#lib/ui/StatusTag.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
-	import { keepFocus, rowOf } from '#lib/ui/focus.ts';
+	import { focusOn, keepFocus, rowOf } from '#lib/ui/focus.ts';
 	import { mergeOrder } from '#lib/ui/list.ts';
 	import { cueClock } from '#lib/engine/day.ts';
 	import { timeline, type Slot } from '#lib/engine/stack.ts';
@@ -739,6 +740,27 @@
 	/** What a finished row's control says (option B): the level it was logged at where levels count, else Done; or Skipped. */
 	const doneWord = (item: Item, st: string) =>
 		st === 'skipped' ? 'Skipped' : item.levels || (item.group && item.occurrence?.level === 'minimum') ? levelName[item.occurrence?.level ?? 'target'] : 'Done';
+	// ----- A past day's note, where its row stands: the log's ?/note keeps it, so the day stays done, skipped or missed -----
+	/** The log whose note is open under its row. */
+	let noting = $state<string | null>(null);
+	/** Each note as typed on this visit, over the one the day was loaded with. */
+	const notesNow = $state<Record<string, string>>({});
+	const noteOf = (id: string) => notesNow[id] ?? data.notes?.[id] ?? '';
+	function openNote(id: string) {
+		notesNow[id] ??= data.notes?.[id] ?? '';
+		noting = id;
+		void focusOn(`[data-note="${CSS.escape(id)}"] textarea`);
+	}
+	function closeNote(habitId: string) {
+		noting = null;
+		void keepFocus(nameOf(habitId));
+	}
+	/** On a past day that can still change, a habit's ⋯ adds a note to its log, or changes it; what is logged stays. */
+	const noteWays = (item: Item): Way[] =>
+		data.past && !locked && !item.group && item.occurrence
+			? [{ label: noteOf(item.occurrence.id).trim() ? 'Change the note…' : 'Add a note…', onselect: () => openNote(item.occurrence!.id) }]
+			: [];
+
 	/** The usual way to log a habit, and the others. */
 	function waysOf(item: Item): { act: Way; ways: (Way | '-')[] } {
 		const o = item.occurrence!;
@@ -746,8 +768,11 @@
 		const log = quick(o.id, item.name);
 		const skip: Way = { label: data.past ? 'Skip' : 'Skip today', action: '?/skip', fields, submit: quick(o.id, item.name, 'skipped') };
 		if (item.group) return { act: { label: 'Start', href: `/log/${o.id}` }, ways: [{ label: 'Mark all done', action: '?/done', fields, submit: log }, '-', skip] };
-		// The log screen, by what it is for here: a habit with nothing to fill in has its level and note there.
-		const details: Way[] = [{ label: !o.slotCount ? 'Add a note…' : item.progress?.kind === 'amount' ? 'Add an amount…' : 'Open the log', href: `/log/${o.id}` }];
+		// On a past day the note is written under the row (noteWays); today a habit with nothing to fill in has its level
+		// and note on the log screen.
+		const note = noteWays(item);
+		const details: Way[] =
+			!o.slotCount && note.length ? note : [{ label: !o.slotCount ? 'Add a note…' : item.progress?.kind === 'amount' ? 'Add an amount…' : 'Open the log', href: `/log/${o.id}` }, ...note];
 		const post = o.slotCount ? '?/quick' : '?/done';
 		// A past day nothing is logged on yet can be logged as another of its Variants (done another way that day): Log opens
 		// one with Tasks, Done logs one with nothing to fill in. A log holding anything, missed or not, keeps its Variant.
@@ -767,10 +792,10 @@
 			return { act: { label: stepLabel(item.progress), action: '?/plus', fields, submit: plus(o.id, item.name) }, ways: rest };
 		if (o.slotCount) {
 			const usual = usualWay(item);
-			if (usual === 'resume') return { act: { label: 'Resume', href: `/log/${o.id}` }, ways: [skip] };
+			if (usual === 'resume') return { act: { label: 'Resume', href: `/log/${o.id}` }, ways: [...note, ...(note.length ? ['-' as const] : []), skip] };
 			if (usual === 'done') return { act: { label: 'Done', action: '?/quick', fields, submit: log }, ways: rest };
 			if (usual === 'same') return { act: { label: 'Same as last', action: '?/same', fields, submit: log }, ways: rest };
-			return { act: { label: 'Log', href: `/log/${o.id}` }, ways: [...variants, ...levels, ...(levels.length ? ['-' as const] : []), skip] };
+			return { act: { label: 'Log', href: `/log/${o.id}` }, ways: [...variants, ...levels, ...note, ...(levels.length || note.length ? ['-' as const] : []), skip] };
 		}
 		return { act: { label: 'Done', action: '?/done', fields, submit: log }, ways: rest };
 	}
@@ -1093,6 +1118,28 @@
 			</span>
 		</div>
 	{/if}
+	{#if data.past && !item.group && item.occurrence}
+		<!-- A past day's note, opened from the row's ⋯ (Add a note…): it keeps itself, and the day stays as it is. -->
+		{@const id = item.occurrence.id}
+		{#if noting === id}
+			<div class="row-line day-row-note" data-note={id}>
+				<SavedNote
+					text={noteOf(id)}
+					bind:value={notesNow[id]}
+					url="/log/{id}?/note"
+					fields={[['occurrence', id]]}
+					label="Note on {item.name}"
+					what="{item.name}: note"
+					rows={2}
+					placeholder="{ex('logNote', item.habitId)} Markdown works."
+				>
+					{#snippet foot()}<button type="button" class="quiet" aria-label="Close the note on {item.name}" onclick={() => closeNote(item.habitId)}>Close</button>{/snippet}
+				</SavedNote>
+			</div>
+		{:else if noteOf(id).trim()}
+			<p class="row-line meta">Note: {noteOf(id).trim().split('\n')[0]}</p>
+		{/if}
+	{/if}
 {/snippet}
 
 {#snippet verb(item: Item)}
@@ -1111,10 +1158,13 @@
 		     Undo, and on a log of today with values, Clear the log; for the hold, Undo stands in for ⋯. One Undo at a time:
 		     the band's while its line is this one, else the row's (after a reload too). A routine done only through the habits
 		     inside it has nothing of its own to undo; offline, nothing until it syncs. -->
+		{@const note = noteWays(item)}
 		{@const ways = pending[o.id]
 			? []
 			: [
-					{ label: item.group || o.slotCount > 0 || locked ? 'Open the log' : 'Add a note…', href: `/log/${o.id}` },
+					// On a past day the note is written under the row: a log with Tasks still opens, one without has only the note.
+					...(note.length && !o.slotCount ? [] : [{ label: item.group || o.slotCount > 0 || locked ? 'Open the log' : 'Add a note…', href: `/log/${o.id}` }]),
+					...note,
 					...(!locked && !undoShows(band.entries, o.id) && (!item.group || item.group.undoable)
 						? [{ label: 'Undo', action: '?/undo', fields: { occurrence: o.id }, submit: (() => async ({ result, update }) => { await update(); if (result.type === 'success') reopened(item); }) satisfies SubmitFunction }]
 						: []),
@@ -1524,6 +1574,10 @@
 	}
 	:global(.shelf) .open-lines {
 		background: var(--surface-raised);
+	}
+	/* A past day's note under its row: on its own line, the inset's distance below the name and meta. */
+	.day-row-note {
+		margin-block-start: var(--space-inline);
 	}
 	.open-lines > p {
 		display: flex;

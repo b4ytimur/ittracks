@@ -118,6 +118,12 @@ export const habitRules = defineRules<HabitForm, HabitCtx>({
 			'This schedule uses one Variant; the others never come up. Use a rotation to take turns.',
 			'warn'
 		),
+		// S7 (S4 for a rotation): a rotation has its own order of turns, and a Variant with no turn in it never comes up.
+		check(
+			(h) => h.schedule?.kind === 'rotation' && h.variants.some((v) => !variantsIn(h.schedule as Schedule).includes(v.id)),
+			'A Variant takes no turn in the rotation, so it never comes up. Give it a turn, or remove it',
+			'warn'
+		),
 		// P1: phases after one with no end never come.
 		check(
 			(h) => h.schedule?.kind === 'phases' && h.schedule.phases.slice(0, -1).some((p) => p.length === null),

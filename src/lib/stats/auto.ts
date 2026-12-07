@@ -285,6 +285,26 @@ export function boardSeeds(packs: string[]): BoardSeed[] {
 }
 export const seedById = (id: string): BoardSeed | undefined => [...SEEDS, ...PACKS.flatMap((p) => p.boards ?? [])].find((x) => x.id === id);
 
+/** A template on the New board panel, with what picking it brings beyond the board. */
+export interface BoardOffer {
+	id: string;
+	name: string;
+	blurb: string;
+	/** A pack you haven't taken names it: picking it takes the pack too, with one Undo for both. */
+	pack?: { id: string; name: string };
+	/** A plain one whose place a pack of yours took: the name of the board standing in for it. */
+	like?: string;
+}
+/** Every board template: first those boardSeeds offers, then the plain ones a pack of yours replaced, then those of the
+ *  packs you haven't taken, each saying which pack it comes from. */
+export function boardOffers(packs: string[]): { first: BoardOffer[]; more: BoardOffer[] } {
+	const of = ({ id, name, blurb }: BoardSeed): BoardOffer => ({ id, name, blurb });
+	const shown = boardSeeds(packs);
+	const replaced = SEEDS.filter((x) => !shown.includes(x)).map((x) => ({ ...of(x), like: shown.find((o) => o.shape === x.shape)?.name }));
+	const theirs = PACKS.filter((p) => !packs.includes(p.id)).flatMap((p) => (p.boards ?? []).map((b) => ({ ...of(b), pack: { id: p.id, name: p.name } })));
+	return { first: shown.map(of), more: [...replaced, ...theirs] };
+}
+
 /** Which board goes with which view template. */
 export const BOARD_FOR_VIEW: Record<string, string | undefined> = { gym: 'rows', quitter: 'breaking' };
 

@@ -18,6 +18,7 @@
 	import { statsOp, undoOp } from '../client';
 	import { CHART_ABOUT, bucketLabel, clampInt, goalOf, notOffered, overSaid, perLogSaid, rangeBeforeSince, sinceReady, splitLabel, topLabel } from '../builder-words';
 	import { value as said } from '../format';
+	import { habitPick, liveFirst } from '../boards';
 	import Chart from './Chart.svelte';
 
 	type ChartKey = StatCard['look']['chart'];
@@ -35,7 +36,8 @@
 		filtered = false,
 		onsave,
 		oncancel,
-		ondraft
+		ondraft,
+		today: accountToday
 	}: {
 		initial: StatCard;
 		catalog: Catalog;
@@ -55,6 +57,8 @@
 		oncancel: () => void;
 		/** The card as it stands after each change, so a new one left unsaved can come back (CardGrid). */
 		ondraft?: (card: StatCard) => void;
+		/** The account's today (its time zone), for the since date and the latest day it can be. */
+		today?: string;
 	} = $props();
 	const uid = $props.id();
 	/** A control's aria-describedby: its hint line, when it has one, then each line on what it leaves out. */
@@ -202,7 +206,7 @@
 	const toggle = <T,>(xs: T[], x: T) => (xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x]);
 
 	// The range: a preset, the page's own, or since a date. Clearing the date goes back to the range it had before.
-	const today = () => new Date().toLocaleDateString('en-CA');
+	const today = () => accountToday ?? new Date().toLocaleDateString('en-CA');
 	let since = $state(untrack(() => (initial.range.startsWith('since:') ? initial.range.slice(6) : '')));
 	let beforeSince = untrack(() => (initial.range.startsWith('since:') ? null : initial.range));
 	const rangeSel = $derived(c.range.startsWith('since:') ? 'since' : c.range);
@@ -299,7 +303,8 @@
 	const usesBucket = $derived(bucketLabel(c.look.chart) !== null);
 	const splits = $derived(!['tile', 'calendar'].includes(c.look.chart));
 	const top = $derived(topLabel(c));
-	const habits = $derived(catalog.habits.filter((h) => !h.archived || c.filter.habits.includes(h.id)));
+	// Archived ones after the live ones: a card can still read their history (and says so).
+	const habits = $derived(liveFirst(catalog.habits));
 
 	// Compare and goals opens by itself when it holds something, and from a card type that needs a goal.
 	let compareOpen = $state(untrack(() => initial.compare.previous || initial.compare.goal !== null || initial.compare.goalFromTargets || initial.compare.running || initial.compare.rolling !== 0));
@@ -576,7 +581,7 @@
 					<div class="muted meta">Habits</div>
 					<div class="chips">
 						{#each habits as h (h.id)}
-							<button type="button" class="toggle" aria-pressed={c.filter.habits.includes(h.id)} onclick={() => (c.filter.habits = toggle(c.filter.habits, h.id))}>{h.name}{h.archived ? ' (archived)' : ''}</button>
+							<button type="button" class="toggle" aria-pressed={c.filter.habits.includes(h.id)} onclick={() => (c.filter.habits = toggle(c.filter.habits, h.id))}>{habitPick(h)}</button>
 						{/each}
 					</div>
 				</div>

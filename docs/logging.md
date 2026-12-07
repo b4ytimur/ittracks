@@ -29,7 +29,7 @@ Each habit that is due has one control: the usual way to log it on the button, a
 | **Resume** | A log you started and haven't finished |
 | **⋯ → Minimum, Target, Stretch** | With Levels on: logs at that level |
 | **⋯ → Open the log** | Opens the log screen |
-| **⋯ → Add a note…** | A habit with nothing to fill in: opens its log, for a note (and its level) |
+| **⋯ → Add a note…** | A habit with nothing to fill in: opens its log, for a note (and its level). On a past day, any habit: the note opens under its row (see [Log a past day](#log-a-past-day)) |
 | **⋯ → Add an amount…** | A habit with one number to reach: opens its log, where **Add** puts any amount onto the total |
 | **⋯ → Skip today** | Skips the day. A skip neither adds to nor breaks a streak |
 
@@ -75,7 +75,7 @@ A day logged short of its target reads like "Done · 5 of 6 glasses" or "Missed 
 - **Skip today** (on a past day, **Skip** and the date), in the **⋯** beside the title, skips the day from the log: what you logged is saved first and kept, and Today's band has **Undo**.
 - The first time you log a habit done in sets, a short tour shows how the log works; small hints follow, one at a time, until you have used what they explain. **Settings → Hints** brings them back or turns them off.
 - Values that start from last time or the target are suggestions until you finish: saving as you go leaves them out. A value you type, pick or time is logged, even when it is the same as the suggestion. A choice that only shows last time's pick (or the target) says so; tap it to keep it. If some places still show only suggested values while you logged others (rounds you stopped before), a line says so, with **Keep them**. Finishing a log of values without touching anything saves it as planned.
-- A finished log saves as you correct it, with one **Undo** back to what it was. A past day that isn't finished is kept on your device until **Finish**.
+- A finished log saves as you correct it, with one **Undo** back to what it was. A past day that isn't finished (skipped, missed or never logged) is kept on your device until **Finish**, all but its note: the note saves by itself as you type, and the day stays skipped or missed until you finish it. Coming back to it shows the note as it is kept now, so a change made to it on Today or another device is never written over.
 
 The log saves as you go. It also works offline: changes wait on the device and sync when the connection is back, in the order you made them. They wait just the same when the server has a problem or you were signed out, and go once it answers. A swap or **Pick another** waits the same way, and what you ticked before it is kept, on a past day too. A swap to the plan's Task, a Task in the ⋯ list or one already in the log shows at once, and its line adds "It will sync when you're back online."; the Library marks the others **Needs a connection**. If the server refuses a change, a line at the top says why, with **Try again** and **Discard**; nothing is dropped by itself. If the same log was changed on another device in the meantime, nothing is saved over it: the log says what differs and you choose **Keep mine** or **Use the other one**. Choosing the other one leaves an **Undo** that brings yours back.
 
@@ -95,6 +95,7 @@ Open a day from **Log a past day** on Today or History, a day in the [days block
 - **Not logged that day**: habits that weren't due, each with **Log** (or **Done**), so you can log an extra day; their Variants behind **⋯**. A habit paused that day has **Log** too.
 - **Started later**: habits that start after this day. **Start from this day** moves their start back.
 - **Breaking**: **Resisted**, **Log a slip…** and the day's slips and cravings, as on Today (below).
+- **A note on the day**: each habit's **⋯** has **Add a note…** (or **Change the note…** once it has one), done, skipped or missed. The note opens under the row and saves by itself as you type; what was logged and whether the day was done, skipped or missed stay as they are. **Close** puts it away, and the row shows the note's first line. Offline it waits on the device and syncs later.
 
 A late log counts like one made on the day, streaks included.
 
