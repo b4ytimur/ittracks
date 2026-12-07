@@ -4,10 +4,11 @@ import { eq } from 'drizzle-orm';
 import { db } from './db';
 import { habit, metric, slot, task, variant } from './db/schema';
 import { createAccount } from './auth';
-import { startHabit, unstart } from './start';
+import { startHabit, unstart, unstartNamed } from './start';
 import { getSettings, getUnits, saveSettings } from './settings';
 import { getHabitForm } from './repo/habits';
 import { readHabit } from '#lib/say/read.ts';
+import { STARTER_KINDS } from '#lib/units.ts';
 
 let me: string;
 let n = 0;
@@ -52,11 +53,89 @@ describe('a habit from its sentence', () => {
 		expect(getHabitForm(me, start('gym 3x a week').habit)!.schedule).toMatchObject({ kind: 'frequency', times: 3, period: 'week' });
 		expect(getHabitForm(me, start('stop smoking').habit)).toMatchObject({ direction: 'break', name: 'Smoking' });
 	});
-	it('its Undo takes the habit and its Task back', () => {
+	it('its Undo takes the habit and its Task back, once', () => {
 		const r = start('read 10 pages');
-		expect(unstart(me, r.habit, r.task, today)).toBe(true);
+		expect(unstart(me, r.undo, today)).toBe(true);
 		expect(db.select().from(habit).where(eq(habit.id, r.habit)).get()!.deleteAfter).not.toBeNull();
 		expect(db.select().from(task).where(eq(task.id, r.task!)).get()!.deleteAfter).not.toBeNull();
+		expect(unstart(me, r.undo, today)).toBe(false);
+	});
+	it('its Undo takes back the part of the day it made, unless another habit uses it by then', () => {
+		const r = start('read every evening');
+		expect(r.part).toEqual({ name: 'Evening', start: '17:00', end: '22:00' });
+		expect(unstart(me, r.undo, today)).toBe(true);
+		expect(getSettings(me).ranges).toEqual([]);
+		const a = start('read every evening');
+		const b = start('floss in the evening');
+		expect(b.part).toBeNull();
+		unstart(me, a.undo, today);
+		expect(getSettings(me).ranges.map((x) => x.name)).toEqual(['Evening']);
+	});
+	it('a habit in the trash still counts as using the part, since it can be put back', () => {
+		const a = start('read every evening');
+		const b = start('floss in the evening');
+		unstartNamed(me, b.habit, b.task, today);
+		expect(unstart(me, a.undo, today)).toBe(true);
+		expect(getSettings(me).ranges.map((x) => x.name)).toEqual(['Evening']);
+	});
+	it('the part that goes is the one the start noted, whatever a page sends', () => {
+		saveSettings(me, { ranges: [{ name: 'Lunch', start: '12:00', end: '13:00' }] });
+		const r = start('read 10 pages');
+		expect(r.part).toBeNull();
+		expect(unstart(me, r.undo, today)).toBe(true);
+		expect(getSettings(me).ranges.map((x) => x.name)).toEqual(['Lunch']);
+		// Another account's note does nothing here.
+		const other = start('read every evening');
+		expect(unstart(crypto.randomUUID(), other.undo, today)).toBe(false);
+		expect(getSettings(me).ranges.map((x) => x.name)).toEqual(['Lunch', 'Evening']);
+	});
+	it('a part whose hours were changed since stays', () => {
+		const r = start('read every evening');
+		saveSettings(me, { ranges: [{ name: 'Evening', start: '18:00', end: '23:00' }] });
+		unstart(me, r.undo, today);
+		expect(getSettings(me).ranges).toEqual([{ name: 'Evening', start: '18:00', end: '23:00' }]);
+	});
+	it('a part that was there already is never taken back', () => {
+		saveSettings(me, { ranges: [{ name: 'Evening', start: '18:00', end: '23:00' }] });
+		const r = start('read every evening');
+		expect(r.part).toBeNull();
+		unstart(me, r.undo, today);
+		expect(getSettings(me).ranges).toHaveLength(1);
+	});
+	it('something to keep track of is a tracker, with one field to log and no target', () => {
+		const r = start('track my weight');
+		const f = getHabitForm(me, r.habit)!;
+		expect(f).toMatchObject({ name: 'Weight', direction: 'build', scoring: 'track' });
+		const m = db.select().from(metric).where(eq(metric.taskId, r.task!)).get()!;
+		// A new account has no weight units yet: the field is a plain number until it has.
+		expect([m.name, m.type, m.unit]).toEqual(['Weight', 'number', null]);
+		expect(f.variants[0].slots[0].targets).toEqual({});
+		saveSettings(me, { units: STARTER_KINDS });
+		const kg = db.select().from(metric).where(eq(metric.taskId, start('track my weight').task!)).get()!;
+		expect([kg.name, kg.unit]).toEqual(['Weight', 'kg']);
+		const sleep = db.select().from(metric).where(eq(metric.taskId, start('track hours slept').task!)).get()!;
+		expect([sleep.name, sleep.type, sleep.unit]).toEqual(['Hours slept', 'duration', 'h']);
+		const mood = db.select().from(metric).where(eq(metric.taskId, start('track my mood').task!)).get()!;
+		expect([mood.name, mood.type, mood.unit]).toEqual(['Mood', 'number', null]);
+	});
+	it('a tracker keeps the days and the part of the day its line reads back; a number to reach makes a habit to do', () => {
+		const r = start('track my mood every evening');
+		const f = getHabitForm(me, r.habit)!;
+		expect(f).toMatchObject({ scoring: 'track', schedule: { kind: 'interval', every: 1 } });
+		expect(f.cue.range).toBe('Evening');
+		expect(r.part?.name).toBe('Evening');
+		const w = start('log 8 glasses of water');
+		const g = getHabitForm(me, w.habit)!;
+		expect(g.scoring).toBe('habit');
+		const m = db.select().from(metric).where(eq(metric.taskId, w.task!)).get()!;
+		expect(g.variants[0].slots[0].targets).toEqual({ [m.id]: 8 });
+	});
+	it('goes in the Area picked with it', async () => {
+		const { addArea } = await import('./repo/areas');
+		const area = addArea(me, 'Home')!.id;
+		const r = startHabit(me, { ...readHabit('tidy 10 minutes', getUnits(me)), areaId: area }, today);
+		if ('error' in r) throw new Error(r.error);
+		expect(getHabitForm(me, r.habit)!.areaId).toBe(area);
 	});
 	it('refuses nothing said', () => {
 		expect(startHabit(me, readHabit('', getUnits(me)), today)).toHaveProperty('error');

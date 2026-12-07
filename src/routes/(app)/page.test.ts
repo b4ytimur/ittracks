@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import { habitStats } from '#lib/engine/stats.ts';
 import { fromTemplate, viewState } from '#lib/views.ts';
+import { VIEWS_HINTS } from '#lib/hints/views.ts';
 import Page from './+page.svelte';
 
 const item = (id: string, name: string, more: Record<string, unknown> = {}) => ({
@@ -37,7 +38,7 @@ const item = (id: string, name: string, more: Record<string, unknown> = {}) => (
 });
 const routine = (more: Record<string, unknown> = {}) =>
 	item('r1', 'Morning', { group: { routine: true, target: null, minimum: null, done: 0, total: 2, kids: [], undoable: false }, ...more });
-const html = (today: Record<string, unknown>, build: ReturnType<typeof item>[]) =>
+const html = (today: Record<string, unknown>, build: ReturnType<typeof item>[], more: Record<string, unknown> = {}) =>
 	(render as (c: unknown, o: { props: Record<string, unknown> }) => { body: string })(Page, {
 		props: {
 			data: {
@@ -66,7 +67,8 @@ const html = (today: Record<string, unknown>, build: ReturnType<typeof item>[]) 
 				views: { ...fromTemplate('standard'), defaults: { today: viewState.parse(today) } },
 				ranges: [],
 				areas: [],
-				dayNote: null
+				dayNote: null,
+				...more
 			},
 			form: null
 		}
@@ -97,5 +99,65 @@ describe('Today in my order', () => {
 		expect(b).toContain('aria-label="Move Read"');
 		expect(b).toContain('Press to choose a move, drag, or use the up and down arrow keys.');
 		expect(b).not.toContain('The right arrow');
+	});
+	it('the grips’ hint on Today names only moves its grips make', () => {
+		for (const line of VIEWS_HINTS['views-order']) expect(line).not.toContain('Put inside');
+	});
+	it('grouped by Area in my order, the habits have grips too', () => {
+		const area = { id: 'a1', name: 'Home', icon: '', color: '#123456' };
+		const b = html({ sort: 'manual', group: 'area' }, [item('h1', 'Read', { areaId: 'a1' }), item('h2', 'Walk', { areaId: 'a1' })], { areas: [area] });
+		expect(b).toContain('aria-label="Move Read"');
+	});
+});
+
+describe("Today: a Breaking row's ›", () => {
+	const brk = (more: Record<string, unknown> = {}) => ({
+		habitId: 'b1',
+		name: 'Snooze',
+		startDate: '2026-11-01',
+		days: 3,
+		longest: 5,
+		slippedToday: 0,
+		ifThen: { when: 'hear the alarm', then: 'stand up', habit: null },
+		triggers: [],
+		places: [],
+		top: [],
+		resistedThisWeek: 0,
+		identities: [],
+		reframe: null,
+		cost: null,
+		limit: null,
+		areaId: null,
+		...more
+	});
+	it('shows under every line while the view hides its if-then plan, so the row can open and Show brings the plan back', () => {
+		expect(html({ rows: 'full', hide: ['cue'] }, [], { breaking: [brk()], habitCount: 1 })).toContain('aria-label="More about Snooze"');
+		expect(html({ rows: 'full' }, [], { breaking: [brk()], habitCount: 1 })).not.toContain('More about Snooze');
+	});
+});
+
+describe('Today with nothing due', () => {
+	const resting = (id: string, name: string, nextDue: string) => ({ ...item(id, name), nextDue });
+	it('says nothing is due and what comes next, never that nothing matches a filter', () => {
+		const b = html({}, [], { resting: [resting('h1', 'Read', '2026-11-30'), resting('h2', 'Walk', '2026-11-28')], habitCount: 2 });
+		expect(b).toContain('Nothing is due today. Next: Walk, tomorrow, ');
+		expect(b).not.toContain('matches');
+		expect(b).not.toContain('Clear filters');
+	});
+	it('with only trackers: nothing is due, and nothing about filters', () => {
+		const b = html({}, [], { tracking: [item('t1', 'Weight')], habitCount: 1 });
+		expect(b).toContain('Nothing is due today.');
+		expect(b).not.toContain('Clear filters');
+	});
+	it('a filter that lets nothing through says so, with Clear filters', () => {
+		const b = html({ areas: ['gone'] }, [item('h1', 'Read')], { areas: [{ id: 'a1', name: 'Home', icon: '', color: '#123456' }] });
+		expect(b).toContain('Nothing today shows for “everything in an Area”.');
+		expect(b).toContain('Clear filters');
+	});
+	it('with only Breaking habits, an Area filter that hides them all says so, with Clear filters', () => {
+		const area = { id: 'a1', name: 'Home', icon: '', color: '#123456' };
+		const b = html({ areas: ['a1'] }, [], { breaking: [item('b1', 'Snooze')], habitCount: 1, areas: [area] });
+		expect(b).toContain('Nothing today shows for');
+		expect(b).toContain('Clear filters');
 	});
 });

@@ -11,7 +11,7 @@ import { computeCard, describeLog, prepare, singleRows, type CardResult, type Ct
 import { readStats, statsSettings, type Board, type StatCard, type StatsSettings } from '#lib/stats/model.ts';
 import { startingBoards } from '#lib/stats/auto.ts';
 import { withSeeds, type SeedField } from '#lib/stats/seed.ts';
-import { statCtx, type Catalog } from '#lib/stats/catalog.ts';
+import { autoTitle, statCtx, type Catalog } from '#lib/stats/catalog.ts';
 import { catalogOf } from '#lib/stats/catalog-of.ts';
 import { checkCard } from '#lib/rules/stats.ts';
 import { DEFAULT_STREAK_RULE } from '#lib/engine/streak.ts';
@@ -249,12 +249,15 @@ export function headlineTexts(accountId: string, tz?: string): Record<string, st
 	if (!entries.length) return {};
 	const { P, today } = statsContext(accountId, tz);
 	const ctx = ctxFor(today, s);
+	// A number saved without a name (before names were kept) says what it shows, never ": 12 min".
+	const catalog = entries.some(([, c]) => !c.title.trim()) ? catalogFor(accountId, P) : null;
 	const out: Record<string, string> = {};
 	for (const [habitId, card] of entries) {
 		if (!P.habits.has(habitId)) continue;
 		try {
 			const r = computeCard(card, P, ctx);
-			out[habitId] = `${card.title}: ${formatValue(r.total, r.unit, r.kind)}`;
+			const title = card.title.trim() || (catalog ? autoTitle(card, catalog, s.measures) : '');
+			out[habitId] = title ? `${title}: ${formatValue(r.total, r.unit, r.kind)}` : formatValue(r.total, r.unit, r.kind);
 		} catch (e) {
 			console.error('headline card failed', habitId, e);
 		}

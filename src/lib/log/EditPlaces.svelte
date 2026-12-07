@@ -4,12 +4,14 @@
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
 	import { cap, rowText, type Field, type RowState } from './run';
-	import { numberIn } from './plan';
+	import { planNumberIn, type PlanKind } from './plan';
 
 	export interface PlanNumber {
 		id: string;
 		text: string;
 		label: string;
+		/** How what is typed is read: "2 min" and "1:30" for a clock or a time, a sign for a number that can go below 0. */
+		kind: PlanKind;
 	}
 	export interface EditPlace {
 		id: string;
@@ -30,8 +32,7 @@
 		onrows,
 		onremove,
 		onadd,
-		onreplace,
-		library
+		onreplace
 	}: {
 		places: EditPlace[];
 		/** The Task whose rows show first. */
@@ -41,12 +42,13 @@
 		onnumber: (p: EditPlace, id: string, n: number) => void;
 		onrows: (key: string, rows: RowState[], moved: RowState) => void;
 		onremove: (p: EditPlace) => void;
-		onadd: (task: string) => void;
+		/** + Task…: pick a Task from the Library to add, from now on. */
+		onadd: () => void;
 		/** Replace…: pick another Task for a fixed Slot. */
 		onreplace: (p: EditPlace) => void;
-		/** What can be added. */
-		library: { id: string; name: string }[];
 	} = $props();
+	/** What was typed that holds no number, by place and number, said under its line until it is typed again. */
+	let unread = $state<Record<string, string>>({});
 
 	let shown = $state<Record<string, boolean>>({});
 	const isOpen = (p: EditPlace) => p.rows.length > 0 && (shown[p.id] ?? p.id === open);
@@ -81,12 +83,14 @@
 						label="{n.label} of {p.name}"
 						maxlength={20}
 						onsave={(v) => {
-							const x = numberIn(v);
+							const x = planNumberIn(v, n.kind);
+							unread = { ...unread, [p.id]: x === null ? `“${v}” holds no ${n.kind === 'seconds' || n.kind === 'minutes' ? 'time' : 'number'}, so ${n.label.toLowerCase()} stays as it was.` : '' };
 							if (x !== null) onnumber(p, n.id, x);
 						}}
 					/>
 				{/each}
 			</p>
+			{#if unread[p.id]}<p class="meta-line error" role="alert">{unread[p.id]}</p>{/if}
 		{/if}
 	{/snippet}
 	{#snippet children(p)}
@@ -109,29 +113,15 @@
 		{/each}
 	{/snippet}
 </EditableList>
-<!-- In Field's frame, so a coarse pointer gets its 44px through the hidden label. -->
-<div class="field">
-	<label class="add"
-		><span class="vh">Add a Task, from now on</span><select
-			value=""
-			onchange={(e) => {
-				const id = e.currentTarget.value;
-				e.currentTarget.value = '';
-				if (id) onadd(id);
-			}}
-		>
-			<option value="">+ Task…</option>
-			{#each library as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
-		</select></label
-	>
+<!-- The Library's picker, searched as a swap is: the Task goes at the end, from now on. -->
+<div class="l-cluster add">
+	<button type="button" aria-label="Add a Task, from now on" onclick={onadd}>+ Task…</button>
+	<p class="meta muted">Press a number to change it. A time reads 90 s, 2 min or 1:30; 0 or “no” turns a clock off.</p>
 </div>
 
 <style>
-	/* Block, so the label is the select's own 32px box and Field's coarse area centres on it. */
-	.add > select {
-		display: block;
-		width: auto;
-		max-inline-size: 100%;
+	.add > p {
+		flex: 1 1 14rem;
 	}
 	p,
 	h2 {

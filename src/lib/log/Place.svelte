@@ -233,7 +233,7 @@
 					{:else if numbers.length || pills.length || others.length}
 						<div class="lg-fields">
 							{#each numbers as f (f.id)}
-								<div class="field">
+								<div class="field" data-field={f.id}>
 									<span class="label">{f.name}{unitOf(f) ? ` (${unitOf(f)})` : ''}{f.required ? ', required' : ''}</span>
 									<NumberField
 										large
@@ -243,13 +243,14 @@
 										label="{f.name} for {name}, {words.one} {open + 1}"
 										caption={caption(f, open)}
 										disabled={stage === 'read'}
+										min={f.type === 'number' ? -Infinity : 0}
 										onchange={(v) => onvalue(open!, f.id, v)}
 										onenter={next}
 									/>
 								</div>
 							{/each}
 							{#each pills as f (f.id)}
-								<div class="field lg-span" role="group" aria-label="{f.name} for {name}, {words.one} {open + 1}">
+								<div class="field lg-span" data-field={f.id} role="group" aria-label="{f.name} for {name}, {words.one} {open + 1}">
 									<span class="label">{f.name}{f.required ? ', required' : ''}</span>
 									<div class="chips">
 										{#each f.choices ?? [] as c (c.id)}
@@ -259,7 +260,7 @@
 								</div>
 							{/each}
 							{#each others as f (f.id)}
-								<div class="field lg-span">
+								<div class="field lg-span" data-field={f.id}>
 									{#if f.type === 'checkbox'}
 										<label class="check"><input type="checkbox" class="tick" checked={!!sets[open].values[f.id]} onchange={(e) => onvalue(open!, f.id, e.currentTarget.checked)} /> {f.name}</label>
 									{:else if f.type === 'choice'}
@@ -296,7 +297,8 @@
 		{#if stage !== 'read' && !body}
 			<div class="lg-foot">
 				<button type="button" class="quiet" onclick={onadd}>Add {words.one}</button>
-				{#if sets.length && !sets.at(-1)!.done}<button type="button" class="quiet" onclick={onremove}>Remove {words.one} {sets.length}</button>{/if}
+				<!-- A row done by mistake goes too: its tick goes with it, and the band's Undo brings both back. -->
+				{#if sets.length}<button type="button" class="quiet" onclick={onremove}>Remove {words.one} {sets.length}</button>{/if}
 			</div>
 		{/if}
 		{#if once}<div class="lg-once">{@render once()}</div>{/if}

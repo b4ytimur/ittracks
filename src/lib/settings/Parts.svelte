@@ -1,42 +1,62 @@
 <script lang="ts">
 	// The parts of the day, changed where they stand. A row is saved as it is left; one that can't be
-	// yet says why and waits.
+	// yet says why and waits. They are kept in the order of the day, from when it starts: a part whose start moves takes
+	// its place as it is saved. Ready parts that still fit are a press away, and a part that habits are still set for
+	// after it went can be put back under its name.
+	import { ex } from '#lib/turn.svelte.ts';
 	import { untrack } from 'svelte';
 	import type { DayRange } from '#lib/engine/day.ts';
 	import { overlappingRanges } from '#lib/rules/settings.ts';
+	import { inDayOrder, partBack, partPresets, partRows, withPart, type PartRow } from './starts';
 
 	let {
 		ranges,
+		dayStart = null,
 		used,
+		habits = [],
 		problem = $bindable(''),
 		onsave
 	}: {
 		ranges: DayRange[];
+		/** When the day starts, so the parts go in its order; unset is midnight. */
+		dayStart?: string | null;
 		/** The part each habit that has one is set for. */
 		used: string[];
+		/** The habits that aren't archived, with the part each is set for. */
+		habits?: { id: string; name: string; range: string | null }[];
 		problem?: string;
 		onsave: (ranges: DayRange[], said: string, renames: Record<string, string>) => void;
 	} = $props();
 
-	type Row = DayRange & { was: string };
-	const rowsOf = (rs: DayRange[]): Row[] => rs.map((r) => ({ ...r, was: r.name }));
-	let rows = $state<Row[]>(untrack(() => rowsOf(ranges)));
+	let made = 0;
+	/**
+	 * The rows in the order of the day, whatever order they were saved in. A part keeps its row's key, so its fields, and
+	 * the one being typed in, move with it.
+	 */
+	const rowsOf = (rs: DayRange[], had: PartRow[] = []): PartRow[] => partRows(rs, dayStart, had, () => ++made);
+	let rows = $state<PartRow[]>(untrack(() => rowsOf(ranges)));
 	let seen = untrack(() => JSON.stringify(ranges));
+	let seenStart = untrack(() => dayStart);
 	$effect(() => {
 		const now = JSON.stringify(ranges);
-		if (now === seen) return;
+		const from = dayStart;
+		if (now === seen && from === seenStart) return;
+		const saved = now !== seen;
 		seen = now;
+		seenStart = from;
 		untrack(() => {
-			// A row being added stays; the rest is as the server has it.
-			rows = [...rowsOf(ranges), ...rows.filter((r) => !r.was && !r.name.trim())];
-			problem = '';
+			// A row being added stays; the rest is as the server has it. When only the day's start moved, what is typed
+			// stays and each part takes its place in the new order.
+			const adding = rows.filter((r) => !r.was && !r.name.trim());
+			rows = [...(saved ? rowsOf(ranges, rows) : inDayOrder(rows.filter((r) => !adding.includes(r)), from)), ...adding];
+			if (saved) problem = '';
 		});
 	});
 
 	const setFor = (n: string) => used.filter((u) => u === n).length;
 	function leave(said: string) {
 		const next = rows.filter((r) => r.name.trim() || r.was).map((r) => ({ name: r.name.trim(), start: r.start, end: r.end }));
-		if (JSON.stringify(next) === JSON.stringify(ranges)) return void (problem = '');
+		if (JSON.stringify(inDayOrder(next, dayStart)) === JSON.stringify(inDayOrder(ranges, dayStart))) return void (problem = '');
 		const twice = next.find((r, i) => next.findIndex((x) => x.name.toLowerCase() === r.name.toLowerCase()) < i);
 		const over = overlappingRanges(next);
 		problem = next.some((r) => !r.name)
@@ -51,7 +71,10 @@
 		if (problem) return;
 		const renames = Object.fromEntries(rows.filter((r) => r.was && r.name.trim() && r.was !== r.name.trim()).map((r) => [r.was, r.name.trim()]));
 		const [from, to] = Object.entries(renames)[0] ?? [];
-		onsave(next, from ? `Renamed ${from} to ${to}.` : said, renames);
+		// Saved in the order of the day; one that moved is said to have.
+		const sorted = inDayOrder(next, dayStart);
+		const moved = sorted.some((r, i) => r !== next[i]);
+		onsave(sorted, `${from ? `Renamed ${from} to ${to}.` : said}${moved ? ' The parts are in the order of the day now.' : ''}`, renames);
 	}
 	function remove(i: number) {
 		const [r] = rows.splice(i, 1);
@@ -61,15 +84,22 @@
 	function add() {
 		const start = rows.at(-1)?.end || '12:00';
 		const end = `${String((Number(start.slice(0, 2)) + 2) % 24).padStart(2, '0')}${start.slice(2)}`;
-		rows.push({ name: '', start, end, was: '' });
+		rows.push({ name: '', start, end, was: '', key: ++made });
 	}
 	const missing = $derived([...new Set(used)].filter((n) => !ranges.some((r) => r.name === n)));
+	const presets = $derived(partPresets(ranges));
+	const hhmm = (r: DayRange) => `${r.start}–${r.end}`;
+	function putBack(name: string) {
+		const p = partBack(ranges, name);
+		if (!p) return void (problem = `Not saved yet. The day has no two free hours for ${name}; shorten a part first.`);
+		onsave(withPart(ranges, p, dayStart), `Put ${name} back, ${p.start} to ${p.end}. Its habits have their time again.`, {});
+	}
 </script>
 
-{#each rows as r, i (i)}
+{#each rows as r, i (r.key)}
 	{@const name = r.name.trim() || 'the new part'}
 	<div class="se-part">
-		<input bind:value={r.name} maxlength="40" placeholder="Morning" aria-label="Name of {r.was || 'the new part'}" onchange={() => leave(r.was ? `Changed ${name}.` : `Added ${name}.`)} />
+		<input bind:value={r.name} maxlength="40" placeholder={ex('part')} aria-label="Name of {r.was || 'the new part'}" onchange={() => leave(r.was ? `Changed ${name}.` : `Added ${name}.`)} />
 		<span class="times">
 			<input type="time" bind:value={r.start} aria-label="{name} starts" onblur={() => r.name.trim() && leave(`Changed ${name}.`)} />
 			<input type="time" bind:value={r.end} aria-label="{name} ends" onblur={() => r.name.trim() && leave(`Changed ${name}.`)} />
@@ -77,10 +107,22 @@
 		<button type="button" class="quiet glyph" aria-label="Remove {name}" onclick={() => remove(i)}>×</button>
 	</div>
 {/each}
-<div><button type="button" onclick={add}>+ Part</button></div>
-{#if missing.length}
-	<p class="meta muted">Still set for a part that is gone: {missing.map((n) => `${n} (${setFor(n)} ${setFor(n) === 1 ? 'habit' : 'habits'})`).join(', ')}.</p>
+{#if presets.length && ranges.length < 4}
+	<div class="chips" role="group" aria-label="Ready parts of the day">
+		{#each presets as p (p.name)}<button type="button" class="toggle" aria-label="Add {p.name}, {p.start} to {p.end}" onclick={() => onsave(withPart(ranges, p, dayStart), `Added ${p.name}, ${p.start} to ${p.end}. Rename it or change its times here.`, {})}>+ {p.name} <span class="num">{hhmm(p)}</span></button>{/each}
+	</div>
 {/if}
+<div><button type="button" onclick={add}>+ Part</button></div>
+{#if ranges.length > 1}<p class="field-hint meta">The parts stay in the order of the day, from {dayStart ?? '00:00'}: change a start and it moves to its place.</p>{/if}
+{#each missing as n (n)}
+	{@const on = habits.filter((h) => h.range === n)}
+	<div class="notice" data-tone="warn">
+		<p class="notice-text">
+			{n} is gone, and {setFor(n) === 1 ? '1 habit is' : `${setFor(n)} habits are`} still set for it, with no time or reminder{#if on.length}: {#each on as h, i (h.id)}{i ? ', ' : ''}<a href="/habits/{h.id}">{h.name}</a>{/each}{/if}.
+		</p>
+		<span class="notice-acts"><button type="button" class="quiet" onclick={() => putBack(n)}>Put {n} back</button></span>
+	</div>
+{/each}
 
 <style>
 	p {

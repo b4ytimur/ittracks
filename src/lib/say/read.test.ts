@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STARTER } from '../units';
-import { readHabit, sayWords } from './read';
+import { EXAMPLES } from '../examples';
+import { readHabit, sayWords, type Said } from './read';
 
 // What is said, and how it reads back.
 const EN: [string, string][] = [
@@ -34,7 +35,36 @@ const EN: [string, string][] = [
 	['20 push ups', 'Push ups · 20 · every day · any time'],
 	['do 20 push ups in the morning', 'Do push ups · 20 · every day · in the morning'],
 	['write three sentences', 'Write · 3 sentences · every day · any time'],
-	['log body weight', 'Body weight · just done · every day · any time'],
+	['log body weight', 'Body weight · to keep track of · every day · any time'],
+	['track my weight', 'Weight · to keep track of · every day · any time'],
+	['keep track of hours slept', 'Hours slept · to keep track of · every day · any time'],
+	['track weight in kg', 'Weight · to keep track of in kg · every day · any time'],
+	['track my mood every evening', 'Mood · to keep track of · every day · in the evening'],
+	['track weight in kg every morning', 'Weight · to keep track of in kg · every day · in the morning'],
+	['track my mood 1-10', 'Mood 1-10 · to keep track of · every day · any time'],
+	['log 8 glasses of water', 'Water · 8 glasses · every day · any time'],
+	['keep track of steps 10000', 'Steps · 10000 · every day · any time'],
+	['drink 8 glasses of water a day', 'Drink water · 8 glasses · every day · any time'],
+	['read 20 pages per day', 'Read · 20 pages · every day · any time'],
+	['take vitamins 3 times a day', 'Take vitamins · 3 times · every day · any time'],
+	['take vitamins twice a day', 'Take vitamins · 2 times · every day · any time'],
+	['practise piano 30 minutes 3 times a day', 'Practise piano 3 times a day · 30 min · every day · any time'],
+	['track my mood 3 times a day', 'Mood 3 times a day · to keep track of · every day · any time'],
+	['no snacking 3 times a day', 'Snacking 3 times a day · to stop'],
+	['floss once a day', 'Floss · just done · every day · any time'],
+	['read 2 books a month', 'Read · 2 books · once a month · any time'],
+	['review the budget per week', 'Review the budget · just done · once a week · any time'],
+	['meditate 7am', 'Meditate · just done · every day · at 07:00'],
+	['meditate 7:30', 'Meditate · just done · every day · at 07:30'],
+	['sleep before 11pm', 'Sleep · just done · every day · at 23:00'],
+	['go to bed by 23:00', 'Go to bed · just done · every day · at 23:00'],
+	['read after 9pm', 'Read · just done · every day · at 21:00'],
+	['no phone after 22:00', 'Phone after 22:00 · to stop'],
+	['stop snacking after 9pm', 'Snacking after 9pm · to stop'],
+	['stretch 12 pm on weekdays', 'Stretch · just done · on weekdays · at 12:00'],
+	['weigh in weekly', 'Weigh in · just done · once a week · any time'],
+	['less phone in bed', 'Phone in bed · to stop'],
+	['cut down on late-night snacks', 'Late-night snacks · to stop'],
 	['I want to learn guitar', 'Learn guitar · just done · every day · any time'],
 	['stop smoking', 'Smoking · to stop'],
 	['quit sugar', 'Sugar · to stop'],
@@ -92,7 +122,16 @@ const DE: [string, string][] = [
 	['Kreuzheben 60 kg dreimal im Monat', 'Kreuzheben · 60 kg · 3 times a month · any time'],
 	['spazieren nachmittags', 'Spazieren · just done · every day · in the afternoon'],
 	['So wird es gemacht', 'So wird es gemacht · just done · every day · any time'],
-	['Do it yourself', 'Do it yourself · just done · every day · any time']
+	['Do it yourself', 'Do it yourself · just done · every day · any time'],
+	['Wasser trinken 8 Gläser pro Tag', 'Wasser trinken · 8 Gläser · every day · any time'],
+	['Vitamine dreimal am Tag', 'Vitamine · 3 times · every day · any time'],
+	['Meditieren 7:30', 'Meditieren · just done · every day · at 07:30'],
+	['weniger Handy im Bett', 'Handy im Bett · to stop'],
+	['Gewicht tracken', 'Gewicht · to keep track of · every day · any time'],
+	['Lesen nach 21 Uhr', 'Lesen · just done · every day · at 21:00'],
+	['Rauchen aufhören 22:00', 'Rauchen 22:00 · to stop'],
+	['Naschen abgewöhnen abends', 'Naschen · to stop'],
+	['Lesen 5 am Abend', 'Lesen · 5 · every day · in the evening']
 ];
 
 describe('what is said', () => {
@@ -105,11 +144,59 @@ describe('what is said', () => {
 			const s = readHabit(text, STARTER);
 			if (s.stop) continue;
 			const back = `${s.name} ${s.amount ?? ''} ${s.unit ?? ''} ${JSON.stringify(s.days)} ${s.part ?? ''} ${s.time ?? ''}`.toLowerCase();
-			for (const w of text.toLowerCase().match(/\p{L}{4,}/gu) ?? []) if (!filler.test(w) && !back.includes(w.slice(0, 3))) expect(['once', 'twice', 'three', 'drei', 'zweimal', 'dreimal', 'einmal', 'weekly', 'monthly', 'monatlich', 'other', 'zweiten', 'minutes', 'hours', 'weekdays', 'werktags', 'weekends', 'wochenende', 'before', 'after', 'dinner', 'lunch', 'schlafen', 'essen', 'abends', 'morgen', 'morgens', 'nachmittags', 'täglich', 'sundays', 'sunday', 'sonntag', 'sonntags', 'monday', 'thursday', 'montags', 'donnerstags', 'night', 'want']).toContain(w);
+			for (const w of text.toLowerCase().match(/\p{L}{4,}/gu) ?? []) if (!filler.test(w) && !back.includes(w.slice(0, 3))) expect(['once', 'twice', 'three', 'drei', 'zweimal', 'dreimal', 'einmal', 'weekly', 'monthly', 'monatlich', 'other', 'zweiten', 'minutes', 'hours', 'weekdays', 'werktags', 'weekends', 'wochenende', 'before', 'after', 'dinner', 'lunch', 'schlafen', 'essen', 'abends', 'morgen', 'morgens', 'nachmittags', 'täglich', 'sundays', 'sunday', 'sonntag', 'sonntags', 'monday', 'thursday', 'montags', 'donnerstags', 'night', 'want', 'track', 'keep', 'tracken', 'before', 'abend']).toContain(w);
 		}
+	});
+	it('never takes a number that can’t be a clock for a time', () => {
+		expect(readHabit('push ups 20 am', STARTER).time).toBeNull();
+		expect(readHabit('deep work 2.5 hours', STARTER).time).toBeNull();
+		expect(readHabit('read 10 pages', STARTER).time).toBeNull();
+	});
+	it('keeps a time said with something to stop in its name, as that has no time', () => {
+		for (const text of EXAMPLES.sayStop)
+			for (const at of ['after 22:00', 'after 9pm', 'by 7am']) {
+				const s = readHabit(`${text} ${at}`, STARTER);
+				expect(s.stop, text).toBe(true);
+				expect(s.time, text).toBeNull();
+				expect(s.name.toLowerCase(), text).toContain(at);
+			}
 	});
 	it('never takes a short word for a day, nor a number out of a word', () => {
 		expect(readHabit('do laundry', STARTER).days).toEqual({ kind: 'every', every: 1 });
 		expect(readHabit('mp3 sorting', STARTER).name).toBe('Mp3 sorting');
+	});
+});
+
+// Words that belong to how often or when, and never to a name.
+const LEFTOVER = /\b(?:a day|per day|per week|per month|a week|a month|times|daily|weekly|monthly|every|each|at \d|\d{1,2}:\d{2}|\d ?(?:am|pm))\b/i;
+/** Whether a line reads as it means: a name with nothing of the schedule left in it, its number, and its days. */
+function sensible(text: string, s: Said) {
+	expect(s.name.trim(), text).not.toBe('');
+	expect(s.name, text).not.toMatch(LEFTOVER);
+	if (/^(?:less|stop|no|quit)\b/i.test(text)) return expect(s.stop, text).toBe(true);
+	if (/^track\b/i.test(text)) return expect(s.track, text).toBe(true);
+	expect(s.stop || s.track, text).toBe(false);
+	const n = /(\d+(?:\.\d+)?) (?!times)(?:l\b|\p{L})/u.exec(text.replace(/\b\d+ times a week|at \d{1,2}:\d{2}/g, ''));
+	if (n) expect(s.amount, text).toBe(Number(n[1]));
+	if (/weekdays/.test(text)) expect(s.days, text).toEqual({ kind: 'days', days: [0, 1, 2, 3, 4] });
+	if (/weekends/.test(text)) expect(s.days, text).toEqual({ kind: 'days', days: [5, 6] });
+	if (/(\d+) times a week/.test(text)) expect(s.days, text).toEqual({ kind: 'times', times: Number(/(\d+) times a week/.exec(text)![1]), period: 'week' });
+	if (/twice a week/.test(text)) expect(s.days, text).toEqual({ kind: 'times', times: 2, period: 'week' });
+	if (/every other day/.test(text)) expect(s.days, text).toEqual({ kind: 'every', every: 2 });
+	if (/a day|daily|every (?:evening|night|morning)/.test(text)) expect(s.days, text).toEqual({ kind: 'every', every: 1 });
+	if (/Mondays and Thursdays/.test(text)) expect(s.days, text).toEqual({ kind: 'days', days: [0, 3] });
+	if (/at (\d{1,2}:\d{2})/.test(text)) expect(s.time, text).toBe(/at (\d{1,2}:\d{2})/.exec(text)![1].padStart(5, '0'));
+}
+
+describe('the examples the box shows', () => {
+	it.each([...EXAMPLES.say])('%s reads as it means', (text) => sensible(text, readHabit(text, STARTER)));
+	it('reads every line its hints put together', () => {
+		for (const how of EXAMPLES.sayHow)
+			for (const when of EXAMPLES.sayWhen) {
+				sensible(`${how} ${when}`, readHabit(`${how} ${when}`, STARTER));
+				for (const at of EXAMPLES.sayAt) sensible(`${how} ${when} ${at}`, readHabit(`${how} ${when} ${at}`, STARTER));
+			}
+		for (const how of EXAMPLES.sayHow) for (const at of EXAMPLES.sayAt) sensible(`${how} ${at}`, readHabit(`${how} ${at}`, STARTER));
+		for (const text of [...EXAMPLES.sayStop, ...EXAMPLES.sayTrack]) sensible(text, readHabit(text, STARTER));
 	});
 });

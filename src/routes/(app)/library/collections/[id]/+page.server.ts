@@ -2,60 +2,116 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { listTagNames, listTasks } from '#lib/server/repo/tasks.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
-import { collectionTasks, deleteCollection, listCollections, saveCollection } from '#lib/server/repo/collections.ts';
+import { deleteCollection, listCollections, restoreCollection, saveCollection, type CollectionRow } from '#lib/server/repo/collections.ts';
+import { firstError } from '#lib/forms.ts';
+import { draftOf, NAME_MAX, problemOf, type CollectionDraft } from './rules';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ locals, params }) => {
+export const load: PageServerLoad = ({ locals, params, url }) => {
 	const accountId = locals.account!.id;
 	const all = listCollections(accountId);
 	const isNew = params.id === 'new';
 	const c = isNew ? null : all.find((x) => x.id === params.id);
 	if (!isNew && !c) error(404, 'Collection not found');
 	const tasks = listTasks(accountId);
+	const areas = listAreas(accountId);
+	// A new one can start from the Library's filter: ?tags=a,b&area=…&text=… makes it smart with those rules.
+	const q = url.searchParams;
+	const asked = isNew && (q.get('tags') || q.get('area') || q.get('text'));
+	const filter = asked
+		? {
+				tags: (q.get('tags') ?? '').split(',').map((t) => t.trim()).filter(Boolean).slice(0, 50),
+				areaId: areas.some((a) => a.id === q.get('area')) ? q.get('area') : null,
+				text: (q.get('text') ?? '').trim().slice(0, 120)
+			}
+		: null;
 	return {
 		isNew,
-		collection: c ?? { id: '', name: '', parentId: null, filter: null, taskIds: [] },
+		collection: c ?? { id: '', name: '', parentId: null, filter, taskIds: [] },
 		hasChildren: !!c && all.some((x) => x.parentId === c.id),
 		parents: all.filter((x) => !x.parentId && x.id !== c?.id).map(({ id, name }) => ({ id, name })),
 		tasks: tasks.map(({ id, name, tags, areaId }) => ({ id, name, tags, areaId })),
 		tags: listTagNames(accountId),
-		areas: listAreas(accountId),
-		matching: c ? [...collectionTasks(c, all, tasks)] : []
+		areas
 	};
 };
 
-const input = z.object({
-	name: z.string().trim().min(1, 'Name the collection').max(80),
+const fields = {
+	name: z.string().trim().min(1, 'Name the Collection first.').max(NAME_MAX, `Keep the name to ${NAME_MAX} characters or fewer.`),
 	parentId: z.string().uuid().nullable(),
 	smart: z.boolean(),
-	filter: z.object({ tags: z.array(z.string().max(40)).max(20), areaId: z.string().uuid().nullable(), text: z.string().max(80) }),
+	filter: z.object({ tags: z.array(z.string().trim().min(1).max(40)).max(50), areaId: z.string().uuid().nullable(), text: z.string().max(120) }),
 	taskIds: z.array(z.string().uuid()).max(2000)
-});
+};
+const input = z.object(fields);
+/** One line's change: only the keys it sends are checked, so a name kept from before the limit still saves the rest. */
+const change = z.object({ set: z.object(fields).partial() });
+
+const read = async (request: Request): Promise<unknown> => {
+	try {
+		return JSON.parse(String((await request.formData()).get('payload')));
+	} catch {
+		return null;
+	}
+};
+
+/** Save a whole Collection, new or not; the error says what to do, or the id. `named`: its name is checked too. */
+function store(accountId: string, id: string | null, f: CollectionDraft, named = true): { id: string } | { error: string; status: 400 | 404 } {
+	const problem = problemOf(named ? f : { ...f, name: 'kept' });
+	if (problem) return { error: problem, status: 400 };
+	const saved = saveCollection(accountId, id, {
+		name: f.name.trim(),
+		parentId: f.parentId,
+		filter: f.smart ? { ...f.filter, text: f.filter.text.trim() } : null,
+		taskIds: f.taskIds
+	});
+	return saved ? { id: saved } : { error: 'That Collection is gone.', status: 404 };
+}
 
 export const actions: Actions = {
+	/** A new Collection, or a whole one saved at once where the page has no script. */
 	save: async ({ request, locals, params }) => {
-		let json: unknown;
-		try {
-			json = JSON.parse(String((await request.formData()).get('payload')));
-		} catch {
-			return fail(400, { error: 'Could not read the form.' });
-		}
+		const json = await read(request);
 		const p = input.safeParse(json);
-		if (!p.success) return fail(400, { error: p.error.issues[0]?.message ?? 'Check the form.' });
-		const f = p.data;
-		if (f.smart && !f.filter.tags.length && !f.filter.areaId && !f.filter.text.trim())
-			return fail(400, { error: 'A smart collection needs at least one rule.' });
-		const id = saveCollection(locals.account!.id, params.id === 'new' ? null : params.id, {
-			name: f.name,
-			parentId: f.parentId,
-			filter: f.smart ? { ...f.filter, text: f.filter.text.trim() } : null,
-			taskIds: f.taskIds
-		});
-		if (!id) error(404, 'Collection not found');
-		redirect(303, `/library?collection=${id}`);
+		if (!p.success) return fail(400, { error: firstError(p.error), payload: json as CollectionDraft | null });
+		const r = store(locals.account!.id, params.id === 'new' ? null : params.id, p.data);
+		if ('error' in r) return fail(r.status, { error: r.error, payload: p.data });
+		redirect(303, `/library?collection=${r.id}`);
 	},
+	/** One line of a saved Collection; it says the Collection as saved. */
+	patch: async ({ request, locals, params }) => {
+		const p = change.safeParse(await read(request));
+		if (!p.success) return fail(400, { error: firstError(p.error) });
+		const accountId = locals.account!.id;
+		const now = listCollections(accountId).find((c) => c.id === params.id);
+		if (!now) return fail(404, { error: 'That Collection is gone.' });
+		const merged = { ...draftOf(now), ...p.data.set };
+		// The name already there is checked only when it changes.
+		const r = store(accountId, params.id, merged, 'name' in p.data.set);
+		if ('error' in r) return fail(r.status, { error: r.error });
+		const after = listCollections(accountId).find((c) => c.id === params.id)!;
+		return { collection: draftOf(after) };
+	},
+	/** Delete it at once; what it was comes back, for Undo. Its Tasks stay, and Collections inside it move to the top. */
 	delete: ({ locals, params }) => {
-		deleteCollection(locals.account!.id, params.id);
-		redirect(303, '/library');
+		const accountId = locals.account!.id;
+		const all = listCollections(accountId);
+		const c = all.find((x) => x.id === params.id);
+		if (!c) return fail(404, { error: 'That Collection is already gone.' });
+		const children = all.filter((x) => x.parentId === c.id).map((x) => x.id);
+		deleteCollection(accountId, c.id);
+		return { deleted: c, children };
+	},
+	/** Put a deleted Collection back, as Delete returned it. */
+	restore: async ({ request, locals }) => {
+		const body = z
+			.object({
+				deleted: z.object({ id: z.string().uuid(), name: z.string().min(1).max(200), parentId: z.string().uuid().nullable(), filter: input.shape.filter.nullable(), taskIds: z.array(z.string().uuid()).max(5000) }),
+				children: z.array(z.string().uuid()).max(500)
+			})
+			.safeParse(await read(request));
+		if (!body.success) return fail(400, { error: 'Not a Collection to put back.' });
+		restoreCollection(locals.account!.id, body.data.deleted as CollectionRow, body.data.children);
+		return { restored: body.data.deleted.id };
 	}
 };

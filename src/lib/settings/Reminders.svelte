@@ -22,7 +22,7 @@
 	/** The same setting as on the habit's page. */
 	async function set(h: (typeof reminders)[number], on: boolean): Promise<boolean> {
 		const r = await fetch(`/api/habits/${h.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ set: { remind: on }, was: { remind: !on } }) }).catch(() => null);
-		if (!r) problem = 'Not saved. Are you online?';
+		if (!r) problem = 'Not saved: ittracks can’t be reached, so reminders are as they were. Try again.';
 		else if (!r.ok) problem = (await r.json().catch(() => ({}))).error ?? 'Not saved.';
 		else problem = '';
 		if (r) await refreshAll();
@@ -35,7 +35,7 @@
 	const at = (w: string) => (/^\d/.test(w) ? `at ${w}` : `when ${w} starts`);
 	async function test() {
 		const r = await runAction('/settings?/testReminder', {});
-		problem = r.ok ? '' : (r.error ?? 'Not sent. Are you online?');
+		problem = r.ok ? '' : (r.error ?? 'Not sent: ittracks can’t be reached. Try again.');
 		if (r.ok) showToast('Test sent.');
 	}
 </script>

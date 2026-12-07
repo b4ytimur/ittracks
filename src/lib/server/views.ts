@@ -7,16 +7,20 @@ import { checkViews } from '#lib/rules/views.ts';
 import {
 	DEFAULT_VIEW,
 	PAGES,
+	VIEW_NAME_MAX,
 	initialView,
 	recordDefault,
 	recordPatch,
 	savedView,
+	settleToday,
 	switchTemplate,
 	templateById,
+	todayState,
 	viewSettings,
 	viewState,
 	viewStateOf,
-	type ViewSettings
+	type ViewSettings,
+	type ViewState
 } from '#lib/views.ts';
 import { ActionError } from './core/actor';
 
@@ -27,12 +31,12 @@ export const viewChange = z.discriminatedUnion('op', [
 	/** Put the page on one of its views. */
 	z.object({ op: z.literal('select'), page, view: z.string().max(64) }),
 	/** A new named view with this state; the page is on it after. */
-	z.object({ op: z.literal('save'), page, name: z.string().trim().min(1).max(40), state: viewState }),
+	z.object({ op: z.literal('save'), page, name: z.string().trim().min(1).max(VIEW_NAME_MAX), state: viewState }),
 	z.object({ op: z.literal('delete'), id: z.string().max(64) }),
 	/** Undo of delete: the view back where it stood, the page on it, and what the page opens with when that was it. Nothing else changes. */
 	z.object({ op: z.literal('undelete'), view: savedView, index: z.number().int().min(0), open: z.boolean().default(false) }),
 	/** A saved view's new name, typed where it stands in the sentence (TS.10). */
-	z.object({ op: z.literal('rename'), id: z.string().max(64), name: z.string().trim().min(1).max(40) }),
+	z.object({ op: z.literal('rename'), id: z.string().max(64), name: z.string().trim().min(1).max(VIEW_NAME_MAX) }),
 	/** What the page opens with: "last", "default", or a saved view id. */
 	z.object({ op: z.literal('open'), page, value: z.string().max(64) }),
 	/** Change layout settings: Today, Habits list, History, hidden features, start page. */
@@ -57,6 +61,7 @@ export interface ViewsChanged {
 	id?: string;
 	/** The views before a template switch, for its Undo. */
 	previous?: ViewSettings;
+	/** What the rules warn about that this change brought; a warning that stood before it is left out. */
 	warnings: string[];
 }
 
@@ -68,6 +73,9 @@ export function changeViews(accountId: string, raw: unknown): ViewsChanged {
 	const parsed = viewChange.safeParse(raw);
 	if (!parsed.success) throw new ActionError('invalid', 'Not a view change');
 	const b = parsed.data;
+	/** A Today view's state as it is kept, so what is saved here is what is read back (lib/views.ts readViews). */
+	const kept = (page: string, state: ViewState) => (page === 'today' ? todayState(state) : state);
+	if (b.op === 'update' || b.op === 'save') b.state = kept(b.page, b.state);
 	const sentRaw = raw as Record<string, Record<string, unknown> | undefined>;
 	const v = getViews(accountId);
 	let next: ViewSettings = v;
@@ -157,10 +165,13 @@ export function changeViews(accountId: string, raw: unknown): ViewsChanged {
 			next = b.views;
 			break;
 	}
-	next = viewSettings.parse(next);
-	const issues = checkViews(next, { ranges: getSettings(accountId).ranges.length });
+	next = settleToday(viewSettings.parse(next));
+	const ctx = { ranges: getSettings(accountId).ranges.length };
+	const issues = checkViews(next, ctx);
 	const block = issues.find((i) => i.severity === 'block');
 	if (block) throw new ActionError('invalid', block.reason);
 	saveViews(accountId, next);
-	return { views: next, id, previous, warnings: issues.map((i) => i.reason) };
+	// Only what this change brought: a warning that stood before it is about something else (another page, an older view).
+	const stood = new Set(checkViews(v, ctx).map((i) => i.reason));
+	return { views: next, id, previous, warnings: issues.filter((i) => !stood.has(i.reason)).map((i) => i.reason) };
 }

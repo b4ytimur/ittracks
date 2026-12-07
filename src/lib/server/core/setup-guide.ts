@@ -60,14 +60,14 @@ const OVERVIEW = {
 		save_template: '{ habit, name?, description? }: keep it, with the habits inside it and its Tasks, in My templates in the Gallery.',
 		view: '{ change: one view change }: a saved view (filter, sort, grouping, and for Today the rows, number and done items) on Today, Habits, Library or History, which view a page is on or opens with, the Today and Habits layout, hidden features, the start page, or a view template. Topic "views"; setup_read ref "views" shows them and every option.',
 		settings: '{ set: { only the settings that change }, renames?, unitRenames? }: day start, parts of the day, logging past days, the day note, new habits, units, groupings, Task types. A list is replaced whole. Topic "account".',
-		measure: '{ set: { name, formula, unit, per, combine } } adds one; { measure: "<name>", set } changes it; { measure, delete: true } deletes it (or turns it off while cards count by it). Topic "stats".',
+		measure: '{ set: { name, formula, unit, per, combine } } adds one; { measure: "<name>", set } changes it; { measure, delete: true } deletes it (or turns it off while cards count by it). A turned-off measure no longer holds its name: set may add a new one with it, and the name then finds the new one (the turned-off one by its id). Topic "stats".',
 		stats: '{ change: one Stats change }: boards, cards on a board or a habit\'s Stats tab, the number on Today. Topic "stats".',
 		area: '{ area: "<name>", set: { name, color, icon } } adds or changes one; delete: true; or { order: [names] }.',
 		identity: '{ identity: "<sentence>" } adds one; with statement: rewords it; delete: true; or { order }.',
 		tag: '{ tag, grouping } adds a tag to a grouping or moves it; name renames it; delete: true removes one no Task has.',
 		pause: '{ habit?, from, to, note } pauses a habit, or every habit (a vacation) without habit; remove: true ends the pause that covers from.',
 		delete: '{ habit or task }: deleted for good a day later (setup_undo works only until then). Prefer archive, which keeps every log.',
-		pin: '{ habit, pinned }: a home screen shortcut (four at most).',
+		pin: '{ habit, pinned }: a home screen shortcut. The menu holds four; setup_read ref "settings" lists them as shortcuts, and pinned ones off the menu (archived, deleted, or past the four) under shortcutsWaiting.',
 		pack: '{ pack, remove? }: copy a starter pack in, or take it out.',
 		collection: '{ collection?, set: { name, parent, tasks | filter }, delete? }: a Library Collection.',
 		remove_template: '{ template }: take a template out of My templates.',
@@ -88,7 +88,7 @@ const SCHEDULES = {
 		interval: { example: { kind: 'interval', every: 1 }, about: 'Every N days from start; every: 1 is daily.' },
 		rotation: {
 			example: { kind: 'rotation', step: 'variant', order: [{ variantId: 'A', restDays: 1 }, { variantId: 'B', restDays: 2 }], onMiss: 'wait', weekdays: [] },
-			about: 'Variants take turns: after A rest 1 day, then B, rest 2 days, then A again. weekdays limits which weekdays it may land on ([] = any). onMiss: wait (the missed Variant comes again) or skip (move on).'
+			about: 'Variants take turns: after A rest 1 day, then B, rest 2 days, then A again. weekdays is not used here (leave []): only a rotation by week keeps to weekdays. onMiss: wait (the missed Variant comes again) or skip (move on).'
 		},
 		cycle: { example: { kind: 'rotation', step: 'week', order: [{ variantId: 'Set A' }, { variantId: 'Set B' }], weekdays: [0, 3] }, about: 'Set A one week, Set B the next, on the given weekdays.' },
 		phases: {
@@ -244,7 +244,7 @@ const TOPICS = {
 		changes: OVERVIEW.changes,
 		examples: [
 			{ op: 'settings', set: { pastDays: 3, dayNote: true } },
-			{ op: 'area', area: 'Health', set: { color: '#16a34a', icon: '💪' } },
+			{ op: 'area', area: 'Health', set: { color: '#16a34a', icon: '★' } },
 			{ op: 'identity', identity: 'I am a runner' },
 			{ op: 'tag', tag: 'glutes', grouping: 'Muscle groups' },
 			{ op: 'pause', habit: 'Running', from: '2026-12-01', to: '2026-12-07', note: 'Sick' },
@@ -255,7 +255,7 @@ const TOPICS = {
 		taskType: schema(taskTypeSchema)
 	}),
 	stats: () => ({
-		about: 'Stats changes, one per setup change ({ op: "stats", change }). Boards and cards may be named instead of ids; habits by name. board.add { name, template? } (setup_read ref "stats" lists templates); board.patch { board, name?, range?, filter? }; board.delete / board.move { board, dir: -1 or 1 }; card.save { where: { board } or { habit } (a habit\'s Stats tab), card, index? }: a card with an id it has replaces it; card.delete { where, card }; card.order { where, ids }; habit.reset { habit }: its tab back to automatic cards; headline { habit, card or null }: the number on Today; open { value: "last" or a board }. A card takes the fields series takes (source, fields, task, measure, combine, bucket, split, habits, tags; a measure may be named) plus title, chart, size, range ("page" follows the board), goal, goalMax, previous, rolling (0, 7, 30), running, stacked, top; or the stored card shape (cardSchema). Measures are their own change ({ op: "measure" }). analysis_options lists sources, measures, combines, buckets and splits.',
+		about: 'Stats changes, one per setup change ({ op: "stats", change }). Boards and cards may be named instead of ids; habits by name. board.add { name, template? } (setup_read ref "stats" lists templates); board.patch { board, name?, range?, filter? }; board.delete / board.move { board, dir: -1 or 1 }; card.save { where: { board } or { habit } (a habit\'s Stats tab), card, index? }: a card with an id it has replaces it; card.delete { where, card }; card.order { where, ids }; habit.reset { habit }: its tab back to automatic cards; headline { habit, card or null }: the number on Today (picked last, it takes the place of the one picked in the habit\'s row); open { value: "last" or a board }. A card takes the fields series takes (source, fields, task, measure, combine, bucket, split, habits, tags; a measure may be named) plus title, chart, size, range ("page" follows the board), goal, goalMax, previous, rolling (0, 7, 30), running, stacked, top; or the stored card shape (cardSchema). Measures are their own change ({ op: "measure" }). analysis_options lists sources, measures, combines, buckets and splits.',
 		examples: EXAMPLES.filter((e) => e.changes.some((c) => c.op === 'stats' || c.op === 'measure')),
 		measureSchema: schema(customMeasure),
 		cardSchema: schema(statCard),

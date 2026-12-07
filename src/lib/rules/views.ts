@@ -1,7 +1,7 @@
 // Conflict rules for view settings (src/lib/views.ts).
 // "Remember last" and "page default" can't both apply: `open` is one field per page that holds
 // either "last", "default" or a saved view, so the conflict can't be stored in the first place.
-import { PAGES, sectionOrder, type ViewSettings } from '../views';
+import { PAGES, type ViewSettings } from '../views';
 import { check, defineRules, evaluate, independent, type Issue } from './core';
 
 export interface ViewCtx {
@@ -41,22 +41,10 @@ export const viewRules = defineRules<ViewSettings, ViewCtx>({
 	last: independent,
 	saved: [check((v) => new Set(v.saved.map((s) => s.id)).size !== v.saved.length, 'Two saved views have the same id')],
 	startPage: independent,
-	'today.sections': [
-		check((v) => new Set(v.today.sections.map((s) => s.key)).size !== v.today.sections.length, 'A section is listed twice'),
-		check(
-			(v) => v.hidden.includes('prep') && sectionOrder(v).some((s) => s.key === 'prep' && s.show),
-			'"Prepare for tomorrow" is shown, but the Prep feature is switched off, so it stays empty',
-			'warn'
-		),
-		check((v) => !sectionOrder(v).some((s) => s.show), 'Every section of Today is hidden', 'warn')
-	],
-	'today.done': [
-		check(
-			(v) => v.today.done === 'hide' && v.today.widgets.includes('progress'),
-			'Done items are hidden, but the progress count still includes them',
-			'warn'
-		)
-	],
+	// Today's sections, done, widgets and lines from before each view kept its own words (TS.2): no page shows them now,
+	// they are only read to migrate an old view. So they warn about nothing a page would show; a list still can't repeat.
+	'today.sections': [check((v) => new Set(v.today.sections.map((s) => s.key)).size !== v.today.sections.length, 'A section is listed twice')],
+	'today.done': independent,
 	'today.widgets': [
 		check((v) => new Set(v.today.widgets).size !== v.today.widgets.length, 'A widget is listed twice')
 	],

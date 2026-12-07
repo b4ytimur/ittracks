@@ -8,6 +8,7 @@ import { actorForKey } from '#lib/server/core/tokens.ts';
 import { getConfig } from '#lib/server/config.ts';
 import { boot } from '#lib/server/boot.ts';
 import { guard, REFUSED } from '#lib/server/guard.ts';
+import { TURN_COOKIE } from '#lib/turn-cookie.ts';
 
 // Open, check, migrate and start the jobs before the first request, so self-hosters never run
 // migrations by hand. A failure stops the server with the stage it failed at.
@@ -43,6 +44,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (local && PASSWORD_ONLY.some((p) => event.url.pathname === p || event.url.pathname.startsWith(p + '/'))) return textPage(404, 'Not found');
 
 	event.locals.account = readSession(event.cookies.get(SESSION_COOKIE));
+	// Examples and hints turn once per page opened (src/lib/turn.svelte.ts): a full page load counts one; a data request
+	// (a save reloading what it shows) keeps the turn, so nothing changes under the pointer.
+	const was = Number(event.cookies.get(TURN_COOKIE)) || 0;
+	const opened = !event.isDataRequest && event.request.method === 'GET' && (event.request.headers.get('accept') ?? '').includes('text/html');
+	event.locals.turn = opened ? (was + 1) % 1_000_000 : was;
+	if (opened) event.cookies.set(TURN_COOKIE, String(event.locals.turn), { path: '/', maxAge: 60 * 60 * 24 * 365, httpOnly: true, sameSite: 'lax', secure: event.url.protocol === 'https:' });
 	// A quick-log link with a key (NFC tag, QR code, Shortcut) works without signing in, for
 	// that one page only: the key never stands in for a login anywhere else.
 	const key = event.url.searchParams.get('key');

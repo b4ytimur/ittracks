@@ -1,4 +1,4 @@
-// Import a template file: the browser reads the file and shows what it adds, with its
+// Import a template file: the browser reads the file (or its pasted text) and shows what it adds, with its
 // questions, as the Gallery does; adding sends the file back with the answers.
 import { fail } from '@sveltejs/kit';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -6,10 +6,10 @@ import { db } from '#lib/server/db/index.ts';
 import { task } from '#lib/server/db/schema.ts';
 import { listHabits } from '#lib/server/repo/habits.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
-import { addTemplate, addedPath, readAddForm } from '#lib/server/repo/templates.ts';
+import { addTemplate, addedAnswer, readAddForm } from '#lib/server/repo/templates.ts';
 import { userToday } from '#lib/server/today.ts';
 import { getPacks } from '#lib/server/settings.ts';
-import { takePacks, undoPack } from '#lib/server/packs.ts';
+import { missingPacks, takePacks, undoPack } from '#lib/server/packs.ts';
 import { checkTemplate } from '#lib/template.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -33,17 +33,18 @@ export const actions: Actions = {
 		const accountId = locals.account!.id;
 		const f = await request.formData();
 		const text = String(f.get('template') ?? '');
-		if (!text) return fail(400, { error: 'Choose a template file.' });
+		if (!text) return fail(400, { error: 'Pick a template file, or paste its text.' });
 		const checked = checkTemplate(text);
 		if (!checked.ok) return fail(400, { error: checked.why });
 		const add = readAddForm(f, checked.tpl);
 		// The packs it names first, so its Tasks find their units and tags; taken out again when it isn't added.
+		const brings = missingPacks(accountId, checked.tpl.packs).map((p) => p.name);
 		const taken = takePacks(accountId, checked.tpl.packs);
 		const r = addTemplate(accountId, add.tpl, { today: userToday(accountId, cookies.get('tz')), ...add });
 		if ('error' in r) {
 			if (taken) undoPack(accountId, taken);
 			return fail(400, { error: r.error });
 		}
-		return { added: { name: r.name, path: addedPath(r, add.tpl.view), made: r.made, pack: taken } };
+		return { added: addedAnswer(r, add.tpl.view, taken, brings) };
 	}
 };

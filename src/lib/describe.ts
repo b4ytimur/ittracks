@@ -26,7 +26,7 @@ export const lengthText = (length: number, unit: 'day' | 'week') => `${length} $
 export function describeAsks(s: ScheduleForm | PlainScheduleForm | null): string {
 	if (!s || (s.kind === 'weekly' && !Object.keys(s.days).length)) return 'Logged any day';
 	const text = describeSchedule(s);
-	return `Asks ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+	return `Asks ${text === 'Weekdays' || text === 'Weekends' ? 'on ' : ''}${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 }
 
 export function describeSchedule(
@@ -55,20 +55,27 @@ export function describeSchedule(
 			return `${parts.join(', then ')}${ends ? ', then it ends' : ''}`;
 		}
 		case 'weekly': {
-			const days = Object.keys(s.days)
+			const on = Object.keys(s.days)
 				.map(Number)
-				.sort()
-				.map((d) => weekdayNames[d]);
+				.sort();
+			// Said the way the quick buttons name them.
+			if (on.join('') === '0123456') return 'Every day';
+			if (on.join('') === '01234') return 'Weekdays';
+			if (on.join('') === '56') return 'Weekends';
+			const days = on.map((d) => weekdayNames[d]);
 			return days.length ? `Weekly on ${days.join(', ')}` : 'Weekly, no days set';
 		}
 		case 'frequency':
 			return `${s.times} times a ${s.period}`;
 		case 'interval':
 			return s.every === 1 ? 'Every day' : `Every ${s.every} days`;
-		case 'rotation':
-			return s.step === 'week'
-				? `Rotates weekly through ${s.order.length} Variants`
-				: `Rotation of ${s.order.length} Variants with rest days`;
+		case 'rotation': {
+			// A Variant can take more than one turn (A, B, A, C): then the turns are counted too.
+			const n = new Set(s.order.map((o) => o.variantId)).size;
+			const variants = `${n} Variant${n === 1 ? '' : 's'}`;
+			const turns = n < s.order.length ? ` in ${s.order.length} turns` : '';
+			return s.step === 'week' ? `Rotates weekly through ${variants}${turns}` : `Rotation of ${variants}${turns} with rest days`;
+		}
 		case 'group':
 			return groupRuleText(s);
 		case 'follow': {

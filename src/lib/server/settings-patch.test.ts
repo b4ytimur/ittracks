@@ -4,7 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { eq } from 'drizzle-orm';
 import { db } from './db';
-import { habit, settings } from './db/schema';
+import { habit, settings, tag } from './db/schema';
 import { createAccount } from './auth';
 import { saveHabit } from './repo/habits';
 import { getNewLines, getSettings, saveSettings, type Settings } from './settings';
@@ -70,7 +70,7 @@ describe('a line of the settings', () => {
 		['a part of no length', { ranges: [{ ...morning, end: '05:00' }] }, 'A part of the day must end at a different time than it starts'],
 		['two parts of one name', { ranges: [morning, { ...evening, name: 'morning' }] }, 'Two parts of the day are called “morning”. Give each its own name.'],
 		['a part with no name', { ranges: [{ ...morning, name: ' ' }] }, 'Give each part of the day a name'],
-		['no time', { dayStart: '4' }, 'Pick a time like 04:00'],
+		['no time', { dayStart: '4' }, 'Pick a time as HH:MM, from 00:00 to 23:59.'],
 		['a bad limit', { pastDays: -1 }, 'Pick how many days back can be logged'],
 		['a unit in two kinds', { units: [...STARTER_KINDS, { id: 'x', name: 'Other', shown: 'kg', units: [{ id: 'x', name: 'kg', per: 1, step: 1 }] }] }, 'Two units are called “kg” (Weight and Other)'],
 		['no clocks', { units: STARTER_KINDS.slice(1) }, 'Time keeps s, min and h: the clocks need them'],
@@ -140,6 +140,22 @@ describe('a line of the settings', () => {
 		undo(r);
 		expect(getGroupings(me)).toEqual(before);
 		expect(patch({ groupings: [] }, { groupings: before })).toHaveProperty('error');
+	});
+	it('a new first grouping leaves the members that were in no grouping in the old first, in the same save', () => {
+		const before = getGroupings(me);
+		const first = before[0].id;
+		patch({ groupings: [...before, { id: 's', name: 'Skills', one: 'skill', levels: [{ id: 1, name: 'focus', weight: 1 }] }] }, { groupings: before });
+		db.insert(tag).values([{ id: crypto.randomUUID(), accountId: me, name: 'core' }, { id: crypto.randomUUID(), accountId: me, name: 'listening', grouping: 's' }]).run();
+		const two = getGroupings(me);
+		const r = patch({ groupings: [two[1], two[0]] }, { groupings: two });
+		expect(getGroupings(me).map((g) => g.id)).toEqual(['s', first]);
+		expect(getGroups(me).of('core').id).toBe(first);
+		expect(getGroups(me).of('listening').id).toBe('s');
+		// One typed from now on, in no grouping, is in the new first.
+		expect(getGroups(me).of('anything').id).toBe('s');
+		undo(r);
+		expect(getGroupings(me).map((g) => g.id)).toEqual([first, 's']);
+		expect(getGroups(me).of('core').id).toBe(first);
 	});
 
 	it('keeps how a habit’s log is laid out, checked like any setting', () => {

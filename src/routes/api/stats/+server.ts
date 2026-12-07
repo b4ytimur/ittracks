@@ -9,24 +9,27 @@ import { statCtx } from '#lib/stats/catalog.ts';
 import { boardFilter, rangeValue, SHARE_MEASURES, statCard } from '#lib/stats/model.ts';
 import { changeStats, statsChange } from '#lib/server/stats-change.ts';
 import { ActionError } from '#lib/server/core/actor.ts';
+import { statsProblem } from '#lib/stats/problem.ts';
 import type { RequestHandler } from './$types';
 
 // The change itself is src/lib/server/stats-change.ts, shared with setup. Reads stay here.
 const ctxIn = z.object({ range: rangeValue.default('30d'), filter: boardFilter.prefault({}) }).prefault({});
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
-const body = z.union([
-	z.discriminatedUnion('op', [
-		z.object({ op: z.literal('preview'), card: statCard, ctx: ctxIn }),
-		z.object({ op: z.literal('drill'), card: statCard, ctx: ctxIn, from: isoDate, to: isoDate, series: z.string().max(200).nullable() })
-	]),
-	statsChange
+const reads = z.discriminatedUnion('op', [
+	z.object({ op: z.literal('preview'), card: statCard, ctx: ctxIn }),
+	z.object({ op: z.literal('drill'), card: statCard, ctx: ctxIn, from: isoDate, to: isoDate, series: z.string().max(200).nullable() })
 ]);
+/** A read or a change, by its op, so what is wrong is said of the setting it is about (statsProblem), not of the union. */
+const body = (raw: unknown) => {
+	const op = (raw as { op?: unknown } | null)?.op;
+	return op === 'preview' || op === 'drill' ? reads.safeParse(raw) : statsChange.safeParse(raw);
+};
 
 export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 	if (!locals.account) error(401);
-	const parsed = body.safeParse(await request.json().catch(() => null));
-	if (!parsed.success) error(400, 'Not a stats change');
+	const parsed = body(await request.json().catch(() => null));
+	if (!parsed.success) error(400, statsProblem(parsed.error));
 	const accountId = locals.account.id;
 	const b = parsed.data;
 	const tz = cookies.get('tz');
@@ -50,7 +53,7 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 
 	try {
 		const r = changeStats(accountId, b, tz);
-		return json({ ok: true, id: r.id, used: r.used, warnings: r.warnings });
+		return json({ ok: true, id: r.id, used: r.used, warnings: r.warnings, gone: r.gone });
 	} catch (e) {
 		if (e instanceof ActionError) error(e.code === 'not_found' ? 404 : 400, e.message);
 		throw e;

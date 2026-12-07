@@ -2,7 +2,7 @@
 // habit is set to ignore days you don't log. Pure functions, so the rules can be tested
 // without a database; the server writes the misses as Occurrences (see server/today.ts).
 import { addDays, daysBetween, weekStart, type ISODate } from './dates';
-import { dueOn, isPhases, phaseOn, phaseSpans, tidyPhases, type Done, type ParentDue, type Rotation, type Schedule } from './schedule';
+import { dueOn, isPhases, phaseOn, phaseSpans, repeatsIn, tidyPhases, turnOf, type Done, type ParentDue, type Rotation, type Schedule } from './schedule';
 
 /** What a due day that ends with no log counts as. A per-habit setting. */
 export type Unlogged = 'missed' | 'ignore';
@@ -46,10 +46,11 @@ function periodOf(d: ISODate, period: 'week' | 'month'): { from: ISODate; to: IS
  * A rotation that waits: the Variant stays due until it is done. Each time its gap (the rest
  * days before it, plus one) comes round again without it, that is one more missed session.
  */
-function waitingMiss(s: Rotation, last: Done | undefined, d: ISODate): string | null {
+function waitingMiss(s: Rotation, last: Done | undefined, d: ISODate, before?: Done[]): string | null {
 	const n = s.order.length;
 	if (!n) return null;
-	const li = last ? s.order.findIndex((o) => o.variantId === last.variantId) : -1;
+	// A Variant that comes more than once in the order: which of its turns the last log took (`before`, every log so far).
+	const li = !last ? -1 : before ? turnOf(s, before) : s.order.findIndex((o) => o.variantId === last.variantId);
 	const dueFrom = last && li >= 0 ? addDays(last.date, s.order[li].restDays + 1) : s.start;
 	if (d < dueFrom) return null;
 	const gap = (li >= 0 ? s.order[li] : s.order[n - 1]).restDays + 1;
@@ -120,6 +121,9 @@ export function missedDays(
 		.sort((a, b) => a.date.localeCompare(b.date));
 	const byVariant = schedule.kind === 'rotation' && schedule.step === 'variant';
 	const skipAhead = byVariant && schedule.onMiss === 'skip';
+	// A Variant that comes more than once in the order needs every log so far to know which of its turns came last.
+	const repeats = byVariant && repeatsIn(schedule as Rotation);
+	const moving = (until: number) => acted.slice(0, until).filter((a) => a.variantId !== null && !(skipAhead && a.extra));
 	let i = 0;
 	for (let d = from; d <= to; d = addDays(d, 1)) {
 		while (i < acted.length && acted[i].date < d) i++;
@@ -134,8 +138,8 @@ export function missedDays(
 				}
 		const v =
 			byVariant && !skipAhead
-				? waitingMiss(schedule as Rotation, last, d)
-				: dueOn(schedule, last ? [last] : [], d, parentDue);
+				? waitingMiss(schedule as Rotation, last, d, repeats ? moving(i) : undefined)
+				: dueOn(schedule, last ? (repeats ? moving(i) : [last]) : [], d, parentDue);
 		if (v) out.push({ date: d, variantId: v });
 	}
 	return out;

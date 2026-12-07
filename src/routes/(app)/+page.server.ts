@@ -1,14 +1,16 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { entry, habit, occurrence } from '#lib/server/db/schema.ts';
-import { loadPrep, loadToday, recount, timeIn, userToday } from '#lib/server/today.ts';
+import { craving, entry, habit, occurrence, slip, slot, variant } from '#lib/server/db/schema.ts';
+import { emptyExtra, loadPrep, loadToday, previewRaise, recount, timeIn, userToday } from '#lib/server/today.ts';
+import { withSnapshot } from '#lib/server/snapshot.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { getPacks, getSettings, getViews, saveSettings } from '#lib/server/settings.ts';
-import { startHabit, unstart } from '#lib/server/start.ts';
+import { startHabit, unstart, unstartNamed } from '#lib/server/start.ts';
 import { takeFlash } from '#lib/server/flash.ts';
 import { listHabits } from '#lib/server/repo/habits.ts';
-import { PAGE_PATH, isHidden } from '#lib/views.ts';
+import { PAGE_PATH, identityNames, isHidden } from '#lib/views.ts';
+import { listIdentities } from '#lib/server/repo/identities.ts';
 import { getDayNote } from '#lib/server/journal.ts';
 import { finishFirstRun, showFirstRun } from '#lib/server/onboarding.ts';
 import { daysData } from '#lib/server/days.ts';
@@ -17,15 +19,17 @@ import type { Level } from '#lib/engine/streak.ts';
 import { ownedHabit, ownedOccurrence } from '#lib/server/owned.ts';
 import { once } from '#lib/server/ops.ts';
 import { headlineTexts } from '#lib/server/stats.ts';
-import { startFrom, unloggedOn, windowFor } from '#lib/server/backfill.ts';
+import { occurrenceOn, restore, snapshot, startFrom, unloggedOn, windowFor } from '#lib/server/backfill.ts';
 import { isRealDate, logWindow } from '#lib/engine/backfill.ts';
 import { ActionError, appActor, type Actor } from '#lib/server/core/actor.ts';
 import { undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { notYet, raiseTargets, startEarly, tickPrep } from '#lib/server/day-plan.ts';
-import { addSlip, doneOcc, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
+import { addSlip, doneOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
 import { buildDay, change, occurrenceFor } from '#lib/server/core/day.ts';
+import { emit } from '#lib/server/core/events.ts';
 import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
-import type { ScheduleForm } from '#lib/forms.ts';
+import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
+import { findOption, optionName } from '#lib/options.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** The signed-in person, as the core's actions and the event log see them. */
@@ -59,6 +63,8 @@ export const load: PageServerLoad = ({ locals, cookies, url, request }) => {
 	const yesterday = addDays(now, -1);
 	const loaded = loadToday(accountId, today, now);
 	const canBackfill = logWindow(yesterday, now, settings.pastDays) === 'ok';
+	// Logged on a day with no log yet (an extra, a past day): every habit that can be, and the past day's rows.
+	const extra = extraWays([...loaded.resting, ...loaded.paused, ...loaded.tracking, ...loaded.build.filter((b) => b.multiVariant)].map((b) => b.habitId));
 	return {
 		/** The day shown: today, or a past day. */
 		today,
@@ -84,20 +90,104 @@ export const load: PageServerLoad = ({ locals, cookies, url, request }) => {
 		askDay: !past && settings.dayStart === undefined && timeIn(tz || settings.timeZone) < LATE && listHabits(accountId).length > 0,
 		packs: getPacks(accountId),
 		habitCount: listHabits(accountId).length,
-		hints: settings.hints ?? [],
 		/** The days block, round the day shown. */
 		block: daysData(accountId, now, views.today.days, today),
 		/** What a quick link just did. */
 		flash: takeFlash(cookies),
-		views,
+		/** A view an assistant made names an identity by its id: Today filters and says it by its sentence. */
+		views: identityNames(views, listIdentities(accountId)),
 		ranges: settings.ranges,
 		/** When the user's day starts: by time, 01:00 comes after 23:00 when the day starts at 04:00. */
 		dayStart: settings.dayStart ?? '00:00',
 		areas: listAreas(accountId),
 		/** J3: the day note, when it is on (Settings) and the Journal feature is too. */
-		dayNote: settings.dayNote && !isHidden(views, 'journal') ? getDayNote(accountId, today) : null
+		dayNote: settings.dayNote && !isHidden(views, 'journal') ? getDayNote(accountId, today) : null,
+		/** The day note is off while the Journal is on: Today offers to turn it on. */
+		dayNoteOff: !settings.dayNote && !isHidden(views, 'journal'),
+		/** Each break habit's slips and resisted cravings on the day shown, to change or remove from its ⋯. */
+		breakDays: breakDays(today, loaded.breaking.map((b) => b.habitId)),
+		/** Variants to pick from when a habit is logged on a day it has no log, by habit (only those with several). */
+		variants: extra.variants,
+		/** Habits with nothing to fill in: Done logs them on such a day without opening a log. */
+		plain: extra.plain,
+		/** On a past day, the logs that hold something already, missed or not: they keep their Variant, so no other is offered. */
+		logged: past ? loaded.build.filter((b) => b.multiVariant && b.occurrence && hasLog(b.occurrence.id)).map((b) => b.occurrence!.id) : [],
+		/** On a past day, each log's note by its id, to add to or change from its row (the log's ?/note keeps it, its status as it is). */
+		notes: past ? notesOf(loaded.build.flatMap((b) => (b.occurrence ? [b.occurrence.id] : []))) : {}
 	};
 };
+
+/** The notes these logs hold, by log; a log with none is left out. */
+function notesOf(ids: string[]): Record<string, string> {
+	if (!ids.length) return {};
+	const rows = db.select({ id: occurrence.id, notes: occurrence.notes }).from(occurrence).where(inArray(occurrence.id, ids)).all();
+	return Object.fromEntries(rows.flatMap((r) => (r.notes?.trim() ? [[r.id, r.notes] as const] : [])));
+}
+
+export interface DaySlip {
+	id: string;
+	time: string | null;
+	count: number;
+	place: string | null;
+	/** The feeling's id, and its name now. */
+	feeling: string | null;
+	feelingName: string | null;
+	withWhom: string | null;
+	notes: string | null;
+}
+
+/** Break habits on a day: each slip and resisted craving then, and everyone slips were ever with, for the With box's list. */
+function breakDays(date: string, ids: string[]) {
+	const out: Record<string, { slips: DaySlip[]; cravings: { id: string; time: string | null }[]; with: string[] }> = {};
+	if (!ids.length) return out;
+	for (const id of ids) out[id] = { slips: [], cravings: [], with: [] };
+	const feelings = new Map(db.select({ id: habit.id, triggers: habit.triggers }).from(habit).where(inArray(habit.id, ids)).all().map((h) => [h.id, h.triggers ?? DEFAULT_TRIGGERS]));
+	for (const s of db.select().from(slip).where(inArray(slip.habitId, ids)).orderBy(asc(slip.createdAt)).all()) {
+		const at = out[s.habitId];
+		if (s.withWhom && !at.with.includes(s.withWhom)) at.with.push(s.withWhom);
+		if (s.date === date)
+			at.slips.push({ id: s.id, time: s.time, count: s.count, place: s.place, feeling: s.feeling, feelingName: optionName(feelings.get(s.habitId), s.feeling), withWhom: s.withWhom, notes: s.notes });
+	}
+	for (const c of db.select({ id: craving.id, habitId: craving.habitId, time: craving.time }).from(craving).where(and(inArray(craving.habitId, ids), eq(craving.date, date))).all())
+		out[c.habitId].cravings.push({ id: c.id, time: c.time });
+	const byTime = (a: { time: string | null }, b: { time: string | null }) => (a.time ?? '').localeCompare(b.time ?? '');
+	for (const id of ids) {
+		out[id].slips.sort(byTime);
+		out[id].cravings.sort(byTime);
+	}
+	return out;
+}
+
+/**
+ * For habits logged on a day they have no log: their Variants when there are several, each with whether it has Tasks to
+ * fill in (Log opens it) or not (Done logs it), and the habits with nothing to fill in in any.
+ */
+function extraWays(ids: string[]) {
+	const variants: Record<string, { id: string; name: string; slotted: boolean }[]> = {};
+	const plain: string[] = [];
+	if (!ids.length) return { variants, plain };
+	const rows = db.select({ id: variant.id, name: variant.name, habitId: variant.habitId }).from(variant).where(and(inArray(variant.habitId, ids), eq(variant.archived, false))).orderBy(asc(variant.sortOrder)).all();
+	const slotted = new Set(rows.length ? db.select({ v: slot.variantId }).from(slot).where(inArray(slot.variantId, rows.map((r) => r.id))).all().map((x) => x.v) : []);
+	for (const id of new Set(ids)) {
+		const vs = rows.filter((r) => r.habitId === id);
+		if (vs.length > 1) variants[id] = vs.map((v) => ({ id: v.id, name: v.name, slotted: slotted.has(v.id) }));
+		if (vs.length && !vs.some((v) => slotted.has(v.id))) plain.push(id);
+	}
+	return { variants, plain };
+}
+
+/** A slip as Undo puts it back. */
+const slipCopy = (s: typeof slip.$inferSelect) => ({ habitId: s.habitId, date: s.date, count: s.count, time: s.time, place: s.place, feeling: s.feeling, withWhom: s.withWhom, notes: s.notes });
+
+/**
+ * A log made only to log a day off (an extra) and opened again with nothing in it goes: the habit isn't due today after
+ * all. Nothing in it is what Today means by it too (emptyExtra): a routine's day with habits done inside it stays.
+ */
+function dropEmptyExtra(occId: string) {
+	const o = db.select().from(occurrence).where(eq(occurrence.id, occId)).get();
+	if (!o || !emptyExtra(o)) return;
+	db.delete(occurrence).where(eq(occurrence.id, o.id)).run();
+}
 
 /** Before this, "today" may still be yesterday for someone. */
 const LATE = '05:00';
@@ -205,20 +295,29 @@ export const actions: Actions = {
 		if (!h || !h.prep?.includes(item)) error(404);
 		tickPrep(actorOf(locals, cookies), h, item, field(f, 'done') === 'true', userToday(locals.account!.id, cookies.get('tz')));
 	},
-	/** Accept a progression suggestion: raise Target and Stretch in every Slot. */
+	/**
+	 * Accept a progression suggestion, on Today or the habit's page: raise Target and Stretch in every Slot. It answers
+	 * with what was raised ("Bench press: Reps 8→9") and the Undo that puts the targets and the count back (/api/undo).
+	 */
 	raise: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const h = ownedHabit(locals.account!.id, field(f, 'habit'));
-		if (!h?.progression) error(404);
-		raiseTargets(actorOf(locals, cookies), h, userToday(locals.account!.id, cookies.get('tz')));
-		return { raised: h.id };
+		const accountId = locals.account!.id;
+		const h = ownedHabit(accountId, field(f, 'habit'));
+		if (!h) error(404);
+		if (!h.progression) return fail(400, { error: `The targets of ${h.name} aren’t raised: it has no Raise targets line any more.` });
+		const variants = db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, h.id), eq(variant.archived, false))).all();
+		const lines = previewRaise(h.progression, variants.map((v) => v.id));
+		const { undo } = withSnapshot(accountId, h.id, () => raiseTargets(actorOf(locals, cookies), h, userToday(accountId, cookies.get('tz'))));
+		return { raised: { habit: h.id, name: h.name, lines }, undo };
 	},
-	/** Not yet: start counting again from today. */
+	/** Not yet: the targets stay, and the count starts again from today. It answers with the Undo that brings the suggestion back. */
 	notYet: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const h = ownedHabit(locals.account!.id, field(f, 'habit'));
+		const accountId = locals.account!.id;
+		const h = ownedHabit(accountId, field(f, 'habit'));
 		if (!h) error(404);
-		notYet(actorOf(locals, cookies), h.id, userToday(locals.account!.id, cookies.get('tz')));
+		const { undo } = withSnapshot(accountId, h.id, () => notYet(actorOf(locals, cookies), h.id, userToday(accountId, cookies.get('tz'))));
+		return { kept: { habit: h.id, name: h.name, after: h.progression?.after ?? null }, undo };
 	},
 	/** Same as last time: copy the last log and finish. */
 	same: async ({ request, locals, cookies }) => {
@@ -258,18 +357,69 @@ export const actions: Actions = {
 			if (o.occ.date < userToday(actor.accountId, actor.tz)) return void logUndo(actor, { habit: o.habit.id, date: o.occ.date, clear: true });
 			// The row's Undo after a reload doesn't know how the day was logged: the event log does.
 			reopenOcc(actor, o.occ, f.has('clear') ? field(f, 'clear') === '1' : undoClears(actor, o.occ));
+			dropEmptyExtra(o.occ.id);
+		});
+	},
+	/**
+	 * Take a finished log away, values too, from its row's ⋯ (a past day's Undo does the same). It answers with a copy
+	 * of the day as it was, which `restore` puts back (the band's Undo), and one of the day as the clear left it.
+	 */
+	clear: async ({ request, locals, cookies }) => {
+		const f = await request.formData();
+		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		if (!o) error(404);
+		const actor = actorOf(locals, cookies);
+		return answer(() => {
+			const before = snapshot(o.habit.id, o.occ.date);
+			if (o.occ.date < userToday(actor.accountId, actor.tz)) logUndo(actor, { habit: o.habit.id, date: o.occ.date, clear: true });
+			else reopenOcc(actor, o.occ, true);
+			return { cleared: { occurrence: o.occ.id, habit: o.habit.name, snapshot: JSON.stringify(before), after: JSON.stringify(snapshot(o.habit.id, o.occ.date)) } };
+		});
+	},
+	/** Undo of Clear the log: the day as the copy has it, only while the day is still as the clear left it (`after`). */
+	restore: async ({ request, locals, cookies }) => {
+		const f = await request.formData();
+		let snap: { habitId?: unknown; date?: unknown };
+		try {
+			snap = JSON.parse(field(f, 'snapshot'));
+		} catch {
+			return fail(400, { error: 'Could not put the log back.' });
+		}
+		const h = typeof snap?.habitId === 'string' ? ownedHabit(locals.account!.id, snap.habitId) : null;
+		const date = typeof snap?.date === 'string' && isRealDate(snap.date) ? snap.date : null;
+		if (!h || !date) return fail(400, { error: 'Could not put the log back: its habit is gone.' });
+		// What was logged since the clear stays: an Undo from the band can be pressed much later, on another page.
+		if (JSON.stringify(snapshot(h.id, date)) !== field(f, 'after')) return fail(400, { error: 'Not put back: the log changed since it was cleared.' });
+		const actor = actorOf(locals, cookies);
+		return answer(() => {
+			if (!onDay(actor, { habitId: h.id, date }, () => restore(actor.accountId, snap))) return fail(400, { error: 'Could not put the log back: its Tasks or Variants changed since.' });
+			emit(actor, 'occurrence.restored', { habitId: h.id, date });
 		});
 	},
 	/**
 	 * A habit's log on a day, made when there is none: a tracker's, or one on a day it wasn't due or was paused. Nothing is
 	 * counted again here: an empty log on a past day would be settled away before it opens. Saving the log counts it.
+	 * Left empty, it is no day of the habit: today keeps the habit under Not due today (see emptyExtra), and the day it
+	 * ends takes it away.
 	 */
 	open: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
 		const actor = actorOf(locals, cookies);
+		const chosen = field(f, 'variant') || null;
 		return answer(() => {
-			const occ = occurrenceFor(actor, buildDay(actor, field(f, 'habit'), field(f, 'date') || null), { extra: true });
-			redirect(303, `/log/${occ.id}?quick`);
+			const day = buildDay(actor, field(f, 'habit'), field(f, 'date') || null);
+			let occ = occurrenceFor(actor, day, { extra: true, variant: chosen });
+			// A past day's log with nothing in it yet can be logged as another Variant (a missed day done another way).
+			if (chosen && day.past && occ.variantId !== chosen) occ = occurrenceOn(actor.accountId, day.habit, day.date, chosen) ?? occ;
+			// Nothing to fill in: Done logs it here, with Undo, as a due habit's Done does.
+			if (field(f, 'done') === '1') {
+				const o = ownedOccurrence(actor.accountId, occ.id);
+				if (!o) error(404);
+				const { undo } = onDay(actor, o.occ, () => withRoutineUndo(o.occ, () => doneOcc(actor, o.occ, 'mark', null)));
+				return ended(actor, o, false, undo);
+			}
+			// The full log: made by hand, it has no reason to be short (a quick log is for links and shortcuts).
+			redirect(303, `/log/${occ.id}`);
 		});
 	},
 	/** Start a habit from a past day, for one that was set up later than it really began. */
@@ -298,9 +448,12 @@ export const actions: Actions = {
 		const r = startHabit(locals.account!.id, said, userToday(locals.account!.id, cookies.get('tz')));
 		return 'error' in r ? fail(400, { error: r.error }) : { started: r };
 	},
+	/** Its Undo, by the note the start kept; a page from before names only the habit and its Task. */
 	unstart: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const ok = unstart(locals.account!.id, field(f, 'habit'), field(f, 'task') || null, userToday(locals.account!.id, cookies.get('tz')));
+		const accountId = locals.account!.id;
+		const today = userToday(accountId, cookies.get('tz'));
+		const ok = field(f, 'undo') ? unstart(accountId, field(f, 'undo'), today) : unstartNamed(accountId, field(f, 'habit'), field(f, 'task') || null, today);
 		return ok ? undefined : fail(404, { error: 'It is already gone.' });
 	},
 	/** Start a rotation's next Variant today, ahead of its rest days. */
@@ -328,38 +481,94 @@ export const actions: Actions = {
 		if (!Number.isInteger(count) || count < 1 || count > 1000)
 			return fail(400, { habit: h.id, error: 'Count must be a whole number from 1 to 1000.' });
 		const clockTime = field(f, 'time');
-		const { slipId: id } = addSlip(
-			actorOf(locals, cookies),
-			{
-				habit: h.id,
-				date,
-				count,
-				notes: field(f, 'notes') || null,
-				time: /^\d{2}:\d{2}$/.test(clockTime) ? clockTime : null,
-				place: clip(field(f, 'place')),
-				feeling: clip(field(f, 'feeling'), 40),
-				withWhom: clip(field(f, 'withWhom'))
-			},
-			{ stampNow: false }
-		);
-		return { slipped: { id, habit: h.name } };
+		const actor = actorOf(locals, cookies);
+		// Changing a slip logs it as it is now and takes the old one away; Undo puts that one back (reslip).
+		const old = field(f, 'replaces') ? db.select().from(slip).where(and(eq(slip.id, field(f, 'replaces')), eq(slip.habitId, h.id))).get() : undefined;
+		let id: string;
+		try {
+			({ slipId: id } = addSlip(
+				actor,
+				{
+					habit: h.id,
+					date,
+					count,
+					notes: field(f, 'notes') || null,
+					time: /^\d{2}:\d{2}$/.test(clockTime) ? clockTime : null,
+					place: clip(field(f, 'place')),
+					feeling: clip(field(f, 'feeling'), 40),
+					withWhom: clip(field(f, 'withWhom'))
+				},
+				{ stampNow: false }
+			));
+		} catch (e) {
+			// A feeling taken off the habit meanwhile, say: the form says why, beside the slip.
+			if (e instanceof ActionError) return fail(400, { habit: h.id, error: e.message });
+			throw e;
+		}
+		if (old) quietly(() => removeSlip(actor, old.id));
+		return { slipped: { id, habit: h.name }, ...(old ? { replaced: slipCopy(old) } : {}) };
 	},
+	/** Take a slip back. It answers with the slip, so Undo can put it back (reslip). */
 	unslip: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		quietly(() => removeSlip(actorOf(locals, cookies), field(f, 'id')));
+		try {
+			return { unslipped: slipCopy(removeSlip(actorOf(locals, cookies), field(f, 'id'))) };
+		} catch (e) {
+			if (!(e instanceof ActionError)) throw e;
+		}
+	},
+	/** Undo of a slip removed or changed: the slip as it was, again; `drop` is the one a change put in its place. */
+	reslip: async ({ request, locals, cookies }) => {
+		const f = await request.formData();
+		let s: Record<string, unknown>;
+		try {
+			s = JSON.parse(field(f, 'slip'));
+		} catch {
+			return fail(400, { error: 'Could not put the slip back.' });
+		}
+		const h = typeof s?.habitId === 'string' ? ownedHabit(locals.account!.id, s.habitId) : null;
+		if (!h || h.direction !== 'break') return fail(400, { error: 'Could not put the slip back: its habit is gone.' });
+		const actor = actorOf(locals, cookies);
+		const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
+		const feeling = str(s.feeling);
+		return answer(() => {
+			const { slipId } = addSlip(
+				actor,
+				{
+					habit: h.id,
+					date: str(s.date),
+					count: typeof s.count === 'number' ? s.count : 1,
+					time: str(s.time),
+					place: str(s.place),
+					withWhom: str(s.withWhom),
+					notes: str(s.notes),
+					// A feeling taken off the habit since can't come back with it.
+					feeling: feeling && findOption(h.triggers ?? DEFAULT_TRIGGERS, feeling) ? feeling : null
+				},
+				{ stampNow: false }
+			);
+			if (field(f, 'drop')) quietly(() => removeSlip(actor, field(f, 'drop')));
+			return { slipped: { id: slipId, habit: h.name } };
+		});
 	},
 	uncraving: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
 		quietly(() => removeCraving(actorOf(locals, cookies), field(f, 'id')));
 	},
-	/** A craving resisted, usually by doing the if-then replacement: now, or on a past day (`date`), without a time. */
+	/**
+	 * A craving resisted, usually by doing the if-then replacement: now, or on a past day (`date`), without a time. A
+	 * `time` says when (Resisted earlier…).
+	 */
 	craving: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
 		const h = ownedHabit(locals.account!.id, field(f, 'habit'));
 		if (!h || h.direction !== 'break') error(404);
+		const today = userToday(locals.account!.id, cookies.get('tz'));
 		const date = field(f, 'date') || null;
+		const clock = field(f, 'time');
+		const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(clock) ? clock : !date || date === today ? timeIn(cookies.get('tz')) : null;
 		return answer(() => {
-			const { cravingId: id } = resistCraving(actorOf(locals, cookies), { habit: h.id, date, time: date ? null : timeIn(cookies.get('tz')) });
+			const { cravingId: id } = resistCraving(actorOf(locals, cookies), { habit: h.id, date, time });
 			return { resisted: h.id, cravingId: id };
 		});
 	}

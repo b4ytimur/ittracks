@@ -15,10 +15,10 @@ export const FUNCTIONS = {
 	round: 'Round, optionally to N decimals: round(x, 1)',
 	abs: 'Without the sign',
 	sqrt: 'Square root',
-	first: 'The first of these fields the Task has: first([Weight], [Load])',
-	above: 'Only when it is above: above([Weight], 0)',
-	atleast: 'Only when it is at least: atleast([Reps], 1)',
-	upto: 'Only up to: upto([Reps], 12)',
+	first: 'The first of these fields the Task has: first([Minutes], [Time])',
+	above: 'Only when it is above: above([Pages], 0)',
+	atleast: 'Only when it is at least: atleast([Score], 1)',
+	upto: 'Only up to: upto([Glasses], 20)',
 	minutes: 'A time in minutes, whatever it was logged in',
 	sets: 'How many sets were logged: sets()'
 } as const;
@@ -138,7 +138,7 @@ export function parse(src: string): Node {
 			if (fn === 'round' && (args.length < 1 || args.length > 2)) throw new FormulaError('round() takes a value and optionally the decimals');
 			if ((fn === 'min' || fn === 'max') && args.length < 1) throw new FormulaError(`${fn}() needs at least one value`);
 			if ((fn === 'above' || fn === 'atleast' || fn === 'upto') && args.length !== 2) throw new FormulaError(`${fn}() takes a value and a limit`);
-			if (fn === 'first' && (!args.length || args.some((a) => a.k !== 'field'))) throw new FormulaError('first() takes field names, like first([Weight], [Load])');
+			if (fn === 'first' && (!args.length || args.some((a) => a.k !== 'field'))) throw new FormulaError('first() takes field names in square brackets, one or more');
 			if (fn === 'minutes' && args.length !== 1) throw new FormulaError('minutes() takes one time field');
 			if (fn === 'sets' && args.length) throw new FormulaError('sets() takes nothing');
 			return { k: 'call', fn, args };

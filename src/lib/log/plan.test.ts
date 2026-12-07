@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inOrder, numberIn, toCount, withoutSlot, withSlot, withTask, type Plan } from './plan';
+import { clockText, inOrder, numberIn, planNumberIn, secondsIn, toCount, withoutSlot, withSlot, withTask, type Plan } from './plan';
 
 const slot = (id: string) => ({ id, taskId: null, fillRule: null, sets: 3, targets: {}, minTargets: {}, stretchTargets: {} });
 const plan: Plan = [
@@ -25,6 +25,19 @@ describe('editing the plan on a log', () => {
 	});
 	it('reads a number out of what was typed', () => {
 		expect([numberIn('4 sets'), numberIn('62,5 kg'), numberIn('8'), numberIn('some')]).toEqual([4, 62.5, 8, null]);
+	});
+	it('keeps the sign of a number that can go below 0, and no minus inside a word', () => {
+		expect([numberIn('-3 °C'), numberIn('−2,5'), numberIn('balance -40'), numberIn('Day-2 sets')]).toEqual([-3, -2.5, -40, 2]);
+	});
+	it('reads a time with its unit: a rest of "2 min" is 120 seconds, never 2', () => {
+		expect(['90 s', '2 min', '1 min 30 s', '1:30', '1.5 min', 'rest 45', '2m30s', '1 h'].map((t) => secondsIn(t))).toEqual([90, 120, 90, 90, 90, 45, 150, 3600]);
+		expect([secondsIn('no rest'), secondsIn('off'), secondsIn('0 s'), secondsIn('rest')]).toEqual([0, 0, 0, null]);
+		// A time target in minutes: a bare number is minutes there.
+		expect([planNumberIn('25', 'minutes'), planNumberIn('1:30', 'minutes'), planNumberIn('90 s', 'minutes'), planNumberIn('1 h 30', 'minutes')]).toEqual([25, 1.5, 1.5, 90]);
+		expect([planNumberIn('-4 sets', 'count'), planNumberIn('-4', 'number'), planNumberIn('2 min', 'seconds'), planNumberIn('none here', 'number')]).toEqual([4, -4, 120, null]);
+	});
+	it('says a clock one way in the plan and its editor', () => {
+		expect([clockText(90), clockText(120), clockText(45)]).toEqual(['90 s', '2 min', '45 s']);
 	});
 	it('never drops a row that is done', () => {
 		const rows = [true, true, false].map((done) => ({ done, values: { w: 60 } }));

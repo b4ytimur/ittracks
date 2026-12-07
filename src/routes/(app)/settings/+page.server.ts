@@ -6,6 +6,7 @@ import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { checkViews } from '#lib/rules/views.ts';
 import { db } from '#lib/server/db/index.ts';
 import { account, habit, metric, slot, tag, task, taskTag, variant } from '#lib/server/db/schema.ts';
+import { listAreas } from '#lib/server/repo/areas.ts';
 import { ActionError, ALL_SCOPES, appActor, SCOPES, type Scope } from '#lib/server/core/actor.ts';
 import { backupNow, changePlan, copyPath, getBackupState, getPlan, inContainer, keepBeforeRestore, listCopies, readChange } from '#lib/server/backups.ts';
 import { hostPort, type CallResult } from '#lib/host/protocol.ts';
@@ -18,13 +19,14 @@ import { setUpdateCheck, updateCheckOn } from '#lib/server/shell-prefs.ts';
 import { listHabits } from '#lib/server/repo/habits.ts';
 import { usedRanges } from '#lib/server/repo/ranges.ts';
 import { addTag, moveTag, removeTag, renameTag } from '#lib/server/repo/tags.ts';
-import { addPause, pausesOf, removePause } from '#lib/server/pauses.ts';
+import { addPause, changePause, pausesOf, removePause } from '#lib/server/pauses.ts';
 import { listVacations } from '#lib/server/repo/vacations.ts';
-import { getGroupings, getKinds, getPacks, getSettings, getViews } from '#lib/server/settings.ts';
+import { getGroupings, getKinds, getNewLines, getPacks, getSettings, getViews, setPins, waitingPins } from '#lib/server/settings.ts';
 import { getStats, seedFields } from '#lib/server/stats.ts';
 import { suggestions } from '#lib/stats/seed.ts';
 import { userToday } from '#lib/server/today.ts';
 import { ownTypes } from '#lib/server/settings-patch.ts';
+import { quickLogs } from '#lib/settings/lines.ts';
 import { PLAIN_TASK_TYPES } from '#lib/task-types.ts';
 import { unitWord } from '#lib/units.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -68,6 +70,14 @@ function usedUnits(accountId: string): Record<string, number> {
 	return out;
 }
 
+/** Every Area in its order, with how many habits and Tasks are in it. */
+function areasWithUses(accountId: string) {
+	const count = (rows: { areaId: string | null }[]) => rows.reduce<Record<string, number>>((n, r) => (r.areaId ? { ...n, [r.areaId]: (n[r.areaId] ?? 0) + 1 } : n), {});
+	const habits = count(db.select({ areaId: habit.areaId }).from(habit).where(and(eq(habit.accountId, accountId), eq(habit.archived, false), isNull(habit.deleteAfter))).all());
+	const tasks = count(db.select({ areaId: task.areaId }).from(task).where(and(eq(task.accountId, accountId), eq(task.archived, false))).all());
+	return listAreas(accountId).map((a) => ({ ...a, habits: habits[a.id] ?? 0, tasks: tasks[a.id] ?? 0 }));
+}
+
 /** Every tag, the grouping it is in, and how many Tasks have it at each level. */
 function tagsWithUses(accountId: string) {
 	const uses = db
@@ -87,14 +97,16 @@ function tagsWithUses(accountId: string) {
 
 export const load: PageServerLoad = ({ locals, cookies, url }) => {
 	const accountId = locals.account!.id;
-	const { dayStart, ranges, pastDays, nudgeYesterday, dayNote, guidedSetup } = getSettings(accountId);
+	const all = getSettings(accountId);
+	const { dayStart, ranges, pastDays, nudgeYesterday, dayNote, guidedSetup, hints } = all;
 	const views = getViews(accountId);
 	const s = getStats(accountId);
-	const habits = listHabits(accountId).map((h) => ({ id: h.id, name: h.name, direction: h.direction }));
+	const habits = listHabits(accountId).map((h) => ({ id: h.id, name: h.name, direction: h.direction, range: h.cue?.range ?? null, quick: quickLogs(h) }));
 	return {
 		username: locals.account!.username,
 		today: userToday(accountId, cookies.get('tz')),
-		settings: { dayStart: dayStart ?? null, ranges, pastDays, nudgeYesterday, dayNote, guidedSetup, units: getKinds(accountId), groupings: getGroupings(accountId), taskTypes: ownTypes(accountId) },
+		settings: { dayStart: dayStart ?? null, ranges, pastDays, nudgeYesterday, dayNote, guidedSetup, hints: hints ?? [], units: getKinds(accountId), groupings: getGroupings(accountId), taskTypes: ownTypes(accountId), pinned: all.pinned, newLines: getNewLines(all) },
+		areas: areasWithUses(accountId),
 		packs: getPacks(accountId),
 		plainTypes: PLAIN_TASK_TYPES,
 		tags: tagsWithUses(accountId),
@@ -118,6 +130,8 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 				return when ? [{ id: h.id, name: h.name, when, remind: h.remind }] : [];
 			}),
 		habits,
+		/** Pinned habits that are archived or deleted: off the app icon's menu, holding no place, each with Take out. */
+		pinWaiting: waitingPins(accountId),
 		habitFields: numberFields(habits.map((h) => h.id)),
 		keys: listKeys(accountId),
 		scopes: SCOPES,
@@ -164,11 +178,26 @@ export const actions: Actions = {
 		const r = addPause(locals.account!.id, null, String(f.get('start') ?? ''), String(f.get('end') ?? ''), String(f.get('note') ?? ''), userToday(locals.account!.id, cookies.get('tz')));
 		return 'error' in r ? fail(400, r) : r;
 	},
+	/** A vacation's dates or note, changed where it stands. Its Undo sends what it was. */
+	changeVacation: async ({ request, locals, cookies }) => {
+		const f = await request.formData();
+		const id = String(f.get('id') ?? '');
+		if (!pausesOf(locals.account!.id, null).some((x) => x.id === id)) return fail(404, { error: 'That vacation is already gone.' });
+		const r = changePause(locals.account!.id, id, String(f.get('start') ?? ''), String(f.get('end') ?? ''), String(f.get('note') ?? ''), userToday(locals.account!.id, cookies.get('tz')));
+		if ('error' in r) return fail(400, r);
+		return { was: { start: r.was.start, end: r.was.end, note: r.was.note ?? '' } };
+	},
 	unvacation: async ({ request, locals, cookies }) => {
 		const id = String((await request.formData()).get('id') ?? '');
 		const p = pausesOf(locals.account!.id, null).find((x) => x.id === id);
 		if (!p) return fail(404, { error: 'That vacation is already gone.' });
 		removePause(locals.account!.id, id, userToday(locals.account!.id, cookies.get('tz')));
+	},
+	/** The app icon's menu, exactly: habit ids in order, comma-separated. Its Undo sends the list it was, with `restore`. */
+	pins: async ({ request, locals }) => {
+		const f = await request.formData();
+		const ids = String(f.get('ids') ?? '').split(',').filter(Boolean).slice(0, 50);
+		return { was: setPins(locals.account!.id, ids, f.get('restore') === '1').was.join(',') };
 	},
 	/** A member for a grouping: a tag no Task has yet. */
 	addTag: async ({ request, locals }) => {

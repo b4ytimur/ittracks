@@ -10,7 +10,7 @@ import { parsePath } from '#lib/engine/parts.ts';
 import { getGroups, getSettings, getUnits } from '../settings';
 import { perLogOf } from '#lib/stats/model.ts';
 import { getStats, loadDataset } from '../stats';
-import { ensureToday, loadPrep, nextEarly, pausesOf, raiseFor, settleAll, userToday } from '../today';
+import { emptyExtra, ensureToday, loadPrep, nextEarly, pausesOf, raiseFor, settleAll, userToday } from '../today';
 import { pauseOn } from '#lib/engine/pause.ts';
 import { prepare, describeLog, insteadOf, type Dataset, type Prepared } from '#lib/stats/engine.ts';
 import { insteadLine } from '#lib/log/places.ts';
@@ -646,11 +646,26 @@ export function today(actor: Actor) {
 export function dayView(actor: Actor, date: string) {
 	const P = preparedFor(actor);
 	const rows = listLogs(actor, { from: date, to: date, limit: 500 }).rows;
+	// A log opened on a day off and left empty is no log, as on Today: the habit rests, and can start early.
+	const occId = (r: { ref: string }) => r.ref.slice('log:'.length);
+	const ids = rows.filter((r) => r.kind === 'log').map(occId);
+	const empty = new Set(
+		ids.length
+			? db
+					.select({ id: occurrence.id, status: occurrence.status, extra: occurrence.extra, notes: occurrence.notes, rollup: occurrence.rollup })
+					.from(occurrence)
+					.where(and(inArray(occurrence.id, ids), eq(occurrence.extra, true)))
+					.all()
+					.filter(emptyExtra)
+					.map((o) => o.id)
+			: []
+	);
+	const logs = rows.filter((r) => r.kind === 'log' && !empty.has(occId(r)));
 	const breakHabits = P.ds.habits.filter((h) => h.direction === 'break' && !h.archived);
 	return {
 		date,
 		weekday: WEEKDAYS[weekday(date)],
-		build: rows.filter((r) => r.kind === 'log'),
+		build: logs,
 		break: breakHabits.map((h) => {
 			const slips = P.ds.slips.filter((s) => s.habitId === h.id);
 			const last = slips.map((s) => s.date).sort().at(-1) ?? null;
@@ -664,7 +679,7 @@ export function dayView(actor: Actor, date: string) {
 			};
 		}),
 		resting: P.ds.habits
-			.filter((h) => h.direction === 'build' && !h.archived && !rows.some((r) => r.habitId === h.id))
+			.filter((h) => h.direction === 'build' && !h.archived && !logs.some((r) => r.habitId === h.id))
 			.map((h) => ({ habitId: h.id, habit: h.name }))
 	};
 }

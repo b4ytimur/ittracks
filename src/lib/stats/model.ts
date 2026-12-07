@@ -29,7 +29,7 @@ export const PER_LOG = {
 	sets: 'Number of sets',
 	ticked: 'Ticked or not',
 	option: 'Which option',
-	score: "The option's number (mood 5 to 1)",
+	score: "The option's number",
 	present: 'Filled in',
 	// tasks; the rest of what a Task card can count are the account's measures
 	pctTarget: '% of target',

@@ -3,14 +3,14 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db';
 import { metric, task } from '../db/schema';
-import { applyAnswers, fromTemplate, type TemplateAnswers, type TemplateFile } from '#lib/template.ts';
-import { habitForm, type HabitForm, type TaskForm } from '#lib/forms.ts';
+import { applyAnswers, changeTasks, fromTemplate, SUGGESTED_AREA, type TemplateAnswers, type TemplateFile } from '#lib/template.ts';
+import { firstError, habitForm, type HabitForm, type TaskForm } from '#lib/forms.ts';
 import { MAX_DEPTH } from '#lib/engine/parts.ts';
 import { saveTask, taskUsage } from './tasks';
 import { checkHabitForm, checkLinks, saveHabit } from './habits';
 import { checkTask } from '#lib/rules/task.ts';
 import { identityFor } from './identities';
-import { areaFor } from './areas';
+import { areaFor, listAreas } from './areas';
 import { trash } from '../trash';
 
 export interface AddResult {
@@ -24,9 +24,25 @@ export interface AddResult {
 	made: { habits: string[]; tasks: string[] };
 }
 
-/** Where adding a template lands: Habits, saying what was added (and the view it suggests). */
-export const addedPath = (r: AddResult, view: string | null) =>
-	`/habits?added=${encodeURIComponent(r.name)}&created=${r.created}&reused=${r.reused}&inside=${r.inside}${view ? `&view=${encodeURIComponent(view)}` : ''}`;
+/** Where adding a template lands: Habits, with the view it suggests. What was added is said in the band (src/lib/say/add.ts). */
+export const addedPath = (view: string | null) => `/habits${view ? `?view=${encodeURIComponent(view)}` : ''}`;
+
+/** What an add action answers: what was added, in numbers for the band's line, the packs it brought, where to go, and what its Undo takes back. */
+export const addedAnswer = (r: AddResult, view: string | null, pack: unknown, packs: string[] = []) => ({
+	/** The habit itself, for Add and change it, which opens its page next. */
+	habitId: r.habitId,
+	name: r.name,
+	created: r.created,
+	reused: r.reused,
+	inside: r.inside,
+	packs: pack ? packs : [],
+	path: addedPath(view),
+	made: r.made,
+	pack
+});
+
+/** A sentence that goes on after a colon, with its stop: "the name can’t be empty." */
+const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`.replace(/([^.!?])$/, '$1.');
 
 /** Thrown inside the save to undo everything written so far. */
 class Refused extends Error {}
@@ -48,8 +64,16 @@ export function addTemplate(
 		addAreas?: boolean;
 		/** When its plan starts (fromTemplate); the day it is added unless given. */
 		start?: string;
+		/**
+		 * The Area the habit goes in, as picked on its page: one of yours by id, SUGGESTED_AREA for the template's own
+		 * (made when you don't have it), or null for none. Left out: the template's own, made only with `addAreas`.
+		 * Its Tasks without an Area of their own go with it.
+		 */
+		area?: string | null;
 	}
 ): AddResult | { error: string } {
+	if (opts.area && opts.area !== SUGGESTED_AREA && !listAreas(accountId).some((a) => a.id === opts.area))
+		return { error: 'The Area picked for it is gone. Pick another, or None. Nothing was changed.' };
 	const filled = applyAnswers(tpl, opts.answers ?? {});
 	const { tasks, habit, identities, children } = fromTemplate(filled, opts.today, undefined, opts.start ?? opts.today);
 	if (opts.remind && filled.habit.remind && (habit.cue.time || habit.cue.range)) habit.remind = true;
@@ -60,7 +84,11 @@ export function addTemplate(
 		before.add(c.key);
 	}
 	const habits = [habit, ...children.map((c) => c.habit)];
-	if (habits.some((h) => !habitForm.safeParse(h).success)) return { error: 'The template has an invalid habit or schedule.' };
+	// Which habit, and what about it: the first that can't be saved as it is.
+	for (const h of habits) {
+		const p = habitForm.safeParse(h);
+		if (!p.success) return { error: `The template can't be added: “${h.name}”: ${lowerFirst(firstError(p.error))} Nothing was changed.` };
+	}
 	// A shared template can't bring in options that block each other. The habits inside are
 	// checked once they know the habit they sit in, as they are saved.
 	const conflict = [...tasks.flatMap((t) => checkTask(t.form).errors), ...checkHabitForm(habit).errors][0];
@@ -127,7 +155,8 @@ export function addTemplate(
 	const addAreas = opts.addAreas ?? true;
 	try {
 		return db.transaction(() => {
-			const areaId = areaFor(accountId, tpl.meta?.area, addAreas);
+			const areaId =
+				opts.area === undefined ? areaFor(accountId, tpl.meta?.area, addAreas) : opts.area === SUGGESTED_AREA ? areaFor(accountId, tpl.meta?.area, true) : opts.area;
 			const taskArea = new Map(tpl.tasks.map((t, i) => [tasks[i]?.id, t.area]));
 			for (const t of ordered) {
 				const own = taskArea.get(t.id);
@@ -177,17 +206,23 @@ export function readAddForm(f: FormData, tpl: TemplateFile) {
 			if (f.get(name) !== '' && f.get(name) !== null && Number.isFinite(n)) answers[q.key] = n;
 		} else answers[q.key] = String(f.get(name) ?? '');
 	}
-	const named = structuredClone(tpl);
+	// Its Tasks as changed on the page: new names (task_<key>) and those left out (skip).
+	const names = Object.fromEntries(tpl.tasks.flatMap((t) => (typeof f.get(`task_${t.key}`) === 'string' ? [[t.key, String(f.get(`task_${t.key}`))]] : [])));
+	const named = changeTasks(tpl, { names, skip: f.getAll('skip').map(String) });
 	const name = String(f.get('name') ?? '').trim().slice(0, 120);
 	const start = String(f.get('start') ?? '');
 	if (name) named.habit.name = name;
+	// Picked on the page: an Area's id, the template's own (SUGGESTED_AREA), or none. A form without the choice keeps the template's.
+	const area = f.get('area');
 	return {
 		tpl: named,
 		answers,
 		reuse: f.get('separate') !== 'on',
-		remind: plain ? tpl.habit.remind : f.get('remind') === 'on',
+		// A reminder is only turned on when the person ticks it: Add on a row never turns one on.
+		remind: !plain && f.get('remind') === 'on',
 		addAreas: f.get('addAreas') === 'on',
-		start: /^\d{4}-\d{2}-\d{2}$/.test(start) && !Number.isNaN(Date.parse(start)) ? start : undefined
+		start: /^\d{4}-\d{2}-\d{2}$/.test(start) && !Number.isNaN(Date.parse(start)) ? start : undefined,
+		...(typeof area === 'string' ? { area: area.trim().slice(0, 64) || null } : {})
 	};
 }
 

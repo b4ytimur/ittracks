@@ -1,9 +1,9 @@
 // What the schedule editor does to a schedule, as pure functions: a new schedule of a kind,
 // keeping it in step with the habit's Variants, and phases. The habit page and every phase use
 // the same ScheduleFields component, and both go through these.
-import type { PhaseForm, PlainScheduleForm } from '#lib/forms.ts';
-import type { ISODate } from '#lib/engine/dates.ts';
-import { phaseSpans, type Phases } from '#lib/engine/schedule.ts';
+import type { PhaseForm, PlainScheduleForm, ScheduleForm } from '#lib/forms.ts';
+import { addDays, type ISODate } from '#lib/engine/dates.ts';
+import { dueOn, phaseSpans, type Done, type Phases, type Schedule } from '#lib/engine/schedule.ts';
 
 export type PlainKind = PlainScheduleForm['kind'];
 export const plainKinds: PlainKind[] = ['weekly', 'frequency', 'interval', 'rotation'];
@@ -33,11 +33,10 @@ export function plainOfKind(kind: PlainKind, from: PlainScheduleForm | null, var
 }
 
 /**
- * The schedule with only Variants the habit has. A rotation goes through them in the order
- * the habit lists them: all of them (`all`, the habit's own schedule), or the ones it already
- * had (inside a phase, where each phase can rotate its own); never none.
+ * The schedule with only Variants the habit has. A rotation keeps its own order, a Variant there more than once
+ * included (A, B, A, C): only the turns of Variants that are gone go, and it never has none.
  */
-export function fitVariants(s: PlainScheduleForm, variants: Variant[], all: boolean): PlainScheduleForm {
+export function fitVariants(s: PlainScheduleForm, variants: Variant[]): PlainScheduleForm {
 	const ids = new Set(variants.map((v) => v.id));
 	const first = variants[0]?.id ?? '';
 	switch (s.kind) {
@@ -47,18 +46,49 @@ export function fitVariants(s: PlainScheduleForm, variants: Variant[], all: bool
 		case 'interval':
 			return ids.has(s.variantId) ? s : { ...s, variantId: first };
 		case 'rotation': {
-			const rest = new Map(s.order.map((o) => [o.variantId, o.restDays]));
-			const kept = variants.filter((v) => all || rest.has(v.id));
-			const order = (kept.length ? kept : variants.slice(0, 1)).map((v) => ({ variantId: v.id, restDays: rest.get(v.id) ?? 1 }));
-			return { ...s, order };
+			const kept = s.order.filter((o) => ids.has(o.variantId));
+			return { ...s, order: kept.length ? kept : [{ variantId: first, restDays: s.order[0]?.restDays ?? 1 }] };
 		}
 	}
 }
 
 /** The schedule as it is saved: only Variants the habit has, and weekdays only on a rotation by week. */
-export function savedPlain(s: PlainScheduleForm, variants: Variant[], all: boolean): PlainScheduleForm {
-	const fit = fitVariants(s, variants, all);
+export function savedPlain(s: PlainScheduleForm, variants: Variant[]): PlainScheduleForm {
+	const fit = fitVariants(s, variants);
 	return fit.kind === 'rotation' ? { ...fit, weekdays: fit.step === 'week' ? [...fit.weekdays].sort() : [] } : fit;
+}
+
+/** One turn of a rotation: a Variant, and the rest days after it (a rotation by week has no rest days). */
+export type Turn = { variantId: string; restDays: number };
+
+/** The habit's Variants that take no turn in the order: they never come up there. */
+export const idleVariants = <V extends Variant>(order: readonly Turn[], variants: readonly V[]): V[] => variants.filter((v) => !order.some((o) => o.variantId === v.id));
+
+/**
+ * A turn to add at the end of the order: a Variant that takes no turn yet, else the one after the last turn's in the
+ * habit's list, so A, B goes on with A. It rests as long as the last turn does.
+ */
+export function nextTurn(order: readonly Turn[], variants: readonly Variant[]): Turn {
+	const last = order.at(-1);
+	const idle = idleVariants(order, variants)[0];
+	const at = variants.findIndex((v) => v.id === last?.variantId);
+	const id = idle?.id ?? variants[(at + 1) % Math.max(variants.length, 1)]?.id ?? '';
+	return { variantId: id, restDays: last?.restDays ?? 1 };
+}
+
+/** A Variant added to the habit takes a turn at the end of its rotation, unless it already has one. */
+export function withTurn(s: PlainScheduleForm, id: string): PlainScheduleForm {
+	if (s.kind !== 'rotation' || s.order.some((o) => o.variantId === id)) return s;
+	return { ...s, order: [...s.order, { variantId: id, restDays: s.order.at(-1)?.restDays ?? 1 }] };
+}
+
+/**
+ * A rotation picked again after another kind of days: each Variant added to the habit since it was set aside takes a
+ * turn at its end, as one added while it stands does (withTurn). `had` is the habit's Variants then, so one left out of
+ * the order on purpose stays out.
+ */
+export function rejoined(s: PlainScheduleForm, had: readonly string[], variants: readonly Variant[]): PlainScheduleForm {
+	return variants.filter((v) => !had.includes(v.id)).reduce((next, v) => withTurn(next, v.id), s);
 }
 
 /** A phase row in the editor: a phase with a key the list can keep track of. */
@@ -94,4 +124,42 @@ export function phaseDates(start: ISODate, rows: PhaseForm[]): { from: ISODate |
 		const s = spans.find((x) => x.index === i);
 		return s ? { from: s.from, to: s.to } : { from: null, to: null };
 	});
+}
+
+/** A new Variant's name: the first letter no Variant has (archived ones too), then "Variant 27" and on. */
+export function nextVariantName(names: readonly string[]): string {
+	const taken = new Set(names.map((n) => n.trim().toUpperCase()));
+	for (let i = 0; i < 26; i++) {
+		const letter = String.fromCharCode(65 + i);
+		if (!taken.has(letter)) return letter;
+	}
+	let n = 27;
+	while (taken.has(`VARIANT ${n}`)) n++;
+	return `Variant ${n}`;
+}
+
+/** Whether the days a schedule brings up depend on what was logged: a rotation that waits or skips, N times a week. */
+export function dependsOnLogs(s: ScheduleForm | PlainScheduleForm | null): boolean {
+	if (!s) return false;
+	if (s.kind === 'phases') return s.phases.some((p) => dependsOnLogs(p.schedule));
+	return s.kind === 'frequency' || (s.kind === 'rotation' && s.step === 'variant');
+}
+
+/**
+ * The next days a schedule brings up from `from`, each as if it were done: what the plan looks like ahead, before a
+ * save. Null where it has no days of its own to show: N times a week (any days), a group, following a routine.
+ */
+export function nextDays(s: ScheduleForm | null, from: ISODate, count = 3, look = 62): { date: ISODate; variantId: string }[] | null {
+	if (!s || s.kind === 'group' || s.kind === 'follow' || s.kind === 'frequency') return null;
+	if (s.kind === 'phases' && s.phases.some((p) => p.schedule.kind === 'frequency')) return null;
+	const history: Done[] = [];
+	const out: { date: ISODate; variantId: string }[] = [];
+	for (let i = 0; i < look && out.length < count; i++) {
+		const date = addDays(from, i);
+		const variantId = dueOn(s as Schedule, history, date);
+		if (!variantId) continue;
+		out.push({ date, variantId });
+		history.push({ date, variantId, status: 'done' });
+	}
+	return out;
 }

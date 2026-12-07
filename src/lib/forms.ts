@@ -100,8 +100,8 @@ export const noteDefaults = (): Pick<MetricForm, 'long' | 'starter' | 'prompts' 
 export type TaskForm = z.infer<typeof taskForm>;
 
 export const fillRule = z.object({
-	must: z.record(z.string(), z.number().int().min(1).max(3)).default({}),
-	mustNot: z.record(z.string(), z.number().int().min(0).max(2)).default({}),
+	must: z.record(z.string(), z.number().int().min(1).max(99)).default({}),
+	mustNot: z.record(z.string(), z.number().int().min(0).max(99)).default({}),
 	prefer: z.array(z.string()).default([])
 });
 
@@ -318,4 +318,102 @@ export const habitForm = z
 export type HabitForm = z.infer<typeof habitForm>;
 
 /** First readable message from a failed parse. */
-export const firstError = (e: z.ZodError) => e.issues[0]?.message ?? 'Invalid input';
+/** What a field is called in a message, by its key: the words a person sees on the page. */
+const FIELD_WORDS: Record<string, string> = {
+	name: 'The name',
+	notes: 'The notes',
+	restTimerSeconds: 'The pause between rows',
+	rowOne: 'The word for one row',
+	rowMany: 'The word for several rows',
+	betweenName: 'The word for the pause',
+	tags: 'Tags',
+	metrics: 'Fields',
+	unit: 'A unit',
+	choices: 'Options',
+	step: 'The step',
+	starter: 'The starter text',
+	prompts: 'A prompt',
+	scores: 'A score',
+	parts: 'What is inside',
+	sets: 'Sets',
+	targets: 'A target',
+	minTargets: 'A Minimum',
+	stretchTargets: 'A Stretch',
+	variants: 'Variants',
+	slots: 'A Slot',
+	schedule: 'The schedule',
+	cue: 'The cue',
+	levels: 'The levels',
+	minimum: 'The Minimum',
+	target: 'The Target',
+	stretch: 'The Stretch',
+	identities: 'Identities',
+	reframe: 'The reframe line',
+	ifThen: 'The if-then plan',
+	when: 'The “If I” part',
+	then: 'The “then I will” part',
+	cost: 'The cost',
+	reward: 'The reward',
+	message: 'The message',
+	goal: 'The goal',
+	prep: 'A step the day before',
+	triggers: 'A feeling',
+	times: 'How many times',
+	every: 'How many days apart',
+	days: 'The days',
+	time: 'The time',
+	place: 'The place',
+	after: 'What it comes after',
+	afterText: 'What it comes after',
+	start: 'The start date',
+	end: 'The end date',
+	length: 'A phase’s length',
+	restDays: 'The rest days',
+	misses: 'The grace misses', max: 'The limit', floor: 'The lowest limit', by: 'How much it changes by', amount: 'The amount', perDay: 'Slips a day before you started', variantId: 'The Variant',
+	description: 'The description',
+	label: 'The question',
+	formula: 'The formula',
+	color: 'The colour',
+	icon: 'The icon'
+};
+/** Words for a key inside another, where its own name would mislead: the parent's key, a dot, the key. */
+const PATH_WORDS: Record<string, string> = {
+	'progression.after': 'How many times in a row before a raise',
+	'progression.by': 'How much a raise adds',
+	'cost.perDay': 'The cost a day',
+	'jar.goal': 'What you are saving for',
+	'reward.message': 'The message',
+	'cue.after': 'What it comes after',
+	'phases.length': 'A phase’s length'
+};
+const words = (path: PropertyKey[]): string => {
+	const keys = path.filter((p): p is string => typeof p === 'string');
+	const key = keys.at(-1);
+	if (!key) return 'This';
+	const parent = keys.at(-2);
+	return (parent && PATH_WORDS[`${parent}.${key}`]) ?? FIELD_WORDS[key] ?? key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+};
+/** The checks' own words where they wrote some; otherwise what is wrong and with what, in a sentence. */
+export function friendlyIssue(i: z.core.$ZodIssue): string {
+	const own = !/^(Too (small|big):|Invalid (input|option|UUID|string|number|type|date|format)|Expected )/.test(i.message ?? '') && i.message;
+	if (own) return i.message;
+	const what = words(i.path);
+	const iss = i as z.core.$ZodIssue & { origin?: string; minimum?: number | bigint; maximum?: number | bigint };
+	switch (i.code) {
+		case 'too_small':
+			if (iss.origin === 'string') return Number(iss.minimum) <= 1 ? `${what} can’t be empty.` : `${what} needs at least ${iss.minimum} characters.`;
+			if (iss.origin === 'array' || iss.origin === 'set') return `${what} needs at least ${iss.minimum}.`;
+			return `${what} must be ${iss.minimum} or more.`;
+		case 'too_big':
+			if (iss.origin === 'string') return `${what} can be ${iss.maximum} characters at most.`;
+			if (iss.origin === 'array' || iss.origin === 'set') return `${what} can hold ${iss.maximum} at most.`;
+			return `${what} must be ${iss.maximum} or less.`;
+		case 'invalid_type':
+			return `${what} isn’t filled in the way it needs to be.`;
+		case 'invalid_value':
+			return `${what} isn’t one of the choices.`;
+		default:
+			return `${what} isn’t valid.`;
+	}
+}
+export const firstError = (e: z.ZodError) => (e.issues[0] ? friendlyIssue(e.issues[0]) : 'Something here isn’t valid.');

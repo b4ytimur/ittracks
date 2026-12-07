@@ -12,6 +12,8 @@ import { addDays } from '#lib/engine/dates.ts';
 import { appActor, ActionError, type Actor } from './actor';
 import { runAction } from './actions';
 import { todayFor } from './log';
+import { buildDay, occurrenceFor } from './day';
+import { loadToday } from '../today';
 
 let me: string;
 let app: Actor;
@@ -119,6 +121,22 @@ describe('log_plan', () => {
 		expect(own).toEqual([db.select().from(task).where(and(eq(task.accountId, me), eq(task.name, 'Push-ups'))).get()!.id, null]);
 		const types = db.select().from(event).where(and(eq(event.accountId, me), eq(event.type, 'plan.changed'))).all().map((e) => (e.data as Answer).what);
 		expect(types).toEqual(['prep', 'prep', 'early', 'swap', 'reroll', 'reroll']);
+	});
+
+	it('starts early over a log opened today on a rest day and left empty: that log becomes the day\'s', () => {
+		setup([{ op: 'add_habit', habit: { name: 'Climb', startDate: addDays(today, -1), schedule: { kind: 'rotation', step: 'variant', order: [{ variantId: 'A', restDays: 1 }, { variantId: 'B', restDays: 1 }], onMiss: 'wait', weekdays: [] }, variants: [{ name: 'A' }, { name: 'B' }] } }], { apply: true });
+		run('log_done', { habit: 'Climb', date: 'yesterday' });
+		const opened = occurrenceFor(app, buildDay(app, 'Climb'), { extra: true });
+		expect(opened).toMatchObject({ status: 'due', extra: true });
+		// Left empty, it is no day of the habit: Today keeps it resting, with Start early.
+		expect(loadToday(me, today).resting.find((r) => r.name === 'Climb')).toMatchObject({ occurrence: null, earlyVariant: { name: 'B' } });
+		// The assistant's today says the same: resting, with Start early, and no log due.
+		const said = run('today', {});
+		expect(said.build.some((x: Answer) => x.habit === 'Climb')).toBe(false);
+		expect(said.resting.find((x: Answer) => x.habit === 'Climb')).toMatchObject({ startEarly: 'B' });
+		const r = run('log_plan', { habit: 'Climb', do: 'early' });
+		expect(r).toMatchObject({ occurrenceId: opened.id, status: 'due', variant: 'B' });
+		expect(db.select().from(occurrence).where(eq(occurrence.id, opened.id)).get()).toMatchObject({ extra: false });
 	});
 });
 

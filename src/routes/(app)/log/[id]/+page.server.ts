@@ -19,7 +19,7 @@ import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { ActionError, appActor } from '#lib/server/core/actor.ts';
 import { hasParts, ownTask, rerollSlot, swapLibrary, swapSlot, usedBefore, type Used } from '#lib/server/day-plan.ts';
 import { emit } from '#lib/server/core/events.ts';
-import { doneOcc, leftOpen, reopenOcc, skipOcc, undoClears } from '#lib/server/core/log.ts';
+import { doneOcc, leftOpen, reopenOcc, skipOcc, undoClears, writeLogNote } from '#lib/server/core/log.ts';
 import { routineDay, routineSteps, undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { contentOf, staleSave } from '#lib/server/stale.ts';
 import { revOf } from '#lib/logrev.ts';
@@ -67,6 +67,8 @@ export interface LogTask {
 			step: number | null;
 			required: boolean;
 			quick: boolean;
+			/** A number logged again the same day: added to what it holds (a day's water), or put in its place. */
+			sameDay: 'add' | 'replace';
 			long: boolean;
 			starter: string;
 			prompts: string[];
@@ -102,7 +104,7 @@ function loadTask(id: string, kept: Set<string>) {
 			.orderBy(asc(metric.sortOrder))
 			.all()
 			.filter((m) => !m.archived || kept.has(m.id))
-			.map(({ id, name, type, unit, repeats, times, choices, prefill, step, required, quick, long, starter, prompts, promptOrder }) => ({
+			.map(({ id, name, type, unit, repeats, times, choices, prefill, step, required, quick, sameDay, long, starter, prompts, promptOrder }) => ({
 				id,
 				name,
 				type,
@@ -115,6 +117,7 @@ function loadTask(id: string, kept: Set<string>) {
 				step,
 				required,
 				quick,
+				sameDay,
 				long: type === 'text' && long,
 				starter: starter ?? '',
 				prompts: prompts ?? [],
@@ -158,7 +161,8 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 	const back = safeBack(url.searchParams.get('back')) ?? (past ? `/?day=${o.occ.date}` : '/');
 	// A routine's day: the habits inside it are its places.
 	const routine = routineSteps(accountId, params.id);
-	if (routine) return { routine, today, back, canLog: !past || windowFor(accountId, o.occ.date, today) === 'ok' };
+	// Its own note, the routine's day as a whole.
+	if (routine) return { routine, today, back, canLog: !past || windowFor(accountId, o.occ.date, today) === 'ok', note: o.occ.notes ?? '' };
 	const win = windowFor(accountId, o.occ.date, today);
 	const v = o.occ.variantId
 		? db.select().from(variant).where(eq(variant.id, o.occ.variantId)).get()
@@ -239,6 +243,7 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 	);
 	// Done in a Slot before it was swapped is shown in that Slot: only what has no place shown is gone from the habit.
 	const orphanNames = [...new Set(goneFrom(orphans, items).map((e) => e.taskId))].flatMap((id) => (orphanTasks[id] ? [orphanTasks[id].name] : []));
+	const content = contentOf(o.occ);
 
 	return {
 		routine: null,
@@ -252,7 +257,12 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 			formerIds: formerOccurrenceIds(o.occ.id)
 		},
 		/** What this log holds, for telling a save made from an older version of it (see logrev.ts). */
-		rev: revOf(contentOf(o.occ)),
+		rev: revOf(content),
+		/**
+		 * A past day not finished keeps its note on its own (?/note), its status as it is: what the log holds besides
+		 * the note, so the page knows the version each note it sends leaves, and Finish still grows from it.
+		 */
+		noteBase: past && o.occ.status !== 'done' ? { entries: content.entries, level: content.level } : null,
 		habitName: o.habit.name,
 		habitId: o.habit.id,
 		/** A past day: no autosave or timer, and Back goes to that day. */
@@ -316,6 +326,14 @@ function step(event: Parameters<Actions[string]>[0], f: FormData) {
 	return { occ, actor: appActor(accountId, event.cookies.get('tz')) };
 }
 
+/** A habit's own log, from the page's id. How far back it can change is write_log_note's to say. */
+function ownLog(event: Parameters<Actions[string]>[0]) {
+	const accountId = event.locals.account!.id;
+	const o = ownedOccurrence(accountId, event.params.id ?? '');
+	if (!o) error(404, 'Not found');
+	return { occ: o.occ, actor: appActor(accountId, event.cookies.get('tz')) };
+}
+
 export const actions: Actions = {
 	/** Done: a habit inside a routine, or the routine (every habit inside still open gets its one tap). */
 	stepDone: async (event) => {
@@ -327,6 +345,24 @@ export const actions: Actions = {
 	stepSkip: async (event) => {
 		const { occ, actor } = step(event, await event.request.formData());
 		return { undo: withRoutineUndo(occ, () => skipOcc(actor, occ)).undo };
+	},
+	/**
+	 * A note, a moment after typing: a routine's own, or a habit's on a day it isn't finished (skipped, missed, open on a
+	 * past day), from the log screen or the day's row on Today. Saved as any log's note is (write_log_note): what is
+	 * logged and the day's status stay as they are.
+	 */
+	note: async (event) => {
+		const f = await event.request.formData();
+		const accountId = event.locals.account!.id;
+		const { occ, actor } = routineDay(accountId, event.params.id ?? '') ? step(event, f) : ownLog(event);
+		const text = String(f.get('text') ?? '').slice(0, NOTE_MAX);
+		try {
+			writeLogNote(actor, { habit: occ.habitId, date: occ.date, text });
+		} catch (e) {
+			if (e instanceof ActionError) return fail(400, { error: e.message });
+			throw e;
+		}
+		return { noted: true };
 	},
 	stepUndo: async (event) => {
 		const f = await event.request.formData();

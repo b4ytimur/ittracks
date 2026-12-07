@@ -46,7 +46,7 @@
 			if (r.type === 'success') return { data: r.data as T };
 			return { error: (r.type === 'failure' && (r.data as { error?: string })?.error) || 'That did not work. Nothing was changed.' };
 		} catch {
-			return { error: 'No answer from the server. Are you online, and is the file small enough for it?' };
+			return { error: 'No answer from the server: it can’t be reached, or the file is too big for it. Nothing was replaced.' };
 		}
 	}
 

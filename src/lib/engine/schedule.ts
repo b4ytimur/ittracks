@@ -263,6 +263,46 @@ function weekRotationDue(
 	return s.order[weeks % s.order.length].variantId;
 }
 
+/** Whether a Variant comes more than once in the rotation's order (A, B, A, C). */
+export const repeatsIn = (s: Rotation): boolean => new Set(s.order.map((o) => o.variantId)).size < s.order.length;
+
+/**
+ * The place in the order of the last log in `acted` (logs that move the rotation, oldest first), or -1. A Variant that
+ * comes once is found by its id. One that comes more than once is found by going through the logs from the start, as
+ * the rotation went: each log takes the next turn of its Variant from where the rotation stood, and a rotation that
+ * skips ahead moves on past the turns missed before it.
+ */
+export function turnOf(s: Rotation, acted: readonly Done[]): number {
+	const last = acted.at(-1);
+	if (!last) return -1;
+	const first = s.order.findIndex((o) => o.variantId === last.variantId);
+	if (first < 0 || !s.order.some((o, i) => i > first && o.variantId === last.variantId)) return first;
+	const n = s.order.length;
+	let index = 0;
+	let dueFrom = s.start;
+	let at = -1;
+	for (const h of acted) {
+		if (s.onMiss === 'skip')
+			while (dueFrom < h.date) {
+				dueFrom = addDays(dueFrom, s.order[index].restDays + 1);
+				index = (index + 1) % n;
+			}
+		let k = -1;
+		for (let j = 0; j < n && k < 0; j++) if (s.order[(index + j) % n].variantId === h.variantId) k = (index + j) % n;
+		// A Variant the order doesn't have starts it again from the beginning, as it would as the last log.
+		if (k < 0) {
+			index = 0;
+			dueFrom = s.start;
+			at = -1;
+			continue;
+		}
+		at = k;
+		index = (k + 1) % n;
+		dueFrom = addDays(h.date, s.order[k].restDays + 1);
+	}
+	return at;
+}
+
 /** The next Variant in a rotation and the first date it is due. */
 export function nextInRotation(
 	s: Rotation,
@@ -274,11 +314,11 @@ export function nextInRotation(
 
 	// Start from the last Variant acted on before today, or from the beginning. A rotation that
 	// skips ahead runs like a roster, so a log on a day off is an extra and doesn't move it.
-	const last = history
+	const acted = history
 		.filter((h) => h.date < today && h.variantId !== null && !(s.onMiss === 'skip' && h.extra))
-		.sort((a, b) => toDays(a.date) - toDays(b.date))
-		.at(-1);
-	const lastIndex = last ? s.order.findIndex((o) => o.variantId === last.variantId) : -1;
+		.sort((a, b) => toDays(a.date) - toDays(b.date));
+	const last = acted.at(-1);
+	const lastIndex = turnOf(s, acted);
 
 	let index = (lastIndex + 1) % n;
 	let dueFrom =

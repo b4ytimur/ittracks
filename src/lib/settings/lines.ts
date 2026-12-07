@@ -5,6 +5,7 @@ import { PAST_DAYS_CHOICES } from '#lib/engine/backfill.ts';
 import type { DayRange } from '#lib/engine/day.ts';
 import type { PastDays } from '#lib/engine/backfill.ts';
 import type { Grouping } from '#lib/groupings.ts';
+import { hintCount } from '#lib/hints.ts';
 import { PACKS } from '#lib/packs.ts';
 import { TIME, type UnitKind } from '#lib/units.ts';
 import { FEATURES, type FeatureKey } from '#lib/views.ts';
@@ -14,12 +15,18 @@ export interface Now {
 	username: string;
 	dayStart: string | null;
 	ranges: DayRange[];
+	/** The Areas, in their order. */
+	areas: { name: string }[];
+	/** The names of the habits in the app icon's menu, in its order. */
+	pinned: string[];
 	vacations: { start: string; end: string; note: string | null }[];
 	pastDays: PastDays;
 	nudgeYesterday: boolean;
 	dayNote: boolean;
 	journalOff: boolean;
 	guidedSetup: boolean;
+	/** Hints that are done with, and '*' while every hint is off. */
+	hints: string[];
 	units: UnitKind[];
 	measures: { name: string; off?: boolean }[];
 	taskTypes: { name: string }[];
@@ -56,6 +63,16 @@ export interface Group {
 	lines: Line[];
 }
 
+/** How many habits the app icon's menu holds. */
+export const MAX_PINS = 4;
+/** A habit the app icon's menu can take: one its quick link logs, so a habit to break (a tap logs a slip) or a habit to build that isn't a group. */
+export const quickLogs = (h: { direction: string; schedule?: { kind: string } | null }) => h.direction === 'break' || h.schedule?.kind !== 'group';
+/**
+ * The names of what the app icon's menu holds, in its order: every pinned habit that is still there (`habits`, the live
+ * ones), a group pinned before included, up to what the menu holds. An archived or deleted one holds no place.
+ */
+export const menuNames = (pinned: string[], habits: { id: string; name: string }[]) => pinned.flatMap((id) => habits.filter((h) => h.id === id).map((h) => h.name)).slice(0, MAX_PINS);
+
 const count = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 /** " 2 other copies." when copies other than the automatic ones are there. */
 const others = (copies: Copy[]) => {
@@ -87,6 +104,13 @@ export const FEATURE_HIDES: Record<FeatureKey, string> = {
 	journal: 'The Journal, the day note and their export leave.'
 };
 
+/** "On. 3 of 12 are done with." */
+function hintWords(seen: string[]): string {
+	const c = hintCount(seen);
+	if (c.off) return 'Off.';
+	return c.retired ? `On. ${c.retired} of ${c.all} done with.` : 'On.';
+}
+
 export function settingGroups(s: Now): Group[] {
 	const used = Object.keys(FEATURES).length - s.hidden.length;
 	const past = PAST_DAYS_CHOICES.find((c) => c.value === s.pastDays)?.label ?? `Up to ${count(s.pastDays ?? 0, 'day')} back`;
@@ -107,10 +131,11 @@ export function settingGroups(s: Now): Group[] {
 			id: 'track',
 			title: 'What you track',
 			lines: [
-				{ id: 'newhabits', label: 'New habits', words: s.guidedSetup ? 'Ask how to start.' : 'Open the full page.', says: 'What + Habit opens. Which lines it starts with is chosen there, and at the end of any habit’s page, under On every new habit.', also: 'guided setup editor sections gallery' },
+				{ id: 'areas', label: 'Areas', words: s.areas.length ? `${names(s.areas.map((a) => a.name), 6)}.` : 'None yet.', says: 'An Area, such as {area}, gathers habits and Tasks; views filter, group and colour by it. Deleting one keeps what was in it.', also: 'colour color colors icon symbol emoji order rename delete life groups' },
+				{ id: 'newhabits', label: 'New habits', words: s.guidedSetup ? 'Ask how to start.' : 'Open the full page.', says: 'What + Habit opens, and which lines every new habit shows from the start.', also: 'guided setup editor sections gallery' },
 				{ id: 'units', label: 'Units', words: `${names(s.units.filter((k) => !k.off).map((k) => (k.id === TIME ? k.name : `${k.name} in ${k.shown}`)), 6)}.`, says: 'Every number you log can have a unit, and it can be any word. Units of one kind convert into each other; a word that is in no kind never does.', also: `kinds convert step ${s.units.flatMap((k) => k.units.flatMap((x) => [x.name, ...x.also])).join(' ')}` },
-				{ id: 'measures', label: 'Measures', words: s.measures.some((m) => !m.off) ? `${names(s.measures.filter((m) => !m.off).map((m) => m.name))}.` : 'None yet.', says: 'A measure is a formula over the fields you log, such as [Weight] * [Reps] or [Distance] / [Time] * 60. Stats cards count logs by them, and a Task’s records list the ones you want.', also: `formula stats records ${s.measures.map((m) => m.name).join(' ')} epley brzycki lombardi` },
-				{ id: 'groupings', label: 'Groupings', words: `${names(s.groupings.map((g) => g.name))}.`, says: 'A grouping has members, the tags a Task carries, and levels that say how much. Splitting a Stats card by one counts a log toward each of its Task’s members by the level’s weight: 1 in full, 0.5 half, 0 not at all. Auto-filled slots compare levels by their order.', also: `tags levels stats muscle groups ${s.groupings.flatMap((g) => [g.one, ...g.levels.map((l) => l.name)]).join(' ')}` },
+				{ id: 'measures', label: 'Measures', words: s.measures.some((m) => !m.off) ? `${names(s.measures.filter((m) => !m.off).map((m) => m.name))}.` : 'None yet.', says: 'A measure works a number out of the fields you log, such as {formula}. Stats cards count logs by it, and a Task’s records list the ones you want.', also: `formula stats records ${s.measures.map((m) => m.name).join(' ')} epley brzycki lombardi` },
+				{ id: 'groupings', label: 'Groupings', words: `${names(s.groupings.map((g) => g.name))}.`, says: 'A grouping’s members are tags a Task carries, each at a level that says how much; Stats can split a card by them.', also: `tags levels stats muscle groups ${s.groupings.flatMap((g) => [g.one, ...g.levels.map((l) => l.name)]).join(' ')}` },
 				{ id: 'types', label: 'Task types', words: s.taskTypes.length ? `${names(s.taskTypes.map((t) => t.name))}, and the plain ones.` : 'Only the plain ones.', says: 'What a new Task can start from: its fields, whether a clock runs between rows, and what a row is called.', also: `strength cardio fields ${s.taskTypes.map((t) => t.name).join(' ')}` },
 				{ id: 'packs', label: 'Starter packs', words: s.packs.length ? `${names(PACKS.filter((p) => s.packs.includes(p.id)).map((p) => p.name))}.` : 'None.', says: 'A pack copies units, groupings, measures and Task types in. They are yours from then on. Taking a pack out removes only what nothing uses.', also: PACKS.map((p) => `${p.name} ${p.brings}`).join(' ') }
 			]
@@ -120,6 +145,8 @@ export function settingGroups(s: Now): Group[] {
 			title: 'Look',
 			lines: [
 				{ id: 'startpage', label: 'Start page', words: `${s.startPage}.`, says: 'What opens when you start the app from its icon, a bookmark or the address bar.', also: 'open home' },
+				{ id: 'shortcuts', label: 'App icon shortcuts', words: s.pinned.length ? `${names(s.pinned)}.` : 'None yet.', says: `Up to ${MAX_PINS} habits show when you long-press the installed app’s icon. A habit to build opens its quick log; one to break logs a slip.`, also: 'home screen pinned pin long-press manifest quick log' },
+				{ id: 'hints', label: 'Hints', words: hintWords(s.hints), says: 'One line beside a thing you haven’t used yet, saying what a press does. Each goes for good once you use its thing or press Got it. Examples in empty fields change from visit to visit, so none of them is the right answer.', also: 'tips help tutorial guide onboarding learn explain first time' },
 				{ id: 'features', label: 'Features', words: s.hidden.length ? `${used} in use. Off: ${s.hidden.map(featureName).join(', ')}.` : 'All in use.', says: 'One that is off hides its controls everywhere. What you set in it is kept, and is back when you turn it on.', also: `hide switch off ${Object.values(FEATURES).join(' ')}` }
 			]
 		},
@@ -151,7 +178,7 @@ export function settingGroups(s: Now): Group[] {
 				{ id: 'keys', label: 'Keys', words: s.keys.length ? `${names(s.keys.map((k) => k.name))}.` : 'None yet.', says: 'A key lets something else use ittracks as you: a Shortcut or a tag that logs, an assistant that reads your logs, a script that makes a backup. Each gets only what you pick.', also: 'api token integrations access revoke' },
 				{ id: 'links', label: 'Quick-log links', words: 'Log from a Shortcut, Siri, a tag or a QR code.', says: 'A link logs as soon as it is opened. Signed in, it works without a key. Anyone with a link that has a key in it can log with it, so keep it private.', also: 'nfc shortcut siri android automation integrations' },
 				{ id: 'assistants', label: 'AI assistants', words: 'Claude Desktop, Claude Code, Cursor and others.', says: 'They can read your habits, work out statistics on this server and point to the logs an answer rests on. They log and set things up only when you ask.', also: 'mcp claude chatgpt cursor vscode extension connector connect integrations' },
-				{ id: 'scripts', label: 'Scripts', words: 'A backup each night, for example.', says: 'A key with Export access can download the same files as here.', also: 'curl backup api integrations' }
+				{ id: 'scripts', label: 'Scripts', words: '{scriptUse}, for example.', says: 'A key with Export access can download the same files as here.', also: 'curl backup api integrations' }
 			]
 		},
 		...(s.updateCheck === null
@@ -178,12 +205,10 @@ export function settingGroups(s: Now): Group[] {
 
 /** What is set where it acts: the place, and the way there. */
 export const ELSEWHERE: { label: string; place: string; href: string; also: string }[] = [
-	{ label: 'Areas', place: 'Habits, grouped by Area: on each Area’s heading', href: '/habits', also: 'colours groups' },
 	{ label: 'What a page shows, and its views', place: 'The sentence under each page’s title', href: '/', also: 'views filters sort group layout sections widgets lines rows done customize' },
-	{ label: 'View templates', place: 'Today: the view’s name, New view, then Or start from', href: '/', also: 'template minimal standard routine week first quitter data nerd starter' },
+	{ label: 'View templates', place: 'The view’s name on Today, Habits, the Library or History, then Layout: …', href: '/', also: 'layout template minimal standard routine week first breaking first every number quitter data nerd starter' },
 	{ label: 'Stats boards', place: 'Stats, the boards’ ⋯', href: '/stats', also: 'cards open' },
-	{ label: 'App icon shortcuts', place: 'On a habit’s page', href: '/habits', also: 'home screen pinned' },
-	{ label: 'Identities', place: 'Identities', href: '/identities', also: 'who you want to be' }
+	{ label: 'Identities', place: 'Identities: each sentence and the habits that stand for it', href: '/identities', also: 'who you want to be sentence vote' }
 ];
 
 /** Every word typed is somewhere in the line. */

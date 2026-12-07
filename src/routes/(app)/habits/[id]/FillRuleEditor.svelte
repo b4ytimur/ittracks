@@ -1,13 +1,27 @@
 <script lang="ts">
-	// Edits a Fill rule: Tags a Task must have, must not have, and should preferably have.
+	// Edits a Fill rule: Tags a Task must have, must not have, and should preferably have. It says how many Library
+	// Tasks the rule matches as it stands, so a rule that matches none is seen before a day comes up empty.
 	import { groups } from '#lib/groupings-here.ts';
+	import { matches } from '#lib/engine/fill.ts';
 
 	interface Rule {
 		must: Record<string, number>;
 		mustNot: Record<string, number>;
 		prefer: string[];
 	}
-	let { rule = $bindable(), tags }: { rule: Rule; tags: string[] } = $props();
+	let {
+		rule = $bindable(),
+		tags,
+		tasks = []
+	}: {
+		rule: Rule;
+		tags: string[];
+		/** The Library's Tasks, each with its tags and their levels. */
+		tasks?: { tags: Record<string, number> }[];
+	} = $props();
+
+	const matching = $derived(tasks.filter((t) => matches(rule, t.tags, (tag, level) => groups().rank(tag, level))).length);
+	const narrowed = $derived(Object.keys(rule.must).length + Object.keys(rule.mustNot).length > 0);
 
 	let mustTag = $state('');
 	let mustLevel = $state<number | null>(null);
@@ -45,8 +59,14 @@
 		Picks a Task from your Library each time. You can reroll or swap it on the day.
 	</p>
 	{#if tags.length === 0}
-		<p class="muted">Add Tags to your Tasks in the Library to use auto-filled slots.</p>
+		<p class="muted">Add tags to your Tasks in the <a href="/library">Library</a> to use auto-filled Slots.</p>
 	{:else}
+		<p class="meta" aria-live="polite">
+			{#if !tasks.length}Your Library has no Tasks yet.
+			{:else if !narrowed}Any of the {tasks.length} Tasks in your Library can be picked. Add a Must have to narrow it.
+			{:else if matching === 0}No Task in your Library matches yet: take a tag out of Must have or Must not have.
+			{:else}{matching === 1 ? 'One Task' : `${matching} Tasks`} in your Library {matching === 1 ? 'matches' : 'match'}; one is picked each time.{/if}
+		</p>
 		<div>
 			<strong>Must have</strong>
 			<div class="chips">

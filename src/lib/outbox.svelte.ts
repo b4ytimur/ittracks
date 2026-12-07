@@ -1,6 +1,7 @@
 // Offline logging: actions taken with no connection wait on this device and are sent
 // when it comes back. Each saved action replaces the whole state it touches (a log's
-// entries, a status), so sending one twice does no harm. What an answer means is in queue.ts.
+// entries, a status), so sending one twice does no harm. A +1 adds instead: each tap waits
+// as its own and is sent once (keyOf). What an answer means is in queue.ts.
 import { untrack } from 'svelte';
 import { browser } from '$app/env';
 import { online, subscribe } from './reachability';
@@ -58,8 +59,9 @@ function post(q: Pick<Queued, 'url' | 'fields'>) {
  * holds everything an earlier one of the same thing did, so once it is saved that one goes.
  */
 export async function save(url: string, fields: [string, string][], label: string): Promise<Answer> {
-	const key = keyOf({ url, fields });
 	const mine = ++saves;
+	// A +1 is its own save (keyOf): a newer tap never makes this one not matter, and once saved it takes no other tap with it.
+	const key = keyOf({ url, fields, id: `save-${mine}` });
 	sending.set(key, mine);
 	let a: Answer;
 	// Behind what still waits on this page: it waits too, so they arrive in the order they were made.

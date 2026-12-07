@@ -1,31 +1,41 @@
 <script lang="ts">
-	// Settings: one page of lines. Each opens where it stands and is saved as it is left, with Undo.
+	// Settings: one page of lines. Each opens where it stands and is saved as it is left, with Undo. A first visit has a
+	// short tour; after it, each group shows one hint at a time, beside the line it is about.
 	import { tick, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { page } from '$app/state';
 	import { goto, refreshAll } from '$app/navigation';
 	import { deserialize } from '$app/forms';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
+	import { LINES_FOR } from '#lib/detail/sections.ts';
 	import { PAST_DAYS_CHOICES } from '#lib/engine/backfill.ts';
 	import { outbox } from '#lib/outbox.svelte.ts';
 	import { checkViews } from '#lib/rules/views.ts';
 	import type { SettingsSet } from '#lib/server/settings-patch.ts';
+	import Areas from '#lib/settings/Areas.svelte';
 	import Assistants from '#lib/settings/Assistants.svelte';
 	import Backups from '#lib/settings/Backups.svelte';
 	import Copy from '#lib/settings/Copy.svelte';
 	import Groupings from '#lib/settings/Groupings.svelte';
 	import Keys from '#lib/settings/Keys.svelte';
-	import { ELSEWHERE, FEATURE_HIDES, featureName, matches, settingGroups, type Line } from '#lib/settings/lines.ts';
+	import { ELSEWHERE, FEATURE_HIDES, featureName, matches, menuNames, settingGroups, type Line } from '#lib/settings/lines.ts';
 	import LogOut from '#lib/settings/LogOut.svelte';
 	import Measures from '#lib/settings/Measures.svelte';
 	import Packs from '#lib/settings/Packs.svelte';
 	import Parts from '#lib/settings/Parts.svelte';
 	import QuickLinks from '#lib/settings/QuickLinks.svelte';
+	import Shortcuts from '#lib/settings/Shortcuts.svelte';
+	import { customPast, NEW_KINDS, NEW_LINE_WORDS, newLineChoices, readDays, type NewKind } from '#lib/settings/starts.ts';
 	import Reminders from '#lib/settings/Reminders.svelte';
 	import Restore from '#lib/settings/Restore.svelte';
 	import DeleteAll from '#lib/settings/DeleteAll.svelte';
 	import UpdateCheck from '#lib/settings/UpdateCheck.svelte';
 	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
+	import { hintCount, hintNow, HINTS_OFF, type HintId } from '#lib/hints.ts';
+	import { forgetRetired, hintsHeld, retireHint, seenHints } from '#lib/hints-client.svelte.ts';
+	import { exFill } from '#lib/turn.svelte.ts';
+	import Hint from '#lib/ui/Hint.svelte';
+	import Tour from '#lib/ui/Tour.svelte';
 	import TaskTypes from '#lib/settings/TaskTypes.svelte';
 	import Units from '#lib/settings/Units.svelte';
 	import Vacations from '#lib/settings/Vacations.svelte';
@@ -33,18 +43,22 @@
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
-	import { viewOp } from '#lib/viewclient.ts';
+	import { because, viewOp, viewTry } from '#lib/viewclient.ts';
 	import { FEATURES, PAGES, PAGE_LABEL, type FeatureKey, type Page } from '#lib/views.ts';
 
 	let { data } = $props();
 
 	const s = $derived(data.settings);
 	const views = $derived(data.views);
+	/** The habits the app icon's menu can take anew: those a quick log logs. */
+	const quick = $derived(data.habits.filter((h) => h.quick));
 	const groups = $derived(
 		settingGroups({
 			...s,
 			today: data.today,
 			username: data.username,
+			areas: data.areas,
+			pinned: menuNames(s.pinned, data.habits),
 			vacations: data.vacations,
 			journalOff: views.hidden.includes('journal'),
 			measures: data.stats.measures,
@@ -61,6 +75,28 @@
 			updateCheck: data.updateCheck
 		})
 	);
+
+	// ----- Hints -----
+	/** The hint each line can show now, by what it holds. */
+	const lineHint = $derived<Record<string, HintId | undefined>>({
+		daystart: !s.dayStart || s.dayStart === '00:00' ? 'settings-daystart' : undefined,
+		parts: s.ranges.length ? undefined : 'settings-parts-first',
+		vacation: data.vacations.length ? undefined : 'settings-vacation-past',
+		areas: data.areas.length ? 'settings-areas' : undefined,
+		units: 'settings-units-step',
+		groupings: data.tags.length ? 'settings-groupings-weights' : 'settings-groupings-start',
+		measures: data.stats.measures.some((m) => !m.off) ? undefined : 'settings-measure-first',
+		packs: data.packs.length ? undefined : 'settings-packs-first',
+		shortcuts: s.pinned.length || !quick.length ? undefined : 'settings-shortcuts'
+	});
+	/** One hint at a time in a group, once the tour is done with: the first of its lines' that isn't. */
+	function hinted(ls: Line[]): string | undefined {
+		const seen = seenHints();
+		if (!seen.includes('settings-tour')) return undefined;
+		return ls.find((l) => lineHint[l.id] && hintNow(seen, [lineHint[l.id]!]))?.id;
+	}
+	/** A line used is a hint done with. */
+	const RETIRES: Record<string, HintId> = { daystart: 'settings-daystart', parts: 'settings-parts-first', units: 'settings-units-step' };
 
 	// ----- Finding one -----
 	let q = $state('');
@@ -104,30 +140,51 @@
 
 	// ----- Saving -----
 	let drawn = $state<Record<string, number>>({});
+	/**
+	 * Why it wasn't saved, said in one place so a screen reader hears it once: the band, with Retry, when sending it
+	 * again may work (no answer), else the line.
+	 */
+	function sayWhy(line: string, why: string, retry?: () => unknown) {
+		if (why && retry) showError(why, retry);
+		problem[line] = retry ? '' : why;
+	}
 	/** It wasn't saved: say why, and show the line's controls as they are saved. */
-	async function failed(line: string, why: string) {
-		problem[line] = why;
+	async function failed(line: string, why: string, retry?: () => unknown) {
+		sayWhy(line, why, retry);
 		const controls = () => [...document.querySelectorAll<HTMLElement>(`#line-${line} > .su-body :is(input, button, select)`)];
 		const at = controls().indexOf(document.activeElement as HTMLElement);
 		drawn[line] = (drawn[line] ?? 0) + 1;
 		await tick();
 		controls()[at]?.focus();
 	}
-	async function save(line: string, set: SettingsSet, said: string, renames?: Record<string, string>, unitRenames?: Record<string, string>) {
-		const why = await saveSetting(set, () => Object.fromEntries(Object.keys(set).map((k) => [k, data.settings[k as keyof typeof data.settings]])) as SettingsSet, said, renames, unitRenames);
-		if (why === NO_ANSWER) showError(why, () => save(line, set, said, renames, unitRenames));
-		// These keep what is being typed.
-		if (why && !['parts', 'units', 'groupings'].includes(line)) return void failed(line, why);
-		problem[line] = why;
+	/**
+	 * Hints back, or off. It waits for the retires under way and saves over what the server holds then, so what this
+	 * tab retired is in the list it saves; this tab forgets its own retires only once the server has that list.
+	 */
+	async function setHints(change: (now: string[]) => string[], done: string) {
+		const was = await hintsHeld();
+		const why = await saveSetting({ hints: change(seenHints()) }, () => ({ hints: was }), done);
+		if (why) return void failed('hints', why, why === NO_ANSWER ? () => setHints(change, done) : undefined);
+		problem.hints = '';
+		forgetRetired();
+		// Show every hint again goes once none is retired: focus goes to Show hints, not to the page.
+		await tick();
+		if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('#line-hints > .su-body input')?.focus();
 	}
-	async function view(line: string, body: Record<string, unknown>, back: Record<string, unknown>, said: string) {
-		const r = await viewOp({ op: 'patch', ...body });
-		if (!r) {
-			showError(NO_ANSWER, () => view(line, body, back, said));
-			return void failed(line, NO_ANSWER);
-		}
+	async function save(line: string, set: SettingsSet, done: string, renames?: Record<string, string>, unitRenames?: Record<string, string>) {
+		if (RETIRES[line]) retireHint(RETIRES[line]);
+		const why = await saveSetting(set, () => Object.fromEntries(Object.keys(set).map((k) => [k, data.settings[k as keyof typeof data.settings]])) as SettingsSet, done, renames, unitRenames);
+		const retry = why === NO_ANSWER ? () => save(line, set, done, renames, unitRenames) : undefined;
+		// These keep what is being typed (Task types: fields waiting for what they need, and the field being added).
+		if (why && !['parts', 'units', 'groupings', 'types'].includes(line)) return void failed(line, why, retry);
+		sayWhy(line, why, retry);
+	}
+	async function view(line: string, body: Record<string, unknown>, back: Record<string, unknown>, done: string) {
+		const r = await viewTry({ op: 'patch', ...body });
+		// Only a missing answer goes to the band with Retry; the server's own reason goes to the line.
+		if ('error' in r) return void (r.error ? failed(line, `Not saved${because(r.error)}.`) : failed(line, NO_ANSWER, () => view(line, body, back, done)));
 		problem[line] = '';
-		showToast(said, async () => !!(await viewOp({ op: 'patch', ...back })));
+		showToast(done, async () => !!(await viewOp({ op: 'patch', ...back })));
 		await refreshAll();
 	}
 	function toggle(f: FeatureKey) {
@@ -140,6 +197,27 @@
 		const without = new Set(checkViews({ ...views, hidden: [] }, { ranges: s.ranges.length }).map((i) => i.reason));
 		return data.viewIssues.filter((i) => !without.has(i.reason));
 	});
+	// ----- Logging past days -----
+	/** Another number of days back was picked, and waits for its number. */
+	let pastOwn = $state(false);
+	const pastWords = (n: number) => `Up to ${n === 1 ? '1 day' : `${n} days`} back`;
+	function pastDays(box: HTMLInputElement) {
+		const n = readDays(box.value);
+		if (n === null) return void failed('past', 'Not saved. Days back is a whole number from 1 to 3650.');
+		// A number that is one of the choices shows as that choice.
+		if (!customPast(n)) pastOwn = false;
+		if (n !== s.pastDays) save('past', { pastDays: n }, `Past days: ${pastWords(n).toLowerCase()}.`);
+	}
+
+	// ----- New habits -----
+	let newKind = $state<NewKind>('build');
+	function startWith(id: string) {
+		const now = s.newLines[newKind] ?? [];
+		const on = !now.includes(id);
+		const next = { ...s.newLines, [newKind]: on ? [...now, id] : now.filter((x) => x !== id) };
+		save('newhabits', { newLines: next }, on ? `Every new ${NEW_KINDS[newKind]} starts with ${NEW_LINE_WORDS[id]}.` : `A new ${NEW_KINDS[newKind]} no longer starts with ${NEW_LINE_WORDS[id]}.`);
+	}
+
 	// ----- Other apps -----
 	let made = $state<{ name: string; secret: string } | null>(null);
 	let pasted = $state('');
@@ -160,7 +238,7 @@
 				showToast('Password changed.');
 			}
 		} catch {
-			problem.password = 'Not changed. Are you online?';
+			problem.password = 'Not changed: ittracks can’t be reached, so your password is as it was. Try again.';
 		}
 		busy = false;
 	}
@@ -180,6 +258,8 @@
 		{#if searching}<p class="result-line meta" role="status">{found} {found === 1 ? 'setting' : 'settings'}</p>{/if}
 	</div>
 {/if}
+<!-- Outside the branches above, so it stays where it was when a step's link opens a group as a page of its own on a phone. -->
+{#if hintNow(seenHints(), ['settings-tour'])}<div class="page-wide se-tour"><Tour id="settings-tour" when={!searching} /></div>{/if}
 
 <div class="page-cols">
 	<div class="page-main">
@@ -196,7 +276,7 @@
 			<!-- A phone: the groups, each with what it is set to. -->
 			<nav class="card se-groups" aria-label="Settings groups">
 				{#each groups as g (g.id)}
-					<a class="se-group" href="?g={g.id}"><span class="se-group-text"><span class="se-group-name">{g.title}</span><span class="se-group-says meta">{g.lines.map((l) => l.words).join(' ')}</span></span><span class="chev" aria-hidden="true">›</span></a>
+					<a class="se-group" href="?g={g.id}"><span class="se-group-text"><span class="se-group-name">{g.title}</span><span class="se-group-says meta">{g.lines.map((l) => exFill(l.words, l.id)).join(' ')}</span></span><span class="chev" aria-hidden="true">›</span></a>
 				{/each}
 				<a class="se-group" href="?g=elsewhere"><span class="se-group-text"><span class="se-group-name">Set where they act</span><span class="se-group-says meta">{ELSEWHERE.map((e) => e.label).join(', ')}.</span></span><span class="chev" aria-hidden="true">›</span></a>
 			</nav>
@@ -215,12 +295,14 @@
 </div>
 
 {#snippet groupLines(title: string, ls: Line[], head: boolean)}
+	{@const hintAt = hinted(ls)}
 	<section class="se-sec su-sec" aria-label={title}>
 		{#if head}<GroupHeading {title} count={String(ls.length)} />{/if}
 		<div class="card su-lines">
 			{#each ls as l (l.id)}
-				<SaidLine id={l.id} label={l.label} words={l.words} always problem={problem[l.id]}>
-					{#if l.id !== 'password'}<p class="field-hint meta">{l.says}</p>{/if}
+				<SaidLine id={l.id} label={l.label} words={exFill(l.words, l.id)} always problem={problem[l.id]}>
+					{#if l.id !== 'password'}<p class="field-hint meta">{exFill(l.says, l.id)}</p>{/if}
+					{#if hintAt === l.id && lineHint[l.id]}<Hint id={lineHint[l.id]!} />{/if}
 					{#key drawn[l.id]}{@render body(l.id)}{/key}
 				</SaidLine>
 			{/each}
@@ -241,15 +323,23 @@
 	{#if id === 'daystart'}
 		<div class="field"><label class="label" for="daystart-t">Day starts at</label><input id="daystart-t" type="time" class="w-time" value={s.dayStart ?? '00:00'} onblur={(e) => e.currentTarget.value && e.currentTarget.value !== (s.dayStart ?? '00:00') && save('daystart', { dayStart: e.currentTarget.value }, `The day starts at ${e.currentTarget.value} now.`)} /></div>
 	{:else if id === 'parts'}
-		<Parts ranges={s.ranges} used={data.usedRanges} bind:problem={() => problem.parts ?? '', (v) => (problem.parts = v)} onsave={(ranges, said, renames) => save('parts', { ranges }, said, renames)} />
+		<Parts ranges={s.ranges} dayStart={s.dayStart} used={data.usedRanges} habits={data.habits} bind:problem={() => problem.parts ?? '', (v) => (problem.parts = v)} onsave={(ranges, said, renames) => save('parts', { ranges }, said, renames)} />
 	{:else if id === 'vacation'}
 		<Vacations vacations={data.vacations} today={data.today} bind:problem={() => problem.vacation ?? '', (v) => (problem.vacation = v)} />
 	{:else if id === 'past'}
 		<div class="l-stack" style="--gap: var(--space-inline)" role="radiogroup" aria-label="How far back you can log">
 			{#each PAST_DAYS_CHOICES as c (c.label)}
-				<label class="check"><input type="radio" class="choice" name="past" checked={s.pastDays === c.value} onchange={() => save('past', { pastDays: c.value }, `Past days: ${c.label}.`)} /> {c.label}</label>
+				<label class="check"><input type="radio" class="choice" name="past" checked={s.pastDays === c.value && !pastOwn} onchange={() => ((pastOwn = false), save('past', { pastDays: c.value }, `Past days: ${c.label}.`))} /> {c.label}</label>
 			{/each}
+			<label class="check"><input type="radio" class="choice" name="past" checked={customPast(s.pastDays) || pastOwn} onchange={() => ((pastOwn = true), tick().then(() => document.getElementById('past-n')?.focus()))} /> Another number of days</label>
 		</div>
+		{#if customPast(s.pastDays) || pastOwn}
+			<div class="field option-more">
+				<label class="label" for="past-n">Days back</label>
+				<p class="field-hint meta" id="past-n-h">1 is yesterday only; up to 3650.</p>
+				<input id="past-n" class="num w-num" type="number" min="1" max="3650" step="1" inputmode="numeric" aria-describedby="past-n-h" value={customPast(s.pastDays) ? s.pastDays : ''} onchange={(e) => pastDays(e.currentTarget)} />
+			</div>
+		{/if}
 		{#if s.pastDays !== 0}
 			<div class="option-row">
 				<label class="check"><input type="checkbox" class="pick" checked={s.nudgeYesterday} aria-describedby="nudge-h" onchange={(e) => save('past', { nudgeYesterday: e.currentTarget.checked }, e.currentTarget.checked ? 'Today asks about yesterday.' : 'Today no longer asks about yesterday.')} /> Ask about yesterday</label>
@@ -265,6 +355,20 @@
 			<label class="check"><input type="checkbox" class="pick" checked={s.guidedSetup} aria-describedby="guided-h" onchange={(e) => save('newhabits', { guidedSetup: e.currentTarget.checked }, e.currentTarget.checked ? 'New habits ask how to start.' : 'New habits open the full page.')} /> Ask how to start</label>
 			<p class="field-hint meta" id="guided-h">From the Gallery, step by step, as a copy, or blank.</p>
 		</div>
+		<div class="field">
+			<span class="label" id="nl-l">Lines every new one starts with</span>
+			<div class="chips" role="radiogroup" aria-label="Kind of habit">
+				{#each Object.entries(NEW_KINDS) as [k, word] (k)}<label class="toggle"><input type="radio" class="vh" name="nl-kind" checked={newKind === k} onchange={() => (newKind = k as NewKind)} /><span data-reserve={word.charAt(0).toUpperCase() + word.slice(1)}>{word.charAt(0).toUpperCase() + word.slice(1)}</span></label>{/each}
+			</div>
+			<div class="chips" role="group" aria-labelledby="nl-l">
+				{#each newLineChoices(LINES_FOR[newKind], views.hidden) as id (id)}<button type="button" class="toggle" aria-pressed={!!s.newLines[newKind]?.includes(id)} onclick={() => startWith(id)}>{NEW_LINE_WORDS[id]}</button>{/each}
+			</div>
+			<p class="field-hint meta">The rest come with their + button on the {NEW_KINDS[newKind]}’s page.</p>
+		</div>
+	{:else if id === 'areas'}
+		<Areas areas={data.areas} bind:problem={() => problem.areas ?? '', (v) => (problem.areas = v)} />
+	{:else if id === 'shortcuts'}
+		<Shortcuts pinned={s.pinned} habits={data.habits.filter((h) => h.quick || s.pinned.includes(h.id))} waiting={data.pinWaiting} bind:problem={() => problem.shortcuts ?? '', (v) => (problem.shortcuts = v)} />
 	{:else if id === 'units'}
 		<Units kinds={s.units} used={data.usedUnits} bind:problem={() => problem.units ?? '', (v) => (problem.units = v)} onsave={(units, said, renames) => save('units', { units }, said, {}, renames)} />
 	{:else if id === 'measures'}
@@ -274,11 +378,20 @@
 	{:else if id === 'types'}
 		<TaskTypes types={s.taskTypes} plain={data.plainTypes} bind:problem={() => problem.types ?? '', (v) => (problem.types = v)} onsave={(taskTypes, said) => save('types', { taskTypes }, said)} />
 	{:else if id === 'packs'}
-		<Packs packs={data.packs} bind:problem={() => problem.packs ?? '', (v) => (problem.packs = v)} />
+		<Packs packs={data.packs} have={{ units: s.units, groupings: s.groupings, measures: data.stats.measures, taskTypes: s.taskTypes }} bind:problem={() => problem.packs ?? '', (v) => (problem.packs = v)} />
 	{:else if id === 'startpage'}
 		<div class="chips" role="radiogroup" aria-label="Start page">
 			{#each PAGES as p (p)}<label class="toggle"><input type="radio" class="vh" name="startpage" checked={views.startPage === p} onchange={() => view('startpage', { startPage: p }, { startPage: views.startPage as Page }, `The app opens on ${PAGE_LABEL[p]}.`)} /><span data-reserve={PAGE_LABEL[p]}>{PAGE_LABEL[p]}</span></label>{/each}
 		</div>
+	{:else if id === 'hints'}
+		<div class="option-row">
+			<label class="check"><input type="checkbox" class="pick" checked={!s.hints.includes(HINTS_OFF)} aria-describedby="hints-h" onchange={(e) => {
+					const on = e.currentTarget.checked;
+					setHints((now) => (on ? now.filter((h) => h !== HINTS_OFF) : [...now, HINTS_OFF]), on ? 'Hints are on.' : 'Hints are off.');
+				}} /> Show hints</label>
+			<p class="field-hint meta" id="hints-h">Off: no hint shows anywhere. Which ones you are done with is kept.</p>
+		</div>
+		{#if hintCount(s.hints).retired && !s.hints.includes(HINTS_OFF)}<div class="l-cluster"><button type="button" onclick={() => setHints(() => [], 'Every hint shows again.')}>Show every hint again</button></div>{/if}
 	{:else if id === 'features'}
 		<div class="l-stack" style="--gap: var(--space-inline)">
 			{#each Object.keys(FEATURES) as FeatureKey[] as f (f)}
@@ -356,6 +469,9 @@
 	}
 	.se-sec + .se-sec {
 		margin-block-start: var(--space-section);
+	}
+	.se-tour > :global(.tour) {
+		margin-block-end: var(--space-group);
 	}
 	button.link {
 		padding: 0;

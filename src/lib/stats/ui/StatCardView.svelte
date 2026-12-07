@@ -1,12 +1,13 @@
 <script lang="ts">
 	// One card on a board: its title, its sentence, the chart with its point in words, and the logs
 	// behind a mark. Moving belongs to the grid around it (CardGrid).
-	import type { Snippet } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 	import type { CardResult, DrillRow, ValueKind } from '../engine';
 	import { longDate, value } from '../format';
 	import { CHARTS, SIZES, rangeLabel, type Chart as ChartKind, type Size, type StatCard } from '../model';
 	import { chartsOf, pointOf, type Offer, type SlotKey } from '../sentence';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
+	import InlineText from '#lib/ui/InlineText.svelte';
 	import Chart from './Chart.svelte';
 	import DataTable from './DataTable.svelte';
 	import Sentence from './Sentence.svelte';
@@ -38,7 +39,12 @@
 		onclose,
 		onall,
 		onheadline,
-		headline = false
+		headline = false,
+		empty = 'range',
+		onclear,
+		onduplicate,
+		onaddafter,
+		onrename
 	}: {
 		card: StatCard;
 		r: CardResult | null;
@@ -63,9 +69,35 @@
 		onall?: () => void;
 		onheadline?: () => void;
 		headline?: boolean;
+		/** Why it may have nothing to show: its own tags or Areas, the page's Filter, or only its range. */
+		empty?: 'own' | 'board' | 'range';
+		/** Clears what narrows it (its own filter, or the page's), offered when it shows nothing. */
+		onclear?: () => void;
+		onduplicate?: () => void;
+		/** Opens Add a card, to put the new one right after this. */
+		onaddafter?: () => void;
+		/** A new name, typed where the title stands. */
+		onrename?: (title: string) => void;
 	} = $props();
 
 	let table = $state(false);
+	/** Rename: the title holds the box, then the box opens, so InlineText takes the name and the focus (as a board's tab
+	 *  does). Once it closes, focus that fell to the page goes to the card's ⋯. */
+	let naming = $state(false);
+	let renaming = $state(false);
+	let more = $state<HTMLElement>();
+	async function rename() {
+		naming = true;
+		await tick();
+		renaming = true;
+	}
+	async function named(open: boolean) {
+		renaming = open;
+		if (open) return;
+		naming = false;
+		await tick();
+		if (!document.activeElement || document.activeElement === document.body) more?.querySelector<HTMLElement>('button')?.focus();
+	}
 	const listy = $derived(!!r && ['records', 'sessions', 'streak', 'table', 'goal'].includes(r.chart));
 	const charts = $derived(offer ? chartsOf(card, offer) : []);
 	const point = $derived(r ? pointOf(r) : '');
@@ -73,12 +105,15 @@
 	const items = $derived<(Way | '-')[]>([
 		...(r && !listy ? [{ label: table ? 'Show the chart' : 'Show as a table', onselect: () => (table = !table) }] : []),
 		...(r && ondrill && !['streak', 'sessions', 'records'].includes(r.chart) ? [{ label: 'Show the logs', onselect: () => ondrill(r.range.from, r.range.to, null) }] : []),
-		...(onheadline ? [{ label: headline ? 'Stop showing on Today' : 'Show on Today', onselect: onheadline }] : []),
+		...(onheadline ? [{ label: headline ? 'Stop showing on Today' : card.look.chart === 'tile' ? 'Show on Today' : 'Show on Today, as one number', onselect: onheadline }] : []),
 		...(csvHref ? [{ label: 'Download CSV', href: csvHref, download: true }] : []),
 		...(onchart && charts.length > 1 ? ['-' as const, ...charts.map((c) => ({ label: CHARTS[c], checked: c === card.look.chart, onselect: () => onchart(c) }))] : []),
 		...(onsize ? ['-' as const, ...(Object.entries(SIZES) as [Size, string][]).map(([k, label]) => ({ label, checked: k === card.look.size, onselect: () => onsize(k) }))] : []),
 		...(onedit || onremove ? ['-' as const] : []),
+		...(onrename ? [{ label: 'Rename', onselect: rename }] : []),
 		...(onedit ? [{ label: 'All settings…', onselect: onedit }] : []),
+		...(onaddafter ? [{ label: 'Add a card after this', onselect: onaddafter }] : []),
+		...(onduplicate ? [{ label: 'Duplicate', onselect: onduplicate }] : []),
 		...(onremove ? [{ label: 'Remove', onselect: onremove }] : [])
 	]);
 </script>
@@ -87,17 +122,21 @@
 	<header>
 		{#if grip}<span class="slot">{@render grip()}</span>{/if}
 		<div class="titles">
-			<h3 class="card-title">{title}</h3>
+			<h3 class="card-title">{#if onrename && naming}<InlineText value={title} bind:open={() => renaming, named} label="Name of this card" maxlength={60} onsave={onrename} />{:else}{title}{/if}</h3>
 			{#if offer && onpick}<Sentence {card} {offer} named={!!card.title} rangeWords={rangeLabel(boardRange).toLowerCase()} {onpick} />
 			{:else}<div class="muted meta">{r?.chart === 'streak' ? 'Now and best' : rangeLabel(rangeKey)}</div>{/if}
 		</div>
-		{#if items.length}<span class="more"><MenuButton class="quiet glyph lg-more" label="More for {title}" {items} /></span>{/if}
+		{#if items.length}<span class="more" bind:this={more}><MenuButton class="quiet glyph lg-more" label="More for {title}" {items} /></span>{/if}
 	</header>
 
 	{#if !r}
 		<p class="error meta">This card could not be worked out. {warnings[0] ?? 'Change it or remove it.'}</p>
 	{:else if r.empty}
-		<p class="muted empty">Nothing logged in this range yet.</p>
+		<p class="muted empty">
+			{empty === 'own' ? 'Nothing logged here with the tags or Areas this card is narrowed to.' : empty === 'board' ? 'Nothing logged here with the Filter on.' : rangeKey === 'all' ? 'Nothing logged yet. It fills in as you log.' : 'Nothing logged in this range yet.'}
+			{#if empty !== 'range' && onclear}<button type="button" class="link" onclick={onclear}>{empty === 'own' ? 'Clear what it is narrowed to' : 'Clear the Filter'}</button>
+			{:else if empty === 'range' && rangeKey !== 'all' && r.chart !== 'streak' && onpick}<button type="button" class="link" onclick={() => onpick('range', 'all')}>Show all time</button>{/if}
+		</p>
 	{:else}
 		{#if point}<p class="point meta">{point}</p>{/if}
 		{#if table}<DataTable {r} />{:else}<Chart {card} {r} {rangeKey} onpick={ondrill} />{/if}

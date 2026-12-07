@@ -4,6 +4,7 @@ vi.mock('$app/forms', () => ({ deserialize: (text: string) => JSON.parse(text) }
 vi.mock('$app/env', () => ({ browser: true }));
 
 import { discard, enqueue, flush, openOutbox, outbox, retry, save, sendAhead } from './outbox.svelte';
+import { waitingOn } from './queue';
 
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 const saved = () => answer(200, { type: 'success', status: 200 });
@@ -151,6 +152,52 @@ describe('saving', () => {
 		expect(await put('after the swap')).toEqual({ kind: 'saved' });
 		expect(sent).toEqual(['/log/1?/save']);
 		expect(outbox.items).toMatchObject([{ url: '/log/1?/swap', refused: 'It is no longer there.' }]);
+	});
+	it('two +1 taps made offline both wait and are both sent; Done again still replaces Done', async () => {
+		const plus = () => enqueue('/?/plus', [['occurrence', 'o1']], 'Water');
+		plus();
+		plus();
+		expect(outbox.items.filter((q) => q.url === '/?/plus')).toHaveLength(2);
+		enqueue('/?/done', [['occurrence', 'o2']], 'Read');
+		enqueue('/?/done', [['occurrence', 'o2'], ['level', 'stretch']], 'Read');
+		expect(outbox.items.filter((q) => q.url === '/?/done')).toHaveLength(1);
+		// Discarding one tap and taking that back leaves the other where it is.
+		const undo = discard(outbox.items[0].id);
+		expect(outbox.items.filter((q) => q.url === '/?/plus')).toHaveLength(1);
+		undo();
+		expect(outbox.items.filter((q) => q.url === '/?/plus')).toHaveLength(2);
+		const sent: string[] = [];
+		vi.stubGlobal('fetch', async (url: string) => (sent.push(url), saved()));
+		expect(await flush()).toBe(3);
+		expect(sent).toEqual(['/?/plus', '/?/done', '/?/plus']);
+		expect(outbox.items).toEqual([]);
+	});
+	it('two +1 taps from Today offline leave the row open, count two, and are both sent', async () => {
+		// Today's +1 goes through queueable, which enqueues when there is no connection.
+		enqueue('/?/plus', [['occurrence', 'o1']], 'Water');
+		expect(waitingOn(outbox.items).finished.has('o1')).toBe(false);
+		enqueue('/?/plus', [['occurrence', 'o1']], 'Water');
+		expect(waitingOn(outbox.items).finished.has('o1')).toBe(false);
+		expect(waitingOn(outbox.items).taps.get('o1')).toBe(2);
+		const sent: [string, string | null][] = [];
+		vi.stubGlobal('fetch', async (url: string, init: { body: FormData }) => (sent.push([url, init.body.get('occurrence') as string | null]), saved()));
+		expect(await flush()).toBe(2);
+		expect(sent).toEqual([['/?/plus', 'o1'], ['/?/plus', 'o1']]);
+		expect(outbox.items).toEqual([]);
+		expect(waitingOn(outbox.items).taps.size).toBe(0);
+	});
+	it('a +1 saved now takes no tap that waits with it: that one is still sent', async () => {
+		enqueue('/?/plus', [['occurrence', 'o1']], 'Water');
+		const sent: string[] = [];
+		vi.stubGlobal('fetch', async (url: string) => (sent.push(url), saved()));
+		expect(await save('/?/plus', [['occurrence', 'o1']], 'Water')).toEqual({ kind: 'saved' });
+		expect(sent).toEqual(['/?/plus', '/?/plus']);
+		expect(outbox.items).toEqual([]);
+
+		vi.stubGlobal('fetch', async () => crashed());
+		await save('/?/plus', [['occurrence', 'o1']], 'Water');
+		await save('/?/plus', [['occurrence', 'o1']], 'Water');
+		expect(outbox.items).toHaveLength(2);
 	});
 	it('what waited before there was one per account is taken over once', () => {
 		disk['ittracks-outbox'] = JSON.stringify([{ id: 'x', url: '/log/9?/save', fields: [['payload', 'old']], label: 'Gym', at: 1 }]);

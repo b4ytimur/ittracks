@@ -33,7 +33,7 @@
 		const was = Object.fromEntries(Object.keys(set).map((k) => [k, plan[k as keyof BackupPlan]])) as Partial<BackupPlan>;
 		const r = await send(set, was);
 		if (!r.ok) {
-			problem = r.error ?? 'Not saved. Are you online?';
+			problem = r.error ?? 'Not saved: ittracks can’t be reached, so backups are as they were. Try again.';
 			// Changed on another device: show it as it is there.
 			if (r.error?.includes('another device')) await refreshAll();
 			return;
@@ -66,7 +66,7 @@
 		busy = true;
 		const r = await runAction<{ made: NonNullable<BackupState['ok']> }>('/settings?/backupNow', {});
 		busy = false;
-		problem = r.ok ? '' : (r.error ?? 'No copy made. Are you online?');
+		problem = r.ok ? '' : (r.error ?? 'No copy made: ittracks can’t be reached. Try again.');
 		if (r.ok) showToast(`Backed up: ${r.data!.made.file}.`);
 		await refreshAll();
 	}

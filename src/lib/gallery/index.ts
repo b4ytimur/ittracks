@@ -32,16 +32,5 @@ export function galleryItem(slug: string, units: UnitTable = STARTER): GalleryIt
 	return listGallery(units).find((g) => g.slug === slug) ?? null;
 }
 
-/** The starter pack a ready-made template is at home in: its units, groupings and measures come with it. */
-export const PACK_OF: Record<string, string> = {
-	'beginner-5x5': 'gym',
-	'full-body-3': 'gym',
-	'home-bodyweight': 'gym',
-	'push-pull-legs': 'gym',
-	'upper-lower-4': 'gym',
-	'running-3': 'running',
-	'daily-walk': 'running',
-	'instrument-practice': 'music',
-	reading: 'reading',
-	'language-daily': 'study'
-};
+// The starter pack each ready-made template is at home in, apart so a page can name them without the templates.
+export { PACK_OF, slugsOfPack } from './packs-of';

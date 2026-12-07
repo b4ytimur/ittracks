@@ -1,11 +1,15 @@
-import { listGallery } from '#lib/gallery/index.ts';
-import { getUnits } from '#lib/server/settings.ts';
-import { listSavedTemplates } from '#lib/server/repo/saved-templates.ts';
+import { fail } from '@sveltejs/kit';
+import { listGallery, PACK_OF } from '#lib/gallery/index.ts';
+import { packById } from '#lib/packs.ts';
+import { getPacks, getUnits } from '#lib/server/settings.ts';
+import { listSavedTemplates, putBackSavedTemplate } from '#lib/server/repo/saved-templates.ts';
+import { listAreas } from '#lib/server/repo/areas.ts';
+import { listHabits } from '#lib/server/repo/habits.ts';
 import type { TemplateFile } from '#lib/template.ts';
-import type { PageServerLoad } from './$types';
+import type { Actions, PageServerLoad } from './$types';
 
 /** What a Gallery card shows and the filters read. */
-const card = (slug: string, t: TemplateFile) => ({
+const card = (slug: string, t: TemplateFile, packs: readonly string[]) => ({
 	slug,
 	name: t.name,
 	description: t.description,
@@ -15,14 +19,38 @@ const card = (slug: string, t: TemplateFile) => ({
 	minutesPerDay: t.meta?.minutesPerDay ?? null,
 	equipment: t.meta?.equipment ?? [],
 	/** Habits that come inside it (a whole program). */
-	inside: t.children.length
+	inside: t.children.length,
+	/** Questions it asks; Add on its row answers them with their suggestions. */
+	asks: t.questions.length,
+	/** The starter packs it brings. */
+	packs: [...packs]
 });
 
-export const load: PageServerLoad = ({ locals }) => {
+export const load: PageServerLoad = ({ locals, url }) => {
 	const accountId = locals.account!.id;
+	// Opened from a pack's chip on an empty Today: only that pack's habits, and a way to take the pack alone.
+	const pack = packById(url.searchParams.get('pack') ?? '');
 	return {
 		/** Saved from your own habits, newest first. */
-		yours: listSavedTemplates(accountId).map((s) => card(s.id, s.template)),
-		items: listGallery(getUnits(accountId)).map(({ slug, template }) => card(slug, template))
+		yours: listSavedTemplates(accountId).map((s) => card(s.id, s.template, s.template.packs)),
+		items: listGallery(getUnits(accountId)).map(({ slug, template }) => card(slug, template, PACK_OF[slug] ? [PACK_OF[slug]] : template.packs)),
+		pack: pack ? { id: pack.id, name: pack.name, brings: pack.brings, taken: getPacks(accountId).includes(pack.id) } : null,
+		/** For the box at the end, and whether there are habits to keep as templates. */
+		areas: listAreas(accountId).map((a) => ({ id: a.id, name: a.name })),
+		habitCount: listHabits(accountId).length
 	};
+};
+
+export const actions: Actions = {
+	/** Put back a template removed from your templates (its Undo). */
+	restore: async ({ request, locals }) => {
+		let raw: unknown = null;
+		try {
+			raw = JSON.parse(String((await request.formData()).get('row') ?? ''));
+		} catch {
+			/* checked below */
+		}
+		const r = putBackSavedTemplate(locals.account!.id, raw);
+		return 'error' in r ? fail(400, r) : { restored: r.name };
+	}
 };

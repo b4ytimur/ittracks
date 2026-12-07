@@ -1,5 +1,6 @@
 <script lang="ts">
 	// A link that logs when it is opened, put together here.
+	import { ex } from '#lib/turn.svelte.ts';
 	import Copy from './Copy.svelte';
 
 	let {
@@ -57,7 +58,7 @@
 		{#if !craving}<div class="field"><label class="label" for="ql-slips">How many slips</label><input id="ql-slips" inputmode="numeric" bind:value placeholder="1" /></div>{/if}
 	{:else}
 		<div class="se-dates">
-			<div class="field"><label class="label" for="ql-value">Value</label><input id="ql-value" inputmode="decimal" bind:value placeholder="Optional, such as 250" /></div>
+			<div class="field"><label class="label" for="ql-value">Value</label><input id="ql-value" inputmode="decimal" bind:value placeholder="Optional, such as {ex('amount')}" /></div>
 			{#if own.length > 1}
 				<div class="field"><label class="label" for="ql-field">Field</label><select id="ql-field" bind:value={() => fieldUsed, (v) => (field = v)}>{#each own as f (f)}<option value={f}>{f}</option>{/each}</select></div>
 			{/if}
@@ -68,14 +69,14 @@
 		<div class="field"><label class="label" for="ql-key">Key for the link</label><p class="field-hint meta" id="ql-key-h">Paste one, or make one under Keys.</p><input id="ql-key" bind:value={secret} placeholder="itk_…" autocomplete="off" aria-describedby="ql-key-h" /></div>
 	{/if}
 	<Copy text={link} label="the link" />
-	<p class="meta">Opening it {what}. It answers with one line, such as “Drink water: 6 of 8 glasses”. Signed in, <code>/q/&lt;habit&gt;</code> opens today's quick log, and <code>?go=1</code> logs “Same as last time” at once.</p>
+	<p class="meta">Opening it {what}. It answers with one line, such as “{ex('quickAnswer')}”. Signed in, <code>/q/&lt;habit&gt;</code> opens today's quick log, and <code>?go=1</code> logs “Same as last time” at once.</p>
 	<details>
 		<summary class="meta">iPhone: Shortcuts, Siri and NFC</summary>
 		<ol class="meta">
 			<li>In Shortcuts, make a new shortcut with <em>Get Contents of URL</em> and paste the link.</li>
 			<li>To be asked for the amount each time, add <em>Ask for Input</em> (Number) first, and put its answer in place of the value in the link.</li>
 			<li>Add <em>Show Result</em> or <em>Speak Text</em> with the contents, and turn on “Answer in plain text” above.</li>
-			<li>Name it like you would say it (“Log water”) to use it with Siri. For a tag: Automation → NFC → run this shortcut.</li>
+			<li>Name it like you would say it (“{ex('linkName')}”) to use it with Siri. For a tag: Automation → NFC → run this shortcut.</li>
 		</ol>
 	</details>
 	<details>

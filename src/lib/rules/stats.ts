@@ -133,7 +133,12 @@ export const statsSettingsRules = defineRules<StatsSettings>({
 	// R15
 	measures: [
 		check((s) => s.measures.some((m) => !!formulaProblem(m.formula)), 'One of your measures has a formula that can\'t be worked out'),
-		check((s) => new Set(s.measures.map((m) => m.name.trim().toLowerCase())).size !== s.measures.length, 'Two measures have the same name')
+		// Only those on the list: one turned off (kept for its cards) doesn't hold its name; turning it back on while
+		// another has that name is what clashes.
+		check((s) => {
+			const on = s.measures.filter((m) => !m.off);
+			return new Set(on.map((m) => m.name.trim().toLowerCase())).size !== on.length;
+		}, 'Two measures on your list have the same name: rename one')
 	],
 	/** Before groupings were data: what they start from. */
 	'muscle.low': independent,

@@ -291,7 +291,7 @@ export const TEMPLATES: ViewTemplate[] = [
 	},
 	{
 		id: 'quitter',
-		name: 'Quitter',
+		name: 'Breaking first',
 		blurb: 'For breaking habits: Breaking comes first.',
 		summary: 'Puts Breaking first and hides Levels and prep.',
 		patch: {
@@ -312,7 +312,7 @@ export const TEMPLATES: ViewTemplate[] = [
 	},
 	{
 		id: 'data',
-		name: 'Data nerd',
+		name: 'Every number',
 		blurb: 'Every number, everywhere.',
 		summary: 'Today shows every line and consistency on each habit, History shows values, and the Habits list shows every line.',
 		patch: {
@@ -324,7 +324,6 @@ export const TEMPLATES: ViewTemplate[] = [
 	}
 ];
 
-export const DEFAULT_TEMPLATE_NEW = 'routine';
 export const templateById = (id: string) => TEMPLATES.find((t) => t.id === id);
 
 /** The settings a template gives, from scratch. Saved views and manual order are kept by the caller. */
@@ -472,6 +471,25 @@ export function ownChanges(v: ViewSettings): OwnChange[] {
 	return out;
 }
 
+/** Own changes a page still reads, in words; Today's sections, widgets and lines from before each view had its words are left out. */
+const KEPT_SAID: Record<string, string> = {
+	'habits.lines': 'the lines on Habits',
+	hidden: 'the features you switched off',
+	'history.values': 'values in History'
+};
+const WORD_SAID: Record<string, string> = { filter: 'filter', sort: 'order', grouping: 'grouping', layout: 'rows and number' };
+
+/** What a template switch keeps of yours, in words for the band: "Today's grouping and the lines on Habits". */
+export function keptChanges(v: ViewSettings): string[] {
+	const own = ownOf(v);
+	const out = Object.keys(KEPT_SAID).filter((f) => f in own).map((f) => KEPT_SAID[f]);
+	for (const p of PAGES) {
+		const words = new Set(stateKeys.filter((k) => `defaults.${p}.${k}` in own).map((k) => DEFAULT_FIELD_LABEL[k]));
+		for (const w of Object.keys(WORD_SAID)) if (words.has(w)) out.push(`${PAGE_LABEL[p]}’s ${WORD_SAID[w]}`);
+	}
+	return out;
+}
+
 /** Layout settings a change can name. */
 export interface LayoutPatch {
 	today?: Partial<ViewSettings['today']>;
@@ -595,10 +613,9 @@ export function readViews(raw: unknown, opts: { groupByArea?: boolean } = {}): V
 		if (old.has(DEFAULT_VIEW)) v.defaults.today = { ...v.defaults.today, ...words, ...old.get(DEFAULT_VIEW) };
 		v.saved = v.saved.map((s) => (old.has(s.id) ? { ...s, state: { ...s.state, ...words, ...old.get(s.id) } } : s));
 	}
-	// "What is still to do" hid done habits whatever the done word said; the done word alone decides now.
-	const todo = (s: ViewState): ViewState => (s.status === 'due' ? { ...s, status: 'all' } : s);
-	if (v.defaults.today) v.defaults.today = todo(v.defaults.today);
-	v.saved = v.saved.map((s) => (s.page === 'today' ? { ...s, state: todo(s.state) } : s));
+	const settled = settleToday(v);
+	v.defaults = settled.defaults;
+	v.saved = settled.saved;
 	// A deleted saved view can't be what a page opens with, or the view it is on.
 	for (const p of PAGES) {
 		const o = v.open[p];
@@ -609,6 +626,24 @@ export function readViews(raw: unknown, opts: { groupByArea?: boolean } = {}): V
 }
 
 // ----- Today's words, kept with each view since TS.2 -----
+
+/** A Today view that hides its headline line shows no number: said by the number word, so it can be changed back. */
+export const headless = (s: ViewState): ViewState => (s.hide.includes('headline') ? { ...s, num: 'none', hide: s.hide.filter((k) => k !== 'headline') } : s);
+
+/**
+ * A Today view's state as it is kept and read. "What is still to do" hid done habits whatever the done word said; the
+ * done word alone decides now. A hidden headline is the number word's "without a number", which the sentence says and changes.
+ */
+export const todayState = (s: ViewState): ViewState => headless(s.status === 'due' ? { ...s, status: 'all' } : s);
+
+/** Every Today view's state as it is kept and read: readViews and a change to the views (server/views.ts) both put them so, and what is saved is what is read back. */
+export function settleToday(v: ViewSettings): ViewSettings {
+	return {
+		...v,
+		defaults: v.defaults.today ? { ...v.defaults, today: todayState(v.defaults.today) } : v.defaults,
+		saved: v.saved.map((s) => (s.page === 'today' ? { ...s, state: todayState(s.state) } : s))
+	};
+}
 
 /** Today's views stored before their words were their own, by id, with what their old layout said about grouping. */
 function oldTodayStates(raw: unknown): Map<string, Partial<ViewState>> {
@@ -662,9 +697,46 @@ export function wordsFromAccount(v: ViewSettings): Partial<ViewState> {
 	return w;
 }
 
-/** A sentence a new Today view can start from: each template's Today words (TS.8). */
-export const STARTERS = (): { id: string; name: string; state: ViewState }[] =>
-	TEMPLATES.map((t) => ({ id: t.id, name: t.name, state: fromTemplate(t.id).defaults.today ?? emptyState() }));
+/**
+ * The sentences a new view of a page can start from: each template's words for that page (TS.8). Templates that give
+ * the page the same words are one starter, named after Standard when it is one of them (the words a page has unless a
+ * layout says otherwise), else after the first; a page every template leaves alike has none.
+ */
+export function STARTERS(page: Page = 'today'): { id: string; name: string; state: ViewState }[] {
+	const out: { id: string; name: string; state: ViewState }[] = [];
+	for (const t of TEMPLATES) {
+		const state = fromTemplate(t.id).defaults[page] ?? emptyState();
+		const i = out.findIndex((x) => sameState(x.state, state));
+		if (i < 0) out.push({ id: t.id, name: t.name, state });
+		else if (t.id === 'standard') out[i] = { ...out[i], id: t.id, name: t.name };
+	}
+	return out.length > 1 ? out : [];
+}
+
+/** The longest name a view may have; the server keeps to it (src/lib/server/views.ts). */
+export const VIEW_NAME_MAX = 40;
+
+/** At most `max` characters of a name, cut where a word ends when there is one to cut at. */
+function cutName(s: string, max: number): string {
+	const t = s.trim();
+	if (t.length <= max) return t;
+	const head = t.slice(0, max + 1);
+	const end = head.lastIndexOf(' ');
+	return (end > 0 ? head.slice(0, end) : t.slice(0, max)).trim();
+}
+
+/**
+ * A name for a new view that no view of the page has yet: "New view", then "New view 2". A long one (a Collection's
+ * or a scope's words) is cut to fit the name limit, number and all.
+ */
+export function freshName(names: string[], base = 'New view'): string {
+	const own = cutName(base, VIEW_NAME_MAX) || 'New view';
+	if (!names.includes(own)) return own;
+	for (let n = 2; ; n++) {
+		const name = `${cutName(own, VIEW_NAME_MAX - ` ${n}`.length)} ${n}`;
+		if (!names.includes(name)) return name;
+	}
+}
 
 /** The id of a page's own view, the page default. Every other view is a saved one, by its id. */
 export const DEFAULT_VIEW = 'default';
@@ -698,6 +770,28 @@ export function initialState(v: ViewSettings, page: Page): ViewState {
 }
 
 export const isHidden = (v: Pick<ViewSettings, 'hidden'>, f: FeatureKey) => v.hidden.includes(f);
+
+/**
+ * The views with each identity said by its sentence. A view an assistant made keeps the identity's id; the pages filter
+ * and say identities by their sentence, so they read the views through this. One that is a sentence already, or names
+ * an identity gone since, stays as it is.
+ */
+export function identityNames<V extends Pick<ViewSettings, 'defaults' | 'last' | 'saved'>>(v: V, identities: { id: string; statement: string }[]): V {
+	const said = new Map(identities.map((i) => [i.id, i.statement]));
+	const named = (s: ViewState): ViewState => (s.identity && said.has(s.identity) ? { ...s, identity: said.get(s.identity)! } : s);
+	const each = (r: Record<string, ViewState>) => Object.fromEntries(Object.entries(r).map(([p, s]) => [p, named(s)]));
+	return { ...v, defaults: each(v.defaults), last: each(v.last), saved: v.saved.map((s) => ({ ...s, state: named(s.state) })) };
+}
+
+/**
+ * The other way, for a view a page hands back whole (a deleted view put back): an identity said by its sentence is kept
+ * by its id again, as an assistant keeps it, so rewording the identity later still finds the view's habits. One that
+ * is an id already, or a sentence no identity says, stays as it is.
+ */
+export function identityIdIn<S extends { identity?: unknown }>(s: S, identities: { id: string; statement: string }[]): S {
+	const hit = typeof s.identity === 'string' ? identities.find((i) => i.statement === s.identity) : undefined;
+	return hit ? { ...s, identity: hit.id } : s;
+}
 
 /** Two states show the same thing. */
 export function sameState(a: ViewState, b: ViewState): boolean {

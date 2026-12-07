@@ -1,16 +1,45 @@
+<script lang="ts" module>
+	/** The line under the name box after New view, said a few ways; {viewName} turns between visits. */
+	export const NEW_VIEW_LINES = [
+		'Name it, such as “{viewName}”, then press an underlined word to change what it shows.',
+		'Type a name like “{viewName}”; the underlined words set what it shows.',
+		'Give it a name, for example “{viewName}”, then change any underlined word.',
+		'Name this view (“{viewName}”, say), then pick what it shows from the underlined words.'
+	] as const;
+</script>
+
 <script lang="ts">
 	// A page's view as one sentence (TS.1): "Default shows everything, by time, short rows with streaks, done at the
-	// end." The view's name opens the views, New view (a ghost slot) and the starting sentences (TS.10), and the view's
-	// own housekeeping: Rename, Delete view, Reset view and what the page opens with, in any mode (MO: the switcher's
-	// menu). Every other word is the platform's select laid over it (TS.13, AP.2). A pick changes the view at once and
-	// says so in the band, with Undo and Keep as new view.
+	// end." The view's name opens the views (each with its own sentence), New view (a ghost slot), the starting sentences
+	// (TS.10), the layout every page starts from, and the view's own housekeeping: Rename, Delete view, Reset view and what
+	// the page opens with, in any mode (MO: the switcher's menu). Every other word is the platform's select laid over it
+	// (TS.13, AP.2). A pick changes the view at once and says so in the band, with Undo and Keep as new view.
 	import { tick, untrack } from 'svelte';
 	import MenuButton, { type Way } from './ui/MenuButton.svelte';
 	import InlineText from './ui/InlineText.svelte';
-	import { DEFAULT_VIEW, PAGE_LABEL, initialView, viewState, viewStateOf, viewsOf, type Page, type ViewSettings, type ViewState } from './views';
-	import { flushViews, saveView, viewOp } from './viewclient';
+	import {
+		DEFAULT_VIEW,
+		PAGE_LABEL,
+		TEMPLATES,
+		VIEW_NAME_MAX,
+		freshName,
+		initialView,
+		keptChanges,
+		templateById,
+		viewState,
+		viewStateOf,
+		viewsOf,
+		type Page,
+		type ViewSettings,
+		type ViewState,
+		type ViewTemplate
+	} from './views';
+	import { because, flushViews, saveView, viewTry } from './viewclient';
 	import { sentence, type Word } from './view-words';
 	import { showError, showToast } from './toast.svelte';
+	import { retireHint } from './hints-client.svelte';
+	import { fill, pick } from './examples';
+	import { turnNow } from './turn.svelte';
 
 	let {
 		page,
@@ -26,7 +55,7 @@
 		/** What the page shows: a working copy of the view it is on. */
 		current: ViewState;
 		words: Word[];
-		/** Sentences a new view can start from (TS.8). */
+		/** Sentences a view can start from (TS.8): after New view, or from Start from a template. */
 		starters?: { name: string; state: ViewState }[];
 		/** What the page default goes back to with Reset view, in the view-name menu while it differs; none, no Reset. */
 		reset?: ViewState;
@@ -38,19 +67,25 @@
 	/** The view's name is a box where it stands: 'new' right after New view made it (with a hint), 'rename' from Rename. */
 	let naming = $state<'new' | 'rename' | null>(null);
 	let root = $state<HTMLElement>();
-	/** The view just made from New view: the starting sentences stand under it until something else is chosen (TS.10). */
-	let fresh = $state<string | null>(null);
+	/** What stands under the sentence: the starting sentences for the view it is on, or the layouts every page starts from. */
+	let panel = $state<'start' | 'layout' | null>(null);
 	const list = $derived(viewsOf(views, page));
 	const nameOf = (id: string) => list.find((x) => x.id === id)?.name ?? 'Default';
 	const name = $derived(nameOf(active));
 	const copy = (s: ViewState) => viewState.parse(JSON.parse(JSON.stringify(s)));
 	const same = (a: ViewState, b: ViewState) => JSON.stringify(viewState.parse(a)) === JSON.stringify(viewState.parse(b));
+	const and = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : (xs[0] ?? ''));
+	const turn = untrack(turnNow);
+	const newLine = fill(pick(NEW_VIEW_LINES, turn, 'view-new'), turn, 'view-new');
 
-	/** Keep a view's new state here and save it a moment later. */
+	/** Keep a view's new state here and save it a moment later; a save that fails says so, with Retry. */
 	function store(id: string, state: ViewState) {
 		if (id === DEFAULT_VIEW) views.defaults[page] = state;
 		else views.saved = views.saved.map((s) => (s.id === id ? { ...s, state } : s));
-		saveView(page, state, id);
+		saveView(page, state, id, {
+			failed: (why, again) => showError(`Couldn't save the change to ${nameOf(id)}${because(why)}. It shows here, but a reload brings back what was saved.`, again),
+			warned: (ws) => ws.forEach((w) => showToast(w))
+		});
 	}
 
 	// A change the page makes itself (Library's search and tags, a drag into My order) is a change to the view it is on:
@@ -88,66 +123,81 @@
 	}
 
 	function choose(w: Word, value: string) {
-		fresh = null;
+		panel = null;
+		retireHint('views-sentence');
 		if (w.set) return w.set(value);
 		const o = w.options.find((x) => x.value === value);
-		if (o) change(w.pick(value), o.said, o.name);
+		if (o && !o.href) change(w.pick(value), o.said, o.name);
 	}
 
 	/** The change moves to a view of its own, and the view it was made on goes back (TS.10). */
 	async function keep(from: string, before: ViewState, after: ViewState, called: string) {
 		await flushViews();
-		const back = await viewOp({ op: 'update', page, view: from, state: before });
-		const r = back && (await viewOp({ op: 'save', page, name: called, state: after }));
-		if (!r?.id) return showError("Couldn't keep it as a view. Nothing changed.");
+		const back = await viewTry({ op: 'update', page, view: from, state: before });
+		const r = 'error' in back ? back : await viewTry({ op: 'save', page, name: freshName(list.map((x) => x.name), called), state: after });
+		if ('error' in r || !r.id) {
+			// The view went back before the save failed: it takes the change again, as the band says it keeps it.
+			if (!('error' in back)) store(from, after);
+			return showError(`Couldn't keep it as a view${because('error' in r ? r.error : '')}. ${nameOf(from)} keeps the change.`);
+		}
+		retireHint('views-keep');
 		views = r.views;
 		active = r.id;
 		current = copy(after);
 		const made = r.id;
-		showToast(`Made ${called}. ${nameOf(from)} is back as it was.`, async () => {
-			const gone = await viewOp({ op: 'delete', id: made });
-			if (!gone) return false;
-			const put = await viewOp({ op: 'update', page, view: from, state: after });
-			if (!put) return false;
+		const madeName = nameOf(made);
+		showToast(`Made ${madeName}. ${nameOf(from)} is back as it was.`, async () => {
+			const gone = await viewTry({ op: 'delete', id: made });
+			if ('error' in gone) return false;
+			const put = await viewTry({ op: 'update', page, view: from, state: after });
+			if ('error' in put) return false;
 			views = put.views;
 			active = from;
 			current = copy(after);
-			void viewOp({ op: 'select', page, view: from });
+			void viewTry({ op: 'select', page, view: from });
 		});
 		await nameBox('new');
 	}
 
-	/** A new view, a copy of this one or a starting sentence; its name is typed next, where it stands. */
-	async function make(called: string, state: ViewState) {
+	/** A new view, a copy of this one or a starting sentence; its name is typed next, where it stands. Undo goes back to the view it came from. */
+	async function make(called: string, state: ViewState): Promise<boolean> {
 		await flushViews();
-		const r = await viewOp({ op: 'save', page, name: called, state: copy(state) });
-		if (!r?.id) return showError("Couldn't make the view. Nothing changed.");
+		const from = active;
+		const r = await viewTry({ op: 'save', page, name: called, state: copy(state) });
+		if ('error' in r || !r.id) {
+			showError(`Couldn't make the view${because('error' in r ? r.error : '')}. ${nameOf(from)} is still the one shown.`);
+			return false;
+		}
+		retireHint('views-keep');
 		views = r.views;
 		active = r.id;
 		current = copy(state);
 		const made = r.id;
 		showToast(`Made ${called}.`, async () => {
-			const gone = await viewOp({ op: 'delete', id: made });
-			if (!gone) return false;
+			const gone = await viewTry({ op: 'delete', id: made });
+			if ('error' in gone) return false;
 			views = gone.views;
-			if (active === made) select(DEFAULT_VIEW);
+			if (active === made) select(viewStateOf(views, page, from) ? from : DEFAULT_VIEW);
 		});
 		await nameBox('new');
+		return true;
 	}
-	/** The view just made takes a template's words, and its name when it still has the one it was given. */
+	/** A name a view was given, not typed: a starting sentence may replace it with its template's. */
+	const given = (n: string) => /^New view( \d+)?$/.test(n);
+	/** The view takes a template's words, and its name when it still has the one it was given. */
 	async function startFrom(t: { name: string; state: ViewState }) {
 		const id = active;
 		const before = copy(current);
-		fresh = null;
+		panel = null;
 		void nameClosed(); // the box and the template pressed both go, so the focus goes back to the name
 		current = copy(t.state);
 		store(id, current);
-		const renamed = nameOf(id) === 'New view';
+		const renamed = id !== DEFAULT_VIEW && given(nameOf(id));
 		if (renamed) {
-			const r = await viewOp({ op: 'rename', id, name: t.name });
-			if (r) views = r.views;
+			const r = await viewTry({ op: 'rename', id, name: freshName(list.filter((x) => x.id !== id).map((x) => x.name), t.name) });
+			if (!('error' in r)) views = r.views;
 		}
-		showToast(renamed ? `Made ${t.name} from its template.` : `${nameOf(id)} now starts from ${t.name}.`, () => {
+		showToast(renamed ? `Made ${nameOf(id)} from its template.` : `${nameOf(id)} now starts from ${t.name}.`, () => {
 			if (active === id) current = copy(before);
 			store(id, before);
 		});
@@ -170,23 +220,23 @@
 		const was = nameOf(id);
 		const next = to.trim();
 		if (!next || next === was) return;
-		const r = await viewOp({ op: 'rename', id, name: next });
-		if (!r) return showError(`Couldn't rename ${was}. It keeps its old name.`);
+		const r = await viewTry({ op: 'rename', id, name: next });
+		if ('error' in r) return showError(`Couldn't rename ${was}${because(r.error)}. It keeps its old name.`);
 		views = r.views;
 		showToast(`Renamed ${was} to ${next}.`, async () => {
-			const b = await viewOp({ op: 'rename', id, name: was });
-			if (b) views = b.views;
-			return !!b;
+			const b = await viewTry({ op: 'rename', id, name: was });
+			if ('error' in b) return false;
+			views = b.views;
 		});
 	}
 
 	function select(id: string) {
 		const s = viewStateOf(views, page, id);
 		if (!s || id === active) return;
-		fresh = null;
+		panel = null;
 		active = id;
 		current = copy(s);
-		void viewOp({ op: 'select', page, view: id });
+		void viewTry({ op: 'select', page, view: id });
 	}
 
 	async function remove() {
@@ -198,14 +248,14 @@
 		const view = $state.snapshot(gone);
 		const index = views.saved.findIndex((s) => s.id === id);
 		const open = views.open[page] === id;
-		const r = await viewOp({ op: 'delete', id });
-		if (!r) return showError(`Couldn't delete ${view.name}. It is still here.`);
+		const r = await viewTry({ op: 'delete', id });
+		if ('error' in r) return showError(`Couldn't delete ${view.name}${because(r.error)}. It is still here.`);
 		views = r.views;
 		active = DEFAULT_VIEW;
 		current = copy(viewStateOf(views, page, DEFAULT_VIEW)!);
 		showToast(`Deleted ${view.name}.`, async () => {
-			const b = await viewOp({ op: 'undelete', view, index, open });
-			if (!b) return false;
+			const b = await viewTry({ op: 'undelete', view, index, open });
+			if ('error' in b) return false;
 			views = b.views;
 			active = id;
 			current = copy(view.state);
@@ -222,19 +272,91 @@
 		});
 	}
 
+	// ----- What the page opens with: one of a set, picked in the menu (the view I was on last, Default, a view) -----
 	const OPENS = $derived([{ id: 'last', name: 'the view I was on last' }, ...list.map((x) => ({ id: x.id, name: x.name }))]);
 	const opens = $derived(OPENS.find((o) => o.id === (views.open[page] ?? 'last')) ?? OPENS[0]);
-	async function setOpens(id: string) {
-		const r = await viewOp({ op: 'open', page, value: id });
-		if (r) views = r.views;
-		return !!r;
+	async function setOpens(id: string): Promise<string | null> {
+		const r = await viewTry({ op: 'open', page, value: id });
+		if ('error' in r) return r.error;
+		views = r.views;
+		return null;
 	}
-	/** The next choice, said in the band with Undo: the menu closes on the press, so the band is where the new one shows. */
-	async function nextOpens() {
+	async function chooseOpens(to: { id: string; name: string }) {
 		const was = opens;
-		const to = OPENS[(OPENS.findIndex((o) => o.id === was.id) + 1) % OPENS.length];
-		if (!(await setOpens(to.id))) return showError(`Couldn't change what ${PAGE_LABEL[page]} opens with. It still opens with ${was.name}.`);
-		showToast(`${PAGE_LABEL[page]} now opens with ${to.name}.`, () => setOpens(was.id));
+		if (to.id === was.id) return;
+		const why = await setOpens(to.id);
+		if (why !== null) return showError(`Couldn't change what ${PAGE_LABEL[page]} opens with${because(why)}. It still opens with ${was.name}.`);
+		showToast(`${PAGE_LABEL[page]} now opens with ${to.name}.`, async () => (await setOpens(was.id)) === null);
+	}
+
+	// ----- The layout every page starts from (a view template), kept or replacing your own changes, with Undo -----
+	const layoutName = $derived(templateById(views.template)?.name ?? 'Standard');
+	/** New views from the server: the page stays on its view, and the page default shows as the layout gives it. */
+	function apply(next: ViewSettings) {
+		views = next;
+		if (!viewStateOf(next, page, active)) active = DEFAULT_VIEW;
+		if (active === DEFAULT_VIEW) current = copy(viewStateOf(next, page, DEFAULT_VIEW)!);
+	}
+	async function restore(before: ViewSettings) {
+		const r = await viewTry({ op: 'restore', views: before });
+		if ('error' in r) return false;
+		apply(r.views);
+	}
+	/** Switch every page to a layout from elsewhere on the page (a suggestion after adding a habit), as the menu does. */
+	export async function switchTo(id: string): Promise<boolean> {
+		const t = templateById(id);
+		if (!t || t.id === views.template) return false;
+		return switchLayout(t);
+	}
+	async function switchLayout(t: ViewTemplate): Promise<boolean> {
+		// From the layouts under the sentence, the focus goes back to the view's name first, so the band's Undo returns it there.
+		if (panel) await closePanel();
+		await flushViews();
+		const was = layoutName;
+		const r = await viewTry({ op: 'template', id: t.id, keep: true });
+		if ('error' in r || !r.previous) {
+			showError(`Couldn't switch to ${t.name}${because('error' in r ? r.error : '')}. Every page still starts from ${was}.`);
+			return false;
+		}
+		const before = r.previous;
+		apply(r.views);
+		const kept = keptChanges(r.views);
+		showToast(
+			`Every page now starts from ${t.name}.${kept.length ? ` Kept your own: ${and(kept)}.` : ''}`,
+			() => restore(before),
+			undefined,
+			kept.length ? { label: 'Start clean', run: () => clean(t) } : undefined
+		);
+		return true;
+	}
+	/** The layout pressed is the one now: what it keeps of yours, and Start clean, when there is anything to drop. */
+	async function sameLayout(t: ViewTemplate) {
+		await closePanel();
+		const kept = keptChanges(views);
+		if (!kept.length) return showToast(`Every page already starts from ${t.name} as it comes.`);
+		showToast(`Every page starts from ${t.name}, with your own: ${and(kept)}.`, undefined, undefined, { label: 'Start clean', run: () => clean(t) });
+	}
+	/** The layout's own words everywhere, without your changes on top: its own Undo puts them back. */
+	async function clean(t: ViewTemplate) {
+		await flushViews();
+		const r = await viewTry({ op: 'template', id: t.id, keep: false });
+		if ('error' in r || !r.previous) return 'error' in r && r.error ? r.error : false;
+		const before = r.previous;
+		apply(r.views);
+		showToast(`Every page now starts from ${t.name} as it comes, without your own changes.`, () => restore(before));
+	}
+
+	/** Open what stands under the sentence, and put the focus on its first choice. */
+	async function openPanel(p: 'start' | 'layout') {
+		panel = p;
+		await tick();
+		root?.querySelector<HTMLElement>('.panel button')?.focus();
+	}
+	/** Close it; the focus goes back to the view's name. */
+	async function closePanel() {
+		panel = null;
+		await tick();
+		root?.querySelector<HTMLElement>('.name-menu button')?.focus();
 	}
 
 	/** The page default differs from what it came as, so Reset view has something to do. */
@@ -250,12 +372,24 @@
 				? [{ label: 'Reset view', value: 'Default as it came', onselect: resetDefault }]
 				: []
 	);
+	/** Each view's sentence under its name, so a view shows what it holds before it is picked. */
+	const sayOf = (id: string) => (id === active ? sentence(words) : say ? say(viewStateOf(views, page, id) ?? current) : undefined);
 	const items = $derived<(Way | '-')[]>([
-		...list.map((x) => ({ label: x.name, checked: x.id === active, value: x.id === active ? sentence(words) : undefined, onselect: () => select(x.id) })),
-		{ label: 'New view', value: starters.length ? `A copy of ${name}, or start from a template.` : `A copy of ${name}. You name it next.`, ghost: true, onselect: () => make('New view', current).then(() => (fresh = active)) },
+		...list.map((x) => ({ label: x.name, checked: x.id === active, value: sayOf(x.id), onselect: () => select(x.id) })),
+		{
+			label: 'New view',
+			value: starters.length ? `A copy of ${name}, or start from a template.` : `A copy of ${name}. You name it next.`,
+			ghost: true,
+			onselect: () => make(freshName(list.map((x) => x.name)), current).then((ok) => ok && starters.length && (panel = 'start'))
+		},
 		'-',
-		...(acts.length ? [...acts, '-' as const] : []),
-		{ label: `${PAGE_LABEL[page]} opens with ${opens.name}`, value: 'Press to change', onselect: nextOpens }
+		// This view's own acts, then what every page starts from.
+		...(starters.length ? [{ label: 'Start from a template', value: `${name} takes a template’s words.`, onselect: () => openPanel('start') }] : []),
+		...acts,
+		...(starters.length || acts.length ? ['-' as const] : []),
+		{ label: `Layout: ${layoutName}`, value: 'What every page starts from', onselect: () => openPanel('layout') },
+		'-',
+		...OPENS.map((o) => ({ label: `${PAGE_LABEL[page]} opens with ${o.name}`, checked: o.id === opens.id, onselect: () => chooseOpens(o) }))
 	]);
 	const shownOf = (w: Word) => w.shown ?? w.options.find((o) => o.value === w.value)?.label ?? '';
 	const kindOf = (value: string) => (value.includes(':') ? value.slice(0, value.indexOf(':') + (value.startsWith('more:') ? 3 : 0)) : '');
@@ -263,11 +397,22 @@
 		const out: (Way | '-')[] = [];
 		w.options.forEach((o, i) => {
 			if (i && o.value !== '_' && w.options[i - 1].value !== '_' && kindOf(o.value) !== kindOf(w.options[i - 1].value)) out.push('-');
-			out.push({ label: o.label, value: o.note, checked: o.value === w.value, onselect: () => choose(w, o.value) });
+			// A choice that needs something first opens where that is set; one of several is ticked on its own; an act never.
+			if (o.href) out.push({ label: o.label, href: o.href });
+			else
+				out.push({
+					label: o.label,
+					value: o.note,
+					...(o.act ? {} : o.checked !== undefined ? { checked: o.checked, multi: true } : { checked: o.value === w.value }),
+					onselect: () => choose(w, o.value)
+				});
 		});
 		return out;
 	}
 </script>
+
+<!-- Esc in what stands under the sentence closes it, with nothing changed. -->
+<svelte:window onkeydown={(e) => panel && e.key === 'Escape' && root?.querySelector('.panel')?.contains(e.target as Node) && (e.preventDefault(), closePanel())} />
 
 <div class="view-sentence" bind:this={root}>
 	<div class="sentence">
@@ -277,7 +422,7 @@
 					value={name}
 					bind:open={() => naming !== null, (v) => !v && nameClosed()}
 					label="Name of {name}"
-					maxlength={40}
+					maxlength={VIEW_NAME_MAX}
 					onsave={(v) => rename(active, v)}
 				/></span
 			>
@@ -291,21 +436,40 @@
 		<span>shows</span>
 		{#each words as w (w.key)}
 			<span class="part"
-				>{#if w.before}<span class="before">{w.before}</span>{/if}<span class="word-menu"
-					><MenuButton class="word-button" align="start" label="{w.what}: {shownOf(w)}" menuLabel={w.what} items={itemsOf(w)}
-						>{#snippet trigger()}<span class="shown">{shownOf(w)}</span>{/snippet}</MenuButton
-					></span
-				>{w.after}</span
+				>{#if w.before}<span class="before">{w.before}</span>{/if}{#if w.fixed}<span class="said">{shownOf(w)}</span>{:else}<span class="word-menu"
+						><MenuButton class="word-button" align="start" label="{w.what}: {shownOf(w)}" menuLabel={w.what} items={itemsOf(w)}
+							>{#snippet trigger()}<span class="shown">{shownOf(w)}</span>{/snippet}</MenuButton
+						></span
+					>{/if}{w.after}</span
 			>
 		{/each}
 	</div>
-	{#if naming === 'new'}<p class="hint meta">Name it, then press a ruled word to change what it shows.</p>{/if}
-	{#if fresh === active && starters.length}
-		<div class="starts" role="group" aria-label="Start from a template">
-			<span class="meta">Or start from</span>
-			{#each starters as t (t.name)}
-				<button type="button" class="toggle" onmousedown={(e) => e.preventDefault()} onclick={() => startFrom(t)}>{t.name}</button>
-			{/each}
+	{#if naming === 'new'}<p class="hint meta">{newLine}</p>{/if}
+	{#if panel === 'start' && starters.length}
+		<div class="panel" role="group" aria-label="Start {name} from a template">
+			<p class="meta muted">{name} can start from a template’s words. Each still changes on its own after.</p>
+			<ul class="starts">
+				{#each starters as t (t.name)}
+					<li>
+						<button type="button" class="toggle" onmousedown={(e) => e.preventDefault()} onclick={() => startFrom(t)}>{t.name}</button>
+						{#if say}<span class="meta muted">{say(t.state)}</span>{/if}
+					</li>
+				{/each}
+			</ul>
+			<button type="button" class="quiet" onclick={closePanel}>Close</button>
+		</div>
+	{:else if panel === 'layout'}
+		<div class="panel" role="group" aria-label="The layout every page starts from">
+			<p class="meta muted">A layout sets each page’s Default, the lines on Habits and which extras show. Your own changes stay; Start clean in the band drops them.</p>
+			<ul class="starts">
+				{#each TEMPLATES as t (t.id)}
+					<li>
+						<button type="button" class="toggle" aria-pressed={t.id === views.template} onclick={() => (t.id === views.template ? sameLayout(t) : switchLayout(t))}>{t.name}</button>
+						<span class="meta muted">{t.summary}</span>
+					</li>
+				{/each}
+			</ul>
+			<button type="button" class="quiet" onclick={closePanel}>Close</button>
 		</div>
 	{/if}
 </div>
@@ -339,6 +503,11 @@
 		line-height: var(--control-sm);
 		overflow-wrap: anywhere;
 	}
+	/* A word with nothing to choose is said in ink, without the rule a pressable word has. */
+	.said {
+		color: var(--ink);
+		overflow-wrap: anywhere;
+	}
 	.name {
 		font-weight: 600;
 		color: var(--ink);
@@ -349,12 +518,35 @@
 		position: relative;
 		display: inline-flex;
 	}
-	.starts {
+	/* Under the sentence: the starting sentences or the layouts, each a chip with what it does beside it. */
+	.panel {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
+		flex-direction: column;
+		align-items: flex-start;
 		gap: var(--space-inline);
 		margin-block-start: var(--space-inline);
+	}
+	.panel p {
+		margin: 0;
+	}
+	.starts {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-inline);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.starts li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: var(--space-tight) var(--space-inline);
+	}
+	.starts .meta {
+		flex: 1 1 14rem;
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 	.view-sentence :global(.word-button) {
 		min-height: var(--target-min);

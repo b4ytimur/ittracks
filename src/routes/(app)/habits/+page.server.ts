@@ -1,13 +1,13 @@
 import { listHabits } from '#lib/server/repo/habits.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import { getViews } from '#lib/server/settings.ts';
-import { identitiesByHabit } from '#lib/server/repo/identities.ts';
+import { identitiesByHabit, listIdentities } from '#lib/server/repo/identities.ts';
 import { habitStats } from '#lib/engine/stats.ts';
 import { db } from '#lib/server/db/index.ts';
 import { habit, occurrence, slot, variant } from '#lib/server/db/schema.ts';
 import { and, asc, eq } from 'drizzle-orm';
 import { userToday } from '#lib/server/today.ts';
-import { initialState, templateById } from '#lib/views.ts';
+import { identityNames, initialState, templateById } from '#lib/views.ts';
 import { fail } from '@sveltejs/kit';
 import { archiveHabit, moveHabit, renameHabit, unarchiveHabit } from '#lib/server/habit-actions.ts';
 import { isGroup } from '#lib/engine/schedule.ts';
@@ -49,7 +49,8 @@ export const load: PageServerLoad = ({ locals, url, cookies }) => {
 		.orderBy(asc(variant.sortOrder))
 		.all())
 		variantsOf.set(v.habitId, [...(variantsOf.get(v.habitId) ?? []), { id: v.id, name: v.name }]);
-	const views = getViews(accountId);
+	// A view an assistant made names an identity by its id: the list filters and says it by its sentence.
+	const views = identityNames(getViews(accountId), listIdentities(accountId));
 	// The old ?archived link still works: it turns the archived filter on.
 	const initial = initialState(views, 'habits');
 	if (url.searchParams.has('archived')) initial.archived = true;

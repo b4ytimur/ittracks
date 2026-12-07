@@ -10,8 +10,27 @@
 	import type { RoutineDay } from '#lib/server/routine-day.ts';
 	import { leftText, type LeftOpen } from '#lib/engine/rollup.ts';
 	import { backLabel } from '#lib/back.ts';
+	import { ex } from '#lib/turn.svelte.ts';
+	import Hint from '#lib/ui/Hint.svelte';
+	import Markdown from '#lib/Markdown.svelte';
+	import SavedNote from '#lib/log/SavedNote.svelte';
+	import { retireHint } from '#lib/hints-client.svelte.ts';
 
-	let { routine: r, today, back, canLog }: { routine: RoutineDay; today: string; back: string; /** False for a day further back than Settings allow. */ canLog: boolean } = $props();
+	let {
+		routine: r,
+		today,
+		back,
+		canLog,
+		note = ''
+	}: {
+		routine: RoutineDay;
+		today: string;
+		back: string;
+		/** False for a day further back than Settings allow. */
+		canLog: boolean;
+		/** The routine's own note for the day. */
+		note?: string;
+	} = $props();
 	type Step = RoutineDay['steps'][number];
 
 	const day = $derived(r.date === today ? 'Today' : new Date(r.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }));
@@ -34,8 +53,9 @@
 		const x = await runAction<{ needsInput?: boolean; undo?: string; left?: LeftOpen[] }>(`${at}?/${action}`, { occurrence });
 		if (!x.ok) {
 			just = '';
-			return void showError(x.error ?? 'Not saved. Are you online?');
+			return void showError(x.error ?? `Not saved: the server didn’t answer, so ${r.name} is as it was. Try again once you’re connected.`);
 		}
+		if (action !== 'stepUndo') retireHint('log-routine');
 		// What the routine's Done left open: one waiting for its time today needs nothing more from you now.
 		const left = x.data?.left ?? [];
 		need = x.data?.needsInput && (!left.length || left.some((l) => !l.at)) ? 'Some of them need values filled in before they count. Open those to finish.' : '';
@@ -68,6 +88,7 @@
 			? [
 					...(k.hasTasks ? [{ label: 'Mark it done', onselect: () => act('stepDone', k.occurrenceId, `Logged ${k.name}.`) }] : []),
 					{ label: 'Skip', onselect: () => act('stepSkip', k.occurrenceId, `Skipped ${k.name}.`) },
+					// A habit with nothing to fill in can still take a level or a note on its own log.
 					...(k.hasTasks ? [] : [{ label: 'Open its log', href: k.log }])
 				]
 			: [{ label: 'Open its log', href: k.log }];
@@ -90,6 +111,7 @@
 {#if !canLog}
 	<div class="notice"><span class="notice-text">This day is further back than Settings allow logging, so it can only be looked at.</span><span class="notice-acts"><a class="quiet" href="/settings#past">Change it in Settings</a></span></div>
 {/if}
+<Hint id="log-routine" when={canLog && open(r.status)} />
 
 <ul class="elist lg-page lg-places" aria-label="Habits in {r.name}">
 	{#each r.steps as k (k.occurrenceId)}
@@ -137,6 +159,12 @@
 
 <div class="lg-end">
 	{#if need}<p class="notice" data-tone="warn" role="status"><span class="notice-text">{need}</span></p>{/if}
+	<!-- The routine's own note, for the day as a whole; each habit inside keeps its own on its log. -->
+	{#if canLog}
+		<div><SavedNote text={note} url="/log/{r.occurrenceId}?/note" fields={[['occurrence', r.occurrenceId]]} label="Note" what="{r.name}: note" rows={2} placeholder="{ex('logNote')} Markdown works." /></div>
+	{:else if note.trim()}
+		<Markdown text={note} small />
+	{/if}
 	{#if !next}<a class="button primary lg-finish" href={back}>Finish</a>{/if}
 	<p class="meta muted">Each habit keeps its own log and streak. {r.name}'s day counts them.</p>
 </div>

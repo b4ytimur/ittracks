@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aimFor, aimText, besides, carryOver, doneBefore, doneLine, fromDraft, goneFrom, insteadLine, keptText, loggedAt, noRows, placeKey, setsToDo, startedLog, swapGroups, swapText, usedText, waitingText, withWaiting, type Pickable } from './places';
+import { aimFor, aimText, besides, carryOver, doneBefore, doneLine, fromDraft, goneFrom, insteadLine, keptText, loggedAt, noRows, notedDraft, placeKey, setsToDo, startedLog, swapGroups, swapText, usedText, waitingText, withBase, withWaiting, type Pickable } from './places';
 
 const at = (path: string, task: string | null) => ({ path, task: task ? { id: task } : null });
 const squat = at('s1', 'squat');
@@ -21,6 +21,35 @@ describe('what is being logged, by place', () => {
 	it('reads a list from before, and leaves one that no longer fits', () => {
 		expect(fromDraft(['a', 'b'], [squat, press])).toEqual({ [placeKey(squat)]: 'a', [placeKey(press)]: 'b' });
 		expect(fromDraft(['a', 'b'], [squat])).toEqual({});
+	});
+
+	it('adds a version a log grew from once, newest last, keeping the last 20', () => {
+		expect(withBase(['r1', 'r2'], 'r1')).toEqual(['r2', 'r1']);
+		expect(withBase(Array.from({ length: 20 }, (_, i) => `r${i}`), 'new')).toHaveLength(20);
+	});
+
+	describe('a draft brought back on a past day not finished, whose note keeps itself', () => {
+		// The server's log with a note in place of its own: entries and level as they are now (here, nothing logged).
+		const rev = (entries: string, notes: string) => `${entries}|${notes}`;
+		const noteRev = (notes: string) => rev('none', notes);
+
+		it('shows the draft\'s note while the server is at a version the draft knew', () => {
+			const draft = { notes: 'Away, then back', bases: [rev('none', ''), rev('none', 'Away')] };
+			expect(notedDraft(draft, { rev: rev('none', 'Away'), notes: 'Away' }, noteRev)).toEqual({ notes: 'Away, then back', bases: draft.bases });
+		});
+
+		it('shows the server\'s note once it changed elsewhere, and lets Finish grow from it when only the note moved', () => {
+			const draft = { notes: 'Away', bases: [rev('none', ''), rev('none', 'Away')] };
+			const back = notedDraft(draft, { rev: rev('none', 'Away, then rain'), notes: 'Away, then rain' }, noteRev);
+			expect(back.notes).toBe('Away, then rain');
+			expect(back.bases.at(-1)).toBe(rev('none', 'Away, then rain'));
+		});
+
+		it('keeps only the versions it knew when more than the note changed, so Finish says so', () => {
+			const draft = { notes: 'Away', bases: [rev('none', ''), rev('none', 'Away')] };
+			const back = notedDraft(draft, { rev: rev('two sets', 'Away'), notes: 'Away' }, (notes) => rev('two sets', notes));
+			expect(back).toEqual({ notes: 'Away', bases: draft.bases });
+		});
 	});
 
 	describe('what a log saves besides the places it shows', () => {

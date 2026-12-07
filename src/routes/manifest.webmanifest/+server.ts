@@ -1,7 +1,9 @@
 // The web app manifest, with home screen shortcuts (long-press the app icon) for the
 // habits the user pinned. Served with the session cookie (crossorigin="use-credentials").
+// A habit to break has nothing to open today, so its shortcut logs a slip, with Undo on Today. A pinned habit that is
+// archived or deleted waits off the menu and holds no place in it, so the next one takes its place.
 import { json } from '@sveltejs/kit';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { habit } from '#lib/server/db/schema.ts';
 import { getSettings } from '#lib/server/settings.ts';
@@ -17,14 +19,16 @@ export const GET: RequestHandler = ({ locals }) => {
 		const pinned = getSettings(locals.account.id).pinned;
 		const rows = pinned.length
 			? db
-					.select({ id: habit.id, name: habit.name })
+					.select({ id: habit.id, name: habit.name, direction: habit.direction })
 					.from(habit)
-					.where(and(eq(habit.accountId, locals.account.id), inArray(habit.id, pinned), eq(habit.archived, false)))
+					.where(and(eq(habit.accountId, locals.account.id), inArray(habit.id, pinned), eq(habit.archived, false), isNull(habit.deleteAfter)))
 					.all()
 			: [];
 		for (const id of pinned) {
 			const h = rows.find((r) => r.id === id);
-			if (h) shortcuts.push({ name: `Log ${h.name}`, short_name: h.name.slice(0, 12), url: `/q/${h.id}`, icons: icon });
+			if (!h) continue;
+			const slip = h.direction === 'break';
+			shortcuts.push({ name: slip ? `Log a slip: ${h.name}` : `Log ${h.name}`, short_name: h.name.slice(0, 12), url: `/q/${h.id}${slip ? '?value=1' : ''}`, icons: icon });
 		}
 	}
 	return json(

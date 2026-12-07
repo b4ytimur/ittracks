@@ -16,6 +16,26 @@ export function fromDraft<S>(saved: S[] | Record<string, S>, items: At[]): Recor
 	return saved.length === items.length ? Object.fromEntries(items.map((it, i) => [placeKey(it), saved[i]])) : {};
 }
 
+/** The versions a log grew from (see logrev.ts), with one more: the newest last, the last 20 kept. */
+export const withBase = (bases: readonly string[], rev: string): string[] => [...bases.filter((b) => b !== rev), rev].slice(-20);
+
+/**
+ * A draft brought back on a past day not finished, whose note keeps itself on the server (?/note) apart from the draft:
+ * the note it shows, and the versions Finish may grow from. The draft's note while the server's log is one the draft
+ * knew, as that note is the newer (maybe never sent); else the server's, changed since on Today or another device, so
+ * nothing saves an older note over it. When only the note changed there, Finish may grow from the server's log as it is
+ * now. `noteRev` is the version of the server's log with a note in place of its own, all else as it is now.
+ */
+export function notedDraft(
+	draft: { notes: string; bases: readonly string[] },
+	server: { rev: string; notes: string },
+	noteRev: (notes: string) => string
+): { notes: string; bases: string[] } {
+	if (draft.bases.includes(server.rev)) return { notes: draft.notes, bases: [...draft.bases] };
+	const onlyNote = draft.bases.includes(noteRev(draft.notes));
+	return { notes: server.notes, bases: onlyNote ? withBase(draft.bases, server.rev) : [...draft.bases] };
+}
+
 /** What a log saves at a place: a set, a place's once-per-log values, or a tick. */
 export interface Logged {
 	taskId: string;

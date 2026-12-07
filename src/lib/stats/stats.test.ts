@@ -16,7 +16,7 @@ import {
 	type Prepared
 } from './engine';
 import { emptyStats, makeCard, readStats, type StatCardInput } from './model';
-import { boardFrom, boardSeeds, galleryCards, habitCards, headlineOptions, startingBoards, suggestedCards, taskCards } from './auto';
+import { boardFrom, boardOffers, boardSeeds, galleryCards, habitCards, headlineOptions, seedById, startingBoards, suggestedCards, taskCards } from './auto';
 import { perLogChoices, statCtx } from './catalog';
 import { catalogOf } from './catalog-of';
 import { checkCard, checkStatsSettings } from '../rules/stats';
@@ -404,6 +404,20 @@ describe('auto cards and templates', () => {
 		expect(habitCards(P, P.habits.get('smoke')!).map((c) => c.title)).toContain('Money saved');
 	});
 
+	it('offers in the Gallery only the groups whose cards can show something here', () => {
+		const groups = (h?: string) => galleryCards(P, h ? P.habits.get(h) : undefined).map((g) => g.group);
+		expect(groups()).toEqual(expect.arrayContaining(['Habits', 'Your fields', 'Breaking habits']));
+		expect(groups('read')).not.toContain('Breaking habits');
+		expect(groups('smoke')).not.toContain('Habits');
+		// One card of each kind a field can show, from the account's own fields.
+		const mine = galleryCards(P).find((g) => g.group === 'Your fields')!.cards.map((c) => c.look.chart);
+		expect(mine).toEqual(expect.arrayContaining(['line', 'records', 'sessions']));
+	});
+
+	it('keeps every Today number id within a card id’s 64 letters', () => {
+		for (const h of P.ds.habits) for (const o of headlineOptions(P, h)) expect(o.card.id.length, o.key).toBeLessThanOrEqual(64);
+	});
+
 	it('offers headline numbers from the habit fields', () => {
 		expect(headlineOptions(P, P.habits.get('read')!).map((o) => o.label)).toEqual(expect.arrayContaining(['Minutes this week', 'Pages so far']));
 	});
@@ -415,6 +429,22 @@ describe('auto cards and templates', () => {
 		expect(boardSeeds([]).map((x) => x.name)).toEqual(['Overview', 'Measures', 'Time', 'Numbers', 'Breaking habits']);
 		expect(boardSeeds(['gym', 'reading']).map((x) => x.name)).toEqual(['Overview', 'Numbers', 'Breaking habits', 'Gym', 'Reading']);
 		expect(boardFrom(boardSeeds(['gym']).find((x) => x.id === 'gym')!, P).cards[0].title).toBe('Sessions per week');
+	});
+
+	it('offers every board template: the plain ones a pack replaced, and those of packs not taken with their pack', () => {
+		const none = boardOffers([]);
+		expect(none.first.map((x) => x.name)).toEqual(boardSeeds([]).map((x) => x.name));
+		expect(none.more.map((x) => [x.name, x.pack?.name])).toEqual([
+			['Gym', 'Gym'],
+			['Reading', 'Reading'],
+			['Learner', 'Study']
+		]);
+		const gym = boardOffers(['gym']);
+		expect(gym.first.map((x) => x.name)).toContain('Gym');
+		expect(gym.more.find((x) => x.name === 'Measures')).toEqual(expect.objectContaining({ like: 'Gym' }));
+		expect(gym.more.some((x) => x.pack?.id === 'gym')).toBe(false);
+		// Every one of them is a template the server makes a board from.
+		for (const x of [...none.first, ...none.more, ...gym.more]) expect(seedById(x.id), x.id).toBeDefined();
 	});
 
 	it('never builds a card the rules would block', () => {
@@ -471,6 +501,13 @@ describe('stats rules', () => {
 		expect(issues({ what: { source: 'task', taskId: 'bench' }, perLog: 'custom:gone' }).join()).toMatch(/fix it under Measures in Settings/);
 		expect(checkCard(makeCard({ what: { source: 'task', taskId: 'bench' }, perLog: 'volume' }), statCtx(makeCard({ what: { source: 'task', taskId: 'bench' }, perLog: 'volume' }), catalog, { measures: [] })).map((i) => i.reason).join()).toMatch(/fix it under Measures in Settings/);
 		expect(checkStatsSettings(emptyStats())).toEqual([]);
+	});
+
+	it('lets a turned-off measure give up its name, and clashes only once it is back on the list', () => {
+		const vol = { id: 'v1', name: 'Volume', formula: '[Weight] * [Reps]', per: 'set' as const, combine: 'sum' as const, unit: '' };
+		const named = (off: boolean) => checkStatsSettings({ ...emptyStats(), measures: [{ ...vol, off }, { ...vol, id: 'v2' }] }).map((i) => i.reason);
+		expect(named(true)).toEqual([]);
+		expect(named(false).join()).toMatch(/same name/);
 	});
 });
 

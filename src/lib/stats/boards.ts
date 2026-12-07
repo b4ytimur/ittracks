@@ -42,3 +42,13 @@ export function boardSaid(name: string, p: { range: string } | { filter: BoardFi
 	}
 	return filtersOn(p.filter) ? `Changed the filter of “${name}”.` : `Cleared the filter of “${name}”.`;
 }
+
+/** A copy's name: the board's, with "(copy)", within a board name's 40 letters. */
+export const copyName = (name: string): string => `${name.length > 33 ? name.slice(0, 33).trimEnd() : name} (copy)`;
+
+/** Habits for a pick list (a card's habits, the board's One habit): the live ones first, then the archived ones, whose
+ *  logs a card can still read. Each keeps its place within its part. */
+export const liveFirst = <T extends { archived: boolean }>(habits: T[]): T[] => [...habits.filter((h) => !h.archived), ...habits.filter((h) => h.archived)];
+
+/** A habit's name in a pick list, saying when it is archived. */
+export const habitPick = (h: { name: string; archived: boolean }): string => (h.archived ? `${h.name} (archived)` : h.name);

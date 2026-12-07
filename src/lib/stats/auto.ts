@@ -225,7 +225,8 @@ export interface HeadlineOption {
 /** Single numbers a habit can show on Today, from its own fields (L9). */
 export function headlineOptions(P: Prepared, h: DsHabit): HeadlineOption[] {
 	const filter = { habits: [h.id] };
-	const opt = (key: string, label: string, c: In): HeadlineOption => ({ key, label, card: makeCard({ ...c, id: key, title: label, filter, look: { chart: 'tile' } }) });
+	// A card's id holds 64 letters at most: a long key (a measure's and a Task's ids) goes by its hash.
+	const opt = (key: string, label: string, c: In): HeadlineOption => ({ key, label, card: makeCard({ ...c, id: key.length > 64 ? `opt-${hash(key)}` : key, title: label, filter, look: { chart: 'tile' } }) });
 	if (h.direction === 'break') {
 		const out = [
 			opt('slips:week', 'Slips this week', { what: { source: 'slips' }, perLog: 'count', overTime: 'sum', range: 'week' }),
@@ -283,6 +284,26 @@ export function boardSeeds(packs: string[]): BoardSeed[] {
 	return [...SEEDS.filter((x) => !own.some((o) => o.shape === x.shape)), ...own];
 }
 export const seedById = (id: string): BoardSeed | undefined => [...SEEDS, ...PACKS.flatMap((p) => p.boards ?? [])].find((x) => x.id === id);
+
+/** A template on the New board panel, with what picking it brings beyond the board. */
+export interface BoardOffer {
+	id: string;
+	name: string;
+	blurb: string;
+	/** A pack you haven't taken names it: picking it takes the pack too, with one Undo for both. */
+	pack?: { id: string; name: string };
+	/** A plain one whose place a pack of yours took: the name of the board standing in for it. */
+	like?: string;
+}
+/** Every board template: first those boardSeeds offers, then the plain ones a pack of yours replaced, then those of the
+ *  packs you haven't taken, each saying which pack it comes from. */
+export function boardOffers(packs: string[]): { first: BoardOffer[]; more: BoardOffer[] } {
+	const of = ({ id, name, blurb }: BoardSeed): BoardOffer => ({ id, name, blurb });
+	const shown = boardSeeds(packs);
+	const replaced = SEEDS.filter((x) => !shown.includes(x)).map((x) => ({ ...of(x), like: shown.find((o) => o.shape === x.shape)?.name }));
+	const theirs = PACKS.filter((p) => !packs.includes(p.id)).flatMap((p) => (p.boards ?? []).map((b) => ({ ...of(b), pack: { id: p.id, name: p.name } })));
+	return { first: shown.map(of), more: [...replaced, ...theirs] };
+}
 
 /** Which board goes with which view template. */
 export const BOARD_FOR_VIEW: Record<string, string | undefined> = { gym: 'rows', quitter: 'breaking' };
@@ -412,33 +433,67 @@ function measureGroup(P: Prepared): { group: string; cards: StatCard[] }[] {
 	return cards.length ? [{ group: 'Your measures', cards }] : [];
 }
 
-/** Named presets for the card gallery: common questions that need no setup. */
-export function galleryCards(P: Prepared): { group: string; cards: StatCard[] }[] {
+/** One card of each kind a field can show, from the field logged most (on a habit's tab, one of its own): so the
+ *  Gallery shows what a line, records, a goal, a table and recent sessions look like with your own numbers. */
+function fieldGroup(P: Prepared, habitId?: string): { group: string; cards: StatCard[] }[] {
+	const mine = habitId ? new Set(habitTasks(P, habitId).map((t) => t.id)) : null;
+	const top = P.ds.metrics
+		.filter((m) => ['number', 'duration', 'count'].includes(m.type) && P.tasks.get(m.taskId) && !P.tasks.get(m.taskId)!.archived && (!mine || mine.has(m.taskId)))
+		.map((m) => ({ m, n: (P.logsByTask.get(m.taskId) ?? []).length }))
+		.sort((a, b) => b.n - a.n)[0]?.m;
+	if (!top) return [];
+	const t = P.tasks.get(top.taskId)!;
+	const what = { source: 'field' as const, metrics: [top.id] };
+	const perLog = top.repeats ? 'sum' : 'value';
+	// A number such as a weight or a score is averaged; minutes and counts add up.
+	const over = top.type === 'number' && !top.repeats ? 'avg' : 'sum';
+	const name = `${t.name}: ${lower(top.name)}`;
+	const targeted = P.ds.slots.some((x) => x.targets && top.id in x.targets);
+	const shared = P.ds.metrics.filter((m) => m.name.trim().toLowerCase() === top.name.trim().toLowerCase() && m.type === top.type && P.tasks.get(m.taskId) && (!mine || mine.has(m.taskId)));
+	const cards = [
+		card({ title: `${name} over time`, what, perLog, overTime: over, bucket: 'week', range: '90d', look: { chart: 'line', size: 'wide' } }),
+		card({ title: `${name}: records`, what, perLog, overTime: 'max', range: 'all', look: { chart: 'records' } }),
+		...(targeted && !top.repeats ? [card({ title: `${name} against its target`, what, perLog, overTime: over, bucket: 'week', range: 'week', compare: { goalFromTargets: true }, look: { chart: 'goal' } })] : []),
+		...(new Set(shared.map((m) => m.taskId)).size > 1 ? [card({ title: `${top.name} per Task`, what: { source: 'field', name: top.name }, perLog: 'value', overTime: over, split: 'task', range: '90d', look: { chart: 'table', size: 'wide' } })] : []),
+		card({ title: `${t.name}: recent sessions`, what: { source: 'task', taskId: t.id }, perLog: 'sets', range: 'all', look: { chart: 'sessions', size: 'wide', top: 5 } })
+	];
+	return [{ group: 'Your fields', cards }];
+}
+
+/** Named presets for the card gallery: common questions that need no setup. A group only stands where its cards can
+ *  show something: Habits with a building habit, Breaking habits with a breaking one (Money saved with a cost), and on
+ *  a habit's tab only the group of its kind, and Your fields from its own. */
+export function galleryCards(P: Prepared, habit?: DsHabit): { group: string; cards: StatCard[] }[] {
+	// A tracker is never done or missed, so done, streak and consistency cards say nothing on its tab.
+	const live = habit ? [habit].filter((h) => h.direction === 'break' || counts(h)) : P.ds.habits.filter((h) => !h.archived);
+	const habits = {
+		group: 'Habits',
+		cards: [
+			card({ title: 'Done this week', what: { source: 'outcomes' }, perLog: 'done', overTime: 'sum', range: 'week', compare: { previous: true }, look: { chart: 'tile' } }),
+			card({ title: 'Consistency', what: { source: 'outcomes' }, perLog: 'rate', overTime: 'avg', compare: { previous: true }, look: { chart: 'tile' } }),
+			card({ title: 'Target met', what: { source: 'outcomes' }, perLog: 'targetMet', overTime: 'avg', look: { chart: 'tile' } }),
+			card({ title: 'Done per week', what: { source: 'outcomes' }, perLog: 'done', overTime: 'sum', bucket: 'week', split: 'habit', range: '90d', look: { chart: 'bars', size: 'wide', stacked: true } }),
+			card({ title: 'Consistency per habit', what: { source: 'outcomes' }, perLog: 'rate', overTime: 'avg', bucket: 'all', split: 'habit', look: { chart: 'bars', size: 'wide', top: 12 } }),
+			card({ title: 'Streaks', what: { source: 'outcomes' }, perLog: 'done', look: { chart: 'streak', size: 'wide' } }),
+			card({ title: 'Done per day', what: { source: 'outcomes' }, perLog: 'done', overTime: 'sum', range: '90d', look: { chart: 'calendar', size: 'full' } }),
+			card({ title: 'Levels reached', what: { source: 'outcomes' }, perLog: 'done', overTime: 'sum', split: 'level', look: { chart: 'breakdown', size: 'wide' } }),
+			card({ title: 'When habits get done', what: { source: 'outcomes' }, perLog: 'done', overTime: 'sum', range: '90d', look: { chart: 'pattern', size: 'wide' } })
+		]
+	};
+	const breaking = {
+		group: 'Breaking habits',
+		cards: [
+			card({ title: 'Days clean', what: { source: 'slips' }, perLog: 'count', look: { chart: 'streak', size: 'wide' } }),
+			...(live.some((h) => h.direction === 'break' && h.cost?.perDay) ? [card({ title: 'Money saved', what: { source: 'money' }, perLog: 'saved', overTime: 'sum', range: 'all', look: { chart: 'tile' } })] : []),
+			card({ title: 'Cravings resisted', what: { source: 'cravings' }, perLog: 'count', overTime: 'sum', compare: { previous: true }, look: { chart: 'tile' } }),
+			card({ title: 'Slips per week', what: { source: 'slips' }, perLog: 'count', overTime: 'sum', bucket: 'week', range: '90d', look: { chart: 'bars', size: 'wide' } }),
+			card({ title: 'When slips happen', what: { source: 'slips' }, perLog: 'count', overTime: 'sum', range: '90d', look: { chart: 'pattern', size: 'wide' } })
+		]
+	};
 	return [
-		{
-			group: 'Habits',
-			cards: [
-				card({ title: 'Done this week', what: { source: 'outcomes' }, perLog: 'done', overTime: 'sum', range: 'week', compare: { previous: true }, look: { chart: 'tile' } }),
-				card({ title: 'Consistency', what: { source: 'outcomes' }, perLog: 'rate', overTime: 'avg', compare: { previous: true }, look: { chart: 'tile' } }),
-				card({ title: 'Target met', what: { source: 'outcomes' }, perLog: 'targetMet', overTime: 'avg', look: { chart: 'tile' } }),
-				card({ title: 'Done per week', what: { source: 'outcomes' }, perLog: 'done', overTime: 'sum', bucket: 'week', split: 'habit', range: '90d', look: { chart: 'bars', size: 'wide', stacked: true } }),
-				card({ title: 'Consistency per habit', what: { source: 'outcomes' }, perLog: 'rate', overTime: 'avg', bucket: 'all', split: 'habit', look: { chart: 'bars', size: 'wide', top: 12 } }),
-				card({ title: 'Streaks', what: { source: 'outcomes' }, perLog: 'done', look: { chart: 'streak', size: 'wide' } }),
-				card({ title: 'Done per day', what: { source: 'outcomes' }, perLog: 'done', overTime: 'sum', range: '90d', look: { chart: 'calendar', size: 'full' } }),
-				card({ title: 'Levels reached', what: { source: 'outcomes' }, perLog: 'done', overTime: 'sum', split: 'level', look: { chart: 'breakdown', size: 'wide' } }),
-				card({ title: 'When habits get done', what: { source: 'outcomes' }, perLog: 'done', overTime: 'sum', range: '90d', look: { chart: 'pattern', size: 'wide' } })
-			]
-		},
+		...(live.some((h) => h.direction === 'build') ? [habits] : []),
+		...fieldGroup(P, habit?.id),
 		...measureGroup(P),
-		{
-			group: 'Breaking habits',
-			cards: [
-				card({ title: 'Days clean', what: { source: 'slips' }, perLog: 'count', look: { chart: 'streak', size: 'wide' } }),
-				card({ title: 'Money saved', what: { source: 'money' }, perLog: 'saved', overTime: 'sum', range: 'all', look: { chart: 'tile' } }),
-				card({ title: 'Cravings resisted', what: { source: 'cravings' }, perLog: 'count', overTime: 'sum', compare: { previous: true }, look: { chart: 'tile' } }),
-				card({ title: 'Slips per week', what: { source: 'slips' }, perLog: 'count', overTime: 'sum', bucket: 'week', range: '90d', look: { chart: 'bars', size: 'wide' } }),
-				card({ title: 'When slips happen', what: { source: 'slips' }, perLog: 'count', overTime: 'sum', range: '90d', look: { chart: 'pattern', size: 'wide' } })
-			]
-		}
+		...(live.some((h) => h.direction === 'break') ? [breaking] : [])
 	];
 }

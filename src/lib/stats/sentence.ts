@@ -10,6 +10,8 @@ export interface Offer {
 	catalog: Catalog;
 	measures: CustomMeasure[];
 	hidden: string[];
+	/** What the range word calls the page's own range: the board's, or a habit tab's last 30 days. */
+	pageWord?: string;
 }
 export interface Choice {
 	value: string;
@@ -50,7 +52,8 @@ export function subjects(c: StatCard, o: Offer): Choice[] {
 	const taskName = (id: string) => tasks.find((t) => t.id === id)?.name;
 	const out: Choice[] = [
 		...(build.length ? [{ value: 'outcomes', label: 'Every habit' }, ...build.map((h) => ({ value: `outcomes:${h.id}`, label: h.name }))] : []),
-		...tasks.filter((t) => t.logged).map((t) => ({ value: `task:${t.id}`, label: t.name })),
+		// A Task card can switch to a Task with nothing logged yet; other cards offer only what has logs.
+		...tasks.filter((t) => t.logged || c.what.source === 'task').map((t) => ({ value: `task:${t.id}`, label: t.logged ? t.name : `${t.name} (no logs yet)` })),
 		...(tasks.some((t) => t.logged) ? [{ value: 'tasks', label: 'Every Task' }] : []),
 		...metrics.filter((m) => taskName(m.taskId)).map((m) => ({ value: `field:${m.id}`, label: `${m.name} (${taskName(m.taskId)})` })),
 		...(brk.length ? [{ value: 'slips', label: 'Slips' }, ...brk.map((h) => ({ value: `slips:${h.id}`, label: `Slips of ${h.name}` })), { value: 'cravings', label: 'Cravings resisted' }] : []),
@@ -76,7 +79,7 @@ export function slotsOf(c: StatCard, o: Offer): { key: SlotKey; value: string; o
 		...(bucket
 			? [{ key: 'bucket' as const, value: c.bucket, options: (Object.keys(BUCKETS) as StatCard['bucket'][]).filter((b) => b === c.bucket || works({ ...c, bucket: b }, o)).map((b) => ({ value: b, label: b === 'auto' ? 'over time' : b === 'all' ? 'all at once' : b === 'session' ? 'per session' : `per ${BUCKETS[b].toLowerCase()}` })) }]
 			: []),
-		...(c.look.chart === 'streak' ? [] : [{ key: 'range' as const, value: c.range, options: [{ value: 'page', label: "the board's range" }, ...Object.entries(RANGES).map(([v, l]) => ({ value: v, label: l.toLowerCase() })), ...(c.range.startsWith('since:') ? [{ value: c.range, label: rangeLabel(c.range).toLowerCase() }] : [])] }])
+		...(c.look.chart === 'streak' ? [] : [{ key: 'range' as const, value: c.range, options: [{ value: 'page', label: o.pageWord ?? "the board's range" }, ...Object.entries(RANGES).map(([v, l]) => ({ value: v, label: l.toLowerCase() })), ...(c.range.startsWith('since:') ? [{ value: c.range, label: rangeLabel(c.range).toLowerCase() }] : [])] }])
 	];
 }
 

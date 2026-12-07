@@ -4,13 +4,13 @@
 // function the app's own screen does (settings-patch, stats-change, pauses, repo/*), so a change an
 // assistant makes is checked exactly like one made by hand, and says how to take it back.
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, metric, pause, task, tag as tagTable } from '../db/schema';
 import { patchSettings, settingsNow, type SettingsSet } from '../settings-patch';
-import { getPacks, getSettings, saveSettings, setPinned } from '../settings';
+import { getPacks, getSettings, getViews, pinsNow, saveSettings, setPinned } from '../settings';
 import { getStats } from '../stats';
-import { changeStats, type StatsChanged } from '../stats-change';
+import { changeStats, rowNumber, type StatsChanged } from '../stats-change';
 import { addPause, pausesOf, removePause, restorePause, type PauseRow } from '../pauses';
 import { addArea, changeArea, deleteArea, listAreas, moveAreas, restoreArea, type DeletedArea } from '../repo/areas';
 import { addIdentity, deleteIdentity, listIdentities, orderIdentities, renameIdentity, restoreIdentity, unaddIdentity, type DeletedIdentity } from '../repo/identities';
@@ -23,6 +23,7 @@ import { PACKS, packById } from '#lib/packs.ts';
 import { autoTitle } from '#lib/stats/catalog.ts';
 import { boardSeeds, seedById } from '#lib/stats/auto.ts';
 import { customMeasure, isCustom, newId, perLogLabel, perLogOf, PER_LOG, type CustomMeasure, type StatCard } from '#lib/stats/model.ts';
+import type { StatKey } from '#lib/views.ts';
 import { formulaProblem } from '#lib/stats/formula.ts';
 import { ActionError, type Actor } from './actor';
 import { cardOf } from './analysis';
@@ -80,7 +81,8 @@ export type AccountUndo =
 	| { k: 'trash'; t: 'habit' | 'task'; id: string; archived: boolean }
 	| { k: 'pack'; undo: PackUndo }
 	| { k: 'collection'; added?: string; before?: CollectionRow; deleted?: CollectionRow; children?: string[] }
-	| { k: 'unsaved'; row: NonNullable<ReturnType<typeof savedTemplateRow>> };
+	| { k: 'unsaved'; row: NonNullable<ReturnType<typeof savedTemplateRow>> }
+	| { k: 'row'; habit: string; num: StatKey };
 
 interface Result {
 	op: AccountOp;
@@ -105,18 +107,27 @@ function pick<T extends { id: string }>(items: T[], r: string, name: (x: T) => s
 	return hit;
 }
 const habitName = (id: string) => db.select({ name: habit.name }).from(habit).where(eq(habit.id, id)).get()?.name ?? id;
-const taskName = (id: string) => db.select({ name: task.name }).from(task).where(eq(task.id, id)).get()?.name ?? id;
+/** A Task's name, only from this account's own Library; anything else is said by the id it was given. */
+export const taskName = (accountId: string, id: string) =>
+	db.select({ name: task.name }).from(task).where(and(eq(task.id, id), eq(task.accountId, accountId))).get()?.name ?? id;
 const groupingOf = (accountId: string, r: string) => pick(settingsNow(accountId).groupings!, r, (g) => g.name, 'grouping');
 
+/** The measures in the order a name finds them: those on the list first, then those turned off (kept for their cards),
+ *  as a turned-off measure's name is free for a new one and the new one is the one meant. */
+const byName = (measures: CustomMeasure[]) => [...measures.filter((m) => !m.off), ...measures.filter((m) => m.off)];
 /** A measure by id or name. */
-const measureOf = (measures: CustomMeasure[], r: string) => pick(measures, r, (m) => m.name, 'measure');
+const measureOf = (measures: CustomMeasure[], r: string) => measures.find((m) => m.id === r) ?? pick(byName(measures), r, (m) => m.name, 'measure');
 
 /** Run a change to Stats and keep how to put Stats back. */
 function statsStep(run: SetupRun, change: unknown): StatsChanged {
 	const before = getSettings(run.accountId).stats ?? null;
+	// A number picked for Today takes the Number picked in the habit's row off (stats-change): its Undo puts that back too.
+	const habit = isObj(change) && change.op === 'headline' && typeof change.habit === 'string' ? change.habit : null;
+	const num = habit ? getViews(run.accountId).today.headlineFor[habit] : undefined;
 	const r = changeStats(run.accountId, change, run.actor.tz);
 	const after = getSettings(run.accountId).stats ?? null;
 	if (JSON.stringify(before) !== JSON.stringify(after)) run.undo.push({ k: 'json', key: 'stats', before, after } satisfies AccountUndo);
+	if (habit && num && !getViews(run.accountId).today.headlineFor[habit]) run.undo.push({ k: 'row', habit, num } satisfies AccountUndo);
 	return r;
 }
 
@@ -128,7 +139,7 @@ function cardFrom(run: SetupRun, raw: Record<string, unknown>, measures: CustomM
 	const measureId = (m: unknown) => {
 		if (typeof m !== 'string' || !m) return m;
 		if (m in PER_LOG || isCustom(m)) return m;
-		const hit = measures.find((x) => x.id === m || low(x.name) === low(m));
+		const hit = measures.find((x) => x.id === m) ?? byName(measures).find((x) => low(x.name) === low(m));
 		return hit ? perLogOf(hit) : m;
 	};
 	const habits = (xs: unknown) => (Array.isArray(xs) ? xs.map((h) => run.habit(String(h))) : undefined);
@@ -259,7 +270,7 @@ export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 		}
 		if (!c.set) throw invalid('measure takes set: the measure (name, formula, …), or delete: true.');
 		const name = typeof c.set.name === 'string' ? c.set.name : hit?.name;
-		if (!hit && s.measures.some((m) => low(m.name) === low(name))) throw new ActionError('conflict', `There is already a measure called “${name}”. Name it in measure to change it.`);
+		if (!hit && s.measures.some((m) => !m.off && low(m.name) === low(name))) throw new ActionError('conflict', `There is already a measure called “${name}”. Name it in measure to change it.`);
 		const parsed = customMeasure.safeParse({ ...(hit ?? { id: newId() }), ...c.set });
 		if (!parsed.success) throw invalid(`The measure: ${parsed.error.issues[0].path.join('.')} ${parsed.error.issues[0].message}`);
 		const m = parsed.data;
@@ -395,7 +406,7 @@ export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 		if (!c.habit === !c.task) throw invalid('delete takes a habit or a task.');
 		const t = c.habit ? 'habit' : 'task';
 		const id = c.habit ? run.habit(c.habit) : run.task(c.task!);
-		const name = t === 'habit' ? habitName(id) : taskName(id);
+		const name = t === 'habit' ? habitName(id) : taskName(run.accountId, id);
 		const r = trash(run.accountId, t, id, run.today);
 		if (!r) throw notFound(`No ${t} “${c.habit ?? c.task}”.`);
 		run.undo.push({ k: 'trash', t, id, archived: r.archived } satisfies AccountUndo);
@@ -409,16 +420,14 @@ export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 	pin: (run, c) => {
 		const id = run.habit(c.habit);
 		const pinned = c.pinned ?? true;
-		const before = getSettings(run.accountId).pinned;
-		setPinned(run.accountId, id, pinned);
+		const { was: before, dropped } = setPinned(run.accountId, id, pinned);
 		const after = getSettings(run.accountId).pinned;
 		if (JSON.stringify(before) !== JSON.stringify(after)) run.undo.push({ k: 'json', key: 'pinned', before, after } satisfies AccountUndo);
-		const dropped = before.filter((x) => !after.includes(x) && x !== id);
 		return {
 			op: c.op,
 			summary: pinned ? `Offer “${habitName(id)}” as a home screen shortcut` : `Stop offering “${habitName(id)}” as a home screen shortcut`,
 			habitId: id,
-			warnings: dropped.length ? [`The menu holds four, so “${habitName(dropped[0])}” leaves it.`] : []
+			warnings: dropped ? [`The menu holds four, so “${habitName(dropped)}” leaves it.`] : []
 		};
 	},
 
@@ -548,10 +557,20 @@ export function undoAccount(actor: Actor, u: AccountUndo, today: string): string
 		case 'unsaved':
 			restoreSavedTemplate(accountId, u.row);
 			return null;
+		case 'row':
+			if (getViews(accountId).today.headlineFor[u.habit]) return `the number on Today for “${habitName(u.habit)}” was picked again since, so it stays`;
+			rowNumber(accountId, u.habit, u.num);
+			return null;
 	}
 }
 
 // ---------- reading ----------
+
+/** The numbers Stats puts on Today that Today shows: a habit whose row picked a Number of its own since shows that one. */
+const todayShown = (accountId: string, headlines: Record<string, StatCard>) => {
+	const own = getViews(accountId).today.headlineFor;
+	return Object.entries(headlines).filter(([h]) => !own[h]);
+};
 
 /** A card's name as Stats shows it. */
 const cardTitle = (c: StatCard, measures: CustomMeasure[]) => c.title || `${perLogLabel(c.perLog, measures)} of ${c.what.source}`;
@@ -563,6 +582,7 @@ const cardTitle = (c: StatCard, measures: CustomMeasure[]) => c.title || `${perL
 export function accountOf(accountId: string) {
 	const s = settingsNow(accountId);
 	const st = getStats(accountId);
+	const shown = todayShown(accountId, st.headlines);
 	const groupings = s.groupings!;
 	const all = listCollections(accountId);
 	return {
@@ -578,7 +598,7 @@ export function accountOf(accountId: string) {
 		measures: st.measures,
 		boards: st.boards.map((b) => ({ name: b.name, range: b.range, cards: b.cards.map((c) => cardTitle(c, st.measures)) })),
 		habitStatsTabs: Object.fromEntries(Object.entries(st.habitCards).map(([h, cards]) => [habitName(h), cards.map((c) => cardTitle(c, st.measures))])),
-		todayNumbers: Object.fromEntries(Object.entries(st.headlines).map(([h, c]) => [habitName(h), cardTitle(c, st.measures)])),
+		todayNumbers: Object.fromEntries(shown.map(([h, c]) => [habitName(h), cardTitle(c, st.measures)])),
 		areas: listAreas(accountId).map((a) => ({ name: a.name, color: a.color, icon: a.icon })),
 		identities: listIdentities(accountId).map((i) => i.statement),
 		tags: listTags(accountId)
@@ -586,10 +606,22 @@ export function accountOf(accountId: string) {
 			.sort((a, b) => a.name.localeCompare(b.name)),
 		vacations: pausesOf(accountId, null).map((p) => ({ from: p.start, to: p.end, note: p.note })),
 		pauses: pausesAll(accountId),
-		shortcuts: s.pinned.map(habitName),
+		...shortcutsOf(accountId, habitName),
 		packs: getPacks(accountId).map((id) => packById(id)?.name ?? id),
-		collections: all.map((c) => ({ name: c.name, inside: all.find((x) => x.id === c.parentId)?.name ?? null, ...(c.filter ? { filter: c.filter } : { tasks: c.taskIds.map(taskName) }) })),
+		collections: all.map((c) => ({ name: c.name, inside: all.find((x) => x.id === c.parentId)?.name ?? null, ...(c.filter ? { filter: c.filter } : { tasks: c.taskIds.map((id) => taskName(accountId, id)) }) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => t.template.name)
+	};
+}
+
+/**
+ * The app icon's menu as it is: `shortcuts` are the four in it, in order. `shortcutsWaiting` are pinned but off it: past
+ * the four until there is room, or archived or deleted until the habit is back.
+ */
+function shortcutsOf<T>(accountId: string, said: (id: string) => T) {
+	const p = pinsNow(accountId);
+	return {
+		shortcuts: p.menu.map(said),
+		shortcutsWaiting: [...p.over.map((id) => ({ habit: said(id), why: 'past the four, until there is room' })), ...p.waiting.map((w) => ({ habit: said(w.id), why: w.deleted ? 'deleted' : 'archived' }))]
 	};
 }
 
@@ -621,9 +653,9 @@ export function readAccount(accountId: string) {
 		tags: listTags(accountId).map((t) => ({ id: t.id, name: t.name, grouping: groupings.find((g) => g.id === t.grouping)?.name ?? null })),
 		vacations: pausesOf(accountId, null).map((p) => ({ from: p.start, to: p.end, note: p.note })),
 		pauses: pausesAll(accountId),
-		shortcuts: s.pinned.map((id) => ({ id, name: habitName(id) })),
+		...shortcutsOf(accountId, (id) => ({ id, name: habitName(id) })),
 		packs: PACKS.map((p) => ({ id: p.id, name: p.name, brings: p.brings, in: getPacks(accountId).includes(p.id) })),
-		collections: listCollections(accountId).map((c) => ({ id: c.id, name: c.name, parent: c.parentId, filter: c.filter, tasks: c.taskIds.map(taskName) })),
+		collections: listCollections(accountId).map((c) => ({ id: c.id, name: c.name, parent: c.parentId, filter: c.filter, tasks: c.taskIds.map((id) => taskName(accountId, id)) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => ({ id: t.id, name: t.template.name })),
 		next: 'Change settings with setup (op settings, set: only the keys that change; a list is replaced whole). Areas, identities, tags, pauses, packs, Collections: setup_guide topic "account".'
 	};
@@ -639,7 +671,7 @@ export function readStats(actor: Actor) {
 		measures: st.measures,
 		boards: st.boards.map((b) => ({ ...b, cards: b.cards.map(named) })),
 		habitStatsTabs: Object.fromEntries(Object.entries(st.habitCards).map(([h, cards]) => [habitName(h), { habitId: h, cards: cards.map(named) }])),
-		todayNumbers: Object.fromEntries(Object.entries(st.headlines).map(([h, c]) => [habitName(h), named(c)])),
+		todayNumbers: Object.fromEntries(todayShown(actor.accountId, st.headlines).map(([h, c]) => [habitName(h), named(c)])),
 		boardTemplates: boardSeeds(getPacks(actor.accountId)).map((b) => ({ id: b.id, name: b.name, blurb: b.blurb })),
 		next: 'Change it with setup (op stats, change: one Stats change; op measure for measures). setup_guide topic "stats" has the shapes; analysis_options lists sources, measures, splits and buckets.'
 	};

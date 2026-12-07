@@ -6,7 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, habitIdentity, metric, task } from '../db/schema';
 import { createAccount } from '../auth';
-import { getSettings, saveSettings } from '../settings';
+import { getSettings, getViews, saveSettings, saveViews } from '../settings';
 import { getStats } from '../stats';
 import { pausesOf } from '../pauses';
 import { listAreas } from '../repo/areas';
@@ -255,6 +255,36 @@ describe('setup', () => {
 		expect(views(run('setup_read', { ref: 'views' })).views.map((v) => v.name)).toEqual(['Default']);
 	});
 
+	it('undoes a Today view that hides its headline or asks for what is due, kept as no number and every habit', () => {
+		const was = getViews(me);
+		const state = { ...was.defaults.today, hide: ['headline'], status: 'due' };
+		const a = setup([{ op: 'view', change: { op: 'update', page: 'today', view: 'default', state } }, { op: 'view', change: { op: 'save', page: 'today', name: 'No number', state } }], { apply: true });
+		const now = getViews(me);
+		expect(now.defaults.today).toMatchObject({ num: 'none', status: 'all' });
+		expect(now.defaults.today?.hide).not.toContain('headline');
+		expect(now.saved.find((s) => s.name === 'No number')?.state).toMatchObject({ num: 'none', status: 'all' });
+		const u = run('setup_undo', { undo: a.undo }) as unknown as { kept?: string[] };
+		expect(u.kept ?? []).toEqual([]);
+		expect(getViews(me)).toEqual(was);
+	});
+
+	it('undoes a view change made with the delete of an Area it was kept to', () => {
+		const added = setup([{ op: 'area', area: 'Undo Fitness' }, { op: 'area', area: 'Undo Learning' }], { apply: true });
+		const was = getViews(me);
+		const a = setup(
+			[
+				{ op: 'view', change: { op: 'update', page: 'today', view: 'default', state: { ...was.defaults.today, areas: ['Undo Fitness', 'Undo Learning'] } } },
+				{ op: 'area', area: 'Undo Fitness', delete: true }
+			],
+			{ apply: true }
+		);
+		expect(getViews(me).defaults.today?.areas).toHaveLength(1);
+		const u = run('setup_undo', { undo: a.undo }) as unknown as { kept?: string[] };
+		expect(u.kept ?? []).toEqual([]);
+		expect(getViews(me)).toEqual(was);
+		run('setup_undo', { undo: added.undo });
+	});
+
 	it('needs edit access and a key that sees every habit', () => {
 		const reader: Actor = { ...app, scopes: new Set(['read']) };
 		fails(() => runAction(reader, 'setup', { changes: [{ op: 'archive', habit: 'Running' }] }), 'forbidden', /edit/);
@@ -281,6 +311,24 @@ describe('setup', () => {
 
 describe('setup: the account', () => {
 	const stats = () => getStats(me);
+
+	it('makes a Task from a type whose options carry numbers, keeping each number with its option, as the editor does', () => {
+		const types = getSettings(me).taskTypes ?? [];
+		saveSettings(me, {
+			taskTypes: [...types, { key: 'user-mood', name: 'Mood', description: '', restTimerEnabled: false, metrics: [{ name: 'How', type: 'choice', unit: '', repeats: false, step: null, better: 'less', choices: [{ name: 'Good', score: 1 }, { name: 'Bad', score: 5 }] }] }]
+		});
+		const a = setup([{ op: 'add_task', task: { name: 'Feeling', type: 'Mood' } }], { apply: true });
+		const how = getTaskForm(me, taskNamed('Feeling')!.id)!.metrics[0];
+		const byName = Object.fromEntries(how.choices.map((c) => [c.name, how.scores[c.id]]));
+		expect(byName).toEqual({ Good: 1, Bad: 5 });
+		expect(how.better).toBe('less');
+		// Options sent with short keys keep their numbers too, and by name as before.
+		setup([{ op: 'add_task', task: { name: 'Feeling keys', metrics: [{ name: 'How', type: 'choice', choices: [{ id: 'g', name: 'Good' }, { id: 'b', name: 'Bad' }], scores: { g: 2, Bad: 4 } }] } }], { apply: true });
+		const keyed = getTaskForm(me, taskNamed('Feeling keys')!.id)!.metrics[0];
+		expect(Object.fromEntries(keyed.choices.map((c) => [c.name, keyed.scores[c.id]]))).toEqual({ Good: 2, Bad: 4 });
+		run('setup_undo', { undo: a.undo });
+		saveSettings(me, { taskTypes: types });
+	});
 
 	it('adds a measure, a board with a card and a number on Today, and undo takes them away', () => {
 		const ex = EXAMPLES.filter((e) => e.changes.some((c) => c.op === 'measure' || c.op === 'stats')).flatMap((e) => e.changes as unknown[]);
@@ -329,6 +377,63 @@ describe('setup: the account', () => {
 		fails(() => run('setup_undo', { undo: a.undo }), 'conflict', /already undone/);
 		expect(stats().measures).toEqual([]);
 		expect(stats().boards.some((b) => b.name === 'Running')).toBe(false);
+	});
+
+	it('a number for Today takes the place of the one picked in the row, reads only what Today shows, and undo puts it back', () => {
+		const running = habitNamed('Running')!.id;
+		const rowNum = () => getViews(me).today.headlineFor[running];
+		const pickInRow = (k: 'total' | 'streak') => {
+			const v = getViews(me);
+			saveViews(me, { ...v, today: { ...v.today, headlineFor: { ...v.today.headlineFor, [running]: k } } });
+		};
+		const shown = () => (run('setup_read', { ref: 'stats' }) as unknown as { todayNumbers: Record<string, unknown> }).todayNumbers;
+		pickInRow('total');
+		const a = setup([{ op: 'stats', change: { op: 'headline', habit: 'Running', card: { title: 'Runs this week', source: 'outcomes', combine: 'count', range: 'week' } } }], { apply: true });
+		expect(rowNum()).toBeUndefined();
+		expect(Object.keys(shown())).toContain('Running');
+		// Picked in the row since: Today shows that one, so it isn't read as on Today.
+		pickInRow('streak');
+		expect(Object.keys(shown())).not.toContain('Running');
+		expect((run('setup_undo', { undo: a.undo }) as unknown as { kept: string[] }).kept[0]).toMatch(/picked again since/);
+		expect(rowNum()).toBe('streak');
+		// Undone with nothing picked since: the row's own number is back.
+		const v = getViews(me);
+		const { [running]: _, ...rest } = v.today.headlineFor;
+		saveViews(me, { ...v, today: { ...v.today, headlineFor: rest } });
+		pickInRow('total');
+		const b = setup([{ op: 'stats', change: { op: 'headline', habit: 'Running', card: null } }], { apply: true });
+		expect(rowNum()).toBeUndefined();
+		expect((run('setup_undo', { undo: b.undo }) as unknown as { kept: string[] }).kept).toEqual([]);
+		expect(rowNum()).toBe('total');
+		const w = getViews(me);
+		const { [running]: __, ...left } = w.today.headlineFor;
+		saveViews(me, { ...w, today: { ...w.today, headlineFor: left } });
+	});
+
+	it('finds the measure on the list by name when a turned-off one has the same name', () => {
+		const add = (formula: string) => setup([{ op: 'measure', set: { name: 'Stride', formula } }], { apply: true });
+		const a = add('[Distance]');
+		const first = stats().measures.find((m) => m.name === 'Stride')!.id;
+		const c = setup([{ op: 'stats', change: { op: 'card.save', where: { habit: 'Running' }, card: { title: 'Stride', source: 'task', task: 'Run', measure: 'Stride', combine: 'sum' } } }], { apply: true });
+		const off = setup([{ op: 'measure', measure: 'Stride', delete: true }], { apply: true });
+		expect(stats().measures.find((m) => m.id === first)!.off).toBe(true);
+
+		// Its name is free while it is off: a new Stride is made, and its name finds the new one, not the old.
+		const b = add('[Distance] / [Time]');
+		const second = stats().measures.find((m) => m.name === 'Stride' && !m.off)!.id;
+		expect(second).not.toBe(first);
+		const u = setup([{ op: 'measure', measure: 'stride', set: { unit: 'km/min' } }], { apply: true });
+		expect(stats().measures.find((m) => m.id === second)!.unit).toBe('km/min');
+		expect(stats().measures.find((m) => m.id === first)!.unit).toBe('');
+		const c2 = setup([{ op: 'stats', change: { op: 'card.save', where: { habit: 'Running' }, card: { title: 'Stride now', source: 'task', task: 'Run', measure: 'Stride', combine: 'sum' } } }], { apply: true });
+		const running = habitNamed('Running')!.id;
+		expect(stats().habitCards[running].find((x) => x.title === 'Stride now')!.perLog).toBe(`custom:${second}`);
+		// By its id, the turned-off one is still found.
+		const byId = setup([{ op: 'measure', measure: first, set: { unit: 'old' } }]);
+		expect(byId.summary[0]).toMatch(/^Change the measure “Stride”: unit/);
+
+		for (const x of [c2, u, b, off, c, a]) expect((run('setup_undo', { undo: x.undo }) as unknown as { kept: string[] }).kept).toEqual([]);
+		expect(stats().measures).toEqual([]);
 	});
 
 	it("reads one Task's field when a field card names the Task, not every field of that name", () => {

@@ -23,13 +23,14 @@ Each unit has a **±** step, how much − and + change a number on the log scree
 Open a kind under **Settings → Units**:
 
 - **Shown in** is the unit the kind is added up in. Volume and estimated 1RM use Weight's, and so do new Tasks made from the Strength type and templates from the [Gallery](templates.md#the-gallery). It doesn't change existing fields: each keeps its own unit.
-- **+ Unit** adds one and asks how many of the kind's base it is ("1 duck = 1.2 kg"). Fields in it convert everywhere at once.
+- **+ Unit** adds one and asks how many of the unit the others are counted in it is ("1 duck = 1.2 kg"). Fields in it convert everywhere at once. Under each kind, one line says what **=** and **±** mean.
+- **Other words for these units** (under each kind) lists what else a unit is written as, such as kilos for kg. Press a word to take it off, or type one in **+ Word**; a word that already means another unit is refused. **Count the others in** a unit makes it the one the **=** boxes count in; every unit is worth what it was.
 - **Renaming** a unit renames it on the fields that use it. The old word still means it.
-- **×** takes a unit off your list. If fields use it they keep it, and it still converts there; if none do, it is gone.
+- **×** takes a unit off your list. If fields use it they keep it, and it still converts there; if none do, it is gone. One kept for its fields is named under its kind, with **Put back**; so is a kind kept the same way, under the list.
 - **+ Kind** makes a kind of your own. Its units convert into each other and into nothing else. A kind with one unit never converts.
 - **Time** can't be deleted, and neither can its s, min and h: the clocks need them. You can add to it.
 
-Two units can't have the same name. Every change has Undo.
+Two units can't have the same name. A kind with a name and no unit yet stays on the page, and the line says it needs a unit. Every change has Undo.
 
 ## Change a unit
 

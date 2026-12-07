@@ -45,12 +45,13 @@ export function matchesFilter(t: TaskSummary, f: CollectionFilter): boolean {
 	return f.tags.length > 0 || !!f.areaId || !!f.text;
 }
 
-/** Task ids in a Collection, including its sub-Collections. */
+/** Task ids in a Collection, including its sub-Collections: only those among `tasks`, so an archived or deleted one left out there isn't counted. */
 export function collectionTasks(c: CollectionRow, all: CollectionRow[], tasks: TaskSummary[]): Set<string> {
 	const ids = new Set<string>();
+	const listed = new Set(tasks.map((t) => t.id));
 	const add = (x: CollectionRow) => {
 		if (x.filter) for (const t of tasks) if (matchesFilter(t, x.filter)) ids.add(t.id);
-		for (const id of x.taskIds) ids.add(id);
+		for (const id of x.taskIds) if (listed.has(id)) ids.add(id);
 	};
 	add(c);
 	for (const child of all.filter((x) => x.parentId === c.id)) add(child);
@@ -113,12 +114,37 @@ export function deleteCollection(accountId: string, id: string) {
 	});
 }
 
-/** Put a deleted Collection back with its id, its hand-picked Tasks that are still there, and the Collections that were inside it. */
+/**
+ * Put a deleted Collection back with its id, its hand-picked Tasks that are still there, and the Collections that were inside it.
+ * What comes back can come from the page, so it is checked as a save is: the parent must be this account's own top-level
+ * Collection, nesting stays one level deep, and nothing is linked unless the Collection with that id is this account's.
+ */
 export function restoreCollection(accountId: string, c: CollectionRow, children: string[]) {
 	db.transaction((tx) => {
-		tx.insert(collection).values({ id: c.id, accountId, name: c.name, parentId: c.parentId, filter: c.filter }).onConflictDoNothing().run();
+		const mine = (id: string) => and(eq(collection.id, id), eq(collection.accountId, accountId));
+		// Only top-level Collections of this account, with none inside them, can go back inside it.
+		const top = [...new Set(children)].filter((id) => id !== c.id);
+		const movable = top.length
+			? tx
+					.select({ id: collection.id })
+					.from(collection)
+					.where(and(eq(collection.accountId, accountId), inArray(collection.id, top), isNull(collection.parentId)))
+					.all()
+					.map((x) => x.id)
+					.filter((id) => !tx.select({ id: collection.id }).from(collection).where(eq(collection.parentId, id)).get())
+			: [];
+		let parentId = c.parentId;
+		if (parentId) {
+			const p = tx.select({ id: collection.id }).from(collection).where(and(mine(parentId), isNull(collection.parentId))).get();
+			// A Collection with others inside can't sit inside another.
+			if (!p || p.id === c.id || movable.length) parentId = null;
+		}
+		tx.insert(collection).values({ id: c.id, accountId, name: c.name, parentId, filter: c.filter }).onConflictDoNothing().run();
+		if (!tx.select({ id: collection.id }).from(collection).where(mine(c.id)).get()) return;
 		const own = c.taskIds.length ? tx.select({ id: task.id }).from(task).where(and(eq(task.accountId, accountId), inArray(task.id, c.taskIds))).all() : [];
 		for (const t of own) tx.insert(collectionTask).values({ collectionId: c.id, taskId: t.id }).onConflictDoNothing().run();
-		if (children.length) tx.update(collection).set({ parentId: c.id }).where(and(eq(collection.accountId, accountId), inArray(collection.id, children), isNull(collection.parentId))).run();
+		// It may be back inside another by now (it was there already); then nothing moves inside it.
+		const back = tx.select({ parentId: collection.parentId }).from(collection).where(mine(c.id)).get();
+		if (movable.length && !back?.parentId) tx.update(collection).set({ parentId: c.id }).where(and(eq(collection.accountId, accountId), inArray(collection.id, movable))).run();
 	});
 }

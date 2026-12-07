@@ -19,8 +19,11 @@ import { feelingsUsed, habitLogged } from '#lib/server/history.ts';
 import { identityFor, listIdentities } from '#lib/server/repo/identities.ts';
 import { listTagNames, listTasks, saveTask } from '#lib/server/repo/tasks.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
-import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, saveSettings } from '#lib/server/settings.ts';
-import { userToday } from '#lib/server/today.ts';
+import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, pinnable, setPinned } from '#lib/server/settings.ts';
+import { previewRaise, raiseFor, userToday } from '#lib/server/today.ts';
+import { raiseTargets } from '#lib/server/day-plan.ts';
+import { withSnapshot } from '#lib/server/snapshot.ts';
+import { appActor } from '#lib/server/core/actor.ts';
 import { ownedHabit } from '#lib/server/owned.ts';
 import { deviceTarget } from '#lib/server/notify.ts';
 import { trash } from '#lib/server/trash.ts';
@@ -33,7 +36,9 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { metric, occurrence, pause, slot, taskPart, variant } from '#lib/server/db/schema.ts';
 import { isGroup, variantsIn, type Schedule } from '#lib/engine/schedule.ts';
+import { nextVariantName } from '#lib/ui/schedule.ts';
 import { descendants } from '#lib/engine/tree.ts';
+import { fitsIn, kindOf } from '#lib/detail/sections.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Numeric Metrics per Task, so Slots can set targets for each level. */
@@ -66,6 +71,13 @@ function repeatingTasks(taskIds: string[]): string[] {
 				.map((m) => m.taskId)
 		)
 	];
+}
+
+/** The raise Today suggests for a habit now, or null: only for a habit that is judged and not archived, as Today shows it. */
+function raiseOf(accountId: string, id: string) {
+	const h = ownedHabit(accountId, id);
+	if (!h || h.archived || h.deleteAfter || h.direction !== 'build' || h.scoring === 'track') return null;
+	return raiseFor(h);
 }
 
 const blank = (today: string): HabitForm => ({
@@ -106,18 +118,34 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 	const source = isNew && from ? getHabitForm(accountId, from) : null;
 	const loaded = isNew ? (source ? copyHabitForm(source) : blank(userToday(accountId, cookies.get('tz')))) : getHabitForm(accountId, params.id);
 	if (!loaded) error(404, 'Habit not found');
+	// A copy made the other way round (a habit with logs can't switch between build and break): what can't apply goes.
+	const direction = url.searchParams.get('direction');
+	if (source && (direction === 'build' || direction === 'break')) loaded.direction = direction;
 	// Old data may break a conflict rule; fix it with each rule's winner and say what changed.
 	const { form, fixed } = checkHabitForm(loaded, { resolve: true });
+	/** Made from the start page as a group or a routine: a holder of habits. */
+	const makeAsked = url.searchParams.get('make');
+	const make = isNew && !source && (makeAsked === 'group' || makeAsked === 'routine') ? makeAsked : null;
 	if (isNew) {
 		form.startDate = userToday(accountId, cookies.get('tz'));
 		const area = url.searchParams.get('area');
 		if (area && !source) form.areaId = area;
+		if (make === 'group') form.schedule = { kind: 'group', target: null, minimum: null };
 	}
 	// New habits first ask how to start, unless the user turned that off or already chose.
 	const asked = url.searchParams.get('mode');
 	const mode: 'choose' | 'guided' | 'full' =
-		!isNew || source ? 'full' : asked === 'guided' || asked === 'full' ? asked : settings.guidedSetup ? 'choose' : 'full';
-	const tasks = listTasks(accountId).map(({ id, name }) => ({ id, name }));
+		!isNew || source || make ? 'full' : asked === 'guided' || asked === 'full' ? asked : settings.guidedSetup ? 'choose' : 'full';
+	const library = listTasks(accountId);
+	const tasks = library.map(({ id, name }) => ({ id, name }));
+	// Made from a Task (?task=, as its "Use it in a new habit" asks): that Task fills the first Slot, and names the habit
+	// until it is given a name of its own. Not for a copy, nor a group or a routine, which hold habits instead.
+	const fromTask = isNew && !source && !make ? tasks.find((t) => t.id === url.searchParams.get('task')) : undefined;
+	if (fromTask) {
+		const variantId = randomUUID();
+		form.variants = [{ id: variantId, name: nextVariantName([]), slots: [{ id: randomUUID(), taskId: fromTask.id, fillRule: null, sets: null, targets: {}, minTargets: {}, stretchTargets: {} }] }];
+		form.name ||= fromTask.name;
+	}
 	const allHabits = listHabits(accountId);
 	// Habits this one can sit in: groups, and routines (a habit with a schedule and no Tasks of
 	// its own). Not itself, nor one inside it. Its current parent stays listed even when
@@ -140,17 +168,33 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 			name,
 			archived,
 			startDate,
+			/** How many habits sit in it now: a habit with none is a routine only once one does. */
+			holds: withArchived.filter((c) => c.parentId === id && !c.archived).length,
 			/** A routine has days of its own, so a habit inside it can follow them. */
 			routine: !isGroup(schedule),
 			/** Its days bring up more than one of its Variants, so a habit inside with its own rotation can drift from it. */
 			rotates: !isGroup(schedule) && variantsIn(schedule as Schedule).length > 1,
 			variants: isGroup(schedule) ? [] : db.select({ id: variant.id, name: variant.name }).from(variant).where(and(eq(variant.habitId, id), eq(variant.archived, false))).orderBy(asc(variant.sortOrder)).all()
-		}));
+		}))
+		// The ones that hold habits already come first.
+		.sort((a, b) => Number(b.holds > 0) - Number(a.holds > 0));
+	// Made from a group's or routine's page (+ New habit inside): it starts inside it, following a routine's days. Only
+	// what can sit there: a group never goes in a routine, and a habit to break or a tracker in neither.
+	const holder = isNew ? groups.find((g) => g.id === url.searchParams.get('parent') && !g.archived) : undefined;
+	if (holder && fitsIn(kindOf(form), holder)) {
+		form.parentId = holder.id;
+		if (holder.routine) form.schedule = { kind: 'follow', variantId: form.variants[0]?.id ?? '', on: null };
+	}
+	// The habits above this one: none of them can go inside it.
+	const above = new Set<string>();
+	for (let up = form.parentId; up && !above.has(up); up = withArchived.find((x) => x.id === up)?.parentId ?? null) above.add(up);
 	return {
 		id: params.id,
 		isNew,
 		mode,
 		copiedFrom: source?.name ?? null,
+		/** Made from this Task: it is in the first Slot. */
+		fromTask: fromTask ?? null,
 		habit: form,
 		fixed,
 		tasks,
@@ -166,10 +210,26 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 			)
 		],
 		tags: listTagNames(accountId),
-		habits: allHabits.filter((x) => x.id !== params.id).map(({ id, name, direction }) => ({ id, name, direction })),
+		/** Each Library Task's tags and their levels, so a fill rule can say how many it matches. */
+		taskTags: library.map((t) => ({ tags: Object.fromEntries(t.tags.map((x) => [x.name, x.level])) })),
+		/** Each with its kind, so the start page copies into a group or routine only what can sit in it. */
+		habits: allHabits.filter((x) => x.id !== params.id).map((x) => ({ id: x.id, name: x.name, direction: x.direction, kind: kindOf(x) })),
 		groups,
 		/** For a group or routine: the habits inside it. */
 		inside: isNew ? [] : withArchived.filter((x) => x.parentId === params.id).map(({ id, name, archived }) => ({ id, name, archived })),
+		/**
+		 * Habits that could be put inside this one from its page (the move checks again): build habits that are judged,
+		 * not already in it, not above it, and no group into a routine.
+		 */
+		movable: isNew
+			? []
+			: allHabits
+					.filter((x) => x.direction === 'build' && x.scoring !== 'track' && x.id !== params.id && x.parentId !== params.id && !above.has(x.id) && (isGroup(loaded.schedule) || !isGroup(x.schedule)))
+					.map(({ id, name, parentId }) => ({ id, name, parentId, in: parentId ? (withArchived.find((p) => p.id === parentId)?.name ?? null) : null })),
+		/** Made as a group or a routine from the start page. */
+		make,
+		/** Just made (as a group or a routine, or ''): the page says so, with the next steps. */
+		justAdded: isNew ? null : url.searchParams.get('added'),
 		/** A habit with its own logs can't become a group: a group's days come from the habits inside it. */
 		ownLogs: !isNew && !isGroup(loaded.schedule) && habitLogged(params.id),
 		identities: listIdentities(accountId),
@@ -180,6 +240,8 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 		hidden: getViews(accountId).hidden,
 		pinned: !isNew && settings.pinned.includes(params.id),
 		archived: !isNew && !!ownedHabit(accountId, params.id)?.archived,
+		/** The raise Today suggests now, if any: the Raise targets line answers it too (Today's /?/raise and /?/notYet). */
+		raise: isNew ? null : raiseOf(accountId, params.id),
 		/** Deleted: when it goes for good. Until then it can be put back. */
 		deleteAfter: isNew ? null : (ownedHabit(accountId, params.id)?.deleteAfter?.getTime() ?? null),
 		pauses: isNew
@@ -228,15 +290,14 @@ export const actions: Actions = {
 		const r = saveHabitChecked(accountId, params.id === 'new' ? null : params.id, json, userToday(accountId, cookies.get('tz')), applies);
 		if ('notFound' in r) error(404, 'Habit not found');
 		if ('error' in r) return fail(400, { error: r.error });
-		const { id, name } = r;
-		// Home screen shortcut, kept in Settings so the manifest can list it.
+		const { id } = r;
+		// Home screen shortcut, kept in Settings so the manifest can list it, by the same rule as every pin. A box left as
+		// it was changes nothing, so a habit waiting for room takes none by being saved.
 		const pin = (json as { pinned?: unknown }).pinned;
-		if (typeof pin === 'boolean') {
-			const s = getSettings(accountId);
-			const rest = s.pinned.filter((x) => x !== id);
-			saveSettings(accountId, { pinned: pin ? [...rest, id].slice(-4) : rest });
-		}
-		redirect(303, params.id === 'new' ? `/habits?added=${encodeURIComponent(name)}` : '/habits');
+		if (typeof pin === 'boolean' && pin !== getSettings(accountId).pinned.includes(id) && (!pin || pinnable(accountId, id))) setPinned(accountId, id, pin);
+		// A new one opens on its own page, where the rest of it can be set, with what to do next.
+		const made = (json as { make?: unknown }).make;
+		redirect(303, params.id === 'new' ? `/habits/${id}?added=${made === 'group' || made === 'routine' ? made : ''}` : '/habits');
 	},
 	/** Make a Task from inside the editor, from a Task type. Returns it so a Slot can use it. */
 	quickTask: async ({ request, locals }) => {
@@ -274,6 +335,22 @@ export const actions: Actions = {
 			}
 		};
 	},
+	/**
+	 * Raise targets now, by the habit's own step, without waiting for Today to suggest it: one raise, the same as
+	 * accepting a suggestion (Target and Stretch in every Slot; past logs keep what they aimed for), with its Undo.
+	 */
+	raiseNow: ({ locals, params, cookies }) => {
+		const accountId = locals.account!.id;
+		const h = ownedHabit(accountId, params.id);
+		if (!h) error(404);
+		if (!h.progression) return fail(400, { error: 'Targets aren’t raised: set how much to raise them by first.' });
+		const variants = db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, h.id), eq(variant.archived, false))).all();
+		const raised = previewRaise(h.progression, variants.map((v) => v.id));
+		if (!raised.length) return fail(400, { error: 'Targets aren’t raised: no Task under What you do has a number target yet.' });
+		const tz = cookies.get('tz');
+		const { undo } = withSnapshot(accountId, h.id, () => raiseTargets(appActor(accountId, tz), h, userToday(accountId, tz)));
+		return { raised, undo };
+	},
 	/** Identity created from inside the editor; the page adds it to the Habit. */
 	identity: async ({ request, locals }) => {
 		const statement = String((await request.formData()).get('statement') ?? '').trim().slice(0, 120);
@@ -285,11 +362,14 @@ export const actions: Actions = {
 		const h = ownedHabit(locals.account!.id, params.id);
 		if (!h) error(404);
 		const r = addPause(locals.account!.id, h.id, String(f.get('start') ?? ''), String(f.get('end') ?? ''), String(f.get('note') ?? ''), userToday(locals.account!.id, cookies.get('tz')));
-		if ('error' in r) return fail(400, { pauseError: 'Pick a start and an end date.' });
-		return { paused: true };
+		if ('error' in r) return fail(400, { error: r.error });
+		return { paused: r.id };
 	},
+	/** Take a pause away. Returns what it was, so its Undo can put it back. */
 	unpause: async ({ request, locals, cookies }) => {
-		removePause(locals.account!.id, String((await request.formData()).get('id') ?? ''), userToday(locals.account!.id, cookies.get('tz')));
+		const p = removePause(locals.account!.id, String((await request.formData()).get('id') ?? ''), userToday(locals.account!.id, cookies.get('tz')));
+		if (!p) return fail(404, { error: 'That pause is gone already.' });
+		return { unpaused: { start: p.start, end: p.end, note: p.note ?? '' } };
 	},
 	archive: ({ locals, params, cookies }) => {
 		archiveHabit(locals.account!.id, params.id, userToday(locals.account!.id, cookies.get('tz')));

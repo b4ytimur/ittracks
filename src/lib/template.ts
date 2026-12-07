@@ -8,6 +8,7 @@ import {
 	bundleForm,
 	costForm,
 	fillRule,
+	friendlyIssue,
 	levelsForm,
 	progressionForm,
 	rewardForm,
@@ -723,6 +724,57 @@ export function applyAnswers(tpl: TemplateFile, answers: TemplateAnswers): Templ
 	return out;
 }
 
+/** The Area picked on a template's page for its own suggestion, by name, when it isn't one of yours yet. */
+export const SUGGESTED_AREA = 'suggested';
+
+/** What a person changed about a template's Tasks before adding it: new names by key, and the keys left out. */
+export interface TaskChanges {
+	names?: Record<string, string>;
+	skip?: string[];
+}
+
+/** The Tasks a Slot names, and the Tasks inside those, at any depth. */
+function usedTasks(tpl: TemplateFile): Set<string> {
+	const byKey = new Map(tpl.tasks.map((t) => [t.key, t]));
+	const seen = new Set<string>();
+	const walk = (k: string) => {
+		if (seen.has(k) || !byKey.has(k)) return;
+		seen.add(k);
+		for (const p of byKey.get(k)!.parts) if ('task' in p) walk(p.task);
+	};
+	for (const h of [tpl.habit, ...tpl.children]) for (const v of h.variants) for (const s of v.slots) if (s.task) walk(s.task);
+	return seen;
+}
+
+/**
+ * The template with its Tasks renamed and some left out, as changed on its page before adding. A Task left out goes
+ * from every Slot and from the Tasks it sits in, and so do the Tasks inside it that nothing else uses. A Task no Slot
+ * names (one an auto-filled slot picks from the Library) stays unless it is left out itself. A starting number whose
+ * fields have all gone is no longer asked.
+ */
+export function changeTasks(tpl: TemplateFile, changes: TaskChanges): TemplateFile {
+	const out: TemplateFile = structuredClone(tpl);
+	for (const t of out.tasks) {
+		const name = changes.names?.[t.key]?.trim().slice(0, 120);
+		if (name) t.name = name;
+	}
+	const skip = new Set((changes.skip ?? []).filter((k) => out.tasks.some((t) => t.key === k)));
+	if (!skip.size) return out;
+	const before = usedTasks(out);
+	for (const h of [out.habit, ...out.children]) for (const v of h.variants) v.slots = v.slots.filter((sl) => !sl.task || !skip.has(sl.task));
+	for (const t of out.tasks) t.parts = t.parts.filter((p) => !('task' in p) || !skip.has(p.task));
+	out.tasks = out.tasks.filter((t) => !skip.has(t.key));
+	const after = usedTasks(out);
+	out.tasks = out.tasks.filter((t) => !before.has(t.key) || after.has(t.key));
+	const fields = new Set(out.tasks.flatMap((t) => t.metrics.map((m) => m.key)));
+	out.questions = out.questions.flatMap((q): TemplateFile['questions'] => {
+		if (q.kind !== 'number') return [q];
+		const metrics = q.metrics.filter((m) => fields.has(m));
+		return metrics.length ? [{ ...q, metrics }] : [];
+	});
+	return out;
+}
+
 /** Why a file can't be added, in words, or the template in it. Nothing is added by looking. */
 export function checkTemplate(text: string): { ok: true; tpl: TemplateFile } | { ok: false; why: string } {
 	if (text.length > 1_000_000) return { ok: false, why: 'That file is too large for a template. A whole backup is restored in Settings.' };
@@ -738,5 +790,8 @@ export function checkTemplate(text: string): { ok: true; tpl: TemplateFile } | {
 	const p = templateFile.safeParse(json);
 	if (p.success) return { ok: true, tpl: p.data };
 	const at = p.error.issues[0];
-	return { ok: false, why: `That template is broken${at?.path.length ? ` at ${at.path.join(' › ')}` : ''}. Nothing was changed.` };
+	return {
+		ok: false,
+		why: `That template is broken${at?.path.length ? ` at ${at.path.join(' › ')}` : ''}${at ? `: ${friendlyIssue(at).replace(/\.$/, '')}` : ''}. Nothing was changed. Ask whoever made it for the file again, or make the habit by hand.`
+	};
 }

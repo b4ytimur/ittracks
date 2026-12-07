@@ -6,7 +6,9 @@ Habits, Tasks, logs and slips can each have notes. Every note is plain Markdown,
 
 - A habit's **Notes**: why it matters, the plan, links.
 - A Task's notes show as **How to** on its log screen.
-- A log's note sits at the bottom of the log screen.
+- A log's note sits at the bottom of the log screen. For a habit with nothing to fill in, **⋯ → Add a note…** on Today opens it, while it is due and once it is done.
+- A routine's own note, for the day as a whole, sits at the end of its log; each habit inside keeps its own.
+- A slip's note: **Add a note** in the slip form on Today. **Change**, in the day's list of slips (in the break habit's **⋯**), edits it later.
 
 For safety, raw HTML is off, only web, mail and in-app links are kept, and images show as links. Notes from a shared template can't run code or load tracking pixels.
 
@@ -33,7 +35,7 @@ The journal is **History** with **Notes only** on: everything you wrote, by day,
 
 ## The day note
 
-**Settings → Day note** adds one free note per day to Today and the day page. It has no streak.
+**Settings → Day note** adds one free note per day to Today and to a past day. It has no streak, and it saves itself as you type, also offline. While it is off, **Add a day note** at the end of Today turns it on, with **Undo**.
 
 ## Export to Obsidian
 

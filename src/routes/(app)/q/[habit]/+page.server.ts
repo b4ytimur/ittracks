@@ -51,6 +51,9 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 		if (out.needsInput && out.occurrenceId) redirect(303, `/log/${out.occurrenceId}?quick`);
 		// Already done: say so instead of offering an Undo that would wipe that log.
 		if ((out.result as { already?: boolean }).already) return answer({ kind: 'already', text: out.message, occurrence: out.occurrenceId ?? undefined });
+		// A slip's Undo takes it out again.
+		const slipId = (out.result as { slipId?: string }).slipId;
+		if (slipId) return answer({ kind: 'did', text: out.message, slip: slipId });
 		// Undo after a one-tap done also clears what it logged; after adding a value it only reopens.
 		return answer({ kind: 'did', text: out.message, occurrence: out.occurrenceId ?? undefined, clear: p.value === null });
 	}

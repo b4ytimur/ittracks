@@ -11,16 +11,23 @@ Build habits can sit inside other habits. This is optional: most habits stand al
 
 Each habit inside keeps its own log, streak and Stats. The holder adds a streak of its own on top. Only build habits can sit inside another habit.
 
+## Make one
+
+**Habits → New habit → Make a group or routine**, then **A group** or **A routine**. Either opens the full editor: a group's **Days** read **From the habits inside it (a group)**; a routine has days of its own, and its rule (**On its days, judged from the habits inside**) stands there from the start, counting once habits are inside. Once saved, its page offers **+ New habit inside**.
+
+Any habit with days of its own and no Tasks can become a routine: its **Days** line has **Put habits inside this one**.
+
 ## Put a habit inside another
 
-- In the habit's editor, pick the holder under **Inside**. The list shows **Groups** and **Routines** separately.
+- On the group's or routine's page, under **Days**: pick one under **A habit to put inside** and press **Put inside**. It moves from today on, with **Undo** in the band. **+ New habit inside** makes a new habit already inside it; inside a routine it follows the routine's days to begin with.
+- In the habit's page, pick the holder under **Inside**. The list shows **Groups**, **Routines** and **Habits with no Tasks, to make a routine**, each saying how many habits it holds; the ones that hold habits come first.
 - Or, on the Habits page in **my order**, drag the habit's ⠿ under a group or routine and sideways to the right to put it inside. Sideways to the left takes it out. Or tap its ⠿ and choose **Put inside** or **Take out of**. See [Habits](views-and-edit-mode.md#habits).
 
 A habit with past days counts in its new holder **from today on**, unless you say otherwise. Under **Inside** in the editor, choose **Past days too**; on the Habits page, press **Past days too** beside the move's Undo. Then all its days count in the holder, as if it had always been there. A group that starts later than the habit reaches back to the habit's start (Started on moves back, as **Start from this day** does). A routine keeps its own start, since its days are its own plan. **Undo** puts it back to from today on.
 
 ## Groups
 
-Make a habit and set **How often** to **From the habits inside it (a group)**. A group has no Tasks of its own.
+Make one as above, or set a habit's **How often** to **From the habits inside it (a group)**. A group has no Tasks of its own.
 
 Choose when a day is done:
 
@@ -33,7 +40,7 @@ Groups can sit inside other groups, but not inside routines. Moving a habit into
 
 ## Routines
 
-A routine is a build habit with its own schedule and no Tasks of its own. Make one by creating a habit with a schedule and nothing under **What you do**, then put habits inside it.
+A routine is a build habit with its own schedule and no Tasks of its own. Make one as above, or put habits inside a habit with a schedule and nothing under **What you do**.
 
 ### Habits inside a routine
 
@@ -57,7 +64,7 @@ When the routine's days change (a schedule change to past days too, a past log t
 
 On Today, a routine shows the habits inside it.
 
-- **Start** opens the routine's log: the habits inside that are due, in order. One is open, the rest are a line each. **Done** marks the open one and goes to the next; a habit with Tasks says **Open its log**, and Finish there comes back here. **Skip** is in its ⋯. The ⋯ at the top has **Mark the rest done** (every open habit gets its one tap; one that needs values, or whose time today is still ahead, stays open) and **Skip the rest**. The band's Undo puts back exactly what that marked. Leave and come back: the first one still to do is open.
+- **Start** opens the routine's log: the habits inside that are due, in order. One is open, the rest are a line each. **Done** marks the open one and goes to the next; a habit with Tasks says **Open its log**, and Finish there comes back here. **Skip** is in its ⋯. The ⋯ at the top has **Mark the rest done** (every open habit gets its one tap; one that needs values, or whose time today is still ahead, stays open) and **Skip the rest**. The band's Undo puts back exactly what that marked. Leave and come back: the first one still to do is open. At the end, **Note** is the routine's own note, for the day as a whole; it saves itself a moment after you stop typing, and each habit inside keeps its own note on its log.
 - **Done** on the routine marks every habit inside that is due done. **Skip** skips them. This works on [past days](logging.md#log-a-past-day) too.
 - A habit inside whose time today is still ahead stays due: its cue time, or the start of its part of the day. At 5 AM, **Done** on Evening medicines leaves Evening Lisinopril (20:00) open and says "Evening Lisinopril waits for 20:00." The routine stays open until it is done. On a past day every time has come, so Done marks them all.
 - **Undo** on the routine opens again only the habits its own Done or Skip marked, and takes away what that one tap filled in. A habit you logged on its own stays as it is. A routine that is done only because every habit inside it was logged on its own has no Undo: undo those habits instead.

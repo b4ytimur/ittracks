@@ -2,17 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { starterGroupings } from '#lib/groupings.ts';
 import { STARTER_KINDS } from '#lib/units.ts';
 import { FEATURES } from '#lib/views.ts';
-import { FEATURE_HIDES, matches, settingGroups, type Now } from './lines';
+import { ELSEWHERE, FEATURE_HIDES, matches, MAX_PINS, menuNames, settingGroups, type Now } from './lines';
 
 const now: Now = {
 	today: '2026-11-25',
 	username: 'me',
 	dayStart: null,
 	ranges: [],
+	areas: [],
+	pinned: [],
 	vacations: [],
 	pastDays: null,
 	nudgeYesterday: true,
 	dayNote: false,
+	hints: [],
 	journalOff: false,
 	guidedSetup: true,
 	units: STARTER_KINDS,
@@ -76,6 +79,35 @@ describe('the words of a setting', () => {
 		const backup = { ...now.backup, copies: [copy('automatic', '2026-11-25T00:00:00Z'), copy('before-restore', '2026-11-24T00:00:00Z'), copy('before-restore', '2026-11-23T00:00:00Z')] };
 		expect(words('backups', { backup })).toBe('Off. 2 other copies.');
 		expect(words('backups')).toBe('Off.');
+	});
+	it('Areas and the app icon’s menu are lines of their own, not places elsewhere', () => {
+		expect(words('areas')).toBe('None yet.');
+		expect(words('areas', { areas: [{ name: 'Home' }, { name: 'Work' }] })).toBe('Home, Work.');
+		expect(words('shortcuts')).toBe('None yet.');
+		expect(words('shortcuts', { pinned: ['Read', 'Walk'] })).toBe('Read, Walk.');
+		// A habit to break is offered too, and its shortcut logs a slip.
+		expect(settingGroups(now).flatMap((g) => g.lines).find((l) => l.id === 'shortcuts')!.says).toMatch(/to break logs a slip/);
+		expect(ELSEWHERE.map((e) => e.label)).not.toContain('Areas');
+		expect(ELSEWHERE.map((e) => e.label)).not.toContain('App icon shortcuts');
+		const areas = settingGroups(now).flatMap((g) => g.lines).find((l) => l.id === 'areas')!;
+		for (const q of ['color', 'colour', 'icon', 'emoji', 'order']) expect(matches(q, areas.label, areas.words, areas.says, areas.also), q).toBe(true);
+	});
+	it('names everything the app icon’s menu holds, in its order, and only what it holds', () => {
+		const habits = [
+			{ id: 'w', name: 'Walk' },
+			{ id: 'g', name: 'Evening routine' },
+			{ id: 's', name: 'Snacking' },
+			{ id: 'r', name: 'Read' },
+			{ id: 'x', name: 'Stretch' }
+		];
+		// A group pinned before (the assistant may have) is named; one archived (not among the live habits) holds no place.
+		expect(menuNames(['s', 'gone', 'g', 'w'], habits)).toEqual(['Snacking', 'Evening routine', 'Walk']);
+		// Back from the archive with the menu full: off the menu until there is room.
+		expect(menuNames(['w', 'g', 's', 'r', 'x'], habits)).toHaveLength(MAX_PINS);
+		expect(menuNames(['w', 'g', 's', 'r', 'x'], habits)).not.toContain('Stretch');
+	});
+	it('a custom number of past days is said as it is', () => {
+		expect(words('past', { pastDays: 14, nudgeYesterday: false })).toBe('Up to 14 days back.');
 	});
 	it('finds a line by every word typed, in any order', () => {
 		expect(matches('back DAYS', 'Logging past days', 'Up to a week back')).toBe(true);

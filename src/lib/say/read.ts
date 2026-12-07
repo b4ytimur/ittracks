@@ -1,6 +1,8 @@
 // What someone wants to track, as they would say it: "practise scales 10 minutes every weekday in the
-// evening". Reads a name, an amount, how often and when. What it doesn't understand stays in the name:
-// nothing typed is lost. Units come from the account; nothing here knows a kind of tracking.
+// evening". Reads a name, an amount, how often and when, and whether it is something to do, to keep track
+// of ("track my mood") or to stop ("less phone in bed"). What it doesn't understand, or reads but can't use
+// (a time for something to stop), stays in the name: nothing typed is lost. Units come from the account;
+// nothing here knows a kind of tracking.
 import type { UnitTable } from '../units';
 
 export type Days = { kind: 'every'; every: number } | { kind: 'days'; days: number[] } | { kind: 'times'; times: number; period: 'week' | 'month' };
@@ -15,6 +17,8 @@ export interface Said {
 	time: string | null;
 	/** Something to stop. */
 	stop: boolean;
+	/** Something to keep track of: a number logged, nothing done or missed. */
+	track?: boolean;
 }
 
 // Monday is 0, as everywhere in the app.
@@ -57,12 +61,17 @@ const tidy = (s: string) =>
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Words that belong to what was taken out and mean nothing on their own. */
-const LOOSE_END = /(?:\s+(?:for|of|at|on|in|um|am|von|für|à|etwa|about|per|pro|je))+$/iu;
+const LOOSE_END = /(?:\s+(?:for|of|at|on|um|am|von|für|à|etwa|about|per|pro|je))+$/iu;
 const LOOSE_START = /^(?:(?:for|of|at|on|um|am|von|für|à|etwa|about|to)\s+)+/iu;
+
+/** Said as something to stop: first ("less phone in bed", "kein Zucker"), or last ("Rauchen aufhören", "naschen nicht mehr"). */
+const STOP_FIRST = /^\s*(?:i want to |ich (?:will|möchte) )?(?:stop|quit|give up|no more|avoid|don['’]?t|do not|less|fewer|cut (?:down|back) on|aufhören (?:mit|zu)|schluss mit|kein(?:e|en)?|nicht mehr|weniger|verzicht auf|no)(?= )/iu;
+const STOP_LAST = / (?:aufhören|abgewöhnen|aufgeben) *$/iu;
+const STOP_NOT = / nicht mehr(?= |$)/iu;
 
 export function readHabit(text: string, units: UnitTable): Said {
 	let rest = ` ${text.replace(/[“”"„]/g, '').replace(/\s+/g, ' ').trim()} `;
-	const out: Said = { name: '', amount: null, unit: null, days: { kind: 'every', every: 1 }, part: null, time: null, stop: false };
+	const out: Said = { name: '', amount: null, unit: null, days: { kind: 'every', every: 1 }, part: null, time: null, stop: false, track: false };
 	/** Take the first match out of what is left. */
 	const take = (re: RegExp): RegExpExecArray | null => {
 		const m = re.exec(rest);
@@ -74,15 +83,25 @@ export function readHabit(text: string, units: UnitTable): Said {
 	const times = (n: string, period: string): void => void (out.days = { kind: 'times', times: Math.min(31, Math.max(1, Math.round(num(n)))), period: /mon/i.test(period) ? 'month' : 'week' });
 	let m: RegExpExecArray | null;
 	const PER = '(?:a|per|each|every|pro|die|in der|im|jede)';
-	if ((m = take(word(`(${NUM}) ?(?:x|×|times?|mal|days?|tage?) ?${PER} (week|month|woche|monat)`)))) times(m[1], m[2]);
+	const ONCE: Record<string, number> = { once: 1, einmal: 1, twice: 2, zweimal: 2, thrice: 3, dreimal: 3, viermal: 4, fünfmal: 5, sechsmal: 6 };
+	/** "3 times a day": every day, done that many times. */
+	let perDay = 0;
+	/** Its words, for the name when the times aren't what is counted. */
+	let perDaySaid = '';
+	if ((m = take(word(`(${NUM}) ?(?:x|×|times|mal) ?(?:a|per|each|every|pro|am|jeden) (?:day|tag)`)))) perDay = Math.min(99, Math.max(1, Math.round(num(m[1]))));
+	else if ((m = take(word(`(once|twice|thrice|einmal|zweimal|dreimal|viermal|fünfmal|sechsmal) (?:a|per|each|every|pro|am|jeden) (?:day|tag)`)))) perDay = ONCE[m[1].toLowerCase()];
+	if (perDay) {
+		out.days = { kind: 'every', every: 1 };
+		perDaySaid = m![0].trim();
+	} else if ((m = take(word(`(${NUM}) ?(?:x|×|times?|mal|days?|tage?) ?${PER} (week|month|woche|monat)`)))) times(m[1], m[2]);
 	else if ((m = take(word(`(once|twice|thrice|einmal|zweimal|dreimal|viermal|fünfmal|sechsmal) ${PER} (week|month|woche|monat)`))))
-		times(String({ once: 1, einmal: 1, twice: 2, zweimal: 2, thrice: 3, dreimal: 3, viermal: 4, fünfmal: 5, sechsmal: 6 }[m[1].toLowerCase()]), m[2]);
+		times(String(ONCE[m[1].toLowerCase()]), m[2]);
 	else if ((m = take(word(`(?:every|alle) (${NUM}) (?:days|tage)`)))) out.days = { kind: 'every', every: Math.min(365, Math.max(1, Math.round(num(m[1])))) };
 	else if (take(word('every (?:other|second) day|jeden zweiten tag'))) out.days = { kind: 'every', every: 2 };
 	else if (take(word('every (?:other|second) week|jede zweite woche'))) out.days = { kind: 'every', every: 14 };
 	else if (take(word('(?:on |every |each )?(?:weekdays?|workdays?|working days?)|werktags|an (?:werktagen|wochentagen)|unter der woche'))) out.days = { kind: 'days', days: WORKDAYS };
 	else if (take(word('(?:on |at |every )?(?:the )?weekends?|(?:am|jedes) wochenende'))) out.days = { kind: 'days', days: WEEKEND };
-	else if (take(word('every ?day|each day|daily|jeden tag|täglich'))) out.days = { kind: 'every', every: 1 };
+	else if (take(word('every ?day|(?:a|per|each) day|daily|jeden tag|pro tag|am tag|täglich'))) out.days = { kind: 'every', every: 1 };
 	else {
 		// Named days: "on Mon, Wed and Fri", "montags", "every Sunday". The two-letter ones only in a list or after a word that asks for a day.
 		const one = DAY_WORDS.map(([w]) => w).join('|');
@@ -97,14 +116,28 @@ export function readHabit(text: string, units: UnitTable): Said {
 				if (d) days.add(d[1]);
 			}
 			out.days = { kind: 'days', days: [...days].sort() };
-		} else if (take(word('weekly|once a week|wöchentlich|jede woche|every week'))) out.days = { kind: 'times', times: 1, period: 'week' };
-		else if (take(word('monthly|every month|monatlich|jeden monat'))) out.days = { kind: 'times', times: 1, period: 'month' };
+		} else if (take(word('weekly|once a week|(?:a|per|each|every) week|wöchentlich|jede woche|pro woche'))) out.days = { kind: 'times', times: 1, period: 'week' };
+		else if (take(word('monthly|(?:a|per|each|every) month|monatlich|jeden monat|pro monat|im monat'))) out.days = { kind: 'times', times: 1, period: 'month' };
 	}
 
 	// ----- when -----
-	if ((m = take(/(?<![\p{L}\d])(?:at|um|gegen|@) (\d{1,2})(?:[:.](\d{2}))? ?(am|pm|uhr)?(?![\p{L}\d])/iu))) {
-		const h = (Number(m[1]) % 24) + (/pm/i.test(m[3] ?? '') && Number(m[1]) < 12 ? 12 : 0) - (/am/i.test(m[3] ?? '') && Number(m[1]) === 12 ? 12 : 0);
-		out.time = `${String(h).padStart(2, '0')}:${m[2] ?? '00'}`;
+	const clock = (hour: string, min: string | undefined, half: string | undefined): string => {
+		const h = (Number(hour) % 24) + (/pm/i.test(half ?? '') && Number(hour) < 12 ? 12 : 0) - (/am/i.test(half ?? '') && Number(hour) === 12 ? 12 : 0);
+		return `${String(h).padStart(2, '0')}:${min ?? '00'}`;
+	};
+	/** A time read without "at", for the name if the line turns out to be something to stop, which has no time. */
+	let bareSaid = '';
+	if ((m = take(/(?<![\p{L}\d])(?:at|um|gegen|@) (\d{1,2})(?:[:.](\d{2}))? ?(am|pm|uhr)?(?![\p{L}\d])/iu))) out.time = clock(m[1], m[2], m[3]);
+	else if (![STOP_FIRST, STOP_LAST, STOP_NOT].some((re) => re.test(rest))) {
+		// A time said without "at": "7:30", "7am", "by 23:00", "after 9pm". Only a clock that can be: 7 am, not 20 am; a number alone stays an amount.
+		const bare = /(?<![\p{L}\d.,:])(?:(?:by|before|until|after|bis|vor|nach|ab) )?(\d{1,2})(?::([0-5]\d)(?: ?(am|pm|uhr))?| ?(am|pm|uhr)(?! (?:morgen|abend|mittag|nachmittag|vormittag|tag|wochenende)))(?![\p{L}\d])/iu;
+		const b = bare.exec(rest);
+		const half = b && (b[3] ?? b[4]);
+		if (b && Number(b[1]) <= (half && !/uhr/i.test(half) ? 12 : 23) && !(half && !/uhr/i.test(half) && Number(b[1]) === 0)) {
+			take(bare);
+			out.time = clock(b[1], b[2], half ?? undefined);
+			bareSaid = b[0].trim();
+		}
 	}
 	for (const [src, part] of PARTS) {
 		if (!take(word(src))) continue;
@@ -114,14 +147,25 @@ export function readHabit(text: string, units: UnitTable): Said {
 	take(word('today|heute'));
 
 	// ----- something to stop -----
-	if ((m = take(/^\s*(?:i want to |ich (?:will|möchte) )?(?:stop|quit|give up|no more|avoid|don['’]?t|do not|aufhören (?:mit|zu)|schluss mit|kein(?:e|en)?|nicht mehr|verzicht auf|no)(?= )/iu))) out.stop = true;
-	else if ((m = take(/ (?:aufhören|abgewöhnen|aufgeben) ?$/iu))) out.stop = true;
-	else if ((m = take(/ nicht mehr(?= |$)/iu))) out.stop = true;
-	else take(/^\s*(?:i want to|i['’]d like to|track|log|ich (?:will|möchte))(?= )/iu);
+	if (take(STOP_FIRST) || take(STOP_LAST) || take(STOP_NOT)) {
+		out.stop = true;
+		// Only known to be one once the rest was read ("Rauchen aufhören" with a time after it): the time goes back in the name.
+		if (bareSaid) {
+			rest = `${rest} ${bareSaid} `;
+			out.time = null;
+		}
+	}
+	// ----- something to keep track of -----
+	else if (take(/^\s*(?:i want to |i['’]d like to |ich (?:will|möchte) )?(?:keep track of|keep a log of|track|log|measure)(?= )/iu) || take(/ (?:tracken|erfassen|messen|aufzeichnen) ?$/iu)) {
+		out.track = true;
+		take(/^\s*(?:my|mein(?:e|en)?)(?= )/iu);
+	} else take(/^\s*(?:i want to|i['’]d like to|ich (?:will|möchte))(?= )/iu);
 
 	// ----- how much -----
+	// "Track my mood 1-10": a scale stays in the name, and is not a number to reach.
+	const scale = out.track && /(?<![\p{L}\d.,])\d+ ?(?:-|–|to|bis) ?\d+(?![\p{L}\d])/iu.test(rest);
 	if (!out.stop) {
-		const all = [...rest.matchAll(new RegExp(`(?<![\\p{L}\\d.,])(${NUM})(?:( ?)(\\p{L}[\\p{L}%°/]*))?(?![\\p{L}\\d])`, 'giu'))];
+		const all = scale ? [] : [...rest.matchAll(new RegExp(`(?<![\\p{L}\\d.,])(${NUM})(?:( ?)(\\p{L}[\\p{L}%°/]*))?(?![\\p{L}\\d])`, 'giu'))];
 		// A number with a unit you have wins over one with a plain word.
 		const pick = all.find((x) => x[3] && units.find(x[3])) ?? all.find((x) => x[3] || /^\d/.test(x[1])) ?? null;
 		if (pick) {
@@ -140,7 +184,23 @@ export function readHabit(text: string, units: UnitTable): Said {
 			else rest = out.unit ?? pick[0];
 			if (!Number.isFinite(out.amount) || out.amount <= 0) out.amount = out.unit = null;
 		}
+		// "Log 8 glasses of water": a number to reach is a habit to do, with that amount.
+		if (out.track && out.amount !== null) out.track = false;
+		// "Take vitamins 3 times a day": done three times, every day.
+		if (perDay > 1 && out.amount === null && !out.track) {
+			out.amount = perDay;
+			out.unit = 'times';
+			perDaySaid = '';
+		}
+		// "Track weight in kg": the unit, with no number yet.
+		if (out.track && !out.unit && (m = / in (\p{L}+) *$/iu.exec(rest)) && units.find(m[1])) {
+			out.unit = units.find(m[1])!.name;
+			rest = rest.slice(0, m.index);
+		}
 	}
+
+	// "Practise piano 30 minutes 3 times a day": the minutes are what is counted, so the times stay in the name.
+	if (perDay > 1 && perDaySaid) rest = `${rest} ${perDaySaid} `;
 
 	const name = tidy(tidy(rest).replace(LOOSE_END, '').replace(LOOSE_START, ''));
 	out.name = upper((name || tidy(text)).slice(0, 120));
@@ -162,4 +222,10 @@ export function daysWords(d: Days): string {
 }
 export const partWords = (s: Pick<Said, 'part' | 'time'>): string => (s.time ? `at ${s.time}` : s.part === 'Night' ? 'at night' : s.part ? `in the ${s.part.toLowerCase()}` : 'any time');
 export const amountWords = (s: Pick<Said, 'amount' | 'unit'>): string => (s.amount === null ? 'just done' : `${s.amount}${s.unit ? ` ${s.unit}` : ''}`);
-export const sayWords = (s: Said): string => (s.stop ? `${s.name} · to stop` : [s.name, amountWords(s), daysWords(s.days), partWords(s)].join(' · '));
+/** What kind of habit it is, as the read-back says it. */
+export type Kind = 'do' | 'track' | 'stop';
+export const kindOf = (s: Pick<Said, 'stop' | 'track'>): Kind => (s.stop ? 'stop' : s.track ? 'track' : 'do');
+export const KIND_WORDS: Record<Kind, string> = { do: 'to do', track: 'to keep track of', stop: 'to stop' };
+/** The line read back. A tracker has no amount, but asks on its days and at its time as a habit does. */
+export const sayWords = (s: Said): string =>
+	s.stop ? `${s.name} · to stop` : [s.name, s.track ? `to keep track of${s.unit ? ` in ${s.unit}` : ''}` : amountWords(s), daysWords(s.days), partWords(s)].join(' · ');

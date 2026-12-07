@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, countDistinct, eq, inArray, isNull, max } from 'drizzle-orm';
 import { db } from '../db';
 import { collection, collectionTask, entry, habit, metric, occurrence, slot, tag, task, taskPart, taskTag, variant } from '../db/schema';
-import { name as nameRule, type PartForm, type TaskForm } from '#lib/forms.ts';
+import { name as nameRule, rowWords, type MetricForm, type PartForm, type TaskForm } from '#lib/forms.ts';
 import { checkParts, edgesOf } from '#lib/engine/parts.ts';
 import { descendants } from '#lib/engine/tree.ts';
 import { checkTaskPast, type TaskPast } from '#lib/rules/task.ts';
@@ -65,14 +65,81 @@ export function listTasks(accountId: string, opts: { archived?: boolean; /** Als
 	}));
 }
 
+/** Every tag's name, once: two spelt the same but for case (from before a Task matched them so) show as the first. */
 export function listTagNames(accountId: string): string[] {
+	const seen = new Set<string>();
 	return db
 		.select({ name: tag.name })
 		.from(tag)
 		.where(eq(tag.accountId, accountId))
 		.orderBy(asc(tag.name))
 		.all()
-		.map((t) => t.name);
+		.map((t) => t.name)
+		.filter((n) => !seen.has(n.toLowerCase()) && !!seen.add(n.toLowerCase()));
+}
+
+/**
+ * The tag a Task's tag of this name links to: the one spelt exactly so, else one spelt the same but for case, so
+ * "core" on a Task joins "Core" instead of making a second tag. Null when there is none yet.
+ */
+export function findTag<T extends { name: string }>(tags: readonly T[], name: string): T | null {
+	const low = name.trim().toLowerCase();
+	return tags.find((t) => t.name === name.trim()) ?? tags.find((t) => t.name.toLowerCase() === low) ?? null;
+}
+
+/** A new Task with only a name: no fields, nothing inside it, and a new Task's own words for its rows. */
+export const blankTask = (name = ''): TaskForm => ({
+	name,
+	notes: '',
+	restTimerEnabled: false,
+	restTimerSeconds: 90,
+	...rowWords(),
+	tags: [],
+	metrics: [],
+	parts: [],
+	areaId: null,
+	collectionIds: []
+});
+
+/** A Metric row as the editor has it. */
+const metricFormOf = (m: typeof metric.$inferSelect): MetricForm => ({
+	id: m.id,
+	name: m.name,
+	type: m.type,
+	unit: m.unit ?? '',
+	repeats: m.repeats,
+	times: m.times,
+	better: m.better,
+	sameDay: m.sameDay,
+	// Archived options stay with past logs; the editor offers the rest.
+	choices: activeOptions(m.choices).map(({ id, name }) => ({ id, name })),
+	prefill: m.prefill,
+	step: m.step,
+	required: m.required,
+	quick: m.quick,
+	long: m.long,
+	starter: m.starter ?? '',
+	prompts: m.prompts ?? [],
+	promptOrder: m.promptOrder,
+	scores: Object.fromEntries(Object.entries(m.scores ?? {}).filter(([k]) => activeOptions(m.choices).some((o) => o.id === k)))
+});
+
+/**
+ * Fields taken off a Task that still have logged values, so they were archived: History and Stats keep them, and the
+ * Task's page can put one back as it was. Put back, it is saved like any field, with this id.
+ */
+export function archivedFields(accountId: string, taskId: string): MetricForm[] {
+	const owned = db.select({ id: task.id }).from(task).where(and(eq(task.id, taskId), eq(task.accountId, accountId))).get();
+	if (!owned) return [];
+	const logged = taskLogged(taskId).metrics;
+	return db
+		.select()
+		.from(metric)
+		.where(and(eq(metric.taskId, taskId), eq(metric.archived, true)))
+		.orderBy(asc(metric.sortOrder))
+		.all()
+		.filter((m) => logged.has(m.id))
+		.map(metricFormOf);
 }
 
 /** A Task as the editor needs it, or null if it is not this account's. */
@@ -98,27 +165,7 @@ export function getTaskForm(accountId: string, id: string): TaskForm | null {
 			.where(and(eq(metric.taskId, id), eq(metric.archived, false)))
 			.orderBy(asc(metric.sortOrder))
 			.all()
-			.map((m) => ({
-				id: m.id,
-				name: m.name,
-				type: m.type,
-				unit: m.unit ?? '',
-				repeats: m.repeats,
-				times: m.times,
-				better: m.better,
-				sameDay: m.sameDay,
-				// Archived options stay with past logs; the editor offers the rest.
-				choices: activeOptions(m.choices).map(({ id, name }) => ({ id, name })),
-				prefill: m.prefill,
-				step: m.step,
-				required: m.required,
-				quick: m.quick,
-				long: m.long,
-				starter: m.starter ?? '',
-				prompts: m.prompts ?? [],
-				promptOrder: m.promptOrder,
-				scores: Object.fromEntries(Object.entries(m.scores ?? {}).filter(([k]) => activeOptions(m.choices).some((o) => o.id === k)))
-			})),
+			.map(metricFormOf),
 		parts: partsOfTask(id),
 		areaId: t.areaId,
 		collectionIds: db
@@ -228,7 +275,10 @@ export function libraryForParts(accountId: string, selfId: string | null): PartC
  */
 export function checkTaskEdit(accountId: string, id: string, f: TaskForm, units: Record<string, UnitChoice> = {}): TaskPast | null {
 	const before = getTaskForm(accountId, id);
-	return before ? checkTaskPast(before, f, taskLogged(id), getUnits(accountId), units) : null;
+	if (!before) return null;
+	// An archived field put back is checked against what it was, so its logged values keep their kind and unit.
+	const back = archivedFields(accountId, id).filter((m) => f.metrics.some((x) => x.id === m.id));
+	return checkTaskPast({ ...before, metrics: [...before.metrics, ...back] }, f, taskLogged(id), getUnits(accountId), units);
 }
 
 /**
@@ -303,20 +353,18 @@ export function saveTask(
 			: [];
 		for (const c of picked) tx.insert(collectionTask).values({ collectionId: c.id, taskId }).run();
 
-		// Tags: create any new names, then replace this Task's links.
+		// Tags: create any new names, then replace this Task's links. A name matches a tag in any case, as Settings does.
 		tx.delete(taskTag).where(eq(taskTag.taskId, taskId)).run();
 		const seen = new Set<string>();
+		const tags = f.tags.length ? tx.select().from(tag).where(eq(tag.accountId, accountId)).all() : [];
 		for (const t of f.tags) {
 			const key = t.name.toLowerCase();
 			if (seen.has(key)) continue;
 			seen.add(key);
-			let tagRow = tx
-				.select()
-				.from(tag)
-				.where(and(eq(tag.accountId, accountId), eq(tag.name, t.name)))
-				.get();
+			let tagRow = findTag(tags, t.name);
 			if (!tagRow) {
 				tagRow = tx.insert(tag).values({ id: randomUUID(), accountId, name: t.name }).returning().get();
+				tags.push(tagRow);
 			}
 			tx.insert(taskTag).values({ taskId, tagId: tagRow.id, level: t.level }).run();
 		}

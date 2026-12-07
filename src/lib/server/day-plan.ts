@@ -5,7 +5,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, max, ne, sql } from 'drizzle-orm';
 import { db } from './db';
 import { entry, habit, metric, occurrence, prepTick, slot, task, taskPart, taskTag, variant, type SlotGoals } from './db/schema';
-import { candidates, createOccurrence, ensurePicks } from './today';
+import { candidates, createOccurrence, emptyExtra, ensurePicks, pickForVariant } from './today';
 import { getGroups } from './settings';
 import { keepGoals, stepsOf } from './progress';
 import { raise, type Progression } from '#lib/engine/progression.ts';
@@ -38,8 +38,10 @@ export function startEarly(actor: Actor, habitId: string, variantId: string, tod
 		.get();
 	if (!v) throw new ActionError('not_found', 'No such Variant');
 	const had = db.select().from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, today))).get();
-	if (had) return had;
-	const occ = createOccurrence(actor.accountId, habitId, v.id, today);
+	if (had && !emptyExtra(had)) return had;
+	// A log opened today and left empty becomes the early start, with its Variant.
+	if (had) db.update(occurrence).set({ extra: false, variantId: v.id, picks: pickForVariant(actor.accountId, v.id, had) }).where(eq(occurrence.id, had.id)).run();
+	const occ = had ? db.select().from(occurrence).where(eq(occurrence.id, had.id)).get()! : createOccurrence(actor.accountId, habitId, v.id, today);
 	emit(actor, 'plan.changed', { habitId, date: today, data: { what: 'early', occurrenceId: occ.id, variantId: v.id } });
 	return occ;
 }

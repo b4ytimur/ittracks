@@ -10,7 +10,7 @@ Change many habits, Tasks or days in one go: skip a sick week, pause habits for 
 4. Each row says what will happen to it: a row that changes shows the change, and a row left as it is says why (a reminder needs a time, a group can't be paused). The bar counts what changes and what stays, and **Jump to next** brings the next row that changes into view. Press **Apply N changes**, or **Cancel**.
 5. A message confirms the change with **Undo**.
 
-Undo puts back everything the change did. Items you changed again since are kept as they are now, and the message says how many.
+Undo puts back everything the change did. Items you changed again since are kept as they are now, and the message says how many. While **Select** is on, the bar stands where the message would be, so **Undo the last change** beside **Select all** takes back the latest bulk change, until another one is made or it is undone. Undoing it on the bar takes its message away too; if the undo fails, for example with no connection, both stay so you can try again. The first time you press **Select**, a line on the bar says how it works.
 
 While **Select** is on, a tap ticks a row instead of opening it, the title line stays at the top and its other buttons step aside. **Apply** keeps you in Select, with the rows still ticked. Esc, or a second press of **Select** (on History, **Select days**), leaves. The Journal has no Select, so going there leaves it.
 
@@ -21,7 +21,7 @@ While **Select** is on, a tap ticks a row instead of opening it, the title line 
 | **Skip days** | **From**, **To** | Skips every due day in the range. Days already done stay done, and so do days with something logged (half a dose, a short session): skip one of those on its day if you mean to. Skipping a routine skips the habits inside it too, and the preview lists each of them, ticked or not. A habit with no fixed days (a weekly target, a rotation that waits) only has the days it was due and missed skipped. Days after today are left out: pause those instead. A skip neither adds to nor breaks a streak |
 | **Pause** | **From**, **To**, **Note** | Pauses the habits, as [Pause](schedules.md#pause-and-vacation) in the editor does. Paused days aren't due, and a pause over past days takes back the misses counted for them. Archived habits, groups and habits already paused then are left out |
 | **Archive** | **Archive** or **Bring back** | Archives the habits, as **Archive** on the Habits page does: their days up to today are counted first, and they keep every log. **Bring back** returns them, and days spent in the archive never count as missed. To bring habits back, show archived habits first. A group or routine is archived on its own: the habits inside it stay, and the preview names them |
-| **Area** | An Area, or **No Area** | Moves the habits to that Area from today on; their past days keep the Area they had |
+| **Area** | An Area, or **No Area** | Moves the habits to that Area from today on; their past days keep the Area they had. **+ New Area** beside the list makes one there and picks it, with Undo |
 | **Reminders** | **On** or **Off** | Turns reminders on or off. Habits without a time or part of the day are left as they are |
 | **Streak rule** | **How the streak counts**, and **Misses** and **Per**, or **Over the last N days**, when the rule needs them | Sets the same streak rule on every habit. Break habits are left as they are. Streaks are worked out again from the days logged, and the preview says so. A grace rule with so many misses that the streak can never break is still set, with a warning next to the habit |
 | **Days you don't log** | **Count as missed once the day is over** or **Don't count them: only what you log counts** | As the same choice under Streak in the editor. Not counting them takes away the misses written for days nobody logged; counting them again writes them back. Groups and break habits are left as they are |
@@ -36,9 +36,12 @@ While **Select** is on, a tap ticks a row instead of opening it, the title line 
 
 **Field** (by name, such as "Weight"), **New unit**, **Past values** and **Tasks inside them**:
 
-- **Convert them (60 kg becomes 132.277 lb)**: converts past values and targets. Only between units of one kind (kg and lb, km and mi, min and h).
-- **Keep the numbers (60 kg becomes 60 lb)**.
-- **Tasks inside them**: **Change them too** (the default) also changes the field in the Library Tasks inside the selected Tasks, at any depth, so selecting a workout changes its exercises. **Leave them** changes only the selected Tasks.
+**New unit** suggests another unit of the field's kind, such as lb for a field in kg. Once a unit is typed, each choice under **Past values** says what it does to a value in the field's unit:
+
+- **Convert them**: converts past values and targets, such as "10 kg becomes 22.046 lb". Only between units of one kind (kg and lb, km and mi, min and h); for two that don't convert, the choice says so.
+- **Keep the numbers**: "10 kg becomes 10 lb".
+
+**Tasks inside them**: **Change them too** (the default) also changes the field in the Library Tasks inside the selected Tasks, at any depth, so selecting a workout changes its exercises. **Leave them** changes only the selected Tasks.
 
 Each Task with a field of that name changes once, even when it is both selected and inside another. The preview shows where each one sits, such as "Leg day › Squat › Weight". See [Units](units.md) for what converts.
 

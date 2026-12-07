@@ -14,7 +14,7 @@ function target(page: string): { status: number; location?: string } {
 
 describe('the pages Settings had', () => {
 	it('each goes to a line that exists, or to Set where they act', () => {
-		for (const page of ['account', 'data', 'day', 'editor', 'features', 'integrations', 'journal', 'past-days', 'reminders', 'stats', 'vacation']) {
+		for (const page of ['account', 'data', 'day', 'editor', 'features', 'integrations', 'journal', 'past-days', 'reminders', 'stats', 'vacation', 'areas', 'shortcuts']) {
 			const { status, location } = target(page);
 			expect(status).toBe(307);
 			expect(location).toMatch(/^\/settings#/);

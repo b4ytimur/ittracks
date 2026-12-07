@@ -139,3 +139,19 @@ it('undoing Delete board brings back "Stats opens with this board" when it did, 
 	changeStats(me, { op: 'board.delete', id });
 	changeStats(me, { op: 'board.delete', id: other });
 });
+
+it('a board taken away comes back with its place, so a new board’s Undo keeps a way back to cards added since', () => {
+	const id = changeStats(me, { op: 'board.add', name: 'Added' }).id!;
+	changeStats(me, { op: 'board.patch', id, range: '90d' });
+	changeStats(me, { op: 'open', value: id });
+	const was = getStats(me);
+	const index = was.boards.findIndex((b) => b.id === id);
+	const r = changeStats(me, { op: 'board.delete', id });
+	expect(r.gone).toEqual({ board: was.boards[index], index, open: true });
+	changeStats(me, { op: 'board.restore', ...r.gone! });
+	expect(getStats(me).boards[index]).toEqual(was.boards[index]);
+	expect(getStats(me).open).toBe(id);
+	// Nothing to give back for a board that isn't there.
+	changeStats(me, { op: 'board.delete', id });
+	expect(changeStats(me, { op: 'board.delete', id }).gone).toBeUndefined();
+});
