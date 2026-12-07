@@ -3,7 +3,7 @@
 Settings is one page. Every setting is a line: its name, and in words how it stands now. Press a line to open it where it stands. Under the words is one sentence that says what the setting does, then its controls.
 
 - A change is saved as you leave the control, and the band at the bottom has its **Undo**. There is no Save button. A few things, such as a new password, a new key or a restore from a backup, have a button of their own, and no Undo.
-- A value that can't be saved stays in the box, and the line says why. Nothing is changed until it can.
+- A value that can't be saved stays in the box, and the line says why. Nothing is changed until it can. When ittracks can't be reached, the band says so instead, with **Retry**, so the reason is said once.
 - A setting that changed on another device since you opened the page is never overwritten: the line says so and shows what it is now.
 - The page shows one group at a time, every line in it open. On a wide screen the groups stand beside it; on a phone the page lists the groups, each with how its lines stand, and a group opens as a page of its own.
 - **Find a setting** searches names, words and what a setting does, in every group at once.
@@ -31,7 +31,7 @@ A row that is half made, such as a kind with no unit yet or a grouping with no n
 
 ## App icon shortcuts
 
-**Settings → App icon shortcuts** lists the habits in the installed app's icon menu (long-press the icon), up to four, in the menu's order. Drag one's ⠿ to change the order, **Take out** removes one, and **Add a habit** opens the others and adds the one you press while there is room. A habit to build can be put there, and so can one to break: a tap on it logs a slip. A group can't, since it has nothing of its own to log; one pinned already stays until you take it out. When the menu is full, take one out first. Each change has Undo. On a habit's page, ticking a fifth takes the oldest out.
+**Settings → App icon shortcuts** lists the habits in the installed app's icon menu (long-press the icon), up to four, in the menu's order. Drag one's ⠿ (or tap it for **Move up** and **Move down**) to change the order, **Take out** removes one, and **Add a habit** opens the others and adds the one you press while there is room. A habit to build can be put there, and so can one to break: a tap on it logs a slip. A group can't, since it has nothing of its own to log; one pinned already stays until you take it out. The line's words name every habit in the menu, in its order, a group pinned before included. When the menu is full, take one out first. Each change has Undo. On a habit's page, ticking a fifth takes the oldest out.
 
 A habit in the menu that you archive or delete leaves the menu and holds no place in it, so the next one moves up. It waits under the list, marked **Archived** or **Deleted**, and comes back when the habit does, after the others: with the menu full, it is marked **Not in the menu yet** until you take one out, and never pushes out one you pinned while it was away. **Take out** lets it go, and its Undo puts it back where it was.
 

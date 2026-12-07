@@ -249,31 +249,33 @@
 			<EditableList
 				items={ms.map((m, i) => ({ m, i, k: ks[i] }))}
 				key={(x) => x.k}
-				label={(x) => x.m.name || 'Field'}
+				label={(x) => x.m.name || `field ${x.i + 1}`}
 				layout="bare"
 				ariaLabel="Fields of {t.name}"
 				onmove={(_, order) => moveFields(t, order)}
 			>
 				{#snippet row(x, ctx)}
 					{@const m = x.m}
+					{@const nth = `field ${x.i + 1}`}
+					<!-- Each row's controls are told apart: the name box by its place ("Name of field 2"), the rest by the name in it, or by the place while it has none. -->
 					<div class="se-unit type-field">
 						<span class="slot">{@render ctx.grip?.()}</span>
-						<input value={m.name} maxlength="120" aria-label="Name of the field" placeholder={ex('field', `${t.key}${x.i}`)} onchange={(e) => setField(t, x.k, { name: e.currentTarget.value.trim() })} />
-						<select class="w-text" value={m.type} aria-label="Kind of {m.name || 'the field'}" onchange={(e) => setField(t, x.k, { type: e.currentTarget.value as TaskTypeMetric['type'] })}>
+						<input value={m.name} maxlength="120" aria-label="Name of {nth}" placeholder={ex('field', `${t.key}${x.i}`)} onchange={(e) => setField(t, x.k, { name: e.currentTarget.value.trim() })} />
+						<select class="w-text" value={m.type} aria-label="Kind of {m.name || nth}" onchange={(e) => setField(t, x.k, { type: e.currentTarget.value as TaskTypeMetric['type'] })}>
 							{#each metricTypes as k (k)}<option value={k}>{KIND[k]}</option>{/each}
 						</select>
 						{#if numeric(m)}
-							<input class="w-num" value={m.unit} maxlength="20" aria-label="Unit of {m.name || 'the field'}" placeholder={m.type === 'duration' ? 'min' : ex('unit', t.key)} onchange={(e) => setField(t, x.k, { unit: e.currentTarget.value.trim() })} />
+							<input class="w-num" value={m.unit} maxlength="20" aria-label="Unit of {m.name || nth}" placeholder={m.type === 'duration' ? 'min' : ex('unit', t.key)} onchange={(e) => setField(t, x.k, { unit: e.currentTarget.value.trim() })} />
 						{/if}
 						{#if !(m.type === 'text' && m.long)}
-							<label class="check"><input type="checkbox" class="pick" checked={m.repeats} onchange={(e) => setField(t, x.k, { repeats: e.currentTarget.checked })} /> For each {words(t).rowOne}</label>
+							<label class="check"><input type="checkbox" class="pick" checked={m.repeats} aria-label="For each {words(t).rowOne}: {m.name || nth}" onchange={(e) => setField(t, x.k, { repeats: e.currentTarget.checked })} /> For each {words(t).rowOne}</label>
 						{/if}
 						<!-- The second click of a double click would land on the next field's Remove, which takes this one's place. -->
-						<button type="button" class="quiet se-del" aria-label="Remove {m.name || 'the field'}" onclick={(e) => e.detail < 2 && removeField(t, x.k)}>Remove</button>
+						<button type="button" class="quiet se-del" aria-label="Remove {m.name || nth}" onclick={(e) => e.detail < 2 && removeField(t, x.k)}>Remove</button>
 					</div>
 					{#if m.type === 'choice'}
 						<div class="field type-options">
-							<label class="label" for="to-{t.key}-{x.k}">Options of {m.name || 'the Choice'}, with commas between</label>
+							<label class="label" for="to-{t.key}-{x.k}">Options of {m.name || nth}, with commas between</label>
 							<input id="to-{t.key}-{x.k}" value={(m.choices ?? []).map((c) => c.name).join(', ')} placeholder={ex('optionSet', t.key).replaceAll(' · ', ', ')} onchange={(e) => setField(t, x.k, { choices: optionsFromText(e.currentTarget.value, m.choices) })} />
 						</div>
 					{/if}

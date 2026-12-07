@@ -20,7 +20,7 @@
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import type { Way } from '#lib/ui/MenuButton.svelte';
-	import { dismiss, runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { dismiss, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { enhance } from '#lib/enhance.ts';
 	import { deleteHere, goneAt } from '#lib/undelete.ts';
 	import { noteDefaults, rowWords, type MetricForm, type TaskForm } from '#lib/forms.ts';
@@ -442,13 +442,17 @@
 	 * pressed goes with the old page, so focus goes to the first of `focus`.
 	 */
 	async function startOver(...focus: string[]) {
+		await settle();
+		for (const w of timers.values()) clearTimeout(w);
+		timers.clear();
+		await onreset(Object.keys(opened).filter((k) => opened[k]), focus);
+	}
+	/** Each line's change waiting to be saved is sent, and its answer waited for. */
+	async function settle() {
 		for (let i = 0; i < 3 && (timers.size || underway.size); i++) {
 			flush();
 			await Promise.all(underway.values());
 		}
-		for (const w of timers.values()) clearTimeout(w);
-		timers.clear();
-		await onreset(Object.keys(opened).filter((k) => opened[k]), focus);
 	}
 	function cancelLine(id: string) {
 		Object.assign(t, pick(base, LINES[id].fields));
@@ -506,16 +510,24 @@
 					{ label: 'Delete…', onselect: () => deleteHere('task', data.taskId, t.name, '/library') }
 				]
 	);
-	/** Archive where it stands: the page says so, and Undo in the band brings it back. */
+	/**
+	 * Archive where it stands: what is still being typed is sent first, so its Undo brings the Task back as it was left.
+	 * The page says so, and Undo in the band brings it back. A failure says so in the band, with Retry when no answer came;
+	 * its address is whole, since the band outlives the page.
+	 */
 	async function archiveHere() {
+		await settle();
 		const name = t.name;
-		const r = await runAction('?/archive', {});
-		if (!r.ok) return void showToast(r.error ? `${name} is not archived: ${r.error}.` : `${name} is not archived: the app can’t be reached. Try again.`);
-		await startOver('.titlebar [aria-haspopup="menu"]');
+		const r = await runAction(`/library/${TASK}?/archive`, {});
+		if (!r.ok) return void showError(r.error ? `${name} is not archived: ${r.error}.` : `${name} is not archived: the app can’t be reached. Try again.`, r.error ? undefined : archiveHere);
+		// A Retry pressed in the band on another page, or on another Task, archives it there and leaves that page where it is.
+		if (alive) await startOver('.titlebar [aria-haspopup="menu"]');
+		else await refreshAll();
 		const back = undoWith(`/library/${TASK}?/unarchive`, {});
 		showToast(`Archived ${name}. Its logs are kept.`, async () => {
 			if (!(await back())) return false;
-			await onreset();
+			// The band loads the page again after an Undo; this Task's page starts over only while it is still the one shown.
+			if (alive) await onreset();
 		});
 	}
 	/** Fields whose settings stand open; one just added does. */

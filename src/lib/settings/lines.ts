@@ -67,6 +67,11 @@ export interface Group {
 export const MAX_PINS = 4;
 /** A habit the app icon's menu can take: one its quick link logs, so a habit to break (a tap logs a slip) or a habit to build that isn't a group. */
 export const quickLogs = (h: { direction: string; schedule?: { kind: string } | null }) => h.direction === 'break' || h.schedule?.kind !== 'group';
+/**
+ * The names of what the app icon's menu holds, in its order: every pinned habit that is still there (`habits`, the live
+ * ones), a group pinned before included, up to what the menu holds. An archived or deleted one holds no place.
+ */
+export const menuNames = (pinned: string[], habits: { id: string; name: string }[]) => pinned.flatMap((id) => habits.filter((h) => h.id === id).map((h) => h.name)).slice(0, MAX_PINS);
 
 const count = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 /** " 2 other copies." when copies other than the automatic ones are there. */
@@ -140,7 +145,7 @@ export function settingGroups(s: Now): Group[] {
 			title: 'Look',
 			lines: [
 				{ id: 'startpage', label: 'Start page', words: `${s.startPage}.`, says: 'What opens when you start the app from its icon, a bookmark or the address bar.', also: 'open home' },
-				{ id: 'shortcuts', label: 'App icon shortcuts', words: s.pinned.length ? `${names(s.pinned)}.` : 'None yet.', says: `Up to ${MAX_PINS} habits show when you long-press the installed app’s icon; each opens its quick log.`, also: 'home screen pinned pin long-press manifest quick log' },
+				{ id: 'shortcuts', label: 'App icon shortcuts', words: s.pinned.length ? `${names(s.pinned)}.` : 'None yet.', says: `Up to ${MAX_PINS} habits show when you long-press the installed app’s icon. A habit to build opens its quick log; one to break logs a slip.`, also: 'home screen pinned pin long-press manifest quick log' },
 				{ id: 'hints', label: 'Hints', words: hintWords(s.hints), says: 'One line beside a thing you haven’t used yet, saying what a press does. Each goes for good once you use its thing or press Got it. Examples in empty fields change from visit to visit, so none of them is the right answer.', also: 'tips help tutorial guide onboarding learn explain first time' },
 				{ id: 'features', label: 'Features', words: s.hidden.length ? `${used} in use. Off: ${s.hidden.map(featureName).join(', ')}.` : 'All in use.', says: 'One that is off hides its controls everywhere. What you set in it is kept, and is back when you turn it on.', also: `hide switch off ${Object.values(FEATURES).join(' ')}` }
 			]

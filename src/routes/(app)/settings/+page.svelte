@@ -18,7 +18,7 @@
 	import Copy from '#lib/settings/Copy.svelte';
 	import Groupings from '#lib/settings/Groupings.svelte';
 	import Keys from '#lib/settings/Keys.svelte';
-	import { ELSEWHERE, FEATURE_HIDES, featureName, matches, settingGroups, type Line } from '#lib/settings/lines.ts';
+	import { ELSEWHERE, FEATURE_HIDES, featureName, matches, menuNames, settingGroups, type Line } from '#lib/settings/lines.ts';
 	import LogOut from '#lib/settings/LogOut.svelte';
 	import Measures from '#lib/settings/Measures.svelte';
 	import Packs from '#lib/settings/Packs.svelte';
@@ -43,14 +43,14 @@
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
-	import { viewOp } from '#lib/viewclient.ts';
+	import { because, viewOp, viewTry } from '#lib/viewclient.ts';
 	import { FEATURES, PAGES, PAGE_LABEL, type FeatureKey, type Page } from '#lib/views.ts';
 
 	let { data } = $props();
 
 	const s = $derived(data.settings);
 	const views = $derived(data.views);
-	/** The habits the app icon's menu can hold: those a quick log logs. */
+	/** The habits the app icon's menu can take anew: those a quick log logs. */
 	const quick = $derived(data.habits.filter((h) => h.quick));
 	const groups = $derived(
 		settingGroups({
@@ -58,7 +58,7 @@
 			today: data.today,
 			username: data.username,
 			areas: data.areas,
-			pinned: s.pinned.flatMap((id) => quick.filter((h) => h.id === id).map((h) => h.name)),
+			pinned: menuNames(s.pinned, data.habits),
 			vacations: data.vacations,
 			journalOff: views.hidden.includes('journal'),
 			measures: data.stats.measures,
@@ -140,9 +140,17 @@
 
 	// ----- Saving -----
 	let drawn = $state<Record<string, number>>({});
+	/**
+	 * Why it wasn't saved, said in one place so a screen reader hears it once: the band, with Retry, when sending it
+	 * again may work (no answer), else the line.
+	 */
+	function sayWhy(line: string, why: string, retry?: () => unknown) {
+		if (why && retry) showError(why, retry);
+		problem[line] = retry ? '' : why;
+	}
 	/** It wasn't saved: say why, and show the line's controls as they are saved. */
-	async function failed(line: string, why: string) {
-		problem[line] = why;
+	async function failed(line: string, why: string, retry?: () => unknown) {
+		sayWhy(line, why, retry);
 		const controls = () => [...document.querySelectorAll<HTMLElement>(`#line-${line} > .su-body :is(input, button, select)`)];
 		const at = controls().indexOf(document.activeElement as HTMLElement);
 		drawn[line] = (drawn[line] ?? 0) + 1;
@@ -153,33 +161,30 @@
 	 * Hints back, or off. It waits for the retires under way and saves over what the server holds then, so what this
 	 * tab retired is in the list it saves; this tab forgets its own retires only once the server has that list.
 	 */
-	async function setHints(change: (now: string[]) => string[], said: string) {
+	async function setHints(change: (now: string[]) => string[], done: string) {
 		const was = await hintsHeld();
-		const why = await saveSetting({ hints: change(seenHints()) }, () => ({ hints: was }), said);
-		if (why === NO_ANSWER) showError(why, () => setHints(change, said));
-		if (why) return void failed('hints', why);
+		const why = await saveSetting({ hints: change(seenHints()) }, () => ({ hints: was }), done);
+		if (why) return void failed('hints', why, why === NO_ANSWER ? () => setHints(change, done) : undefined);
 		problem.hints = '';
 		forgetRetired();
 		// Show every hint again goes once none is retired: focus goes to Show hints, not to the page.
 		await tick();
 		if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('#line-hints > .su-body input')?.focus();
 	}
-	async function save(line: string, set: SettingsSet, said: string, renames?: Record<string, string>, unitRenames?: Record<string, string>) {
+	async function save(line: string, set: SettingsSet, done: string, renames?: Record<string, string>, unitRenames?: Record<string, string>) {
 		if (RETIRES[line]) retireHint(RETIRES[line]);
-		const why = await saveSetting(set, () => Object.fromEntries(Object.keys(set).map((k) => [k, data.settings[k as keyof typeof data.settings]])) as SettingsSet, said, renames, unitRenames);
-		if (why === NO_ANSWER) showError(why, () => save(line, set, said, renames, unitRenames));
+		const why = await saveSetting(set, () => Object.fromEntries(Object.keys(set).map((k) => [k, data.settings[k as keyof typeof data.settings]])) as SettingsSet, done, renames, unitRenames);
+		const retry = why === NO_ANSWER ? () => save(line, set, done, renames, unitRenames) : undefined;
 		// These keep what is being typed (Task types: fields waiting for what they need, and the field being added).
-		if (why && !['parts', 'units', 'groupings', 'types'].includes(line)) return void failed(line, why);
-		problem[line] = why;
+		if (why && !['parts', 'units', 'groupings', 'types'].includes(line)) return void failed(line, why, retry);
+		sayWhy(line, why, retry);
 	}
-	async function view(line: string, body: Record<string, unknown>, back: Record<string, unknown>, said: string) {
-		const r = await viewOp({ op: 'patch', ...body });
-		if (!r) {
-			showError(NO_ANSWER, () => view(line, body, back, said));
-			return void failed(line, NO_ANSWER);
-		}
+	async function view(line: string, body: Record<string, unknown>, back: Record<string, unknown>, done: string) {
+		const r = await viewTry({ op: 'patch', ...body });
+		// Only a missing answer goes to the band with Retry; the server's own reason goes to the line.
+		if ('error' in r) return void (r.error ? failed(line, `Not saved${because(r.error)}.`) : failed(line, NO_ANSWER, () => view(line, body, back, done)));
 		problem[line] = '';
-		showToast(said, async () => !!(await viewOp({ op: 'patch', ...back })));
+		showToast(done, async () => !!(await viewOp({ op: 'patch', ...back })));
 		await refreshAll();
 	}
 	function toggle(f: FeatureKey) {

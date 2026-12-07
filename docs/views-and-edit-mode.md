@@ -65,7 +65,7 @@ The sentence at the top of Today is its view: what it shows (everything, what fi
 - **›** after a habit's or tracker's name opens its row. An open row lists each kind of line under it (when and where, the Minimum, treats, reframe lines, jars and savings, identities, suggestions to raise) with **Hide** or **Show**, a hidden one struck. It belongs to the view, so each saved view has its own. Hiding when and where also hides a Breaking habit's if-then plan; a Breaking row's › opens it too, listing its if-then plan, reframe line and identities with **Hide** or **Show**, and shows while this view hides one of them. The number follows the sentence's number word.
 - **Number** in an open row gives that habit a number of its own instead of the view's.
 - On a day with nothing due, Today says so and names the habit due next, with its day.
-- Once you have logged a first habit on Today or put its hint away (or nothing is due), and while Today has no view of its own, a short tour walks through the sentence, the view's name, a row's › and the band. One-line hints follow, one at a time, and go for good once you use their thing or press **Got it** (Settings › Hints brings them back).
+- On today's page (not a past day), once you have logged a first habit or put its hint away (or nothing is due), and while Today has no view of its own, a short tour walks through the sentence, the view's name, a row's › and the band. One-line hints follow, one at a time, and go for good once you use their thing or press **Got it** (Settings › Hints brings them back).
 
 Sections and groups fold, and stay folded. Every count on Today (the count under the title, each section, the days block) counts the habits themselves: a group or routine counts through the habits inside it. A group that is done by its rule while a habit inside is still due stays with what is still to do, so that habit isn't filed under Done.
 
@@ -89,7 +89,7 @@ The Library has no Edit either. A Task's **⋯** holds **Rename**, **Duplicate**
 
 ### Areas
 
-**Settings → Areas** changes them whatever a list is grouped by: rename, colour and icon, order, delete and add, each with Undo. Group Habits or the Library by Area. Each Area's heading has its ⠿ grip, to reorder the Areas, and a **⋯** with **Rename** (its name opens where it stands), **Colour and icon**, and **Delete** (with Undo; nothing in it is deleted). While nothing filters the list, empty Areas show too, and **New Area** at the end adds one, its box showing an example name. **by Area** is offered even before there is an Area, so the first one can be added there; a habit's or Task's Area line has **+ New Area** too.
+**Settings → Areas** changes them whatever a list is grouped by: rename, colour and icon, order, delete and add, each with Undo. Group Habits or the Library by Area. Each Area's heading has its ⠿ grip, to reorder the Areas, and a **⋯** with **Rename** (its name opens where it stands), **Colour and icon**, and **Delete** (with Undo; nothing in it is deleted). While nothing filters the list, empty Areas show too, and **New Area** at the end adds one, its box showing an example name. **by Area** is offered even before there is an Area, so the first one can be added there; a habit's or Task's Area line has **+ New Area** too, and so does the Select bar's Area change. It adds the Area where you are and picks it; when ittracks can't be reached it says so, and the name you typed stays in the box to try again.
 
 Changing a habit's Area counts from today on, like moving it into a group: Stats and History keep its past days in the Area they had, so moving a chore from one person's Area to another's doesn't move the credit for what was done before. The band offers **Past days too** to put every day in the new Area, with an Undo. A bulk Area change also counts from today on.
 
@@ -99,7 +99,7 @@ History has no Edit. Its one other state is **Select days**, in the title line: 
 
 ### Stats
 
-Stats has no Edit. Every card shows its ⠿, a board's tab drags to move the board, and the ⋯ beside the tabs holds **Copy this board** (its copy, with every card, right after it, with Undo), **Rename this board**, **Move…** and **Delete board**. A board's range row ends with **Since a date…**, which opens a date box in place. What a card shows is changed in its own words. See [Stats](stats.md).
+Stats has no Edit. Every card shows its ⠿, a board's tab drags to move the board (or press Alt and the left or right arrow on a focused tab), and the ⋯ beside the tabs holds **Copy this board** (its copy, with every card, right after it, with Undo), **Rename this board**, **Move…** and **Delete board**. A board's range row ends with **Since a date…**, which opens a date box in place. What a card shows is changed in its own words. See [Stats](stats.md).
 
 ## Switch features off
 

@@ -5,7 +5,7 @@
 	// It talks to the same `bulk` action as the API and the MCP server. While Select is on, the bar stands in the band
 	// in place of the change's line, so its head offers "Undo the last change" while the server can take it back.
 	// Undoing it in either place takes the other away.
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import { band, dismissAbout, showToast } from '#lib/toast.svelte.ts';
@@ -155,6 +155,12 @@
 		if (!last.batch) return;
 		const why = await undo(last.batch);
 		if (typeof why === 'string') error = why;
+		// The link goes with the change it took back, which drops focus: it goes to the head's other links beside it, else
+		// to the first action, else to the bar itself, never to the page.
+		await tick();
+		if (document.activeElement && document.activeElement !== document.body) return;
+		const bar = document.querySelector<HTMLElement>('.selbar');
+		(bar?.querySelector<HTMLElement>('.selbar-head button, [data-act]') ?? bar)?.focus();
 	}
 
 	// A new selection or input makes an old preview wrong: ask again, a moment after the last change.
@@ -200,7 +206,7 @@
 </script>
 
 {#snippet bar()}
-	<section class="selbar" aria-label="Change the selected {t.many}">
+	<section class="selbar focus-inset" aria-label="Change the selected {t.many}" tabindex="-1">
 		<p class="selbar-head">
 			<span class="selbar-count num" aria-live="polite">{ids.length ? `${ids.length} selected` : 'None selected'}</span>
 			{#if visible.length && !allShown}<button class="link meta" type="button" onclick={selectAll}>Select all {visible.length}</button>{/if}

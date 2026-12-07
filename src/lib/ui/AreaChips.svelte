@@ -7,6 +7,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { ex } from '#lib/turn.svelte.ts';
+	import { addAreaNamed } from './area-add';
 
 	type Area = { id: string; name: string; icon?: string | null };
 	let {
@@ -45,6 +46,7 @@
 		(chosen ? chips?.querySelector<HTMLElement>('[aria-pressed="true"]') : opener)?.focus();
 	}
 
+	/** Take a new Area back (its Undo). */
 	const send = (body: object) => fetch('/api/areas', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
 
 	async function add() {
@@ -57,10 +59,10 @@
 			return void close(true);
 		}
 		busy = true;
-		const r = await send({ op: 'add', name: n });
-		const a = r?.ok ? ((await r.json().catch(() => null)) as { id: string; existed: boolean } | null) : null;
+		const r = await addAreaNamed(n);
 		busy = false;
-		if (!a?.id) return void (problem = r ? `Couldn’t add ${n}. Try another name.` : `Couldn’t add ${n}: the app can’t be reached. Try again.`);
+		if (!r.ok) return void (problem = r.error);
+		const a = r.area;
 		made = [...made, { id: a.id, name: n }];
 		onadd?.({ id: a.id, name: n });
 		value = a.id;

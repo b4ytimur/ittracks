@@ -41,7 +41,7 @@ export const HABIT_HINTS = {
 	],
 	// The section headings, while their order is as it came.
 	'habit-sections': [
-		'Drag a heading by its grip to put sections in your order, on every habit of this kind.',
+		'Drag a heading by its grip, or tap the grip for Move up and Move down, to order sections on every habit of this kind.',
 		'Move a heading by its grip to put these sections in your own order.',
 		'Tap a heading’s grip to move a section up or down. Every habit of this kind follows.'
 	],

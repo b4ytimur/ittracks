@@ -20,14 +20,14 @@ export const SETTINGS_HINTS = {
 	],
 	'settings-areas': [
 		'Press an Area’s name to rename it, and its ⠿ to move it; Colour and icon opens its swatches.',
-		'Drag an Area’s ⠿ to reorder, press its name to rename it, or add one such as {area} at the end.',
+		'Drag an Area’s ⠿ or tap it for its moves, press its name to rename it, or add one such as {area} at the end.',
 		'Change an Area where it stands: its name, its colour and icon, its place, or Delete with Undo.'
 	],
 	/** Units: a kind of your own. Each kind's own line already says what = and ± are, so this says what it doesn't. */
 	'settings-units-step': [
-		'Press + Kind to make units of your own, such as {unitKind}; they convert into each other and nothing else.',
+		'Press + Kind for units of your own, such as {unitKind}: name the kind and its first unit, then add more with + Unit.',
 		'Make a kind such as {unitKind} with + Kind, then add its units with + Unit.',
-		'Start a kind of your own with + Kind; its units convert into each other once you add them.'
+		'Start a kind of your own with + Kind when none of these fits what you count, such as {unitKind}.'
 	],
 	'settings-groupings-start': [
 		'Make a grouping such as {grouping}, add members such as {member}, then tag a Task with one.',

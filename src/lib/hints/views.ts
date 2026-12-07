@@ -32,7 +32,7 @@ export const VIEWS_HINTS = {
 	'views-nest': [
 		'Drag a habit to the right under a group or routine to put it inside, or tap ⠿ for Put inside.',
 		'Fill a routine: move a habit under it with ⠿ and choose Put inside.',
-		'Put a habit inside the one above it by dragging it a little to the right.'
+		'Put a habit inside the one above it by dragging it a little to the right, or with the right arrow on its ⠿.'
 	],
 	/** Habits: a long list. Gone at the first press of Select. */
 	'views-select': [

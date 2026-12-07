@@ -4,7 +4,7 @@
 	// refused add keeps everything typed.
 	import { ex } from '#lib/turn.svelte.ts';
 	import { onDestroy, untrack, type Snippet } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import type { ActionResult } from '$app/forms';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
@@ -12,7 +12,7 @@
 	import Hint from '#lib/ui/Hint.svelte';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import { enhance } from '#lib/enhance.ts';
-	import { dismiss, runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { dismiss, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { caught, draftOf, found, hasRule, heldTasks, NAME_MAX, problemOf, ruleTag, tasksChange, type CollectionDraft } from './rules';
 	import type { ActionData, PageData } from './$types';
 
@@ -81,6 +81,8 @@
 	let problems = $state<Record<string, string>>({});
 	let saving = $state<Record<string, boolean>>({});
 	const timers = new Map<string, ReturnType<typeof setTimeout>>();
+	/** Each line's save under way, so a delete can wait for it. */
+	const underway = new Map<string, Promise<unknown>>();
 	const said = new Map<string, { entry: number; was: Partial<CollectionDraft> }>();
 
 	async function send(set: Partial<CollectionDraft>) {
@@ -96,7 +98,10 @@
 		if (!change) return;
 		const { set, was } = change;
 		saving[id] = true;
-		const r = await send(set);
+		const sending = send(set);
+		underway.set(id, sending);
+		const r = await sending;
+		underway.delete(id);
 		saving[id] = false;
 		if (!r.ok || !r.data) return void (problems[id] = r.error ? `Not saved: ${r.error}` : 'Not saved: the app can’t be reached. It is tried again when you change something here.');
 		problems[id] = '';
@@ -131,6 +136,13 @@
 		untrack(() => Object.keys(LINES).filter(lineChanged).forEach(wait));
 	});
 	onDestroy(() => [...timers.keys()].forEach((id) => void saveLine(id)));
+	/** Each line's change waiting to be saved is sent, and its answer waited for. */
+	async function settle() {
+		for (let i = 0; i < 3 && (timers.size || underway.size); i++) {
+			await Promise.all(underway.values());
+			await Promise.all([...timers.keys()].map((id) => saveLine(id)));
+		}
+	}
 
 	const words = $derived({
 		name: f.name.trim() || 'No name yet.',
@@ -142,15 +154,22 @@
 			: `Hand-picked: ${pickedHere} ${pickedHere === 1 ? 'Task' : 'Tasks'}.`
 	} as Record<string, string>);
 
-	/** Delete at once; Undo in the band puts it back with its Tasks and the Collections that were inside it. */
+	/**
+	 * Delete at once; Undo in the band puts it back with its Tasks and the Collections that were inside it. What is still
+	 * being typed is sent first, so the Undo brings it back as it was left. A failure says so in the band, with Retry when
+	 * no answer came.
+	 */
 	async function remove() {
+		await settle();
 		const name = base.name;
 		const r = await runAction<{ deleted: unknown; children: string[] }>(`/library/collections/${ID}?/delete`, {});
-		if (!r.ok || !r.data) return void showToast(r.error ? `${name} is not deleted: ${r.error}` : `${name} is not deleted: the app can’t be reached. Try again.`);
+		if (!r.ok || !r.data) return void showError(r.error ? `${name} is not deleted: ${r.error}` : `${name} is not deleted: the app can’t be reached. Try again.`, r.error ? undefined : remove);
 		const payload = JSON.stringify(r.data);
 		[...timers.values()].forEach(clearTimeout);
 		timers.clear();
-		await goto('/library', { refreshAll: true });
+		// A Retry pressed in the band on another page deletes it there, and leaves that page where it is.
+		if (alive) await goto('/library', { refreshAll: true });
+		else await refreshAll();
 		showToast(`Deleted the Collection ${name}. Its Tasks stay in the Library.`, undoWith(`/library/collections/${ID}?/restore`, { payload }));
 	}
 

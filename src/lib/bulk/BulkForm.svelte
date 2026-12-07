@@ -8,6 +8,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { ex, exFill } from '#lib/turn.svelte.ts';
+	import { addAreaNamed } from '#lib/ui/area-add.ts';
 	import { units } from '#lib/units-here.ts';
 	import { askedFields, fieldUnit, unitExample, unitNear, type FieldOption, type FieldSpec, type FieldSources } from './fields';
 
@@ -31,6 +32,7 @@
 	let name = $state('');
 	let problem = $state('');
 	let busy = $state(false);
+	/** Take a new Area back (its Undo). */
 	const send = (body: object) => fetch('/api/areas', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
 	async function openArea(key: string) {
 		adding = key;
@@ -54,10 +56,10 @@
 			return void closeArea(key, true);
 		}
 		busy = true;
-		const r = await send({ op: 'add', name: n });
-		const a = r?.ok ? ((await r.json().catch(() => null)) as { id: string; existed: boolean } | null) : null;
+		const r = await addAreaNamed(n);
 		busy = false;
-		if (!a?.id) return void (problem = r ? `Couldn’t add ${n}. Try another name.` : `Couldn’t add ${n}: the app couldn’t be reached. Try again.`);
+		if (!r.ok) return void (problem = r.error);
+		const a = r.area;
 		made = [...made, { value: a.id, label: n }];
 		values[key] = a.id;
 		// Focus is on the field first, so the band's Undo hands it back there.

@@ -19,7 +19,7 @@ export const STATS_HINTS = {
 	'stats-boards-menu': [
 		'Start a new board from ⋯ beside the tabs: from a template, a copy of this one, or empty.',
 		'Rename, copy, move or delete this board from ⋯ next to its tabs.',
-		'Drag a tab to move its board; ⋯ beside the tabs holds the rest.'
+		'Move a board by dragging its tab, or with Move… in the ⋯ beside the tabs; the same ⋯ holds the rest.'
 	],
 	/** Under Add a card's heading until a card is added. */
 	'stats-add-card': [
