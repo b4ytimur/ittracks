@@ -133,20 +133,20 @@
 		return { ...p, value: Math.max(0, Math.round((p.value + taps * step) * 1000) / 1000) };
 	};
 	/**
-	 * Logs finished offline and still waiting in the outbox count as done here. A +1 waiting leaves its row open, so the
-	 * next tap can be made; the row is done once its waiting taps reach the target, as the server will make it.
+	 * Logs finished or skipped offline and still waiting in the outbox show that here. A +1 waiting leaves its row
+	 * open, so the next tap can be made; the row is done once its waiting taps reach the target, as the server will
+	 * make it.
 	 */
-	const queuedDone = $derived(
-		new Set([
-			...waiting.finished,
-			...data.build.flatMap((b) => {
+	const queuedStatus = $derived(
+		new Map<string, 'done' | 'skipped'>([
+			...[...waiting.finished].map((id): [string, 'done' | 'skipped'] => [id, waiting.skipped.has(id) ? 'skipped' : 'done']),
+			...data.build.flatMap((b): [string, 'done'][] => {
 				const p = b.occurrence && waiting.taps.get(b.occurrence.id) ? shownProgress(b) : null;
-				return p?.kind === 'amount' && !p.less && meets(p.value, p.target, false) ? [b.occurrence!.id] : [];
+				return p?.kind === 'amount' && !p.less && meets(p.value, p.target, false) ? [[b.occurrence!.id, 'done']] : [];
 			})
 		])
 	);
-	const statusOf = (o: { id: string; status: string }): string =>
-		pending[o.id] ?? (queuedDone.has(o.id) && isOpen(o.status) ? 'done' : o.status);
+	const statusOf = (o: { id: string; status: string }): string => pending[o.id] ?? (isOpen(o.status) ? queuedStatus.get(o.id) : undefined) ?? o.status;
 	/** Still to log: due, or on a past day missed (it can be logged after the fact). */
 	const isOpen = (st: string) => st === 'due' || st === 'missed';
 	/** The last minute of a day that starts at `start`: a past day's timeline ends there, all of it past. */
@@ -229,6 +229,7 @@
 	/** +1 from Today: count one more toward the target, with Undo taking that tap back. */
 	const plus = (occurrenceId: string, name: string) =>
 		queueable(`${name}`, {
+			adds: true,
 			// The row counts the tap at once ("5 of 8 glasses") and stays open for the next one.
 			onQueued: () => {
 				const item = data.build.find((b) => b.occurrence?.id === occurrenceId);

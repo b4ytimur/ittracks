@@ -20,7 +20,7 @@ import {
 import { dueOn, historyOn, isFollow, isGroup, nextInRotation, planOn, rollupRuleOf, type Done, type ParentDue, type Schedule } from '#lib/engine/schedule.ts';
 import { followDue, markedBy, parentDueFor, syncParents } from './rollup';
 import { depthOf, parentsEver } from '#lib/engine/tree.ts';
-import { pickTask, type Candidate, type FillRule } from '#lib/engine/fill.ts';
+import { pickTask, seededTie, type Candidate, type FillRule } from '#lib/engine/fill.ts';
 import {
 	daysSinceSlip,
 	describeStreak,
@@ -53,6 +53,7 @@ import { finishAs, progressFor, stepsOf, verdictsFor } from './progress';
 import { isTick } from '#lib/engine/groups.ts';
 import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
+import { occurrenceIdOf } from './ids';
 
 /** Today for an account: its time zone (from the browser, else saved) and day start. */
 export function userToday(accountId: string, tz?: string | undefined): string {
@@ -106,28 +107,41 @@ export function candidates(accountId: string): Candidate[] {
 	}));
 }
 
-/** Pick Tasks for every open Slot of a Variant, never repeating a Task within it. */
-export function pickForVariant(accountId: string, variantId: string): Record<string, string> {
+/**
+ * What a Variant's picks are made from: its Slots, the Library and the Tag groupings. Loaded once, it
+ * picks for any number of days (see fillMisses).
+ */
+function pickerFor(accountId: string, variantId: string): (day: { habitId: string; date: string }) => Record<string, string> {
 	const slots = db
 		.select()
 		.from(slot)
 		.where(eq(slot.variantId, variantId))
 		.orderBy(asc(slot.sortOrder))
 		.all();
-	if (!slots.some((s) => s.fillRule)) return {};
+	if (!slots.some((s) => s.fillRule)) return () => ({});
 	const pool = candidates(accountId);
 	const { rank } = getGroups(accountId);
-	const used = new Set(slots.map((s) => s.taskId).filter((x): x is string => !!x));
-	const picks: Record<string, string> = {};
-	for (const s of slots) {
-		if (!s.fillRule) continue;
-		const id = pickTask(s.fillRule as FillRule, pool, rank, used);
-		if (id) {
-			picks[s.id] = id;
-			used.add(id);
+	return (day) => {
+		const used = new Set(slots.map((s) => s.taskId).filter((x): x is string => !!x));
+		const picks: Record<string, string> = {};
+		for (const s of slots) {
+			if (!s.fillRule) continue;
+			const id = pickTask(s.fillRule as FillRule, pool, rank, used, seededTie(`${day.habitId}|${day.date}|${s.id}`));
+			if (id) {
+				picks[s.id] = id;
+				used.add(id);
+			}
 		}
-	}
-	return picks;
+		return picks;
+	};
+}
+
+/**
+ * Pick Tasks for every open Slot of a Variant, never repeating a Task within it. Ties are broken by the
+ * habit, the day and the Slot, so two copies of the same data pick alike.
+ */
+export function pickForVariant(accountId: string, variantId: string, day: { habitId: string; date: string }): Record<string, string> {
+	return pickerFor(accountId, variantId)(day);
 }
 
 /** What was done or skipped before a date, for the schedule. */
@@ -361,22 +375,22 @@ function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, paus
 	if (!misses.length) return;
 	const variants = new Set(db.select({ id: variant.id }).from(variant).where(eq(variant.habitId, h.id)).all().map((v) => v.id));
 	// Auto-filled Slots get their Tasks, so a missed day can be opened and logged like any other.
-	const picksOf = new Map<string, Record<string, string>>();
-	const picksFor = (variantId: string) => {
-		if (!picksOf.has(variantId)) picksOf.set(variantId, pickForVariant(h.accountId, variantId));
-		return picksOf.get(variantId)!;
+	const pickers = new Map<string, ReturnType<typeof pickerFor>>();
+	const picksFor = (variantId: string, date: string) => {
+		if (!pickers.has(variantId)) pickers.set(variantId, pickerFor(h.accountId, variantId));
+		return pickers.get(variantId)!({ habitId: h.id, date });
 	};
 	db.transaction((tx) => {
 		for (const m of misses) {
 			const variantId = m.variantId && variants.has(m.variantId) ? m.variantId : null;
 			tx.insert(occurrence)
 				.values({
-					id: randomUUID(),
+					id: occurrenceIdOf(h.id, m.date),
 					habitId: h.id,
 					variantId,
 					date: m.date,
 					status: 'missed',
-					picks: variantId ? picksFor(variantId) : null,
+					picks: variantId ? picksFor(variantId, m.date) : null,
 					notes: null,
 					finishedAt: null,
 					level: null
@@ -392,7 +406,7 @@ function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, paus
  */
 export function ensurePicks(occurrenceId: string): Record<string, string> | null {
 	const o = db
-		.select({ id: occurrence.id, variantId: occurrence.variantId, picks: occurrence.picks, accountId: habit.accountId })
+		.select({ id: occurrence.id, habitId: occurrence.habitId, date: occurrence.date, variantId: occurrence.variantId, picks: occurrence.picks, accountId: habit.accountId })
 		.from(occurrence)
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
 		.where(eq(occurrence.id, occurrenceId))
@@ -405,7 +419,7 @@ export function ensurePicks(occurrenceId: string): Record<string, string> | null
 		.all()
 		.filter((x) => !o.picks?.[x.id]);
 	if (!open.length) return o.picks;
-	const fresh = pickForVariant(o.accountId, o.variantId);
+	const fresh = pickForVariant(o.accountId, o.variantId, o);
 	const used = new Set(Object.values(o.picks ?? {}));
 	const picks = { ...(o.picks ?? {}) };
 	for (const x of open) if (fresh[x.id] && !used.has(fresh[x.id])) picks[x.id] = fresh[x.id];
@@ -703,7 +717,7 @@ function replanFollower(accountId: string, occ: typeof occurrence.$inferSelect, 
 		db.delete(occurrence).where(eq(occurrence.id, occ.id)).run();
 		return null;
 	}
-	const picks = pickForVariant(accountId, planned);
+	const picks = pickForVariant(accountId, planned, occ);
 	db.update(occurrence).set({ variantId: planned, picks }).where(eq(occurrence.id, occ.id)).run();
 	return { ...occ, variantId: planned, picks };
 }
@@ -715,7 +729,7 @@ function replanFollower(accountId: string, occ: typeof occurrence.$inferSelect, 
 function plannedFrom(accountId: string, occ: typeof occurrence.$inferSelect, schedule: ScheduleForm, today: string) {
 	const planned = dueOn(schedule as Schedule, history(occ.habitId, today), today, followDue(occ.habitId, schedule, today));
 	if (!planned) return null;
-	const picks = planned === occ.variantId ? occ.picks : pickForVariant(accountId, planned);
+	const picks = planned === occ.variantId ? occ.picks : pickForVariant(accountId, planned, occ);
 	db.update(occurrence).set({ extra: false, variantId: planned, picks }).where(eq(occurrence.id, occ.id)).run();
 	return { ...occ, extra: false, variantId: planned, picks };
 }
@@ -735,12 +749,12 @@ export function createOccurrence(
 	extra = false
 ) {
 	const row = {
-		id: randomUUID(),
+		id: occurrenceIdOf(habitId, date),
 		habitId,
 		variantId,
 		date,
 		status: 'due' as const,
-		picks: pickForVariant(accountId, variantId),
+		picks: pickForVariant(accountId, variantId, { habitId, date }),
 		notes: null,
 		finishedAt: null,
 		level: null,

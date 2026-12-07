@@ -17,6 +17,7 @@ import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { createOccurrence, history, pausesOf, pickForVariant, recount, reopen, scheduleAt } from './today';
 import { getSettings } from './settings';
 import { counts } from '#lib/engine/scoring.ts';
+import { occurrenceIdOf } from './ids';
 
 type HabitRow = typeof habit.$inferSelect;
 
@@ -101,7 +102,7 @@ export function occurrenceOn(accountId: string, h: HabitRow, date: string, chose
 	if (existing) {
 		if (pick && pick !== existing.variantId && existing.status !== 'done' && !entryCount(existing.id)) {
 			db.update(occurrence)
-				.set({ variantId: pick, picks: pickForVariant(accountId, pick) })
+				.set({ variantId: pick, picks: pickForVariant(accountId, pick, existing) })
 				.where(eq(occurrence.id, existing.id))
 				.run();
 			return rowOn(h.id, date)!;
@@ -147,7 +148,7 @@ export function replanToday(accountId: string, habitId: string, schedule: Schedu
 	const after = dueOn(schedule as Schedule, history(habitId, today), today);
 	if (after === before) return;
 	if (!after) db.delete(occurrence).where(eq(occurrence.id, occ.id)).run();
-	else db.update(occurrence).set({ variantId: after, picks: pickForVariant(accountId, after) }).where(eq(occurrence.id, occ.id)).run();
+	else db.update(occurrence).set({ variantId: after, picks: pickForVariant(accountId, after, occ) }).where(eq(occurrence.id, occ.id)).run();
 }
 
 /**
@@ -293,7 +294,7 @@ function restoreDay(accountId: string, snap: DaySnapshot): boolean {
 			tx.update(occurrence).set(fields).where(eq(occurrence.id, id)).run();
 			tx.delete(entry).where(eq(entry.occurrenceId, id)).run();
 		} else {
-			id = randomUUID();
+			id = occurrenceIdOf(h.id, snap.date);
 			tx.insert(occurrence).values({ id, habitId: h.id, date: snap.date, ...fields }).run();
 		}
 		o.entries.forEach((e, i) =>

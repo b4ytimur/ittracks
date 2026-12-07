@@ -2,6 +2,7 @@
 // from an old page never overwrites what another one changed.
 import { z } from 'zod';
 import { firstError, habitForm, type HabitForm } from '#lib/forms.ts';
+import { HABIT_CHILDREN, withAddedElsewhere } from '#lib/child-sets.ts';
 import { checkHabitEdit, checkHabitForm, checkLinks, getHabitForm, saveHabit, type ScheduleApplies } from './repo/habits';
 import { PastEditError } from './history';
 import { withSnapshot } from './snapshot';
@@ -23,6 +24,7 @@ export type PatchResult = { form: HabitForm; undo?: string; /** Another habit it
 
 const ordered = (v: unknown): string =>
 	JSON.stringify(v ?? null, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+const same = (a: unknown, b: unknown) => ordered(a) === ordered(b);
 
 /** The habit as its page has it: what can't apply is cleared the same way on both sides. */
 export function currentForm(accountId: string, id: string): HabitForm | null {
@@ -36,10 +38,17 @@ export function patchHabit(accountId: string, id: string, p: HabitPatch, today: 
 	const keys = Object.keys(p.set).filter((k) => k in habitForm.shape);
 	if (!keys.length) return { error: 'Nothing to change', status: 400 };
 	const cur = now as Record<string, unknown>;
-	// Asking for what is there already is not a conflict.
-	const moved = keys.filter((k) => ordered(cur[k]) !== ordered(p.was[k]) && ordered(cur[k]) !== ordered(p.set[k]));
+	const set = { ...p.set };
+	// Asking for what is there already is not a conflict, and nor is a Variant or Slot added elsewhere since: it is kept.
+	const moved = keys.filter((k) => {
+		if (same(cur[k], p.was[k]) || same(cur[k], set[k])) return false;
+		const list = HABIT_CHILDREN.find((l) => l.key === k);
+		const merged = list && withAddedElsewhere(list, set[k], p.was[k], cur[k], same);
+		if (merged) set[k] = merged;
+		return !merged;
+	});
 	if (moved.length) return { moved: Object.fromEntries(moved.map((k) => [k, cur[k]])), form: now };
-	const parsed = habitForm.safeParse({ ...now, ...Object.fromEntries(keys.map((k) => [k, p.set[k]])) });
+	const parsed = habitForm.safeParse({ ...now, ...Object.fromEntries(keys.map((k) => [k, set[k]])) });
 	if (!parsed.success) return { error: firstError(parsed.error), status: 400 };
 	const problem = checkHabitForm(parsed.data).errors[0]?.reason ?? checkLinks(accountId, id, parsed.data) ?? checkHabitEdit(accountId, id, parsed.data);
 	if (problem) return { error: problem, status: 400 };
@@ -51,7 +60,7 @@ export function patchHabit(accountId: string, id: string, p: HabitPatch, today: 
 	const turn = routineTurnFor(accountId, id, parsed.data, today);
 	try {
 		// A move into a group for past days too can move the group's start back: kept for the Undo too.
-		const into = typeof p.set.parentId === 'string' ? [p.set.parentId] : turn ? [turn.routineId] : [];
+		const into = typeof set.parentId === 'string' ? [set.parentId] : turn ? [turn.routineId] : [];
 		const undo = p.keep || turn ? withSnapshot(accountId, id, save, Date.now(), into).undo : (save(), undefined);
 		return { form: currentForm(accountId, id)!, undo, ...(turn ? { said: turn.said } : {}) };
 	} catch (e) {

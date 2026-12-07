@@ -40,7 +40,7 @@ export function startEarly(actor: Actor, habitId: string, variantId: string, tod
 	const had = db.select().from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, today))).get();
 	if (had && !emptyExtra(had)) return had;
 	// A log opened today and left empty becomes the early start, with its Variant.
-	if (had) db.update(occurrence).set({ extra: false, variantId: v.id, picks: pickForVariant(actor.accountId, v.id) }).where(eq(occurrence.id, had.id)).run();
+	if (had) db.update(occurrence).set({ extra: false, variantId: v.id, picks: pickForVariant(actor.accountId, v.id, had) }).where(eq(occurrence.id, had.id)).run();
 	const occ = had ? db.select().from(occurrence).where(eq(occurrence.id, had.id)).get()! : createOccurrence(actor.accountId, habitId, v.id, today);
 	emit(actor, 'plan.changed', { habitId, date: today, data: { what: 'early', occurrenceId: occ.id, variantId: v.id } });
 	return occ;

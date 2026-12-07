@@ -84,6 +84,12 @@ describe('sending what waits', () => {
 		expect(keyOf({ url: '/?/done', fields: [['occurrence', '1']] })).toBe(keyOf({ url: '/?/done', fields: [['level', 'x'], ['occurrence', '1']] }));
 		expect(keyOf({ url: '/?/done', fields: [['occurrence', '1']] })).not.toBe(keyOf({ url: '/?/done', fields: [['occurrence', '2']] }));
 	});
+	it('a +1 replaces nothing: each tap has its own id, and only the same tap sent again shares a key', () => {
+		const plus = (op: string) => keyOf({ url: '/?/plus', fields: [['occurrence', '1'], ['op', op]] });
+		expect(plus('a')).not.toBe(plus('b'));
+		expect(plus('a')).toBe(plus('a'));
+		expect(plus('a')).not.toBe(keyOf({ url: '/?/plus', fields: [['occurrence', '1']] }));
+	});
 	it('a swap replaces only a swap of the same Slot; what names no Slot keeps its key', () => {
 		const swap = (slot: string, task: string) => keyOf({ url: '/log/1?/swap', fields: [['slot', slot], ['task', task]] });
 		expect(swap('a', 'incline')).toBe(swap('a', 'dumbbell'));

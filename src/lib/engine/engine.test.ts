@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dueOn, nextInRotation, turnOf, type Done, type Rotation, type Schedule } from './schedule';
 import { missedDays } from './unlogged';
-import { pickTask, type Candidate } from './fill';
+import { pickTask, seededTie, type Candidate } from './fill';
 import { buildStreak, daysSinceSlip, longestRun } from './streak';
 
 // 2026-11-23 is a Monday.
@@ -195,6 +195,19 @@ describe('fill rules', () => {
 
 	it('returns null when nothing matches', () => {
 		expect(pickTask({ must: { calves: 1 } }, library, rank)).toBeNull();
+	});
+
+	it('with a seeded tie-break, picks the same Task for the same day in whatever order the Library comes', () => {
+		// Never done, no preferred Tags: all tie, so only the tie-break decides.
+		const fresh: Candidate[] = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, tags: { triceps: 3 }, lastDone: null }));
+		const pick = (seed: string, lib: Candidate[]) => pickTask({ must: { triceps: 2 } }, lib, rank, new Set(), seededTie(seed));
+		for (const day of ['h|2026-12-01|s', 'h|2026-12-02|s', 'h|2026-12-03|s']) expect(pick(day, [...fresh].reverse())).toBe(pick(day, fresh));
+		const days = Array.from({ length: 30 }, (_, i) => pick(`h|2026-11-${String(i + 1).padStart(2, '0')}|s`, fresh));
+		expect(new Set(days).size).toBeGreaterThan(3);
+		const t = seededTie('x');
+		expect(t('a')).toBe(t('a'));
+		expect(t('a')).toBeGreaterThanOrEqual(0);
+		expect(t('a')).toBeLessThan(1);
 	});
 });
 

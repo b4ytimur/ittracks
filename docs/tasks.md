@@ -3,7 +3,7 @@
 A **Task** is a reusable thing you do: an exercise, "new words", "read", "meditate". Tasks live in your **Library** and are used by habits through [Slots](habits.md#what-you-do-variants-slots-and-targets). One Task can be used by many habits, and its history is shared.
 
 
-A Task's page is one page of lines, like a [habit's](habits.md#a-habits-page): each line says what it means, opens where it stands, and saves by itself with **Undo**. A field or step still being typed (no name yet, or a Choice with fewer than two options) waits until it is finished, and the page says so; the rest of its line saves. Only a change that touches what is logged waits for its own **Save**: a unit on a field with values (you choose whether they are converted or kept), or a field or step with logs taken away. Its Undo puts back exactly what it replaced, and leaves values you corrected since.
+A Task's page is one page of lines, like a [habit's](habits.md#a-habits-page): each line says what it means, opens where it stands, and saves by itself with **Undo**. A field or step still being typed (no name yet, or a Choice with fewer than two options) waits until it is finished, and the page says so; the rest of its line saves. Only a change that touches what is logged waits for its own **Save**: a unit on a field with values (you choose whether they are converted or kept), or a field or step with logs taken away. Its Undo puts back exactly what it replaced, and leaves values you corrected since. A field or step added on another device since you opened the page is kept when you save, and shows up here.
 
 ## Find Tasks
 

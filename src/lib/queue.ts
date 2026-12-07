@@ -64,6 +64,9 @@ export const adds = (url: string) => ADDS.includes(url.split('?/')[1] ?? '');
  * so two taps made offline both count once they are sent.
  */
 export const keyOf = (q: Pick<Queued, 'url' | 'fields'> & { id?: string }) => {
+	// A tap whose effect adds up (a +1) carries its own id (op) and replaces nothing: each one counts.
+	const op = field(q.fields, 'op');
+	if (op) return `${q.url}|op:${op}`;
 	const slot = field(q.fields, 'slot');
 	const habit = field(q.fields, 'habit');
 	const date = field(q.fields, 'date');
@@ -86,20 +89,24 @@ export const ahead = (items: Queued[], q: Pick<Queued, 'url' | 'fields'>) =>
  * taps to the row's number, and the row is done only once they reach the target.
  * A refused one waits for someone to look at it, so the row shows what the server has.
  */
-export function waitingOn(items: Queued[]): { finished: Set<string>; taps: Map<string, number> } {
+export function waitingOn(items: Queued[]): { finished: Set<string>; skipped: Set<string>; taps: Map<string, number> } {
 	const finished = new Set<string>();
+	const skipped = new Set<string>();
 	const taps = new Map<string, number>();
 	for (const q of items) {
 		if (q.refused) continue;
 		const occ = field(q.fields, 'occurrence');
 		if (occ && adds(q.url)) taps.set(occ, (taps.get(occ) ?? 0) + (field(q.fields, 'by') === '-1' ? -1 : 1));
-		else if (occ && !q.url.includes('undo')) finished.add(occ);
+		else if (occ && !q.url.includes('undo')) {
+			finished.add(occ);
+			if (q.url.includes('skip')) skipped.add(occ);
+		}
 		else {
 			const m = q.url.match(/^\/log\/([^/?]+)/);
 			if (m && field(q.fields, 'payload')?.includes('"finish":true')) finished.add(m[1]);
 		}
 	}
-	return { finished, taps };
+	return { finished, skipped, taps };
 }
 
 /**

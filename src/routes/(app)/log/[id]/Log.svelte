@@ -11,6 +11,7 @@
 	import EditPlaces, { type EditPlace } from '#lib/log/EditPlaces.svelte';
 	import { clockText, inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '#lib/log/plan.ts';
 	import { circuitsOf, roundWords, type Circuit } from '#lib/log/circuit.ts';
+	import { moveDayKeys } from '#lib/log/day-keys.ts';
 	import { cap, cursor, follow, rowsText, rowText, valueText, type Cursor, type Field, type RowState } from '#lib/log/run.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
@@ -178,6 +179,14 @@
 		};
 	}
 
+	// A draft or timer kept under an id this day had before moves to the id it has now.
+	untrack(() => {
+		try {
+			moveDayKeys(localStorage, data.occurrence.formerIds, data.occurrence.id);
+		} catch {
+			// No storage (the server's render, or blocked): nothing to move.
+		}
+	});
 	const DRAFT = untrack(() => `log-draft:${data.occurrence.id}`);
 	interface Draft {
 		/** By place; drafts from before this are a list. */

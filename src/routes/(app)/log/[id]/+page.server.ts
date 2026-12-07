@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { db } from '#lib/server/db/index.ts';
 import { entry, metric, occurrence, slot, task, variant } from '#lib/server/db/schema.ts';
 import { groupOfOccurrence, ownedOccurrence } from '#lib/server/owned.ts';
+import { currentOccurrenceId, formerOccurrenceIds } from '#lib/server/rekey.ts';
 import { currentForm } from '#lib/server/habit-patch.ts';
 import { ensurePicks, lastEntries, recount, userToday } from '#lib/server/today.ts';
 import { finishAs } from '#lib/server/progress.ts';
@@ -145,6 +146,9 @@ const safeBack = (v: string | null | undefined) => (v && /^\/(?!\/)[\w\-/.?=&%]*
 
 export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 	const accountId = locals.account!.id;
+	// An id the day had before it was rekeyed: its page is at the day's id, where its drafts are kept.
+	const id = currentOccurrenceId(params.id);
+	if (id !== params.id) redirect(308, `/log/${id}${url.search}`);
 	const o = ownedOccurrence(accountId, params.id);
 	if (!o) {
 		// A group's day has no log of its own: its page shows the days and the habits inside.
@@ -248,7 +252,9 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 			date: o.occ.date,
 			status: o.occ.status,
 			notes: o.occ.notes ?? '',
-			level: o.occ.level ?? 'target'
+			level: o.occ.level ?? 'target',
+			/** Ids it had before: a draft or timer kept under one moves to this one. */
+			formerIds: formerOccurrenceIds(o.occ.id)
 		},
 		/** What this log holds, for telling a save made from an older version of it (see logrev.ts). */
 		rev: revOf(content),
@@ -311,7 +317,7 @@ function step(event: Parameters<Actions[string]>[0], f: FormData) {
 	const accountId = event.locals.account!.id;
 	const day = routineDay(accountId, event.params.id ?? '');
 	if (!day) error(404, 'Not found');
-	const id = String(f.get('occurrence') ?? '');
+	const id = currentOccurrenceId(String(f.get('occurrence') ?? ''));
 	const occ = id === day.o.occ.id ? day.o.occ : day.kids.find((k) => k.occ.id === id)?.occ;
 	if (!occ) error(404, 'Not found');
 	// A day further back than Settings allow can only be looked at.

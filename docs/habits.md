@@ -34,7 +34,7 @@ A habit's page is one page of lines. Each line says what it means ("Weekly on Mo
 
 - What you change saves by itself, with **Undo** in the line above the tabs.
 - A change that would rewrite past days (the days, the start, Levels, the streak, a limit, what it sits inside) waits: the line says **not saved**, what it was and what saving does, with **Save** and **Cancel**. Left unsaved, it is kept on your device and is there when you come back. Its Undo puts back exactly what it replaced; what you logged since stays. It can be taken back for a day, as long as the habit wasn't changed again.
-- If another device changed the same line in the meantime, nothing is saved over it: choose **Show it** or **Keep mine**.
+- If another device changed the same line in the meantime, nothing is saved over it: choose **Show it** or **Keep mine**. A Variant or Task added there is not such a change: yours saves, and what was added there is kept and shows up here.
 - Lines that hold nothing aren't shown: add them with the **+** buttons at the end. Point at one, or move to it with the keyboard, and the line under them says what it adds.
 - Tasks and Variants are moved by their ⠿ handle, with the mouse, a finger or the arrow keys.
 - A problem with a line, such as a weekly plan with no day picked, is said in that line while it is open, and at the end of the page while it is closed.
