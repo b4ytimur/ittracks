@@ -8,12 +8,24 @@
 	--surface-tint: #ecebe9;
 	--surface-sunken: #ecebe9;
 	--surface-inverse: var(--ink);
+
+	/* ground: the page's texture over surface-page, and a module's matte over surface-raised. Decoration, never a fact,
+	   a state or a depth step. A grain is a 256px tile; the rule that lays it sets its size. The light tiles filter in
+	   sRGB, so their rows paint ink (#1c1917); the dark ones keep SVG's default, linear RGB. */
+	--ground-pitch: var(--space-section); /* the dots' pitch, so the grid follows the text size */
+	--ground-dots: radial-gradient(circle, rgba(28, 25, 23, 0.1) 1px, transparent 1.5px); /* one ink dot per pitch, at 10% */
+	--ground-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='grain' color-interpolation-filters='sRGB' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.11  0 0 0 0 0.098  0 0 0 0 0.09  0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23grain)'/%3E%3C/svg%3E"); /* a static dark grain, at most 3% */
+	--surface-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='matte' color-interpolation-filters='sRGB' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.11  0 0 0 0 0.098  0 0 0 0 0.09  0 0 0 0.025 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23matte)'/%3E%3C/svg%3E"); /* a resting module's matte, at most 2.5% */
+	--ground-vignette: radial-gradient(ellipse 75% 65% at 50% 38%, rgba(68, 64, 60, 0) 50%, rgba(68, 64, 60, 0.07) 100%); /* the fixed layer that darkens the corners */
+	--ground-speck: #57534e; /* the dust's colour */
+
 	--ink: #1c1917;
 	--ink-muted: #78716c;
 	--ink-inverse: var(--surface-page);
 	--line: #e7e5e4;
 	--line-inset: #d6d3d1;
 	--line-control: #8a847f;
+	--line-good: #068a06; /* the logged control's edge: on the light ground its good fill alone is too faint */
 	--line-chosen: var(--ink);
 	--accent: #2563eb;
 	--accent-ink: #1d4ed8;
@@ -64,8 +76,14 @@
 	--shadow-lifted-dark: 0 8px 24px rgba(0, 0, 0, 0.6);
 	--shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.14);
 	--shadow-tooltip: 0 2px 8px rgba(0, 0, 0, 0.12);
+	/* The three heights a module rests at, and the land. */
+	--shadow-float-high: 0 0 0 1px rgba(28, 25, 23, 0.05), 0 1px 2px rgba(28, 25, 23, 0.06), 0 8px 16px rgba(28, 25, 23, 0.07), 0 24px 48px rgba(28, 25, 23, 0.12); /* Up next */
+	--shadow-float-mid: 0 0 0 1px rgba(28, 25, 23, 0.04), 0 1px 2px rgba(28, 25, 23, 0.05), 0 5px 10px rgba(28, 25, 23, 0.05), 0 16px 32px rgba(28, 25, 23, 0.08); /* every other module, and both dock pills */
+	--shadow-float-low: 0 0 0 1px rgba(28, 25, 23, 0.03), 0 1px 2px rgba(28, 25, 23, 0.04), 0 3px 6px rgba(28, 25, 23, 0.04), 0 10px 20px rgba(28, 25, 23, 0.06); /* the rest lists and a finished holder */
+	--shadow-land: 0 10px 24px rgba(28, 25, 23, 0.1); /* a finished row's first frame as it lands; it goes out as the row drops to the ground */
 
 	/* zIndex */
+	--z-ground: -1; /* the dust and the vignette, under everything inside .app's isolation */
 	--z-raised: 2;
 	--z-drop: 3;
 	--z-heading: 4;
@@ -130,11 +148,17 @@
 		--surface-hover: #2e2a27;
 		--surface-tint: #2e2a27;
 		--surface-sunken: #141210;
+		--ground-dots: radial-gradient(circle, rgba(245, 245, 244, 0.16) 1px, transparent 1.5px);
+		--ground-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='grain' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.96  0 0 0 0 0.93  0 0 0 0 0.89  0 0 0 0.08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23grain)'/%3E%3C/svg%3E");
+		--surface-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='matte' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1  0 0 0 0 0.97  0 0 0 0 0.94  0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23matte)'/%3E%3C/svg%3E");
+		--ground-vignette: radial-gradient(ellipse 75% 65% at 50% 38%, transparent 40%, rgba(0, 0, 0, 0.8) 100%);
+		--ground-speck: #f3ebe1;
 		--ink: #f5f5f4;
 		--ink-muted: #a8a29e;
 		--line: #3a3532;
 		--line-inset: #3a3532;
 		--line-control: #78716c;
+		--line-good: var(--good);
 		--accent: #60a5fa;
 		--accent-ink: #60a5fa;
 		--on-accent: #0c0a09;
@@ -156,5 +180,38 @@
 		--chart-grid: #2e2a27;
 		/* The light shadow does not show on the dark page. */
 		--shadow-lifted: var(--shadow-lifted-dark);
+		/* On the dark ground a float needs a black ring and deep shadows to stand off it. */
+		--shadow-float-high: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 1px 2px rgba(0, 0, 0, 0.6), 0 8px 16px rgba(0, 0, 0, 0.5), 0 28px 56px rgba(0, 0, 0, 0.72);
+		--shadow-float-mid: 0 0 0 1px rgba(0, 0, 0, 0.65), 0 1px 2px rgba(0, 0, 0, 0.55), 0 6px 12px rgba(0, 0, 0, 0.45), 0 20px 40px rgba(0, 0, 0, 0.62);
+		--shadow-float-low: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.5), 0 4px 8px rgba(0, 0, 0, 0.4), 0 12px 24px rgba(0, 0, 0, 0.55);
+		--shadow-land: 0 12px 30px rgba(0, 0, 0, 0.75);
+	}
+}
+/* Preferences take the ground away, never the modules. Each is its own block, after the dark one so it holds in both
+   themes; joined with and, a condition the browser doesn't know would turn the whole query off. */
+/* Forced colours: a plain page in the system's colours; a url() image survives them unless it is taken away here. */
+@media (forced-colors: active) {
+	:root {
+		--ground-dots: none;
+		--ground-grain: none;
+		--surface-grain: none;
+		--ground-vignette: none;
+	}
+}
+/* More contrast: a plain ground and plain cards, so nothing sits behind the words but their surface. */
+@media (prefers-contrast: more) {
+	:root {
+		--ground-dots: none;
+		--ground-grain: none;
+		--surface-grain: none;
+		--ground-vignette: none;
+	}
+}
+/* Reduced transparency: no veil over the page or a module (both grains, the vignette); the dots stay. */
+@media (prefers-reduced-transparency: reduce) {
+	:root {
+		--ground-grain: none;
+		--surface-grain: none;
+		--ground-vignette: none;
 	}
 }
