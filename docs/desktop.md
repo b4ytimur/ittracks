@@ -24,7 +24,7 @@ To check which Mac you have, choose Apple menu › **About This Mac**: **Chip** 
 3. Choose Apple menu › **System Settings**, then **Privacy & Security** in the sidebar. Under **Security**, next to the line about ittracks, click **Open Anyway**. The button is there for about an hour after step 2.
 4. Enter your login password and confirm. ittracks opens, and from now on opens normally.
 
-Do steps 2 to 4 again after each update, because on a Mac you install updates yourself.
+These steps are for the first install. ittracks in Applications installs its own updates (see Updates). If you install a new version by hand instead, do steps 2 to 4 again.
 
 **Reminders on a Mac.** When you switch on reminders, ittracks sends a "Reminders are on" notification and macOS asks whether ittracks may send notifications: click **Allow**. If you clicked Don't Allow, or reminders don't show, turn on **Allow notifications** for ittracks under **System Settings › Notifications**; ittracks can't tell that they are off. Reminders show while ittracks is open; the Mac app has no Start at login.
 
@@ -55,7 +55,8 @@ ittracks looks for a new version a little after it starts, then once a day. Noth
 | | What happens |
 | --- | --- |
 | Windows | ittracks asks whether to download the new version, then whether to restart now or when you quit. It installs while ittracks is closed. |
-| Mac, Linux | ittracks says a new version is out and opens its download page. Install it over the old one, the same way as the first time. |
+| Mac | The same as Windows when ittracks is in Applications, or another folder your account can change: it replaces itself while it is closed and opens the new version. If the new version doesn't start, ittracks puts the old one back, says so, and offers that version only as a download from then on. Opened from the disk image or Downloads, or from a folder your account can't change, ittracks says a new version is out and opens its download page instead. |
+| Linux | ittracks says a new version is out and opens its download page. Install it over the old one, the same way as the first time. |
 
 Your data stays where it is. Before a new version changes the way your data is stored, ittracks copies it into the `pre-update` folder in the backups folder. If a new version doesn't start, ittracks names the version that worked and offers its download page.
 

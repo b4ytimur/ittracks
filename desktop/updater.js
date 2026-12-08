@@ -1,13 +1,19 @@
-// Updates from GitHub Releases. Windows (the NSIS installer) downloads and installs an update when
-// the person says so; a Mac (ad-hoc signed, which Squirrel.Mac refuses) and a deb (no signed apt
+// Updates from GitHub Releases. Windows (the NSIS installer) and a Mac app that can replace its own
+// bundle download and install an update when the person says so; a Mac app it can't replace (run
+// from a disk image, Downloads or a folder this user can't write) and a deb (no signed apt
 // repository yet) are told an update exists and get the download page. Nothing downloads, installs
 // or goes back a version by itself. The install itself waits for the shell's own quit, so the
-// server has stopped and a copy of the data is kept first (main.js).
+// server has stopped and a copy of the data is kept first (main.js). Each OS brings its own engine
+// (electron-updater's, or the Mac's bundle swap in mac-updater.js); this file only decides what is
+// asked and when.
 
 /** @typedef {'install' | 'notify'} UpdatePolicy */
 
-/** How each OS takes an update. @param {NodeJS.Platform} os @returns {UpdatePolicy | null} */
-export const updatePolicy = (os) => (os === 'win32' ? 'install' : os === 'darwin' || os === 'linux' ? 'notify' : null);
+/**
+ * How each OS takes an update. A Mac installs only where the app can replace its own bundle (swapPlace).
+ * @param {NodeJS.Platform} os @param {{ canSwap?: boolean }} [o] @returns {UpdatePolicy | null}
+ */
+export const updatePolicy = (os, { canSwap = false } = {}) => (os === 'win32' ? 'install' : os === 'darwin' ? (canSwap ? 'install' : 'notify') : os === 'linux' ? 'notify' : null);
 
 /** First check a little after start (not in the way of a cold start), then once a day. */
 export const UPDATE_TIMING = Object.freeze({ firstMs: 30_000, everyMs: 24 * 3_600_000 });
@@ -28,9 +34,22 @@ export function updateQuestion(step, policy, { productName, version }) {
 }
 
 /**
+ * What a launch says after an update that didn't work was undone (the Mac's swap puts the version
+ * that ran before back). That version is then only offered as a download (main.js).
+ * @param {{ productName: string, version: string, current: string }} o  version: the one that didn't work
+ */
+export const rolledBackNotice = ({ productName, version, current }) => ({
+	message: `${productName} ${version} didn't install`,
+	detail: `${productName} went back to ${current}, the version that ran before. You can download ${version} from its release page and install it yourself.`,
+	buttons: ['Open download page', 'OK'],
+	defaultId: 0,
+	cancelId: 1
+});
+
+/**
  * @param {object} o
- * @param {import('electron-updater').AppUpdater} o.autoUpdater
- * @param {UpdatePolicy} o.policy
+ * @param {import('electron-updater').AppUpdater} o.autoUpdater  this OS's engine
+ * @param {UpdatePolicy | ((version: string) => UpdatePolicy)} o.policy  a function decides per version offered
  * @param {string} o.version          this build's
  * @param {string} o.productName
  * @param {(q: ReturnType<typeof updateQuestion>) => Promise<number>} o.ask  shows a question, resolves the button pressed
@@ -52,6 +71,7 @@ export function createUpdater({ autoUpdater, policy, version, productName, ask, 
 	/** Asked about already this run, so a daily check doesn't ask twice. */
 	const asked = new Set();
 	let busy = false;
+	const policyOf = typeof policy === 'function' ? policy : () => policy;
 
 	// The logger and the call that failed already log it; without a listener the event would throw.
 	autoUpdater.on('error', () => {});
@@ -59,9 +79,10 @@ export function createUpdater({ autoUpdater, policy, version, productName, ask, 
 		if (busy || asked.has(info.version) || ready) return;
 		asked.add(info.version);
 		busy = true;
+		const how = policyOf(info.version);
 		try {
-			if ((await ask(updateQuestion('available', policy, { productName, version: info.version }))) !== 0) return;
-			if (policy === 'notify') return openDownload(info.version);
+			if ((await ask(updateQuestion('available', how, { productName, version: info.version }))) !== 0) return;
+			if (how === 'notify') return openDownload(info.version);
 			await autoUpdater.downloadUpdate();
 		} catch (e) {
 			log(`[update] ${String(/** @type {Error} */ (e)?.message ?? e)}`);
@@ -71,7 +92,7 @@ export function createUpdater({ autoUpdater, policy, version, productName, ask, 
 	});
 	autoUpdater.on('update-downloaded', async (info) => {
 		ready = info.version;
-		if ((await ask(updateQuestion('downloaded', policy, { productName, version: info.version }))) === 0) restart();
+		if ((await ask(updateQuestion('downloaded', policyOf(info.version), { productName, version: info.version }))) === 0) restart();
 	});
 
 	const check = () => {

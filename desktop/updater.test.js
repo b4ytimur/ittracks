@@ -2,7 +2,7 @@
 // nothing downloads, installs or asks twice by itself.
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { createUpdater, isPrerelease, UPDATE_TIMING, updatePolicy, updateQuestion } from './updater.js';
+import { createUpdater, isPrerelease, rolledBackNotice, UPDATE_TIMING, updatePolicy, updateQuestion } from './updater.js';
 
 /** A stand-in for electron-updater's autoUpdater. */
 function fakeAutoUpdater() {
@@ -31,7 +31,7 @@ async function offer(au, version) {
 	await new Promise((r) => setTimeout(r, 0));
 }
 
-/** @param {'install' | 'notify'} policy @param {number[]} answers the buttons pressed, in order @param {() => boolean} [isOn] */
+/** @param {'install' | 'notify' | ((v: string) => 'install' | 'notify')} policy @param {number[]} answers the buttons pressed, in order @param {() => boolean} [isOn] */
 function setup(policy, answers, version = '1.0.0-beta.1', isOn = undefined) {
 	const autoUpdater = fakeAutoUpdater();
 	/** @type {{ message: string }[]} */
@@ -53,11 +53,30 @@ function setup(policy, answers, version = '1.0.0-beta.1', isOn = undefined) {
 }
 
 describe('the updater', () => {
-	it('Windows installs, macOS and Linux only say an update exists', () => {
+	it('Windows installs, a Mac installs where it can replace its bundle, Linux only says an update exists', () => {
 		expect(updatePolicy('win32')).toBe('install');
+		expect(updatePolicy('darwin', { canSwap: true })).toBe('install');
+		expect(updatePolicy('darwin', { canSwap: false })).toBe('notify');
 		expect(updatePolicy('darwin')).toBe('notify');
-		expect(updatePolicy('linux')).toBe('notify');
+		expect(updatePolicy('linux', { canSwap: true })).toBe('notify');
 		expect(updatePolicy('freebsd')).toBeNull();
+	});
+	it('a policy per version: one whose install was undone is only offered as a download', async () => {
+		const { autoUpdater, asked, openDownload } = setup((v) => (v === '1.0.0-beta.2' ? 'notify' : 'install'), [0, 0, 1]);
+		await offer(autoUpdater, '1.0.0-beta.2');
+		expect(openDownload).toHaveBeenCalledWith('1.0.0-beta.2');
+		expect(autoUpdater.downloadUpdate).not.toHaveBeenCalled();
+		await offer(autoUpdater, '1.0.0-beta.3');
+		expect(autoUpdater.downloadUpdate).toHaveBeenCalledOnce();
+		expect(asked.map((q) => q.buttons[0])).toEqual(['Open download page', 'Download', 'Restart now']);
+	});
+	it('after an undone update: what went back, to which version, and the way to the download', () => {
+		expect(rolledBackNotice({ productName: 'ittracks', version: '1.0.0-beta.3', current: '1.0.0-beta.2' })).toMatchObject({
+			message: "ittracks 1.0.0-beta.3 didn't install",
+			detail: expect.stringContaining('went back to 1.0.0-beta.2'),
+			buttons: ['Open download page', 'OK'],
+			cancelId: 1
+		});
 	});
 	it('nothing downloads, installs or goes back a version by itself; a prerelease sees prereleases', () => {
 		const { autoUpdater } = setup('install', []);

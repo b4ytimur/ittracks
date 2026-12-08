@@ -137,6 +137,10 @@ describe('shell.json', () => {
 		for (const bad of ['"1.0.0"', '{"version": "1.0.0"}', '{"version": 1, "schema": 2}', '{"version": "1.0.0", "schema": 2.5}']) expect(readShellConfig(`{"lastGood": ${bad}}`).lastGood).toBeNull();
 		expect(readShellConfig(null).lastGood).toBeNull();
 	});
+	it('keeps a version whose install was undone, only when it looks like a version', () => {
+		expect(readShellConfig('{"updateFailed": "1.0.0-beta.3"}').updateFailed).toBe('1.0.0-beta.3');
+		for (const bad of ['3', '""', '"../x y"', 'null']) expect(readShellConfig(`{"updateFailed": ${bad}}`).updateFailed).toBeNull();
+	});
 	it('only same-origin paths are kept', () => {
 		expect(samePath('/settings#reminders')).toBe('/settings#reminders');
 		for (const bad of ['//x', 'http://x/', '/\\x', '/a\nb', 7, null]) expect(samePath(bad)).toBe('/');

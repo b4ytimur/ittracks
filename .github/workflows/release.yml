@@ -1,6 +1,7 @@
 # The desktop release: builds the installers (macOS dmg and zip for arm64 and x64, ad-hoc signed;
 # Windows x64 NSIS; Linux x64 deb), installs each one on a clean runner and runs
-# desktop/ci/smoke.mjs on it, then puts everything in a draft GitHub release. A person looks at the
+# desktop/ci/smoke.mjs on it, tests the Mac update end to end (desktop/ci/swap-e2e.mjs), then puts
+# everything in a draft GitHub release. A person looks at the
 # files and publishes it; the installed apps' updater reads the published release.
 #
 # A v* tag that matches package.json's version releases. A pull request that touches the release
@@ -16,6 +17,7 @@ on:
       - desktop/electron-builder*.yml
       - desktop/ci/**
       - desktop/updater.js
+      - desktop/mac-*.js
       - desktop/budgets.json
       - package.json
       - package-lock.json
@@ -152,9 +154,61 @@ jobs:
             ${{ env.OUT }}/app.log
           if-no-files-found: warn
 
+  # The Mac update end to end, on each Mac architecture: two test builds of this commit (e2e
+  # channel, which takes the update test arguments; a generic publish config, so electron-builder
+  # writes latest-mac.yml and app-update.yml as the release config does, with the channel kept at
+  # latest rather than read from the prerelease tag), a local feed, the swap to
+  # the newer one, and the way back from a version that can't start (desktop/ci/swap-e2e.mjs).
+  swap:
+    name: mac update ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, os: macos-26 }
+          - { arch: x64, os: macos-26-intel }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Two test builds, A and B
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
+        run: |
+          for v in 1.0.0-swaptest.1 1.0.0-swaptest.2; do
+            npx electron-builder --config desktop/electron-builder.yml --mac zip --${{ matrix.arch }} --publish never \
+              -c.extraMetadata.version=$v -c.extraMetadata.ittracksChannel=e2e -c.directories.output=desktop/dist-$v \
+              '-c.artifactName=ittracks-${version}-${os}-${arch}.${ext}' -c.publish.provider=generic -c.publish.url=http://127.0.0.1:9/ \
+              -c.detectUpdateChannel=false
+          done
+          ls -l desktop/dist-*/
+      - name: Gatekeeper on
+        # In case the runner image turned assessments off: an installed update must open with it on.
+        run: if spctl --status | grep -q disabled; then sudo spctl --global-enable || sudo spctl --master-enable || true; fi
+      - name: A updates to B; a broken C goes back to B
+        run: node desktop/ci/swap-e2e.mjs --old desktop/dist-1.0.0-swaptest.1 --new desktop/dist-1.0.0-swaptest.2 --out "$RUNNER_TEMP/swap"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swap-darwin-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/swap/swap.json
+            ${{ runner.temp }}/swap/*.log
+          if-no-files-found: warn
+
   draft:
     name: draft release
-    needs: smoke
+    needs: [smoke, swap]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     permissions:

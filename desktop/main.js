@@ -3,6 +3,7 @@
 // and wires the window, menu, tray, notifications and dialogs to it. Every part it composes is a
 // module with its own inputs; this file only decides the order and passes values between them.
 import { app, BrowserWindow, dialog, Menu, nativeImage, Notification, powerMonitor, session, shell } from 'electron';
+import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -20,7 +21,8 @@ import { erasedNotice, eraseConfirm, fatalDialog, newestCopy, restoreConfirm } f
 import { restoreFiles } from './restore.js';
 import { eraseFiles } from './erase.js';
 import { closedUnexpectedly, issueUrl, reportAsk, reportName, reportZip } from './report.js';
-import { createUpdater, updatePolicy } from './updater.js';
+import { createUpdater, rolledBackNotice, UPDATE_TIMING, updatePolicy } from './updater.js';
+import { bundleOf, macTools, settleSwap, swapPlace } from './mac-swap.js';
 import { menuRows, toTemplate } from './menu.js';
 import { openLog } from './log.js';
 import { removeDiscovery, writeDiscovery } from './discovery.js';
@@ -43,9 +45,19 @@ const testArg = (name) => (id.dataRoot ? (process.argv.find((a) => a.startsWith(
 const dataRoot = testArg('data-root');
 const probeOut = dataRoot ? testArg('probe') : null;
 const hidden = process.argv.includes(HIDDEN_ARG);
-/** Only an installed release build updates itself. */
-const policy = app.isPackaged && channelOf(pkg) === 'release' ? updatePolicy(os) : null;
 const version = app.getVersion();
+// Updates. A test build (dev, e2e) takes these only to test them: --update-feed=<url> turns its
+// updater on against a generic feed, --update-auto=1 answers every update question with its first
+// button without a dialog, --swap-timeout=<s> shortens the Mac helper's wait.
+const updateFeed = testArg('update-feed');
+const updateAuto = testArg('update-auto') === '1';
+/** The .app this Mac build runs from; it installs an update by replacing it (mac-swap.js). */
+const bundle = os === 'darwin' && app.isPackaged ? bundleOf(process.execPath) : null;
+const place = bundle ? swapPlace(bundle) : null;
+/** Only an installed release build updates itself (and a test build given a feed). */
+const policy = app.isPackaged && (channelOf(pkg) === 'release' || updateFeed) ? updatePolicy(os, { canSwap: place?.ok === true }) : null;
+/** What a test build's swap passes on to the new version, so it opens on the same test folder. */
+const relaunchArgs = id.dataRoot ? process.argv.filter((a) => /^--(data-root|update-feed|update-auto|swap-timeout)=/.test(a)) : [];
 
 // Paths: shell.json first (its place never depends on the data folder), then the data folder it names.
 const firstPaths = resolvePaths(os, process.env, home, { channel: channelOf(pkg), dataRoot });
@@ -83,6 +95,13 @@ function run() {
 	const migrationsDir = app.isPackaged ? join(process.resourcesPath, 'drizzle') : join(app.getAppPath(), 'drizzle');
 	// Written at every ready and removed at every quit: still here, the last run ended without quitting.
 	const closedBefore = existsSync(paths.discovery);
+	// A Mac update in progress: this launch may be the new version the helper opened (it says when
+	// it is ready), or the old one put back after the new one failed.
+	const swap = bundle ? settleSwap({ bundle, version, log }) : null;
+	if (swap?.rolledBack) {
+		cfg.updateFailed = swap.rolledBack;
+		saveCfg();
+	}
 
 	/** @type {import('./server-host.js').ServerHandle | null} */
 	let server = null;
@@ -425,6 +444,7 @@ function run() {
 		gotOrigin(at);
 		cfg.lastGood = { version, schema: ready.schema };
 		saveCfg();
+		swap?.ready();
 		log(`[shell] ready at ${at} (data version ${ready.schema}) in ${Math.round(performance.now() - t0)} ms, ${Math.round(performance.now())} ms after launch`);
 		if (hidden && !keepAlive.length && !win) {
 			log('[shell] started at login with nothing to do; quitting');
@@ -521,19 +541,28 @@ function run() {
 		if (!hidden) showWindow();
 		await start();
 		if (closedBefore && phase === 'running' && !hidden && !probeOut) void dialog.showMessageBox({ type: 'info', ...closedUnexpectedly }).then(({ response }) => response === 0 && reportProblem());
+		if (swap?.rolledBack) {
+			const failed = swap.rolledBack;
+			void askUpdate(rolledBackNotice({ productName: id.productName, version: failed, current: version })).then((r) => r === 0 && openDownload(failed));
+		}
+		if (place && !place.ok && policy) log(`[update] this app can't replace itself where it is (${place.why}); updates open the download page`);
 		if (policy) {
 			try {
-				const { autoUpdater } = createRequire(import.meta.url)('electron-updater');
+				const autoUpdater = os === 'darwin' ? await macEngine() : createRequire(import.meta.url)('electron-updater').autoUpdater;
+				if (updateFeed) autoUpdater.setFeedURL({ provider: 'generic', url: updateFeed });
+				const how = policy;
 				updater = createUpdater({
 					autoUpdater,
-					policy,
+					// A version whose install was undone is only offered as a download.
+					policy: (v) => (v === cfg.updateFailed ? 'notify' : how),
 					version,
 					productName: id.productName,
-					ask: async (q) => (await dialog.showMessageBox({ type: 'info', ...q })).response,
-					openDownload: (v) => void shell.openExternal(`${SITE}/releases/tag/v${v}`),
+					ask: askUpdate,
+					openDownload,
 					restart: () => app.quit(),
 					log,
-					isOn: () => checkUpdates
+					isOn: () => checkUpdates,
+					timing: updateFeed ? { firstMs: 1_000, everyMs: UPDATE_TIMING.everyMs } : UPDATE_TIMING
 				});
 				updater.start();
 			} catch (e) {
@@ -554,6 +583,37 @@ function run() {
 		log(`[shell] ${String(/** @type {Error} */ (e)?.stack ?? e)}`);
 		return fatal({ stage: 'shell', message: String(/** @type {Error} */ (e)?.message ?? e) });
 	});
+
+	/** Shows an update question and resolves the button pressed (the first one, unasked, with --update-auto). @param {{ message: string, detail: string, buttons: string[], defaultId: number, cancelId: number }} q */
+	async function askUpdate(q) {
+		if (updateAuto) {
+			log(`[update] asked "${q.message}": ${q.buttons[0]} (--update-auto)`);
+			return 0;
+		}
+		return (await dialog.showMessageBox({ type: 'info', ...q })).response;
+	}
+
+	/** A version's release page. @param {string} v */
+	function openDownload(v) {
+		if (updateAuto) return log(`[update] the download page of ${v} would open (--update-auto)`);
+		void shell.openExternal(`${SITE}/releases/tag/v${v}`);
+	}
+
+	/** The Mac's engine: electron-updater's check and download, with the bundle swap as the install. */
+	async function macEngine() {
+		const { MacSwapUpdater } = await import('./mac-updater.js');
+		/** @type {(cmd: string, args: string[]) => Promise<string>} */
+		const command = (cmd, args) =>
+			new Promise((ok, fail) => execFile(cmd, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }, (e, out, err) => (e ? fail(new Error(`${basename(cmd)}: ${String(err || e.message).trim()}`)) : ok(out))));
+		return new MacSwapUpdater({
+			bundle: /** @type {string} */ (bundle),
+			place: () => swapPlace(/** @type {string} */ (bundle)),
+			tools: macTools(command),
+			logFile: join(paths.logs, 'main.log'),
+			args: relaunchArgs,
+			timeoutS: Number(testArg('swap-timeout')) || undefined
+		});
+	}
 
 	/** Where downloads are saved first. Windows can fail to name the Downloads folder (a redirected or missing profile folder): then the home folder. */
 	function downloadsDir() {
