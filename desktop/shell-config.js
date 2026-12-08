@@ -26,6 +26,8 @@ import { dirname } from 'node:path';
  * @property {boolean} remindersAsked the one question switching on reminders brings (Start at login, or macOS's own Allow)
  * @property {{ version: string, schema: number } | null} lastGood  the app version and data version of
  *   the last start that reached ready; after an update that fails, the app offers that version
+ * @property {string | null} updateFailed  a version whose install was undone (the Mac's swap); it is
+ *   then only offered as a download, so a broken release isn't installed again every day
  */
 
 export const WINDOW_DEFAULT = Object.freeze({ width: 1100, height: 780, maximized: false, fullScreen: false });
@@ -70,7 +72,8 @@ export function readShellConfig(text) {
 		closeHintShown: bool(raw.closeHintShown),
 		remindersAsked: bool(raw.remindersAsked),
 		lastGood:
-			raw.lastGood && typeof raw.lastGood.version === 'string' && Number.isInteger(raw.lastGood.schema) ? { version: raw.lastGood.version, schema: raw.lastGood.schema } : null
+			raw.lastGood && typeof raw.lastGood.version === 'string' && Number.isInteger(raw.lastGood.schema) ? { version: raw.lastGood.version, schema: raw.lastGood.schema } : null,
+		updateFailed: typeof raw.updateFailed === 'string' && /^[\w.+-]{1,64}$/.test(raw.updateFailed) ? raw.updateFailed : null
 	};
 }
 
