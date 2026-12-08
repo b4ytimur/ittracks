@@ -156,7 +156,8 @@ jobs:
 
   # The Mac update end to end, on each Mac architecture: two test builds of this commit (e2e
   # channel, which takes the update test arguments; a generic publish config, so electron-builder
-  # writes latest-mac.yml and app-update.yml as the release config does), a local feed, the swap to
+  # writes latest-mac.yml and app-update.yml as the release config does, with the channel kept at
+  # latest rather than read from the prerelease tag), a local feed, the swap to
   # the newer one, and the way back from a version that can't start (desktop/ci/swap-e2e.mjs).
   swap:
     name: mac update ${{ matrix.arch }}
@@ -186,7 +187,8 @@ jobs:
           for v in 1.0.0-swaptest.1 1.0.0-swaptest.2; do
             npx electron-builder --config desktop/electron-builder.yml --mac zip --${{ matrix.arch }} --publish never \
               -c.extraMetadata.version=$v -c.extraMetadata.ittracksChannel=e2e -c.directories.output=desktop/dist-$v \
-              '-c.artifactName=ittracks-${version}-${os}-${arch}.${ext}' -c.publish.provider=generic -c.publish.url=http://127.0.0.1:9/
+              '-c.artifactName=ittracks-${version}-${os}-${arch}.${ext}' -c.publish.provider=generic -c.publish.url=http://127.0.0.1:9/ \
+              -c.detectUpdateChannel=false
           done
           ls -l desktop/dist-*/
       - name: Gatekeeper on
