@@ -69,7 +69,7 @@
 /* The row line slot (D3.4: moved from Registries, which keeps the order and the kinds). One full line under the
    meta line (p.row-line.label: 20px, a whole pitch). Text is ink, so it reads on a card, a shelf and a held card (S.2). */
 .lines > .row-line { color: var(--ink); }
-/* At risk (C.7): warn as text is 5.02:1 on light raised; on a light shelf it is 4.21:1, so a shelf keeps ink. */
+/* At risk (C.7): warn as text is 7.09:1 on light raised; a shelf keeps ink (S.2), though warn is 5.95:1 on a light one. */
 .lines > .row-line.warn { color: var(--warn); }
 .shelf .lines > .row-line.warn { color: var(--ink); }
 

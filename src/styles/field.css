@@ -56,8 +56,8 @@
 .field { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; }
 .field > * + * { margin-block-start: var(--space-tight); }
 .field > .vh + * { margin-block-start: 0; } /* a visually hidden label (a day note under its heading) takes no room */
-/* The hint: what to enter, before you enter it. ink-muted on raised and page; ink on a light shelf or band, where
-   ink-muted is 4.03:1 (S.2). */
+/* The hint: what to enter, before you enter it. ink-muted on raised and page; ink on a light shelf or band, by S.2
+   (ink-muted is 5.79:1 there). */
 .field-hint { color: var(--ink-muted); overflow-wrap: anywhere; }
 .shelf .field-hint, .band .field-hint { color: var(--ink); }
 

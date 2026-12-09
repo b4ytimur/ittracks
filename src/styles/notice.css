@@ -22,7 +22,7 @@
 	margin-inline: calc(-1 * var(--space-tight)); /* verb text on the words' edge when wrapped, and on the padding edge */
 }
 
-/* ---------- Tones: the edge only; the words stay ink in every tone (warn text is 4.21:1, danger 4.05:1 on light sunken) ---------- */
+/* ---------- Tones: the edge only; the words stay ink in every tone (as text on light sunken, warn would be 5.95:1 and danger 5.43:1) ---------- */
 .shelf .notice { border-color: var(--line-inset); } /* line vanishes on sunken (1.05:1 light) */
 .notice[data-tone='warn'] { border-color: var(--warn); }
 .notice[data-tone='error'] { border-color: var(--danger); }
