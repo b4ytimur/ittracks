@@ -115,7 +115,7 @@ A break habit on Today shows its counter: days since the last slip, or days with
 - **⋯ → Resisted earlier…** counts an urge from a while ago: its date and time.
 - **⋯ → Slips today…** (or **Resisted cravings today…**, or **Logged today…** for a habit with a limit, as the day has them) lists the day's slips and resisted cravings. **Change** opens a slip in the form as it was; saving it replaces it. **Remove** takes one away. Each says so in the band, with **Undo**.
 
-Today shows the feelings that come up most ("Most slips: Stressed"), and with a cost set, what slips cost this month and what was saved. A row opened with **›** lists its if-then plan, reframe line, identities and cost line with **Hide** or **Show**, so one the view hides comes back from the row.
+Today shows what comes up most with slips ("Most slips: 60% when stressed · 50% in the evening"), with slip times read in your parts of the day from **Settings → Parts of the day** (Morning 05:00–11:00, Afternoon 11:00–17:00, Evening 17:00–22:00 and Night 22:00–05:00 until you set your own; Stats uses the same ones), and with a cost set, what slips cost this month and what was saved. A row opened with **›** lists its if-then plan, reframe line, identities and cost line with **Hide** or **Show**, so one the view hides comes back from the row.
 
 ## History and the chain
 

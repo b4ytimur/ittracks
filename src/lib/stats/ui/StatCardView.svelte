@@ -5,7 +5,7 @@
 	import type { CardResult, DrillRow, ValueKind } from '../engine';
 	import { longDate, value } from '../format';
 	import { CHARTS, SIZES, rangeLabel, type Chart as ChartKind, type Size, type StatCard } from '../model';
-	import { chartsOf, pointOf, type Offer, type SlotKey } from '../sentence';
+	import { chartsOf, lowerFirst, pointOf, type Offer, type SlotKey } from '../sentence';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
 	import Chart from './Chart.svelte';
@@ -123,7 +123,7 @@
 		{#if grip}<span class="slot">{@render grip()}</span>{/if}
 		<div class="titles">
 			<h3 class="card-title">{#if onrename && naming}<InlineText value={title} bind:open={() => renaming, named} label="Name of this card" maxlength={60} onsave={onrename} />{:else}{title}{/if}</h3>
-			{#if offer && onpick}<Sentence {card} {offer} named={!!card.title} rangeWords={rangeLabel(boardRange).toLowerCase()} {onpick} />
+			{#if offer && onpick}<Sentence {card} {offer} named={!!card.title} rangeWords={lowerFirst(rangeLabel(boardRange))} {onpick} />
 			{:else}<div class="muted meta">{r?.chart === 'streak' ? 'Now and best' : rangeLabel(rangeKey)}</div>{/if}
 		</div>
 		{#if items.length}<span class="more" bind:this={more}><MenuButton class="quiet glyph lg-more" label="More for {title}" {items} /></span>{/if}
@@ -133,7 +133,7 @@
 		<p class="error meta">This card could not be worked out. {warnings[0] ?? 'Change it or remove it.'}</p>
 	{:else if r.empty}
 		<p class="muted empty">
-			{empty === 'own' ? 'Nothing logged here with the tags or Areas this card is narrowed to.' : empty === 'board' ? 'Nothing logged here with the Filter on.' : rangeKey === 'all' ? 'Nothing logged yet. It fills in as you log.' : 'Nothing logged in this range yet.'}
+			{empty === 'own' ? 'Nothing logged here with the tags or Areas this card is narrowed to.' : empty === 'board' ? 'Nothing logged here with the Filter on.' : card.what.source === 'slips' ? (rangeKey === 'all' ? 'No slips logged yet.' : 'No slips in this range: clean all the way.') : rangeKey === 'all' ? 'Nothing logged yet. It fills in as you log.' : 'Nothing logged in this range yet.'}
 			{#if empty !== 'range' && onclear}<button type="button" class="link" onclick={onclear}>{empty === 'own' ? 'Clear what it is narrowed to' : 'Clear the Filter'}</button>
 			{:else if empty === 'range' && rangeKey !== 'all' && r.chart !== 'streak' && onpick}<button type="button" class="link" onclick={() => onpick('range', 'all')}>Show all time</button>{/if}
 		</p>

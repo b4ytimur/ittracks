@@ -200,7 +200,9 @@ function change(v: number | null | undefined, u: Unit, signed = true): string {
 	if (v === null || v === undefined || !Number.isFinite(v)) return '–';
 	const sign = !signed ? '' : v > 0 ? '+' : v < 0 ? '−' : '';
 	const a = Math.abs(v);
-	return `${sign}${u.kind === 'percent' ? `${num(a)} ${a === 1 ? 'point' : 'points'}` : amount(a, u)}`;
+	const text = u.kind === 'percent' ? `${num(a)} ${a === 1 ? 'point' : 'points'}` : amount(a, u);
+	// "under 1 s" takes no sign: the words around it say which way.
+	return `${text.startsWith('under') ? '' : sign}${text}`;
 }
 /** "a day" after a level, but not after a share: 80% is already of the days. */
 const per = (u: Unit, bucket: string) => (u.kind === 'percent' ? '' : ` a ${bucket}`);
@@ -267,7 +269,9 @@ export function trendWords(m: Pick<InsightMeasure, 'subject' | 'spec'>, r: Trend
 		said += ` The clearest shift came around ${shortDay(cp.from)}: about ${amount(cp.before.mean, u)}${per(u, r.bucket)} before, ${amount(cp.after.mean, u)} after.`;
 	const chance = chanceWords(p);
 	const sure = clear ? chance : !slope ? 'Nothing moved in this range.' : `The slight lean ${slope > 0 ? 'up' : 'down'} (${by}) ${chance.charAt(0).toLowerCase()}${chance.slice(1)}`;
-	const of = r.bucket === 'week' ? Math.ceil((daysBetween(r.from, r.to) + 1) / 7) : daysBetween(r.from, r.to) + 1;
+	// The gaps are counted from the first log on, not from the start of a range that began before it (a habit started Nov 16).
+	const start = r.dataFrom && r.dataFrom > r.from ? r.dataFrom : r.from;
+	const of = r.bucket === 'week' ? Math.ceil((daysBetween(start, r.to) + 1) / 7) : daysBetween(start, r.to) + 1;
 	const mind = [
 		...cautions(r.n, w.one, w.many),
 		...(of > 0 && r.n / of < 0.6 ? [`Only ${r.n} of the ${of} ${r.bucket}s in this range ${w.have}; what happened in the gaps isn’t counted.`] : []),

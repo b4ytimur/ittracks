@@ -223,13 +223,15 @@ export type Computed = ReturnType<typeof compute>;
 
 /**
  * A request's first series, one value per bucket, null where nothing is known. A bucket without a log (a skipped or
- * missed day, or before tracking began) is null, never a made-up 0. Slips and cravings are the exception: on the days
+ * missed day, or before tracking began) is null, never a made-up 0, and so is one still under way (today's). Slips and cravings are the exception: on the days
  * a break habit was tracked, a bucket without one is a clean one, 0.
  */
 export function observed(r: Computed): (number | null)[] {
 	const vals = r.series[0]?.values ?? r.buckets.map(() => null);
 	const t = r.tracked;
 	return r.buckets.map((b, i) => {
+		// Today (and a week or month that holds it) isn't over: habits still due would read as a full day.
+		if (r.bucket !== 'session' && b.to >= r.range.today) return null;
 		if (r.points.some((p) => p.date >= b.from && p.date <= b.to)) return vals[i];
 		return t && b.to >= t.from && b.from <= t.to ? 0 : null;
 	});

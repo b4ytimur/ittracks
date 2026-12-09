@@ -185,8 +185,10 @@ export function statsCompare(actor: Actor, input: CompareInput) {
 	} else if (input.at) {
 		const at = rangeOf(actor, { from: input.at, to: input.at }).from;
 		if (at > today) throw new ActionError('invalid', 'at is in the future.');
-		const wanted = input.days ?? Math.min(90, daysBetween(at, today) + 1);
-		const span = Math.max(1, Math.min(wanted, daysBetween(at, today) + 1));
+		// Up to yesterday: today isn't over, so it isn't a value (observed).
+		const last = at < today ? addDays(today, -1) : today;
+		const wanted = input.days ?? Math.min(90, daysBetween(at, last) + 1);
+		const span = Math.max(1, Math.min(wanted, daysBetween(at, last) + 1));
 		after = { from: at, to: addDays(at, span - 1) };
 		before = { from: addDays(at, -span), to: addDays(at, -1) };
 	} else throw new ActionError('invalid', 'Send at (the first day after the change), or before and after periods ({from, to} each).');

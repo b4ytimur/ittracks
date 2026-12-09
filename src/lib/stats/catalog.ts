@@ -1,7 +1,7 @@
 // What the card builder needs to know about an account, without the logs themselves:
 // habits, Tasks, fields and tags. Built on the server, sent to the page, and used for the
 // builder's pickers and for the context the stats rules read.
-import { ADDS_UP, PER_LOG_FOR, isCustom, measureOf, perLogOf, type CustomMeasure, type Source, type StatCard } from './model';
+import { ADDS_UP, PER_LOG_FOR, RANGES, isCustom, measureOf, perLogOf, type CustomMeasure, type Source, type StatCard } from './model';
 import { formulaProblem } from './formula';
 
 export interface Catalog {
@@ -119,6 +119,23 @@ const OVER_WORD: Record<string, string> = { sum: '', avg: 'average', median: 'me
 const BUCKET_WORD: Record<string, string> = { day: 'per day', week: 'per week', month: 'per month', quarter: 'per quarter', year: 'per year', session: 'per session', all: '', auto: '' };
 
 /** A title made from what the card reads, for cards nobody named. */
+/** The words a preset range goes by inside a card's title ("Minutes this week"), or null for the page's range or a start date. */
+const rangeWords = (r: string): string | null => (r in RANGES ? RANGES[r as keyof typeof RANGES].toLowerCase() : null);
+
+/**
+ * A title that names its range ("Minutes this week") follows a new range: the words change, or go when the card now follows
+ * the page or a start date. A title that doesn't name its range stays as it is.
+ */
+export function titleForRange(title: string, from: string, to: string): string {
+	const was = rangeWords(from);
+	if (!was || from === to) return title;
+	const i = title.toLowerCase().lastIndexOf(was);
+	if (i < 0) return title;
+	const now = rangeWords(to);
+	const [before, after] = [title.slice(0, i), title.slice(i + was.length)];
+	return now ? `${before}${now}${after}` : `${before.trimEnd()}${after}`.replace(/\s+,/, ',').trim() || title;
+}
+
 export function autoTitle(card: StatCard, c: Catalog, measures: CustomMeasure[]): string {
 	const src = card.what.source;
 	let subject: string;

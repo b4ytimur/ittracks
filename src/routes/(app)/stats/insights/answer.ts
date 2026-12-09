@@ -11,9 +11,12 @@ import type { Actor } from '#lib/server/core/actor.ts';
 
 /** What there is to ask about, from the logs as the statistics read them. */
 export function measuresOf(P: Prepared): InsightMeasure[] {
+	// A Task only archived habits use is archived as far as asking goes: its fields sit with them.
+	const live = new Set(P.ds.habits.filter((h) => !h.archived).flatMap((h) => habitTasks(P, h.id).map((t) => t.id)));
+	const usedBefore = new Set(P.ds.habits.filter((h) => h.archived).flatMap((h) => habitTasks(P, h.id).map((t) => t.id)));
 	return insightMeasures({
 		habits: P.ds.habits.map((h) => ({ id: h.id, name: h.name, direction: h.direction, archived: h.archived, counts: counts(h) })),
-		tasks: P.ds.tasks.map((t) => ({ id: t.id, name: t.name, archived: t.archived, logged: (P.logsByTask.get(t.id) ?? []).length })),
+		tasks: P.ds.tasks.map((t) => ({ id: t.id, name: t.name, archived: t.archived || (usedBefore.has(t.id) && !live.has(t.id)), logged: (P.logsByTask.get(t.id) ?? []).length })),
 		metrics: P.ds.metrics.map((m) => ({ id: m.id, taskId: m.taskId, name: m.name, type: m.type, repeats: m.repeats, scored: m.type === 'choice' && !!m.scores && Object.keys(m.scores).length > 0 }))
 	});
 }

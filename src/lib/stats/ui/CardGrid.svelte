@@ -8,7 +8,7 @@
 	import type { CardResult, DrillRow, ValueKind } from '../engine';
 	import type { Catalog } from '../catalog';
 	import { newId, type BoardFilter, type Chart, type CustomMeasure, type Size, type StatCard } from '../model';
-	import { autoTitle } from '../catalog';
+	import { autoTitle, titleForRange } from '../catalog';
 	import { chartsOf, fit, measureLabel, withChart, type Offer, type SlotKey } from '../sentence';
 	import { statsOp, undoOp } from '../client';
 	import { cardAdded } from '../habit-tab';
@@ -210,8 +210,8 @@
 		retireHint('stats-words');
 		const r = fit($state.snapshot(item.card) as StatCard, key, v, offer);
 		if (!r) return void showToast('Nothing on this card goes with that, so it stays as it was.');
-		// A title it was given by itself goes with what it says now.
-		const card = item.card.title === autoTitle(item.card, catalog, measures) ? { ...r.card, title: '' } : r.card;
+		// A title it was given by itself goes with what it says now; one that names its range ("Minutes this week") follows it.
+		const card = item.card.title === autoTitle(item.card, catalog, measures) ? { ...r.card, title: '' } : { ...r.card, title: titleForRange(r.card.title, item.card.range, r.card.range) };
 		change(item, card, r.moved || `Changed “${titleOf(item.card)}”.`);
 	}
 	const setChart = (item: Item, chart: Chart) => change(item, withChart($state.snapshot(item.card) as StatCard, chart, offer), `Changed how “${titleOf(item.card)}” is drawn.`);

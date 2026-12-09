@@ -6,6 +6,9 @@ import { BUCKETS, CHARTS, PER_LOG, RANGES, SHARE_MEASURES, isCustom, measureOf, 
 import type { CardResult } from './engine';
 import { value } from './format';
 
+/** A label inside a sentence: its first letter small, the rest as written ("since Nov 30, 2026", not "since nov 30, 2026"). */
+export const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
 export interface Offer {
 	catalog: Catalog;
 	measures: CustomMeasure[];
@@ -79,7 +82,7 @@ export function slotsOf(c: StatCard, o: Offer): { key: SlotKey; value: string; o
 		...(bucket
 			? [{ key: 'bucket' as const, value: c.bucket, options: (Object.keys(BUCKETS) as StatCard['bucket'][]).filter((b) => b === c.bucket || works({ ...c, bucket: b }, o)).map((b) => ({ value: b, label: b === 'auto' ? 'over time' : b === 'all' ? 'all at once' : b === 'session' ? 'per session' : `per ${BUCKETS[b].toLowerCase()}` })) }]
 			: []),
-		...(c.look.chart === 'streak' ? [] : [{ key: 'range' as const, value: c.range, options: [{ value: 'page', label: o.pageWord ?? "the board's range" }, ...Object.entries(RANGES).map(([v, l]) => ({ value: v, label: l.toLowerCase() })), ...(c.range.startsWith('since:') ? [{ value: c.range, label: rangeLabel(c.range).toLowerCase() }] : [])] }])
+		...(c.look.chart === 'streak' ? [] : [{ key: 'range' as const, value: c.range, options: [{ value: 'page', label: o.pageWord ?? "the board's range" }, ...Object.entries(RANGES).map(([v, l]) => ({ value: v, label: lowerFirst(l) })), ...(c.range.startsWith('since:') ? [{ value: c.range, label: lowerFirst(rangeLabel(c.range)) }] : [])] }])
 	];
 }
 
@@ -152,9 +155,12 @@ export function pointOf(r: CardResult): string {
 		const at = r.series[0].values.flatMap((n, i) => (n === null ? [] : [{ n, i }]));
 		if (at.length < 2) return '';
 		const last = at[at.length - 1];
-		const top = at.reduce((a, b) => (b.n > a.n ? b : a));
+		// Where less is better (a pace, a weight to lose) the best is the lowest, and it says so.
+		const less = r.better === 'less';
+		const top = at.reduce((a, b) => (less ? b.n < a.n : b.n > a.n) ? b : a);
+		const word = less ? 'lowest' : 'highest';
 		const label = (i: number) => r.buckets[i]?.label ?? '';
-		return `Last ${v(last.n)} (${label(last.i)}).${top.i === last.i ? ' The highest so far.' : ` Highest ${v(top.n)} (${label(top.i)}).`}`;
+		return `Last ${v(last.n)} (${label(last.i)}).${top.i === last.i ? ` The ${word} so far.` : ` ${word.charAt(0).toUpperCase()}${word.slice(1)} ${v(top.n)} (${label(top.i)}).`}`;
 	}
 	if ((r.chart === 'bars' || r.chart === 'line') && r.series.length > 1) {
 		const best = [...r.series].filter((s) => s.total !== null && s.key !== 'other').sort((a, b) => b.total! - a.total!)[0];

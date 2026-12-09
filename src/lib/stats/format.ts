@@ -22,7 +22,9 @@ export function duration(min: number): string {
 	const neg = min < 0;
 	const secs = Math.round(Math.abs(min) * 60);
 	let out: string;
-	if (secs < 600 && secs % 60 !== 0) out = secs < 60 ? `${secs} s` : `${Math.floor(secs / 60)} min ${secs % 60} s`;
+	// Less than half a second: not "0 min", which reads as nothing at all.
+	if (secs === 0 && min !== 0) out = 'under 1 s';
+	else if (secs < 600 && secs % 60 !== 0) out = secs < 60 ? `${secs} s` : `${Math.floor(secs / 60)} min ${secs % 60} s`;
 	else {
 		const m = Math.round(Math.abs(min));
 		const h = Math.floor(m / 60);

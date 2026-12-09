@@ -159,8 +159,9 @@ export const ACTIONS: ActionDef[] = [
 		title: 'Habit summary',
 		description:
 			'Per habit over a range: done, missed, skipped, completion rate (done ÷ (done + missed)), the streak now under its own rule, the longest run, last done, and done/missed by weekday. Break habits: slips, days with slips, clean days, cravings resisted. Default: the last 30 days.',
-		input: z.object({ ...range, habits: habitList }),
-		run: (a, i) => habitSummary(a, i)
+		// `habit` for one, as the other actions name it: without it, a call that asks for one habit got all of them.
+		input: z.object({ ...range, habits: habitList, habit: z.string().min(1).max(120).optional() }),
+		run: (a, i) => habitSummary(a, { ...i, habits: [...(i.habits ?? []), ...(i.habit ? [i.habit] : [])] })
 	}),
 	def({
 		name: 'series',
