@@ -3,8 +3,9 @@
 // runs for the Stats page, a habit's Stats tab, a Task's history and Today's headline numbers.
 import { addDays, daysBetween, toDays, fromDays, weekStart, weekday, type ISODate } from '../engine/dates';
 import { areaOn, valuesEver, type EarlierArea } from '../engine/dated';
-import { daysSinceSlip, longestRun, streak, type Level, type Mark, type StreakRule } from '../engine/streak';
+import { bestStreak, daysSinceSlip, longestRun, streak, type Level, type Mark, type StreakRule } from '../engine/streak';
 import { chainCells } from '../engine/chain';
+import { dayParts } from '../engine/day';
 import { withinOn, withinStreak, periodWithin, type Limit } from '../engine/limit';
 import { counts, type Scoring } from '../engine/scoring';
 import { canRead, compile, countsSets, evaluate, FormulaError, type Lookup } from './formula';
@@ -547,13 +548,7 @@ export interface Ctx {
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const LEVEL_ORDER: Record<string, number> = { minimum: 0, target: 1, stretch: 2 };
 const LEVEL_LABEL: Record<string, string> = { minimum: 'Minimum', target: 'Target', stretch: 'Stretch' };
-const DEFAULT_PARTS = [
-	{ name: 'Night', start: '00:00', end: '06:00' },
-	{ name: 'Morning', start: '06:00', end: '12:00' },
-	{ name: 'Afternoon', start: '12:00', end: '18:00' },
-	{ name: 'Evening', start: '18:00', end: '24:00' }
-];
-export const partsOf = (ds: Dataset) => (ds.ranges.length ? ds.ranges : DEFAULT_PARTS);
+export const partsOf = (ds: Dataset) => [...dayParts(ds.ranges)];
 function partIndex(parts: { start: string; end: string }[], time: string): number {
 	return parts.findIndex((r) => (r.start <= r.end ? time >= r.start && time < r.end : time >= r.start || time < r.end));
 }
@@ -1423,9 +1418,12 @@ export function computeCard(card: StatCard, P: Prepared, ctx: Ctx): CardResult {
 	return base;
 }
 
+/** An archived habit is left out of a card unless the card is about it by name (an archived habit's own Stats). */
+const shownHere = (card: StatCard, h: DsHabit) => !h.archived || card.filter.habits.includes(h.id);
+
 function singleHabit(card: StatCard, P: Prepared, ctx: Ctx): DsHabit | null {
 	const sc = scope(card, P, ctx);
-	const hs = P.ds.habits.filter((h) => h.direction === 'build' && !h.archived && sc.habitOnlyOk(h));
+	const hs = P.ds.habits.filter((h) => h.direction === 'build' && shownHere(card, h) && sc.habitOnlyOk(h));
 	return hs.length === 1 ? hs[0] : null;
 }
 
@@ -1510,7 +1508,8 @@ function recordsFor(card: StatCard, P: Prepared, ctx: Ctx, range: Range, points:
 			cur.v += p.value;
 			m.set(k.key, cur);
 		}
-		return [...m.values()].reduce<{ v: number; date: ISODate } | null>((a, x) => (!a || x.v > a.v ? x : a), null);
+		// The best day or week is the lowest where less is better, as the best log is.
+		return [...m.values()].reduce<{ v: number; date: ISODate } | null>((a, x) => (!a || (lower ? x.v < a.v : x.v > a.v) ? x : a), null);
 	};
 	const taskId = card.what.source === 'task' ? card.what.taskId : card.what.source === 'field' && card.what.metrics.length ? P.metrics.get(card.what.metrics[0])?.taskId ?? null : null;
 	const listed = taskId ? ctx.settings.measures.filter((m) => m.record && !m.off && fits(m, P.metricsByTask.get(taskId) ?? [])) : [];
@@ -1614,7 +1613,7 @@ function streaksFor(card: StatCard, P: Prepared, ctx: Ctx): NonNullable<CardResu
 	const sc = scope(card, P, ctx);
 	// Slips cards show breaking habits only; habit outcome cards show both kinds.
 	const hs = P.ds.habits
-		.filter((h) => !h.archived && counts(h) && sc.habitOnlyOk(h) && (card.what.source !== 'slips' || h.direction === 'break'))
+		.filter((h) => shownHere(card, h) && counts(h) && sc.habitOnlyOk(h) && (card.what.source !== 'slips' || h.direction === 'break'))
 		.slice(0, card.look.top);
 	const from = addDays(ctx.today, -27);
 	return hs.map((h) => {
@@ -1649,16 +1648,8 @@ function streaksFor(card: StatCard, P: Prepared, ctx: Ctx): NonNullable<CardResu
 		}
 		const marks: Mark[] = (P.occsByHabit.get(h.id) ?? []).filter((o) => o.date <= ctx.today).map((o) => ({ date: o.date, status: o.status, level: o.level }));
 		const r = streak(marks, h.streakRule, { minimumCounts: h.minimumCounts, today: ctx.today });
-		let best: number | null = null;
-		if (r.unit === 'streak') {
-			const recent = marks.slice(-400);
-			best = 0;
-			for (let i = 0; i < recent.length; i++) {
-				if (recent[i].status === 'due') continue;
-				best = Math.max(best, streak(recent.slice(0, i + 1), h.streakRule, { minimumCounts: h.minimumCounts }).value);
-			}
-			best = Math.max(best, r.value);
-		}
+		const longest = r.unit === 'streak' ? bestStreak(marks, h.streakRule, { minimumCounts: h.minimumCounts }) : null;
+		const best = longest === null ? null : Math.max(longest, r.value);
 		const cells = chainCells(marks, h.streakRule, from, ctx.today, ctx.today);
 		return {
 			habitId: h.id,

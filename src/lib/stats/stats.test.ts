@@ -384,7 +384,7 @@ describe('breaking habits', () => {
 
 	it('places slips on the weekday and part of the day grid', () => {
 		const r = run({ what: { source: 'slips' }, perLog: 'count', overTime: 'sum', look: { chart: 'pattern' } });
-		expect(r.grid!.values[1][3]).toBe(2); // Tuesday evening
+		expect(r.grid!.values[1][2]).toBe(2); // Tuesday evening (Morning, Afternoon, Evening, Night while Settings lists none)
 	});
 
 	it('scopes cards to the board filter', () => {

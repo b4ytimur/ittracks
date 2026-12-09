@@ -113,6 +113,21 @@ export function streak(
 	}
 }
 
+/**
+ * The longest streak the rule ever reached, read day by day over the last 400 logs, so it is never below the
+ * streak now. Null for consistency, which has no streak.
+ */
+export function bestStreak(marks: Mark[], rule: StreakRule, opts: { minimumCounts?: boolean } = {}): number | null {
+	if (rule.kind === 'consistency') return null;
+	const recent = marks.slice(-400);
+	let best = 0;
+	for (let i = 0; i < recent.length; i++) {
+		if (recent[i].status === 'due') continue;
+		best = Math.max(best, streak(recent.slice(0, i + 1), rule, opts).value);
+	}
+	return best;
+}
+
 /** A short label for a streak, or '' when there is nothing worth showing. */
 export function describeStreak(r: StreakResult, rule: StreakRule): string {
 	if (r.empty) return '';

@@ -18,7 +18,7 @@ import { describeSchedule, groupRuleText } from '#lib/describe.ts';
 import { progressText } from '#lib/engine/progress.ts';
 import { rollupText } from '#lib/engine/rollup.ts';
 import { progressForIds } from '../progress';
-import { streak, type StreakRule } from '#lib/engine/streak.ts';
+import { bestStreak, streak, type StreakRule } from '#lib/engine/streak.ts';
 import { addDays, weekday } from '#lib/engine/dates.ts';
 import { excerpt } from '#lib/markdown.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
@@ -738,6 +738,9 @@ export function habitSummary(actor: Actor, input: { from?: string | null; to?: s
 					else if (o.status === 'missed') run = 0;
 				}
 				const st = streak(occs, h.streakRule as StreakRule, { minimumCounts: h.minimumCounts, today });
+				// The longest the habit's own rule ever counted (one forgiven miss included), so it is never below streakNow.
+				const ruled = st.unit === 'streak' ? bestStreak(occs, h.streakRule as StreakRule, { minimumCounts: h.minimumCounts }) : null;
+				if (ruled !== null) best = Math.max(ruled, st.value);
 				const lastDone = [...occs].reverse().find((o) => o.status === 'done')?.date ?? null;
 				const weekdays = WEEKDAYS.map((w, i) => {
 					const day = inR.filter((o) => weekday(o.date) === i && (o.status === 'done' || o.status === 'missed'));

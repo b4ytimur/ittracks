@@ -15,7 +15,7 @@ The first time Stats opens with nothing on it yet, a short tour says what a boar
 
 ## Cards
 
-Under its title a card says what it shows: *Minutes · Reading · per week · the board's range*. The words are the controls: press one and pick another. A word offers only what the logs have; a Task card also lists the Tasks with nothing logged yet. When a word doesn't go with the others, the nearest one that does takes its place, and the line above the tabs says so. Every change has **Undo**.
+Under its title a card says what it shows: *Minutes · Reading · per week · the board's range*. The words are the controls: press one and pick another. A word offers only what the logs have; a Task card also lists the Tasks with nothing logged yet. When a word doesn't go with the others, the nearest one that does takes its place, and the line above the tabs says so. A card whose name says its range (*Minutes this week*) changes those words with it. Every change has **Undo**.
 
 - **⋯** on a card: the chart kinds that suit it, its size (**Small**, **Wide**, **Full width**), **Show as a table**, **Show the logs**, **Download CSV**, **Rename** (its title opens as a box in place), **All settings…**, **Add a card after this**, **Duplicate** (the copy goes right after it) and **Remove**.
 - A chart says its point in a sentence ("Last 85 kg (8 Nov). Highest 90 kg (1 Nov).").
@@ -76,9 +76,9 @@ Pick a question:
 - **Before and after a date**: pick the first day after a change (a new routine, a move). It compares as many days after it as before it, up to 90 each side.
 - **Does it go with something else?** On days with more of one, does the other come out higher or lower, and how strong the link is. **Pair each day with the day after** compares a day with the next one.
 
-Then pick what it is about: a habit, done or missed (or **Every habit**), a breaking habit's slips, or a field you log (a number logged per set reads its best set; counts and times per set add up). Archived ones are last, under **Archived**. **Over** picks the range: the last 30 or 90 days, 6 months or a year. Every pick is part of the address: the answer changes at once, and a saved link opens the same question.
+Then pick what it is about: a habit, done or missed (or **Every habit**), a breaking habit's slips, or a field you log (a number logged per set reads its best set; counts and times per set add up). Archived ones are last, under **Archived**, with the fields only archived habits log. **Over** picks the range: the last 30 or 90 days, 6 months or a year. Every pick is part of the address: the answer changes at once, and a saved link opens the same question.
 
-Each answer says what it found, how sure it can be ("Unlikely to be chance", "Could easily be chance"), what it is based on (how many days, from when to when) and what to keep in mind: too few days, gaps, that a trend says what happened and not what comes next, that before and after isn't an experiment, that a link doesn't show a cause. Only days with a log count: a skipped or missed day is left out, not counted as 0. For a habit you're breaking, every day since it started counts, and a day without a slip counts as 0. **The numbers behind it** holds the exact figures and the tests used: the same ones an assistant gets from the statistics tools (see [Integrations](integrations.md)).
+Each answer says what it found, how sure it can be ("Unlikely to be chance", "Could easily be chance"), what it is based on (how many days, from when to when) and what to keep in mind: too few days, gaps, that a trend says what happened and not what comes next, that before and after isn't an experiment, that a link doesn't show a cause. Only finished days with a log count: a skipped or missed day is left out, not counted as 0, and so is today (and a week or month that holds it) until it is over. For a habit you're breaking, every day since it started counts, and a day without a slip counts as 0. **The numbers behind it** holds the exact figures and the tests used: the same ones an assistant gets from the statistics tools (see [Integrations](integrations.md)).
 
 ## Measures
 

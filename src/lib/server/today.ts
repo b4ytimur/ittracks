@@ -112,7 +112,7 @@ export function candidates(accountId: string): Candidate[] {
 
 /**
  * What a Variant's picks are made from: its Slots, the Library and the Tag groupings. Loaded once, it
- * picks for any number of days (see fillMisses).
+ * picks for any number of days in date order (see fillMisses).
  */
 function pickerFor(accountId: string, variantId: string): (day: { habitId: string; date: string }) => Record<string, string> {
 	const slots = db
@@ -133,6 +133,10 @@ function pickerFor(accountId: string, variantId: string): (day: { habitId: strin
 			if (id) {
 				picks[s.id] = id;
 				used.add(id);
+				// Days picked in a row (the missed days caught up at once) take turns: a Task picked for a day is the most
+				// recent for the next, as it would be had that day been logged.
+				const c = pool.find((x) => x.id === id);
+				if (c && (c.lastDone ?? '') < day.date) c.lastDone = day.date;
 			}
 		}
 		return picks;
@@ -1000,7 +1004,10 @@ export function loadToday(accountId: string, today: string, now = today) {
 				triggers: activeOptions(h.triggers ?? DEFAULT_TRIGGERS).map(({ id, name }) => ({ id, name })),
 				places: [...new Set(slips.map((s) => s.place).filter((p): p is string => !!p))],
 				// Slips store the feeling's id: counted by its name now, so a renamed feeling keeps its slips.
-				top: topTriggers(slips.map((s) => ({ ...s, feeling: optionName(h.triggers ?? DEFAULT_TRIGGERS, s.feeling) }))),
+				top: topTriggers(
+					slips.map((s) => ({ ...s, feeling: optionName(h.triggers ?? DEFAULT_TRIGGERS, s.feeling) })),
+					{ ranges: settings.ranges }
+				),
 				resistedThisWeek: db
 					.select({ date: craving.date })
 					.from(craving)

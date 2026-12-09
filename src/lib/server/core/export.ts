@@ -232,6 +232,10 @@ export function exportCsvZip(actor: Actor): { body: Uint8Array; today: string } 
 	const taskName = new Map(tasks.map((t) => [t.id, t.name]));
 	const username = db.select({ u: s.account.username }).from(s.account).where(eq(s.account.id, actor.accountId)).get()?.u ?? '';
 	const today = values.to;
+	const variantsOf = new Map<string, { id: string; name: string }[]>();
+	const variants = habits.length ? db.select({ id: s.variant.id, name: s.variant.name, habitId: s.variant.habitId }).from(s.variant).where(inArray(s.variant.habitId, habits.map((h) => h.id))).all() : [];
+	for (const v of variants)
+		variantsOf.set(v.habitId, [...(variantsOf.get(v.habitId) ?? []), { id: v.id, name: v.name }]);
 	const files = [
 		{ name: 'ittracks-export/README.md', text: README(notes, username, today) },
 		{
@@ -247,6 +251,7 @@ export function exportCsvZip(actor: Actor): { body: Uint8Array; today: string } 
 		},
 		{
 			name: 'ittracks-export/habits.csv',
+			// Variant names in the words, so phases and rotations say which Variant runs when.
 			text: csvOf(
 				['id', 'name', 'direction', 'scoring', 'area', 'schedule', 'start_date', 'archived', 'group_id'],
 				habits.map((h) => ({
@@ -255,7 +260,14 @@ export function exportCsvZip(actor: Actor): { body: Uint8Array; today: string } 
 					direction: h.direction,
 					scoring: h.scoring,
 					area: h.areaId ? areas.get(h.areaId) : '',
-					schedule: h.direction === 'build' ? describeSchedule(h.schedule as ScheduleForm | null) : '',
+					schedule:
+						h.direction === 'build'
+							? describeSchedule(
+									h.schedule as ScheduleForm | null,
+									undefined,
+									variantsOf.get(h.id)
+								)
+							: '',
 					start_date: h.startDate,
 					archived: h.archived,
 					group_id: h.parentId ?? ''

@@ -81,6 +81,9 @@ export const DEFAULT_RANGES: DayRange[] = [
 	{ name: 'Night', start: '22:00', end: '05:00' }
 ];
 
+/** The parts of the day times are read in (Stats, slip times): the user's own, or the suggested ones while they have none. */
+export const dayParts = (ranges: readonly DayRange[]): readonly DayRange[] => (ranges.length ? ranges : DEFAULT_RANGES);
+
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /**
