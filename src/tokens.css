@@ -71,10 +71,10 @@
 	--radius-indicator: 2px;
 	--radius-pill: 999px;
 
-	/* shadow */
-	--shadow-lifted: 0 6px 18px rgba(0, 0, 0, 0.18);
-	--shadow-lifted-dark: 0 8px 24px rgba(0, 0, 0, 0.6);
-	--shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.14);
+	/* shadow: the heights, in both themes, from the ground up: float-low < float-mid < float-high < lifted = popover. */
+	--shadow-lifted: 0 0 0 1px rgba(28, 25, 23, 0.06), 0 1px 2px rgba(28, 25, 23, 0.07), 0 12px 24px rgba(28, 25, 23, 0.09), 0 36px 72px rgba(28, 25, 23, 0.27); /* a held card, one step above Up next */
+	--shadow-lifted-dark: 0 0 0 1px rgba(0, 0, 0, 0.75), 0 2px 4px rgba(0, 0, 0, 0.65), 0 10px 20px rgba(0, 0, 0, 0.55), 0 36px 72px rgba(0, 0, 0, 0.8); /* the lift on the dark page */
+	--shadow-popover: var(--shadow-lifted); /* an open menu or popover must read above Up next too, so it takes the lift; it follows the dark swap */
 	--shadow-tooltip: 0 2px 8px rgba(0, 0, 0, 0.12);
 	/* The three heights a module rests at, and the land. */
 	--shadow-float-high: 0 0 0 1px rgba(28, 25, 23, 0.05), 0 1px 2px rgba(28, 25, 23, 0.06), 0 8px 16px rgba(28, 25, 23, 0.07), 0 24px 48px rgba(28, 25, 23, 0.12); /* Up next */
@@ -178,7 +178,7 @@
 		--seq-4: #5598e7;
 		--seq-5: #9ec5f4;
 		--chart-grid: #2e2a27;
-		/* The light shadow does not show on the dark page. */
+		/* The light lift does not show on the dark page, so dark takes its own; shadow-popover follows it. */
 		--shadow-lifted: var(--shadow-lifted-dark);
 		/* On the dark ground a float needs a black ring and deep shadows to stand off it. */
 		--shadow-float-high: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 1px 2px rgba(0, 0, 0, 0.6), 0 8px 16px rgba(0, 0, 0, 0.5), 0 28px 56px rgba(0, 0, 0, 0.72);
