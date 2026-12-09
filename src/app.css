@@ -40,9 +40,15 @@
 @import './styles/onboard-screen.css';
 
 * { box-sizing: border-box; }
+/* The ground (EL.1): the page's fill with its dots and grain. On body, so it reaches the canvas: it scrolls with the
+   page, fills a short one and shows in overscroll. One dot per pitch, the grid centred on the page and starting at its
+   top; the grain's tile at its own size. Never fixed, and nothing over it moves at rest. */
 body {
 	margin: 0;
 	background: var(--surface-page);
+	background-image: var(--ground-dots), var(--ground-grain);
+	background-size: var(--ground-pitch) var(--ground-pitch), 256px 256px;
+	background-position: center top, 0 0;
 	color: var(--ink);
 	font: var(--font-size-body)/1.5rem var(--font-sans);
 }
