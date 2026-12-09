@@ -1,8 +1,8 @@
-// The depth rules (EL.15, EL.17): the page has one ground and modules float on it at rest. Nothing moves at rest,
-// hover changes an edge or a colour, no glass, no blur, no parallax, and nothing on a root (html, body, .app, .main)
-// makes a containing block or a scroll container. Every exception is listed with its reason; a stale entry fails too,
-// so the lists only shrink.
-// Not covered: a style written through document.querySelector(…).style, Object.assign on an element other than a root, a cssText or .style assigned from a variable or built by concatenation, setAttribute('style', …), a style passed in a {...spread}, a { or } in a string inside a markup {expression}, an {expression} in a property name (overflow-{axis}: auto), infinite in a template string spread over lines, a variable event name, actions (use:x) that write styles, <svelte:element this="style">, a blur radius written as var().
+// The depth rules (EL.9, EL.15, EL.17): the page has one ground and modules float on it at rest. Nothing moves at rest,
+// hover changes an edge or a colour, no glass, no blur, no parallax, nothing on the ground draws a slab, and nothing on
+// a root (html, body, .app, .main) makes a containing block or a scroll container. Every exception is listed with its
+// reason; a stale entry fails too, so the lists only shrink.
+// Not covered: a style written through document.querySelector(…).style, Object.assign on an element other than a root, a cssText or .style assigned from a variable or built by concatenation, setAttribute('style', …), a style passed in a {...spread}, a { or } in a string inside a markup {expression}, an {expression} in a property name (overflow-{axis}: auto), infinite in a template string spread over lines, a variable event name, actions (use:x) that write styles, <svelte:element this="style">, a blur radius written as var(), the page's colour through a token in tokens.css that holds it (--ink-inverse).
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
@@ -361,7 +361,7 @@ const stringsOf = (f: string) => [script.get(f) ?? '', ...((markup.get(f) ?? '')
 const LOOP = /\brequestAnimationFrame\b|\bnew\s+(?:Spring|Tween)\b|\b(?:Spring|Tween)\.of\b|\b(?:spring|tweened)\s*[(<]/;
 const FRAMES: Record<string, string> = {
 	'lib/ui/EditableList.svelte': 'auto-scroll while a held row nears the top or bottom edge, one frame per step, stopped on drop',
-	'lib/ui/GroupHeading.svelte': 'one frame to read the stuck top before the IntersectionObserver is set up'
+	'lib/ui/GroupHeading.svelte': 'one frame to read the stuck top and the pitch before the two IntersectionObservers are set up'
 };
 
 it('only the ground animates forever; frame loops only where listed', () => {
@@ -581,4 +581,40 @@ it('every animation sits inside a prefers-reduced-motion block', () => {
 	expect(filesWhere(/<(?:animate(?:Transform|Motion)?|set)(?=[\s/>])/, markup).map(say)).toEqual([]);
 	const scripted = [...directives, ...filesWhere(/\.animate\(|\bstartViewTransition\b/)];
 	expect(scripted.filter(([f]) => !/prefersReducedMotion|prefers-reduced-motion/.test(code.get(f) ?? '')).map(say)).toEqual([]);
+});
+
+// (i) Nothing on the ground draws a slab (EL.9). The page's colour is the ground's, so a fill of it elsewhere is a slab
+// over the page, and the title line and a heading take it only while rows pass under them. Every declaration outside
+// tokens.css whose value names --surface-page is listed by its text, `selector { prop: value }`, with its reason: in a
+// stylesheet, a <style> or an inline style, whatever the property. A custom property that holds it counts too
+// (--x: var(--surface-page) paints wherever --x does). An entry inside an at-rule is keyed with it, so the heading's
+// scroll-state fill moved or copied out of its @container query fails, and so does a listed fill moved into one.
+const PAGE = /(?<![\w-])--surface-page(?![\w-])/;
+const PAGE_ALLOWED: Record<string, string> = {
+	'body { background: var(--surface-page) }': 'the ground itself',
+	'.titlebar.stuck { background: var(--surface-page) }': 'the title line fills only while it is pinned over scrolled rows (TitleLine)',
+	'.group-heading.near > .backdrop, .group-heading.stuck > .backdrop { background: var(--surface-page) }':
+		"a heading's fill, a pitch before it sticks and while it is stuck, never at rest (GroupHeading)",
+	'@container scroll-state(stuck: top) { .group-heading > .backdrop { background: var(--surface-page) } }': "a heading's fill where the browser says it is stuck",
+	'.ghost-slot { background: var(--surface-page) }': 'the ghost slot keeps its fill (EmptyState)',
+	'.md code { background: var(--surface-page) }': 'a code well in Markdown: its edge and fill set code apart from the words around it',
+	'.md pre { background: var(--surface-page) }': 'a code block in Markdown, a well like code',
+	'.card-settings { background: var(--surface-page) }': "a Stats card's dialog (a new card, all settings), in the top layer over its scrim (CardGrid)",
+	'.elist:not(.selecting) > li.done:not(.holder, .dragging) > .card:not(.shelf .card), .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card) { background: var(--surface-page) }':
+		'done and skipped rows sink to the page (ListRow); it goes when done rows clear'
+};
+
+it('the page colour fills only where listed', () => {
+	const found: string[] = [];
+	const used = new Set<string>();
+	const twice: string[] = [];
+	for (const d of declarations.filter((d) => d.rule.file !== 'tokens.css' && PAGE.test(d.value))) {
+		const text = d.rule.context.reduceRight((t, at) => `${at} { ${t} }`, d.text); // the at-rules around it, outermost first
+		if (!(text in PAGE_ALLOWED)) found.push(`${d.where} ${text}`);
+		else if (used.has(text)) twice.push(`${d.where} ${text}`);
+		else used.add(text);
+	}
+	expect(found).toEqual([]);
+	expect(twice, 'an entry is one declaration').toEqual([]);
+	expect(stale(PAGE_ALLOWED, used)).toEqual([]);
 });
