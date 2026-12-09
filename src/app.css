@@ -91,7 +91,14 @@ label > input, label > select, label > textarea { margin-top: var(--space-tight)
 .bar > div { min-width: 0; }
 .stack > * + * { margin-top: var(--space-group); }
 .row { display: flex; gap: var(--space-inline); align-items: end; flex-wrap: wrap; }
-.card { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-group); }
+/* A block card draws ListRow's float parts (its height, its matte) and sets none; .float floats it at mid with the matte
+   (EL.2, EL.4). :where() keeps the setter at no weight, so any card's own rule wins over it. A row card has its own
+   composer (ListRow), which adds the chosen ring. */
+.card {
+	background: var(--matte, none) 0 0 / 256px 256px, var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-group);
+	box-shadow: var(--elev, 0 0 transparent);
+}
+:where(.card.float) { --elev: var(--shadow-float-mid); --matte: var(--surface-grain); }
 .list { list-style: none; padding: 0; margin: 0; }
 .list li + li { margin-top: var(--space-inline); }
 .list.floats li + li { margin-top: var(--space-group); } /* a floating list's cards, 16 apart (EL.6) */

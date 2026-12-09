@@ -8,7 +8,7 @@
 	let { date, text, link = true }: { date: string; text: string; link?: boolean } = $props();
 </script>
 
-<section class="card daynote" aria-label="Day note">
+<section class="card float daynote" aria-label="Day note">
 	{#key date}
 		<SavedNote {text} url="/journal?/dayNote" fields={[['date', date]]} label="Day note" what="Day note" rows={3} placeholder="{ex('dayNote')} Markdown works.">
 			{#snippet foot()}{#if link}<a class="meta" href="/history?notes">Journal</a>{/if}{/snippet}

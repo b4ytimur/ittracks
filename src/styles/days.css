@@ -30,7 +30,11 @@
 .days-pick { min-height: 0; padding: 0; border: 0; background: none; font: inherit; gap: var(--space-tight); justify-content: flex-start; text-align: start; }
 .days-pick > .chev { rotate: 90deg; color: var(--ink-muted); }
 .days-pick[aria-expanded='true'] > .chev { rotate: -90deg; }
-.days-card { padding: var(--space-inline); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface-raised); }
+/* The block's card floats at mid with the matte (EL.2, EL.4), on Today, History and a day. */
+.days-card {
+	padding: var(--space-inline); border: 1px solid var(--line); border-radius: var(--radius-card);
+	background: var(--surface-grain) 0 0 / 256px 256px, var(--surface-raised); box-shadow: var(--shadow-float-mid);
+}
 .days-foot { margin: var(--space-tight) 0 0; }
 
 /* The days in a line: days to come and before the first quieter, the day you are on in the chosen look. Today's words
