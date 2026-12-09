@@ -65,7 +65,7 @@
 .menu-check ~ .menu-label, .menu-check ~ .menu-note { grid-column: 2; }
 .menu > [aria-checked='false'] > .menu-check { visibility: hidden; }
 .menu > [aria-checked='true'] > .menu-label { font-weight: 600; }
-/* Hover fills surface-hover (S.1); ink-muted is 4.03:1 on it in light, so the note turns ink (13.04). */
+/* Hover fills surface-hover (S.1) and the note turns ink (14.68 / 13.04); ink-muted is 5.79:1 on it in light. */
 @media (hover: hover) {
 	.menu > [role^='menuitem']:hover, .menu > button:hover, .menu > a:hover { background: var(--surface-hover); }
 	.menu > :hover > .menu-note { color: var(--ink); }

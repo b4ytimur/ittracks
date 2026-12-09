@@ -30,7 +30,7 @@
 
 /* ---------- The line: how many are left, said once ---------- */
 .result-line { margin-block-start: var(--space-inline); color: var(--ink-muted); overflow-wrap: anywhere; }
-.shelf .result-line, .band .result-line { color: var(--ink); } /* ink-muted is 4.03:1 on light sunken (S.2) */
+.shelf .result-line, .band .result-line { color: var(--ink); } /* ink by S.2; ink-muted is 5.79:1 on light sunken */
 
 /* Coarse pointers: a hidden label that wraps the input grows its area to 44px, as a visible one does (Field). */
 /* Forced colours: the box's edge is Field's CanvasText, the × is text. Reduced motion: nothing moves. */

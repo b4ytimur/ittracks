@@ -36,7 +36,7 @@ button, .button {
 :where(button, .button).danger { color: var(--danger); }
 /* Link: words in a line of words. No box and no padding; in a sentence its line is its target (WCAG 2.5.8). */
 :where(button, .button).link { border: none; background: none; color: var(--accent-ink); padding: 0; min-height: 0; }
-/* In a sentence it is underlined (D3.29): accent-ink is 1.40 / 1.01:1 against ink-muted words and 2.61 / 2.33:1 against
+/* In a sentence it is underlined (D3.29): accent-ink is 1.03 / 1.01:1 against ink-muted words and 2.61 / 2.33:1 against
    ink ones, under the 3:1 a link in text needs without one (WCAG 1.4.1). In a sentence = directly in a p and with no type
    class of its own, since it takes the sentence's size. A link that stands alone carries its type class (the selection
    bar's "Select all 12", link meta) or sits outside a p, and isn't underlined at rest. */
@@ -75,7 +75,8 @@ button, .button {
 
 /* ---------- Can't act right now: disabled, aria-disabled, inert, and busy (which sets aria-disabled too) ---------- */
 /* No fill and muted words, because blue means act; the edge stays line-control, so it still reads as a control.
-   ink-muted is 4.03:1 on light sunken: inactive controls are exempt (WCAG 1.4.3), and BlockedReason's line says why in ink.
+   ink-muted is 5.79:1 on light sunken, and inactive controls are exempt in any case (WCAG 1.4.3); BlockedReason's line
+   says why in ink.
    Inert: the button or a region around it while it saves (States rule 5, SelectionBar's Applying), never disabled on
    each control; as Chip's blocked pill. [inert] * weighs what [aria-disabled] does, so :is() stays (0,1,0).
    When to leave a control out, when aria-disabled and when disabled: States. */

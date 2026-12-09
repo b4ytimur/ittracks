@@ -12,7 +12,7 @@
 
 /* ---------- The chevron: › points to the inline end when folded and turns down when open ---------- */
 /* An 8px column (space-inline) at glyph-md; its line box is the line it sits on (a row sets line-height: inherit).
-   ink-muted on page and raised (4.59 / 7.83, 4.80 / 6.93); ink on a shelf, since nothing muted sits on sunken (S.2). */
+   ink-muted on page and raised (6.61 / 7.83, 6.90 / 6.93); ink on a shelf, since nothing muted sits on sunken (S.2). */
 .chev {
 	display: block; width: var(--space-inline);
 	font-size: var(--glyph-md); line-height: 1.5rem; font-weight: 400; text-align: center;
