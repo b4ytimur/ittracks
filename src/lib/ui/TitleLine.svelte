@@ -13,6 +13,9 @@
 	 * from there (`fell`) comes back to the toggle, and focus anywhere else stays. */
 	export const refocus = (on: boolean, fromHint: boolean, fell: boolean): 'done' | 'wayIn' | 'toggle' | null =>
 		fromHint ? (on ? 'done' : 'wayIn') : !on && fell ? 'toggle' : null;
+
+	/** On while the state pins the line (html.pinned), which moves the stuck top of every heading under it (GroupHeading). */
+	export const pin = $state({ on: false });
 </script>
 
 <script lang="ts">
@@ -66,7 +69,15 @@
 	let wayIn = $state<HTMLButtonElement>();
 	let toggle = $state<HTMLButtonElement>();
 	let bar = $state<HTMLElement>();
+	// Stuck: pinned (the state on, or keyboard focus inside the line, title-line.css) and at the top over scrolled rows,
+	// never at the top of the page. Only then does the line take a fill. Read on scroll, and on a key, a focus coming or
+	// going and a change of state, since each can pin the line without a scroll (a key shows a clicked control's focus).
 	let stuck = $state(false);
+	const measure = () => {
+		const pinned = on || !!bar?.querySelector(':focus-visible');
+		stuck = pinned && !!bar && bar.getBoundingClientRect().top <= 0 && window.scrollY > 0;
+	};
+	$effect(measure);
 	const go = (input: 'press' | Key) => {
 		if (!second || next(second.pressed, input) === second.pressed) return;
 		const had = document.activeElement;
@@ -80,13 +91,17 @@
 	$effect(() => {
 		if (!on) return;
 		document.documentElement.classList.add('pinned');
-		return () => document.documentElement.classList.remove('pinned');
+		pin.on = true;
+		return () => {
+			document.documentElement.classList.remove('pinned');
+			pin.on = false;
+		};
 	});
 </script>
 
-<svelte:window onscroll={() => (stuck = on && !!bar && bar.getBoundingClientRect().top <= 0 && window.scrollY > 0)} onkeydown={go} />
+<svelte:window onscroll={measure} onkeydown={(e) => (go(e), measure())} onkeyup={measure} />
 
-<header class="titlebar" class:stuck={stuck && on} data-mode={on ? 'state' : 'use'} data-add-hidden={addHidden ? '' : null} bind:this={bar}>
+<header class="titlebar" class:stuck data-mode={on ? 'state' : 'use'} data-add-hidden={addHidden ? '' : null} onfocusin={measure} onfocusout={measure} bind:this={bar}>
 	{#if back}<a class="title-back" href={back.href} aria-label="Back to {back.label}"><span aria-hidden="true">‹</span> {back.label}</a>{/if}
 	<h1 class="page-title">{title}</h1>
 	{#if fromHint && on}
