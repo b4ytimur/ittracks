@@ -37,6 +37,10 @@
    wins over it; a held row (DragHandle) and a holder (NestedRow) take none of it, and a finished row's done rule clears
    its fill and shadow, so it lands on the ground (EL.5). */
 :where(.elist.floats:not(.shelf > .elist) > li:not(.holder, .dragging)) > .card { --elev: var(--shadow-float-mid); --matte: var(--surface-grain); }
+/* Heights by state (EL.2): the rest lists (Paused, Not due today, Started later) sit low, and Up next floats high. Each is
+   at the same no weight as mid, so it comes after mid to take its place. */
+:where(.elist.floats-low:not(.shelf > .elist) > li:not(.holder, .dragging)) > .card { --elev: var(--shadow-float-low); }
+:where(.elist.floats:not(.shelf > .elist) > li.up-next:not(.holder, .dragging)) > .card { --elev: var(--shadow-float-high); }
 /* What hangs under the name and meta (.lines: a line kind, a notice, Today's open-row inset, a note) is its own full-width
    flex line after the content and the verb, starting on the name column. The first line holds only the slot, the name and
    meta, and the verb, so the grip, the checkbox and the verb centre on the name and meta at any meta height. */
@@ -135,13 +139,14 @@
 /* A finished card has no fill and no shadow, so the ground shows through it (EL.5). It keeps its 1px edge
    (transparent) so nothing shifts. It lands beside grips too (Today in My order: MO); a held one lifts like any card
    (DragHandle), and a list with checkboxes raises every card again. A finished holder, and a finished row on a shelf,
-   keep their surface and show done by name weight and the meta's mark (NestedRow, R1.4). */
-.elist:not(.selecting) > li.done:not(.holder, .dragging) > .card:not(.shelf .card),
+   keep their surface and show done by name weight and the meta's mark (NestedRow, R1.4). A row just logged spends its
+   hold (.just-done, Today's HOLD_MS) at its due height with its fill, and takes this look when the hold ends (EL.5). */
+.elist:not(.selecting) > li.done:not(.holder, .dragging, .just-done) > .card:not(.shelf .card),
 .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card) { background: transparent; border-color: transparent; box-shadow: none; }
 /* While any row glides (EditableList's data-gliding), every finished card takes the page's fill, so no row shows
    through one: not a row it passes as it glides, nor a row that glides under it (a dropped row settling, the list
    above closing up). At rest they are clear again. */
-:root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.done:not(.holder, .dragging) > .card:not(.shelf .card),
+:root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.done:not(.holder, .dragging, .just-done) > .card:not(.shelf .card),
 :root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card) { background: var(--surface-page); }
 /* Held, its lifted fill fades in from the page's, not from clear, so the rows under it never show through. An
    animation does it in place of DragHandle's fill transition, over the same time and easing. */
@@ -153,10 +158,10 @@
 	}
 }
 @keyframes row-lift { from { background-color: var(--surface-page); } }
-.elist:not(.selecting) > li.done:not(.holder, .dragging) > .card:not(.shelf .card):focus-within,
+.elist:not(.selecting) > li.done:not(.holder, .dragging, .just-done) > .card:not(.shelf .card):focus-within,
 .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card):focus-within { border-color: var(--line-control); }
 @media (hover: hover) {
-	.elist:not(.selecting) > li.done:not(.holder, .dragging) > .card:not(.shelf .card):hover,
+	.elist:not(.selecting) > li.done:not(.holder, .dragging, .just-done) > .card:not(.shelf .card):hover,
 	.elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card):hover { border-color: var(--line-control); }
 }
 /* Row states reach only the row's own card (child combinators all the way down): a holder's state never
