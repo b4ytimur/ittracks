@@ -34,7 +34,7 @@
 	}
 	function addNumber() {
 		const first = data.metrics.find((m) => !f.numbers.some((n) => n.metrics.includes(m.id)));
-		f.numbers.push({ ...suggested(first?.id), metrics: first ? [first.id] : [], scale: true });
+		f.numbers.push({ ...suggested(first?.id), metrics: first ? [first.id] : [], scale: true, leave: [] });
 	}
 	function toggleMetric(i: number, id: string) {
 		const n = f.numbers[i];
@@ -198,6 +198,17 @@
 							></span
 						></label
 					>
+					{#if data.variants.length > 1}
+						<div>
+							<span class="muted meta">Sets the targets of these Variants; one left unticked keeps its own (a race day)</span>
+							{#each data.variants as v (v.id)}
+								<label class="opt check"
+									><input type="checkbox" class="pick" checked={!n.leave.includes(v.id)} onchange={() => (n.leave = n.leave.includes(v.id) ? n.leave.filter((x) => x !== v.id) : [...n.leave, v.id])} />
+									<span>{v.name}</span></label
+								>
+							{/each}
+						</div>
+					{/if}
 					<button type="button" class="quiet" onclick={() => f.numbers.splice(i, 1)}>Remove this question</button>
 				</fieldset>
 			{/each}

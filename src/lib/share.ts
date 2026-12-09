@@ -37,7 +37,9 @@ export const shareForm = z.object({
 				metrics: z.array(z.string().max(64)).max(50),
 				default: z.number(),
 				/** Keep lighter days, Minimum and Stretch in proportion. */
-				scale: z.boolean().default(true)
+				scale: z.boolean().default(true),
+				/** The habit's Variants, by id, whose targets the answer leaves as they are (a race day keeps its distance). */
+				leave: z.array(z.string().max(64)).max(50).default([])
 			})
 		)
 		.max(8)
@@ -91,7 +93,7 @@ export function shareDetails(f: ShareForm, c: ShareCtx): ShareDetails & { noPool
 	f.numbers.forEach((n, i) => {
 		const metrics = n.metrics.filter((m) => c.metricIds.includes(m));
 		if (metrics.length)
-			questions.push({ kind: 'number', key: `n${i + 1}`, label: n.label.trim() || 'Starting number', unit: n.unit, default: n.default, metrics, scale: n.scale });
+			questions.push({ kind: 'number', key: `n${i + 1}`, label: n.label.trim() || 'Starting number', unit: n.unit, default: n.default, metrics, scale: n.scale, leave: n.leave });
 	});
 	return {
 		name: f.name,

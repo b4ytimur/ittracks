@@ -315,6 +315,7 @@
 	}
 	/* The grid: six columns, each card spanning by its size. */
 	:global(ul.cards) {
+		container: cards / inline-size;
 		display: grid;
 		grid-template-columns: repeat(6, minmax(0, 1fr));
 		gap: var(--space-group);
@@ -334,12 +335,14 @@
 	:global(ul.cards > li > .card) {
 		flex: 1;
 		align-items: stretch;
+		/* One column of parts: a list row's wrap would size it by its widest part (a calendar at 200% text) and spill. */
+		flex-wrap: nowrap;
 	}
 	:global(ul.cards > li.size-wide),
 	:global(ul.cards > li.size-full) {
 		grid-column: span 6;
 	}
-	@media (min-width: 900px) {
+	@container cards (min-width: 52em) {
 		:global(ul.cards > li.size-small) {
 			grid-column: span 2;
 		}
@@ -347,7 +350,9 @@
 			grid-column: span 4;
 		}
 	}
-	@media (max-width: 380px) {
+	/* Small cards go one to a row when two would be too narrow for their words: measured in the grid's own text size,
+	   so larger text (200%) gets one column on a phone as a narrow screen does. */
+	@container cards (max-width: 22em) {
 		:global(ul.cards > li.size-small) {
 			grid-column: span 6;
 		}

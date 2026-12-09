@@ -79,6 +79,8 @@ export function loadDataset(accountId: string, tz?: string): Dataset {
 			scoring: h.scoring,
 			areaId: h.areaId,
 			earlierAreas: h.earlierAreas ?? null,
+			parentId: h.parentId,
+			earlierParents: h.earlierParents ?? null,
 			startDate: h.startDate,
 			archived: h.archived,
 			identities: ids.filter((x) => x.habitId === h.id).map((x) => x.identityId),

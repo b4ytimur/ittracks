@@ -10,6 +10,7 @@
 		caption,
 		disabled = false,
 		min = 0,
+		read,
 		onchange,
 		onenter
 	}: {
@@ -24,6 +25,8 @@
 		disabled?: boolean;
 		/** The least it takes: 0 for counts and times; -Infinity for a number that can go below 0 (a balance, a temperature). */
 		min?: number;
+		/** How typed text is read when a field takes more than digits (a time as 36:45); null when it can't be read. */
+		read?: (text: string) => number | null;
 		onchange: (v: number | null) => void;
 		onenter?: (e: KeyboardEvent) => void;
 	} = $props();
@@ -35,15 +38,27 @@
 	let typed = $state<string | null>(null);
 	const shown = $derived(typed ?? (value === null || value === undefined ? '' : String(value)));
 	// A typed minus may be the keyboard's − or a dash.
-	const read = (t: string) => Number(t.trim().replace(',', '.').replace(/^[−–]/, '-'));
-	const fits = (n: number) => Number.isFinite(n) && n >= min;
-	const bad = $derived(typed !== null && typed.trim() !== '' && typed.trim() !== '-' && !fits(read(typed)));
+	const plain = (t: string) => Number(t.trim().replace(',', '.').replace(/^[−–]/, '-'));
+	const parse = (t: string) => (read ? read(t) : plain(t));
+	const fits = (n: number | null): n is number => n !== null && Number.isFinite(n) && n >= min;
+	const half = (t: string) => t.trim() === '-' || t.trim() === '−';
+	const bad = $derived(typed !== null && typed.trim() !== '' && !half(typed) && !fits(parse(typed)));
 
+	// Text that can't be read holds nothing, never the part of it that could ("1" of "1:02:30"), and stays in
+	// the box with its warning until it is fixed, so nothing is logged that wasn't meant.
 	function input(t: string) {
 		typed = t;
-		if (t.trim() === '') onchange(null);
-		else if (fits(read(t))) onchange(read(t));
+		if (half(t)) return;
+		const n = t.trim() === '' ? null : parse(t);
+		mine = fits(n) ? n : null;
+		onchange(mine);
 	}
+	// A number set from outside (a level chip, an Undo) replaces text still being typed or fixed.
+	let mine: number | null | undefined;
+	$effect(() => {
+		if (value !== mine) typed = null;
+		mine = value;
+	});
 
 	let hold: ReturnType<typeof setTimeout> | undefined;
 	let held = false;
@@ -94,10 +109,10 @@
 
 <div class="stepper" class:lg-num={large}>
 	{@render button(-step, '−', 'less')}
-	<!-- A phone's decimal keypad has no minus (iOS): a number that can go below 0 takes the full keyboard. -->
+	<!-- A phone's decimal keypad has no minus or colon (iOS): a number that can go below 0, or a time, takes the full keyboard. -->
 	<input
 		type="text"
-		inputmode={min < 0 ? 'text' : 'decimal'}
+		inputmode={min < 0 || read ? 'text' : 'decimal'}
 		enterkeyhint="next"
 		autocomplete="off"
 		class="num"
@@ -111,12 +126,14 @@
 		aria-describedby={bad || caption !== undefined ? `${id}-c` : undefined}
 		onfocus={(e) => e.currentTarget.select()}
 		oninput={(e) => input(e.currentTarget.value)}
-		onblur={() => (typed = null)}
+		onblur={() => {
+			if (!bad) typed = null;
+		}}
 		onkeydown={keydown}
 	/>
 	{@render button(step, '+', 'more')}
 </div>
-{#if bad || caption !== undefined}<p class="value-caption meta" id="{id}-c">{bad ? (min < 0 ? 'Type a number, such as 62.5 or -3.' : 'Type a number of 0 or more, such as 62.5.') : caption}</p>{/if}
+{#if bad || caption !== undefined}<p class="value-caption meta" id="{id}-c">{bad ? (read ? 'Type a time, such as 36:45, 1:02:30 or 36.5.' : min < 0 ? 'Type a number, such as 62.5 or -3.' : 'Type a number of 0 or more, such as 62.5.') : caption}</p>{/if}
 
 <style>
 	p {

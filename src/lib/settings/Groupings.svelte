@@ -97,7 +97,14 @@
 		save(
 			edit(g.id, (x) => {
 				let i = 0;
-				return { ...x, levels: x.levels.map((l) => (l.off ? l : (x.levels.find((y) => String(y.id) === keys[i++]) ?? l))) };
+				return {
+					...x,
+					levels: x.levels.map((l) => {
+						if (l.off) return l;
+						const k = keys[i++];
+						return x.levels.find((y) => String(y.id) === k) ?? l;
+					})
+				};
 			}),
 			said
 		);

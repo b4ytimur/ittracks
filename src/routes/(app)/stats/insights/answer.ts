@@ -45,7 +45,7 @@ export function answer(actor: Actor, P: Prepared, measures: InsightMeasure[], as
 			return ask.at ? changeWords(a, statsCompare(actor, { measure: a.spec, at: ask.at, bucket: 'day' }), unit(a), ask.at) : null;
 		case 'link': {
 			const b = measures.find((m) => m.key === ask.b);
-			return b ? linkWords(a, b, correlation(actor, { a: a.spec, b: b.spec, bucket: 'day', days: ask.days, lag: ask.lag })) : null;
+			return b ? linkWords(a, b, correlation(actor, { a: a.spec, b: b.spec, bucket: 'day', days: ask.days, lag: ask.lag, includePairs: true })) : null;
 		}
 	}
 }

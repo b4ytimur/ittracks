@@ -19,6 +19,8 @@
 	import { endRest, startRest } from '#lib/rest.svelte.ts';
 	import { defaultStep } from '#lib/task-types.ts';
 	import { units } from '#lib/units-here.ts';
+	import { effectiveUnit } from '#lib/units.ts';
+	import { readerFor } from '#lib/time-text.ts';
 	import { enqueue, isOffline, outbox, save, sendAhead } from '#lib/outbox.svelte.ts';
 	import { waitingSwaps } from '#lib/queue.ts';
 	import { keptAs as keptUndo, postAction, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
@@ -479,6 +481,35 @@
 	);
 	/** A once-per-log field set by hand. */
 	const setOnce = (i: number, id: string, v: unknown) => void setByHand(log[i], id, v);
+	/** A place's numbers at a level, falling back to Target where the level has none. */
+	const numbersAt = (it: Item, l: 'minimum' | 'target' | 'stretch'): Record<string, unknown> => ({
+		...it.targets,
+		...((l === 'minimum' ? it.minTargets : l === 'stretch' ? it.stretchTargets : null) ?? {})
+	});
+	/**
+	 * A level chip: the fields still showing a suggestion or the last level's number take the new level's number, and so
+	 * do sets not ticked yet, so what is logged is the level picked. A number typed or saved here stays.
+	 */
+	function pickLevel(l: 'minimum' | 'target' | 'stretch') {
+		const was = level;
+		level = l;
+		if (was === l || stage === 'read') return;
+		items.forEach((it, i) => {
+			const key = placeKey(it);
+			const s = places[key];
+			if (!s || !it.task) return;
+			const from = numbersAt(it, was);
+			const to = numbersAt(it, l);
+			for (const m of it.task.metrics) {
+				if (to[m.id] === undefined || to[m.id] === from[m.id]) continue;
+				if (m.repeats) {
+					for (const x of s.sets) if (!x.done && !x.own?.includes(m.id) && (x.values[m.id] === from[m.id] || x.values[m.id] === undefined)) x.values[m.id] = to[m.id];
+				} else if (!s.own?.includes(m.id) && !(m.id in starts[i].saved) && (s.summary[m.id] === undefined || s.summary[m.id] === from[m.id] || isSuggestion(s, starts[i], m.id))) {
+					s.summary[m.id] = to[m.id];
+				}
+			}
+		});
+	}
 	/** A chip that only shows a suggestion is picked by a tap; one picked by hand is unpicked. */
 	const pickChip = (i: number, id: string, choice: string) =>
 		setOnce(i, id, log[i].summary[id] === choice && !isSuggestion(log[i], starts[i], id) ? null : choice);
@@ -892,7 +923,12 @@
 		goto(`${data.back}${data.back.includes('?') ? '&' : '?'}did=${data.occurrence.id}`);
 	}
 
-	const canRepeat = $derived(isOpen && items.some((it) => it.previous.length));
+	/**
+	 * Same as last time, or once something is logged, Fill the rest: that fills numbers, never a tick (sameAsLast on the
+	 * server), so with only unticked steps left there is nothing to fill and it isn't offered.
+	 */
+	const fillable = (it: Item, i: number) => !isYesNo(it) && !it.saved.length && !log[i]?.sets.some((x) => x.done) && !log[i]?.tick;
+	const canRepeat = $derived(isOpen && items.some((it, i) => it.previous.length && (!started || fillable(it, i))));
 
 	const dateLabel = $derived(
 		new Date(data.occurrence.date + 'T12:00:00').toLocaleDateString(undefined, {
@@ -1251,8 +1287,9 @@
 	// ----- Adding to a field that adds up (a day's water, pages): what is typed goes onto the total -----
 	function addAmount(i: number, m: Metric, unit: string, form: HTMLFormElement) {
 		const box = form.elements.namedItem('add') as HTMLInputElement;
-		const n = Number(box.value.trim().replace(',', '.').replace(/^[−–]/, '-'));
-		if (!box.value.trim() || !Number.isFinite(n)) return void (said = `Type a number to add to ${m.name}.`);
+		const time = readerFor(unit, units());
+		const n = time ? (time(box.value) ?? NaN) : Number(box.value.trim().replace(',', '.').replace(/^[−–]/, '-'));
+		if (!box.value.trim() || !Number.isFinite(n)) return void (said = time ? `Type a time to add to ${m.name}, such as 12:30.` : `Type a number to add to ${m.name}.`);
 		const was = log[i].summary[m.id] as number;
 		const now = Math.round((was + n) * 1000) / 1000;
 		setOnce(i, m.id, m.type === 'number' ? now : Math.max(0, now));
@@ -1313,7 +1350,7 @@
 		<div class="lg-level" role="group" aria-label="Level">
 			<div class="chips">
 				{#each ['minimum', 'target', 'stretch'] as const as l (l)}
-					<button type="button" class="toggle" aria-pressed={level === l} disabled={stage === 'read'} onclick={() => (level = l)}>{levelNames[l]}</button>
+					<button type="button" class="toggle" aria-pressed={level === l} disabled={stage === 'read'} onclick={() => pickLevel(l)}>{levelNames[l]}</button>
 				{/each}
 			</div>
 			{#if data.levels[level]}<p class="meta">{data.levels[level]}</p>{/if}
@@ -1364,13 +1401,14 @@
 					disabled={stage === 'read'}
 					caption={[targetAt(it, m.id) !== undefined ? `${data.levels ? levelNames[level] : 'Target'} ${targetAt(it, m.id)}` : '', prev !== undefined && isOpen ? `last time ${prev}` : ''].filter(Boolean).join(' · ')}
 					min={m.type === 'number' ? -Infinity : 0}
+					read={readerFor(unit, units())}
 					onchange={(v) => setOnce(i, m.id, v)}
 				/>
 				<!-- A field that adds up through the day: a number typed here goes onto what it holds, so nobody does the sum. -->
 				{#if m.sameDay === 'add' && stage !== 'read' && typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id)}
 					<form class="l-cluster" onsubmit={(e) => (e.preventDefault(), addAmount(i, m, unit, e.currentTarget))}>
 						<label class="meta" for="add-{i}-{m.id}">So far {num(log[i].summary[m.id])} {unit || m.name.toLowerCase()}. Add</label>
-						<input id="add-{i}-{m.id}" name="add" class="w-num num" inputmode="decimal" autocomplete="off" enterkeyhint="done" />
+						<input id="add-{i}-{m.id}" name="add" class="w-num num" inputmode={readerFor(unit, units()) ? 'text' : 'decimal'} autocomplete="off" enterkeyhint="done" />
 						<button type="submit" class="quiet" aria-label="Add to {m.name} for {it.task?.name}">Add</button>
 					</form>
 				{/if}
@@ -1418,7 +1456,7 @@
 									<div class="field">
 										{#if m.type === 'checkbox'}<label class="check"><input type="checkbox" class="tick" disabled={stage === 'read'} checked={!!row.values[m.id]} onchange={(e) => setStation(j, n, m.id, e.currentTarget.checked)} /> {m.name}</label>
 										{:else if m.type === 'choice'}<label class="label" for="st-{key}-{n}-{m.id}">{m.name}</label><select id="st-{key}-{n}-{m.id}" disabled={stage === 'read'} value={num(row.values[m.id])} onchange={(e) => setStation(j, n, m.id, e.currentTarget.value || null)}><option value=""></option>{#each m.choices ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select>
-										{:else if isNumeric(m)}<span class="label">{m.name}{m.unit ? ` (${m.unit})` : ''}</span><NumberField value={row.values[m.id] as number | null} step={stepOf(m)} unit={m.unit ?? ''} label="{m.name} for {t.name}, {word} {k + 1}" disabled={stage === 'read'} min={m.type === 'number' ? -Infinity : 0} onchange={(v) => setStation(j, n, m.id, v)} />
+										{:else if isNumeric(m)}<span class="label">{m.name}{m.unit ? ` (${m.unit})` : ''}</span><NumberField value={row.values[m.id] as number | null} step={stepOf(m)} unit={m.unit ?? ''} label="{m.name} for {t.name}, {word} {k + 1}" disabled={stage === 'read'} min={m.type === 'number' ? -Infinity : 0} read={readerFor(effectiveUnit(m), units())} onchange={(v) => setStation(j, n, m.id, v)} />
 										{:else}<label class="label" for="st-{key}-{n}-{m.id}">{m.name}</label><input id="st-{key}-{n}-{m.id}" disabled={stage === 'read'} value={num(row.values[m.id])} oninput={(e) => setStation(j, n, m.id, e.currentTarget.value)} />{/if}
 									</div>
 								{/each}
@@ -1549,7 +1587,7 @@
 												{#if isNumeric(m)}
 													<div class="field">
 														<span class="label">{m.name}{m.unit ? ` (${m.unit})` : ''}</span>
-														<NumberField value={x.values[m.id] as number | null} step={stepOf(m)} unit={m.unit ?? ''} label="{m.name} for {t.name}, {t.rowOne} {k + 1}" min={m.type === 'number' ? -Infinity : 0} onchange={(v) => (x.values[m.id] = v)} />
+														<NumberField value={x.values[m.id] as number | null} step={stepOf(m)} unit={m.unit ?? ''} label="{m.name} for {t.name}, {t.rowOne} {k + 1}" min={m.type === 'number' ? -Infinity : 0} read={readerFor(effectiveUnit(m), units())} onchange={(v) => (x.values[m.id] = v)} />
 													</div>
 												{:else if m.type === 'choice'}
 													<label class="field"><span class="label">{m.name}</span>
@@ -1665,6 +1703,15 @@
 		bind:this={finishForm}
 		use:enhance={async ({ cancel }) => {
 			problem = '';
+			// A box holding text that can't be read ("1o", "-3") holds no number: Finish waits until it is fixed or cleared.
+			const unread = document.querySelector<HTMLInputElement>('input.num[aria-invalid="true"]');
+			if (unread) {
+				problem = `Fix “${unread.getAttribute('aria-label') ?? 'the number'}” or clear it: what it holds can't be read.`;
+				cancel();
+				unread.scrollIntoView({ block: 'center' });
+				unread.focus({ preventScroll: true });
+				return;
+			}
 			const gaps = missing();
 			if (gaps.length) {
 				problem = `Fill in ${gaps.join(', ')}.`;

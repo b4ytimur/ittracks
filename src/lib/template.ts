@@ -20,6 +20,7 @@ import {
 	type TaskForm
 } from './forms';
 import { tidyPhases } from './engine/schedule';
+import { addDays, daysBetween } from './engine/dates';
 import { SAME_DAY, SCORINGS } from './engine/scoring';
 
 export const TEMPLATE_FORMAT = 'ittracks-template';
@@ -42,9 +43,10 @@ export const TEMPLATE_FORMAT = 'ittracks-template';
  * Variants (the follow schedule's `map`, routine Variant key -> the habit's own key).
  * Version 12 adds trackers (a build habit's `scoring`: 'track' keeps what is logged and never
  * counts) and what a number logged again the same day does (a field's `sameDay`: add or replace).
+ * Version 13 adds the Variants a starting number leaves as they are (a number question's `leave`).
  * Older files still import; the new fields take their defaults.
  */
-export const TEMPLATE_VERSION = 12;
+export const TEMPLATE_VERSION = 13;
 
 const key = z.string().min(1).max(64);
 
@@ -128,7 +130,9 @@ export const templateQuestion = z.discriminatedUnion('kind', [
 		 * On: every target moves in proportion to the answer (the default is the reference),
 		 * so a lighter day stays lighter. Either way, Minimum and Stretch move with the target.
 		 */
-		scale: z.boolean().default(false)
+		scale: z.boolean().default(false),
+		/** Version 13. The file's own habit's Variants, by key, whose targets the answer leaves as they are (a race day). */
+		leave: z.array(key).max(50).default([])
 	}),
 	/** The cue time. */
 	z.object({
@@ -231,7 +235,7 @@ export type TemplateChild = z.infer<typeof templateChild>;
 
 export const templateFile = z.object({
 	format: z.literal(TEMPLATE_FORMAT),
-	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12)]),
+	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13)]),
 	name: z.string().min(1).max(120),
 	/** Version 4: a view template this habit works well with (e.g. "gym"). Only ever offered, never applied by itself. */
 	view: z.string().max(32).nullable().default(null),
@@ -328,13 +332,19 @@ export function toTemplate(
 	const areaName = (id: string | null) => (id && !share.noArea ? (names.areas?.get(id) ?? null) : null);
 	const habitArea = areaName(habit.areaId);
 	const meta = share.meta || habitArea ? templateMeta.parse({ ...(share.meta ?? {}), area: habitArea }) : null;
-	// Questions name Metrics by id while the form is filled in; the file uses its own keys.
-	const questions = (share.questions ?? []).map((q) =>
-		q.kind === 'number' ? { ...q, metrics: q.metrics.map((m) => metricKey.get(m) ?? m).filter((m) => [...metricKey.values()].includes(m)) } : q
-	);
 	// Variant keys are each habit's own (v1, v2…); a follower names its routine's by the routine's keys.
 	const variantKeys = (h: HabitForm) => new Map(h.variants.map((v, i) => [v.id, `v${i + 1}`]));
 	const rootKeys = variantKeys(habit);
+	// Questions name Metrics and Variants by id while the form is filled in; the file uses its own keys.
+	const questions = (share.questions ?? []).map((q) =>
+		q.kind === 'number'
+			? {
+					...q,
+					metrics: q.metrics.map((m) => metricKey.get(m) ?? m).filter((m) => [...metricKey.values()].includes(m)),
+					leave: (q.leave ?? []).map((v) => rootKeys.get(v)).filter((v): v is string => !!v)
+				}
+			: q
+	);
 	const childKey = new Map(children.map((c, i) => [c.id, `h${i + 1}`]));
 	const childVariantKeys = new Map(children.map((c) => [c.id, variantKeys(c.form)]));
 
@@ -485,6 +495,9 @@ export interface MadeChild extends MadeHabit {
 /** It has days that count from a start (a rotation, an interval, phases), so adding it asks when it starts. */
 export const hasPlanStart = (tpl: TemplateFile) => [tpl.habit, ...tpl.children].some((h) => !!h.schedule && typeof h.schedule === 'object' && 'start' in h.schedule);
 
+/** How far apart two habits' plans of one file may start and still keep their distance on import. */
+const KEEP_OFFSET_DAYS = 28;
+
 /**
  * Turn a template into new Tasks and new Habits with fresh ids: the file's habit, and the habits
  * inside it in the file's order (their `parentId` is left for the caller, who saves them).
@@ -570,6 +583,20 @@ export function fromTemplate(
 		tasks[i].form.parts = parts;
 	});
 
+	// Each habit's plan moves by as much as the whole plan does: one that started a day after the first keeps that day
+	// (a recovery the morning after a night shift), so inner rotations keep their place against each other. One that
+	// started more than four weeks after the first was added later on its own, and starts with the plan.
+	const startIn = (th: TemplateHabit): string | null => {
+		const s = th.schedule as { start?: unknown } | null;
+		return s && typeof s === 'object' && typeof s.start === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.start) ? s.start : null;
+	};
+	const first = [tpl.habit, ...tpl.children].map(startIn).filter((x): x is string => !!x).sort()[0];
+	const startFor = (th: TemplateHabit) => {
+		const own = startIn(th);
+		const by = own && first ? daysBetween(first, own) : 0;
+		return by <= KEEP_OFFSET_DAYS ? addDays(start, by) : start;
+	};
+
 	/** One habit of the file, with its Variants' new ids by key (a follower maps its routine's through `parentIds`). */
 	const habitFrom = (th: TemplateHabit, parentIds: Map<string, string> | undefined) => {
 		const variantIds = new Map(th.variants.map((v) => [v.key, newId()]));
@@ -629,7 +656,7 @@ export function fromTemplate(
 			areaId: null
 		};
 		// Rotations, intervals and phases count from the plan's start (the day it is added, unless asked).
-		if (habit.schedule && 'start' in habit.schedule) habit.schedule = { ...habit.schedule, start };
+		if (habit.schedule && 'start' in habit.schedule) habit.schedule = { ...habit.schedule, start: startFor(th) };
 		if (habit.schedule?.kind === 'phases') habit.schedule = tidyPhases(habit.schedule);
 		return { made: { habit, identities: th.identities }, variantIds };
 	};
@@ -695,8 +722,9 @@ export function applyAnswers(tpl: TemplateFile, answers: TemplateAnswers): Templ
 			const n = typeof a === 'number' && Number.isFinite(a) ? a : q.default;
 			const ratio = q.scale && q.default > 0 ? n / q.default : null;
 			const metricsOf = new Map(out.tasks.map((t) => [t.key, new Map(t.metrics.map((m) => [m.key, m]))]));
-			// Every Slot with these fields, in the habit and in the habits inside it.
-			for (const v of [out.habit, ...out.children].flatMap((h) => h.variants))
+			// Every Slot with these fields, in the habit and in the habits inside it, but for the Variants it leaves.
+			const leave = new Set(q.leave);
+			for (const v of [...out.habit.variants.filter((x) => !leave.has(x.key)), ...out.children.flatMap((h) => h.variants)])
 				for (const slot of v.slots) {
 					const has = slot.task ? metricsOf.get(slot.task) : undefined;
 					if (!has) continue;

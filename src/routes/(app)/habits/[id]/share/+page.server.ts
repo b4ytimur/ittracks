@@ -17,6 +17,7 @@ export const load: PageServerLoad = ({ locals, params, cookies }) => {
 		schedule: describeSchedule(sc.habit.schedule, undefined, sc.habit.variants),
 		ctx: sc.ctx,
 		metrics: sc.metrics,
+		variants: sc.habit.variants.map((v) => ({ id: v.id, name: v.name })),
 		poolNames: sc.poolNames,
 		inside: sc.inside
 	};

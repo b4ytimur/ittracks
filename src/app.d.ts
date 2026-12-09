@@ -3,6 +3,10 @@ import type { Actor } from '#lib/server/core/actor.ts';
 
 declare global {
 	namespace App {
+		interface Error {
+			/** A request from this device that got no answer: the network dropped it or its answer (src/hooks.client.ts). */
+			unanswered?: boolean;
+		}
 		interface Locals {
 			account: { id: string; username: string } | null;
 			/** Set for a quick-log link opened with a key (?key=itk_…) instead of a login. */

@@ -12,9 +12,9 @@ import type { Actor } from './actor';
  */
 export const EVENT_TYPES = {
 	'occurrence.done': {
-		v: 3,
+		v: 4,
 		about:
-			'A habit was done for a day. data: occurrenceId, level, how, fresh (the log held nothing before, so everything in it came from this; v2), via (the routine day, by its occurrenceId, whose Done marked it; v3)'
+			'A habit was done for a day. data: occurrenceId, level, how, fresh (the log held nothing before, so everything in it came from this; v2), via (the routine day, by its occurrenceId, whose Done marked it; v3), filled (the entry ids Same as last added to a log that held something; v4)'
 	},
 	'occurrence.skipped': { v: 2, about: 'A habit was skipped for a day. data: occurrenceId, via (the routine day whose Skip marked it; v2)' },
 	'occurrence.reopened': { v: 1, about: 'A done or skipped day was put back to due (Undo). data: occurrenceId, cleared' },

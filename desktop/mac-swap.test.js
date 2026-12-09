@@ -171,6 +171,13 @@ describe.skipIf(!unix)('the helper, run for real', () => {
 	});
 
 	/**
+	 * What each version did, without the old version's own ready: it says so 300 ms after it is back, which lands before
+	 * or after the reports are read depending on the machine.
+	 * @param {{ version: string, event: string }[]} reports
+	 */
+	const settled = (reports) => reports.filter((x) => !(x.version === '1.0.0' && x.event === 'ready')).map((x) => [x.version, x.event]);
+
+	/**
 	 * Version 1.0.0 installed, 1.1.0 staged with `behavior`, an "old app" that quits after 300 ms,
 	 * then the helper. Resolves once the helper exits and, when it opened 1.0.0 again, that one opened.
 	 * @param {string} behavior @param {{ timeoutS?: number, before?: (o: { bundle: string, dir: string }) => void }} [o]
@@ -225,7 +232,7 @@ describe.skipIf(!unix)('the helper, run for real', () => {
 		const r = await swapRun('hang', { timeoutS: 2 });
 		expect(r.code).toBe(1);
 		expect(r.version).toBe('1.0.0');
-		expect(r.reports.map((x) => [x.version, x.event])).toEqual([
+		expect(settled(r.reports)).toEqual([
 			['1.1.0', 'open'],
 			['1.1.0', 'term'],
 			['1.0.0', 'open']
@@ -235,7 +242,7 @@ describe.skipIf(!unix)('the helper, run for real', () => {
 	it('a new version that never got to write its pid is found by its path and stopped', async () => {
 		const r = await swapRun('stuck', { timeoutS: 2 });
 		expect(r.version).toBe('1.0.0');
-		expect(r.reports.map((x) => [x.version, x.event])).toEqual([
+		expect(settled(r.reports)).toEqual([
 			['1.1.0', 'open'],
 			['1.1.0', 'term'],
 			['1.0.0', 'open']

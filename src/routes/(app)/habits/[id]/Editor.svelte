@@ -35,6 +35,9 @@
 	import { enhance } from '#lib/enhance.ts';
 	import type { Snippet } from 'svelte';
 	import type { HabitForm, PlainScheduleForm, ScheduleForm } from '#lib/forms.ts';
+	import { readerFor } from '#lib/time-text.ts';
+	import { keepEnter } from '#lib/keep-enter.ts';
+	import { units } from '#lib/units-here.ts';
 	import { HABIT_CHILDREN, takeAddedElsewhere } from '#lib/child-sets.ts';
 	import OptionList from '#lib/OptionList.svelte';
 	import { describeAsks, describeSchedule, lengthText } from '#lib/describe.ts';
@@ -324,6 +327,15 @@
 	function setTarget(map: Record<string, number>, metricId: string, value: string) {
 		if (value === '') delete map[metricId];
 		else map[metricId] = Number(value);
+	}
+	/** Time targets that couldn't be read, by box, until they are fixed. */
+	let badTimes = $state<Record<string, boolean>>({});
+	/** A time target as typed ("37:30", "1:02:30", "37.5"), read when the box is left; text that isn't a time changes nothing. */
+	function setTime(map: Record<string, number>, metricId: string, value: string, read: (t: string) => number | null, box: string) {
+		const n = value.trim() === '' ? null : read(value);
+		badTimes[box] = value.trim() !== '' && (n === null || n < 0);
+		if (value.trim() === '') delete map[metricId];
+		else if (!badTimes[box]) map[metricId] = n!;
 	}
 
 	// Steps for the day before: each said once, in order, 20 at most.
@@ -1226,6 +1238,18 @@
 
 <svelte:head><title>{data.isNew ? 'New habit' : h.name} · ittracks</title></svelte:head>
 
+<!-- A target's box: a time unit takes 37:30 or 1:02:30, read when the box is left; any other takes a number. -->
+{#snippet targetBox(map: Record<string, number>, m: { id: string; name: string; unit: string }, word: string, slot: string)}
+	{@const time = readerFor(m.unit, units())}
+	{@const box = `${slot}:${word}:${m.id}`}
+	{#if time}
+		<input type="text" inputmode="text" autocomplete="off" value={map[m.id] ?? ''} aria-invalid={badTimes[box] ?? false}
+			onchange={(e) => setTime(map, m.id, e.currentTarget.value, time, box)} aria-label="{m.name} {word}, a time such as 37:30" />
+	{:else}
+		<input type="number" step="any" inputmode="decimal" value={map[m.id] ?? ''} oninput={(e) => setTarget(map, m.id, e.currentTarget.value)} aria-label="{m.name} {word}" />
+	{/if}
+{/snippet}
+
 {#snippet whatYouDo()}
 	{#if h.variants.length > 1}<p class="meta lead">Each Variant is a version of this habit, such as {ex('variantPair')}. Its Tasks and targets are its own.</p>{/if}
 	<Hint id="habit-variants-days" when={variantsIdle} />
@@ -1376,20 +1400,16 @@
 								{#each metricsByTask[s.taskId] as m (m.id)}
 									<tr>
 										<td>{m.name}{m.unit ? ` (${m.unit})` : ''}{m.less ? ', at most' : ''}</td>
-										{#if h.levels.enabled}
-											<td><input type="number" step="any" inputmode="decimal" value={s.minTargets[m.id] ?? ''}
-												oninput={(e) => setTarget(s.minTargets, m.id, e.currentTarget.value)} aria-label="{m.name} minimum" /></td>
-										{/if}
-										<td><input type="number" step="any" inputmode="decimal" value={s.targets[m.id] ?? ''}
-											oninput={(e) => setTarget(s.targets, m.id, e.currentTarget.value)} aria-label="{m.name} target" /></td>
-										{#if h.levels.enabled}
-											<td><input type="number" step="any" inputmode="decimal" value={s.stretchTargets[m.id] ?? ''}
-												oninput={(e) => setTarget(s.stretchTargets, m.id, e.currentTarget.value)} aria-label="{m.name} stretch" /></td>
-										{/if}
+										{#if h.levels.enabled}<td>{@render targetBox(s.minTargets, m, 'minimum', s.id)}</td>{/if}
+										<td>{@render targetBox(s.targets, m, 'target', s.id)}</td>
+										{#if h.levels.enabled}<td>{@render targetBox(s.stretchTargets, m, 'stretch', s.id)}</td>{/if}
 									</tr>
 								{/each}
 							</tbody>
 						</table>
+						{#if Object.entries(badTimes).some(([k, v]) => v && k.startsWith(`${s.id}:`))}
+							<p class="error meta" role="alert">Type a time such as 37:30, 1:02:30 or 37.5. The target keeps its last time until then.</p>
+						{/if}
 						{#if metricsByTask[s.taskId].some((m) => m.less)}
 							<p class="meta muted">Less is better for a field marked “at most”: a day at or under its target is done.{h.levels.enabled ? ' Its Minimum is the most that still counts, its Stretch the least.' : ''}</p>
 						{/if}
@@ -2344,7 +2364,7 @@
 		</p>
 	{/if}
 {:else}
-<form method="POST" action="?/save" class="stack" id="habit-form" use:enhance={keepOnError}>
+<form method="POST" action="?/save" class="stack" id="habit-form" {@attach keepEnter} use:enhance={keepOnError}>
 	<input type="hidden" name="payload" value={payload} />
 
 	{#if mode === 'guided'}

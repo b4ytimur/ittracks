@@ -28,6 +28,7 @@ import { catalogFor, ctxFor, getStats } from '../stats';
 import { correlate, fitLine, summarize } from '#lib/engine/correlate.ts';
 import { ActionError, requireScope, type Actor } from './actor';
 import { findHabit } from './day';
+import { addDays } from '#lib/engine/dates.ts';
 import { preparedFor, rangeOf } from './read';
 
 export interface SeriesSpec {
@@ -180,6 +181,12 @@ export function compute(actor: Actor, P: Prepared, spec: SeriesSpec) {
 		return s ? { v: p.value, w: s.w, date: p.date } : null;
 	};
 	const label = autoTitle(card, catalogFor(actor.accountId, P), stats.measures);
+	// Slips and resisted cravings are events: a finished day a break habit was tracked on with none of them is a
+	// clean day, 0. The days it was tracked run from the earliest start of the habits read to yesterday.
+	const events = card.what.source === 'slips' || card.what.source === 'cravings';
+	const read = (card.filter.habits.length ? card.filter.habits.map((id) => P.habits.get(id)) : P.ds.habits).filter((h) => !!h && h.direction === 'break');
+	const since = read.map((h) => h!.startDate).sort()[0];
+	const tracked = events && since ? { from: since, to: addDays(range.today, -1) } : null;
 	const series = [...keys.entries()]
 		.sort((a, b) => a[1].order - b[1].order || a[1].label.localeCompare(b[1].label))
 		.map(([key, k]) => {
@@ -207,23 +214,25 @@ export function compute(actor: Actor, P: Prepared, spec: SeriesSpec) {
 		kind,
 		share,
 		total: round(scale(combine(points.map((p) => ({ v: p.value, w: 1, date: p.date })), how))),
-		bucket: kindOf
+		bucket: kindOf,
+		tracked
 	};
 }
 
 export type Computed = ReturnType<typeof compute>;
 
 /**
- * A request's first series, one value per bucket, null outside the tracked span. Sums of an
- * empty bucket are 0, but only between a series' first and last log: before someone started
- * tracking, a 0 would be made up.
+ * A request's first series, one value per bucket, null where nothing is known. A bucket without a log (a skipped or
+ * missed day, or before tracking began) is null, never a made-up 0. Slips and cravings are the exception: on the days
+ * a break habit was tracked, a bucket without one is a clean one, 0.
  */
 export function observed(r: Computed): (number | null)[] {
 	const vals = r.series[0]?.values ?? r.buckets.map(() => null);
-	const has = r.buckets.map((b) => r.points.some((p) => p.date >= b.from && p.date <= b.to));
-	const first = has.indexOf(true);
-	const last = has.lastIndexOf(true);
-	return vals.map((v, i) => (first < 0 || i < first || i > last ? null : v));
+	const t = r.tracked;
+	return r.buckets.map((b, i) => {
+		if (r.points.some((p) => p.date >= b.from && p.date <= b.to)) return vals[i];
+		return t && b.to >= t.from && b.from <= t.to ? 0 : null;
+	});
 }
 
 /** A time series of any measure: the Stats page's numbers, as data. */
@@ -320,6 +329,9 @@ export function correlation(
 	return {
 		from: A.range.from,
 		to: A.range.to,
+		/** The first and last paired day, inside the range. */
+		dataFrom: pairs[0]?.from ?? null,
+		dataTo: pairs.at(-1)?.from ?? null,
 		bucket: by,
 		lag,
 		a: { label: what(A), measure: A.card.perLog, combine: A.card.overTime, buckets: av.filter((v) => v !== null).length },

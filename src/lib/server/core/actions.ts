@@ -209,7 +209,7 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'read',
 		title: 'Test for a trend and a shift',
 		description:
-			"Is a measure going up or down? Least-squares slope per bucket with a 95% CI, p and R²; the Mann-Kendall test (no distribution assumed) with Kendall's τ and Sen's slope; and the most likely single shift in the mean with a permutation p-value (changePoint: false to skip). Gaps count as gaps, not zeros before tracking began. Includes a plain reading and caveats. Default: the last 90 days, per day.",
+			"Is a measure going up or down? Least-squares slope per bucket with a 95% CI, p and R²; the Mann-Kendall test (no distribution assumed) with Kendall's τ and Sen's slope; and the most likely single shift in the mean with a permutation p-value (changePoint: false to skip). A day without a log (skipped, missed, or before tracking began) is a gap, not a 0; for slips and cravings a day the habit was tracked without one is a clean day, 0. Includes a plain reading and caveats. Default: the last 90 days, per day.",
 		input: z.object({ measure: measureSpec, bucket: statBucket, ...range, changePoint: z.boolean().optional() }),
 		run: (a, i) => statsTrend(a, i)
 	}),

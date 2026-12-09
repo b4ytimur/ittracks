@@ -8,7 +8,7 @@ import { groupOfOccurrence, ownedOccurrence } from '#lib/server/owned.ts';
 import { currentOccurrenceId, formerOccurrenceIds } from '#lib/server/rekey.ts';
 import { currentForm } from '#lib/server/habit-patch.ts';
 import { ensurePicks, lastEntries, recount, userToday } from '#lib/server/today.ts';
-import { finishAs } from '#lib/server/progress.ts';
+import { finishAs, levelReached } from '#lib/server/progress.ts';
 import { PATH_RE, place, startsRound } from '#lib/engine/parts.ts';
 import { aimFor, aimText, goneFrom } from '#lib/log/places.ts';
 import { partIdsIn, plannedSlots, positionsOf } from '#lib/server/positions.ts';
@@ -423,6 +423,11 @@ export const actions: Actions = {
 				.where(eq(occurrence.id, o.occ.id))
 				.run();
 		});
+		// The level is what the values reached, when one number with level numbers tells it (5 minutes of a Minimum
+		// of 5 is a Minimum day, whatever chip was left on); else the chip picked.
+		const reached = p.finish ? levelReached(o.occ.id) : undefined;
+		if (reached !== undefined) db.update(occurrence).set({ level: reached === 'target' ? null : reached }).where(eq(occurrence.id, o.occ.id)).run();
+		const level = reached ?? p.level;
 		// Finished: done when it counts under the habit's rule. A log that falls short stays
 		// open today, and is missed on a day that is over. Its values stay either way.
 		const status = p.finish ? finishAs(o.occ.id, today) : o.occ.status;
@@ -430,7 +435,7 @@ export const actions: Actions = {
 		const actor = appActor(locals.account!.id, cookies.get('tz'));
 		const ev = { habitId: o.habit.id, date: o.occ.date };
 		if (p.finish && status === 'done' && o.occ.status !== 'done')
-			emit(actor, 'occurrence.done', { ...ev, data: { occurrenceId: o.occ.id, level: p.level === 'target' ? null : p.level, how: 'log', entries: p.entries.length } });
+			emit(actor, 'occurrence.done', { ...ev, data: { occurrenceId: o.occ.id, level: level === 'target' ? null : level, how: 'log', entries: p.entries.length } });
 		else if (o.occ.status === 'done' && (!p.stay || p.finish)) emit(actor, 'log.saved', { ...ev, data: { occurrenceId: o.occ.id, entries: p.entries.length } });
 		// A past log can change what is due today (a weekly target met, a rotation moved on).
 		if (past && schedule) {
