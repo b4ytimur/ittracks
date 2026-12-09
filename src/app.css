@@ -1,4 +1,5 @@
 @import './tokens.css';
+@import './styles/ground.css';
 @import './styles/chip.css';
 @import './styles/checkbox.css';
 @import './styles/list-row.css';
@@ -79,7 +80,9 @@ label > input, label > select, label > textarea { margin-top: var(--space-tight)
 	:focus-visible { outline-color: Highlight; }
 }
 
-.app { min-height: 100dvh; display: flex; flex-direction: column; }
+/* The ground's fixed layer (Ground) sits at z-ground inside this isolation: over body's paint, under every screen's
+   content. Neither property makes a containing block, so fixed and sticky still see the viewport. */
+.app { min-height: 100dvh; display: flex; flex-direction: column; position: relative; isolation: isolate; }
 .main { flex: 1; width: 100%; max-width: var(--page-width); margin: 0 auto; padding: var(--space-group) var(--space-group) var(--tabbar-clear, var(--space-tabbar-clear)); }
 .tabbar > .tab { font-size: var(--font-size-label); line-height: 1.25rem; }
 .echo-text { font-size: var(--font-size-label); line-height: 1.25rem; }
