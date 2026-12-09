@@ -1,9 +1,10 @@
 // Retiring hints from a tab: each retire reaches the server, also when another tab or device changed the list since
 // this one read it (the save is refused, the list is read again, and it is sent once more), and when one found no
 // answer (it goes with the next). Settings saves over what the server holds once the retires under way are done.
+// A page shows its own notice: the last page's hints, still listed while the next page draws, are not asked.
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const app = vi.hoisted(() => ({ page: { data: { hints: [] as string[] } }, server: [] as string[], down: false, sent: [] as { set: string[]; was: string[] }[] }));
+const app = vi.hoisted(() => ({ page: { data: { hints: [] as string[] }, route: { id: null as string | null } }, server: [] as string[], down: false, sent: [] as { set: string[]; was: string[] }[] }));
 vi.mock('$app/state', () => ({ page: app.page }));
 // Reading the page's data again: the app frame's hints as the server has them now, in a new list.
 vi.mock('$app/navigation', () => ({ refreshAll: vi.fn(async () => void (app.page.data = { hints: app.server.slice() })) }));
@@ -13,6 +14,7 @@ const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(
 beforeEach(() => {
 	vi.resetModules();
 	app.page.data = { hints: [] };
+	app.page.route = { id: null };
 	app.server = [];
 	app.down = false;
 	app.sent = [];
@@ -114,4 +116,16 @@ it('forgets what the tab retired once Settings saved the list', async () => {
 	await h.hintsHeld();
 	h.forgetRetired();
 	expect(h.seenHints()).toEqual([]);
+});
+
+it('a page asks only its own hints which stands: the last page’s are still listed as it draws', async () => {
+	const h = await load();
+	const { render } = await import('svelte/server');
+	const Hint = (await import('./ui/Hint.svelte')).default;
+	const [key, list] = h.noticesEntry();
+	// Today's tour, listed until Today goes: asked now, it would read Today's state against the Habits page's data.
+	list.askers = [{ route: '/(app)', wants: () => { throw new TypeError("Cannot read properties of undefined (reading 'some')"); } }];
+	app.page.route = { id: '/(app)/habits' };
+	const { body } = render(Hint, { props: { id: 'views-sentence' }, context: new Map([[key, list]]) });
+	expect(body).toContain('data-hint="views-sentence"');
 });
