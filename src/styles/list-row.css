@@ -31,8 +31,12 @@
 	padding: calc(var(--space-group) - 1px) var(--space-group); /* the 1px edge counts toward the pitch */
 	/* The composer: the chosen ring over the height, the matte over the fill. Unset, each draws nothing. */
 	box-shadow: var(--picked, 0 0 transparent), var(--elev, 0 0 transparent);
-	background: var(--matte, none), var(--surface-raised);
+	background: var(--matte, none) 0 0 / 256px 256px, var(--surface-raised); /* the grain is a cached 256px tile */
 }
+/* A floating list's rows float at mid, with the matte (EL.2, EL.4). :where() keeps this at no weight, so every state rule
+   wins over it; a held row (DragHandle) and a holder (NestedRow) take none of it, and a finished row's done rule clears
+   its fill and shadow, so it lands on the ground (EL.5). */
+:where(.elist.floats:not(.shelf > .elist) > li:not(.holder, .dragging)) > .card { --elev: var(--shadow-float-mid); --matte: var(--surface-grain); }
 /* What hangs under the name and meta (.lines: a line kind, a notice, Today's open-row inset, a note) is its own full-width
    flex line after the content and the verb, starting on the name column. The first line holds only the slot, the name and
    meta, and the verb, so the grip, the checkbox and the verb centre on the name and meta at any meta height. */

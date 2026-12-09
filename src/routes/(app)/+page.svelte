@@ -1360,7 +1360,7 @@
 		<h3 class="card-title later-head">Prepare for tomorrow</h3>
 		<ul class="list floats">
 			{#each data.prep as p (p.habitId)}
-				<li class="card">
+				<li class="card float">
 					<strong>{p.name}</strong>
 					<p class="meta-line">For {dueWhen(p.date)}</p>
 					{#each p.items as it (it.item)}

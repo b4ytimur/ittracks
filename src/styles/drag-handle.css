@@ -62,6 +62,7 @@
 	--held-h: calc(-1 * var(--gap, 0px)); --drag-x: 0px; --drag-y: 0px;
 	position: relative; z-index: var(--z-raised);
 	translate: var(--drag-x) var(--drag-y);
+	will-change: translate; /* only while held: the card moves on the compositor and repaints nothing under it */
 	margin-block-end: calc(-1 * (var(--held-h) + var(--gap, 0px)));
 }
 /* The lifted card. A holder lifts as one unit and a shelf row becomes a card while carried: NestedRow draws
