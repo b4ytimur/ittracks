@@ -94,6 +94,7 @@ label > input, label > select, label > textarea { margin-top: var(--space-tight)
 .card { background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-group); }
 .list { list-style: none; padding: 0; margin: 0; }
 .list li + li { margin-top: var(--space-inline); }
+.list.floats li + li { margin-top: var(--space-group); } /* a floating list's cards, 16 apart (EL.6) */
 .list a.card, .elist a.card { display: block; text-decoration: none; color: inherit; }
 .page-title { font-size: var(--font-size-page-title); line-height: 2rem; font-weight: 700; }
 .section-title { font-size: var(--font-size-section-title); line-height: 1.5rem; font-weight: 700; }
