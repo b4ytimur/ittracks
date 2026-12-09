@@ -14,8 +14,9 @@ node_modules
 /dist-desktop
 /dist
 *.tsbuildinfo
-# A downloaded Claude Desktop extension (Settings → AI assistants makes it)
+# A downloaded Claude Desktop extension (Settings → AI assistants makes it), but not the route that serves it
 *.mcpb
+!src/routes/**/*.mcpb/
 __pycache__/
 .venv/
 

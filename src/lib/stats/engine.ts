@@ -13,6 +13,7 @@ import { inReadingOrder, joinRow } from '../rowtext';
 import { groupTable, readGroupings, type GroupTable } from '../groupings';
 import { effectiveUnit, STARTER, TIME_BASE, withShownUnits, type UnitTable } from '../units';
 import { parentPath, parsePath, withoutRounds } from '../engine/parts';
+import { meets } from '../engine/progress';
 import { optionName, scoresOn, type ChoiceOption, type EarlierScores, type Scores } from '../options';
 import {
 	ADDS_UP,
@@ -687,15 +688,18 @@ export function targetMetOfLog(l: Log, P: Prepared): number | null {
 		for (const [mid, goal] of Object.entries(t.targets)) {
 			const m = P.metrics.get(mid);
 			if (!m || goal === null || goal === undefined) continue;
+			// Where less is better the target is a most: at or under it is a hit, and over it isn't part of one.
+			const less = m.better === 'less';
+			const hit = (v: number | null) => v !== null && meets(v, goal, less);
 			if (m.repeats) {
 				const need = t.sets ?? 1;
-				const hits = l.sets.filter((s) => (num(s[mid]) ?? -Infinity) >= goal).length;
+				const hits = l.sets.filter((s) => hit(num(s[mid]))).length;
 				results.push(hits >= need ? 1 : hits > 0 ? 0.5 : 0);
 			} else {
 				// Each round of a Circuit aims for the target on its own.
 				for (const row of singleRows(l)) {
 					const v = num(row[mid]);
-					results.push(v !== null && v >= goal ? 1 : v !== null && v > 0 ? 0.5 : 0);
+					results.push(hit(v) ? 1 : !less && v !== null && v > 0 ? 0.5 : 0);
 				}
 			}
 		}

@@ -3,7 +3,7 @@
 	import { onNavigate, refreshAll } from '$app/navigation';
 	import { nextTurn } from '#lib/turn.svelte.ts';
 	import Band from '#lib/ui/Band.svelte';
-	import { showToast } from '#lib/toast.svelte.ts';
+	import { keepBand, showToast } from '#lib/toast.svelte.ts';
 	import { discard, outbox, retry, startOutbox } from '#lib/outbox.svelte.ts';
 	import { online as reachable, subscribe } from '#lib/reachability.ts';
 
@@ -38,6 +38,8 @@
 	}
 
 	const account = $derived(data.account!.id);
+	// The band's Undos that are steps survive a reload, for this account.
+	$effect(() => keepBand(account));
 	let online = $state(true);
 	$effect(() => {
 		online = reachable();

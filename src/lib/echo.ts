@@ -1,10 +1,25 @@
 // The band's recent changes, newest first, each with its own Undo. Kept pure so it can be tested.
 
+/**
+ * One step of an Undo that still works after a reload: a form action posted with its fields, or a JSON body sent to an
+ * API route. `says` is what to say for an answer by its status, such as 404 when the thing is gone for good.
+ */
+export type Step =
+	| { action: `/${string}`; fields: Record<string, string> }
+	| { api: `/api/${string}`; body: unknown; method?: 'POST' | 'PATCH'; says?: Record<number, string> };
+
+/** An Undo made of steps, sent in order: kept with the band across a reload, unlike a function. */
+export type Replay = Step[];
+
 export interface Entry {
 	id: number;
 	text: string;
 	/** Takes it back. False or a sentence says it couldn't. */
 	undo?: () => unknown;
+	/** The same Undo as steps, when it can be: the band keeps those entries across a reload (toast.svelte.ts). */
+	replay?: Replay;
+	/** When it was posted (ms): a kept entry goes after a day. */
+	at?: number;
 	/** What it is about, such as a day's log: where that stands, its own Undo leaves while this one shows. */
 	subject?: string;
 	/** The change shows its own way back where it is, so the band offers no Undo for it yet. */
@@ -13,10 +28,37 @@ export interface Entry {
 	error?: boolean;
 	retry?: () => unknown;
 	/** One more way to finish the change, beside its Undo, such as "Past days too" after a move. False or a sentence says it couldn't. */
-	also?: { label: string; run: () => unknown };
+	also?: { label: string; run: () => unknown; replay?: Replay };
 }
 
+/** What the band keeps of an entry across a reload: its words and steps, never a function. Entries with no steps go. */
+export type Kept = Pick<Entry, 'text' | 'subject' | 'at'> & { replay: Replay; also?: { label: string; replay: Replay } };
+
 const CAP = 10;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The entries worth keeping, newest first: ones whose Undo is steps, not errors, held or not. */
+export function keepable(entries: Entry[]): Kept[] {
+	return entries
+		.filter((e) => !e.error && e.replay?.length)
+		.map((e) => ({
+			text: e.text,
+			at: e.at,
+			replay: e.replay!,
+			...(e.subject ? { subject: e.subject } : {}),
+			...(e.also?.replay?.length ? { also: { label: e.also.label, replay: e.also.replay } } : {})
+		}));
+}
+
+/** Kept entries read back: well formed and less than a day old. */
+export function readKept(raw: unknown, now: number): Kept[] {
+	if (!Array.isArray(raw)) return [];
+	return raw
+		.filter((k): k is Kept => !!k && typeof k === 'object' && typeof k.text === 'string' && Array.isArray(k.replay) && k.replay.length > 0)
+		.filter((k) => typeof k.at === 'number' && now - k.at < DAY_MS && k.at <= now + 60_000)
+		.slice(0, CAP);
+}
+
 
 export const pushEntry = (entries: Entry[], e: Entry): Entry[] => [e, ...entries].slice(0, CAP);
 export const dropEntry = (entries: Entry[], id: number): Entry[] => entries.filter((e) => e.id !== id);

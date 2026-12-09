@@ -259,12 +259,14 @@ function clearOne(actor: Actor, habitId: string, schedule: ScheduleForm, date: s
 
 /** +1 (or −1) toward a habit's one target, from Today. Reaching the target finishes it; going over a most reopens it. */
 export function plusOcc(actor: Actor, occ: OccRow, by: 1 | -1) {
-	const r = plusOne(occ.id, by);
+	const today = userToday(actor.accountId, actor.tz);
+	const r = plusOne(occ.id, by, today);
 	if (!r) return null;
+	const ended = occ.date < today;
 	emit(actor, 'value.logged', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, value: by, total: r.value, how: 'plus' } });
-	if (r.done && by > 0 && occ.status !== 'done')
+	if (r.done && (by > 0 || ended) && occ.status !== 'done')
 		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: occ.level ?? null, how: 'plus' } });
-	if (!r.done && (by < 0 || r.less) && occ.status === 'done')
+	if (!r.done && (by < 0 || r.less || ended) && occ.status === 'done')
 		emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: false } });
 	return r;
 }

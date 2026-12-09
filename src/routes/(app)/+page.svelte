@@ -2,7 +2,7 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { queueable } from '#lib/queueable.ts';
 	import { undoShows } from '#lib/echo.ts';
-	import { band, dismiss, dismissAbout, hold, release, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { band, dismiss, dismissAbout, hold, keptAs, release, runAction, showError, showToast, undoWith, viewStep } from '#lib/toast.svelte.ts';
 	import type { ActionResult, SubmitFunction } from '$app/forms';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
@@ -82,7 +82,7 @@
 	 */
 	const just = new SvelteMap<string, { words: string; undo?: () => void }>();
 	const HOLD_MS = 4500;
-	function celebrate(habitId: string, entry?: number, undo?: () => Promise<boolean>) {
+	function celebrate(habitId: string, entry?: number, undo?: () => Promise<unknown>) {
 		const item = data.build.find((b) => b.habitId === habitId);
 		const jar = item?.reward?.jar;
 		const words = item?.reward?.celebrate
@@ -389,7 +389,7 @@
 	const foldKey = (k: string) => k.slice(0, 64);
 	const fold = (k: string) => setToday({ folded: toggleIn(views.today.folded, foldKey(k)).slice(-100) });
 	/** A move, said once it is saved. */
-	const moved = (patch: Partial<typeof views.today>, said: string, undo: () => Promise<boolean>) => void setToday(patch).then((ok) => ok && showToast(said, undo));
+	const moved = (patch: Partial<typeof views.today>, said: string, undo: () => Promise<unknown>) => void setToday(patch).then((ok) => ok && showToast(said, undo));
 	/** The sentence reads "in my order", so the order you see is yours: each habit and tracker has its grip (MO). In any other order there is none; picking My order brings them back. */
 	const gripped = $derived(inMyOrder(view));
 	/** A list was reordered by its grips: it goes into the one habit order (My order), shared with the Habits page. */
@@ -397,7 +397,7 @@
 		const was = views.today.order;
 		retire('views-order');
 		const ids = [...data.build, ...data.tracking, ...data.breaking, ...data.paused, ...data.resting].map((b) => b.habitId);
-		moved({ order: mergeOrder([...was, ...ids.filter((id) => !was.includes(id))], movedPart(part, key, sunk)) }, said, async () => !!(await setToday({ order: was })));
+		moved({ order: mergeOrder([...was, ...ids.filter((id) => !was.includes(id))], movedPart(part, key, sunk)) }, said, keptAs(async () => !!(await setToday({ order: was })), viewStep({ op: 'patch', today: { order: was } })));
 		return true;
 	}
 	/** A habit's own number, from its open row: said in the band, with the Undo that puts back this habit's number only, so numbers picked since stay. */
@@ -826,10 +826,10 @@
 			if (!c) return;
 			dismissAbout(c.occurrence);
 			// Refused when the day was logged again since: the band says so, and what is logged now stays.
-			showToast(`Cleared the log of ${c.habit}. It is open again.`, async () => {
+			showToast(`Cleared the log of ${c.habit}. It is open again.`, keptAs(async () => {
 				const r = await runAction('/?/restore', { snapshot: c.snapshot, after: c.after });
 				return r.ok || (r.error ?? false);
-			});
+			}, { action: '/?/restore', fields: { snapshot: c.snapshot, after: c.after } }));
 			void keepFocus(nameOf(item.habitId));
 		};
 	/**

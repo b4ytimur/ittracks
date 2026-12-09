@@ -1,7 +1,7 @@
 // "Raise the targets?" answered with Raise or Not yet, on Today or on the habit's page: at once, through Today's own
 // actions (/?/raise and /?/notYet, as setup's progression change does), said in the band with the Undo that puts the
 // targets, and the count toward the next suggestion, back as they were (/api/undo).
-import { runAction, showError, showToast } from '#lib/toast.svelte.ts';
+import { runAction, showError, showToast, undoApi, undoThen } from '#lib/toast.svelte.ts';
 
 export type RaiseAnswer = 'raise' | 'notYet';
 
@@ -39,12 +39,7 @@ export async function answerRaise(answer: RaiseAnswer, habit: { id: string; name
 		return false;
 	}
 	const { undo, raised, kept } = r.data;
-	showToast(raiseSaid(answer, raised?.name ?? kept?.name ?? habit.name, { lines: raised?.lines, after: kept?.after }), async () => {
-		const back = await fetch('/api/undo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: undo }) }).catch(() => null);
-		if (!back?.ok) return back?.status === 409 ? raiseUndoRefused(habit.name) : false;
-		await after();
-		return true;
-	});
+	showToast(raiseSaid(answer, raised?.name ?? kept?.name ?? habit.name, { lines: raised?.lines, after: kept?.after }), undoThen(undoApi('/api/undo', { id: undo }, { says: { 409: raiseUndoRefused(habit.name) } }), after));
 	await after();
 	return true;
 }

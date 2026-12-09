@@ -3,7 +3,6 @@
 	import { forest } from '#lib/engine/tree.ts';
 	import { untrack } from 'svelte';
 	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
-	import { refreshAll } from '$app/navigation';
 	import ViewSentence from '#lib/ViewSentence.svelte';
 	import { habitsInMyOrder, habitsWords, sentence } from '#lib/view-words.ts';
 	import Hint from '#lib/ui/Hint.svelte';
@@ -24,8 +23,8 @@
 	import { mergeOrder, moveKey, type Move } from '#lib/ui/list.ts';
 	import { isFollow, isGroup } from '#lib/engine/schedule.ts';
 	import { consistencyText } from '#lib/engine/stats.ts';
-	import { saveLayout, viewOp } from '#lib/viewclient.ts';
-	import { runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { saveLayout } from '#lib/viewclient.ts';
+	import { runAction, showError, showToast, undoApi, undoSteps, undoThen, undoWith } from '#lib/toast.svelte.ts';
 	import { inSentence } from '#lib/echo.ts';
 	import { goneAt } from '#lib/undelete.ts';
 	import { fromTemplate, groupBy, keepsEmptyAreas, manualOrder, passes, sameState, type HabitLineKey, type ViewState } from '#lib/views.ts';
@@ -79,7 +78,7 @@
 		const before = views.habits;
 		views.habits = { ...views.habits, lines };
 		void saveLayout({ op: 'patch', habits: { lines } }, () => (views.habits = before), () => setLines(lines, said)).then(
-			(ok) => ok && showToast(said, async () => !!(await saveLayout({ op: 'patch', habits: { lines: before.lines } }, () => {}).then((r) => r && (views.habits = before))))
+			(ok) => ok && showToast(said, undoThen(undoApi('/api/views', { op: 'patch', habits: { lines: before.lines } }), () => (views.habits = before)))
 		);
 	}
 
@@ -143,25 +142,29 @@
 		void saveLayout({ op: 'patch', today: { order } }, back, () => void reorder(part, said)).then(
 			(ok) =>
 				ok &&
-				showToast(said, async () => {
-					back();
-					return !!(await viewOp({ op: 'patch', today: { order: before } }));
-				})
+				showToast(said, undoThen(undoApi('/api/views', { op: 'patch', today: { order: before } }), back))
 		);
 		return true;
 	}
 
 	const byId = (id: string) => habits.find((h) => h.id === id);
 	/**
-	 * Which moves the grips offer: before and after always; inside only a group or a routine
-	 * (a build habit with no Tasks of its own), for a build habit. A group only goes in a group,
-	 * and a habit that follows its routine's schedule only in a routine. The server checks again.
+	 * A group, or a routine: a habit that already holds habits or has a routine's rule. A plain habit with no Tasks
+	 * could hold habits too, but that turns it into a routine judged from them, so it is done on purpose from its page
+	 * (Put habits inside this one), never by a grip or the Move menu.
+	 */
+	const isHolder = (h: (typeof habits)[number]) =>
+		h.holds && (isGroup(h.schedule) || habits.some((x) => x.parentId === h.id) || !!(h.schedule as { rollup?: unknown } | null)?.rollup);
+	/**
+	 * Which moves the grips offer: before and after always; inside only a group or a routine, for a build habit. A
+	 * group only goes in a group, and a habit that follows its routine's schedule only in a routine. The server checks
+	 * again.
 	 */
 	function canDrop(m: Move) {
 		if (m.position !== 'inside') return true;
 		const h = byId(m.key);
 		const into = byId(m.target);
-		if (!h || !into || h.direction !== 'build' || !into.holds || into.archived) return false;
+		if (!h || !into || h.direction !== 'build' || !isHolder(into) || into.archived) return false;
 		if (isGroup(h.schedule) && !isGroup(into.schedule)) return false;
 		return !(isFollow(h.schedule) && isGroup(into.schedule));
 	}
@@ -186,12 +189,9 @@
 		saveLayout({ op: 'patch', today: { order } }, () => (views.today = { ...views.today, order: was.order }));
 		showToast(
 			done,
-			async () => {
-				if (!(await runAction('/habits?/move', { id, parent: was.parentId ?? '' })).ok) return false;
+			undoThen(undoSteps(undoWith('/habits?/move', { id, parent: was.parentId ?? '' }), undoApi('/api/views', { op: 'patch', today: { order: was.order } })), () => {
 				views.today = { ...views.today, order: was.order };
-				viewOp({ op: 'patch', today: { order: was.order } });
-				await refreshAll();
-			},
+			}),
 			undefined,
 			also
 		);
@@ -213,9 +213,8 @@
 		const undo = r.data?.undo;
 		const g = byId(into);
 		const start = r.data?.groupStart ? ` ${inSentence(g?.name ?? '')} now starts ${new Date(r.data.groupStart + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}.` : '';
-		showToast(`${inSentence(byId(id)?.name ?? '')} counts in ${inSentence(g?.name ?? '')} on its past days too.${start}`, undo ? () => undoTo(undo) : undefined);
+		showToast(`${inSentence(byId(id)?.name ?? '')} counts in ${inSentence(g?.name ?? '')} on its past days too.${start}`, undo ? undoApi('/api/undo', { id: undo }) : undefined);
 	}
-	const undoTo = async (token: string) => (await fetch('/api/undo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: token }) }).catch(() => null))?.ok ?? false;
 	function outdent(id: string, from: Habit) {
 		moveTo(id, from.parentId, from.id, `Moved ${inSentence(byId(id)?.name ?? '')} out of ${inSentence(from.name)}.`);
 	}

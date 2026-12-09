@@ -2,7 +2,7 @@
 // covers the end of a list. Quick actions happen at once and offer Undo, instead of asking first.
 import type { Snippet } from 'svelte';
 import { deserialize } from '$app/forms';
-import { dropEntry, oneStop, pushEntry, setHeld, type Entry } from './echo';
+import { dropEntry, keepable, oneStop, pushEntry, readKept, setHeld, type Entry, type Kept, type Replay, type Step } from './echo';
 
 let next = 1;
 
@@ -12,11 +12,33 @@ export type Posted = Entry & { from?: Element | null };
 /** `select` is what a page's select mode shows in the band instead. */
 export const band = $state<{ entries: Posted[]; select: Snippet | null }>({ entries: [], select: null });
 
+/** An Undo that can be kept: a function that also carries its steps. */
+export type Replayable = (() => Promise<unknown>) & { replay: Replay };
+
+/** Where this tab keeps the band for the account signed in (keepBand); none until then, and on the server. */
+let storeKey: string | null = null;
+
+function store() {
+	if (!storeKey) return;
+	try {
+		localStorage.setItem(storeKey, JSON.stringify(keepable(band.entries)));
+	} catch {
+		// Private mode or a full store: the band still works, it just isn't kept.
+	}
+}
+
+function set(entries: Posted[]) {
+	band.entries = entries;
+	store();
+}
+
 const post = (e: Omit<Entry, 'id'>) => {
 	const id = next++;
 	const doc = globalThis.document;
-	const entry: Posted = { id, ...e, text: oneStop(e.text), from: doc?.activeElement === doc?.body ? null : doc.activeElement };
-	band.entries = pushEntry(band.entries, entry);
+	const replay = e.replay ?? (e.undo as Partial<Replayable> | undefined)?.replay;
+	const also = e.also && !e.also.replay && (e.also.run as Partial<Replayable>).replay ? { ...e.also, replay: (e.also.run as Replayable).replay } : e.also;
+	const entry: Posted = { id, ...e, also, replay, at: Date.now(), text: oneStop(e.text), from: doc?.activeElement === doc?.body ? null : doc.activeElement };
+	set(pushEntry(band.entries, entry));
 	return id;
 };
 
@@ -25,11 +47,74 @@ export const showToast = (text: string, undo?: Entry['undo'], subject?: string, 
 /** A save that failed, and how to send it again. */
 export const showError = (text: string, retry?: Entry['retry']) => post({ text, error: true, retry });
 /** What these are about was taken back elsewhere, such as on its row. */
-export const dismissAbout = (subject: string) => (band.entries = band.entries.filter((e) => e.subject !== subject));
-export const dismiss = (id: number) => (band.entries = dropEntry(band.entries, id));
+export const dismissAbout = (subject: string) => set(band.entries.filter((e) => e.subject !== subject));
+export const dismiss = (id: number) => set(dropEntry(band.entries, id));
 /** The row shows its own way back for now, so the band doesn't. */
-export const hold = (id: number) => (band.entries = setHeld(band.entries, id, true));
-export const release = (id: number) => (band.entries = setHeld(band.entries, id, false));
+export const hold = (id: number) => set(setHeld(band.entries, id, true));
+export const release = (id: number) => set(setHeld(band.entries, id, false));
+
+/**
+ * Keep the band across reloads for this account: entries whose Undo is steps (undoWith, undoApi, undoSteps) come back
+ * with a working Undo after a reload or when the app is opened again, for a day. Called once the account is known.
+ */
+export function keepBand(account: string) {
+	const key = `ittracks:band:${account}`;
+	if (storeKey === key) return;
+	storeKey = key;
+	let kept: Kept[] = [];
+	try {
+		kept = readKept(JSON.parse(localStorage.getItem(key) ?? '[]'), Date.now());
+	} catch {
+		kept = [];
+	}
+	// Ones posted in this tab before the account was known come first; kept ones follow, oldest last.
+	const back: Posted[] = kept.map((k) => ({
+		id: next++,
+		text: k.text,
+		at: k.at,
+		subject: k.subject,
+		replay: k.replay,
+		undo: replayUndo(k.replay),
+		...(k.also ? { also: { label: k.also.label, run: replayUndo(k.also.replay), replay: k.also.replay } } : {}),
+		from: null
+	}));
+	set([...band.entries, ...back].slice(0, 10));
+}
+
+/** Send one step: whether it worked, or a sentence that says why not. */
+async function send(step: Step): Promise<boolean | string> {
+	if ('action' in step) return (await runAction(step.action, step.fields)).ok;
+	const r = await fetch(step.api, { method: step.method ?? 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(step.body) }).catch(() => null);
+	if (r?.ok) return true;
+	return (r && step.says?.[r.status]) || false;
+}
+
+/** An Undo of steps, sent in order; the first that fails stops it. */
+export function replayUndo(steps: Replay): Replayable {
+	const run = async () => {
+		for (const s of steps) {
+			const r = await send(s);
+			if (r !== true) return r;
+		}
+		return true;
+	};
+	return Object.assign(run, { replay: steps });
+}
+
+/** An Undo that sends a JSON body to an API route, kept across reloads like undoWith. */
+export const undoApi = (api: `/api/${string}`, body: unknown, o: { method?: 'POST' | 'PATCH'; says?: Record<number, string> } = {}) => replayUndo([{ api, body, ...o }]);
+
+/**
+ * An Undo that does more on this page than its steps (puts this page's own copy back, says more), with the steps that do
+ * the same on the server: this page runs `run`; after a reload the band sends the steps.
+ */
+export const keptAs = (run: () => unknown, ...steps: Replay): Replayable => Object.assign(async () => run(), { replay: steps });
+
+/** A view change sent to /api/views, as a step. */
+export const viewStep = (body: Record<string, unknown>): Step => ({ api: '/api/views', body });
+
+/** Several Undos as one, in order: each must be steps (undoWith, undoApi). */
+export const undoSteps = (...undos: Replayable[]) => replayUndo(undos.flatMap((u) => u.replay));
 
 /** Post a form action from code, as SvelteKit's enhance would. */
 export async function postAction(action: string, fields: Record<string, string>) {
@@ -54,5 +139,16 @@ export async function runAction<T = Record<string, unknown>>(
 	}
 }
 
-/** An Undo that posts a form action. The address is whole, since the band outlives the page it came from. */
-export const undoWith = (action: `/${string}`, fields: Record<string, string>) => async () => (await runAction(action, fields)).ok;
+/** An Undo that posts a form action. The address is whole, since the band outlives the page it came from (and a reload). */
+export const undoWith = (action: `/${string}`, fields: Record<string, string>) => replayUndo([{ action, fields }]);
+
+/** An Undo that does `then` after its steps worked, such as putting this page's own copy back. Kept across a reload as its steps alone. */
+export const undoThen = (u: Replayable, then: () => unknown): Replayable =>
+	Object.assign(
+		async () => {
+			const r = await u();
+			if (r === true) await then();
+			return r;
+		},
+		{ replay: u.replay }
+	);

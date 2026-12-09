@@ -30,7 +30,7 @@
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import RecordTabs from '#lib/detail/RecordTabs.svelte';
-	import { dismiss, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { dismiss, runAction, showError, showToast, undoApi, undoThen, undoWith } from '#lib/toast.svelte.ts';
 	import { deserialize, type SubmitFunction } from '$app/forms';
 	import { enhance } from '#lib/enhance.ts';
 	import type { Snippet } from 'svelte';
@@ -717,13 +717,8 @@
 		const name = full.name;
 		if (undo) {
 			// `also`: another habit the change moved too (a routine started where this one is).
-			showToast(`Changed ${l.label.toLowerCase()} of ${name}.${also ? ` ${also}` : ''}`, async () => {
-				const r = await fetch('/api/undo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: undo }) }).catch(() => null);
-				if (!r?.ok) return r?.status === 409 ? `${name} changed again since, so it is left as it is.` : false;
-				// Before the band reloads the page itself: two reloads at once would show the older one.
-				await onreset();
-				return true;
-			});
+			// After it, before the band reloads the page itself: two reloads at once would show the older one.
+			showToast(`Changed ${l.label.toLowerCase()} of ${name}.${also ? ` ${also}` : ''}`, undoThen(undoApi('/api/undo', { id: undo }, { says: { 409: `${name} changed again since, so it is left as it is.` } }), () => onreset()));
 			return;
 		}
 		const first = said.get(id);
@@ -733,14 +728,16 @@
 		// A new Area counts from today on, so Stats keep its past days where they were; asked here, past days too.
 		const areaMoved = id === 'area' && savedStart < data.today && back.areaId !== undefined && back.areaId !== onServer.areaId;
 		const text = id === 'name' ? `Renamed to ${name}.` : `Changed ${l.label.toLowerCase()} of ${name}${areaMoved ? ', from today on' : ''}.`;
-		const entry = showToast(text, async () => {
-			const a = await send(id, { set: back, was: now });
-			if (!a) return false;
-			if (!a.r.form) return a.status === 409 ? `${l.label} changed again since, so it is left as it is.` : false;
-			said.delete(id);
-			await onreset(Object.keys(opened).filter((k) => opened[k]));
-			return true;
-		}, undefined, areaMoved ? { label: 'Past days too', run: areaPastToo } : undefined);
+		const revert = undoApi(`/api/habits/${HABIT}`, { set: back, was: now }, { method: 'PATCH', says: { 409: `${l.label} changed again since, so it is left as it is.` } });
+		const entry = showToast(
+			text,
+			undoThen(revert, async () => {
+				said.delete(id);
+				await onreset(Object.keys(opened).filter((k) => opened[k]));
+			}),
+			undefined,
+			areaMoved ? { label: 'Past days too', run: areaPastToo } : undefined
+		);
 		said.set(id, { entry, was: back });
 	}
 	/** The new Area counts on the habit's past days too, with an Undo back to from today on. */
@@ -752,7 +749,7 @@
 		const undo = a.r.undo;
 		showToast(
 			`${full.name} counts ${where ? `in ${where}` : 'in no Area'} on its past days too.`,
-			undo ? async () => (await fetch('/api/undo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: undo }) }).catch(() => null))?.ok ?? false : undefined
+			undo ? undoApi('/api/undo', { id: undo }) : undefined
 		);
 	}
 	function wait(id: string) {
@@ -781,12 +778,7 @@
 		const { raised, undo } = r.data;
 		const name = h.name;
 		await startOver('[data-raise-now]', '#line-raise .fold');
-		showToast(`Raised the targets of ${name}: ${raised.join('; ')}.`, async () => {
-			const back = await fetch('/api/undo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: undo }) }).catch(() => null);
-			if (!back?.ok) return back?.status === 409 ? `${name} changed again since, so its targets are left as they are.` : false;
-			await onreset();
-			return true;
-		});
+		showToast(`Raised the targets of ${name}: ${raised.join('; ')}.`, undoThen(undoApi('/api/undo', { id: undo }, { says: { 409: `${name} changed again since, so its targets are left as they are.` } }), () => onreset()));
 	}
 	/** Today's suggestion, answered here: Raise or Not yet, as on Today, with Undo; the page starts over from what is saved. */
 	let answering = $state(false);
