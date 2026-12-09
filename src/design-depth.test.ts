@@ -349,13 +349,15 @@ it('a module on hover changes only its border colour', () => {
 	expect(declarationsOf(modules).filter((d) => d.prop !== 'border-color').map(show)).toEqual([]);
 });
 
-// (c) Nothing moves at rest. An endless animation is the dust's alone: `infinite` in a CSS value (strings aside) or in a
-// string in code, iterations: Infinity, and SVG's repeatCount="indefinite" all count. A string in code is one in the
+// (c) Nothing moves at rest. An endless animation is the dust's alone: `infinite` in a CSS value (strings aside) only in
+// ground.css's prefers-reduced-motion: no-preference block, and never in a string in code, iterations: Infinity, and SVG's repeatCount="indefinite" all count. A string in code is one in the
 // script or in markup's {expressions}: attribute text and copy are words (title="Infinite streak"), and an inline style
 // is read as CSS. A frame loop (requestAnimationFrame anywhere in a file's code, or svelte/motion's Spring, Tween,
 // spring() and tweened()) runs only where a gesture or a measurement needs one, each listed with its reason.
 // prefersReducedMotion, from svelte/motion too, is no loop.
 const ENDLESS_HOME = 'styles/ground.css'; // where the dust drifts (EL.7): the rule itself, not an exception, so no stale check
+// Inside its motion block: a gate that names the preference, with no top-level comma, that lets no reduce user in (h).
+const endlessHome = (d: (typeof declarations)[number]) => d.rule.file === ENDLESS_HOME && d.rule.context.some((c) => /^@media\b/i.test(c) && /prefers-reduced-motion/i.test(c) && topLevel(c).length === 1 && allowsAll(c));
 const ENDLESS = /(?<![\w-])infinite(?![\w-])/i;
 const stringsOf = (f: string) => [script.get(f) ?? '', ...((markup.get(f) ?? '').match(new RegExp(EXPRESSION, 'g')) ?? [])].join('\n').match(CODE_STRING) ?? [];
 const LOOP = /\brequestAnimationFrame\b|\bnew\s+(?:Spring|Tween)\b|\b(?:Spring|Tween)\.of\b|\b(?:spring|tweened)\s*[(<]/;
@@ -365,7 +367,7 @@ const FRAMES: Record<string, string> = {
 };
 
 it('only the ground animates forever; frame loops only where listed', () => {
-	expect(declarations.filter((d) => d.rule.file !== ENDLESS_HOME && ENDLESS.test(d.value.replace(STRING, '""'))).map(show)).toEqual([]);
+	expect(declarations.filter((d) => !endlessHome(d) && ENDLESS.test(d.value.replace(STRING, '""'))).map(show)).toEqual([]);
 	expect(files.flatMap(([f]) => stringsOf(f).filter((s) => ENDLESS.test(s)).map((s) => `${f} ${s}`))).toEqual([]);
 	expect(filesWhere(/\biterations['"]?\s*:\s*(?:Infinity|Number\.POSITIVE_INFINITY)\b/).map(say)).toEqual([]);
 	expect(filesWhere(/\brepeatCount\s*=\s*["']?indefinite/i, markup).map(say)).toEqual([]);

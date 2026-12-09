@@ -2,7 +2,7 @@
 // server's own origin (other links open in the browser), keeps its size and place, and shows a
 // plain "Starting" page until the server is ready. It opens on the page's own fill, so a dark
 // system never sees a white or grey frame first.
-import { BrowserWindow, Menu, nativeTheme, screen, shell } from 'electron';
+import { app, BrowserWindow, Menu, nativeTheme, screen, shell } from 'electron';
 import { PARTITION } from './session.js';
 import { WINDOW_MIN } from './shell-config.js';
 
@@ -100,6 +100,12 @@ export function createWindow({ title, state, devTools, show, origin, onState, lo
 				? [{ role: 'copy' }]
 				: [];
 		if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+	});
+	// Without hardware compositing (a virtual machine, a remote desktop, an old driver) every speck of the ground's dust
+	// is drawn by the processor, so the window turns the dust off. An inserted sheet comes before the page's own, so the
+	// rule is important to win over ground.css.
+	wc.on('dom-ready', () => {
+		if (!app.getGPUFeatureStatus().gpu_compositing.startsWith('enabled')) void wc.insertCSS('.dust { display: none !important; }');
 	});
 	wc.on('render-process-gone', (_e, d) => {
 		log(`[window] page stopped: ${d.reason}`);
