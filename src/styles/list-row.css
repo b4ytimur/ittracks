@@ -47,9 +47,20 @@
 @media (hover: hover) { .content > a.name:hover { text-decoration: underline; text-underline-offset: 3px; } } /* States: hover only where a pointer hovers */
 /* href: the card stays a div in every state, so its slot is never remounted and still slides. Unless the list is
    selecting it takes .link and the name link covers it (a stretched link): the whole card is the target, hover turns
-   its edge line-control (base), and the slot and the verb sit above the cover, so the grip and the checkbox, the
+   its edge line-control (below), and the slot and the verb sit above the cover, so the grip and the checkbox, the
    verb and its menu take their own taps. */
 .elist > li > .card.link { position: relative; }
+/* Hover on a raised link card: the edge only, never a fill, a lift or a move (States). It follows the stretched name
+   link, as the underline does and as a holder's outline does (NestedRow), so the grip, the verb and a note above the
+   cover, which take their own clicks, never light it. A finished card has its own hover edge (Done and skipped,
+   below); a row on a shelf has no edge of its own; a held card keeps DragHandle's look. */
+@media (hover: hover) {
+	.elist:not(.selecting) > li:not(.done, .skipped, .holder, .dragging) > .card.link:not(.shelf .card):has(> .content > a.name:hover) { border-color: var(--line-control); }
+}
+/* The edge eases on the quick clock. Not on a held card, so DragHandle's lift transition stays its own. */
+@media (prefers-reduced-motion: no-preference) {
+	.elist > li:not(.dragging) > .card.link { transition: border-color var(--duration-quick) var(--ease-standard); }
+}
 .card.link > .content > a.name::after { content: ''; position: absolute; inset: 0; }
 .card.link > :is(.slot, .verb) { position: relative; z-index: 1; }
 .content > .meta-line { flex-basis: 100%; }
