@@ -534,6 +534,8 @@
 		const due = tops.flatMap(([b, s]) => [b, ...kidsIn(s, b.habitId)]).filter((b) => !isDone(b) && !(b.group && !b.group.routine && kidsOf(b.habitId).length));
 		return (due.find((b) => b.upNext) ?? due[0])?.habitId;
 	});
+	/** Whether Up next is on a holder's shelf, at any depth, among the habits it holds in this slot: the holder floats high. */
+	const holdsUpNext = (s: Slot<Item> | undefined, id: string): boolean => !!upNext && kidsIn(s, id).some((k) => k.habitId === upNext || holdsUpNext(s, k.habitId));
 	const areaOf = (id: string | null) => data.areas.find((a) => a.id === id);
 	/** The habits a list stands for: a group or routine counts through the habits inside it, at any depth. */
 	const leavesOf = (items: Item[]): Item[] => items.flatMap((b) => (b.group ? leavesOf(kidsOf(b.habitId)) : [b]));
@@ -1056,7 +1058,7 @@
 		label={(b) => b.name}
 		rowCard
 		holder={(b) => !!b.group && kidsOf(b.habitId).length > 0}
-		itemClass={(b) => [isDone(b) && statusOf(b.occurrence!) === 'skipped' ? 'skipped' : isDone(b) ? 'done' : '', just.has(b.habitId) ? 'just-done' : '', b.afterHabitId && view.group !== 'area' && (!s || s.items.some((x) => x.habitId === b.afterHabitId)) ? 'stacked' : ''].join(' ')}
+		itemClass={(b) => [isDone(b) && statusOf(b.occurrence!) === 'skipped' ? 'skipped' : isDone(b) ? 'done' : '', just.has(b.habitId) ? 'just-done' : '', b.afterHabitId && view.group !== 'area' && (!s || s.items.some((x) => x.habitId === b.afterHabitId)) ? 'stacked' : '', b.habitId === upNext || (b.group && holdsUpNext(s, b.habitId)) ? 'up-next' : ''].join(' ')}
 		ariaLabel={name}
 		canDrop={(m) => sameSide(sunk, m)}
 		onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}
@@ -1379,7 +1381,7 @@
 {/snippet}
 
 {#snippet pausedSection()}
-	<EditableList class="floats" items={pausedShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Paused" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
+	<EditableList class="floats floats-low" items={pausedShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Paused" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
 			<span class="name">{item.name}</span>
 			<p class="meta-line">Paused until {shortDate(item.pausedUntil!)}. Streak is safe.</p>
@@ -1410,7 +1412,7 @@
 
 {#snippet restingSection()}
 	<Hint id="log-extra" when={sideHint === 'log-extra'} />
-	<EditableList class="floats" items={restingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel={data.past ? 'Not logged that day' : 'Not due today'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
+	<EditableList class="floats floats-low" items={restingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel={data.past ? 'Not logged that day' : 'Not due today'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
 			<span class="name">{item.name}</span>
 			{#if item.nextDue || item.streak}<p class="meta-line">{[item.nextDue ? `Due ${dueWhen(item.nextDue)}` : '', item.streak].filter(Boolean).join(' · ')}</p>{/if}
@@ -1444,7 +1446,7 @@
 {/snippet}
 
 {#snippet laterSection()}
-	<EditableList class="floats" items={data.later} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Started later">
+	<EditableList class="floats floats-low" items={data.later} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Started later">
 		{#snippet row(item)}
 			<span class="name">{item.name}</span>
 			<p class="meta-line">Set up after this day</p>
