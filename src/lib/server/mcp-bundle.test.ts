@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { bundle, bundleManifest, scriptVersion } from './mcp-bundle';
+import { bundle, bundleManifest, scriptPath, scriptVersion } from './mcp-bundle';
 
 const script = readFileSync('static/ittracks-mcp.mjs', 'utf8');
 
@@ -61,5 +61,17 @@ describe('the Claude Desktop extension', () => {
 		const m = bundleManifest({ origin: null });
 		expect(Object.keys(m.user_config)).toEqual(['key']);
 		expect(installed(m, '/ext/ittracks', { key: 'itk_abc' }).env).toEqual({ ITTRACKS_KEY: 'itk_abc' });
+	});
+});
+
+describe('the by-hand config’s script path', () => {
+	it('names the real file when the browser is on the server’s computer', () => {
+		for (const host of ['localhost', '127.0.0.1', '[::1]']) expect(scriptPath(host, false, '/Users/me')).toBe('/Users/me/.ittracks/ittracks-mcp.mjs');
+	});
+
+	it('leaves it to the user from another computer or a container', () => {
+		expect(scriptPath('habits.example.org', false, '/Users/me')).toBeNull();
+		expect(scriptPath('192.168.1.20', false, '/Users/me')).toBeNull();
+		expect(scriptPath('localhost', true, '/root')).toBeNull();
 	});
 });

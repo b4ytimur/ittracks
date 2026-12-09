@@ -31,6 +31,8 @@ import { PLAIN_TASK_TYPES } from '#lib/task-types.ts';
 import { unitWord } from '#lib/units.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { byName } from '#lib/server/db/order.ts';
+import { scriptPath } from '#lib/server/mcp-bundle.ts';
+import { homedir } from 'node:os';
 
 /** The number fields each habit can take a value for, so the link builder can offer them. */
 function numberFields(habitIds: string[]): Record<string, string[]> {
@@ -147,7 +149,9 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 		},
 		/** Whether the desktop app checks GitHub for updates; null without the desktop app. */
 		updateCheck: hostPort() ? updateCheckOn() : null,
-		origin: url.origin
+		origin: url.origin,
+		/** The AI assistant script's whole path for the by-hand config; null where this server can't know it. */
+		mcpScript: scriptPath(url.hostname, inContainer(), homedir())
 	};
 };
 
