@@ -24,15 +24,16 @@
        <span data-hint="state">…</span>                             what a tap does while the state is on
      </p>
    Each text is one span; a link such as "Log a past day" goes inside it. Both stay rendered.
-   The component puts .pinned on <html> while the state is on, and sets .stuck on the title line while it is pinned
-   and scrolled to the top. --titlebar-height on <html> is the fallback below: nothing measures the line yet. */
+   The component puts .pinned on <html> while the state is on. It sets .stuck on the title line while the line is pinned
+   (the state on, or keyboard focus inside it) and sits at the top over scrolled rows; never at the top of the page.
+   The line paints nothing at rest: only .stuck takes the page's fill, with its line edge (EL.9).
+   --titlebar-height on <html> is the fallback below: nothing measures the line yet. */
 
 /* ---------- Title line: 4 + 32 + 3 + 1 = 40px in every state, so nothing moves when the state changes ---------- */
 .titlebar {
 	display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-tight) var(--space-group);
 	padding-block: var(--space-tight) calc(var(--space-tight) - 1px);
 	border-bottom: 1px solid transparent; /* the stuck edge, kept in every state so sticking moves nothing */
-	background: var(--surface-page);
 	container-type: inline-size; /* the state's own-line rule asks how wide the line is */
 }
 .titlebar > h1 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; } /* wraps, never truncates */
@@ -75,7 +76,9 @@
 /* addHidden (another add is open, as Stats' card builder, or the list shows EmptyState's first, whose slot is then the
    only add): the add alone hides, space kept; the ⋯ and the links stay. */
 .titlebar[data-add-hidden] > .title-actions > [data-add] { visibility: hidden; opacity: 0; }
-.titlebar.stuck { border-bottom-color: var(--line); }
+/* Stuck: a strip over the rows passing under it, with the page's fill and its line edge. Never at the top of the page,
+   so pressing the state there draws nothing new (MO.4). */
+.titlebar.stuck { border-bottom-color: var(--line); background: var(--surface-page); }
 
 /* Pinned budget: the title line plus one stuck group heading. */
 html.pinned {

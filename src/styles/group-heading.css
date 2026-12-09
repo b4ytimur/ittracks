@@ -1,11 +1,12 @@
 /* GroupHeading: one heading form for Today's sections, Area groups (Today, Habits, Library), a habit's sections and
-   any block that holds rows. Owns .group-heading, .count placement, .stuck, .slotted, and, under .group-heading only,
-   the title span (.title), the Area icon (.icon) and the slot, tags and verb placement.
+   any block that holds rows. Owns .group-heading, .count placement, .stuck, .near, .slotted, and, under .group-heading
+   only, the strip's fill (.backdrop), the title span (.title), the Area icon (.icon) and the slot, tags and verb placement.
    The › fold's look (.fold, .chev) is Disclosure's; this fragment only places it (.group-heading > .fold).
    The swatch's look is Swatch's (R2.17); this fragment only places it (.group-heading > .swatch).
    Markup (the same elements in every state; a grip fills the slot, a title being renamed is InlineEditor's box).
    The fold takes the title's id as its name, so the heading reads as its title, never its controls:
      <h2 class="group-heading section-title [slotted]">
+       <span class="backdrop" aria-hidden="true"></span>                         the strip's fill, empty, first in every heading
        <button class="fold" aria-expanded="true" aria-labelledby="t1"><span class="chev" aria-hidden="true">›</span></button>
        <span class="slot"></span>                                                 the grip, when the headings can be moved
        <span class="swatch" style="--c: #16a34a"></span>                         Areas only: the Area's colour
@@ -19,7 +20,9 @@
    .slotted: the slot is open, with the grip in it or empty (slotOpen) beside rows that have grips or checkboxes.
    .fold-column: no fold, but its column stays empty (foldColumn), so the title is on the name column of the rows under it.
    Each heading and its rows share one li of a ul.elist (no overflow set on it or any ancestor below the scroller),
-   so the li's end pushes a stuck heading out. Each heading sets its own .stuck from an IntersectionObserver. */
+   so the li's end pushes a stuck heading out. Each heading sets its own .stuck from an IntersectionObserver, and .near
+   from a second one, a pitch before it sticks. A heading has no fill at rest: its strip's fill (.backdrop, below) comes
+   only as it sticks (EL.9). */
 
 /* ---------- The line: 4 + 24 + 4 = 32px (8 pitches), so a stuck heading inside another's li covers it exactly ---------- */
 .group-heading {
@@ -35,7 +38,7 @@
 	   ends where the rows' verbs end (edge + card padding). */
 	padding-inline: 1px calc(var(--space-group) + 1px);
 	border-bottom: 1px solid transparent; /* the stuck edge, kept in every state so sticking moves nothing */
-	background: var(--surface-page);
+	container-type: scroll-state; /* the fill asks whether the heading is stuck, where the browser can say */
 }
 /* While its grip's Move menu or its ⋯ is open the heading rises above its section's own layers (a said line's label, 1-3)
    and the rows after it; it stays under the pinned title line and the band. */
@@ -49,6 +52,21 @@ html.pinned .group-heading { top: var(--titlebar-height); } /* under the pinned 
    shows, and its stuck descendants drop one layer so it paints over them (still under the pinned title line). */
 .group-heading:has(~ * .group-heading.stuck):not(:focus-within) { opacity: 0; pointer-events: none; }
 li:has(> .group-heading:focus-within) > * .group-heading.stuck { z-index: calc(var(--z-heading) - 1); }
+/* The strip's fill: no slab on the page at rest, the page's fill only while rows can pass under the heading. It is the
+   heading's empty first child, under everything in it, inside the heading's own stacking context (sticky with a
+   z-index), so it covers nothing outside the heading; the edge stays on the heading. It fills from .near, a pitch
+   before the heading sticks, and stays while .stuck. Where the browser can say the heading is stuck it fills then too.
+   A quick scroll can still pin a heading a frame or so before its fill (GroupHeading). Filled, it covers the heading's
+   own inset mark (History's chosen bar), so it draws that mark again over its fill: the only box-shadow a heading has
+   while its strip shows (a lifted one has no strip, below).
+   It reaches over the 1px edge too, so no row shows through the edge before .stuck colours it. That reach is its own
+   transparent border, under its fill, so the mark it draws again stops at its padding edge, as the heading's own does.
+   Stuck, it steps back off the edge, which it would cover (in the heading's own stacking context it paints over the
+   heading's border). */
+.group-heading > .backdrop { position: absolute; inset: 0 0 -1px; z-index: -1; pointer-events: none; border-bottom: 1px solid transparent; }
+.group-heading.stuck > .backdrop { inset: 0; border-bottom: 0; }
+.group-heading.near > .backdrop, .group-heading.stuck > .backdrop { background: var(--surface-page); box-shadow: inherit; }
+@container scroll-state(stuck: top) { .group-heading > .backdrop { background: var(--surface-page); box-shadow: inherit; } }
 /* Unpinned, a stuck heading (≤ 40px) never covers focus. While TitleLine's state pins its line, html.pinned adds it. */
 :where(html:has(.group-heading)) { scroll-padding-top: var(--space-page); }
 
@@ -122,6 +140,8 @@ li:has(> .group-heading:focus-within) > * .group-heading.stuck { z-index: calc(v
 	box-shadow: 0 0 0 1px var(--line-control), var(--shadow-lifted);
 }
 .elist > .dragging > .group-heading ~ * { display: none; }
+/* The strip's page fill never covers the lifted fill, even near the top while the list scrolls under the held heading. */
+.elist > .dragging > .group-heading > .backdrop { display: none; }
 .elist > .dragging > .group-heading > .fold > .chev { rotate: none; } /* its rows are away, so it reads folded */
 /* Dark surface-tint and surface-lifted are one colour: the tags step down to sunken (the same in light). The swatch
    ring turns ink-muted on any .dragging (Swatch). */
@@ -161,5 +181,6 @@ li:has(> .group-heading:focus-within) > * .group-heading.stuck { z-index: calc(v
 	/* Forced colours draw a transparent border in CanvasText, so the resting edge is Canvas. */
 	.group-heading:not(.stuck) { border-bottom-color: Canvas; }
 	.group-heading.stuck { border-bottom-color: CanvasText; }
+	.group-heading > .backdrop { border-bottom: 0; } /* its reach would draw so too; with no inset mark here it needs no border */
 	/* A lifted section: DragHandle's CanvasText outline on the li draws round the heading, its only visible part. */
 }
