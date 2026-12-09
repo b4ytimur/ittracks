@@ -217,9 +217,15 @@ export function stepsOf(metricIds: string[], q: Pick<typeof db, 'select'> = db):
  * far (or take one away with `by: -1`). Reaching the target finishes the log; dropping
  * below it on a log that +1 finished puts it back to due. Where less is better the day stays
  * open (it is judged when it ends), and going over the most puts a finished log back to due.
- * Other saved values are kept.
+ * On a day that is over (before `today`) there is nothing left to wait for: the log is judged
+ * by the habit's rule at once, done when it counts and missed when it falls short, as Finish
+ * does. Other saved values are kept.
  */
-export function plusOne(occurrenceId: string, by: 1 | -1 = 1): { value: number; target: number; unit: string; done: boolean; less: boolean } | null {
+export function plusOne(
+	occurrenceId: string,
+	by: 1 | -1 = 1,
+	today?: string
+): { value: number; target: number; unit: string; done: boolean; less: boolean } | null {
 	const o = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!o) return null;
 	const slots = slotsFor([o]).get(o.id) ?? [];
@@ -238,6 +244,7 @@ export function plusOne(occurrenceId: string, by: 1 | -1 = 1): { value: number; 
 	const step = plusStep(m, getUnits(db.select({ a: habit.accountId }).from(habit).where(eq(habit.id, o.habitId)).get()!.a));
 	const value = Math.max(0, Math.round((before + by * step) * 1000) / 1000);
 	const less = m.better === 'less';
+	const ended = !!today && o.date < today;
 	const met = meets(value, amount.target, less);
 	const done = less ? o.status === 'done' && met : met;
 	db.transaction((tx) => {
@@ -247,10 +254,18 @@ export function plusOne(occurrenceId: string, by: 1 | -1 = 1): { value: number; 
 			tx.insert(entry)
 				.values({ id: randomUUID(), occurrenceId: o.id, taskId, path, values: { [m.id]: value, _summary: true }, sortOrder: mine.length })
 				.run();
+		if (ended) return;
 		if (done && o.status !== 'done') tx.update(occurrence).set({ status: 'done', finishedAt: new Date() }).where(eq(occurrence.id, o.id)).run();
 		if (!done && o.status === 'done' && (by < 0 || less)) tx.update(occurrence).set({ status: 'due', finishedAt: null }).where(eq(occurrence.id, o.id)).run();
 	});
 	const unit = m.unit || (m.type === 'duration' ? 'min' : m.name.toLowerCase());
+	if (ended) {
+		// Skipped days (a pause) stay skipped unless the log now counts.
+		const counts = verdictsFor([o.id]).get(o.id) !== 'short';
+		if (counts && o.status !== 'done') db.update(occurrence).set({ status: 'done', finishedAt: o.finishedAt ?? new Date() }).where(eq(occurrence.id, o.id)).run();
+		if (!counts && (o.status === 'done' || o.status === 'due')) db.update(occurrence).set({ status: 'missed', finishedAt: null }).where(eq(occurrence.id, o.id)).run();
+		return { value, target: amount.target, unit, done: counts, less };
+	}
 	return { value, target: amount.target, unit, done, less };
 }
 

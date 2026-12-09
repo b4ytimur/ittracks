@@ -58,7 +58,7 @@ export function moveHabit(
 	if (parentId && f.direction === 'break') return { error: 'A habit to break can’t sit inside another habit yet' };
 	const refused = checkLinks(accountId, id, { ...f, parentId });
 	if (refused) return { error: refused };
-	const before = db.select({ parentId: habit.parentId, startDate: habit.startDate, earlierParents: habit.earlierParents }).from(habit).where(eq(habit.id, id)).get()!;
+	const before = db.select({ id: habit.id, parentId: habit.parentId, startDate: habit.startDate, earlierParents: habit.earlierParents }).from(habit).where(eq(habit.id, id)).get()!;
 	const move = () => {
 		db.update(habit)
 			// Past days too: it sits there on every day, also when it was moved there earlier today.

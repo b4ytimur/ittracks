@@ -36,7 +36,7 @@
 	} from './views';
 	import { because, flushViews, saveView, viewTry } from './viewclient';
 	import { sentence, type Word } from './view-words';
-	import { showError, showToast } from './toast.svelte';
+	import { keptAs, showError, showToast, viewStep } from './toast.svelte';
 	import { retireHint } from './hints-client.svelte';
 	import { fill, pick } from './examples';
 	import { turnNow } from './turn.svelte';
@@ -113,10 +113,10 @@
 		store(id, after);
 		showToast(
 			`${nameOf(id)} ${said}.`,
-			() => {
+			keptAs(() => {
 				if (active === id) current = copy(before);
 				store(id, before);
-			},
+			}, viewStep({ op: 'update', page, view: id, state: before })),
 			undefined,
 			{ label: 'Keep as new view', run: () => keep(id, before, after, called) }
 		);
@@ -146,7 +146,8 @@
 		current = copy(after);
 		const made = r.id;
 		const madeName = nameOf(made);
-		showToast(`Made ${madeName}. ${nameOf(from)} is back as it was.`, async () => {
+		const steps = [viewStep({ op: 'delete', id: made }), viewStep({ op: 'update', page, view: from, state: after }), viewStep({ op: 'select', page, view: from })];
+		showToast(`Made ${madeName}. ${nameOf(from)} is back as it was.`, keptAs(async () => {
 			const gone = await viewTry({ op: 'delete', id: made });
 			if ('error' in gone) return false;
 			const put = await viewTry({ op: 'update', page, view: from, state: after });
@@ -155,7 +156,7 @@
 			active = from;
 			current = copy(after);
 			void viewTry({ op: 'select', page, view: from });
-		});
+		}, ...steps));
 		await nameBox('new');
 	}
 
@@ -173,12 +174,12 @@
 		active = r.id;
 		current = copy(state);
 		const made = r.id;
-		showToast(`Made ${called}.`, async () => {
+		showToast(`Made ${called}.`, keptAs(async () => {
 			const gone = await viewTry({ op: 'delete', id: made });
 			if ('error' in gone) return false;
 			views = gone.views;
 			if (active === made) select(viewStateOf(views, page, from) ? from : DEFAULT_VIEW);
-		});
+		}, viewStep({ op: 'delete', id: made })));
 		await nameBox('new');
 		return true;
 	}
@@ -197,10 +198,10 @@
 			const r = await viewTry({ op: 'rename', id, name: freshName(list.filter((x) => x.id !== id).map((x) => x.name), t.name) });
 			if (!('error' in r)) views = r.views;
 		}
-		showToast(renamed ? `Made ${nameOf(id)} from its template.` : `${nameOf(id)} now starts from ${t.name}.`, () => {
+		showToast(renamed ? `Made ${nameOf(id)} from its template.` : `${nameOf(id)} now starts from ${t.name}.`, keptAs(() => {
 			if (active === id) current = copy(before);
 			store(id, before);
-		});
+		}, viewStep({ op: 'update', page, view: id, state: before })));
 	}
 	/** Open the name as a box (InlineText, opened by the page) and put the cursor in it. */
 	async function nameBox(kind: 'new' | 'rename') {
@@ -223,11 +224,11 @@
 		const r = await viewTry({ op: 'rename', id, name: next });
 		if ('error' in r) return showError(`Couldn't rename ${was}${because(r.error)}. It keeps its old name.`);
 		views = r.views;
-		showToast(`Renamed ${was} to ${next}.`, async () => {
+		showToast(`Renamed ${was} to ${next}.`, keptAs(async () => {
 			const b = await viewTry({ op: 'rename', id, name: was });
 			if ('error' in b) return false;
 			views = b.views;
-		});
+		}, viewStep({ op: 'rename', id, name: was })));
 	}
 
 	function select(id: string) {
@@ -253,23 +254,23 @@
 		views = r.views;
 		active = DEFAULT_VIEW;
 		current = copy(viewStateOf(views, page, DEFAULT_VIEW)!);
-		showToast(`Deleted ${view.name}.`, async () => {
+		showToast(`Deleted ${view.name}.`, keptAs(async () => {
 			const b = await viewTry({ op: 'undelete', view, index, open });
 			if ('error' in b) return false;
 			views = b.views;
 			active = id;
 			current = copy(view.state);
-		});
+		}, viewStep({ op: 'undelete', view, index, open })));
 	}
 	function resetDefault() {
 		if (!reset || active !== DEFAULT_VIEW) return;
 		const before = copy(current);
 		current = copy(reset);
 		store(DEFAULT_VIEW, current);
-		showToast('Default is back as it came.', () => {
+		showToast('Default is back as it came.', keptAs(() => {
 			current = copy(before);
 			store(DEFAULT_VIEW, before);
-		});
+		}, viewStep({ op: 'update', page, view: DEFAULT_VIEW, state: before })));
 	}
 
 	// ----- What the page opens with: one of a set, picked in the menu (the view I was on last, Default, a view) -----
@@ -286,7 +287,7 @@
 		if (to.id === was.id) return;
 		const why = await setOpens(to.id);
 		if (why !== null) return showError(`Couldn't change what ${PAGE_LABEL[page]} opens with${because(why)}. It still opens with ${was.name}.`);
-		showToast(`${PAGE_LABEL[page]} now opens with ${to.name}.`, async () => (await setOpens(was.id)) === null);
+		showToast(`${PAGE_LABEL[page]} now opens with ${to.name}.`, keptAs(async () => (await setOpens(was.id)) === null, viewStep({ op: 'open', page, value: was.id })));
 	}
 
 	// ----- The layout every page starts from (a view template), kept or replacing your own changes, with Undo -----
@@ -323,7 +324,7 @@
 		const kept = keptChanges(r.views);
 		showToast(
 			`Every page now starts from ${t.name}.${kept.length ? ` Kept your own: ${and(kept)}.` : ''}`,
-			() => restore(before),
+			keptAs(() => restore(before), viewStep({ op: 'restore', views: before })),
 			undefined,
 			kept.length ? { label: 'Start clean', run: () => clean(t) } : undefined
 		);
@@ -343,7 +344,7 @@
 		if ('error' in r || !r.previous) return 'error' in r && r.error ? r.error : false;
 		const before = r.previous;
 		apply(r.views);
-		showToast(`Every page now starts from ${t.name} as it comes, without your own changes.`, () => restore(before));
+		showToast(`Every page now starts from ${t.name} as it comes, without your own changes.`, keptAs(() => restore(before), viewStep({ op: 'restore', views: before })));
 	}
 
 	/** Open what stands under the sentence, and put the focus on its first choice. */

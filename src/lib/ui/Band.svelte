@@ -75,7 +75,7 @@
 				.then(() => e.undo?.())
 				.catch(() => false);
 			if (r === false || typeof r === 'string') return void showError(typeof r === 'string' ? r : `Not undone: ${e.text}`, () => act(e));
-			said = 'Undone.';
+			said = `Undone: ${e.text}`;
 			await refreshAll();
 		} finally {
 			await back(e);
@@ -121,6 +121,8 @@
 		<div class="echo focus-inset">
 			<span class="echo-text">{[first?.text, status].filter(Boolean).join(' · ')}</span>
 			{#if first}
+				<!-- A new line has new buttons: a pressed Undo goes with its entry, so a second press can't undo the one under it. -->
+				{#key first.id}
 				<span class="echo-acts">
 					{@render acts(first)}
 					{#if band.entries.length > 1}
@@ -129,6 +131,7 @@
 						>
 					{/if}
 				</span>
+				{/key}
 			{/if}
 		</div>
 	{/if}

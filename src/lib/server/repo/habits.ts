@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNotNull, isNull, lt, notInArray, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, like, lt, notInArray, or } from 'drizzle-orm';
 import { db } from '../db';
 import { area, entry, habit, habitIdentity, identity, metric, occurrence, slot, task, taskPart, variant } from '../db/schema';
 import {
@@ -14,9 +14,10 @@ import { makesLoop } from '#lib/engine/stack.ts';
 import { keepEarlier, sameSchedule, scheduleStartBy, startMovedBack, type EarlierSchedule } from '#lib/engine/unlogged.ts';
 import { isFollow, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { fitFollow, standaloneSchedule } from '#lib/engine/follow.ts';
-import { keepParent, makesCycle, type EarlierParent } from '#lib/engine/tree.ts';
+import { keepParent, makesCycle, parentOn, type EarlierParent } from '#lib/engine/tree.ts';
 import { keepValue, type EarlierArea } from '#lib/engine/dated.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
+import { addDays } from '#lib/engine/dates.ts';
 import { startFrom } from '../backfill';
 import { keepGoals, keepSlots, rejudge } from '../progress';
 import type { StreakRule } from '#lib/engine/streak.ts';
@@ -257,7 +258,7 @@ export type ScheduleApplies = 'today' | 'past';
  * a habit whose plan follows its routine for past days too (it can only follow what it is in).
  */
 export function parentsAfter(
-	before: { parentId: string | null; earlierParents: EarlierParent[] | null; startDate: string },
+	before: { id?: string; parentId: string | null; earlierParents: EarlierParent[] | null; startDate: string },
 	after: { parentId: string | null; schedule: unknown },
 	applies: ScheduleApplies,
 	today: string
@@ -265,7 +266,31 @@ export function parentsAfter(
 	const moved = before.parentId !== after.parentId;
 	const follows = isFollow(after.schedule as Schedule | null);
 	if (applies === 'past' && after.parentId && (moved || follows)) return keepParent(before.earlierParents, before.parentId, after.parentId, before.startDate, today, 'past');
-	return keepParent(before.earlierParents, before.parentId, after.parentId, before.startDate, today);
+	const from = moved && after.parentId && keepsOwnDay(after.parentId, before.id ?? null, today) ? addDays(today, 1) : today;
+	return keepParent(before.earlierParents, before.parentId, after.parentId, before.startDate, from);
+}
+
+/**
+ * A habit with nothing inside it today becomes a routine when one goes in, and a routine's day is judged from the
+ * habits inside. If it was already done or skipped today by its own tap, that day stays its own: the habit going in
+ * counts there from tomorrow, so the Done isn't rewritten (and Take out has nothing to give back).
+ */
+function keepsOwnDay(parentId: string, movingId: string | null, today: string): boolean {
+	const p = db.select({ schedule: habit.schedule }).from(habit).where(eq(habit.id, parentId)).get();
+	if (!p?.schedule || isGroup(p.schedule as Schedule)) return false;
+	const own = db
+		.select({ status: occurrence.status })
+		.from(occurrence)
+		.where(and(eq(occurrence.habitId, parentId), eq(occurrence.date, today)))
+		.get();
+	if (own?.status !== 'done' && own?.status !== 'skipped') return false;
+	const inside = db
+		.select({ id: habit.id, parentId: habit.parentId, earlierParents: habit.earlierParents })
+		.from(habit)
+		.where(and(eq(habit.direction, 'build'), or(eq(habit.parentId, parentId), like(habit.earlierParents, `%"${parentId}"%`))))
+		.all()
+		.filter((h) => h.id !== movingId && parentOn(h.parentId, h.earlierParents, today) === parentId);
+	return !inside.length;
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canUndo, dropEntry, inSentence, oneStop, pushEntry, setHeld, undoShows, type Entry } from './echo';
+import { canUndo, dropEntry, inSentence, keepable, oneStop, pushEntry, readKept, setHeld, undoShows, type Entry } from './echo';
 
 const e = (id: number, o: Partial<Entry> = {}): Entry => ({ id, text: `change ${id}`, ...o });
 
@@ -45,5 +45,28 @@ describe('one full stop', () => {
 		expect(oneStop(`Moved ${inSentence('I run.')} into ${inSentence('Fitness.')}, from today on.`)).toBe('Moved I run into Fitness, from today on.');
 		expect(inSentence('Bench press')).toBe('Bench press');
 		expect(inSentence('And then...')).toBe('And then...');
+	});
+});
+
+describe('the band across a reload', () => {
+	const step = { action: '/habits?/rename' as const, fields: { id: 'h1', name: 'Walk' } };
+	it('keeps entries whose Undo is steps, with their words, and none that are errors or only a function', () => {
+		const kept = keepable([
+			e(3, { undo: () => {}, replay: [step], subject: 'o1', at: 5 }),
+			e(2, { undo: () => {} }),
+			e(1, { error: true, replay: [step] })
+		]);
+		expect(kept).toEqual([{ text: 'change 3', at: 5, replay: [step], subject: 'o1' }]);
+	});
+	it('keeps another way (Past days too) only when it is steps too', () => {
+		const also = { label: 'Past days too', run: () => {}, replay: [step] };
+		expect(keepable([e(1, { replay: [step], at: 1, also })])[0].also).toEqual({ label: 'Past days too', replay: [step] });
+		expect(keepable([e(1, { replay: [step], at: 1, also: { label: 'Start clean', run: () => {} } })])[0].also).toBeUndefined();
+	});
+	it('reads back what is well formed and less than a day old', () => {
+		const now = 1_000_000_000;
+		const ok = { text: 'Renamed to “Walk”.', at: now - 1000, replay: [step] };
+		expect(readKept([ok, { text: 'old', at: now - 25 * 3600_000, replay: [step] }, { text: 'no steps', at: now, replay: [] }, 'junk', null], now)).toEqual([ok]);
+		expect(readKept('not a list', now)).toEqual([]);
 	});
 });

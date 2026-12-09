@@ -21,7 +21,7 @@
 	import { units } from '#lib/units-here.ts';
 	import { enqueue, isOffline, outbox, save, sendAhead } from '#lib/outbox.svelte.ts';
 	import { waitingSwaps } from '#lib/queue.ts';
-	import { postAction, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { keptAs as keptUndo, postAction, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { inSentence } from '#lib/echo.ts';
 	import { differs, revOf, type LogContent } from '#lib/logrev.ts';
 	import { besides, carryOver, doneBefore, doneLine, fromDraft, keptText, loggedAt, notedDraft, placeKey, setsToDo, startedLog, swapGroups, swapText, usedText, waitingText, withBase, withWaiting, type Logged } from '#lib/log/places.ts';
@@ -833,9 +833,9 @@
 		offered = true;
 		const { bases: _, ...rest } = JSON.parse(was.payload);
 		const undo = undoWith(`/log/${data.occurrence.id}?/save`, { payload: JSON.stringify(rest) });
-		showToast(`Changed the log of ${inSentence(data.habitName)}, ${dateLabel}.`, async () => {
+		showToast(`Changed the log of ${inSentence(data.habitName)}, ${dateLabel}.`, keptUndo(async () => {
 			if (mounted) dropAutosave();
-			if (!(await undo())) return false;
+			if ((await undo()) !== true) return false;
 			offered = false;
 			if (!mounted) return true;
 			Object.assign(places, structuredClone(was.log));
@@ -844,7 +844,7 @@
 			bases = [was.rev, revOf(JSON.parse(was.payload) as LogContent)];
 			primed = false;
 			return true;
-		});
+		}, ...undo.replay));
 	}
 
 	/**

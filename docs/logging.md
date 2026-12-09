@@ -33,7 +33,7 @@ Each habit that is due has one control: the usual way to log it on the button, a
 | **⋯ → Add an amount…** | A habit with one number to reach: opens its log, where **Add** puts any amount onto the total |
 | **⋯ → Skip today** | Skips the day. A skip neither adds to nor breaks a streak |
 
-A habit you finish keeps its place for a moment, with its reward and **Undo**; then it goes where finished habits go. The line above the tabs keeps the Undo of your last ten changes, also on other pages. A finished row keeps its own **Undo** after a reload, in its **⋯**; when the day was logged with one tap (Done or Same as last) and nothing was saved since, it takes away what that tap wrote. The same **⋯** has **Open the log** (or **Add a note…**), and on a log of today with values in it, **Clear the log**: the log goes, values too, and the habit is open again. The band's **Undo** puts it back as it was.
+A habit you finish keeps its place for a moment, with its reward and **Undo**; then it goes where finished habits go. The line above the tabs keeps the Undo of your last ten changes, also on other pages, and most of them after a reload or when you open the app again, for a day. A finished row keeps its own **Undo** after a reload, in its **⋯**; when the day was logged with one tap (Done or Same as last) and nothing was saved since, it takes away what that tap wrote. The same **⋯** has **Open the log** (or **Add a note…**), and on a log of today with values in it, **Clear the log**: the log goes, values too, and the habit is open again. The band's **Undo** puts it back as it was.
 
 ### Raise the targets?
 
