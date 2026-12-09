@@ -12,8 +12,10 @@
 .empty-first { margin-block-end: var(--space-inline); }
 
 /* ---------- The ghost slot: a dashed, row-shaped place at the end of a list ---------- */
-/* Rows to slot is space-group (the list's 8px gap + 8), so the last row's drop line has air (F.2). */
+/* Rows to slot is space-group, so the last row's drop line has air (F.2): a top-level list's gap and what it lacks of 16
+   (8 under an 8px gap, none in a floating list). On a shelf, where rows have no gap, the slot stands 8 below the last row. */
 .elist > .ghost:not(:first-child) { margin-block-start: var(--space-inline); }
+.elist:not(.shelf > .elist) > .ghost:not(:first-child) { margin-block-start: calc(var(--space-group) - var(--gap)); }
 /* button.ghost-slot closed; div.ghost-slot open, holding the name field (input.inline-text.name). Same box, so opening
    moves nothing. Edge + padding equal a row card's edge + padding (ListRow: 16 block, 17 inline), and the padding gives
    back what a 2px lit edge takes. So in a .slotted list the + fills the grip column, the words and the typed name start
