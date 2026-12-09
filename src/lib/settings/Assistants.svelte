@@ -10,7 +10,8 @@
 		origin,
 		discovery,
 		scopes,
-		keyText
+		keyText,
+		keys = []
 	}: {
 		origin: string;
 		/** The desktop app: the script finds it on this computer, so no address is pinned. */
@@ -18,6 +19,8 @@
 		scopes: Record<string, string>;
 		/** A key made under Keys or pasted under Quick-log links, as the examples show it. */
 		keyText: string;
+		/** The keys there are, newest first: an assistant's own key, made here before, says whether it was used. */
+		keys?: { id: string; name: string; lastUsedAt: Date | string | null }[];
 	} = $props();
 
 	type Client = 'desktop' | 'code' | 'other' | 'remote';
@@ -89,6 +92,11 @@
 	});
 	onDestroy(() => clearInterval(timer));
 	const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+	/** The assistant's key made before (here, on an earlier visit), newest first: still connected after a reload. */
+	const before = $derived(mine ? null : (keys.find((k) => k.name === chosen.keyName) ?? null));
+	const usedAt = $derived(before?.lastUsedAt ? new Date(before.lastUsedAt) : null);
+	/** The day it was used, as Keys says it: "today", or the date. */
+	const day = (d: Date) => (d.toDateString() === new Date().toDateString() ? 'today' : `on ${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}`);
 
 	// ----- The steps that need the script on this computer -----
 	// It lives in ~/.ittracks: macOS doesn't let Claude Desktop read Documents, Desktop or Downloads.
@@ -117,12 +125,15 @@
 					</div>
 				{:else}
 					<div class="l-stack" style="--gap: var(--space-tight)">
-						<span>Make a key for {chosen.name}. It may:</span>
+						{#if before}
+							<span role="status">{#if usedAt}<strong>Connected.</strong> The key “{before.name}” was last used {day(usedAt)}.{:else}The key “{before.name}” is made, and {chosen.name} hasn’t used it yet.{/if} Keys has it.</span>
+						{/if}
+						<span>{before ? `Or make a new key for ${chosen.name}` : `Make a key for ${chosen.name}`}. It may:</span>
 						<div class="l-cluster">
 							{#each Object.keys(scopes) as s (s)}<label class="check"><input type="checkbox" class="pick" value={s} bind:group={picked} /> {scopeNames[s] ?? s}</label>{/each}
 						</div>
 						<span class="field-hint">Read lets it analyse, Log lets it log when you ask, Edit lets it set up and change habits with you. Notes lets it read your notes and journal.</span>
-						<div><button type="button" aria-disabled={busy || !picked.length} onclick={make}>Make the key</button></div>
+						<div><button type="button" aria-disabled={busy || !picked.length} onclick={make}>{before ? 'Make a new key' : 'Make the key'}</button></div>
 						{#if problem}<span role="alert">{problem}</span>{/if}
 						{#if keyText !== 'itk_…' && client !== 'desktop'}<span class="field-hint">Or use the key you made under Keys: the commands below have it.</span>{/if}
 					</div>

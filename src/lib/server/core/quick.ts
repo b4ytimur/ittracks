@@ -6,6 +6,7 @@
 // The same link works signed in without a key. A key needs the "log" access and, if it is
 // limited to some habits, the habit has to be one of them.
 import type { Level } from '#lib/engine/streak.ts';
+import { isTracker } from '#lib/engine/scoring.ts';
 import { ActionError, requireScope, type Actor } from './actor';
 import { findHabit } from './day';
 import { addSlip, logDone, logValue, resistCraving, type DoneHow, type LogResult } from './log';
@@ -76,8 +77,10 @@ export function quickLog(actor: Actor, habitRef: string, p: QuickParams): QuickO
 	}
 	if (p.value !== null) {
 		const r = logValue(actor, { habit: h.id, date: p.date, value: p.value, field: p.field, task: p.task, mode: p.mode ?? undefined, extra: p.extra });
-		const line = r.progress ?? `${r.field.split(': ').pop()} ${r.value}`;
-		return { habit: h.name, message: `${h.name}: ${line}${r.status === 'done' ? ' · done' : ''}`, needsInput: false, occurrenceId: r.occurrenceId, result: r };
+		const line = r.progress ?? `${r.field.split(': ').pop()} ${r.value}${r.unit ? ` ${r.unit}` : ''}`;
+		// A tracker keeps numbers and is never done or missed, so its reply says only what was kept.
+		const done = r.status === 'done' && !isTracker(h);
+		return { habit: h.name, message: `${h.name}: ${line}${done ? ' · done' : ''}`, needsInput: false, occurrenceId: r.occurrenceId, result: r };
 	}
 	const r = logDone(actor, { habit: h.id, date: p.date, how: p.how ?? 'auto', level: p.level, extra: p.extra });
 	return { habit: h.name, message: doneLine(r), needsInput: !!r.missing?.length, occurrenceId: r.occurrenceId, result: r };

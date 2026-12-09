@@ -34,7 +34,11 @@
 	const listed = $derived(measures.filter((m) => !m.off));
 	const shown = $derived(fresh && !listed.some((m) => m.id === fresh!.id) ? [...listed, fresh] : listed);
 	const combines = { sum: 'added up', max: 'the best one', avg: 'the average' } as const;
-	const unitSaid = (u: string) => withShownUnits(u, units()).replace(/\[([^\]|]+)[^\]]*\]/g, '$1’s unit');
+	/** A unit in words: "min/[Distance]" reads "min per the unit of Distance". */
+	const unitSaid = (u: string) =>
+		withShownUnits(u, units())
+			.replace(/\/\[([^\]|]+)[^\]]*\]/g, ' per the unit of $1')
+			.replace(/\[([^\]|]+)[^\]]*\]/g, 'the unit of $1');
 	const words = (m: CustomMeasure) => `${m.formula || 'No formula yet'}${m.unit ? `, in ${unitSaid(m.unit)}` : ''}. ${m.per === 'set' ? `On each set, ${combines[m.combine]}.` : 'Once per log.'}`;
 	function missing(m: CustomMeasure): string {
 		const f = compile(m.formula);

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ex, exList } from '#lib/turn.svelte.ts';
 	import { CATEGORY_ORDER, WANTS } from '#lib/gallery/wants.ts';
-	import { MAX_NUMBERS, shareStart } from './start';
+	import { MAX_NUMBERS } from './start';
 	import { untrack } from 'svelte';
 	import TemplateSentence from '#lib/say/TemplateSentence.svelte';
 	import { checkTemplate } from '#lib/template.ts';
@@ -15,8 +15,9 @@
 	let { data, form } = $props();
 	const ctx = untrack(() => data.ctx);
 
-	let f = $state<ShareForm>(untrack(() => shareStart(data.name, data.ctx)));
-	let equipment = $state('');
+	// What was sent last (its name, description and questions), else the habit's own start.
+	let f = $state<ShareForm>(untrack(() => structuredClone(data.start)));
+	let equipment = $state(untrack(() => data.start.equipment.join(', ')));
 
 	/** The form as it goes out: options that can't apply are cleared, as on the server. */
 	const clean = $derived(normalize(shareRules, { ...$state.snapshot(f), equipment: equipment.split(',').map((x) => x.trim()).filter(Boolean) }, ctx).form);

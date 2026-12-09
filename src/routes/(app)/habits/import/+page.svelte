@@ -21,11 +21,11 @@
 	let dropping = $state(false);
 
 	/** Read what was given, from a file or as text: the template, or why it can't be added. */
-	function take(raw: string) {
+	function take(raw: string, what: 'file' | 'text' = 'file') {
 		problem = '';
 		tpl = null;
 		if (!raw.trim()) return;
-		const c = checkTemplate(raw);
+		const c = checkTemplate(raw, what);
 		if (!c.ok) return void (problem = c.why);
 		text = raw;
 		tpl = c.tpl;
@@ -78,7 +78,7 @@
 	<div class="field">
 		<label class="label" for="tpl-text">The template’s text</label>
 		<textarea id="tpl-text" rows="4" bind:value={pasted} spellcheck="false" autocomplete="off"></textarea>
-		<div><button type="button" onclick={() => (pasted.trim() ? take(pasted) : (problem = 'Paste the template’s text in the box first.'))}>Read it</button></div>
+		<div><button type="button" onclick={() => (pasted.trim() ? take(pasted, 'text') : (problem = 'Paste the template’s text in the box first.'))}>Read it</button></div>
 	</div>
 </details>
 <Hint id="import-file" when={!tpl} />

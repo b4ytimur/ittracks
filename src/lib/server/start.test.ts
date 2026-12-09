@@ -27,7 +27,10 @@ describe('a habit from its sentence', () => {
 	it('takes anything, with no pack and no setting', () => {
 		const r = start('3 ducks every day');
 		const f = getHabitForm(me, r.habit)!;
-		expect(f.schedule).toMatchObject({ kind: 'interval', every: 1, start: today });
+		// Every day is every weekday, as the editor's How often says it.
+		expect(f.schedule).toMatchObject({ kind: 'weekly' });
+		expect(f.schedule?.kind === 'weekly' && Object.keys(f.schedule.days)).toEqual(['0', '1', '2', '3', '4', '5', '6']);
+		expect(getHabitForm(me, start('water the plants every 3 days').habit)!.schedule).toMatchObject({ kind: 'interval', every: 3, start: today });
 		const m = db.select().from(metric).where(eq(metric.taskId, r.task!)).get()!;
 		expect([m.name, m.type, m.unit]).toEqual(['Ducks', 'count', 'ducks']);
 		const s = db.select().from(slot).innerJoin(variant, eq(slot.variantId, variant.id)).where(eq(variant.habitId, r.habit)).get()!;
@@ -118,10 +121,18 @@ describe('a habit from its sentence', () => {
 		const mood = db.select().from(metric).where(eq(metric.taskId, start('track my mood').task!)).get()!;
 		expect([mood.name, mood.type, mood.unit]).toEqual(['Mood', 'number', null]);
 	});
+	it('a limit said with something to stop is its limit; minutes are Minutes, as on the Timed Task', () => {
+		const r = start('no more than 3 drinks a week');
+		const f = getHabitForm(me, r.habit)!;
+		expect(f).toMatchObject({ name: 'Drinks', direction: 'break', limit: { max: 3, period: 'week', taper: null, start: today } });
+		expect(getHabitForm(me, start('quit smoking').habit)!.limit).toBeNull();
+		const m = db.select().from(metric).where(eq(metric.taskId, start('Duolingo 10 minutes a day').task!)).get()!;
+		expect([m.name, m.type, m.unit]).toEqual(['Minutes', 'duration', 'min']);
+	});
 	it('a tracker keeps the days and the part of the day its line reads back; a number to reach makes a habit to do', () => {
 		const r = start('track my mood every evening');
 		const f = getHabitForm(me, r.habit)!;
-		expect(f).toMatchObject({ scoring: 'track', schedule: { kind: 'interval', every: 1 } });
+		expect(f).toMatchObject({ scoring: 'track', schedule: { kind: 'weekly' } });
 		expect(f.cue.range).toBe('Evening');
 		expect(r.part?.name).toBe('Evening');
 		const w = start('log 8 glasses of water');

@@ -1,5 +1,5 @@
 import { error, json } from '@sveltejs/kit';
-import { shareField, sharedFile, shareFile, templateFileName } from '#lib/server/share.ts';
+import { keepShared, shareField, sharedFile, shareFile, templateFileName } from '#lib/server/share.ts';
 import type { RequestHandler } from './$types';
 
 const download = (file: unknown, name: string) =>
@@ -22,5 +22,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 	if (!locals.account) error(401);
 	const r = sharedFile(locals.account.id, params.id, shareField(await request.formData()));
 	if ('error' in r) error(r.status, r.error);
+	// Its name, description and questions are kept, so the next version starts from them.
+	keepShared(locals.account.id, params.id, r.form);
 	return download(r.file, r.file.name);
 };

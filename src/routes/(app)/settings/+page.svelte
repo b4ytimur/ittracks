@@ -250,7 +250,7 @@
 	<!-- A phone: a group is a page of its own. -->
 	<TitleLine title={group?.title ?? 'Set where they act'} back={{ href: '/settings', label: 'Settings' }} hint={group ? `${group.lines.length} ${group.lines.length === 1 ? 'setting' : 'settings'}` : `${ELSEWHERE.length} places, each on its own page`} />
 {:else}
-	<TitleLine title="Settings" hint={`Signed in as ${data.username}. ${Object.keys(FEATURES).length - views.hidden.length} of ${Object.keys(FEATURES).length} features in use.`} />
+	<TitleLine title="Settings" hint={`${data.client.auth === 'local' ? '' : `Signed in as ${data.username}. `}${Object.keys(FEATURES).length - views.hidden.length} of ${Object.keys(FEATURES).length} features in use.`} />
 	<div class="search se-find page-wide" role="search">
 		<label class="vh" for="se-q">Find a setting</label>
 		<input id="se-q" type="search" placeholder="Find a setting" bind:value={q} autocomplete="off" />
@@ -431,7 +431,7 @@
 	{:else if id === 'links'}
 		<QuickLinks habits={data.habits} fields={data.habitFields} origin={data.origin} {keyText} bind:secret={pasted} made={!!made} />
 	{:else if id === 'assistants'}
-		<Assistants origin={data.origin} discovery={data.client.mcpDiscovery} scopes={data.scopes} {keyText} />
+		<Assistants origin={data.origin} discovery={data.client.mcpDiscovery} scopes={data.scopes} {keyText} keys={data.keys} />
 	{:else if id === 'scripts'}
 		<Copy text={`curl -H "Authorization: Bearer ${keyText}" "${data.origin}/api/v1/export?format=csv" -o ittracks.zip`} label="the command" />
 		<p class="meta">The actions the MCP server uses live under <code>/api/v1/actions</code>. They are still changing and aren't documented for other uses yet.</p>

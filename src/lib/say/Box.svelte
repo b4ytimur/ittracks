@@ -13,7 +13,7 @@
 	import Hint from '#lib/ui/Hint.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
 	import { units } from '#lib/units-here.ts';
-	import { amountWords, daysWords, kindOf, KIND_WORDS, partWords, readHabit, type Days, type Kind, type Said } from './read';
+	import { amountWords, daysWords, kindOf, KIND_WORDS, limitWords, partWords, readHabit, type Days, type Kind, type Said } from './read';
 
 	let {
 		question = 'What do you want to track?',
@@ -125,7 +125,7 @@
 					>{#each KINDS as k (k)}<option value={k}>{KIND_WORDS[k]}</option>{/each}</select
 				></label
 			>
-			{#if kind === 'stop'}<span>A slip is logged when it happens.</span>
+			{#if kind === 'stop'}{#if read.limit}<span aria-hidden="true">·</span><span>{limitWords(read.limit)}.</span>{/if}<span>A slip is logged when it happens.</span>
 			{:else}
 				{#if kind === 'track'}
 					{#if read.unit}<span>in {read.unit}</span>{/if}

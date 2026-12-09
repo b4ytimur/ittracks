@@ -1,6 +1,5 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { shareContext, shareField, sharedFile } from '#lib/server/share.ts';
-import { shareStart } from './start';
+import { keepShared, shareContext, shareField, sharedFile, shareStartFor } from '#lib/server/share.ts';
 import { saveTemplate } from '#lib/server/repo/saved-templates.ts';
 import { describeSchedule } from '#lib/describe.ts';
 import { userToday } from '#lib/server/today.ts';
@@ -19,7 +18,9 @@ export const load: PageServerLoad = ({ locals, params, cookies }) => {
 		metrics: sc.metrics,
 		variants: sc.habit.variants.map((v) => ({ id: v.id, name: v.name })),
 		poolNames: sc.poolNames,
-		inside: sc.inside
+		inside: sc.inside,
+		/** What the page starts with: what was sent last, else the habit's own start. */
+		start: shareStartFor(locals.account!.id, params.id, sc)
 	};
 };
 
@@ -34,6 +35,7 @@ export const actions: Actions = {
 		const accountId = locals.account!.id;
 		const r = sharedFile(accountId, params.id, shareField(await request.formData()));
 		if ('error' in r) return fail(r.status, { error: r.error });
+		keepShared(accountId, params.id, r.form);
 		redirect(303, `/gallery/${saveTemplate(accountId, r.file)}?saved=1`);
 	},
 	/**
@@ -44,7 +46,7 @@ export const actions: Actions = {
 		const accountId = locals.account!.id;
 		const sc = shareContext(accountId, params.id);
 		if (!sc) error(404, 'Not found');
-		const r = sharedFile(accountId, params.id, shareStart(sc.habit.name, sc.ctx));
+		const r = sharedFile(accountId, params.id, shareStartFor(accountId, params.id, sc));
 		if ('error' in r) return fail(r.status, { error: r.error });
 		redirect(303, `/gallery/${saveTemplate(accountId, r.file)}?saved=1`);
 	}

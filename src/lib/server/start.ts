@@ -30,6 +30,8 @@ export const saidSchema = z.object({
 	stop: z.boolean(),
 	/** Something to keep track of: a tracker, with one field to log and nothing done or missed. */
 	track: z.boolean().default(false),
+	/** Something to stop, allowed this many times a day or week. */
+	limit: z.object({ max: z.number().int().min(0).max(1000), period: z.enum(['day', 'week']) }).nullable().default(null),
 	/** The Area it goes in. */
 	areaId: z.string().uuid().nullable().default(null)
 });
@@ -57,6 +59,9 @@ function keep(accountId: string, started: Kept['started'], now = Date.now()): st
 	return id;
 }
 
+/** What a time field is called, by its unit. */
+const TIME_FIELDS: Record<string, string> = { s: 'Seconds', min: 'Minutes', h: 'Hours' };
+
 /** The part's own name in the account, made when it isn't there (`made`); or the time it starts, when its hours are taken. */
 function cueFor(accountId: string, part: string): { range: string; made?: Started['part'] } | { time: string } {
 	const s = getSettings(accountId);
@@ -83,19 +88,23 @@ export function startHabit(accountId: string, raw: unknown, today: string): Star
 	if (!p.success) return { error: firstError(p.error) };
 	const s = p.data;
 	if (s.stop) {
-		const f = habitForm.safeParse({ name: s.name, direction: 'break', startDate: today, variants: [], schedule: null, areaId: s.areaId });
+		const limit = s.limit ? { ...s.limit, taper: null, start: today } : null;
+		const f = habitForm.safeParse({ name: s.name, direction: 'break', startDate: today, variants: [], schedule: null, areaId: s.areaId, limit });
 		if (!f.success) return { error: firstError(f.error) };
 		const habit = saveHabit(accountId, null, f.data, today)!;
 		return { habit, task: null, name: s.name, part: null, undo: keep(accountId, { habit, task: null, part: null }) };
 	}
 	const variantId = randomUUID();
 	const days = s.days;
+	// Every day is every weekday, as the editor says it, not every 1 day.
 	const schedule: ScheduleForm =
-		days.kind === 'every'
-			? { kind: 'interval', every: days.every, start: today, variantId }
-			: days.kind === 'times'
-				? { kind: 'frequency', times: days.times, period: days.period, variantId }
-				: { kind: 'weekly', days: Object.fromEntries([...new Set(days.days)].map((d) => [String(d), variantId])) };
+		days.kind === 'every' && days.every === 1
+			? { kind: 'weekly', days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [String(d), variantId])) }
+			: days.kind === 'every'
+				? { kind: 'interval', every: days.every, start: today, variantId }
+				: days.kind === 'times'
+					? { kind: 'frequency', times: days.times, period: days.period, variantId }
+					: { kind: 'weekly', days: Object.fromEntries([...new Set(days.days)].map((d) => [String(d), variantId])) };
 	let task: string | null = null;
 	const metricId = randomUUID();
 	// A tracker always has its field to log; a habit has one when an amount was said.
@@ -104,7 +113,8 @@ export function startHabit(accountId: string, raw: unknown, today: string): Star
 		if (s.amount === null) return null;
 		const units = getUnits(accountId);
 		const type = units.isTime(s.unit) ? ('duration' as const) : units.find(s.unit) || !Number.isInteger(s.amount) ? ('number' as const) : ('count' as const);
-		const field = s.unit && !units.find(s.unit) ? s.unit.charAt(0).toUpperCase() + s.unit.slice(1) : (units.kindOf(s.unit)?.name ?? 'Amount');
+		// Time is named by its unit, as the plain Timed Task's Minutes, so the same fields go together in Stats.
+		const field = s.unit && !units.find(s.unit) ? s.unit.charAt(0).toUpperCase() + s.unit.slice(1) : type === 'duration' ? (TIME_FIELDS[units.find(s.unit)!.name] ?? 'Minutes') : (units.kindOf(s.unit)?.name ?? 'Amount');
 		return { name: field, type, unit: s.unit ?? '', prefill: 'target' as const };
 	})();
 	if (metric) {

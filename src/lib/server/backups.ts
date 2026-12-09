@@ -101,13 +101,13 @@ let running: Promise<{ state: BackupState; error: string }> | null = null;
  * already, so a drive that is not connected never gets its copies written to the disk under it;
  * the default folder, beside the database, is made (a new install has none yet).
  */
-export function runBackup(now = new Date()): Promise<{ state: BackupState; error: string }> {
-	return (running ??= make(getPlan(), now).finally(() => (running = null)));
+export function runBackup(now = new Date(), kind: 'automatic' | 'by-hand' = 'automatic'): Promise<{ state: BackupState; error: string }> {
+	return (running ??= make(getPlan(), now, kind).finally(() => (running = null)));
 }
 
-async function make(plan: BackupPlan, now: Date): Promise<{ state: BackupState; error: string }> {
+async function make(plan: BackupPlan, now: Date, kind: 'automatic' | 'by-hand'): Promise<{ state: BackupState; error: string }> {
 	const at = now.toISOString();
-	const file = backupName(now);
+	const file = backupName(now, kind);
 	const part = join(plan.folder, `${file}.partial`);
 	let state: BackupState;
 	let error = '';
@@ -180,7 +180,7 @@ export async function backupNow(where: Server = thisServer()): Promise<{ state: 
 	const plan = getPlan();
 	const why = getBackupState().ok?.folder === plan.folder ? '' : folderProblem(plan.folder, where);
 	if (why) return { state: getBackupState(), error: why };
-	return runBackup();
+	return runBackup(new Date(), 'by-hand');
 }
 
 /** A copy cut short (the app was stopped mid-way) leaves a .partial file: never a copy, so it goes. */
