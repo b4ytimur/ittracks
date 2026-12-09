@@ -58,8 +58,23 @@ id_rsa*
 id_ed25519*
 .secrets/
 credentials.json
+service-account*.json
 .netrc
 secrets/
+.envrc
+.direnv/
+# electron-builder reads signing and publishing tokens from this file
+electron-builder.env
+# Signing material: App Store Connect keys, provisioning profiles, keystores, keychains
+*.p8
+*.mobileprovision
+*.provisionprofile
+*.keystore
+*.jks
+*.keychain
+*.keychain-db
+# Password manager databases
+*.kdbx
 
 # ---------- Local databases, wherever DATABASE_PATH points, and backups ----------
 /data
@@ -69,6 +84,7 @@ secrets/
 *.db-journal
 *-wal
 *-shm
+*-journal
 *.sqlite
 *.sqlite3
 *.bak
@@ -82,11 +98,37 @@ ittracks-export*
 ittracks-journal*
 # Stats card CSVs are named after the card; none belong at the top of the repo
 /*.csv
+# The desktop app's discovery folder, if ITTRACKS_HOME ever points inside the clone
+.ittracks/
+
+# ---------- Archives (exports and backups often arrive zipped) ----------
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# ---------- Debug captures (can hold cookies, keys and habit data from memory) ----------
+*.har
+*.heapsnapshot
+*.heapprofile
+*.cpuprofile
+*.dmp
+*.mdmp
+Crashpad/
+*.pid
+
+# ---------- Screenshots and screen recordings with default names ----------
+Screenshot*.png
+Screen Shot*.png
+Screen Recording*.mov
 
 # ---------- AI assistant config (can hold API keys and machine paths) ----------
 .claude/settings.local.json
 CLAUDE.local.md
 .mcp.json
+claude_desktop_config.json
 
 # ---------- Local overrides ----------
 docker-compose.override.yml
