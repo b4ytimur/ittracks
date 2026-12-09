@@ -3,6 +3,7 @@
 	import { onNavigate, refreshAll } from '$app/navigation';
 	import { nextTurn } from '#lib/turn.svelte.ts';
 	import Band from '#lib/ui/Band.svelte';
+	import Ground from '#lib/ui/Ground.svelte';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { discard, outbox, retry, startOutbox } from '#lib/outbox.svelte.ts';
 	import { online as reachable, subscribe } from '#lib/reachability.ts';
@@ -80,6 +81,7 @@
 </script>
 
 <div class="app">
+	<Ground />
 	{#each refused as q (q.id)}
 		<div class="refused" role="alert">
 			Not saved: {q.label}. {q.refused}

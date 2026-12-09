@@ -1,0 +1,21 @@
+/* Ground: the fixed layer under every screen (EL.8, EL.15). The page's fill, dots and grain are on body (app.css), so they
+   scroll with the page. What stays put is here, at z-ground inside .app's isolation: over body's paint, under all of
+   the screen's content.
+   Markup:
+     <div class="ground" aria-hidden="true">   the first child of .app. It holds nothing to read or focus, and it takes
+                                               no pointer events (they inherit, so nothing in it takes them back)
+       <div class="vignette"></div>            one fixed layer at the window's largest height (lvh), so a phone's
+     </div>                                    toolbar showing or hiding neither resizes nor repaints it
+*/
+.ground { pointer-events: none; }
+/* The vignette darkens the corners with each theme's --ground-vignette (at most .07 in light and .8 in dark). It is
+   fixed, so the dots move under it. */
+.vignette {
+	position: fixed; top: 0; inset-inline: 0; height: 100lvh; z-index: var(--z-ground);
+	pointer-events: none; background: var(--ground-vignette);
+}
+/* Each preference that takes the vignette's token away also takes its layer, so nothing is left to composite. Each is
+   its own block: joined with and, a condition the browser doesn't know would turn the whole query off. */
+@media (forced-colors: active) { .vignette { display: none; } }
+@media (prefers-contrast: more) { .vignette { display: none; } }
+@media (prefers-reduced-transparency: reduce) { .vignette { display: none; } }
