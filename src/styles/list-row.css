@@ -7,6 +7,14 @@
    (the slot open: grips, checkboxes, or slotOpen to keep a column nearby). A static ul.elist has none of them.
    Pitch: name 24 + meta 20 + 15px padding and the 1px edge on each side = 76px (19 pitches). */
 
+/* A float's parts, each set on the card (or the holder) it belongs to and never inherited, so a holder's height and
+   matte stay off the rows on its shelf: --elev its height (a --shadow-float-*), --matte its grain over the fill, --picked
+   the chosen ring. One composer draws them (below, and a holder's in NestedRow); a rule that floats or picks a card sets
+   only these, so Held (DragHandle) and the done rule, which set box-shadow and background themselves, win over every one. */
+@property --elev { syntax: '*'; inherits: false; }
+@property --matte { syntax: '*'; inherits: false; }
+@property --picked { syntax: '*'; inherits: false; }
+
 .elist {
 	--gap: var(--space-inline); /* each list may set its own; drop lines centre on it (DragHandle) */
 	list-style: none; margin: 0; padding: 0;
@@ -18,6 +26,9 @@
 .elist > li > .card {
 	display: flex; flex-wrap: wrap; align-items: center; /* grip, checkbox and verb sit on the row's middle */
 	padding: calc(var(--space-group) - 1px) var(--space-group); /* the 1px edge counts toward the pitch */
+	/* The composer: the chosen ring over the height, the matte over the fill. Unset, each draws nothing. */
+	box-shadow: var(--picked, 0 0 transparent), var(--elev, 0 0 transparent);
+	background: var(--matte, none), var(--surface-raised);
 }
 /* What hangs under the name and meta (.lines: a line kind, a notice, Today's open-row inset, a note) is its own full-width
    flex line after the content and the verb, starting on the name column. The first line holds only the slot, the name and
@@ -111,7 +122,7 @@
 	cursor: pointer;
 }
 /* Selected: the one chosen look, a 2px ink edge drawn inset (R1.1). The box is Checkbox's .pick. */
-.elist > li.picked > .card { box-shadow: var(--chosen-shadow); }
+.elist > li.picked > .card { --picked: var(--chosen-shadow); }
 
 /* ---------- Done and skipped land on the ground ---------- */
 /* A finished card has no fill and no shadow, so the ground shows through it (EL.5). It keeps its 1px edge

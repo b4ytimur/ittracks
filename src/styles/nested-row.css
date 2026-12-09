@@ -6,8 +6,9 @@
 
 /* ---------- The holder: one outline around the card and its shelf (F.9) ---------- */
 /* No overflow: clip on the li. It would clip DragHandle's drop line (drawn on the li, outside its box)
-   and the card's focus ring, so the card and the shelf take the inner radius instead. */
-.elist > .holder { border: 1px solid var(--line); border-radius: var(--radius-card); }
+   and the card's focus ring, so the card and the shelf take the inner radius instead. The holder floats as one unit:
+   its height (--elev, ListRow's float parts) is drawn on the li, around the card and the shelf, and its card draws none. */
+.elist > .holder { border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--elev, 0 0 transparent); }
 /* The seam and the outline's bottom edge both count toward the pitch: 1 + 15 + 44 + 14 + 1 = 75 above the shelf,
    + 1 below it, so a holder is 76 + 52n (whole pitches) and the parent's text keeps a ListRow card's y. */
 .elist > .holder > .card {
@@ -118,7 +119,7 @@
 	content: ''; position: absolute; inset: -1px; pointer-events: none;
 	border: var(--chosen-width) solid var(--line-chosen); border-radius: var(--radius-card);
 }
-.elist > .holder.picked[data-select-scope='unit'] > .card { box-shadow: none; }
+.elist > .holder.picked[data-select-scope='unit'] > .card { --picked: initial; }
 /* An item-scope pick on the band's last row is a square ring; the shelf clips it to the outline's corners.
    While selecting only: nothing is dragged then, so no drop line or lifted row needs to leave the band. */
 .elist.selecting > .holder > .shelf { overflow: clip; }

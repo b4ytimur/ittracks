@@ -475,9 +475,15 @@
 </div>
 
 <style>
+	/* Words on the ground, over the floats' shadows (EL.3). At z 1 the sentence is a stacking context, so while a word's
+	   menu is open it rises to z-heading, as a heading does: the menu then opens over the hints, headings and rows after it. */
 	.view-sentence {
 		position: relative;
+		z-index: 1;
 		margin-block: var(--space-tight) var(--space-group);
+	}
+	.view-sentence:has(:global(.word-button[aria-expanded='true'])) {
+		z-index: var(--z-heading);
 	}
 	/* Every part on one baseline: a part that ends in a comma takes the comma's taller line box, so lining parts up by
 	   their tops left a word with nothing after it ("by Area" before "in my order") 4px high. */

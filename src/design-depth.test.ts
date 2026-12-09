@@ -622,3 +622,69 @@ it('the page colour fills only where listed', () => {
 	expect(twice, 'an entry is one declaration').toEqual([]);
 	expect(stale(PAGE_ALLOWED, used)).toEqual([]);
 });
+
+// (n) A float is set, never drawn (EL.2, R1.1). One composer draws a row card's shadow (the chosen ring over its height)
+// and one a holder's height, and every other rule sets only --picked, --elev or --matte, so no float rule can take Held's
+// lift or the ink chosen ring away. A box-shadow on a .card or a .holder anywhere else fails, but for Held's own rules (a
+// .dragging in every alternative of the selector, outside :not()) and the done rule's none (EL.5).
+const COMPOSERS: Record<string, string> = {
+	'styles/list-row.css .elist > li > .card': 'var(--picked, 0 0 transparent), var(--elev, 0 0 transparent)',
+	'styles/nested-row.css .elist > .holder': 'var(--elev, 0 0 transparent)'
+};
+
+it("one composer draws a row card's shadow, and one a holder's", () => {
+	const FLOATS = /\.(?:card|holder)(?![\w-])/;
+	const found: string[] = [];
+	const seen = new Set<string>();
+	for (const r of eachSelector(rules)) {
+		const alternatives = flatten(r.selector);
+		if (!alternatives.some((a) => FLOATS.test(compounds(a).at(-1) ?? ''))) continue;
+		for (const d of r.decls.filter((d) => SHADOW.test(d.prop))) {
+			const key = `${r.file} ${r.selector}`;
+			if (!r.context.length && COMPOSERS[key] === bare(d.value)) {
+				seen.add(key);
+				continue;
+			}
+			const held = alternatives.every((a) => /\.dragging(?![\w-])/.test(a));
+			const done = bare(d.value) === 'none' && alternatives.every((a) => compounds(a).some((c) => /^li\.(?:done|skipped)(?![\w-])/.test(c)));
+			if (!held && !done) found.push(`${r.file}:${lineOf(r.src, d.at)} ${r.selector} { ${d.prop}: ${d.value} }`);
+		}
+	}
+	expect(found, 'set --picked, --elev or --matte instead').toEqual([]);
+	expect(stale(COMPOSERS, seen), 'each composer draws its shadow, at the top level').toEqual([]);
+});
+
+// (o) Words on the ground stand over the floats' shadows (EL.3): each is positioned at z 1 by a rule of its own file, at
+// the top level, so a neighbour's shadow never paints over it. The days head and the view sentence are stacking contexts
+// at z 1, so each rises to z-heading while a menu of its own is open, and the menu opens over what follows it.
+const GROUND_WORDS: [file: string, selector: string][] = [
+	['routes/(app)/+page.svelte', '.timeline .when'],
+	['routes/(app)/+page.svelte', '.timeline > .now-line'],
+	['routes/(app)/+page.svelte', '.later-head'],
+	['routes/(app)/+page.svelte', '.day-note-way'],
+	['routes/(app)/+page.svelte', '.all-done'],
+	['routes/(app)/+page.svelte', '.fits-line'],
+	['lib/ViewSentence.svelte', '.view-sentence'],
+	['styles/empty-state.css', '.empty-range'],
+	['styles/empty-state.css', '.empty-filtered'],
+	['styles/title-line.css', '.hint-line'],
+	['styles/days.css', '.days-head'],
+	['styles/notice.css', '.notice:not(:is(.card, .shelf, dialog) .notice)']
+];
+const RISES: [file: string, selector: string][] = [
+	['styles/days.css', ".days-head:has(.days-pick[aria-expanded='true'], .days-more > [aria-expanded='true'])"],
+	['lib/ViewSentence.svelte', ".view-sentence:has(.word-button[aria-expanded='true'])"]
+];
+
+it('words on the ground stand at z 1, over the floats', () => {
+	const top = eachSelector(rules.filter((r) => !r.context.length));
+	const last = (file: string, selector: string, prop: string) =>
+		top
+			.filter((r) => r.file === file && r.selector === selector)
+			.flatMap((r) => r.decls.filter((d) => d.prop === prop).map((d) => bare(d.value)))
+			.at(-1);
+	const low = GROUND_WORDS.filter(([f, s]) => last(f, s, 'position') !== 'relative' || last(f, s, 'z-index') !== '1');
+	expect(low.map(([f, s]) => `${f} ${s}`)).toEqual([]);
+	const stuck = RISES.filter(([f, s]) => last(f, s, 'z-index') !== 'var(--z-heading)');
+	expect(stuck.map(([f, s]) => `${f} ${s}`), 'rises to z-heading while its menu is open').toEqual([]);
+});

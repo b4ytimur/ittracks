@@ -33,6 +33,9 @@
    (ListRow's .card.link), as the verb is, so its verbs stay reachable. On the page and in a block card it adds no
    margin: the page's stack spaces it, and a card's head keeps its own 8px. */
 .lines > .notice { margin-top: var(--space-inline); position: relative; z-index: 1; }
+/* On the ground (a page notice, a hint, a tour, Today's day band) it stands over the floats' shadows (EL.3). Inside a
+   card, on a shelf or in a sheet (a dialog) it sits on that surface, where no float's shadow falls. */
+.notice:not(:is(.card, .shelf, dialog) .notice) { position: relative; z-index: 1; }
 /* In a row the verbs always sit under the words (D3.24). */
 .lines > .notice > .notice-acts { flex-basis: 100%; }
 
