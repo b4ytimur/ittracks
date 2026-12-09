@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { compileModule } from 'svelte/compiler';
+import { transformWithOxc } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { refocus } from './Band.svelte';
-import { band, keepBand, showToast, undoWith } from '#lib/toast.svelte.ts';
+import { announce, band, keepBand, showToast, undoWith } from '#lib/toast.svelte.ts';
 
 // A page whose focus moves to whatever takes it; `takes: false` is a place that is inert or hidden.
 const page = () => {
@@ -58,6 +61,28 @@ describe('an entry keeps what had focus when it was posted', () => {
 		(globalThis as { document?: unknown }).document = undefined;
 		showToast('Saved.');
 		expect(band.entries[0].from).toBeNull();
+	});
+});
+
+describe('announce: said through the band, with no line or Undo', () => {
+	afterEach(() => {
+		band.note = null;
+	});
+	it('says each one anew, even the same words twice', () => {
+		expect(announce('Undone. Gym is open again.')).toBeUndefined();
+		expect(band.note).toEqual({ text: 'Undone. Gym is open again.', n: 1 });
+		announce('Undone. Gym is open again.');
+		expect(band.note).toEqual({ text: 'Undone. Gym is open again.', n: 2 });
+		expect(band.entries).toEqual([]);
+	});
+	// Tests build the band for the server, where state is a plain object, so the dev build for the browser is checked here:
+	// an assignment whose value is used (`x = band.note = {…}`, `void (band.note = {…})`) gets $.assign, and warns assignment_value_stale.
+	it('assigns to the band only as statements, so the browser dev build has no stale assignment value', async () => {
+		const file = 'src/lib/toast.svelte.ts';
+		const { code } = await transformWithOxc(readFileSync(file, 'utf8'), file, { lang: 'ts' });
+		const js = compileModule(code, { dev: true, filename: file, generate: 'client' }).js.code;
+		expect(js).toContain('band.entries = entries');
+		expect(js.split('\n').filter((l) => l.includes('$.assign'))).toEqual([]);
 	});
 });
 
