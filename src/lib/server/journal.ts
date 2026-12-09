@@ -7,6 +7,7 @@ import { dayNote, entry, habit, metric, occurrence, slip, task } from './db/sche
 import { NOTE_MAX } from '#lib/forms.ts';
 import type { JournalDay, JournalItem } from '#lib/journal.ts';
 import { optionName, scoresOn, type ChoiceOption, type EarlierScores, type Scores } from '#lib/options.ts';
+import { byName } from './db/order';
 
 export function getDayNote(accountId: string, date: string): string {
 	return db.select({ text: dayNote.text }).from(dayNote).where(and(eq(dayNote.accountId, accountId), eq(dayNote.date, date))).get()?.text ?? '';
@@ -60,7 +61,7 @@ export function loadJournal(accountId: string, range: JournalRange, opts: { toda
 		.from(occurrence)
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
 		.where(and(eq(habit.accountId, accountId), inRange(occurrence.date)))
-		.orderBy(asc(habit.sortOrder), asc(habit.name))
+		.orderBy(asc(habit.sortOrder), asc(byName))
 		.all();
 	// Joined on the account and the dates, not passed as a list of ids: a search or the export
 	// reads years of logs, more than SQLite takes as parameters.

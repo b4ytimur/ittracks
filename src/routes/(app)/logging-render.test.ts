@@ -25,6 +25,9 @@ const item = (id: string, name: string, more: Record<string, unknown> = {}) => (
 	reward: null,
 	progression: null,
 	inProgress: false,
+	countsAlready: false,
+	startedEarly: false,
+	perWeek: null,
 	canRepeat: false,
 	areaId: null,
 	pausedUntil: null,
@@ -89,7 +92,7 @@ const html = (data: Record<string, unknown>) =>
 	}).body.replace(/<!--.*?-->/g, '');
 
 describe('Today: logging what has no log yet', () => {
-	it('gives a habit that isn’t due today a Log, its Variants behind ⋯, and Done for one with nothing to fill in', () => {
+	it('gives a habit that isn’t due today a Log, its Variants behind ⋯, and Done anyway for one with nothing to fill in', () => {
 		const b = html({
 			build: [item('h0', 'Read')],
 			resting: [item('h1', 'Practise', { occurrence: null, multiVariant: true }), item('h2', 'Tidy a shelf', { occurrence: null })],
@@ -100,7 +103,7 @@ describe('Today: logging what has no log yet', () => {
 		expect(b).toContain('Log: Pieces');
 		// A Variant with nothing to fill in is logged at once.
 		expect(b).toContain('Done: Ear training');
-		expect(b).toContain('aria-label="Done: Tidy a shelf"');
+		expect(b).toContain('aria-label="Done anyway: Tidy a shelf"');
 	});
 	it('offers a past day’s missed row as another Variant by what that one holds, and none once its log holds anything', () => {
 		const missed = item('h1', 'Practise', { occurrence: { id: 'o-h1', status: 'missed', variantName: 'Ear training', slotCount: 0, level: null }, multiVariant: true });

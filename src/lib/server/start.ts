@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, lt } from 'drizzle-orm';
 import { z } from 'zod';
-import { firstError, habitForm, noteDefaults, rowWords, taskForm, type ScheduleForm } from '#lib/forms.ts';
+import { firstError, habitForm, noteDefaults, rowWords, sameDayFor, taskForm, type ScheduleForm } from '#lib/forms.ts';
 import { DEFAULT_RANGES } from '#lib/engine/day.ts';
 import { overlappingRanges } from '#lib/rules/settings.ts';
 import { db } from './db';
@@ -116,7 +116,7 @@ export function startHabit(accountId: string, raw: unknown, today: string): Star
 			tags: [],
 			parts: [],
 			areaId: s.areaId,
-			metrics: [{ id: metricId, ...metric, repeats: false, choices: [], step: null, required: false, quick: true, ...noteDefaults() }]
+			metrics: [{ id: metricId, ...metric, repeats: false, choices: [], step: null, required: false, quick: true, ...noteDefaults(), sameDay: sameDayFor(metric) }]
 		});
 		if (!f.success) return { error: firstError(f.error) };
 		task = saveTask(accountId, null, f.data);

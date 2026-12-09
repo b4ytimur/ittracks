@@ -50,7 +50,7 @@ export const consistencyText = (s: Pick<HabitStats, 'consistency' | 'days'>): st
  * The headline line for a habit on Today. `last` is what its main field logged last (server/last-value.ts).
  * A tracker's logs are records, so they read "logged", and it has no streak or consistency to show.
  */
-export function headlineText(kind: string, s: HabitStats, streak: string, opts: { last?: string | null; tracker?: boolean } = {}): string {
+export function headlineText(kind: string, s: HabitStats, streak: string, opts: { last?: string | null; tracker?: boolean; perWeek?: number | null } = {}): string {
 	const did = opts.tracker ? 'logged' : 'done';
 	switch (kind) {
 		case 'streak':
@@ -58,7 +58,7 @@ export function headlineText(kind: string, s: HabitStats, streak: string, opts: 
 		case 'consistency':
 			return opts.tracker ? '' : consistencyText(s);
 		case 'week':
-			return `${s.week} ${did} this week`;
+			return `${s.week}${opts.perWeek ? ` of ${opts.perWeek}` : ''} ${did} this week`;
 		case 'total':
 			return `${s.total} ${did} in total`;
 		case 'last':

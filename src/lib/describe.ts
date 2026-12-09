@@ -5,7 +5,7 @@ export const weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 /** What makes a group's day done: "All habits inside, or 2 for the Minimum". */
 export function groupRuleText(s: { target: number | null; minimum: number | null }): string {
-	const done = s.target === null ? 'Done when every habit inside is done' : `Done when ${s.target} habit${s.target === 1 ? '' : 's'} inside are done`;
+	const done = s.target === null ? 'Done when every habit inside is done' : `Done when ${s.target} habit${s.target === 1 ? ' inside is' : 's inside are'} done`;
 	return s.minimum === null ? done : `${done}; ${s.minimum} for the Minimum`;
 }
 

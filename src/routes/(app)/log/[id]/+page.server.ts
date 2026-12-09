@@ -5,9 +5,10 @@ import { z } from 'zod';
 import { db } from '#lib/server/db/index.ts';
 import { entry, metric, occurrence, slot, task, variant } from '#lib/server/db/schema.ts';
 import { groupOfOccurrence, ownedOccurrence } from '#lib/server/owned.ts';
+import { isRoutine } from '#lib/server/rollup.ts';
 import { currentOccurrenceId, formerOccurrenceIds } from '#lib/server/rekey.ts';
 import { currentForm } from '#lib/server/habit-patch.ts';
-import { ensurePicks, lastEntries, recount, userToday } from '#lib/server/today.ts';
+import { ensurePicks, lastEntries, recount, syncTree, userToday } from '#lib/server/today.ts';
 import { finishAs, levelReached } from '#lib/server/progress.ts';
 import { PATH_RE, place, startsRound } from '#lib/engine/parts.ts';
 import { aimFor, aimText, goneFrom } from '#lib/log/places.ts';
@@ -69,6 +70,8 @@ export interface LogTask {
 			quick: boolean;
 			/** A number logged again the same day: added to what it holds (a day's water), or put in its place. */
 			sameDay: 'add' | 'replace';
+			/** Which way is better: 'less' makes the target a most ("at most 5") and starts a lower target from it. */
+			better: 'more' | 'less' | null;
 			long: boolean;
 			starter: string;
 			prompts: string[];
@@ -104,7 +107,7 @@ function loadTask(id: string, kept: Set<string>) {
 			.orderBy(asc(metric.sortOrder))
 			.all()
 			.filter((m) => !m.archived || kept.has(m.id))
-			.map(({ id, name, type, unit, repeats, times, choices, prefill, step, required, quick, sameDay, long, starter, prompts, promptOrder }) => ({
+			.map(({ id, name, type, unit, repeats, times, choices, prefill, step, required, quick, sameDay, better, long, starter, prompts, promptOrder }) => ({
 				id,
 				name,
 				type,
@@ -118,6 +121,7 @@ function loadTask(id: string, kept: Set<string>) {
 				required,
 				quick,
 				sameDay,
+				better,
 				long: type === 'text' && long,
 				starter: starter ?? '',
 				prompts: prompts ?? [],
@@ -159,7 +163,9 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 	const today = userToday(accountId, cookies.get('tz'));
 	const past = o.occ.date < today;
 	const back = safeBack(url.searchParams.get('back')) ?? (past ? `/?day=${o.occ.date}` : '/');
-	// A routine's day: the habits inside it are its places.
+	// A routine's day: the habits inside it are its places. Its own day follows them first (a step just finished on its
+	// own log), so its header says where it stands now.
+	if (isRoutine(o.habit.id, o.occ.date)) syncTree(accountId, today);
 	const routine = routineSteps(accountId, params.id);
 	// Its own note, the routine's day as a whole.
 	if (routine) return { routine, today, back, canLog: !past || windowFor(accountId, o.occ.date, today) === 'ok', note: o.occ.notes ?? '' };
@@ -272,6 +278,8 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 		back,
 		levels: o.habit.levels?.enabled ? o.habit.levels : null,
 		variantName: v?.name ?? null,
+		/** Its Variant is one of several: the header names it ("W2 · Tue, Dec 8"); a habit's only one ("Main") goes unsaid. */
+		manyVariants: db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, o.habit.id), eq(variant.archived, false))).all().length > 1,
 		variantId: v?.id ?? null,
 		logLayouts: getSettings(accountId).logLayouts ?? {},
 		/** The plan this log follows, to change where it stands: an open log of today only. */

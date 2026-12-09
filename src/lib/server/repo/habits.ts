@@ -26,6 +26,7 @@ import { feelingsUsed, habitLogged, PastEditError } from '../history';
 import { activeOptions, mergeOptions } from '#lib/options.ts';
 import { mapSchedule } from '#lib/template.ts';
 import { routineTurnFor, type RoutineTurn } from '../routine-start';
+import { byName } from '../db/order';
 
 /** What the habit rules need to know from the database. */
 export function habitCtx(f: HabitForm): HabitCtx {
@@ -78,7 +79,7 @@ export function listHabits(accountId: string, opts: { archived?: boolean; /** Al
 		})
 		.from(habit)
 		.where(and(eq(habit.accountId, accountId), opts.deleted ? undefined : isNull(habit.deleteAfter), opts.archived ? undefined : eq(habit.archived, false)))
-		.orderBy(asc(habit.sortOrder), asc(habit.name))
+		.orderBy(asc(habit.sortOrder), asc(byName))
 		.all()
 		.map((h) => ({ ...h, schedule: h.schedule as ScheduleForm | null }));
 }

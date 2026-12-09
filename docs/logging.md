@@ -23,7 +23,7 @@ Each habit that is due has one control: the usual way to log it on the button, a
 | Button | Does |
 | --- | --- |
 | **Done** | A habit with nothing to fill in: marks it done. A habit with Tasks and **One-tap Done** on: logs your targets. One-tap Done comes before **Same as last** |
-| **+1**, **+5 min**, **+2.5 kg**… | A habit with one number to reach (glasses of water, minutes read): counts one step toward the target. The step is the field's **+/− step**. With **One-tap Done** on, the button is **Done** (it logs the target) and the step waits in **⋯**. Offline, each tap waits on the device and the row counts it at once, so two taps show two more; each counts once it syncs, never twice |
+| **+1**, **+5 min**, **+2.5 kg**… | A habit with one number to reach (glasses of water, minutes read): counts one step toward the target. The step is the field's **+/− step**. With **One-tap Done** on, the button is **Done** (it logs the target) and the step waits in **⋯**. Offline, each tap waits on the device and the row counts it at once, so two taps show two more; each counts once it syncs, never twice. Focus stays on the button for the next tap. Short of the target today, the row says **In progress**, or **Counts already** once the amount is enough for the habit's [short-day rule](streaks.md#a-day-that-falls-short) |
 | **Log** | Opens the log screen |
 | **Same as last** | Copies your last log and finishes it, with Undo. A Task that log left empty stays empty. Shown when that log has values to repeat, or one tick; a log of only ticked steps (a morning and an evening dose) or of readings that start blank opens with **Log** instead |
 | **Resume** | A log you started and haven't finished |
@@ -43,11 +43,11 @@ A habit with **Raise targets** on asks once its targets were hit enough times in
 
 An open row's **Number** picks the number that habit shows instead of the view's (a streak, consistency, this week's count, times done, the last value, or none), with **Undo**. When a number is picked on the habit's [Stats tab](stats.md), it shows, also in a view whose number is Nothing; **Its Stats number** comes first in that menu, with what it comes to now, and **Pick another on its Stats tab** goes there. Any other number picked here shows instead, until **Its Stats number** is picked here again or a number is picked on the Stats tab: the number picked last is the one Today shows.
 
-Under Today's title are the date and how many of the day's habits are done. With nothing due there is no count, and with no habits yet the line points to the box below.
+Under Today's title are the date and how many of the day's habits are done, as the days block counts them: a skipped habit is neither done nor due ("1 of 2 done · 3 skipped"). With nothing due there is no count, and with no habits yet the line points to the box below.
 
 ### A day a habit isn't due
 
-**Not due today** lists habits with nothing due today. Each has **Log**, which makes a log for today and opens it in full; a habit with nothing to fill in has **Done** instead, which logs it at once, with **Undo**. A habit with several Variants lists them behind **⋯**: "Log: Pieces" for one with Tasks, "Done: Rest" for one with nothing to fill in. The day is an extra: it shows on Today and in History, and it counts as a day done, as any log does, streak included. A log opened and left empty is no extra: the habit stays under **Not due today**, and the empty log goes when the day ends. Undo of an extra Done takes the day away again, unless something is in it (a value, a note, a habit done inside a routine). A habit paused today has no Log: its pause says it isn't today. A rotation resting today also has **Start early**.
+**Not due today** lists habits with nothing due today. Each has **Log**, which makes a log for today and opens it in full; a habit with nothing to fill in has **Done anyway** instead, which logs it at once, with **Undo**. A habit with several Variants lists them behind **⋯**: "Log: Pieces" for one with Tasks, "Done: Rest" for one with nothing to fill in. The day is an extra: it shows on Today and in History, and it counts as a day done, as any log does, streak included. A log opened and left empty is no extra: the habit stays under **Not due today**, and the empty log goes when the day ends. Undo of an extra Done takes the day away again, unless something is in it (a value, a note, a habit done inside a routine). A habit paused today has no Log: its pause says it isn't today. A rotation resting today also has **Start early**, which puts its next Variant on today's list, with **Undo**. Until something is logged in it, its **⋯** has **Not today** in place of **Skip today**: it goes back to resting, and the rotation's turn stays where it was. A resting habit with several Variants names the one due next ("Due Sun, Dec 13: W4 · 8 km").
 
 **Tracking** works the same way: **Log** opens today's log in full, made when there is none.
 
@@ -57,7 +57,7 @@ A day logged short of its target reads like "Done · 5 of 6 glasses" or "Missed 
 
 **Log** opens every Task in the habit's Variant for that day.
 
-- Values start from last time, the target, or blank, as each field is set (see [fields](tasks.md#fields-metrics)). Each Task shows what you did last time and your best.
+- Values start from last time, the target, or blank, as each field is set (see [fields](tasks.md#fields-metrics)). A field that starts from last time starts from its target instead when the target asks more than last time did, after a raise or in a new phase. Each Task shows what you did last time and your best (the lowest, where less is better).
 - **Sets**: one set is open at a time, with its numbers large. **Done set 2** logs it, and only that does: changing a number never logs a set. The next set takes its place under the same button.
 - A number that starts from last time, changed by hand on one set, moves the sets still to do by as much ("+2.5 kg, as set 1"). One that starts from its target, such as reps, never does.
 - The line above the open set says what you did; press it to go back and correct the last one, or untick it. **Add set** and **Remove set** change the count, for this log. **Remove set** also takes away a set that is done (logged by mistake), with **Undo**.
@@ -92,8 +92,8 @@ A time field takes "36:45" (minutes and seconds), "1:02:30" or "40 min 15 s" as 
 
 Open a day from **Log a past day** on Today or History, a day in the [days block](#the-days-block) or History's last 12 months, **Log this day** in History, or a cell in a habit's chain. A past day is Today with a date: the same view, rows and controls, and a band that says which day what you log counts for, with the days either side and **Back to today**.
 
-- **Due that day**: each habit with the same control as on Today (the usual way, and the others behind **⋯**). A missed day stays open to log. **Same as last** copies the last log from before that day, never one from a later day. A habit with several Variants and nothing logged that day (missed with nothing in it) lists the others in its **⋯** ("Log Pieces…" for one with Tasks; "Done as Pieces" for one with nothing to fill in), for a day done another way. On a logged row, **Undo** in its **⋯** takes the log away, values too, so it isn't judged done again.
-- **Not logged that day**: habits that weren't due, each with **Log** (or **Done**), so you can log an extra day; their Variants behind **⋯**. A habit paused that day has **Log** too.
+- **Due that day**: each habit with the same control as on Today (the usual way, and the others behind **⋯**). A missed day stays open to log. **Same as last** copies the last log from before that day, never one from a later day. A habit with several Variants and nothing logged that day (missed with nothing in it) lists the others of the phase that day was in, in its **⋯** ("Log Pieces…" for one with Tasks; "Done as Pieces" for one with nothing to fill in), for a day done another way. On a logged row, **Undo** in its **⋯** takes the log away, values too, so it isn't judged done again; the band's **Undo** puts it back. A row logged after the fact says when it was entered ("Done, entered Tue, Dec 8"). The days block shows the week of the day you are on.
+- **Not logged that day**: habits that weren't due, each with **Log** (or **Done anyway**), so you can log an extra day; their Variants behind **⋯**. A habit paused that day has **Log** too.
 - **Started later**: habits that start after this day. **Start from this day** moves their start back.
 - **Breaking**: **Resisted**, **Log a slip…** and the day's slips and cravings, as on Today (below).
 - **A note on the day**: each habit's **⋯** has **Add a note…** (or **Change the note…** once it has one), done, skipped or missed. The note opens under the row and saves by itself as you type; what was logged and whether the day was done, skipped or missed stay as they are. **Close** puts it away, and the row shows the note's first line. Offline it waits on the device and syncs later.
@@ -110,7 +110,7 @@ To skip a run of days at once (a sick week), see [Bulk editing](bulk-editing.md)
 
 A break habit on Today shows its counter: days since the last slip, or days within the limit.
 
-- **Resisted** counts an urge you didn't give in to, now.
+- **Resisted** counts an urge you didn't give in to, now. Offline it waits on the device with the time you tapped it, and each tap counts once it syncs.
 - **⋯ → Log a slip…** (or **Log one…**, for a habit with a limit) opens a form: **Count**, **Date** (with **Today** and **Yesterday** a press away), **Time**, how you were feeling (the habit's feelings; with none yet, a link adds them in the habit's editor), **Where** and **With** (each offers what you typed before), and **Add a note** for a note in Markdown. All but the count and date are optional. **Close** puts it away.
 - **⋯ → Resisted earlier…** counts an urge from a while ago: its date and time.
 - **⋯ → Slips today…** (or **Resisted cravings today…**, or **Logged today…** for a habit with a limit, as the day has them) lists the day's slips and resisted cravings. **Change** opens a slip in the form as it was; saving it replaces it. **Remove** takes one away. Each says so in the band, with **Undo**.

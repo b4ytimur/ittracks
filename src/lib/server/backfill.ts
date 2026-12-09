@@ -18,6 +18,7 @@ import { createOccurrence, history, pausesOf, pickForVariant, recount, reopen, s
 import { getSettings } from './settings';
 import { counts } from '#lib/engine/scoring.ts';
 import { occurrenceIdOf } from './ids';
+import { byName } from './db/order';
 
 type HabitRow = typeof habit.$inferSelect;
 
@@ -31,7 +32,7 @@ const allActive = (accountId: string) =>
 		.select()
 		.from(habit)
 		.where(and(eq(habit.accountId, accountId), eq(habit.archived, false)))
-		.orderBy(asc(habit.sortOrder), asc(habit.name))
+		.orderBy(asc(habit.sortOrder), asc(byName))
 		.all();
 
 const activeHabits = (accountId: string, date: string) => allActive(accountId).filter((h) => h.startDate <= date);
@@ -81,6 +82,8 @@ export function unloggedOn(accountId: string, date: string): string[] {
 		.filter((h) => {
 			// A tracker asks, but a day it wasn't logged is nothing to catch up on.
 			if (h.direction !== 'build' || !h.schedule || !counts(h)) return false;
+			// A routine's day is the habits inside it, which are listed themselves (as the days block counts).
+			if (isRoutine(h.id, date)) return false;
 			const schedule = scheduleAt(h, date);
 			if (carriesOver(schedule, date) || pauseOn(pauses, h.id, date)) return false;
 			const occ = rowOn(h.id, date);
