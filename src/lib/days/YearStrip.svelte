@@ -1,8 +1,9 @@
 <script lang="ts">
 	// History's last 12 months: a column a week across the page, every day a tile. From 40rem with a fine pointer each day
 	// goes to it, in one tab stop (arrows move a day up and down, a week left and right), and the line under it says the day
-	// in focus or under the pointer. On a phone or a touch tablet its tiles are far under a finger's size, so it is a
-	// picture: the days block and the list are the way to a day there.
+	// in focus or under the pointer; Home and End go to its first and last day. On a phone or a touch tablet its tiles are
+	// far under a finger's size, so it is a picture that says how many days went how: the days block and the list are
+	// the way to a day there.
 	// It folds to its heading (GroupHeading's fold), and History remembers it folded.
 	import { untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
@@ -24,6 +25,12 @@
 	let shown = $state<string | null>(null);
 	let grid = $state<HTMLElement>();
 	function keys(e: KeyboardEvent) {
+		const days = [...(grid?.querySelectorAll<HTMLElement>('a[data-date]') ?? [])];
+		// Home and End go to the first and the last day there is to open; the arrows move a day or a week.
+		if (e.key === 'Home' || e.key === 'End') {
+			e.preventDefault();
+			return void (e.key === 'Home' ? days[0] : days.at(-1))?.focus();
+		}
 		const by = ({ ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 } as Record<string, number | undefined>)[e.key];
 		if (!by) return;
 		e.preventDefault();
@@ -34,6 +41,15 @@
 	const WD = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
 	const says = (d: string) => `${LONG.format(noon(d))}: ${wordsOf(markOf(d, counts[d], today, first), counts[d])}`;
 	const weeks = $derived(Array.from({ length: YEAR_WEEKS }, (_, i) => addDays(yearStart(today), 7 * i)));
+	/** What the strip shows, in words: its name where it is a picture (a phone), so it says what it holds. */
+	const summary = $derived.by(() => {
+		const n = { done: 0, partial: 0, missed: 0 };
+		for (const m of weeks) for (const d of weekDays(m)) {
+			const k = markOf(d, counts[d], today, first);
+			if (k === 'done' || k === 'partial' || k === 'missed') n[k]++;
+		}
+		return `The last 12 months: ${n.done} ${n.done === 1 ? 'day' : 'days'} all done, ${n.partial} with some done, ${n.missed} with none done`;
+	});
 </script>
 
 <section class="year page-wide">
@@ -44,7 +60,7 @@
 			<div
 				class="year-grid"
 				role={wide.current ? 'group' : 'img'}
-				aria-label="The last 12 months, a column a week"
+				aria-label={wide.current ? 'The last 12 months, a column a week' : summary}
 				bind:this={grid}
 				onpointerleave={() => (shown = null)}
 				onfocusout={(e) => {

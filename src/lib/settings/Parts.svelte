@@ -4,7 +4,7 @@
 	// its place as it is saved. Ready parts that still fit are a press away, and a part that habits are still set for
 	// after it went can be put back under its name.
 	import { ex } from '#lib/turn.svelte.ts';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import type { DayRange } from '#lib/engine/day.ts';
 	import { overlappingRanges } from '#lib/rules/settings.ts';
 	import { inDayOrder, partBack, partPresets, partRows, withPart, type PartRow } from './starts';
@@ -90,10 +90,26 @@
 		const n = r.was ? setFor(r.was) : 0;
 		leave(`Removed ${r.was || r.name || 'a part'}.${n ? ` ${n} ${n === 1 ? 'habit is' : 'habits are'} set for it, with no time until you pick another.` : ''}`);
 	}
+	/** Focus into a row's name box once it is drawn: a new one from + Part, or a ready part as it comes back saved. */
+	async function focusRow(find: (r: PartRow) => boolean) {
+		await tick();
+		const r = rows.find(find);
+		if (r) document.querySelector<HTMLInputElement>(`input[data-part-key="${r.key}"]`)?.focus();
+	}
+	/** A ready part pressed: once it is saved and has its row, focus goes into its name (its chip is gone by then). */
+	let addedReady = $state<string | null>(null);
+	$effect(() => {
+		const n = addedReady;
+		if (!n || !rows.some((r) => r.was === n)) return;
+		addedReady = null;
+		void focusRow((r) => r.was === n);
+	});
 	function add() {
 		const start = rows.at(-1)?.end || '12:00';
 		const end = `${String((Number(start.slice(0, 2)) + 2) % 24).padStart(2, '0')}${start.slice(2)}`;
-		rows.push({ name: '', start, end, was: '', key: ++made });
+		const key = ++made;
+		rows.push({ name: '', start, end, was: '', key });
+		void focusRow((r) => r.key === key);
 	}
 	const missing = $derived([...new Set(used)].filter((n) => !ranges.some((r) => r.name === n)));
 	const presets = $derived(partPresets(ranges));
@@ -108,7 +124,7 @@
 {#each rows as r, i (r.key)}
 	{@const name = r.name.trim() || 'the new part'}
 	<div class="se-part">
-		<input bind:value={r.name} maxlength="40" placeholder={ex('part')} aria-label="Name of {r.was || 'the new part'}" onchange={() => leave(r.was ? `Changed ${name}.` : `Added ${name}.`)} />
+		<input bind:value={r.name} maxlength="40" placeholder={ex('part')} aria-label="Name of {r.was || 'the new part'}" data-part-key={r.key} onchange={() => leave(r.was ? `Changed ${name}.` : `Added ${name}.`)} />
 		<span class="times">
 			<input type="time" bind:value={r.start} aria-label="{name} starts" onblur={() => r.name.trim() && leave(`Changed ${name}.`)} />
 			<input type="time" bind:value={r.end} aria-label="{name} ends" onblur={() => r.name.trim() && leave(`Changed ${name}.`)} />
@@ -118,7 +134,7 @@
 {/each}
 {#if presets.length && ranges.length < 4}
 	<div class="chips" role="group" aria-label="Ready parts of the day">
-		{#each presets as p (p.name)}<button type="button" class="toggle" aria-label="Add {p.name}, {p.start} to {p.end}" onclick={() => onsave(withPart(ranges, p, dayStart), `Added ${p.name}, ${p.start} to ${p.end}. Rename it or change its times here.`, {})}>+ {p.name} <span class="num">{hhmm(p)}</span></button>{/each}
+		{#each presets as p (p.name)}<button type="button" class="toggle" aria-label="Add {p.name}, {p.start} to {p.end}" onclick={() => ((addedReady = p.name), onsave(withPart(ranges, p, dayStart), `Added ${p.name}, ${p.start} to ${p.end}. Rename it or change its times here.`, {}))}>+ {p.name} <span class="num">{hhmm(p)}</span></button>{/each}
 	</div>
 {/if}
 <div><button type="button" onclick={add}>+ Part</button></div>

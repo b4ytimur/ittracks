@@ -113,13 +113,16 @@
 		const n = k.units.reduce((a, x) => a + uses(x), 0);
 		save(n ? edit(k.id, (y) => ({ ...y, off: true })) : rows.filter((y) => y.id !== k.id).map((y) => $state.snapshot(y) as UnitKind), `Deleted ${k.name || 'a kind'}.${n ? ` ${keepers(n, 'its units')}` : ''}`, {}, k.id);
 	}
+	/** Why a unit's other word wasn't saved, said under its own box rather than at the end of the line. */
+	let wordProblem = $state<{ unit: string; text: string } | null>(null);
 	/** Another word for a unit, such as kilos for kg: anything written that way is in it. Saved on Enter or as the box is left. */
 	function addWord(k: UnitKind, x: Unit, box: HTMLInputElement) {
 		const w = box.value.trim();
 		if (!w) return;
 		const other = table.find(w);
-		if (other && other.id !== x.id) return void (problem = `Not saved. “${w}” means ${other.name} already.`);
-		if (x.also.length >= 20) return void (problem = `Not saved. ${x.name} has 20 other words, the most it can have.`);
+		if (other && other.id !== x.id) return void (wordProblem = { unit: x.id, text: `Not saved. “${w}” means ${other.name} already.` });
+		if (x.also.length >= 20) return void (wordProblem = { unit: x.id, text: `Not saved. ${x.name} has 20 other words, the most it can have.` });
+		wordProblem = null;
 		box.value = '';
 		if (unitWord(w) === unitWord(x.name) || x.also.some((y) => unitWord(y) === unitWord(w))) return;
 		save(editUnit(k.id, x.id, { also: [...x.also, w] }), `“${w}” means ${x.name} now.`);
@@ -184,9 +187,19 @@
 								<div class="chips" role="group" aria-labelledby="aw-{x.id}">
 									{#each x.also as w (w)}<button type="button" class="toggle" aria-label="Take “{w}” off {x.name}" onclick={() => dropWord(k, x, w)}>{w} <span aria-hidden="true">×</span></button>{/each}
 									<form class="l-cluster" onsubmit={(e) => (e.preventDefault(), addWord(k, x, e.currentTarget.querySelector('input')!))}>
-										<input class="w-num" maxlength="20" aria-label="Another word for {x.name}" placeholder="+ Word" onchange={(e) => addWord(k, x, e.currentTarget)} />
+										<input
+											class="w-num"
+											maxlength="20"
+											aria-label="Another word for {x.name}"
+											placeholder="+ Word"
+											aria-invalid={wordProblem?.unit === x.id ? 'true' : undefined}
+											aria-describedby={wordProblem?.unit === x.id ? `awp-${x.id}` : undefined}
+											oninput={() => wordProblem?.unit === x.id && (wordProblem = null)}
+											onchange={(e) => addWord(k, x, e.currentTarget)}
+										/>
 									</form>
 								</div>
+								{#if wordProblem?.unit === x.id}<p class="error meta" id="awp-{x.id}" role="alert">{wordProblem.text}</p>{/if}
 								{#if shownUnits(k).length > 1 && x.id !== baseOf(k).id}<div><button type="button" class="quiet" onclick={() => makeBase(k, x)}>Count the others in {x.name}</button></div>{/if}
 							</div>
 						{/each}

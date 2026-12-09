@@ -276,7 +276,7 @@
 			<!-- A phone: the groups, each with what it is set to. -->
 			<nav class="card se-groups" aria-label="Settings groups">
 				{#each groups as g (g.id)}
-					<a class="se-group" href="?g={g.id}"><span class="se-group-text"><span class="se-group-name">{g.title}</span><span class="se-group-says meta">{g.lines.map((l) => exFill(l.words, l.id)).join(' ')}</span></span><span class="chev" aria-hidden="true">›</span></a>
+					<a class="se-group" href="?g={g.id}"><span class="se-group-text"><span class="se-group-name">{g.title}</span><span class="se-group-says meta">{#each g.lines as l, i (l.id)}{i ? ' ' : ''}<span class="vh">{l.label}: </span>{exFill(l.words, l.id)}{/each}</span></span><span class="chev" aria-hidden="true">›</span></a>
 				{/each}
 				<a class="se-group" href="?g=elsewhere"><span class="se-group-text"><span class="se-group-name">Set where they act</span><span class="se-group-says meta">{ELSEWHERE.map((e) => e.label).join(', ')}.</span></span><span class="chev" aria-hidden="true">›</span></a>
 			</nav>

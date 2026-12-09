@@ -313,13 +313,14 @@
 				maxlength="40"
 				placeholder="Such as {ex('taskType')}"
 				aria-invalid={newProblem ? 'true' : undefined}
+				aria-describedby={newProblem ? 'type-new-problem' : undefined}
 				oninput={() => (newProblem = '')}
 				onkeydown={(e) => {
 					if (e.key === 'Enter') (e.preventDefault(), addType());
 					else if (e.key === 'Escape') (e.preventDefault(), cancelNew());
 				}}
 			/>
-			{#if newProblem}<p class="error meta" role="alert">{newProblem}</p>{/if}
+			{#if newProblem}<p class="error meta" id="type-new-problem" role="alert">{newProblem}</p>{/if}
 		</div>
 		<div class="field">
 			<label class="label" for="type-new-from">Start with</label>

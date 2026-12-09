@@ -132,6 +132,13 @@
 		</div>
 	{/if}
 	{#if band.select}
+		<!-- Select keeps the newest change's Undo above its bar; a bulk change's is the bar's own "Undo the last change". -->
+		{#if first && !first.error && canUndo(first) && !first.subject?.startsWith('bulk:')}
+			<div class="echo focus-inset">
+				<span class="echo-text">{first.text}</span>
+				{#key first.id}<span class="echo-acts">{@render acts(first)}</span>{/key}
+			</div>
+		{/if}
 		{@render band.select()}
 	{:else if first || status}
 		<div class="echo focus-inset">
