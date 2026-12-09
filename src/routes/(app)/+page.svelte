@@ -1267,13 +1267,13 @@
 
 {#snippet timeLine()}
 	{#if data.past && view.fits}
-		<p class="muted meta">What fits now is for today, so this day shows everything.</p>
+		<p class="muted meta fits-line">What fits now is for today, so this day shows everything.</p>
 	{:else if timeHidden.size}
-		<p class="muted meta">
+		<p class="muted meta fits-line">
 			Showing what fits {currentPart}. <button class="link" onclick={() => (showAll = true)}>Show all ({timeHidden.size} more)</button>
 		</p>
 	{:else if showAll && view.fits}
-		<p class="muted meta"><button class="link" onclick={() => (showAll = false)}>Only show what fits now</button></p>
+		<p class="muted meta fits-line"><button class="link" onclick={() => (showAll = false)}>Only show what fits now</button></p>
 	{/if}
 {/snippet}
 
@@ -1571,7 +1571,11 @@
 	.open-lines > p > .l-cluster {
 		flex: none;
 	}
+	/* Words on the ground stand over the floats' shadows (EL.3): the day note's way, the all-done line, the end lists'
+	   headings, the timeline's times and its Now line, and the fits line. */
 	.day-note-way {
+		position: relative;
+		z-index: 1;
 		margin-top: var(--space-group);
 	}
 	.grow,
@@ -1624,8 +1628,14 @@
 		}
 	}
 	.all-done {
+		position: relative;
+		z-index: 1;
 		margin: var(--space-group) 0;
 		font-weight: 600;
+	}
+	.fits-line {
+		position: relative;
+		z-index: 1;
 	}
 	/* A row's ›: Disclosure's fold on the name line, right after the name, so the leading slot stays the grip's (TS.4). A
 	   24px box with the chevron in its middle; under a coarse pointer it grows to 44px tall, never wider, so it takes no
@@ -1715,6 +1725,8 @@
 	}
 	/* Each list at the end has its heading, on the cards' name column, so its cards never run into the next list's. */
 	.later-head {
+		position: relative;
+		z-index: 1;
 		margin: var(--space-section) 0 var(--space-inline);
 		padding-inline: var(--space-group);
 	}
@@ -1736,12 +1748,16 @@
 	}
 	/* On its first row's name line: below the card's edge and padding, in the name's line height (the body's). */
 	.timeline .when {
+		position: relative;
+		z-index: 1;
 		padding-block-start: var(--space-group);
 		font-size: var(--font-size-meta);
 		text-align: end;
 		color: var(--ink-muted);
 	}
 	.timeline > .now-line {
+		position: relative;
+		z-index: 1;
 		align-items: center;
 		padding-block: var(--space-inline);
 	}

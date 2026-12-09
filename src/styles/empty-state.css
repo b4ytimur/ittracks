@@ -8,6 +8,7 @@
 /* first: inside li.ghost, 8px over the slot like a heading over its rows. range: alone. filtered: ends with Clear filters,
    a button.link in the sentence, so Button underlines it (D3.29) and it wraps whole. */
 .empty-first, .empty-filtered, .empty-range { color: var(--ink-muted); overflow-wrap: anywhere; }
+.empty-filtered, .empty-range { position: relative; z-index: 1; } /* words on the ground, over the floats' shadows (EL.3) */
 .empty-first { margin-block-end: var(--space-inline); }
 
 /* ---------- The ghost slot: a dashed, row-shaped place at the end of a list ---------- */
