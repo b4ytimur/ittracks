@@ -8,10 +8,20 @@
 // script finds the app on this computer itself (its port can change).
 import script from '../../../static/ittracks-mcp.mjs?raw';
 import icon from '../../../static/icon-512.png?inline';
+import { join } from 'node:path';
 import { zip } from '#lib/zip.js';
 
 const SCRIPT = 'server/ittracks-mcp.mjs';
 const SITE = 'https://github.com/b4ytimur/ittracks';
+
+/**
+ * Where the download command (and `make mcp`) puts the script, when this server can know it: the
+ * browser opened a loopback address, so it runs on this computer, and the server isn't in a
+ * container, whose home folder isn't the user's. Null: the page shows a path to replace.
+ * ponytail: a server run as another user on the same computer would name that user's folder.
+ */
+export const scriptPath = (hostname: string, container: boolean, home: string) =>
+	!container && ['localhost', '127.0.0.1', '[::1]'].includes(hostname) ? join(home, '.ittracks', 'ittracks-mcp.mjs') : null;
 
 /** The script's own version, so a new script is a new extension version Claude Desktop updates to. */
 export const scriptVersion = (text: string) => text.match(/^const VERSION = '([^']+)'/m)?.[1] ?? '0.0.0';

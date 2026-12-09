@@ -431,7 +431,7 @@
 	{:else if id === 'links'}
 		<QuickLinks habits={data.habits} fields={data.habitFields} origin={data.origin} {keyText} bind:secret={pasted} made={!!made} />
 	{:else if id === 'assistants'}
-		<Assistants origin={data.origin} discovery={data.client.mcpDiscovery} scopes={data.scopes} {keyText} keys={data.keys} />
+		<Assistants origin={data.origin} discovery={data.client.mcpDiscovery} script={data.mcpScript} scopes={data.scopes} {keyText} keys={data.keys} />
 	{:else if id === 'scripts'}
 		<Copy text={`curl -H "Authorization: Bearer ${keyText}" "${data.origin}/api/v1/export?format=csv" -o ittracks.zip`} label="the command" />
 		<p class="meta">The actions the MCP server uses live under <code>/api/v1/actions</code>. They are still changing and aren't documented for other uses yet.</p>
