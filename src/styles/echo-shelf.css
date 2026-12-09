@@ -56,7 +56,7 @@ html:has(.tabbar) {
 	--band-pad: max(var(--space-group), (100% - var(--page-width)) / 2 + var(--space-group));
 	position: absolute; inset-inline: 0; bottom: calc(100% + 1px);
 	display: flex; align-items: center; min-height: var(--band-height); padding-inline: var(--band-pad);
-	background: var(--surface-sunken); color: var(--ink); /* ink: ink-muted on sunken is 4.03:1 in light */
+	background: var(--surface-sunken); color: var(--ink); /* ink, by S.2 (ink-muted is 5.79:1 on sunken in light) */
 	border-top: 1px solid var(--line);
 	/* The tuck's edge: nothing of the band ever draws below its own bottom line, which is the tab bar's top.
 	   Upward it clips nothing (the history and focus rings stand above the band). */
@@ -92,7 +92,7 @@ html:has(.tabbar) {
    line while Undo dropped to the leading edge on 280px screens). A history entry has one action, bare. */
 .echo-acts { flex: none; display: flex; align-items: center; column-gap: var(--space-inline); }
 .echo-text + :is(.echo-acts, .echo-act) { margin-inline-start: auto; }
-/* Undo and Retry: Button's small (surface-raised, line-control edge 3.10:1 on light sunken) in accent text. */
+/* Undo and Retry: Button's small (surface-raised, line-control edge 4.03:1 on light sunken) in accent text. */
 .echo-act { flex: none; color: var(--accent-ink); }
 .echo-more { flex: none; } /* Button's quiet: accent text, no edge (5.63:1 on light sunken) */
 /* Their areas meet in the 8px between them at every pointer, so this ::before takes the place of Button's centred one. */

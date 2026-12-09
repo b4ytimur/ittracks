@@ -20,19 +20,19 @@
 	--ground-speck: #57534e; /* the dust's colour */
 
 	--ink: #1c1917;
-	--ink-muted: #78716c;
+	--ink-muted: #5f5954;
 	--ink-inverse: var(--surface-page);
 	--line: #e7e5e4;
 	--line-inset: #d6d3d1;
-	--line-control: #8a847f;
-	--line-good: #068a06; /* the logged control's edge: on the light ground its good fill alone is too faint */
+	--line-control: #78716c;
+	--line-good: #068a06; /* the edge of the logged control and of the chain page's good marks: on the light ground a good fill alone is too faint */
 	--line-chosen: var(--ink);
 	--accent: #2563eb;
 	--accent-ink: #1d4ed8;
 	--on-accent: #ffffff;
 	--focus-ring: var(--accent);
-	--danger: #dc2626;
-	--warn: #b45309;
+	--danger: #b91c1c;
+	--warn: #92400e;
 	--good: #0ca30c;
 	--on-good: #0c0a09; /* words on a good fill, both themes: 5.89:1 (white would be 3.36:1) */
 	--scrim: rgba(0, 0, 0, 0.35);
@@ -157,12 +157,12 @@
 		--ink-muted: #a8a29e;
 		--line: #3a3532;
 		--line-inset: #3a3532;
-		--line-control: #78716c;
+		--line-control: #918b86;
 		--line-good: var(--good);
 		--accent: #60a5fa;
 		--accent-ink: #60a5fa;
 		--on-accent: #0c0a09;
-		--danger: #f87171;
+		--danger: #fb8a8a;
 		--warn: #fbbf24;
 		--series-1: #3987e5;
 		--series-2: #d95926;

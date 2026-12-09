@@ -29,7 +29,7 @@
 /* Select and settings: ink, the one chosen colour (R1.1, P.13). */
 .pick:checked { background: var(--ink); border-color: var(--ink); }
 /* Done: good, the colour of a done day (data, not chosen, not act). good is 2.82:1 on light sunken, so on a shelf the
-   box keeps its line-control edge round the fill (3.10:1), as NestedRow's done week tiles do. */
+   box keeps its line-control edge round the fill (4.03:1), as NestedRow's done week tiles do. */
 .tick:checked { background: var(--good); border-color: var(--good); }
 .shelf .tick:checked { border-color: var(--line-control); }
 /* The ✓: two borders of a rotated box, sized from the box so it scales with text. Borders survive forced colours. */

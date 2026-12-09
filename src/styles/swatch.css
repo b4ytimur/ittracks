@@ -12,7 +12,8 @@
 	background: var(--c) padding-box;
 	vertical-align: middle; /* inline, it centres on the lowercase of the words beside it */
 }
-/* Lifted (any .dragging: a held heading or Area block): line-control on dark surface-lifted is 2.96:1, ink-muted 5.64:1. */
+/* Lifted (any .dragging: a held heading or Area block): the ring turns ink-muted, 5.64:1 on dark surface-lifted
+   (line-control is 4.23:1 there). */
 .dragging .swatch { border-color: var(--ink-muted); }
 /* Picker size (SwatchPicker): 16px of hue in a 24px control-sm circle: SwatchPicker keeps 3px round the ring for its 2px
    chosen outline and a 1px gap, never on the hue. In rem, so it grows with text. */

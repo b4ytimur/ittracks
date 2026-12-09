@@ -14,8 +14,9 @@ i[data-day] {
 	min-inline-size: calc(3 * var(--pitch)); min-block-size: calc(3 * var(--pitch));
 	border-radius: var(--radius-indicator);
 }
-/* --day-edge: the edge of every good mark. It defaults to good itself (invisible on a good fill); a held row and
-   forced colours set it (below). */
+/* --day-edge: the edge of every good mark. It defaults to good itself (invisible on a good fill); the chain page's
+   grid and legend set it to line-good, since their marks stand on the page; a held row and forced colours set it on
+   the mark itself (below), so they win. */
 /* Full: done at Target, a clean day (no slips). 3.35:1 on raised, 3.21 on the page, 5.21 dark. */
 i[data-day='done'], i[data-day='clean'] {
 	background: var(--good); box-shadow: inset 0 0 0 1px var(--day-edge, var(--good));
@@ -45,8 +46,8 @@ i[data-day='due'] { background: linear-gradient(var(--line-control), var(--line-
 /* Bar: due, never logged, and the habit ignores days you don't log. Half the tile wide, 2px: CF.5's "none". */
 i[data-day='unlogged'] { background: linear-gradient(var(--line-control), var(--line-control)) center / 50% 2px no-repeat; }
 /* rest (nothing due), before (before the start date) and future (still to come) draw nothing and keep their place. */
-/* Held (a row inside DragHandle's .dragging, on surface-lifted): line-control there is 2.96:1 in dark, so the strip's
-   edges (ring, slash, square, bar, --day-edge) turn ink-muted, 4.80 / 5.64:1 (D3.9), as Swatch's ring does. */
+/* Held (a row inside DragHandle's .dragging, on surface-lifted): the strip's edges (ring, slash, square, bar,
+   --day-edge) turn ink-muted, 6.90 / 5.64:1 (D3.9), as Swatch's ring does. line-control there is 4.80 / 4.23:1. */
 .dragging i[data-day] { --line-control: var(--ink-muted); --day-edge: var(--ink-muted); }
 
 /* Today: a 2px ink bar 2px under the tile, so a strip is 12 + 2 + 2 = one 16px line. On the mark in a strip,
@@ -95,9 +96,9 @@ i[data-day][aria-current='date']::before { content: ''; position: absolute; inse
 .day-cell[aria-current='date'] > :not(i) { color: var(--ink); font-weight: 600; }
 /* A day that opens the logs behind it is a button: the same cell without Button's box. */
 button.day-cell { border: 0; background: none; }
-/* Hover: day cells are one of the two places a fill means hover (S.1). The label turns ink, because ink-muted
-   is 4.03:1 on light surface-hover (S.2). The mark keeps its colours: light good (2.82:1) and dark line-control
-   (2.96:1) dip under 3:1 only while the pointer is on the cell, since the shape still carries the state (D3.9). */
+/* Hover: day cells are one of the two places a fill means hover (S.1). The label turns ink (S.2; ink-muted is
+   5.79:1 on light surface-hover). The mark keeps its colours: light good (2.82:1) dips under 3:1 only while the
+   pointer is on the cell, since the shape still carries the state (D3.9); line-control holds there (4.03 / 4.23:1). */
 @media (hover: hover) {
 	:is(a, button).day-cell:hover { background: var(--surface-hover); }
 	:is(a, button).day-cell:hover > .muted { color: var(--ink); }
