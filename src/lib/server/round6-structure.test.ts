@@ -36,12 +36,12 @@ function daily(name: string, ago: number, more: Record<string, unknown> = {}) {
 	const start = d(-ago);
 	return save({ name, direction: 'build', startDate: start, variants: [{ id: v, name: 'Main', slots: [] }], schedule: { kind: 'interval', every: 1, start, variantId: v }, ...more });
 }
-const plainTask = (name: string, more: Record<string, unknown> = {}) =>
+const plainTask = (name: string, more: Record<string, unknown> = {}): string =>
 	saveTask(
 		me,
 		null,
 		taskForm.parse({ name, restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [{ id: randomUUID(), name: 'Minutes', type: 'duration', unit: 'min', repeats: false }], parts: [], collectionIds: [], ...more })
-	);
+	)!;
 
 beforeAll(async () => {
 	migrate(db, { migrationsFolder: './drizzle' });
