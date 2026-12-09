@@ -1,7 +1,7 @@
 // The journal on the server: day notes, and the feed of everything written per day (journal
 // fields, log notes, slip notes, the day note). Private: nothing here is ever exported as a
 // template or shared; only the owner's Markdown export reads it.
-import { and, asc, eq, gte, isNotNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, isNotNull, isNull, lte } from 'drizzle-orm';
 import { db } from './db';
 import { dayNote, entry, habit, metric, occurrence, slip, task } from './db/schema';
 import { NOTE_MAX } from '#lib/forms.ts';
@@ -143,12 +143,16 @@ export function loadJournal(accountId: string, range: JournalRange, opts: { toda
 	return [...days.values()].filter((d) => d.items.length || d.moods.length).sort((a, b) => b.date.localeCompare(a.date));
 }
 
-/** Does the account already have a habit with a long text field (a journal)? */
+/**
+ * Does the account already have a journal: a long text field with daily prompts, as the Journaling template makes? A
+ * long field without prompts (a drawing's "What I learned") is notes on that habit, not a journal.
+ */
 export function hasJournal(accountId: string): boolean {
-	return !!db
-		.select({ id: metric.id })
+	return db
+		.select({ prompts: metric.prompts })
 		.from(metric)
 		.innerJoin(task, eq(metric.taskId, task.id))
-		.where(and(eq(task.accountId, accountId), eq(metric.long, true), eq(task.archived, false)))
-		.get();
+		.where(and(eq(task.accountId, accountId), eq(metric.long, true), eq(task.archived, false), isNull(task.deleteAfter)))
+		.all()
+		.some((m) => (m.prompts ?? []).length > 0);
 }

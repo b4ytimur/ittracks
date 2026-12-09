@@ -60,15 +60,22 @@ export function moveBy(keys: string[], key: string, by: number): string[] {
 export interface MoveChoice {
 	label: string;
 	move: Move | 'out';
+	/** A move the list refuses but explains: shown, disabled, with why. */
+	why?: string;
 }
 
 /**
  * What the Move menu offers a row, the one-pointer way to move it (WCAG 2.5.7): the moves the arrow keys
  * make, by name, and none that can't happen here. `allowed` is the list's rule (canDrop); `outOf` names the
  * row holding this list, when the list can hand a row out to it (onoutdent: "" when it has no name); a grid
- * moves one place earlier or later, never inside.
+ * moves one place earlier or later, never inside. `whyNot` gives a refused move a reason worth showing: it is
+ * listed then, disabled, with that reason.
  */
-export function moveChoices(keys: string[], key: string, o: { allowed: (m: Move) => boolean; nameOf: (key: string) => string; outOf?: string; grid?: boolean }): MoveChoice[] {
+export function moveChoices(
+	keys: string[],
+	key: string,
+	o: { allowed: (m: Move) => boolean; nameOf: (key: string) => string; outOf?: string; grid?: boolean; whyNot?: (m: Move) => string | null }
+): MoveChoice[] {
 	const i = keys.indexOf(key);
 	if (i < 0) return [];
 	const above = i > 0 ? keys[i - 1] : null;
@@ -77,7 +84,11 @@ export function moveChoices(keys: string[], key: string, o: { allowed: (m: Move)
 	if (above !== null) moves.push([o.grid ? 'Move earlier' : 'Move up', { key, target: above, position: 'before' }]);
 	if (below !== null) moves.push([o.grid ? 'Move later' : 'Move down', { key, target: below, position: 'after' }]);
 	if (above !== null && !o.grid) moves.push([`Put inside ${o.nameOf(above)}`, { key, target: above, position: 'inside' }]);
-	const out: MoveChoice[] = moves.filter(([, m]) => o.allowed(m)).map(([label, move]) => ({ label, move }));
+	const out: MoveChoice[] = moves.flatMap(([label, move]): MoveChoice[] => {
+		if (o.allowed(move)) return [{ label, move }];
+		const why = o.whyNot?.(move);
+		return why ? [{ label, move, why }] : [];
+	});
 	if (o.outOf !== undefined) out.push({ label: o.outOf ? `Take out of ${o.outOf}` : 'Take out', move: 'out' });
 	return out;
 }

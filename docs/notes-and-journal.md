@@ -28,7 +28,7 @@ A **Choice** field can give each option a number (**Give each option a number, s
 
 A journal is a normal habit with a writing field. Set one up from **Habits → New habit → Start a daily journal**, the **Journal** page, or the Gallery ("Journaling", "Gratitude"). The setup offers:
 
-- **Add a Journal habit**: a few lines each evening with a daily prompt, and a mood you can chart in Stats.
+- **Add a Journal habit**: a few lines each evening with a daily prompt, and a mood you can chart in Stats. It is ticked unless you have a journal already: a writing field with daily prompts. A writing field without prompts, such as a drawing's "What I learned", is that habit's notes, not a journal.
 - **Add a day note to Today**: one free note per day, no streak.
 
 The journal is **History** with **Notes only** on: everything you wrote, by day, newest first: the day's own note, then each habit with its note under it. **Search** for words in any entry, filter by **Mood**, and see **On this day**: what you wrote a week, a month and a year ago. Tap an entry to open its log.

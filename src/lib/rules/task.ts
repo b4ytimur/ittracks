@@ -68,7 +68,8 @@ export const taskRules = defineRules<TaskForm>({
 	name: independent,
 	notes: independent,
 	tags: independent,
-	metrics: independent, // each Metric is checked with metricRules
+	// Each Metric is checked with metricRules. Logs, Stats and the API name a field by its name, so two can't share one.
+	metrics: [check((t) => new Set(t.metrics.map((m) => m.name.trim().toLowerCase())).size < t.metrics.length, 'Two fields have the same name. Give each its own')],
 	// Loops (a Task inside itself) and the depth cap need the account's other Tasks: checked
 	// on save against all of them (repo/tasks.ts checkTaskLinks, engine/parts.ts checkParts).
 	parts: [check((t) => t.parts.some((p) => p.kind === 'step' && !p.name.trim()), 'Give every step a name')],

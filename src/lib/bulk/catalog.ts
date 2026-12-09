@@ -231,7 +231,7 @@ export function barSays(o: { error: string; applying: boolean; filled: boolean; 
 	if (!o.preview) return o.filled ? 'Checking…' : 'Fill in what it needs to see what changes.';
 	const { count, notes } = o.preview;
 	if (!count) return 'Nothing would change.';
-	return `${count} ${count === 1 ? 'changes' : 'change'}${o.left ? `, ${o.left} ${o.left === 1 ? 'stays' : 'stay'}` : ''}. ${notes.join(' ')}`.trim();
+	return `${count} will change${o.left ? `, ${o.left} will stay as ${o.left === 1 ? 'it is' : 'they are'}` : ''}. ${notes.join(' ')}`.trim();
 }
 
 /** Units for the unit field's suggestions. */

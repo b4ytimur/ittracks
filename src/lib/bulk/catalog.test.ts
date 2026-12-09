@@ -34,8 +34,8 @@ describe('barSays: the bar’s status line', () => {
 		expect(barSays({ ...base, filled: false })).toBe('Fill in what it needs to see what changes.');
 	});
 	it('says what the preview found, with what stays and its notes', () => {
-		expect(barSays({ ...base, preview: { count: 1, notes: [] } })).toBe('1 changes.');
-		expect(barSays({ ...base, preview: { count: 3, notes: ['Days after today are left out.'] }, left: 1 })).toBe('3 change, 1 stays. Days after today are left out.');
+		expect(barSays({ ...base, preview: { count: 1, notes: [] } })).toBe('1 will change.');
+		expect(barSays({ ...base, preview: { count: 3, notes: ['Days after today are left out.'] }, left: 1 })).toBe('3 will change, 1 will stay as it is. Days after today are left out.');
 		expect(barSays({ ...base, preview: { count: 0, notes: [] } })).toBe('Nothing would change.');
 	});
 	it('puts an error first', () => {

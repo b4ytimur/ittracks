@@ -36,8 +36,10 @@
 		selectScope = 'item',
 		childKeys,
 		canDrop,
+		whyNot,
 		onmove,
 		onoutdent,
+		canOutdent,
 		outOf = '',
 		onremove,
 		removeLabel = 'Remove',
@@ -76,13 +78,18 @@
 		childKeys?: (key: string) => string[];
 		/** Whether a move is allowed. Without it, rows can go before and after each other, never inside. */
 		canDrop?: (move: Move) => boolean;
+		/** For a move canDrop refuses, why, when the page wants it said: the Move menu lists it, disabled, with the reason. */
+		whyNot?: (move: Move) => string | null;
 		/**
 		 * Rows can be moved: a grip on each. `order` is this list's keys afterwards (without the key, for a move
 		 * inside a row), `text` says it. A page that puts `text` in the band returns true: the band speaks it then, once.
 		 */
 		onmove?: (move: Move, order: string[], text: string) => unknown;
 		/** In a list nested inside a row: the row with this key moves out, to just after the row holding the list. */
-		onoutdent?: (key: string) => void;
+		onoutdent?: (key: string) => unknown;
+		/** With onoutdent: whether this row can leave the list (a habit that follows its routine can't). A page that
+		 * puts the outdent in the band returns true from onoutdent: the band speaks it then, once. */
+		canOutdent?: (key: string) => boolean;
 		/** With onoutdent: the name of the row holding the list, for the Move menu's "Take out of {name}". */
 		outOf?: string;
 		/** A remove verb on each row. */
@@ -160,15 +167,19 @@
 		const order = applyMove(keys, m);
 		const item = items[keys.indexOf(m.key)];
 		const target = items[keys.indexOf(m.target)];
-		const text = m.position === 'inside' ? `Moved ${said(item)} into ${target ? said(target) : 'the row'}.` : `Moved ${said(item)} to ${order.indexOf(m.key) + 1} of ${order.length}.`;
+		const text = m.position === 'inside' ? `Moved ${said(item)} into ${target ? said(target) : 'the row'}.` : `Moved ${said(item)} to ${order.indexOf(m.key) + 1} of ${order.length}${ariaLabel ? ` in ${ariaLabel}` : ''}.`;
 		if (onmove?.(m, order, text) !== true) announce = text;
 		if (refocus) await focusHandle(m.key);
 	}
 
+	const outable = (k: string) => !!onoutdent && (canOutdent ? canOutdent(k) : true);
 	async function outdent(k: string, refocus: boolean) {
 		const item = items[keys.indexOf(k)];
-		onoutdent?.(k);
-		announce = `${said(item)} moved out, after the row that held it.`;
+		if (!outable(k)) {
+			announce = `${said(item)} can't leave ${outOf || 'this list'}.`;
+			return;
+		}
+		if (onoutdent?.(k) !== true) announce = `${said(item)} moved out, after the row that held it.`;
 		if (refocus) await focusHandle(k);
 	}
 
@@ -189,7 +200,7 @@
 	let menuNudgeBy = $state(0);
 	let menuEl = $state<HTMLElement>();
 	let menuGrip: HTMLElement | null = null;
-	const choicesOf = (k: string) => moveChoices(keys, k, { allowed, nameOf: (x) => nameOf(items[keys.indexOf(x)]), outOf: onoutdent ? outOf : undefined, grid: axis === 'grid' });
+	const choicesOf = (k: string) => moveChoices(keys, k, { allowed, nameOf: (x) => nameOf(items[keys.indexOf(x)]), outOf: outable(k) ? outOf : undefined, grid: axis === 'grid', whyNot });
 	const menuItems = () => [...(menuEl?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
 
 	async function openMenu(k: string, grip: HTMLElement) {
@@ -587,7 +598,13 @@
 						onkeydown={(e) => menuKeys(e, menuItems(), closeMenu)}
 					>
 						{#each choicesOf(k) as c (c.label)}
-							<button type="button" role="menuitem" tabindex="-1" onclick={() => choose(k, c)}><span class="menu-label">{c.label}</span></button>
+							{#if c.why}
+								<button type="button" role="menuitem" tabindex="-1" aria-disabled="true"
+									><span class="menu-label">{c.label}</span><span class="menu-note meta">{c.why}</span></button
+								>
+							{:else}
+								<button type="button" role="menuitem" tabindex="-1" onclick={() => choose(k, c)}><span class="menu-label">{c.label}</span></button>
+							{/if}
 						{/each}
 					</span>
 				{/if}

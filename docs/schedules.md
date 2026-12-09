@@ -4,7 +4,7 @@ A build habit's schedule decides which days it is due, and which Variant is due 
 
 Set it under **Days** on the habit's page. The quick buttons cover common cases: **Every day** (what a new habit starts with), **Weekdays**, **Mon, Wed, Fri**, **3 times a week** and **A/B with 1 rest day**. For anything else, pick one under **How often**. The line says it in words: all seven days read "Every day", Monday to Friday "Weekdays".
 
-Under the choices, **Next due** says the next few days it comes up, with their Variant when it has several, before anything is saved. A plan that brings up no day in the next two months says so, and fixed weekdays with none picked get a warning, since the habit would never come up. A rotation by Variant, or N times a week, of a habit with logs shows no plan here: what you log moves them.
+Under the choices, **Next due** says the next few days it comes up, with their Variant when it has several, before anything is saved. A plan that brings up no day in the next two months says so, and fixed weekdays with none picked get a warning, since the habit would never come up. N times a week shows no plan here, since any days do. A rotation by Variant that waits goes on from what was done and skipped so far. Saving a new schedule says in the band what it does to today when that changes: due now, not due any more, or another Variant's turn.
 
 ## Kinds of schedule
 

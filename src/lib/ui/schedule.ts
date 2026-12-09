@@ -147,12 +147,12 @@ export function dependsOnLogs(s: ScheduleForm | PlainScheduleForm | null): boole
 
 /**
  * The next days a schedule brings up from `from`, each as if it were done: what the plan looks like ahead, before a
- * save. Null where it has no days of its own to show: N times a week (any days), a group, following a routine.
+ * save. `past` is what was done or skipped before `from`, for a rotation that waits for a log. Null where it has no days of its own to show: N times a week (any days), a group, following a routine.
  */
-export function nextDays(s: ScheduleForm | null, from: ISODate, count = 3, look = 62): { date: ISODate; variantId: string }[] | null {
+export function nextDays(s: ScheduleForm | null, from: ISODate, count = 3, look = 62, past: Done[] = []): { date: ISODate; variantId: string }[] | null {
 	if (!s || s.kind === 'group' || s.kind === 'follow' || s.kind === 'frequency') return null;
 	if (s.kind === 'phases' && s.phases.some((p) => p.schedule.kind === 'frequency')) return null;
-	const history: Done[] = [];
+	const history: Done[] = past.filter((d) => d.date < from);
 	const out: { date: ISODate; variantId: string }[] = [];
 	for (let i = 0; i < look && out.length < count; i++) {
 		const date = addDays(from, i);

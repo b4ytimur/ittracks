@@ -41,7 +41,8 @@
 	const keepers = (n: number, what: string) => (n === 1 ? `1 field that uses ${what} keeps ${what === 'it' ? 'it' : 'its own'}.` : `${n} fields that use ${what} keep ${what === 'it' ? 'it' : 'theirs'}.`);
 	const baseOf = (k: UnitKind) => k.units.find((x) => x.per === 1) ?? k.units[0];
 	const shownUnits = (k: UnitKind) => k.units.filter((x) => !x.off);
-	const worth = (k: UnitKind, x: Unit) => String(Number((x.per / baseOf(k).per).toPrecision(8)));
+	/** How many of the base one unit is; empty for a new unit not said yet (per 0, never saved that way). */
+	const worth = (k: UnitKind, x: Unit) => (x.per > 0 ? String(Number((x.per / baseOf(k).per).toPrecision(8))) : '');
 	const read = (t: string) => Number(t.trim().replace(',', '.'));
 	const words = (k: UnitKind) => `${shownUnits(k).map((x) => x.name || 'a new unit').join(', ')}.${k.id === TIME ? '' : ` Shown in ${k.shown || 'nothing yet'}.`}`;
 
@@ -53,12 +54,20 @@
 	/** A kind that is half made, said as what it still needs; '' when none is. */
 	const halfMade = (ks: UnitKind[]) => {
 		const k = ks.find((y) => !y.off && (!y.name.trim() || !y.units.some((x) => x.name.trim())) && (y.name.trim() || y.units.some((x) => x.name.trim())));
-		return !k ? '' : k.name.trim() ? `Not saved yet. Give ${k.name.trim()} a unit.` : 'Not saved yet. Give the new kind a name.';
+		if (k) return k.name.trim() ? `Not saved yet. Give ${k.name.trim()} a unit.` : 'Not saved yet. Give the new kind a name.';
+		// A new unit waits for how many of the base it is, so no field ever counts it as one.
+		for (const y of ks) {
+			const x = y.units.find((z) => z.name.trim() && !(z.per > 0));
+			if (x) return `Not saved yet. Say how many ${baseOf(y).name} one ${x.name.trim()} is.`;
+		}
+		return '';
 	};
 	function save(next: UnitKind[], said: string, renames: Record<string, string> = {}, gone = '') {
 		rows = next;
 		// Half-made ones stay here until they have their names, and the line says what each still needs.
-		const whole = next.filter((k) => k.name.trim() && k.units.some((x) => x.name.trim())).map((k) => ({ ...k, name: k.name.trim(), units: k.units.filter((x) => x.name.trim()) }));
+		const whole = next
+			.filter((k) => k.name.trim() && k.units.some((x) => x.name.trim() && x.per > 0))
+			.map((k) => ({ ...k, name: k.name.trim(), units: k.units.filter((x) => x.name.trim() && x.per > 0) }));
 		const lost = kinds.find((k) => k.id !== gone && !whole.some((w) => w.id === k.id));
 		const wrong = lost ? `Not saved. ${lost.name} needs a name.` : kindsProblem(whole);
 		problem = wrong || halfMade(next);
@@ -82,7 +91,8 @@
 			box.value = worth(k, x);
 			return void (problem = `Not saved. One ${x.name || 'unit'} is more than nothing.`);
 		}
-		save(editUnit(k.id, x.id, { per: v * baseOf(k).per }), `One ${x.name} is ${v} ${baseOf(k).name} now.`);
+		const said = x.per > 0 ? `One ${x.name} is ${v} ${baseOf(k).name} now.` : `Added ${x.name}: one is ${v} ${baseOf(k).name}.`;
+		save(editUnit(k.id, x.id, { per: v * baseOf(k).per }), x.name.trim() ? said : `One new unit is ${v} ${baseOf(k).name}. Give it a name.`);
 	}
 	function setStep(k: UnitKind, x: Unit, t: string, box: HTMLInputElement) {
 		const v = read(t);
@@ -120,7 +130,8 @@
 	const putBack = (k: UnitKind, x: Unit) => save(edit(k.id, (y) => ({ ...y, units: y.units.map((z) => (z.id === x.id ? on(z) : z)) })), `${x.name} is on your list again.`);
 	const putKindBack = (k: UnitKind) => save(edit(k.id, (y) => on(y)), `${k.name} is on your list again.`);
 	const offUnits = (k: UnitKind) => k.units.filter((x) => x.off && x.name);
-	const addUnit = (k: UnitKind) => (rows = edit(k.id, (y) => ({ ...y, units: [...y.units, { id: crypto.randomUUID(), name: '', per: 1, step: 1, also: [] }] })));
+	// A second unit's worth is asked, not taken as 1: per 0 until it is said.
+	const addUnit = (k: UnitKind) => (rows = edit(k.id, (y) => ({ ...y, units: [...y.units, { id: crypto.randomUUID(), name: '', per: y.units.some((x) => x.name.trim()) ? 0 : 1, step: 1, also: [] }] })));
 	function addKind() {
 		const id = crypto.randomUUID();
 		rows = [...rows, { id, name: '', shown: '', units: [{ id: crypto.randomUUID(), name: '', per: 1, step: 1, also: [] }] }];

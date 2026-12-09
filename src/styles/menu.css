@@ -58,6 +58,8 @@
 }
 .menu-label { grid-column: 1; }
 .menu-note { grid-column: 1; color: var(--ink-muted); }
+/* A move or way the list explains but refuses (aria-disabled): its label goes muted too, and it does nothing. */
+.menu > [aria-disabled='true'] > .menu-label { color: var(--ink-muted); }
 /* A setting (menuitemradio, menuitemcheckbox): a 1rem ✓ column before the label on every item, so names line up and
    choosing moves nothing. ✓ + 600 marks the setting that is on (R2.14); the ✓ is the consumer's aria-hidden text. */
 .menu > [aria-checked] { grid-template-columns: 1rem minmax(0, 1fr); column-gap: var(--space-tight); }

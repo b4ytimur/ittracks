@@ -1,6 +1,6 @@
 // Everything an account logged, in the shape the stats engine reads, plus the stored boards.
 // One read per table: the engine does the rest in memory, so a card never needs its own query.
-import { and, asc, eq, inArray, lte, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, ne } from 'drizzle-orm';
 import { db } from './db';
 import { area, craving, entry, habit, habitIdentity, identity, metric, occurrence, slip, slot, tag, task, taskPart, taskTag, variant } from './db/schema';
 import { getGroups, getSettings, getUnits, getViews, saveSettings } from './settings';
@@ -26,7 +26,8 @@ export function loadDataset(accountId: string, tz?: string): Dataset {
 	const today = userToday(accountId, tz);
 	const units = getUnits(accountId);
 
-	const habits = db.select().from(habit).where(eq(habit.accountId, accountId)).all();
+	// Deleted ones waiting to go (Put back can still bring them) are left out, as everywhere else.
+	const habits = db.select().from(habit).where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter))).all();
 	const habitIds = habits.map((h) => h.id);
 	const ids = db
 		.select({ habitId: habitIdentity.habitId, identityId: habitIdentity.identityId })
@@ -34,7 +35,7 @@ export function loadDataset(accountId: string, tz?: string): Dataset {
 		.innerJoin(identity, eq(habitIdentity.identityId, identity.id))
 		.where(eq(identity.accountId, accountId))
 		.all();
-	const tasks = db.select().from(task).where(eq(task.accountId, accountId)).orderBy(asc(task.sortOrder)).all();
+	const tasks = db.select().from(task).where(and(eq(task.accountId, accountId), isNull(task.deleteAfter))).orderBy(asc(task.sortOrder)).all();
 	const taskIds = tasks.map((t) => t.id);
 	const tags = taskIds.length
 		? db
