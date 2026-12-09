@@ -21,7 +21,7 @@
 	// above the gap (as the right arrow does), toward the start takes it out of a nested list, to just
 	// after the row holding it (`onoutdent`, as the left arrow does).
 	import { tick, type Snippet } from 'svelte';
-	import { flip } from 'svelte/animate';
+	import { flip, type FlipParams } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { inSentence } from '#lib/echo.ts';
 	import { menuFit, menuKeys, menuNudge } from './MenuButton.svelte';
@@ -221,6 +221,32 @@
 		menuFor = null;
 		if (c.move === 'out') outdent(k, true);
 		else commit(c.move, true);
+	}
+
+	// ----- Reordering -----
+
+	/** Each row's latest glide, so an earlier glide's end leaves a later one's mark. */
+	const glides = new WeakMap<Element, object>();
+	/** An animation's end, or its cancel, heard after Svelte's own handler (which starts the glide when its delay ends). */
+	const ended = (m: Animation) =>
+		new Promise((done) => ['finish', 'cancel'].forEach((e) => m.addEventListener(e, done, { once: true })));
+	/**
+	 * FLIP, with the row marked (data-gliding) until its glide ends: finished rows are clear on the ground, so while any
+	 * row glides they take the page's fill and no row shows through one (ListRow). No glide, no mark.
+	 */
+	function glide(node: Element, rects: { from: DOMRect; to: DOMRect }, params: FlipParams) {
+		const a = flip(node, rects, params);
+		const own = {};
+		glides.set(node, own);
+		node.toggleAttribute('data-gliding', !!a.duration);
+		// Svelte starts the glide only when an empty first animation ends: a frame or two later, or when a hidden page
+		// shows again. So once its time is up the mark waits until the row has no animation left.
+		if (a.duration)
+			setTimeout(async () => {
+				for (let ms = node.getAnimations(); ms.length; ms = node.getAnimations()) await Promise.all(ms.map(ended));
+				if (glides.get(node) === own) node.removeAttribute('data-gliding');
+			}, a.duration);
+		return a;
 	}
 
 	// ----- Dragging -----
@@ -540,7 +566,7 @@
 			style:--drag-x={dragging ? `${drag?.dx ?? 0}px` : null}
 			style:--drag-y={dragging ? `${drag?.dy ?? 0}px` : null}
 			onclickcapture={(e) => rowClick(e, k)}
-			animate:flip={{ duration: axis === 'grid' || prefersReducedMotion.current ? 0 : 200 }}
+			animate:glide={{ duration: axis === 'grid' || prefersReducedMotion.current ? 0 : 200 }}
 		>
 			{#snippet pick()}
 				<input

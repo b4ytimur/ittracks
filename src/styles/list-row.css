@@ -113,13 +113,28 @@
 /* Selected: the one chosen look, a 2px ink edge drawn inset (R1.1). The box is Checkbox's .pick. */
 .elist > li.picked > .card { box-shadow: var(--chosen-shadow); }
 
-/* ---------- Done and skipped sink to the page ---------- */
-/* A finished card keeps its 1px edge (transparent) so nothing shifts. It sinks beside grips too (Today in My order:
-   MO); a held one lifts like any card (DragHandle), and a list with checkboxes raises every card again. A finished
-   holder, and a finished row on a shelf, keep their surface and show done by name weight and the meta's mark
-   (NestedRow, R1.4). */
+/* ---------- Done and skipped land on the ground ---------- */
+/* A finished card has no fill and no shadow, so the ground shows through it (EL.5). It keeps its 1px edge
+   (transparent) so nothing shifts. It lands beside grips too (Today in My order: MO); a held one lifts like any card
+   (DragHandle), and a list with checkboxes raises every card again. A finished holder, and a finished row on a shelf,
+   keep their surface and show done by name weight and the meta's mark (NestedRow, R1.4). */
 .elist:not(.selecting) > li.done:not(.holder, .dragging) > .card:not(.shelf .card),
-.elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card) { background: var(--surface-page); border-color: transparent; }
+.elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card) { background: transparent; border-color: transparent; box-shadow: none; }
+/* While any row glides (EditableList's data-gliding), every finished card takes the page's fill, so no row shows
+   through one: not a row it passes as it glides, nor a row that glides under it (a dropped row settling, the list
+   above closing up). At rest they are clear again. */
+:root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.done:not(.holder, .dragging) > .card:not(.shelf .card),
+:root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card) { background: var(--surface-page); }
+/* Held, its lifted fill fades in from the page's, not from clear, so the rows under it never show through. An
+   animation does it in place of DragHandle's fill transition, over the same time and easing. */
+@media (prefers-reduced-motion: no-preference) {
+	.elist:not(.selecting) > li.done.dragging:not(.holder) > .card:not(.shelf .card),
+	.elist:not(.selecting) > li.skipped.dragging:not(.holder) > .card:not(.shelf .card) {
+		transition-property: box-shadow, border-color;
+		animation: row-lift var(--duration-quick) var(--ease-standard);
+	}
+}
+@keyframes row-lift { from { background-color: var(--surface-page); } }
 .elist:not(.selecting) > li.done:not(.holder, .dragging) > .card:not(.shelf .card):focus-within,
 .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card):focus-within { border-color: var(--line-control); }
 @media (hover: hover) {
