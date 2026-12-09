@@ -1,9 +1,9 @@
 // The hints a person is done with, on every page: what the server keeps (settings.hints, in the app frame's data)
 // and what was retired since it was read. A retire saves at once and needs no Undo: Settings › Hints brings them back.
-import { tick } from 'svelte';
+import { getContext, onDestroy, setContext, tick } from 'svelte';
 import { refreshAll } from '$app/navigation';
 import { HINTS_OFF, type HintId, type TourId } from './hints';
-import { pageData } from './turn.svelte';
+import { pageData, pagesMoved } from './turn.svelte';
 
 /** Retired in this tab and not yet in the page's data. Only the browser changes it. */
 let mine = $state<string[]>([]);
@@ -70,6 +70,42 @@ export function forgetRetired() {
 	known = null;
 }
 
+// ---------- one notice at a time ----------
+
+/** A hint or tour that would stand if it could: whether its thing is on the page and it isn't done with. */
+interface Asker {
+	wants: () => boolean;
+}
+/** The notices of one page, in the order they are drawn: the first that wants to stand is the one shown. */
+class Notices {
+	askers = $state.raw<Asker[]>([]);
+}
+const NOTICES = Symbol('notices');
+/** Where no frame gave a page its list (a part drawn on its own in the browser). */
+let tabNotices: Notices | null = null;
+
+/** The page a Got it was pressed on: the next hint waits for another page (or the next visit), not the next second. */
+let quietOn = $state<number | null>(null);
+
+/** The app frame gives each page drawn its own list, so the server and the browser pick the same notice. */
+export const provideNotices = () => setContext(NOTICES, new Notices());
+/** The same list as a context entry, to draw one page on its own as the app frame would (a test). */
+export const noticesEntry = (): [symbol, Notices] => [NOTICES, new Notices()];
+
+/**
+ * A hint or tour joins its page's list (call it as it starts). A page shows one notice at a time: the first, in the
+ * order they are drawn, that wants to stand, and none after a Got it until another page opens. Returns whether this
+ * one stands now. Drawn on the server outside the frame (a test of one part), each stands as it wants.
+ */
+export function stand(wants: () => boolean): () => boolean {
+	const list = getContext<Notices | undefined>(NOTICES) ?? (typeof window === 'undefined' ? null : (tabNotices ??= new Notices()));
+	if (!list) return wants;
+	const me: Asker = { wants };
+	list.askers = [...list.askers, me];
+	onDestroy(() => (list.askers = list.askers.filter((a) => a !== me)));
+	return () => wants() && quietOn !== pagesMoved() && list.askers.find((a) => a.wants()) === me;
+}
+
 const CONTROLS = 'a[href], button, input, select, textarea, summary, [tabindex]';
 
 /** The controls after `el` in the page, nearest first, then those before it, nearest first. */
@@ -81,11 +117,12 @@ function around(el: Element): HTMLElement[] {
 }
 
 /**
- * Done with a hint or tour from its own notice. When the notice goes with it, focus moves on to the control after it
- * (before it, at the end of the page), so it never falls to the page. When another hint takes its place, focus stays.
+ * Done with a hint or tour from its own notice: focus moves on to the control after it (before it, at the end of the
+ * page), so it never falls to the page. No other hint takes its place on this page, so none appears under the finger.
  */
 export async function retireFrom(id: HintId | TourId, notice: Element) {
 	const next = around(notice);
+	quietOn = pagesMoved();
 	retireHint(id);
 	await tick();
 	const at = document.activeElement;

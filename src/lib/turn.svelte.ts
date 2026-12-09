@@ -14,6 +14,9 @@ export function nextTurn() {
 	moves++;
 }
 
+/** Pages moved to in this tab, read with tracking: what changes when another page opens. */
+export const pagesMoved = (): number => moves;
+
 /** The turn now. Read without tracking: a field's example is chosen as the page draws, and stays. */
 export const turnNow = (): number => untrack(() => ((pageData().turn ?? 0) + moves) >>> 0);
 

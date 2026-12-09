@@ -84,7 +84,9 @@
 
 	async function start(e: SubmitEvent) {
 		e.preventDefault();
-		if (!read || busy) return;
+		if (busy) return;
+		// Pressed before anything was written: it says so where it is heard, and the box takes focus.
+		if (!read) return void ((problem = 'Write what you want to track first.'), document.getElementById(`${id}-t`)?.focus());
 		busy = true;
 		problem = '';
 		const r = await runAction<{ started: Started }>('/?/start', { said: JSON.stringify(read) });

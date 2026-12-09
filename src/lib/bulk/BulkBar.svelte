@@ -146,6 +146,8 @@
 	/** Take a bulk change back, from its line in the band or from the bar's head; says what was kept. A failure the server
 	 *  can still take back later (offline, a server error) keeps both ways; one it never can (undone already, gone) drops the bar's. */
 	async function undo(batch: string) {
+		// What it took back, said with it: "Undone: Skipped 3 days."
+		const what = last.batch === batch && last.summary ? `Undone: ${last.summary}.` : 'Undone.';
 		const u = await call('bulk_undo', { batch });
 		if (!u.ok) {
 			if (u.code === 'conflict' || u.code === 'not_found') forgetLast(batch);
@@ -155,7 +157,7 @@
 		dismissAbout(about(batch));
 		const res = u.result as { kept: number };
 		await onchanged();
-		showToast(res.kept ? `Undone. ${res.kept} changed again since, so ${res.kept === 1 ? 'it was' : 'they were'} kept.` : 'Undone.');
+		showToast(res.kept ? `${what} ${res.kept} changed again since, so ${res.kept === 1 ? 'it was' : 'they were'} kept.` : what);
 	}
 	async function undoLast() {
 		if (!last.batch) return;

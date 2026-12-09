@@ -508,6 +508,24 @@
 	/** Step by step: a habit to build or track is what, its days, when and where; one to break is what, instead, its limit. */
 	const guidedSteps = $derived(h.direction === 'break' ? ['What', 'Instead', 'Limit and cost', 'Check'] : ['What', 'Days', 'When and where', 'Check']);
 	const canNext = $derived(step === 0 ? !!h.name.trim() : true);
+	let stepList = $state<HTMLElement>();
+	let nameBox = $state<HTMLInputElement>();
+	/** Next was pressed before the habit had a name: the step says so, and the name box takes focus. */
+	let nameFirst = $state(false);
+	/**
+	 * Go to a step of the guided setup. Focus moves to the step's place in the list of steps (aria-current), so the
+	 * change is heard and the page shows the step from its top. Ahead of a name it stays and says why.
+	 */
+	async function goStep(to: number) {
+		if (to > step && !canNext) {
+			nameFirst = true;
+			nameBox?.focus();
+			return;
+		}
+		step = to;
+		await tick();
+		stepList?.querySelector<HTMLElement>('[aria-current="step"]')?.focus();
+	}
 	const shortDate = (d: string) =>
 		new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -1119,8 +1137,9 @@
 		inside: 'it counts in a group or routine too, and shows inside it on Today.'
 	};
 	const turn = untrack(turnNow);
-	/** Under the + row while no + is pointed at: what the buttons do, said a different way each turn. */
-	const ROW_SAYS = ['Point at a +, or move to it, to see the line it adds to this habit.', 'Add more to this habit: each button says what it adds when it is in focus.', 'Add only what helps. Each + says what it adds when you point at it.'];
+	/** Under the + row while no + is pointed at or in focus: what the buttons do, said a different way each turn, and
+	 *  true on a phone, where nothing is pointed at. */
+	const ROW_SAYS = ['Each + adds a line to this habit. Add only what helps.', 'Add more to this habit: each + adds one line.', 'Add only what helps: each + adds one line to this habit.'];
 	let pillAt = $state<string | null>(null);
 	/** Pills used on a new habit for lines it doesn't start with: On every new habit could have them. */
 	let addedHere = $state(0);
@@ -1141,7 +1160,7 @@
 		tick().then(() => {
 			const el = document.getElementById(`line-${id}`);
 			el?.scrollIntoView({ block: 'nearest' });
-			el?.querySelector<HTMLElement>('.su-body input, .su-body select, .su-body textarea, .su-body button')?.focus();
+			[...(el?.querySelectorAll<HTMLElement>('.su-body input, .su-body select, .su-body textarea, .su-body button') ?? [])].find((x) => !x.closest('.ob-hint'))?.focus();
 		});
 	}
 	function remove(id: string) {
@@ -2432,15 +2451,16 @@
 	<input type="hidden" name="payload" value={payload} />
 
 	{#if mode === 'guided'}
-		<ol class="steps" aria-label="Steps">
+		<ol class="steps" aria-label="Steps" bind:this={stepList}>
 			{#each guidedSteps as g, gi (g)}
-				<li class:on={gi === step} class:done={gi < step}><button type="button" class="link" onclick={() => (step = gi)} disabled={gi > step && !canNext}>{gi + 1}. {g}</button></li>
+				<li class:on={gi === step} class:done={gi < step}><button type="button" class="link" aria-current={gi === step ? 'step' : undefined} onclick={() => goStep(gi)} aria-disabled={gi > step && !canNext ? 'true' : undefined}>{gi + 1}. {g}</button></li>
 			{/each}
 		</ol>
 
 		{#if step === 0}
 			<Hint id={build ? 'habit-guided-what' : 'habit-guided-break'} />
-			<label>What's the habit called? <input bind:value={h.name} placeholder="{build ? exList('habitShort', 3, 'guided') : exList('breakHabit', 2, 'guided')}" maxlength="120" required /></label>
+			<label>What's the habit called? <input bind:this={nameBox} bind:value={h.name} placeholder="{build ? exList('habitShort', 3, 'guided') : exList('breakHabit', 2, 'guided')}" maxlength="120" required aria-describedby={nameFirst && !h.name.trim() ? 'guided-name-first' : undefined} /></label>
+			{#if nameFirst && !h.name.trim()}<p class="error meta" id="guided-name-first" role="alert">Name it first: the other steps are about it.</p>{/if}
 			{@render typePart()}
 			{@render areaPart()}
 			{#if build}
@@ -2516,11 +2536,11 @@
 		<div class="actions-bar l-stack">
 			<div class="l-cluster">
 				{#if step < guidedSteps.length - 1}
-					<button type="button" class="primary" onclick={() => step++} disabled={!canNext}>Next</button>
+					<button type="button" class="primary" onclick={() => goStep(step + 1)} aria-disabled={canNext ? undefined : 'true'}>Next</button>
 				{:else}
 					<button class="primary">Save habit</button>
 				{/if}
-				{#if step > 0}<button type="button" onclick={() => step--}>Back</button>{/if}
+				{#if step > 0}<button type="button" onclick={() => goStep(step - 1)}>Back</button>{/if}
 			</div>
 		</div>
 		<p class="muted meta"><button type="button" class="link" onclick={() => (mode = 'full')}>Skip to the full editor</button></p>

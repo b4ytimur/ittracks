@@ -222,7 +222,8 @@
 
 		<div class="hi-days">
 			{#each days as day (day.date)}
-				<section class="hi-day" id="d-{day.date}">
+				<!-- Focusable, so a day opened from the days block or the year strip takes focus where the page scrolls to. -->
+				<section class="hi-day" id="d-{day.date}" tabindex="-1">
 					<GroupHeading title={title(day.date)} slotOpen={selecting} foldColumn count={!data.notesOnly && day.count.of ? `${day.count.done} of ${day.count.of}` : undefined} verb={data.canBackfill && day.date < data.today && (!data.windowFrom || day.date >= data.windowFrom) ? verb : undefined} />
 					{#snippet verb()}<a class="quiet verb" href="/?day={day.date}" aria-label="Log {title(day.date)}">Log this day</a>{/snippet}
 					{#each day.notes.day as it, i (i)}{@render note(it, `${day.date}:d${i}`, day.date, it.title)}{/each}

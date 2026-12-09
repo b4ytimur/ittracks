@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import { makeCard } from '#lib/stats/model.ts';
 import Page from './+page.svelte';
+import { noticesEntry } from '#lib/hints-client.svelte.ts';
 
 const catalog = { habits: [{ id: 'h1', name: 'Read', direction: 'build', archived: false, areaId: null, hasCost: false, logged: 3 }], tasks: [], metrics: [], tags: [], groupings: [], areas: [], identities: [] };
 const filter = { areas: [], tags: [], habit: null, identity: null, direction: 'all' };
@@ -73,5 +74,10 @@ describe('the Stats page', () => {
 		expect(used).not.toContain('data-tour');
 		expect(used).toContain('data-hint="stats-boards-menu"');
 		expect(used).toContain('data-hint="stats-words"');
+	});
+	it('in the app frame, shows one hint at a time: the first on the page', () => {
+		const b = render(Page, { props: { data: data(board(2), 4) as never }, context: new Map([noticesEntry()]) }).body;
+		expect(b).toContain('data-hint="stats-boards-menu"');
+		expect(b).not.toContain('data-hint="stats-words"');
 	});
 });

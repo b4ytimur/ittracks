@@ -38,7 +38,7 @@ A habit's page is one page of lines. Each line says what it means ("Weekly on Mo
 - Lines that hold nothing aren't shown: add them with the **+** buttons at the end. Point at one, or move to it with the keyboard, and the line under them says what it adds.
 - Tasks and Variants are moved by their ⠿ handle, with the mouse, a finger or the arrow keys.
 - A problem with a line, such as a weekly plan with no day picked, is said in that line while it is open, and at the end of the page while it is closed.
-- The first time you open a habit's page, a short tour says how it works. Small hints stand beside a thing until you use it or press **Got it**; **Settings → Hints** brings them back or turns them off.
+- The first time you open a habit's page, a short tour says how it works. Small hints stand beside a thing until you use it or press **Got it**; **Settings → Hints** brings them back or turns them off. A page shows one hint or tour at a time, and after **Got it** the next waits for your next visit. **Escape** closes a tour, for good.
 
 ## What you do: Variants, Slots and targets
 

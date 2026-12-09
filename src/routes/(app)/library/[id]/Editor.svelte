@@ -517,7 +517,12 @@
 		added[id] = true;
 		opened[id] = true;
 		if (id === 'rest') t.restTimerEnabled = true;
-		tick().then(() => document.getElementById(`line-${id}`)?.scrollIntoView({ block: 'nearest' }));
+		// Its + goes away, so focus goes into the line's first control (past a hint's Got it), never to the page.
+		tick().then(() => {
+			const el = document.getElementById(`line-${id}`);
+			el?.scrollIntoView({ block: 'nearest' });
+			[...(el?.querySelectorAll<HTMLElement>('.su-body input, .su-body select, .su-body textarea, .su-body button') ?? [])].find((x) => !x.closest('.ob-hint'))?.focus();
+		});
 	}
 	const saveTypeWay = $derived<Way[]>(t.metrics.length ? [{ label: 'Save fields as a type…', onselect: openTypeSave }] : []);
 	const menu = $derived<(Way | '-')[]>(

@@ -2,12 +2,15 @@
 	import '../app.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import { setReachability } from '#lib/reachability.ts';
+	import { provideNotices } from '#lib/hints-client.svelte.ts';
 
 	let { data, children } = $props();
 
 	// Set before any child page runs, so the first save already knows where the server is.
 	// svelte-ignore state_referenced_locally
 	setReachability(data.client.reachability);
+	// Each page's hints and tours take turns: one notice at a time, the same on the server and in the browser.
+	provideNotices();
 
 	// The service worker keeps pages working offline. A server on this computer needs none, and one
 	// left over from an earlier run is removed, so it never serves stale pages.
