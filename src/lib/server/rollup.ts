@@ -16,6 +16,8 @@ import { scheduleOn, type EarlierSchedule } from '#lib/engine/unlogged.ts';
 import { pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { markedVia } from './core/events';
 import { occurrenceIdOf } from './ids';
+import { getViews } from './settings';
+import { manualOrder } from '#lib/views.ts';
 
 interface GroupRow {
 	id: string;
@@ -244,10 +246,14 @@ export function hasOwnTasks(habitId: string): boolean {
 		.get();
 }
 
-/** The Occurrences of the habits inside a parent on a date (that were inside it that day; not archived ones). */
+/**
+ * The Occurrences of the habits inside a parent on a date (that were inside it that day; not archived ones), in the
+ * account's My order (Today's grips), then by name: the routine runner goes through them in that order.
+ */
 export function kidsOn(parentId: string, date: string) {
-	const kids = insideAt(parentId, date).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
-	if (!kids.length) return [];
+	const byName = insideAt(parentId, date).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+	if (!byName.length) return [];
+	const kids = manualOrder(byName, getViews(byName[0].accountId).today.order, (k) => k.id);
 	const occs = new Map(
 		db
 			.select()

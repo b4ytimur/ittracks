@@ -23,11 +23,12 @@ import { occurrenceOn, restore, snapshot, startFrom, unloggedOn, windowFor } fro
 import { isRealDate, logWindow } from '#lib/engine/backfill.ts';
 import { ActionError, appActor, type Actor } from '#lib/server/core/actor.ts';
 import { undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
-import { notYet, raiseTargets, startEarly, tickPrep } from '#lib/server/day-plan.ts';
+import { notYet, raiseTargets, startEarly, tickPrep, unstartEarly } from '#lib/server/day-plan.ts';
 import { addSlip, doneOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
 import { buildDay, change, occurrenceFor } from '#lib/server/core/day.ts';
-import { emit } from '#lib/server/core/events.ts';
-import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
+import { emit, startedEarlyOn } from '#lib/server/core/events.ts';
+import { isGroup, planOn, variantsIn, type Schedule } from '#lib/engine/schedule.ts';
+import { scheduleOn } from '#lib/engine/unlogged.ts';
 import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
 import { findOption, optionName } from '#lib/options.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -64,7 +65,7 @@ export const load: PageServerLoad = ({ locals, cookies, url, request }) => {
 	const loaded = loadToday(accountId, today, now);
 	const canBackfill = logWindow(yesterday, now, settings.pastDays) === 'ok';
 	// Logged on a day with no log yet (an extra, a past day): every habit that can be, and the past day's rows.
-	const extra = extraWays([...loaded.resting, ...loaded.paused, ...loaded.tracking, ...loaded.build.filter((b) => b.multiVariant)].map((b) => b.habitId));
+	const extra = extraWays([...loaded.resting, ...loaded.paused, ...loaded.tracking, ...loaded.build.filter((b) => b.multiVariant)].map((b) => b.habitId), today);
 	return {
 		/** The day shown: today, or a past day. */
 		today,
@@ -162,14 +163,27 @@ function breakDays(date: string, ids: string[]) {
  * For habits logged on a day they have no log: their Variants when there are several, each with whether it has Tasks to
  * fill in (Log opens it) or not (Done logs it), and the habits with nothing to fill in in any.
  */
-function extraWays(ids: string[]) {
+function extraWays(ids: string[], date: string) {
 	const variants: Record<string, { id: string; name: string; slotted: boolean }[]> = {};
 	const plain: string[] = [];
 	if (!ids.length) return { variants, plain };
 	const rows = db.select({ id: variant.id, name: variant.name, habitId: variant.habitId }).from(variant).where(and(inArray(variant.habitId, ids), eq(variant.archived, false))).orderBy(asc(variant.sortOrder)).all();
 	const slotted = new Set(rows.length ? db.select({ v: slot.variantId }).from(slot).where(inArray(slot.variantId, rows.map((r) => r.id))).all().map((x) => x.v) : []);
+	// A habit in phases offers the Variants of the phase that day ran in, not the other phases' ones.
+	const plans = new Map(
+		db
+			.select({ id: habit.id, schedule: habit.schedule, earlier: habit.earlierSchedules })
+			.from(habit)
+			.where(inArray(habit.id, ids))
+			.all()
+			.map((h) => {
+				const s = h.schedule ? scheduleOn(h.schedule as Schedule, h.earlier, date) : null;
+				return [h.id, s && s.kind === 'phases' ? new Set(variantsIn(planOn(s, date))) : null] as const;
+			})
+	);
 	for (const id of new Set(ids)) {
-		const vs = rows.filter((r) => r.habitId === id);
+		const phase = plans.get(id);
+		const vs = rows.filter((r) => r.habitId === id && (!phase?.size || phase.has(r.id)));
 		if (vs.length > 1) variants[id] = vs.map((v) => ({ id: v.id, name: v.name, slotted: slotted.has(v.id) }));
 		if (vs.length && !vs.some((v) => slotted.has(v.id))) plain.push(id);
 	}
@@ -211,7 +225,19 @@ function ended(actor: Actor, o: { occ: { id: string; habitId: string; date: stri
 	const status = db.select({ status: occurrence.status }).from(occurrence).where(eq(occurrence.id, o.occ.id)).get()?.status;
 	const left = open(status) ? leftOpen(actor, o.occ) : [];
 	const short = open(status) && !left.length ? (o.habit.minimumCounts ? 'minimum' : 'target') : undefined;
-	return { finished: status === 'done' ? o.habit.id : null, did: { occurrence: o.occ.id, habit: o.habit.name, clear, short, undo, left } };
+	// A routine whose habits all wait (for their time, for values): nothing was marked, so there is nothing to undo.
+	const nothing = !!left.length && !!undo && unchanged(undo);
+	return { finished: status === 'done' ? o.habit.id : null, did: { occurrence: o.occ.id, habit: o.habit.name, clear, short, undo: nothing ? undefined : undo, left, nothing } };
+}
+
+/** A routine's Undo whose day is as it was before: its Done marked nothing. */
+function unchanged(undo: string): boolean {
+	try {
+		const u = JSON.parse(undo) as { before?: unknown; after?: unknown };
+		return JSON.stringify(u.before) === JSON.stringify(u.after);
+	} catch {
+		return false;
+	}
 }
 
 /**
@@ -354,10 +380,15 @@ export const actions: Actions = {
 		const undo = field(f, 'undo');
 		return answer(() => {
 			if (undo) return onDay(actor, o.occ, () => undoRoutine(actor, o.occ, undo)) ? undefined : fail(400, { error: 'Could not undo.' });
-			if (o.occ.date < userToday(actor.accountId, actor.tz)) return void logUndo(actor, { habit: o.habit.id, date: o.occ.date, clear: true });
-			// The row's Undo after a reload doesn't know how the day was logged: the event log does.
-			reopenOcc(actor, o.occ, f.has('clear') ? field(f, 'clear') === '1' : undoClears(actor, o.occ));
-			dropEmptyExtra(o.occ.id);
+			// A copy of the day as it was, which `restore` puts back: the Undo of this Undo.
+			const before = JSON.stringify(snapshot(o.habit.id, o.occ.date));
+			if (o.occ.date < userToday(actor.accountId, actor.tz)) logUndo(actor, { habit: o.habit.id, date: o.occ.date, clear: true });
+			else {
+				// The row's Undo after a reload doesn't know how the day was logged: the event log does.
+				reopenOcc(actor, o.occ, f.has('clear') ? field(f, 'clear') === '1' : undoClears(actor, o.occ));
+				dropEmptyExtra(o.occ.id);
+			}
+			return { undone: { snapshot: before, after: JSON.stringify(snapshot(o.habit.id, o.occ.date)) } };
 		});
 	},
 	/**
@@ -462,11 +493,26 @@ export const actions: Actions = {
 		const h = ownedHabit(locals.account!.id, field(f, 'habit'));
 		if (!h) error(404);
 		try {
-			startEarly(actorOf(locals, cookies), h.id, field(f, 'variant'), userToday(locals.account!.id, cookies.get('tz')));
+			const occ = startEarly(actorOf(locals, cookies), h.id, field(f, 'variant'), userToday(locals.account!.id, cookies.get('tz')));
+			return { early: { occurrence: occ.id, habit: h.name } };
 		} catch (e) {
 			if (e instanceof ActionError) error(404);
 			throw e;
 		}
+	},
+	/** Not today: take back a Start early that holds no log, so the rotation's turn stays where it was. */
+	unearly: async ({ request, locals, cookies }) => {
+		const f = await request.formData();
+		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		if (!o) error(404);
+		const actor = actorOf(locals, cookies);
+		if (o.occ.date !== userToday(actor.accountId, actor.tz) || !startedEarlyOn(actor.accountId, o.habit.id, o.occ.date))
+			return fail(400, { error: `${o.habit.name} wasn't started early today.` });
+		return answer(() =>
+			unstartEarly(actor, o.occ)
+				? { notToday: { habit: o.habit.id, variant: o.occ.variantId ?? '', name: o.habit.name } }
+				: fail(400, { error: `${o.habit.name} has a log today now, so it stays.` })
+		);
 	},
 	slip: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
@@ -567,9 +613,10 @@ export const actions: Actions = {
 		const date = field(f, 'date') || null;
 		const clock = field(f, 'time');
 		const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(clock) ? clock : !date || date === today ? timeIn(cookies.get('tz')) : null;
-		return answer(() => {
-			const { cravingId: id } = resistCraving(actorOf(locals, cookies), { habit: h.id, date, time });
-			return { resisted: h.id, cravingId: id };
-		});
+		const actor = actorOf(locals, cookies);
+		return answer(() =>
+			// Sent again by the outbox when no answer came: the same tap counts once.
+			once(locals.account!.id, field(f, 'op'), () => ({ resisted: h.id, cravingId: resistCraving(actor, { habit: h.id, date, time }).cravingId }))
+		);
 	}
 };

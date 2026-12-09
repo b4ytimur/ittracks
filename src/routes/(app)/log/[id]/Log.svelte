@@ -96,12 +96,15 @@
 
 	/**
 	 * Where a field's starting value comes from, per its log setting. A tick box always
-	 * starts unticked: a tick says you did it this time, so it is never copied.
+	 * starts unticked: a tick says you did it this time, so it is never copied. One that starts
+	 * from last time starts from the target instead when the target now asks more than last
+	 * time did (raised since, or a new phase), so a raise reaches the log.
 	 */
 	function prefillValue(m: Metric, it: Item, last: unknown): unknown {
 		const target = it.targets[m.id];
 		if (m.prefill === 'blank' || m.type === 'checkbox') return undefined;
 		if (m.prefill === 'target') return target ?? last;
+		if (typeof last === 'number' && typeof target === 'number' && (m.better === 'less' ? target < last : target > last)) return target;
 		return last ?? target;
 	}
 
@@ -345,8 +348,9 @@
 			theirs = null;
 		}
 		if (a.kind === 'refused' && a.stale) changedElsewhere(a.stale, 'autosave');
-		// Changed while it was being sent: the next save, already on its way, says how that went.
-		if (snapshot !== sent) return a;
+		// Changed while it was being sent: the next save, on its way or waiting to go, says how that went. With none
+		// coming (the change was the server's answer itself), this one does, so "Saving…" never stays.
+		if (snapshot !== sent && (saveTimer !== undefined || onTheWay !== undefined)) return a;
 		if (a.kind === 'saved' && isOpen) writeDraft(true);
 		if (a.kind === 'saved' && correcting) offerUndo();
 		refusedWhy = a.kind === 'refused' ? a.why : '';
@@ -745,7 +749,9 @@
 		const nextName = to ? `${next!.key === key ? '' : `${to.task?.name}, `}${toWord} ${next!.set + 1}` : '';
 		if (it.task?.restTimerEnabled && next && !data.past && stage === 'run') startRest(it.task.restTimerSeconds, `${toWord} ${next.set + 1} of ${to?.task?.name}`, `/log/${data.occurrence.id}`, it.task.betweenName);
 		else endRest();
-		const nextText = !next ? '' : circuits.has(toAt) ? '' : `, ${rowText(metricsOf(to!), places[next.key].sets[next.set].values)}`;
+		// What the next set plans ("60 kg × 8"); nothing when it plans nothing yet (an auto-filled Task's first time).
+		const planText = !next || circuits.has(toAt) ? '' : rowText(metricsOf(to!), places[next.key].sets[next.set].values);
+		const nextText = planText ? `, ${planText}` : '';
 		said = `Logged ${wordsAt(i).one} ${set + 1}.${next ? ` Next: ${nextName}${nextText}.` : ` All ${allWords} are done.`}`;
 		if (next && next.key !== key) {
 			here = next.key;
@@ -1259,7 +1265,7 @@
 	}
 	const hint = $derived(
 		[
-			data.variantName,
+			'manyVariants' in data && data.manyVariants ? data.variantName : null,
 			data.past && isOpen ? `for ${dateLabel}` : dateLabel,
 			data.occurrence.status !== 'due' ? data.occurrence.status : null,
 			setsAll ? `${setsDone} of ${setsAll} ${allWords} done` : null,
@@ -1399,13 +1405,14 @@
 					{unit}
 					label="{m.name} for {it.task?.name}"
 					disabled={stage === 'read'}
-					caption={[targetAt(it, m.id) !== undefined ? `${data.levels ? levelNames[level] : 'Target'} ${targetAt(it, m.id)}` : '', prev !== undefined && isOpen ? `last time ${prev}` : ''].filter(Boolean).join(' · ')}
+					caption={[targetAt(it, m.id) !== undefined ? `${data.levels ? levelNames[level] : 'Target'} ${m.better === 'less' ? 'at most ' : ''}${targetAt(it, m.id)}` : '', prev !== undefined && isOpen ? `last time ${prev}` : ''].filter(Boolean).join(' · ')}
 					min={m.type === 'number' ? -Infinity : 0}
 					read={readerFor(unit, units())}
 					onchange={(v) => setOnce(i, m.id, v)}
 				/>
 				<!-- A field that adds up through the day: a number typed here goes onto what it holds, so nobody does the sum. -->
-				{#if m.sameDay === 'add' && stage !== 'read' && typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id)}
+				<!-- Only once something was logged in it earlier that day: a first log just types its number. -->
+				{#if m.sameDay === 'add' && stage !== 'read' && typeof (it.saved.find(isSummary) ?? {})[m.id] === 'number' && typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id)}
 					<form class="l-cluster" onsubmit={(e) => (e.preventDefault(), addAmount(i, m, unit, e.currentTarget))}>
 						<label class="meta" for="add-{i}-{m.id}">So far {num(log[i].summary[m.id])} {unit || m.name.toLowerCase()}. Add</label>
 						<input id="add-{i}-{m.id}" name="add" class="w-num num" inputmode={readerFor(unit, units()) ? 'text' : 'decimal'} autocomplete="off" enterkeyhint="done" />

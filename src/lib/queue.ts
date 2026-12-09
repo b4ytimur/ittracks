@@ -49,8 +49,8 @@ export async function readAnswer(res: Response): Promise<Answer> {
 
 const field = (fields: [string, string][], k: string) => fields.find(([f]) => f === k)?.[1];
 
-/** Actions that add to what is there instead of setting it: +1 toward a target. Every tap counts. */
-const ADDS = ['plus'];
+/** Actions that add to what is there instead of setting it: +1 toward a target, a resisted craving. Every tap counts. */
+const ADDS = ['plus', 'craving'];
 /** Does this action add to what is there (see ADDS)? */
 export const adds = (url: string) => ADDS.includes(url.split('?/')[1] ?? '');
 

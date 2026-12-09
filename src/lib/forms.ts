@@ -83,6 +83,18 @@ export const taskForm = z.object({
 	collectionIds: z.array(id).default([])
 });
 export type MetricForm = TaskForm['metrics'][number];
+/** Units of a level read off at a moment (a pulse, a pressure, a share, a weigh-in), not an amount done. */
+const LEVEL_UNITS = ['%', '‰', '°', '°c', '°f', 'bpm', 'mmhg', 'kg', 'lb', 'lbs', 'mg/dl', 'mmol/l', 'rpe'];
+/** Names of such a level, for a field with no unit: a rating, a mood, a heart rate. */
+const LEVEL_NAME = /\b(rpe|hr|heart rate|pulse|pressure|systolic|diastolic|top|bottom|weight|mood|energy|score|rating|level|glucose|temperature|retention)\b/i;
+/**
+ * What a number logged a second time the same day does by default: an amount done adds up (glasses, minutes, km), a
+ * level read off replaces (a weigh-in, a pulse, a %).
+ */
+export const sameDayFor = (m: { name: string; unit: string }): 'add' | 'replace' => {
+	const unit = m.unit.trim().toLowerCase();
+	return LEVEL_UNITS.includes(unit) || (!unit && LEVEL_NAME.test(m.name)) ? 'replace' : 'add';
+};
 /** Notes and journal options a new Metric starts with: one line, no prompts, no numbers. */
 /** What a new Task's words are. */
 export const rowWords = () => ({ rowOne: 'entry', rowMany: 'entries', betweenName: 'Pause' });

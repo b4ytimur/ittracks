@@ -28,6 +28,9 @@ const item = (id: string, name: string, more: Record<string, unknown> = {}) => (
 	reward: null,
 	progression: null,
 	inProgress: false,
+	countsAlready: false,
+	startedEarly: false,
+	perWeek: null,
 	canRepeat: false,
 	areaId: null,
 	pausedUntil: null,
@@ -172,7 +175,7 @@ describe("A Breaking row's cost line", () => {
 	const cost = { month: 12, unit: '€', saved: 30 };
 	it('shows at full rows, and while the view hides jars and savings the row opens to bring it back', () => {
 		const b = html({ rows: 'full' }, { breaking: [brk({ cost })] });
-		expect(b).toContain('Slips this month cost 12 € · saved 30 € so far');
+		expect(b).toContain('Slips this month cost €12 · saved €30 so far');
 		expect(b).not.toContain('More about Snooze');
 		const hid = html({ rows: 'full', hide: ['reward'] }, { breaking: [brk({ cost })] });
 		expect(hid).not.toContain('Slips this month cost');

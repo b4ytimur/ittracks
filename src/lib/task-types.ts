@@ -1,7 +1,7 @@
 // Starting points for a new Task: which Metrics it logs and whether it rests between sets.
 import { z } from 'zod';
 import { metricTypes } from './metric-types';
-import { noteDefaults } from './forms';
+import { noteDefaults, sameDayFor } from './forms';
 import { effectiveUnit, withShownUnits, type UnitTable } from './units';
 
 export const taskTypeSchema = z.object({
@@ -80,7 +80,7 @@ export function metricsFromType(t: TaskType, units: UnitTable, newId: () => stri
 			...noteDefaults(),
 			times: !!m.times,
 			better: m.better ?? null,
-			sameDay: m.sameDay ?? ('add' as const),
+			sameDay: m.sameDay ?? sameDayFor({ name: m.name, unit }),
 			long: m.long ?? false,
 			starter: m.starter ?? '',
 			prompts: m.prompts ? [...m.prompts] : [],

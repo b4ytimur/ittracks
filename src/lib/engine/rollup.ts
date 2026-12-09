@@ -48,8 +48,9 @@ export function rollupDay(children: ChildDay[], rule: RollupRule, opts: { past: 
 	return { status: opts.past ? 'missed' : 'due', level: null, done, total };
 }
 
-/** "2 of 3 habits". */
-export const rollupText = (r: { done: number; total: number }) => `${r.done} of ${r.total} habit${r.total === 1 ? '' : 's'}`;
+/** "2 of 3 habits"; with a rule that needs fewer than all, what it needs: "0 of 2 needed · 3 habits". */
+export const rollupText = (r: { done: number; total: number }, target: number | null = null) =>
+	target !== null && target < r.total ? `${r.done} of ${target} needed · ${r.total} habits` : `${r.done} of ${r.total} habit${r.total === 1 ? '' : 's'}`;
 
 /** A habit a routine's Done left open: `at` is its time still ahead today, null when it needs values first. */
 export interface LeftOpen {

@@ -105,6 +105,18 @@ export function markedVia(accountId: string, habitId: string, date: string): str
 	return e && e.type !== 'occurrence.reopened' && e.type !== 'occurrence.cleared' && typeof e.data.via === 'string' ? e.data.via : null;
 }
 
+/** Started early today (Start early) and not taken back since (Not today). */
+export function startedEarlyOn(accountId: string, habitId: string, date: string): boolean {
+	const rows = db
+		.select({ data: event.data })
+		.from(event)
+		.where(and(eq(event.accountId, accountId), eq(event.habitId, habitId), eq(event.date, date), eq(event.type, 'plan.changed')))
+		.orderBy(desc(event.seq))
+		.all();
+	const last = rows.find((r) => r.data?.what === 'early' || r.data?.what === 'unearly');
+	return last?.data?.what === 'early';
+}
+
 export function lastEventOn(accountId: string, habitId: string, date: string, types: EventType[]): EventRow | undefined {
 	const r = db
 		.select()

@@ -1,5 +1,6 @@
 // What each line of a habit says, in one place. No Svelte here, so it can be tested.
 import type { HabitForm } from '#lib/forms.ts';
+import { money } from '#lib/stats/format.ts';
 
 export const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.') : '');
 const n = (x: number) => String(Math.round(x * 100) / 100);
@@ -50,9 +51,9 @@ export function limitWords(l: HabitForm['limit']): string {
 }
 export const insteadWords = (x: HabitForm['ifThen'], habit?: string) =>
 	x.when.trim() || x.then.trim() || habit ? `When I ${x.when.trim() || 'feel the urge'}, I ${[x.then.trim(), habit ? `do ${habit}` : ''].filter(Boolean).join(' or ') || 'do something else'}.` : '';
-export const costWords = (c: HabitForm['cost']) => (c ? `${n(c.amount)}${c.unit ? ` ${c.unit}` : ''} each${c.perDay ? `, ${n(c.perDay)} a day before` : ''}.` : '');
+export const costWords = (c: HabitForm['cost']) => (c ? `${money(c.amount, c.unit ?? '')} each${c.perDay ? `, ${money(c.perDay, c.unit ?? '')} a day before` : ''}.` : '');
 export const treatWords = (b: HabitForm['bundle']) => (b.reward.trim() ? `With ${b.reward.trim()}${b.strict ? ', only after it’s done' : ''}.` : '');
-export const jarWords = (j: HabitForm['reward']['jar']) => (j ? `${n(j.amount)}${j.unit ? ` ${j.unit}` : ''} each time${j.goal.trim() ? `, toward ${j.goal.trim()}` : ''}.` : '');
+export const jarWords = (j: HabitForm['reward']['jar']) => (j ? `${money(j.amount, j.unit ?? '')} each time${j.goal.trim() ? `, toward ${j.goal.trim()}` : ''}.` : '');
 export const celebrateWords = (r: HabitForm['reward']) => (r.celebrate ? (r.message.trim() ? `Says: ${r.message.trim()}` : 'Says well done.') : '');
 export const raiseWords = (p: HabitForm['progression']) =>
 	p ? `After ${times(p.after, 'time')} at target, up ${p.unit === 'percent' ? `${n(p.by)}%` : p.by === 1 ? 'a step' : `${n(p.by)} steps`}.` : '';

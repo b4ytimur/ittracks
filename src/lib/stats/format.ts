@@ -32,6 +32,16 @@ export function duration(min: number): string {
 }
 
 const isSymbol = (u: string) => /^[^\p{L}\p{N}\s]{1,3}$/u.test(u);
+/** Signs written right after the number, as in 94% or 20°; any other sign (a currency's) goes in front. */
+const TRAILING = new Set(['%', '‰', '°']);
+
+/** An amount of money or of a jar's unit: "$0.60", "$129", "3.50 EUR", "14 stars". A sign such as $ goes in front. */
+export function money(v: number, unit: string): string {
+	const n = new Intl.NumberFormat(undefined, { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }).format(Math.abs(v));
+	const sign = v < 0 ? '−' : '';
+	if (!unit) return sign + n;
+	return isSymbol(unit) && !TRAILING.has(unit) ? `${sign}${unit}${n}` : `${sign}${n} ${unit}`;
+}
 
 /** A value with its unit, the way a card shows it. */
 export function value(v: number | null | undefined, unit: string, kind: ValueKind, opts: { short?: boolean } = {}): string {
@@ -41,6 +51,7 @@ export function value(v: number | null | undefined, unit: string, kind: ValueKin
 	const n = opts.short ? compact(v) : num(v);
 	if (!unit) return n;
 	if (v === 1 && ['times', 'sets', 'slips', 'days', 'logs'].includes(unit)) unit = unit.slice(0, -1);
+	if (TRAILING.has(unit)) return `${n}${unit}`;
 	if (isSymbol(unit)) return v < 0 ? `−${unit}${n.replace('-', '')}` : `${unit}${n}`;
 	return `${n} ${unit}`;
 }

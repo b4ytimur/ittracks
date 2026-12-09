@@ -8,6 +8,8 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { outbox } from '#lib/outbox.svelte.ts';
+	import { money } from '#lib/stats/format.ts';
+	import { plainText } from '#lib/markdown.ts';
 	import { waitingOn } from '#lib/queue.ts';
 	import ViewSentence from '#lib/ViewSentence.svelte';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
@@ -88,7 +90,7 @@
 		const words = item?.reward?.celebrate
 			? [
 					item.reward.message || ex('cheer', habitId),
-					jar ? `${fmt(jar.total)} ${jar.unit}${jar.goal ? ` toward ${jar.goal}` : ''}` : ''
+					jar ? `${money(jar.total, jar.unit)}${jar.goal ? ` toward ${jar.goal}` : ''}` : ''
 				]
 					.filter(Boolean)
 					.join(' · ')
@@ -191,9 +193,22 @@
 	/** Logged short of what counts: today it stays open until the day ends; a past day is judged at once. */
 	const shortOf = (short: string) =>
 		`It counts once it reaches ${short === 'target' ? 'the full target' : 'the Minimum'}, ${data.past ? 'and that day counts as missed until it does' : 'and stays open until the day ends'}.`;
-	type Did = { occurrence: string; habit: string; clear: boolean; undo?: string; skipped?: boolean; short?: 'minimum' | 'target'; left?: LeftOpen[] };
+	type Did = { occurrence: string; habit: string; clear: boolean; undo?: string; skipped?: boolean; short?: 'minimum' | 'target'; left?: LeftOpen[]; nothing?: boolean };
 	/** A row's name: it stays put while the row's controls change, so focus waits there. */
 	const nameOf = (habitId: string) => `${rowOf(habitId)} a.name`;
+	/** The group or routine row a row sits in on Today, if any. */
+	const parentRow = (b: Item) => (b.parentId ? data.build.find((x) => x.habitId === b.parentId && x.group) : undefined);
+	/** A tap that finished the group or routine a row sits in: that one's celebration too, up the tree. */
+	function celebrateUp(item: Item) {
+		for (let p = parentRow(item); p; p = parentRow(p)) if (p.reward?.celebrate && groupNow(p).status === 'done') celebrate(p.habitId);
+	}
+	/** After a +1: on the row's +1 while it is there, then its Undo, then its name. */
+	async function keepPlusFocus(habitId: string) {
+		const row = rowOf(habitId);
+		await keepFocus(`${row} button.log-act`);
+		await keepFocus(`${row} button.log-undo`);
+		await keepFocus(nameOf(habitId));
+	}
 	/** After a quick action: say what happened and offer Undo. */
 	function afterDid(result: ActionResult) {
 		if (result.type !== 'success') return;
@@ -201,21 +216,28 @@
 		if (!did) return;
 		const undo = undoWith('/?/undo', { occurrence: did.occurrence, clear: did.clear ? '1' : '', undo: did.undo ?? '' });
 		// A routine with habits still to do inside it: say which, and why (one waits for its time).
-		if (did.left?.length) showToast(`Logged ${did.habit}. ${leftText(did.left)}`, undo);
+		if (did.nothing && did.left?.length) showToast(`Nothing in ${did.habit} to mark yet. ${leftText(did.left)}`);
+		else if (did.left?.length) showToast(`Logged ${did.habit}. ${leftText(did.left)}`, undo);
 		// Short of what counts for this habit: it stays open, and says why.
 		else if (did.short) showToast(`Logged ${did.habit}. ${shortOf(did.short)}`, undo);
 		else {
 			const entry = showToast(`${did.skipped ? 'Skipped' : 'Logged'} ${did.habit}.`, undo, did.occurrence);
 			const item = data.build.find((b) => b.occurrence?.id === did.occurrence);
-			if (item && !did.skipped) celebrate(item.habitId, entry, undo);
+			if (item && !did.skipped) {
+				celebrate(item.habitId, entry, undo);
+				celebrateUp(item);
+			}
 		}
 		const item = data.build.find((b) => b.occurrence?.id === did.occurrence);
 		if (item) void keepFocus(nameOf(item.habitId));
 	}
-	/** The row's Undo worked: say so, since the band's line about it goes, and keep focus on the row. */
-	function reopened(item: Item) {
+	/**
+	 * The row's Undo worked: say so, since the band's line about it goes, and keep focus on the row. Its own Undo puts
+	 * the day back as it was (a slip on a past routine would otherwise turn done days into missed for good).
+	 */
+	function reopened(item: Item, was?: { snapshot: string; after: string }) {
 		dismissAbout(item.occurrence!.id);
-		showToast(`${item.name} is open again.`);
+		showToast(`${item.name} is open again.`, was ? undoWith('/?/restore', was) : undefined);
 		void keepFocus(nameOf(item.habitId));
 	}
 	const quick = (occurrenceId: string, name: string, kind: 'done' | 'skipped' = 'done') =>
@@ -223,6 +245,9 @@
 			onQueued: () => {
 				pending[occurrenceId] = kind;
 				showToast(`${kind === 'skipped' ? 'Skipped' : 'Logged'} ${name}. It will sync when you're back online.`);
+				// As online, focus waits on the row's name rather than falling to the page.
+				const item = data.build.find((b) => b.occurrence?.id === occurrenceId);
+				if (item) void keepFocus(nameOf(item.habitId));
 			},
 			after: afterDid
 		});
@@ -245,28 +270,44 @@
 				const n = (x: number) => String(Math.round(x * 100) / 100);
 				showToast(`${name}: ${n(p.value)} of ${p.less ? 'at most ' : ''}${n(p.target)}${p.unit ? ` ${p.unit}` : ''}${p.done ? '. Done!' : '.'}`, undoWith('/?/plus', { occurrence: occurrenceId, by: '-1' }));
 				const item = data.build.find((b) => b.occurrence?.id === occurrenceId);
-				if (item) void keepFocus(nameOf(item.habitId));
+				if (item && p.done) celebrateUp(item);
+				// Focus stays on the +1 for the next tap (Enter again counts again); once done, on the row's Undo, else its name.
+				if (item) void keepPlusFocus(item.habitId);
 			}
 		});
-	/** Resisted, now or earlier: said in the band, with Undo. The earlier form closes, and focus waits on the row's name. */
+	/**
+	 * Resisted, now or earlier: said in the band, with Undo. The earlier form closes, and focus waits on the row's name.
+	 * Offline it waits in the outbox like a +1: each tap carries its own id, day and time, so it counts once, for the
+	 * moment it was tapped, however late it is sent.
+	 */
 	const resisted =
 		(name: string, habitId: string): SubmitFunction =>
-		() =>
-		async ({ result, update }) => {
-			if (result.type === 'error') return void showError(`Not counted: the server didn’t answer, so ${name} has no new resisted craving.`);
-			await update();
-			if (result.type === 'success' && result.data?.cravingId) {
-				retireHint('log-resisted');
-				earlierOpen = null;
-				await keepFocus(nameOf(habitId));
-				showToast(`Counted a resisted craving for ${name}.`, undoWith('/?/uncraving', { id: String(result.data.cravingId) }));
-			}
+		(input) => {
+			if (!String(input.formData.get('date') ?? '')) input.formData.set('date', data.today);
+			if (!data.past && !String(input.formData.get('time') ?? '')) input.formData.set('time', nowTime());
+			return queueable(name, {
+				adds: true,
+				onQueued: () => {
+					earlierOpen = null;
+					void keepFocus(nameOf(habitId));
+					showToast(`Counted a resisted craving for ${name}. It will sync when you're back online.`);
+				},
+				after: async (result) => {
+					if (result.type === 'error') return void showError(`Not counted: the server didn’t answer, so ${name} has no new resisted craving.`);
+					if (result.type === 'success' && result.data?.cravingId) {
+						retireHint('log-resisted');
+						earlierOpen = null;
+						await keepFocus(nameOf(habitId));
+						showToast(`Counted a resisted craving for ${name}.`, undoWith('/?/uncraving', { id: String(result.data.cravingId) }));
+					}
+				}
+			})(input);
 		};
 	/** The day's slips and cravings of a break habit (none when the data has none). */
 	const breakDay = (id: string) => data.breakDays?.[id] ?? { slips: [] as DaySlip[], cravings: [] as { id: string; time: string | null }[], with: [] as string[] };
 	/** One slip in words: "14:20 · ×2 · At work · Stressed · with friends". */
 	const slipText = (sl: DaySlip) =>
-		[sl.time, sl.count > 1 ? `×${sl.count}` : '', sl.place, sl.feelingName, sl.withWhom ? (/^alone$/i.test(sl.withWhom) ? 'alone' : `with ${sl.withWhom}`) : '', sl.notes?.trim().split('\n')[0]].filter(Boolean).join(' · ') || 'No details';
+		[sl.time, sl.count > 1 ? `×${sl.count}` : '', sl.place, sl.feelingName, sl.withWhom ? (/^alone$/i.test(sl.withWhom) ? 'alone' : `with ${sl.withWhom}`) : '', plainText(sl.notes?.trim().split('\n')[0])].filter(Boolean).join(' · ') || 'No details';
 	/** Open the slip form, new or to change one slip; one form open at a time. */
 	function openSlip(b: { habitId: string; triggers: { id: string }[] }, sl: DaySlip | null = null) {
 		slipOpen = b.habitId;
@@ -368,7 +409,7 @@
 		if (!own && data.headlines[item.habitId]) return data.headlines[item.habitId];
 		const kind = headlineKind(own, view.num, tracker);
 		if (kind === 'none') return '';
-		return headlineText(kind, item.stats, item.streak, { last: item.last, tracker });
+		return headlineText(kind, item.stats, item.streak, { last: item.last, tracker, perWeek: 'perWeek' in item ? item.perWeek : null });
 	};
 	const LINE_SAID: Record<LineKey, string> = { cue: 'when and where', headline: 'the number', levels: 'the Minimum', bundle: 'treats', reframe: 'reframe lines', reward: 'jars and savings', identities: 'identities', progression: 'suggestions to raise' };
 	/** Hide or show one kind of line in this view, from a row opened with ›. */
@@ -475,6 +516,12 @@
 		);
 	});
 	const isDone = (b: Item) => !isOpen(statusOf(b.occurrence!));
+	/** By time: the first slot each group stands in, where its heading keeps its count, time and controls. */
+	const homeSlot = $derived.by(() => {
+		const m = new Map<string, string>();
+		if (tl) for (const sl of [...tl.past, ...(tl.anyTime ? [tl.anyTime] : []), ...tl.ahead]) for (const b of sl.items) if (b.group && !m.has(b.habitId)) m.set(b.habitId, sl.key);
+		return m;
+	});
 	/** Finished, and past its moment in place. A group done by its rule with a habit inside still due isn't: that habit is still to do. */
 	const settled = (b: Item): boolean => isDone(b) && !just.has(b.habitId) && kidsOf(b.habitId).every(settled);
 	const shownBuild = $derived.by(() => {
@@ -563,6 +610,15 @@
 	// Counted as the days block and History count a day.
 	const dueLeaves = $derived(countedRows(data.build));
 	const doneCount = $derived(dueLeaves.filter(isDone).length);
+	/**
+	 * The day's [done, due] as the days block and History count it: a skip is neither. A past day takes the block's own
+	 * count, which also holds habits archived since.
+	 */
+	const dayCount = $derived((data.past ? data.block?.counts?.[data.today] : null) ?? statusCount(dueLeaves.map((b) => statusOf(b.occurrence!))));
+	const skippedCount = $derived(dueLeaves.filter((b) => statusOf(b.occurrence!) === 'skipped').length);
+	const countText = $derived(
+		!dayCount[1] ? `${skippedCount} skipped` : `${dayCount[0]} of ${dayCount[1]} done${skippedCount ? ` · ${skippedCount} skipped` : ''}`
+	);
 	/** Everything due is done or skipped. */
 	const allDone = $derived(dueLeaves.length > 0 && doneCount === dueLeaves.length && view.direction !== 'break');
 	/** A word of the sentence lets less through: what fits now, only what to build, to break or is done, an Area, an identity. */
@@ -648,8 +704,6 @@
 	/** Today, or Today with a date. */
 	const dayHref = (d: string) => (d >= data.now ? '/' : `/?day=${d}`);
 	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-	const fmt = (n: number) =>
-		n.toLocaleString(undefined, { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
 	const shortDate = (d: string) =>
 		new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 	/** "tomorrow, Nov 28", or the day and date further off ("Mon, Nov 30"): when a card that isn't for today is for. */
@@ -671,10 +725,12 @@
 		const says = r >= 1;
 		return [
 			says ? doneWhen(item, st) : null,
+			// Tapped offline: it shows as done (or counted) at once, and says it still waits to reach the server.
+			waiting.finished.has(o.id) || (waiting.taps.get(o.id) ?? 0) !== 0 ? 'Waits to sync' : null,
 			open && view.group !== 'area' ? areaOf(item.areaId)?.name : null,
-			st === 'due' && item.inProgress ? 'In progress' : null,
+			st === 'due' && item.inProgress ? (item.countsAlready ? 'Counts already' : 'In progress') : null,
 			says && item.multiVariant ? o.variantName : null,
-			g?.total ? rollupText(g) : null,
+			g?.total ? rollupText(g, item.group!.target) : null,
 			says && progress && st !== 'skipped' && (st === 'due' || isPartial(progress)) ? progressText(progress) : null,
 			shows(item.habitId, 'cue', r) && !cueListed(item) ? cueLine(item.cue) : says ? (item.cue.time ?? item.cue.range) : null,
 			headlineOf(item, false, r)
@@ -682,13 +738,18 @@
 			.filter(Boolean)
 			.join(' · ');
 	};
-	/** When it was done: the time that day, or the day it was logged when that was later (a past day logged after the fact). A past day's miss says so. */
+	/**
+	 * When it was done: the time that day, or the day it was done when that was earlier (a week's habit done on Monday).
+	 * A past day logged after the fact says when it was entered, so it doesn't read as counted for that day. A past
+	 * day's miss says so.
+	 */
 	const doneWhen = (item: Item, st: string) => {
 		// A day only looked at says Missed in the control's place already.
 		if (st === 'missed') return locked ? null : 'Missed';
 		const at = item.occurrence?.doneAt;
 		if (st !== 'done' || !at || item.group) return null;
-		return at.date === data.today ? `Done ${at.time}` : `Logged ${shortDate(at.date)}`;
+		if (at.date === data.today) return `Done ${at.time}`;
+		return at.date > data.today ? `Done, entered ${shortDate(at.date)}` : `Done ${shortDate(at.date)}`;
 	};
 	/**
 	 * An open row lists its when and where among its lines, with Hide or Show, instead of in its meta: a habit's always, a
@@ -698,7 +759,7 @@
 	type Breaking = (typeof data.breaking)[number];
 	/** What a Breaking row's slips cost: this month, and what was saved so far. Hidden with jars and savings. */
 	const costLine = (b: Breaking) =>
-		b.cost && !hidden('cost') ? `Slips this month cost ${fmt(b.cost.month)} ${b.cost.unit}${b.cost.saved !== null ? ` · saved ${fmt(b.cost.saved)} ${b.cost.unit} so far` : ''}` : '';
+		b.cost && !hidden('cost') ? `Slips this month cost ${money(b.cost.month, b.cost.unit)}${b.cost.saved !== null ? ` · saved ${money(b.cost.saved, b.cost.unit)} so far` : ''}` : '';
 	/**
 	 * The lines of a Breaking row the view can hide: its if-then plan (it goes with when and where), its reframe line, its
 	 * identities and what its slips cost. An open row lists each with Hide or Show, so a hidden one comes back from the
@@ -721,7 +782,7 @@
 		if (item.levels?.minimum && st === 'due') out.push({ k: 'levels', text: `Minimum: ${item.levels.minimum}` });
 		if (item.bundle) out.push({ k: 'bundle', text: `${item.bundle.strict ? (o.status === 'done' ? 'Earned' : 'After this') : 'Pair with'}: ${item.bundle.reward}` });
 		if (item.reframe) out.push({ k: 'reframe', text: item.reframe });
-		if (item.reward?.jar) out.push({ k: 'reward', text: `Jar: ${fmt(item.reward.jar.total)} ${item.reward.jar.unit}${item.reward.jar.goal ? ` toward ${item.reward.jar.goal}` : ''}` });
+		if (item.reward?.jar) out.push({ k: 'reward', text: `Jar: ${money(item.reward.jar.total, item.reward.jar.unit)}${item.reward.jar.goal ? ` toward ${item.reward.jar.goal}` : ''}` });
 		if (item.identities.length) out.push({ k: 'identities', text: item.identities.join(' · ') });
 		return out.filter((l) => listed(item.habitId, l.k, open));
 	};
@@ -765,18 +826,35 @@
 			? [{ label: noteOf(item.occurrence.id).trim() ? 'Change the note…' : 'Add a note…', onselect: () => openNote(item.occurrence!.id) }]
 			: [];
 
+	/** Start early: said in the band, with Undo (Not today). */
+	const startedEarly: SubmitFunction = () => async ({ result, update }) => {
+		await update();
+		if (result.type !== 'success' || !result.data?.early) return;
+		const e = result.data.early as { occurrence: string; habit: string };
+		showToast(`Started ${e.habit} early: it is on today's list.`, undoWith('/?/unearly', { occurrence: e.occurrence }));
+	};
+	/** Not today: the early start goes back to resting, with Undo that starts it early again. */
+	const notToday: SubmitFunction = () => async ({ result, update }) => {
+		await update();
+		if (result.type !== 'success' || !result.data?.notToday) return;
+		const n = result.data.notToday as { habit: string; variant: string; name: string };
+		showToast(`${n.name} isn't started early any more.`, undoWith('/?/early', { habit: n.habit, variant: n.variant }));
+	};
 	/** The usual way to log a habit, and the others. */
 	function waysOf(item: Item): { act: Way; ways: (Way | '-')[] } {
 		const o = item.occurrence!;
 		const fields = { occurrence: o.id };
 		const log = quick(o.id, item.name);
-		const skip: Way = { label: data.past ? 'Skip' : 'Skip today', action: '?/skip', fields, submit: quick(o.id, item.name, 'skipped') };
+		// Started early with nothing in it yet: Not today takes the start back, where a Skip would use up the rotation's turn.
+		const skip: Way = item.startedEarly
+			? { label: 'Not today', action: '?/unearly', fields, submit: notToday }
+			: { label: data.past ? 'Skip' : 'Skip today', action: '?/skip', fields, submit: quick(o.id, item.name, 'skipped') };
 		if (item.group) return { act: { label: 'Start', href: `/log/${o.id}` }, ways: [{ label: 'Mark all done', action: '?/done', fields, submit: log }, '-', skip] };
 		// On a past day the note is written under the row (noteWays); today a habit with nothing to fill in has its level
 		// and note on the log screen.
 		const note = noteWays(item);
 		const details: Way[] =
-			!o.slotCount && note.length ? note : [{ label: !o.slotCount ? 'Add a note…' : item.progress?.kind === 'amount' ? 'Add an amount…' : 'Open the log', href: `/log/${o.id}` }, ...note];
+			!o.slotCount && note.length ? note : [{ label: !o.slotCount ? 'Add a note…' : item.progress?.kind === 'amount' && o.fieldCount <= 1 ? 'Add an amount…' : 'Open the log', href: `/log/${o.id}` }, ...note];
 		const post = o.slotCount ? '?/quick' : '?/done';
 		// A past day nothing is logged on yet can be logged as another of its Variants (done another way that day): Log opens
 		// one with Tasks, Done logs one with nothing to fill in. A log holding anything, missed or not, keeps its Variant.
@@ -795,13 +873,15 @@
 		if (item.progress?.kind === 'amount' && !pending[o.id]) {
 			const step: Way = { label: stepLabel(item.progress), action: '?/plus', fields, submit: plus(o.id, item.name) };
 			// One-tap Done logs the whole target in one press, and the step waits in ⋯.
-			if (item.quickDone && o.slotCount) return { act: { label: 'Done', action: '?/quick', fields, submit: log }, ways: [step, ...rest] };
+			if (item.quickDone && o.slotCount)
+				return { act: { label: 'Done', action: '?/quick', fields, submit: log }, ways: [step, ...(item.canRepeat ? [{ label: 'Same as last', action: '?/same', fields, submit: log }] : []), ...rest] };
 			return { act: step, ways: rest };
 		}
 		if (o.slotCount) {
 			const usual = usualWay(item);
 			if (usual === 'resume') return { act: { label: 'Resume', href: `/log/${o.id}` }, ways: [...note, ...(note.length ? ['-' as const] : []), skip] };
-			if (usual === 'done') return { act: { label: 'Done', action: '?/quick', fields, submit: log }, ways: rest };
+			// One-tap Done on the button; Same as last waits behind ⋯ when there is a last time to copy.
+			if (usual === 'done') return { act: { label: 'Done', action: '?/quick', fields, submit: log }, ways: item.canRepeat ? [{ label: 'Same as last', action: '?/same', fields, submit: log }, ...rest] : rest };
 			if (usual === 'same') return { act: { label: 'Same as last', action: '?/same', fields, submit: log }, ways: rest };
 			return { act: { label: 'Log', href: `/log/${o.id}` }, ways: [...variants, ...levels, ...note, ...(levels.length || note.length ? ['-' as const] : []), skip] };
 		}
@@ -868,14 +948,14 @@
 					: `${t.percent}% ${t.label}`;
 </script>
 
-<svelte:head><title>{title} · ittracks</title></svelte:head>
+<svelte:head><title>{data.past ? `${dayName(data.today, { weekday: 'long', day: 'numeric', month: 'long' })}` : title} · ittracks</title></svelte:head>
 
 <!-- No second state: Today keeps its own ⋯ and, under the title, the date (which opens the days block) and the count. -->
 {#snippet dayLine()}
 	<span class="today-line">
 		{#if wide.current}<span class="date">{dateLabel}</span>{:else}<button type="button" class="date" aria-expanded={strip} aria-controls="today-strip" onclick={() => (strip = !strip)}>{dateLabel} <span class="chev" aria-hidden="true">›</span></button>{/if}
 		<!-- No habits yet: a line toward the box below, in place of a count of nothing. Nothing due: no count either. -->
-		{#if noHabits}<span class="today-empty">{emptyLine}</span>{:else if dueLeaves.length}<span class="num">{doneCount} of {dueLeaves.length} done</span>{/if}
+		{#if noHabits}<span class="today-empty">{emptyLine}</span>{:else if dueLeaves.length}<span class="num">{countText}</span>{/if}
 	</span>
 {/snippet}
 <TitleLine {title} hint={dayLine}>
@@ -897,7 +977,7 @@
 {#snippet days()}
 	<!-- Today as the server counts a day (a skip is neither done nor due), with what was just pressed. -->
 	<!-- On a past day the counts are the server's: what is pressed here counts for the day shown, not today. -->
-	<DaysBlock {...data.block} todayCount={data.past ? null : statusCount(dueLeaves.map((b) => statusOf(b.occurrence!)))} href={(d) => (d <= data.now && d !== data.today ? dayHref(d) : null)} onused={() => retire('days')} slotOpen={gripped && wide.current} />
+	<DaysBlock {...data.block} chosen={data.past ? data.today : null} todayCount={data.past ? null : statusCount(dueLeaves.map((b) => statusOf(b.occurrence!)))} href={(d) => (d <= data.now && d !== data.today ? dayHref(d) : null)} onused={() => retire('days')} slotOpen={gripped && wide.current} />
 {/snippet}
 
 <!-- A past day is Today with a date: this band says which day what you log counts for, and the way on and back. -->
@@ -982,13 +1062,13 @@
 					{#if g.label}
 						<GroupHeading title={a?.name ?? g.label} icon={a?.icon} color={g.color} folded={folded(`group:${g.key}`)} onfold={() => fold(`group:${g.key}`)} />
 					{/if}
-					{#if !g.label || !folded(`group:${g.key}`)}{@render habitList(g.items, g.label || 'Today')}{/if}
+					{#if !g.label || !folded(`group:${g.key}`)}{@render habitList(g.items, g.label || (data.past ? dayName(data.today, { weekday: 'long', day: 'numeric', month: 'long' }) : 'Today'))}{/if}
 				{/each}
 			{/if}
 			{@render timeLine()}
 			{#if doneFold}
 				<GroupHeading title="Done" slotOpen={gripped} count={String(leavesIn(doneFold).length)} folded={folded('done')} onfold={() => fold('done')} />
-				{#if !folded('done')}{@render habitList(doneFold.items, 'Done today', doneFold)}{/if}
+				{#if !folded('done')}{@render habitList(doneFold.items, data.past ? 'Done that day' : 'Done today', doneFold)}{/if}
 			{/if}
 		</div>
 		<div class="today-side">
@@ -1054,6 +1134,9 @@
 {/snippet}
 
 {#snippet habitList(items: Item[], name: string, s?: Slot<Item>)}
+	<!-- By time, a group whose habits stand at several times is in each of those slots: past its first, it is only a
+	     heading for the habits there ("continued"), with its count, time and controls kept to its first slot. -->
+	{@const continued = (b: Item) => !!s && !!b.group && !!homeSlot.get(b.habitId) && homeSlot.get(b.habitId) !== s.key}
 	<EditableList
 		{items}
 		key={(b) => b.habitId}
@@ -1064,10 +1147,10 @@
 		ariaLabel={name}
 		canDrop={(m) => sameSide(sunk, m)}
 		onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}
-		actions={verb}
-		lines={habitLines}
 	>
-		{#snippet row(item)}{@render habitRow(item)}{/snippet}
+		{#snippet row(item)}{#if continued(item)}<a class="name" href="/habits/{item.habitId}/chain">{item.name}</a><p class="meta-line">continued</p>{:else}{@render habitRow(item)}{/if}{/snippet}
+		{#snippet actions(item)}{#if !continued(item)}{@render verb(item)}{/if}{/snippet}
+		{#snippet lines(item)}{#if !continued(item)}{@render habitLines(item)}{/if}{/snippet}
 		{#snippet children(item)}{@render habitList(kidsIn(s, item.habitId), `Inside ${item.name}`)}{/snippet}
 	</EditableList>
 {/snippet}
@@ -1145,7 +1228,7 @@
 				</SavedNote>
 			</div>
 		{:else if noteOf(id).trim()}
-			<p class="row-line meta">Note: {noteOf(id).trim().split('\n')[0]}</p>
+			<p class="row-line meta">Note: {plainText(noteOf(id).trim().split('\n')[0])}</p>
 		{/if}
 	{/if}
 {/snippet}
@@ -1174,7 +1257,7 @@
 					...(note.length && !o.slotCount ? [] : [{ label: item.group || o.slotCount > 0 || locked ? 'Open the log' : 'Add a note…', href: `/log/${o.id}` }]),
 					...note,
 					...(!locked && !undoShows(band.entries, o.id) && (!item.group || item.group.undoable)
-						? [{ label: 'Undo', action: '?/undo', fields: { occurrence: o.id }, submit: (() => async ({ result, update }) => { await update(); if (result.type === 'success') reopened(item); }) satisfies SubmitFunction }]
+						? [{ label: 'Undo', action: '?/undo', fields: { occurrence: o.id }, submit: (() => async ({ result, update }) => { await update(); if (result.type === 'success') reopened(item, result.data?.undone as { snapshot: string; after: string } | undefined); }) satisfies SubmitFunction }]
 						: []),
 					...(!locked && !data.past && !item.group && o.slotCount > 0 && st === 'done' ? [{ label: 'Clear the log', action: '?/clear', fields: { occurrence: o.id }, submit: clearSubmit(item) }] : [])
 				]}
@@ -1417,11 +1500,11 @@
 	<EditableList items={restingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel={data.past ? 'Not logged that day' : 'Not due today'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
 			<span class="name">{item.name}</span>
-			{#if item.nextDue || item.streak}<p class="meta-line">{[item.nextDue ? `Due ${dueWhen(item.nextDue)}` : '', item.streak].filter(Boolean).join(' · ')}</p>{/if}
+			{#if item.nextDue || item.streak}<p class="meta-line">{[item.nextDue ? `Due ${dueWhen(item.nextDue)}${item.nextVariant ? `: ${item.nextVariant}` : ''}` : '', item.streak].filter(Boolean).join(' · ')}</p>{/if}
 		{/snippet}
 		{#snippet actions(item)}
 			{#if !data.past && item.earlyVariant}
-				<form method="POST" action="?/early" use:enhance>
+				<form method="POST" action="?/early" use:enhance={startedEarly}>
 					<input type="hidden" name="habit" value={item.habitId} />
 					<input type="hidden" name="variant" value={item.earlyVariant.id} />
 					<button class="quiet" aria-label="Start early: {item.multiVariant ? item.earlyVariant.name : item.name}">Start early</button>
@@ -1439,9 +1522,10 @@
 	{@const vs = data.variants?.[item.habitId] ?? []}
 	{@const plain = !!data.plain?.includes(item.habitId)}
 	{@const fields = { habit: item.habitId, date: data.today }}
-	{@const verb = plain ? 'Done' : 'Log'}
+	<!-- A day it isn't due says so on the button, so a stray tap on a weekly shot doesn't read as the usual Done. -->
+	{@const verb = plain ? (hint === 'log-extra' ? 'Done anyway' : 'Done') : 'Log'}
 	<LogControl
-		name="{item.name}{data.past ? `, ${title}` : ''}"
+		name="{item.name}{data.past ? `, ${dayName(data.today, { weekday: 'long', day: 'numeric', month: 'short' })}` : ''}"
 		act={{ label: verb, action: '?/open', fields: plain ? { ...fields, done: '1' } : fields, submit: openSubmit(item.name, plain, hint) }}
 		ways={vs.map((v) => ({ label: `${v.slotted ? 'Log' : 'Done'}: ${v.name}`, action: '?/open', fields: { ...fields, variant: v.id, ...(v.slotted ? {} : { done: '1' }) }, submit: openSubmit(item.name, !v.slotted, hint) }))}
 	/>

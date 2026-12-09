@@ -30,6 +30,7 @@ import { quickLogs } from '#lib/settings/lines.ts';
 import { PLAIN_TASK_TYPES } from '#lib/task-types.ts';
 import { unitWord } from '#lib/units.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { byName } from '#lib/server/db/order.ts';
 
 /** The number fields each habit can take a value for, so the link builder can offer them. */
 function numberFields(habitIds: string[]): Record<string, string[]> {
@@ -123,7 +124,7 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 			.select({ id: habit.id, name: habit.name, cue: habit.cue, remind: habit.remind, reminder: habit.reminder })
 			.from(habit)
 			.where(and(eq(habit.accountId, accountId), eq(habit.archived, false), isNull(habit.deleteAfter)))
-			.orderBy(asc(habit.name))
+			.orderBy(asc(byName))
 			.all()
 			.flatMap((h) => {
 				const when = h.reminder?.time ?? h.cue?.time ?? h.cue?.range;

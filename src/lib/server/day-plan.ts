@@ -7,6 +7,7 @@ import { db } from './db';
 import { entry, habit, metric, occurrence, prepTick, slot, task, taskPart, taskTag, variant, type SlotGoals } from './db/schema';
 import { candidates, createOccurrence, emptyExtra, ensurePicks, pickForVariant } from './today';
 import { getGroups } from './settings';
+import { kidsOn } from './rollup';
 import { keepGoals, stepsOf } from './progress';
 import { raise, type Progression } from '#lib/engine/progression.ts';
 import { addDays } from '#lib/engine/dates.ts';
@@ -44,6 +45,22 @@ export function startEarly(actor: Actor, habitId: string, variantId: string, tod
 	const occ = had ? db.select().from(occurrence).where(eq(occurrence.id, had.id)).get()! : createOccurrence(actor.accountId, habitId, v.id, today);
 	emit(actor, 'plan.changed', { habitId, date: today, data: { what: 'early', occurrenceId: occ.id, variantId: v.id } });
 	return occ;
+}
+
+/**
+ * Take back a Start early that nothing was logged in: the day goes, with the days of the habits inside it (a routine)
+ * that hold nothing either, so the rotation's turn is as it was. A day with a log keeps it.
+ */
+export function unstartEarly(actor: Actor, occ: { id: string; habitId: string; date: string; variantId: string | null }): boolean {
+	const empty = (id: string) => !db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, id)).get();
+	if (!empty(occ.id)) return false;
+	const kids = kidsOn(occ.habitId, occ.date).filter((k) => k.occ.status !== 'done' && empty(k.occ.id));
+	db.transaction((tx) => {
+		for (const k of kids) tx.delete(occurrence).where(eq(occurrence.id, k.occ.id)).run();
+		tx.delete(occurrence).where(eq(occurrence.id, occ.id)).run();
+	});
+	emit(actor, 'plan.changed', { habitId: occ.habitId, date: occ.date, data: { what: 'unearly', occurrenceId: occ.id, variantId: occ.variantId } });
+	return true;
 }
 
 /** A Slot of the day's Variant. */

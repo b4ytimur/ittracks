@@ -54,6 +54,8 @@ import { isTick } from '#lib/engine/groups.ts';
 import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
 import { occurrenceIdOf } from './ids';
+import { byName } from './db/order';
+import { startedEarlyOn } from './core/events';
 
 /** Today for an account: its time zone (from the browser, else saved) and day start. */
 export function userToday(accountId: string, tz?: string | undefined): string {
@@ -776,12 +778,18 @@ export function nextEarly(habitId: string, schedule: ScheduleForm, today: string
 
 /** For a habit resting today: the next day it is due, within two months, or null. */
 export function nextDue(habitId: string, schedule: ScheduleForm, today: string): string | null {
+	return nextDueOf(habitId, schedule, today)?.date ?? null;
+}
+
+/** The next day it is due, and the Variant due then. */
+export function nextDueOf(habitId: string, schedule: ScheduleForm, today: string): { date: string; variantId: string } | null {
 	const past = history(habitId, addDays(today, 1));
 	const parent = followDue(habitId, schedule, today);
 	// ponytail: one day at a time, 62 at most; a schedule that is due less often than that says nothing.
 	for (let d = 1; d <= 62; d++) {
 		const date = addDays(today, d);
-		if (dueOn(schedule as Schedule, past, date, parent)) return date;
+		const variantId = dueOn(schedule as Schedule, past, date, parent);
+		if (variantId) return { date, variantId };
 	}
 	return null;
 }
@@ -790,12 +798,15 @@ export interface TodayItem {
 	habitId: string;
 	/** Resting today: the next day it is due. */
 	nextDue?: string | null;
+	/** And the Variant due then, for a habit with more than one. */
+	nextVariant?: string | null;
 	name: string;
 	occurrence: {
 		id: string;
 		status: string;
 		variantName: string | null;
 		slotCount: number;
+		fieldCount: number;
 		level: Level | null;
 		/** Logged on a day it wasn't due: shown, never counted. */
 		extra: boolean;
@@ -821,6 +832,11 @@ export interface TodayItem {
 	progression: { hits: number; by: number; unit: 'percent' | 'steps'; changes: string[] } | null;
 	/** Started on the log screen and saved, not finished yet. */
 	inProgress: boolean;
+	countsAlready: boolean;
+	/** Started early today (a resting rotation's next Variant) with nothing logged: Not today takes it back. */
+	startedEarly: boolean;
+	/** A habit done some times a week: how many, for "2 of 5 done this week". */
+	perWeek: number | null;
 	/** "Same as last time" is the usual way to log it (see canRepeat). */
 	canRepeat: boolean;
 	areaId: string | null;
@@ -897,7 +913,7 @@ export function loadToday(accountId: string, today: string, now = today) {
 		.select()
 		.from(habit)
 		.where(and(eq(habit.accountId, accountId), eq(habit.archived, false)))
-		.orderBy(asc(habit.sortOrder), asc(habit.name))
+		.orderBy(asc(habit.sortOrder), asc(byName))
 		.all();
 	/** On a past day, habits set up later than it: they can be started from that day. */
 	const later = past ? all.filter((h) => h.startDate > today).map((h) => ({ habitId: h.id, name: h.name })) : [];
@@ -1039,6 +1055,8 @@ export function loadToday(accountId: string, today: string, now = today) {
 		const counted = counts(h);
 		const st = counted ? streak(marks, rule, { minimumCounts: h.minimumCounts, today }) : null;
 		const anchor = h.cue?.afterHabitId ? habits.find((x) => x.id === h.cue?.afterHabitId) : null;
+		const weekPlan = schedule ? planOn(schedule as Schedule, today) : null;
+		const inProgress = !!occ && occ.status === 'due' && !!db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, occ.id)).get();
 
 		const item: TodayItem = {
 			habitId: h.id,
@@ -1051,6 +1069,15 @@ export function loadToday(accountId: string, today: string, now = today) {
 						slotCount: occ.variantId
 							? db.select({ id: slot.id }).from(slot).where(eq(slot.variantId, occ.variantId)).all()
 									.length
+							: 0,
+						/** Fields its Variant's fixed Tasks log: one is a number to add to, more make a whole log to open. */
+						fieldCount: occ.variantId
+							? db
+									.select({ id: metric.id })
+									.from(slot)
+									.innerJoin(metric, eq(metric.taskId, slot.taskId))
+									.where(and(eq(slot.variantId, occ.variantId), eq(metric.archived, false)))
+									.all().length
 							: 0,
 						level: occ.level ?? null,
 						extra: occ.extra,
@@ -1096,10 +1123,11 @@ export function loadToday(accountId: string, today: string, now = today) {
 						}
 					: null,
 			progression: past ? null : progressionFor(h.progression, marks, h.progressionFrom, variants.map((v) => v.id)),
-			inProgress:
-				!!occ &&
-				occ.status === 'due' &&
-				!!db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, occ.id)).get(),
+			inProgress,
+			// Logged short of the target but enough for the habit's rule: the day counts when it ends, as a Finish now would.
+			countsAlready: inProgress && verdictsFor([occ!.id]).get(occ!.id) === 'counts',
+			startedEarly: !past && !!occ && occ.status !== 'done' && !inProgress && startedEarlyOn(accountId, h.id, today),
+			perWeek: weekPlan?.kind === 'frequency' && weekPlan.period === 'week' ? weekPlan.times : null,
 			canRepeat: canRepeat(h.id, { id: occ?.id ?? null, date: today, variantId: occ?.variantId ?? null }),
 			areaId: h.areaId,
 			pausedUntil: pauseOn(allPauses, h.id, today)?.end ?? null,
@@ -1131,7 +1159,9 @@ export function loadToday(accountId: string, today: string, now = today) {
 			const early = nextEarly(h.id, schedule, today);
 			const v = variants.find((x) => x.id === early);
 			item.earlyVariant = v ? { id: v.id, name: v.name } : null;
-			item.nextDue = nextDue(h.id, schedule, today);
+			const next = nextDueOf(h.id, schedule, today);
+			item.nextDue = next?.date ?? null;
+			item.nextVariant = next && variants.length > 1 ? (variants.find((x) => x.id === next.variantId)?.name ?? null) : null;
 			resting.push(item);
 		}
 	}
@@ -1177,6 +1207,9 @@ function targetEntries(
 	if (single.length) out.push({ ...Object.fromEntries(single.map((m) => [m.id, targets[m.id]])), _summary: true });
 	return out;
 }
+
+/** A Slot that picks its Task each day by a rule (auto-filled), not one fixed Task. */
+const autoFilled = (tx: Tx, slotId: string) => !!tx.select({ id: slot.id }).from(slot).where(and(eq(slot.id, slotId), isNull(slot.taskId))).get();
 
 function slotsOf(occ: typeof occurrence.$inferSelect) {
 	const slots = occ.variantId
@@ -1246,7 +1279,7 @@ export function loadPrep(accountId: string, today: string): PrepItem[] {
 		.select()
 		.from(habit)
 		.where(and(eq(habit.accountId, accountId), eq(habit.archived, false), eq(habit.direction, 'build')))
-		.orderBy(asc(habit.sortOrder), asc(habit.name))
+		.orderBy(asc(habit.sortOrder), asc(byName))
 		.all()
 		.filter((h) => h.prep?.length && h.schedule);
 	const out: PrepItem[] = [];
@@ -1367,7 +1400,12 @@ export function quickDone(occurrenceId: string, level: Level | null): 'done' | '
 		for (const p of positions) {
 			const add = (values: Record<string, unknown>) =>
 				tx.insert(entry).values({ id: randomUUID(), occurrenceId: occ.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
-			for (const values of targetEntries(tx, p, p.taskId, level, own)) add(values);
+			let rows = targetEntries(tx, p, p.taskId, level, own);
+			// An auto-filled Slot has no targets: the day's pick logs what it did last time, as Same as last would,
+			// rather than drop out of the log while the day counts as done.
+			if (!rows.length && !own && !Object.keys(p.targets ?? {}).length && p.partId === null && autoFilled(tx, p.slotId))
+				rows = lastEntries(p.taskId, occ.id, p.path, { earlierOnly: true }) as Record<string, unknown>[];
+			for (const values of rows) add(values);
 			if (isTickOnly(tx, p)) add({ done: true });
 		}
 		tx.update(occurrence)

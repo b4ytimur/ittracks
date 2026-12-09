@@ -24,7 +24,7 @@
 	import { dismiss, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { enhance } from '#lib/enhance.ts';
 	import { deleteHere, goneAt } from '#lib/undelete.ts';
-	import { noteDefaults, rowWords, type MetricForm, type TaskForm } from '#lib/forms.ts';
+	import { noteDefaults, rowWords, sameDayFor, type MetricForm, type TaskForm } from '#lib/forms.ts';
 	import { TASK_CHILDREN, takeAddedElsewhere } from '#lib/child-sets.ts';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import OptionList from '#lib/OptionList.svelte';
@@ -112,6 +112,17 @@
 	/** Sets on this Task repeat what's inside it, unless it has fields of its own logged per set. */
 	const roundsHere = $derived(t.parts.length > 0 && !t.metrics.some((m) => m.repeats));
 	const savedMetric = (id: string) => data.task.metrics.find((x) => x.id === id) ?? data.archivedFields.find((x) => x.id === id);
+	/** New fields whose "A second quick log the same day" was picked by hand: the rest follow their name and unit. */
+	const sameDayPicked = new Set<string>();
+	/** New fields whose "Start with" was picked by hand: a text field otherwise starts blank (a link is never yesterday's). */
+	const prefillPicked = new Set<string>();
+	$effect(() => {
+		for (const m of t.metrics) {
+			if (savedMetric(m.id)) continue;
+			if (!sameDayPicked.has(m.id) && !m.repeats) m.sameDay = sameDayFor(m);
+			if (!prefillPicked.has(m.id) && m.type === 'text') m.prefill = 'blank';
+		}
+	});
 	/** May this field switch to `type` now? Logged numbers can only become another kind of number. */
 	const typeOk = (m: MetricForm, type: string) => {
 		const was = savedMetric(m.id);
@@ -917,7 +928,7 @@
 						<!-- Rule T3: a quick log or the AI logging it a second time in a day. -->
 						<label
 							>A second quick log the same day
-							<select bind:value={m.sameDay}>
+							<select bind:value={m.sameDay} onchange={() => sameDayPicked.add(m.id)}>
 								<option value="add">Adds to it, like {ex('addsUp')}</option>
 								<option value="replace">Replaces it, like {ex('replaces')}</option>
 							</select>
@@ -930,7 +941,7 @@
 					{:else}
 						<label class="grow"
 							>Start with
-							<select bind:value={m.prefill}>
+							<select bind:value={m.prefill} onchange={() => prefillPicked.add(m.id)}>
 								<option value="last">Last time's value</option>
 								<option value="target" disabled={!isNumeric(m)}>The target{isNumeric(m) ? '' : ' (numbers only)'}</option>
 								<option value="blank">Blank</option>

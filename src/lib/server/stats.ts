@@ -344,10 +344,19 @@ function bestOf(P: Prepared, taskId: string): string | null {
 			}
 		return top ? `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(top.v)}${first.unit ? ` ${first.unit}` : ''} × ${top.times}` : null;
 	}
-	const m = (P.metricsByTask.get(taskId) ?? []).find((x) => !x.repeats && ['number', 'duration', 'count'].includes(x.type));
+	const numbers = (P.metricsByTask.get(taskId) ?? []).filter((x) => !x.repeats && ['number', 'duration', 'count'].includes(x.type));
+	const m = numbers[0];
 	if (!m) return null;
-	const vs = logs.flatMap((l) => singleRows(l).map((row) => Number(row[m.id]))).filter((v) => Number.isFinite(v) && v > 0);
+	// Where less is better the best is the lowest, and a logged 0 (no cigarettes) is the best there is.
+	const less = m.better === 'less';
+	const vs = logs
+		.flatMap((l) => singleRows(l).map((row) => row[m.id]))
+		.filter((v) => v !== '' && v !== null && v !== undefined)
+		.map(Number)
+		.filter((v) => Number.isFinite(v) && (less ? v >= 0 : v > 0));
 	if (!vs.length) return null;
-	const best = Math.max(...vs);
-	return `${formatValue(best, m.type === 'duration' ? (m.unit || 'min') : (m.unit ?? ''), m.type === 'duration' && (!m.unit || m.unit === 'min') ? 'duration' : 'number')} ${m.name.toLowerCase()}`;
+	const best = less ? Math.min(...vs) : Math.max(...vs);
+	const text = formatValue(best, m.type === 'duration' ? (m.unit || 'min') : (m.unit ?? ''), m.type === 'duration' && (!m.unit || m.unit === 'min') ? 'duration' : 'number');
+	// The field's name only tells which of several numbers it is ("142 mmHg top"); alone it repeats the unit ("2 cigarettes cigarettes").
+	return numbers.length > 1 && !text.toLowerCase().includes(m.name.toLowerCase()) ? `${text} ${m.name.toLowerCase()}` : text;
 }

@@ -13,6 +13,7 @@ import type { ScheduleForm } from '#lib/forms.ts';
 import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { ActionError, canSeeHabit, type Actor } from './actor';
+import { byName } from '../db/order';
 
 export type HabitRow = typeof habit.$inferSelect;
 export type OccRow = typeof occurrence.$inferSelect;
@@ -23,7 +24,7 @@ export function visibleHabits(actor: Actor, opts: { archived?: boolean } = {}): 
 		.select()
 		.from(habit)
 		.where(and(eq(habit.accountId, actor.accountId), opts.archived ? undefined : eq(habit.archived, false)))
-		.orderBy(asc(habit.archived), asc(habit.sortOrder), asc(habit.name))
+		.orderBy(asc(habit.archived), asc(habit.sortOrder), asc(byName))
 		.all()
 		.filter((h) => canSeeHabit(actor, h.id));
 }
