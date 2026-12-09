@@ -9,7 +9,7 @@ import { WINDOW_MIN } from './shell-config.js';
 /** @typedef {import('./shell-config.js').WindowState} WindowState */
 
 /** The page's fill in each theme: tokens.css's --surface-page, kept equal by tokens.test.ts. */
-export const PAGE_FILL = { light: '#fafaf9', dark: '#0c0a09' };
+export const PAGE_FILL = { light: '#fafaf9', dark: '#000000' };
 const fill = () => (nativeTheme.shouldUseDarkColors ? PAGE_FILL.dark : PAGE_FILL.light);
 
 /** The page shown while the server starts: no script, nothing loaded from anywhere. @param {string} name */
