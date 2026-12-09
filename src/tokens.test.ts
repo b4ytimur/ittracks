@@ -80,3 +80,23 @@ it('no --shadow-* is none', () => {
 	expect(shadows.length).toBeGreaterThan(0);
 	expect(shadows.filter((d) => layers(d.value).some((l) => /^none$/i.test(l))).map((d) => `${d.where} ${d.prop}: ${d.value}`)).toEqual([]);
 });
+
+// The desktop window and its Starting page open on the page's fill (desktop/window.js), so a dark system never sees a white
+// or grey frame before the app paints. Its two colours are --surface-page's, light and dark, and it names no other colour.
+it("the desktop window opens on --surface-page's two values", () => {
+	const page = (dark: boolean) =>
+		tokenRules
+			.filter((r) => r.preludes.at(-1) === ':root' && (dark ? r.preludes.some((p) => /prefers-color-scheme\s*:\s*dark\b/i.test(p)) : r.preludes.length === 1))
+			.flatMap((r) => r.decls)
+			.findLast((d) => d.prop === '--surface-page')
+			?.value.toLowerCase();
+	const js = readFileSync('desktop/window.js', 'utf8');
+	const fill = /\bPAGE_FILL\s*=\s*\{\s*light:\s*'(#[\da-f]+)',\s*dark:\s*'(#[\da-f]+)'\s*\}/i.exec(js);
+	expect(fill, 'window.js sets PAGE_FILL = { light, dark }').not.toBeNull();
+	expect({ light: fill![1].toLowerCase(), dark: fill![2].toLowerCase() }).toEqual({ light: page(false), dark: page(true) });
+	const code = js.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''); // a comment may name a colour in words
+	expect([...code.matchAll(/#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|color)\(|\b(?:Canvas|white|black)\b/gi)].map((m) => m[0]), 'its only colours are PAGE_FILL').toEqual([fill![1], fill![2]]);
+	expect(js).toMatch(/backgroundColor:\s*fill\(\)/);
+	expect(js).toMatch(/background:\$\{PAGE_FILL\.light\}/);
+	expect(js).toMatch(/@media \(prefers-color-scheme:dark\)\{body\{background:\$\{PAGE_FILL\.dark\}\}\}/);
+});
