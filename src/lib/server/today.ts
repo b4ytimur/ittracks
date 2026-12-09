@@ -1155,17 +1155,19 @@ export function loadToday(accountId: string, today: string, now = today) {
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/** Entries that log a Slot's targets at a level (falling back to Target). */
+/**
+ * Entries that log a Slot's targets at a level (falling back to Target). `own`: at the Minimum, only the fields the
+ * level gives a number to are logged, so a short day never holds a full day's numbers.
+ */
 function targetEntries(
 	tx: Tx,
 	s: Pick<Position, 'sets' | 'targets' | 'minTargets' | 'stretchTargets'>,
 	taskId: string,
-	level: Level | null
+	level: Level | null,
+	own = false
 ): Record<string, unknown>[] {
-	const targets = {
-		...(s.targets ?? {}),
-		...((level === 'minimum' ? s.minTargets : level === 'stretch' ? s.stretchTargets : null) ?? {})
-	};
+	const atLevel = (level === 'minimum' ? s.minTargets : level === 'stretch' ? s.stretchTargets : null) ?? {};
+	const targets = own ? atLevel : { ...(s.targets ?? {}), ...atLevel };
 	const metrics = tx.select().from(metric).where(and(eq(metric.taskId, taskId), eq(metric.archived, false))).all();
 	const repeating = metrics.filter((m) => m.repeats && targets[m.id] !== undefined);
 	const single = metrics.filter((m) => !m.repeats && targets[m.id] !== undefined);
@@ -1325,6 +1327,28 @@ function isTickOnly(tx: Tx, p: Pick<Position, 'taskId' | 'kids'>): boolean {
 	return !p.kids && !tx.select({ id: metric.id }).from(metric).where(and(eq(metric.taskId, p.taskId), eq(metric.archived, false))).get();
 }
 
+/**
+ * A log keeps the plan it had when its Slots changed later (keepGoals). A Minimum or Stretch set after that isn't in
+ * the kept plan, so logging that level takes the level's numbers from the Slot as it is now; its Target stays as kept.
+ */
+function levelsNow(tx: Tx, occ: typeof occurrence.$inferSelect, positions: Position[], level: Level | null): Position[] {
+	if (!occ.goals || (level !== 'minimum' && level !== 'stretch')) return positions;
+	const key = level === 'minimum' ? 'minTargets' : 'stretchTargets';
+	const now = new Map(
+		tx
+			.select()
+			.from(slot)
+			.where(inArray(slot.id, [...new Set(positions.map((p) => p.slotId))]))
+			.all()
+			.map((s) => [s.id, s])
+	);
+	return positions.map((p) => {
+		const s = now.get(p.slotId);
+		if (p.depth > 0 || Object.keys(p[key] ?? {}).length || !s?.[key] || !Object.keys(s[key]).length) return p;
+		return { ...p, [key]: s[key] };
+	});
+}
+
 /** One tap: done at a level with its targets. Returns 'needsInput' when a required field is still empty. */
 export function quickDone(occurrenceId: string, level: Level | null): 'done' | 'needsInput' | 'gone' {
 	ensurePicks(occurrenceId);
@@ -1334,12 +1358,16 @@ export function quickDone(occurrenceId: string, level: Level | null): 'done' | '
 		// One tap logs that level's targets, replacing anything an earlier tap or log left behind.
 		tx.delete(entry).where(eq(entry.occurrenceId, occ.id)).run();
 		let order = 0;
+		const positions = levelsNow(tx, occ, positionsOf(occ, { q: tx }), level);
+		// At the Minimum, when any field has a Minimum number, the others are left empty rather than given their Target:
+		// nothing is logged that wasn't the plan for a short day. With no Minimum number anywhere, the level is a label.
+		const own = level === 'minimum' && positions.some((p) => Object.keys(p.minTargets ?? {}).length > 0);
 		// Every place in the log, parts and rounds included. "Done" means every step: a Yes or
 		// no Task and each step inside a Task is ticked.
-		for (const p of positionsOf(occ, { q: tx })) {
+		for (const p of positions) {
 			const add = (values: Record<string, unknown>) =>
 				tx.insert(entry).values({ id: randomUUID(), occurrenceId: occ.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
-			for (const values of targetEntries(tx, p, p.taskId, level)) add(values);
+			for (const values of targetEntries(tx, p, p.taskId, level, own)) add(values);
 			if (isTickOnly(tx, p)) add({ done: true });
 		}
 		tx.update(occurrence)
@@ -1420,12 +1448,16 @@ export function canRepeat(habitId: string, day: { id: string | null; date: strin
  * auto-filled Slot used. Places are matched by Task and how many times it came before, so
  * round 2 of a Circuit copies round 2. A place that log left empty stays empty: nothing is
  * made up. A place that log didn't have takes its Task's own last log from before this day,
- * then the targets. Fields set to start blank are never copied. Places already logged
- * here are kept as they are, so a half-done workout only gets the rest filled in.
+ * then the targets. With no log of this Variant to copy, a place this Variant gives targets to
+ * takes its targets, never another Variant's numbers. Fields set to start blank are never copied. Places already logged
+ * here are kept as they are, so a half-done workout only gets the rest filled in. On such a log
+ * a step or Yes or no Task left unticked stays unticked: copying a tick would say it was done
+ * (an evening dose ticked in the morning); numbers are what "the rest as last time" fills.
  * Returns 'needsInput', with the Occurrence back to due, when a required field is still empty
- * or a Task got nothing to log, so the quick log can ask for it.
+ * or a Task got nothing to log, so the quick log can ask for it. `added` collects the ids of
+ * the entries it wrote, so an Undo can take away exactly those.
  */
-export function sameAsLast(occurrenceId: string): 'done' | 'needsInput' | 'gone' {
+export function sameAsLast(occurrenceId: string, added: string[] = []): 'done' | 'needsInput' | 'gone' {
 	ensurePicks(occurrenceId);
 	let occ = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!occ) return 'gone';
@@ -1467,6 +1499,8 @@ export function sameAsLast(occurrenceId: string): 'done' | 'needsInput' | 'gone'
 			.all();
 		const positions = positionsOf(occ!, { q: tx });
 		const here = place(positions, have).at;
+		const started = have.length > 0;
+		const sameVariant = !!source && source.variantId === occ!.variantId;
 		// The places of that log, by Task and how many times the Task came before.
 		const keyed = (ps: Position[]) => {
 			const n = new Map<string, number>();
@@ -1483,14 +1517,20 @@ export function sameAsLast(occurrenceId: string): 'done' | 'needsInput' | 'gone'
 		for (const { p, key } of keyed(positions)) {
 			// Logged here already: kept, never filled a second time.
 			if (here.get(p.path)?.length) continue;
-			const add = (values: Values) =>
-				tx.insert(entry).values({ id: randomUUID(), occurrenceId: occ!.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
+			const add = (values: Values) => {
+				const id = randomUUID();
+				tx.insert(entry).values({ id, occurrenceId: occ!.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
+				added.push(id);
+			};
 			// From the one log above. A place it had stays as it left it, empty too; a place it
 			// didn't have falls back to its Task's own last log from before this day, then its targets.
-			const had = inSource.get(key);
-			const prev = had ?? lastEntries(p.taskId, occ!.id, p.path, { earlierOnly: true });
+			// Another Variant's log (a new phase's first day, the other day of a rotation) doesn't copy into a place
+			// this plan gives targets to: those are what this Variant aims for, not what the other one did.
+			const planned = !sameVariant && Object.keys(p.targets ?? {}).length > 0;
+			const had = planned ? undefined : inSource.get(key);
+			const prev = planned ? [] : (had ?? lastEntries(p.taskId, occ!.id, p.path, { earlierOnly: true }));
 			if (isTickOnly(tx, p)) {
-				if (prev.some(isTick)) add({ done: true });
+				if (prev.some(isTick) && !started) add({ done: true });
 				continue;
 			}
 			const blank = blankMetricIds(tx, p.taskId);
@@ -1519,10 +1559,14 @@ export function sameAsLast(occurrenceId: string): 'done' | 'needsInput' | 'gone'
 	return needsInput(occ.id) ? 'needsInput' : 'done';
 }
 
-/** Put a finished or skipped Occurrence back to due. `clear` also removes its Entries (undoing a one-tap log). */
-export function reopen(occurrenceId: string, clear: boolean) {
+/**
+ * Put a finished or skipped Occurrence back to due. `clear` also removes its Entries (undoing a one-tap log); `drop`
+ * removes only these (what Fill the rest wrote into a log that had something already).
+ */
+export function reopen(occurrenceId: string, clear: boolean, drop: string[] = []) {
 	db.transaction((tx) => {
 		if (clear) tx.delete(entry).where(eq(entry.occurrenceId, occurrenceId)).run();
+		else if (drop.length) tx.delete(entry).where(and(eq(entry.occurrenceId, occurrenceId), inArray(entry.id, drop))).run();
 		tx.update(occurrence)
 			.set({ status: 'due', finishedAt: null, level: null })
 			.where(eq(occurrence.id, occurrenceId))

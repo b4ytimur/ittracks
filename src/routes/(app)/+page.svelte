@@ -2,7 +2,7 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { queueable } from '#lib/queueable.ts';
 	import { undoShows } from '#lib/echo.ts';
-	import { band, dismiss, dismissAbout, hold, keptAs, release, runAction, showError, showToast, undoWith, viewStep } from '#lib/toast.svelte.ts';
+	import { announce, band, dismiss, dismissAbout, hold, keptAs, release, runAction, showError, showToast, undoWith, viewStep } from '#lib/toast.svelte.ts';
 	import type { ActionResult, SubmitFunction } from '$app/forms';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
@@ -100,6 +100,7 @@
 				(async () => {
 					if (!(await undo())) return void showError(`Not undone: the server didn’t answer, so ${item?.name ?? 'it'} is still logged.`);
 					if (entry) dismiss(entry);
+					announce(`Undone. ${item?.name ?? 'It'} is open again.`);
 					// Due again before it loses its hold, so the row never leaves the list (focus stays its own).
 					await refreshAll();
 					just.delete(habitId);
@@ -501,10 +502,12 @@
 		const items = shownBuild
 			.filter((b) => !sunk.has(b.habitId))
 			.map((b) => {
-				const kids = b.group && !b.group.routine ? kidsOf(b.habitId).map((k) => ({ id: k.habitId, ...timeOf(k), done: settled(k) })) : undefined;
-				// A routine is done in one go: it stands at its own time, else at its first habit's.
+				// A routine with a time of its own is done in one go, at that time. Without one, its habits stand at their own
+				// times as a group's do (a roster that runs across the day), and a habit with no time at the first habit's.
 				const own = timeOf(b);
-				const first = !own.clock && b.group?.routine ? kidsOf(b.habitId).map((k) => timeOf(k)).find((t) => t.clock) : undefined;
+				const loose = !!b.group?.routine && !own.clock;
+				const kids = b.group && (!b.group.routine || loose) ? kidsOf(b.habitId).map((k) => ({ id: k.habitId, ...timeOf(k), done: settled(k) })) : undefined;
+				const first = loose ? kidsOf(b.habitId).map((k) => timeOf(k)).find((t) => t.clock) : undefined;
 				return { ...b, id: b.habitId, ...(first ?? own), kids };
 			});
 		const t = timeline(items, data.past ? lastMinute(data.dayStart) : now, data.dayStart, view.done !== 'keep');
@@ -789,8 +792,12 @@
 				? (['minimum', 'target', 'stretch'] as const).map((l) => ({ label: levelName[l], value: item.levels![l], action: post, fields: { ...fields, level: l }, submit: log }))
 				: [];
 		const rest = [...variants, ...levels, ...details, '-' as const, skip];
-		if (item.progress?.kind === 'amount' && !pending[o.id])
-			return { act: { label: stepLabel(item.progress), action: '?/plus', fields, submit: plus(o.id, item.name) }, ways: rest };
+		if (item.progress?.kind === 'amount' && !pending[o.id]) {
+			const step: Way = { label: stepLabel(item.progress), action: '?/plus', fields, submit: plus(o.id, item.name) };
+			// One-tap Done logs the whole target in one press, and the step waits in ⋯.
+			if (item.quickDone && o.slotCount) return { act: { label: 'Done', action: '?/quick', fields, submit: log }, ways: [step, ...rest] };
+			return { act: step, ways: rest };
+		}
 		if (o.slotCount) {
 			const usual = usualWay(item);
 			if (usual === 'resume') return { act: { label: 'Resume', href: `/log/${o.id}` }, ways: [...note, ...(note.length ? ['-' as const] : []), skip] };

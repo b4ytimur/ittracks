@@ -158,5 +158,5 @@ export function startOutbox(accountId: string, onSent: (n: number) => void) {
 	};
 }
 
-/** Is this error what fetch throws when there is no connection? */
-export const isOffline = (e: unknown) => !online() || e instanceof TypeError;
+/** No answer: offline, a fetch that failed, or an error the page's hook marked as one that got no answer. */
+export const isOffline = (e: unknown) => !online() || e instanceof TypeError || (!!e && typeof e === 'object' && (e as App.Error).unanswered === true);

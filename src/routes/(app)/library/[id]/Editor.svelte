@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keepEnter } from '#lib/keep-enter.ts';
 	import { ex, exList, turnNow } from '#lib/turn.svelte.ts';
 	import { pick as turnPick } from '#lib/examples.ts';
 	import { TASK_REST_LINES } from '#lib/hints/task.ts';
@@ -658,15 +659,6 @@
 	/** Several named fields on a saved Task not made from a type, and no type of one's own yet: worth saving as one. */
 	const typeWorth = $derived(!data.isNew && !typeKey && t.metrics.filter((m) => m.name.trim()).length >= 2 && !mineTypes.length);
 
-	/** Enter in a box of the new Task's form goes no further than the box: Save task is pressed, never reached by Enter. */
-	function keepEnter(form: HTMLFormElement) {
-		const stop = (e: KeyboardEvent) => {
-			const el = e.target as HTMLElement;
-			if (e.key === 'Enter' && el instanceof HTMLInputElement && !['submit', 'button', 'checkbox', 'radio'].includes(el.type)) e.preventDefault();
-		};
-		form.addEventListener('keydown', stop);
-		return () => form.removeEventListener('keydown', stop);
-	}
 </script>
 
 <svelte:head><title>{data.isNew ? 'New task' : t.name} · ittracks</title></svelte:head>

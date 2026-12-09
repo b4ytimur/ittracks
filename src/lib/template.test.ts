@@ -547,8 +547,24 @@ describe('habits inside a habit (version 8)', () => {
 	});
 
 	it('sets a number answer in the Slots of the habits inside', () => {
-		const asked: TemplateFile = { ...file, questions: [{ kind: 'number', key: 'w', label: 'Bench weight', unit: 'kg', default: 60, metrics: ['t1m1'], scale: false }] };
+		const asked: TemplateFile = { ...file, questions: [{ kind: 'number', key: 'w', label: 'Bench weight', unit: 'kg', default: 60, metrics: ['t1m1'], scale: false, leave: [] }] };
 		expect(applyAnswers(asked, { w: 40 }).children[2].variants[0].slots[0].targets).toEqual({ t1m1: 40, t1m2: 8 });
+	});
+
+	it("keeps how far apart the plans inside start, moved to the plan's start (round 6)", () => {
+		// A roster from Nov 2 with a recovery rotation from Nov 3, and a habit added on its own two months later.
+		const rot = (variantId: string, start: string) => ({ kind: 'interval', every: 14, start, variantId });
+		const roster: TemplateFile = {
+			...file,
+			habit: { ...file.habit, schedule: rot('v1', '2026-11-02') },
+			children: [
+				{ ...file.children[0], schedule: rot('v1', '2026-11-03'), parent: null },
+				{ ...file.children[1], schedule: rot('v1', '2027-01-10'), parent: null }
+			]
+		};
+		const { habit, children } = fromTemplate(roster, '2026-12-01', undefined, '2026-12-02');
+		const startOf = (h: HabitForm) => (h.schedule as { start: string }).start;
+		expect([startOf(habit), startOf(children[0].habit), startOf(children[1].habit)]).toEqual(['2026-12-02', '2026-12-03', '2026-12-02']);
 	});
 
 	it('reads a file from before version 8 as one habit with nothing inside', () => {
@@ -568,11 +584,33 @@ describe('checking a file before adding it', () => {
 		expect(why('nope')).toMatch(/isn’t JSON/);
 		expect(why('{}')).toMatch(/isn’t an ittracks template/);
 		expect(why(JSON.stringify({ tables: {}, username: 'x' }))).toMatch(/whole backup/);
-		expect(why(JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION + 1 }))).toMatch(/newer ittracks \(version 13/);
+		expect(why(JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION + 1 }))).toMatch(/newer ittracks \(version 14/);
 		expect(why(JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION, name: 'x', habit: {} }))).toMatch(/broken at habit/);
 		expect(why('x'.repeat(1_000_001))).toMatch(/too large/);
 	});
 	it('reads what the Gallery ships', () => {
 		for (const i of listGallery()) expect(checkTemplate(JSON.stringify(i.template)).ok).toBe(true);
+	});
+});
+
+describe('a starting number that leaves a Variant as it is (round 6)', () => {
+	it('scales the other Variants in proportion and keeps the race day', () => {
+		const [W1, RACE] = ['00000000-0000-4000-8000-000000000031', '00000000-0000-4000-8000-000000000032'];
+		const longRun = habitForm.parse({
+			name: 'Long run',
+			direction: 'build',
+			startDate: '2026-11-01',
+			variants: [
+				{ id: W1, name: 'W1', slots: [{ id: S1, taskId: T1, fillRule: null, sets: null, targets: { [M1]: 8 } }] },
+				{ id: RACE, name: 'Race', slots: [{ id: S2, taskId: T1, fillRule: null, sets: null, targets: { [M1]: 21.1 } }] }
+			],
+			schedule: { kind: 'weekly', days: { '6': W1 } }
+		});
+		const tpl = toTemplate(longRun, new Map([[T1, bench]]), {}, { questions: [{ kind: 'number', key: 'n1', label: 'Distance', unit: 'km', default: 8, metrics: [M1], scale: true, leave: [RACE] }] });
+		const file = templateFile.parse(JSON.parse(JSON.stringify(tpl)));
+		const q = file.questions[0];
+		expect(q.kind === 'number' && q.leave).toEqual(['v2']);
+		const out = applyAnswers(file, { n1: 10 });
+		expect(out.habit.variants.map((v) => Object.values(v.slots[0].targets)[0])).toEqual([10, 21.1]);
 	});
 });

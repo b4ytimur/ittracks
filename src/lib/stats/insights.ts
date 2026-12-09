@@ -207,6 +207,16 @@ const per = (u: Unit, bucket: string) => (u.kind === 'percent' ? '' : ` a ${buck
 /** "Sep 9 to Dec 7", with the years once the two are in different ones. */
 const yearDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const span = (from: string, to: string) => (from.slice(0, 4) === to.slice(0, 4) ? `${shortDay(from)} to ${shortDay(to)}` : `${yearDay(from)} to ${yearDay(to)}`);
+/** The days an answer rests on, from its first value to its last, or the range when it has none. */
+const dataSpan = (r: { from: string; to: string; dataFrom?: string | null; dataTo?: string | null }) => span(r.dataFrom ?? r.from, r.dataTo ?? r.to);
+/**
+ * What one value is: a day (or week) with a log, or for slips every day the habit was tracked, a clean one counting
+ * as 0. A skipped or missed day has no log, so it isn't a value.
+ */
+const counted = (m: Pick<InsightMeasure, 'spec'>, bucket = 'day') =>
+	m.spec.source === 'slips'
+		? { one: `${bucket} tracked`, many: `${bucket}s tracked`, have: 'were tracked' }
+		: { one: `${bucket} with a log`, many: `${bucket}s with a log`, have: 'have a log' };
 
 /** How likely chance alone gives a result this clear. */
 export function chanceWords(p: number | null | undefined): string {
@@ -229,6 +239,8 @@ export interface TrendResult {
 	bucket: string;
 	from: string;
 	to: string;
+	dataFrom?: string | null;
+	dataTo?: string | null;
 	leastSquares: { slope: number | null; p: number | null } | null;
 	mannKendall: { p: number | null } | null;
 	changePoint: { from: string; before: { mean: number | null }; after: { mean: number | null }; p: number | null } | null;
@@ -238,12 +250,13 @@ export interface TrendResult {
 }
 
 /** Is it going up or down: the slope per day or week, called clear only when both trend tests agree (as the reading does). */
-export function trendWords(m: Pick<InsightMeasure, 'subject'>, r: TrendResult, u: Unit, days: Span): Answer {
+export function trendWords(m: Pick<InsightMeasure, 'subject' | 'spec'>, r: TrendResult, u: Unit, days: Span): Answer {
 	const over = `over the ${SPANS[days].toLowerCase()}`;
-	const base = `Based on ${plural(r.n, `${r.bucket} with a log`, `${r.bucket}s with a log`)}, ${span(r.from, r.to)}.`;
+	const w = counted(m, r.bucket);
+	const base = `Based on ${plural(r.n, w.one, w.many)}, ${dataSpan(r)}.`;
 	const out = { numbers: r.reading, methods: r.methods, base };
 	if (!r.leastSquares || !r.mannKendall || r.leastSquares.slope === null)
-		return { ...out, said: `Not enough ${r.bucket}s with a log to tell (${r.n}). Pick a longer range, or ask again after logging a while longer.`, sure: chanceWords(null), mind: [], empty: true };
+		return { ...out, said: `Not enough ${w.many} to tell (${r.n}). Pick a longer range, or ask again after logging a while longer.`, sure: chanceWords(null), mind: [], empty: true };
 	const slope = r.leastSquares.slope;
 	const p = Math.max(r.leastSquares.p ?? 1, r.mannKendall.p ?? 1);
 	const clear = p < 0.05 && slope !== 0;
@@ -256,8 +269,8 @@ export function trendWords(m: Pick<InsightMeasure, 'subject'>, r: TrendResult, u
 	const sure = clear ? chance : !slope ? 'Nothing moved in this range.' : `The slight lean ${slope > 0 ? 'up' : 'down'} (${by}) ${chance.charAt(0).toLowerCase()}${chance.slice(1)}`;
 	const of = r.bucket === 'week' ? Math.ceil((daysBetween(r.from, r.to) + 1) / 7) : daysBetween(r.from, r.to) + 1;
 	const mind = [
-		...cautions(r.n, `${r.bucket} with a log`, `${r.bucket}s with a log`),
-		...(of > 0 && r.n / of < 0.6 ? [`Only ${r.n} of the ${of} ${r.bucket}s in this range have a log; what happened in the gaps isn’t counted.`] : []),
+		...cautions(r.n, w.one, w.many),
+		...(of > 0 && r.n / of < 0.6 ? [`Only ${r.n} of the ${of} ${r.bucket}s in this range ${w.have}; what happened in the gaps isn’t counted.`] : []),
 		...((r.residualLag1 ?? 0) > 0.3 ? [`One ${r.bucket} follows on from the last, so this looks a little surer than it is.${r.bucket === 'day' ? ' A range of 6 months or a year reads per week, which helps.' : ''}`] : []),
 		'A trend says what happened, not what comes next.'
 	];
@@ -269,6 +282,8 @@ export interface GroupsResult {
 	by: string;
 	from: string;
 	to: string;
+	dataFrom?: string | null;
+	dataTo?: string | null;
 	groups: { label: string; n: number; mean: number | null; vsRest: { pHolm: number | null } }[];
 	kruskalWallis: { p: number | null } | null;
 	reading: string;
@@ -279,11 +294,12 @@ const DAY_NAME: Record<string, string> = { Mon: 'Mondays', Tue: 'Tuesdays', Wed:
 const dayName = (l: string) => DAY_NAME[l] ?? l;
 
 /** Which days of the week stand out: the highest and the lowest, and whether the days differ by more than chance. */
-export function daysWords(m: Pick<InsightMeasure, 'subject'>, r: GroupsResult, u: Unit): Answer {
-	const base = `Based on ${plural(r.n, 'day with a log', 'days with a log')}, ${span(r.from, r.to)}.`;
+export function daysWords(m: Pick<InsightMeasure, 'subject' | 'spec'>, r: GroupsResult, u: Unit): Answer {
+	const w = counted(m);
+	const base = `Based on ${plural(r.n, w.one, w.many)}, ${dataSpan(r)}.`;
 	const out = { numbers: r.reading, methods: r.methods, base };
 	const ranked = r.groups.filter((g) => g.mean !== null).sort((x, y) => (y.mean ?? 0) - (x.mean ?? 0));
-	if (ranked.length < 2) return { ...out, said: `Not enough days with a log to compare (${r.n}). Pick a longer range, or ask again after logging a while longer.`, sure: chanceWords(null), mind: [], empty: true };
+	if (ranked.length < 2) return { ...out, said: `Not enough ${w.many} to compare (${r.n}). Pick a longer range, or ask again after logging a while longer.`, sure: chanceWords(null), mind: [], empty: true };
 	const hi = ranked[0];
 	const lo = ranked.at(-1)!;
 	const said =
@@ -303,7 +319,7 @@ export function daysWords(m: Pick<InsightMeasure, 'subject'>, r: GroupsResult, u
 				? chanceWords(null)
 				: `${p < 0.05 ? 'The days differ by more than chance would usually give.' : 'The difference between the days could easily be chance.'}${stand.length ? ` ${cap(stand.join(' and '))} stand${stand.length === 1 && !stand[0].endsWith('s') ? 's' : ''} out from the rest.` : ''}`;
 	const fewest = Math.min(...r.groups.map((g) => g.n));
-	const mind = [...cautions(r.n, 'day with a log', 'days with a log'), ...(fewest < 5 ? [`Some days of the week have fewer than 5 logs, so their numbers are rough.`] : [])];
+	const mind = [...cautions(r.n, w.one, w.many), ...(fewest < 5 ? [`Some days of the week have fewer than 5 logs, so their numbers are rough.`] : [])];
 	return { ...out, said, sure, mind };
 }
 
@@ -367,17 +383,30 @@ export function changeWords(m: Pick<InsightMeasure, 'subject'>, r: CompareResult
 export interface LinkResult {
 	from: string;
 	to: string;
+	dataFrom?: string | null;
+	dataTo?: string | null;
 	bucket: string;
 	lag: number;
 	result: { n: number; pearson: number | null; p: number | null; strength: string; direction: 'up' | 'down' | 'none' };
 	reading: string;
+	/** The paired values, to tell when a yes/no side went the rarer way on only a few days. */
+	pairs?: { a: number; b: number }[];
+}
+
+/** A yes/no side (done 1, missed 0) that went the rarer way on fewer than 5 of the paired days: how many it did. */
+function fewTheOtherWay(xs: number[]): number | null {
+	if (!xs.length || xs.some((x) => x !== 0 && x !== 1)) return null;
+	const ones = xs.filter((x) => x === 1).length;
+	const rare = Math.min(ones, xs.length - ones);
+	return rare < 5 ? rare : null;
 }
 
 /** Does it go with something else: on days with more of the first, does the second come out higher or lower. */
 export function linkWords(a: Pick<InsightMeasure, 'subject' | 'when'>, b: Pick<InsightMeasure, 'subject' | 'went'>, r: LinkResult): Answer {
 	const c = r.result;
 	const later = r.lag ? ` the ${r.bucket} after` : '';
-	const base = `Based on ${plural(c.n, `${r.bucket} with both logged`, `${r.bucket}s with both logged`)}, ${span(r.from, r.to)}.`;
+	const both = { one: `${r.bucket} with a number for both`, many: `${r.bucket}s with a number for both` };
+	const base = `Based on ${plural(c.n, both.one, both.many)}, ${dataSpan(r)}.`;
 	const out = { numbers: r.reading, methods: ['Pearson correlation with a 95% CI (Fisher’s z) and its p-value', 'Spearman rank correlation', 'least-squares line'], base };
 	const mind = ['A link alone doesn’t show that one causes the other: something else can move both.'];
 	if (c.pearson === null)
@@ -385,7 +414,7 @@ export function linkWords(a: Pick<InsightMeasure, 'subject' | 'when'>, b: Pick<I
 			...out,
 			said:
 				c.n < 3
-					? `Not enough ${r.bucket}s with both logged to compare (${c.n}). Pick a longer range, or log both a while longer.`
+					? `Not enough ${both.many} to compare (${c.n}). Pick a longer range, or log both a while longer.`
 					: `One of the two is the same every ${r.bucket} in this range, so nothing moves with it. Pick something that changes from ${r.bucket} to ${r.bucket}.`,
 			sure: chanceWords(null),
 			mind,
@@ -395,7 +424,12 @@ export function linkWords(a: Pick<InsightMeasure, 'subject' | 'when'>, b: Pick<I
 		c.direction === 'none' || c.strength === 'none'
 			? `No clear link between ${a.subject} and ${b.subject}${later}.`
 			: `On ${r.bucket}s ${a.when}, ${b.went(c.direction === 'up')}${later}: a ${c.strength} link.`;
-	return { ...out, said, sure: chanceWords(c.p), mind: [...cautions(c.n, `${r.bucket} with both logged`, `${r.bucket}s with both logged`), ...mind] };
+	const rare = (side: Pick<InsightMeasure, 'subject'>, xs: number[]) => {
+		const k = fewTheOtherWay(xs);
+		return k === null ? [] : [`${cap(side.subject)}: only ${k} of the ${c.n} ${r.bucket}s went the other way, so the link rests on very few.`];
+	};
+	const few = r.pairs ? [...rare(a, r.pairs.map((x) => x.a)), ...rare(b, r.pairs.map((x) => x.b))] : [];
+	return { ...out, said, sure: chanceWords(c.p), mind: [...cautions(c.n, both.one, both.many), ...few, ...mind] };
 }
 
 /** The second thing a first one is compared with when none is picked: something of another kind (a field for a habit,

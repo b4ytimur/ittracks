@@ -14,6 +14,7 @@ import { groupTable, readGroupings, type GroupTable } from '../groupings';
 import { effectiveUnit, STARTER, TIME_BASE, withShownUnits, type UnitTable } from '../units';
 import { parentPath, parsePath, withoutRounds } from '../engine/parts';
 import { meets } from '../engine/progress';
+import { parentOn, type EarlierParent } from '../engine/tree';
 import { optionName, scoresOn, type ChoiceOption, type EarlierScores, type Scores } from '../options';
 import {
 	ADDS_UP,
@@ -41,6 +42,9 @@ export interface DsHabit {
 	areaId: string | null;
 	/** Its Areas before a change: a day counts in the Area it had then (engine/dated.ts). */
 	earlierAreas?: EarlierArea[] | null;
+	/** The habit it sits in, and the ones it sat in before (engine/tree.ts): a group picked reads what its habits log. */
+	parentId?: string | null;
+	earlierParents?: EarlierParent[] | null;
 	startDate: ISODate;
 	archived: boolean;
 	identities: string[];
@@ -567,6 +571,23 @@ export function scope(card: StatCard, P: Prepared, ctx: Ctx) {
 		(!cf.habits.length || cf.habits.includes(h.id)) &&
 		(!bf.identity || h.identities.includes(bf.identity)) &&
 		(bf.direction === 'all' || h.direction === bf.direction);
+	/** The habit is `id`, or sits in it (at any depth) on the day: a group or routine logs no numbers of its own. */
+	const within = (h: DsHabit, id: string, on?: ISODate) => {
+		let x: DsHabit | undefined = h;
+		for (let depth = 0; x && depth < 16; depth++) {
+			if (x.id === id) return true;
+			const up: string | null = on ? parentOn(x.parentId ?? null, x.earlierParents, on) : (x.parentId ?? null);
+			x = up ? P.habits.get(up) : undefined;
+		}
+		return false;
+	};
+	/** For what is logged: a group or routine picked stands for the habits inside it on that day. */
+	const loggedOk = (h: DsHabit, on?: ISODate) =>
+		(!h.group || bf.habit === h.id || cf.habits.includes(h.id)) &&
+		(!bf.habit || within(h, bf.habit, on)) &&
+		(!cf.habits.length || cf.habits.some((id) => within(h, id, on))) &&
+		(!bf.identity || h.identities.includes(bf.identity)) &&
+		(bf.direction === 'all' || h.direction === bf.direction);
 	// A habit counts in the Area it had on the day (`on`); 'ever' lets in one that had it on any day,
 	// for a loop that then checks each day; without a day, the Area it has now.
 	const areaOk = (h: DsHabit, t: DsTask | null, on?: ISODate | 'ever') => {
@@ -581,7 +602,7 @@ export function scope(card: StatCard, P: Prepared, ctx: Ctx) {
 			.flatMap((v) => P.slotsByVariant.get(v.id) ?? [])
 			.map((s) => (s.taskId ? P.tasks.get(s.taskId) : undefined))
 			.filter((t): t is DsTask => !!t);
-	const logOk = (l: { habit: DsHabit; task: DsTask; occ?: { date: ISODate } | null }) => habitOk(l.habit) && areaOk(l.habit, l.task, l.occ?.date) && tagOk(l.task);
+	const logOk = (l: { habit: DsHabit; task: DsTask; occ?: { date: ISODate } | null }) => loggedOk(l.habit, l.occ?.date) && areaOk(l.habit, l.task, l.occ?.date) && tagOk(l.task);
 	const habitOnlyOk = (h: DsHabit, on?: ISODate | 'ever') => habitOk(h) && areaOk(h, null, on) && (!tags.length || habitTasks(h).some(tagOk));
 	return { habitOk, areaOk, tagOk, logOk, habitOnlyOk };
 }

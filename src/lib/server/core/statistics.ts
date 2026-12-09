@@ -98,6 +98,9 @@ export function statsDescribe(actor: Actor, input: Input) {
 		measure: what,
 		from: r.range.from,
 		to: r.range.to,
+		/** The first and last day with a value, inside the range. */
+		dataFrom: values[0]?.from ?? null,
+		dataTo: values.at(-1)?.to ?? null,
 		bucket,
 		n: d.n,
 		methods: ['descriptive statistics (sample sd; mean CI from the t distribution)', "Tukey's fences for outliers (1.5 × IQR)", odd.method],
@@ -137,6 +140,9 @@ export function statsTrend(actor: Actor, input: Input & { changePoint?: boolean 
 		measure: what,
 		from: r.range.from,
 		to: r.range.to,
+		/** The first and last day with a value, inside the range. */
+		dataFrom: values[0]?.from ?? null,
+		dataTo: values.at(-1)?.to ?? null,
 		bucket,
 		n: t.n,
 		methods: [
@@ -259,6 +265,9 @@ export function statsGroups(actor: Actor, input: Omit<Input, 'bucket'> & { by: '
 		measure: what,
 		from: r.range.from,
 		to: r.range.to,
+		/** The first and last day with a value, inside the range. */
+		dataFrom: values[0]?.from ?? null,
+		dataTo: values.at(-1)?.to ?? null,
 		by: input.by,
 		n: d.n,
 		methods: ['Kruskal-Wallis H (tie-corrected) with ε²', 'one-way ANOVA with η²', 'each group vs the rest: Mann-Whitney U, Holm-corrected'],

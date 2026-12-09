@@ -7,7 +7,7 @@ import { entry, habit, metric, occurrence, slot, task, type SlotGoals } from './
 import { getUnits } from './settings';
 import { positionsFor } from './positions';
 import { slotOfPath } from '#lib/engine/parts.ts';
-import { amountTarget, easierThan, loggedValue, meets, progressOf, verdict, type Progress, type ProgressMetric, type ProgressSlot, type Verdict } from '#lib/engine/progress.ts';
+import { amountTarget, easierThan, isPartial, loggedValue, meets, progressOf, verdict, type Progress, type ProgressMetric, type ProgressSlot, type Verdict } from '#lib/engine/progress.ts';
 import { defaultStep } from '#lib/task-types.ts';
 import { STARTER, type UnitTable } from '#lib/units.ts';
 import type { Level } from '#lib/engine/streak.ts';
@@ -160,6 +160,33 @@ export function verdictsFor(ids: string[]): Map<string, Verdict> {
 		out.set(o.id, verdict(t, hasMinimum ? m : undefined, h?.minimumCounts ?? true));
 	}
 	return out;
+}
+
+/**
+ * The level a log's one number reached, for a habit with Levels: Stretch when it reaches the Stretch number, Target
+ * at the Target, Minimum at the Minimum. Undefined when that can't be told from the values (no single number with a
+ * target, no level numbers, or short of every one), so the level picked stays. Where less is better, each level is a
+ * most.
+ */
+export function levelReached(occurrenceId: string): Level | undefined {
+	const o = db.select(occCols).from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
+	if (!o) return undefined;
+	const levels = db.select({ levels: habit.levels }).from(habit).where(eq(habit.id, o.habitId)).get()?.levels;
+	if (!levels?.enabled) return undefined;
+	const mine = db.select({ taskId: entry.taskId, path: entry.path, values: entry.values }).from(entry).where(eq(entry.occurrenceId, o.id)).orderBy(asc(entry.sortOrder)).all();
+	if (!mine.length) return undefined;
+	const at = (lv: Level | null) => progressOf(slotsFor([o], () => lv).get(o.id) ?? [], mine, 'due');
+	const t = at(null);
+	if (t?.kind !== 'amount') return undefined;
+	const s = at('stretch');
+	const m = at('minimum');
+	const stretch = s?.kind === 'amount' && easierThan(t.target, s.target, t.less) ? s : null;
+	const minimum = m?.kind === 'amount' && easierThan(m.target, t.target, t.less) ? m : null;
+	if (!stretch && !minimum) return undefined;
+	if (stretch && !isPartial(stretch)) return 'stretch';
+	if (!isPartial(t)) return 'target';
+	if (minimum && !isPartial(minimum)) return 'minimum';
+	return undefined;
 }
 
 /**

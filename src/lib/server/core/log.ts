@@ -102,6 +102,8 @@ function doneOne(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null): 
 	let r: 'done' | 'needsInput' | 'gone';
 	// Nothing logged yet: all the log holds after this came from this one tap, which Undo takes away.
 	const fresh = how !== 'mark' && !hasLog(occ.id);
+	// What Same as last wrote into a log that had something already: the Undo takes away those, and keeps the rest.
+	const filled: string[] = [];
 	if (how === 'mark') {
 		db.update(occurrence)
 			.set({ status: 'done', finishedAt: new Date(), level: level === 'target' ? null : level })
@@ -109,13 +111,13 @@ function doneOne(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null): 
 			.run();
 		r = 'done';
 	} else if (how === 'targets') r = quickDone(occ.id, level);
-	else if (how === 'same') r = sameAsLast(occ.id);
-	else r = hasSlots(occ) ? sameAsLast(occ.id) : quickDone(occ.id, level);
+	else if (how === 'same') r = sameAsLast(occ.id, filled);
+	else r = hasSlots(occ) ? sameAsLast(occ.id, filled) : quickDone(occ.id, level);
 	// A log that falls short of the habit's rule stays open today (missed on a past day).
 	if (r === 'done' && finishAs(occ.id, userToday(actor.accountId, actor.tz)) !== 'done') return 'done';
 	if (r === 'done') {
 		const now = db.select({ level: occurrence.level }).from(occurrence).where(eq(occurrence.id, occ.id)).get();
-		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: now?.level ?? null, how, fresh, ...via() } });
+		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: now?.level ?? null, how, fresh, ...(!fresh && filled.length ? { filled } : {}), ...via() } });
 	}
 	return r;
 }
@@ -126,8 +128,20 @@ function doneOne(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null): 
  * Today's row after a reload.
  */
 export function undoClears(actor: Actor, occ: OccRow): boolean {
+	const e = lastDone(actor, occ);
+	return e?.data.fresh === true;
+}
+
+/** The day's last change, when it was a Done of this log with nothing saved since. */
+function lastDone(actor: Actor, occ: OccRow) {
 	const e = lastEventOn(actor.accountId, occ.habitId, occ.date, ['occurrence.done', 'log.saved', 'sets.logged', 'value.logged', 'occurrence.reopened']);
-	return e?.type === 'occurrence.done' && e.data.occurrenceId === occ.id && e.data.fresh === true;
+	return e?.type === 'occurrence.done' && e.data.occurrenceId === occ.id ? e : null;
+}
+
+/** What Fill the rest wrote into a started log, when that was the day's last change: an Undo takes away those. */
+export function undoFilled(actor: Actor, occ: OccRow): string[] {
+	const f = lastDone(actor, occ)?.data.filled;
+	return Array.isArray(f) ? f.filter((x): x is string => typeof x === 'string') : [];
 }
 
 /**
@@ -159,7 +173,7 @@ export function reopenOcc(actor: Actor, occ: OccRow, clear: boolean) {
 	inside(occ.id, () => {
 		for (const k of kids ?? []) reopenOcc(actor, k.occ, k.occ.status === 'done' && undoClears(actor, k.occ));
 	});
-	reopen(occ.id, clear);
+	reopen(occ.id, clear, clear ? [] : undoFilled(actor, occ));
 	if (kids) recountRoutine(actor, occ);
 	else syncAbove(actor, occ);
 	emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: clear } });

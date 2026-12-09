@@ -26,7 +26,20 @@
 	let tucked = $state(false);
 	let said = $state('');
 	let shelf = $state<HTMLElement>();
-	const back = (e: Entry) => tick().then(() => refocus(document, e.from as HTMLElement | null, shelf));
+	/**
+	 * Where focus lands when the place a change was made is gone (a rename's box, a row that moved): the band while it
+	 * shows something, else the page's heading, never the empty band under the tab bar where focus can't be seen.
+	 */
+	const landing = (): HTMLElement | null => {
+		if (shelf && (band.entries.length || rest.now)) {
+			tucked = false;
+			return shelf;
+		}
+		const h = document.querySelector<HTMLElement>('main h1');
+		if (h && !h.hasAttribute('tabindex')) h.tabIndex = -1;
+		return h;
+	};
+	const back = (e: Entry) => tick().then(() => refocus(document, e.from as HTMLElement | null, e.from?.isConnected ? null : landing()));
 
 	$effect(() => {
 		if (first) {
@@ -34,6 +47,9 @@
 			tucked = false;
 		}
 		if (band.entries.length < 2) open = false;
+	});
+	$effect(() => {
+		if (band.note) said = band.note.text;
 	});
 
 	// The rest clock. It ticks only while there is one, and is silent: it buzzes once when it ends.

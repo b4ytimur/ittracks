@@ -4,6 +4,8 @@
 	import type { Snippet } from 'svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import NumberField from '#lib/ui/NumberField.svelte';
+	import { readerFor } from '#lib/time-text.ts';
+	import { units } from '#lib/units-here.ts';
 	import { cap, difference, rowText, rowsName, rowsText, skippedName, unitOf, type Field, type RowState } from './run';
 
 	interface LogField extends Field {
@@ -244,6 +246,7 @@
 										caption={caption(f, open)}
 										disabled={stage === 'read'}
 										min={f.type === 'number' ? -Infinity : 0}
+										read={readerFor(unitOf(f), units())}
 										onchange={(v) => onvalue(open!, f.id, v)}
 										onenter={next}
 									/>

@@ -76,7 +76,7 @@
    block it would wrap the 24px button in a 25px line box. */
 .elist > li > .card > :is(button, a).quiet.verb,
 .elist > li > .card > div.verb > :last-child:is(button.quiet, a.quiet, form:has(> button.quiet:last-child)) { margin-inline-end: calc(-1 * var(--space-tight)); }
-.elist > li > .card :is(div.verb, .row-line, .notice-acts) > form:not([hidden]) { display: flex; } /* LogControl's hidden forms stay hidden */
+.elist > li > .card :is(div.verb, .row-line, .notice-acts) > form:not([hidden], .stack) { display: flex; } /* LogControl's hidden forms stay hidden; a whole form under a row (a slip) stacks */
 
 /* ---------- Density: spacing only; gaps stay the same in every density ---------- */
 .elist[data-density='compact'] > li > .card {
