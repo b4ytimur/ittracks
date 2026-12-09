@@ -1,18 +1,23 @@
 // The app window: a sandboxed Chromium window on the local server. It shows only pages from the
 // server's own origin (other links open in the browser), keeps its size and place, and shows a
-// plain "Starting" page until the server is ready.
-import { BrowserWindow, Menu, screen, shell } from 'electron';
+// plain "Starting" page until the server is ready. It opens on the page's own fill, so a dark
+// system never sees a white or grey frame first.
+import { BrowserWindow, Menu, nativeTheme, screen, shell } from 'electron';
 import { PARTITION } from './session.js';
 import { WINDOW_MIN } from './shell-config.js';
 
 /** @typedef {import('./shell-config.js').WindowState} WindowState */
+
+/** The page's fill in each theme: tokens.css's --surface-page, kept equal by tokens.test.ts. */
+export const PAGE_FILL = { light: '#fafaf9', dark: '#0c0a09' };
+const fill = () => (nativeTheme.shouldUseDarkColors ? PAGE_FILL.dark : PAGE_FILL.light);
 
 /** The page shown while the server starts: no script, nothing loaded from anywhere. @param {string} name */
 export const startingPage = (name) =>
 	'data:text/html;charset=utf-8,' +
 	encodeURIComponent(
 		`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${name}</title>` +
-			'<style>:root{color-scheme:light dark}body{margin:0;height:100vh;display:grid;place-items:center;font:15px system-ui,sans-serif;background:Canvas;color:GrayText}</style>' +
+			`<style>:root{color-scheme:light dark}body{margin:0;height:100vh;display:grid;place-items:center;font:15px system-ui,sans-serif;background:${PAGE_FILL.light};color:GrayText}@media (prefers-color-scheme:dark){body{background:${PAGE_FILL.dark}}}</style>` +
 			`<p>Starting ${name}…</p>`
 	);
 
@@ -47,9 +52,16 @@ export function createWindow({ title, state, devTools, show, origin, onState, lo
 		minHeight: WINDOW_MIN.height,
 		title,
 		show: false,
+		backgroundColor: fill(),
 		autoHideMenuBar: true,
 		webPreferences: { partition: PARTITION, contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: false, devTools, spellcheck: false }
 	});
+	// Before the first paint and between pages the window shows its own colour: the page's, in the system's theme.
+	const repaint = () => {
+		if (!win.isDestroyed()) win.setBackgroundColor(fill());
+	};
+	nativeTheme.on('updated', repaint);
+	win.once('closed', () => nativeTheme.off('updated', repaint));
 	if (state.maximized) win.maximize();
 	if (state.fullScreen) win.setFullScreen(true);
 	if (show) win.once('ready-to-show', () => win.show());

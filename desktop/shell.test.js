@@ -25,7 +25,7 @@ import { EXIT as PROTOCOL_EXIT, QUIT as PROTOCOL_QUIT } from '../src/lib/host/pr
 import { loadServerConfig } from '../src/lib/server/config-schema';
 import { readCopyName } from '../src/lib/backups';
 
-vi.mock('electron', () => ({ Notification: { handleActivation: () => {}, isSupported: () => false }, BrowserWindow: class {}, Menu: {}, Tray: class {}, nativeImage: {}, screen: {}, shell: {} }));
+vi.mock('electron', () => ({ Notification: { handleActivation: () => {}, isSupported: () => false }, BrowserWindow: class {}, Menu: {}, Tray: class {}, nativeImage: {}, nativeTheme: {}, screen: {}, shell: {} }));
 const { activationArgs, readActivation, toastXml } = await import('./notify.js');
 const { trayRows } = await import('./tray.js');
 const { visibleBounds } = await import('./window.js');
