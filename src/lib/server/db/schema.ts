@@ -9,6 +9,7 @@ import type { Progression } from '../../engine/progression';
 import type { EarlierSchedule } from '../../engine/unlogged';
 import type { EarlierParent } from '../../engine/tree';
 import type { EarlierArea } from '../../engine/dated';
+import type { ShareForm } from '../../share';
 import { SAME_DAY, SCORINGS } from '../../engine/scoring';
 import type { ChoiceOption, EarlierScores, Scores } from '../../options';
 
@@ -340,7 +341,9 @@ export const habit = sqliteTable('habit', {
 	 * Its Area before a change, oldest first: each entry still decides which Area its days counted
 	 * in up to its `until` (see engine/dated.ts), as an Area change applies from that day on.
 	 */
-	earlierAreas: text('earlier_areas', { mode: 'json' }).$type<EarlierArea[]>()
+	earlierAreas: text('earlier_areas', { mode: 'json' }).$type<EarlierArea[]>(),
+	/** What the Share page last sent (its name, description and questions), so the next version starts from it. */
+	shared: text('shared', { mode: 'json' }).$type<ShareForm>()
 });
 
 /** A pause for one Habit, or for all of them when habitId is null. Dates are inclusive. */

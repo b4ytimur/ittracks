@@ -57,6 +57,12 @@ describe('the copies in the folder', () => {
 		expect(pruneList(names, 2)).toEqual(['ittracks-backup-2026-11-24T00-00-00Z.db', 'ittracks-backup-2026-11-22T00-00-00Z.db']);
 		expect(pruneList(names, 10)).toEqual([]);
 	});
+	it('a copy made by hand says so in its name, and is kept or deleted by its time with the automatic ones', () => {
+		expect(backupName(at('2026-11-26T15:13:04Z'), 'by-hand')).toBe('ittracks-copy-2026-11-26T15-13-04Z.db');
+		const names = ['ittracks-copy-2026-11-22T00-00-00Z.db', 'ittracks-backup-2026-11-24T00-00-00Z.db', 'ittracks-before-restore-2026-11-21T00-00-00Z.db', 'ittracks-backup-2026-11-23T00-00-00Z.db', 'ittracks-copy-2026-11-25T00-00-00Z.db'];
+		// The two newest stay; a copy from before a restore is never deleted.
+		expect(pruneList(names, 2)).toEqual(['ittracks-backup-2026-11-23T00-00-00Z.db', 'ittracks-copy-2026-11-22T00-00-00Z.db']);
+	});
 });
 
 describe('the line in words', () => {

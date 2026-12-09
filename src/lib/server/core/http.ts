@@ -44,8 +44,8 @@ export const unauthorized = (sentKey = false) =>
 			error: {
 				code: 'unauthorized',
 				message: sentKey
-					? 'That key is not valid: it may have been revoked or mistyped. Make a new one in Settings → Integrations.'
-					: 'Send a key as "Authorization: Bearer itk_…". Make one in Settings → Integrations.'
+					? 'That key is not valid: it may have been revoked or mistyped. Make a new one in Settings → Other apps → Keys.'
+					: 'Send a key as "Authorization: Bearer itk_…". Make one in Settings → Other apps → Keys.'
 			}
 		},
 		{ status: 401, headers: { ...NO_STORE, 'www-authenticate': 'Bearer' } }

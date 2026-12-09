@@ -868,7 +868,7 @@ export function runSetup(actor: Actor, input: SetupInput) {
 			changes: r.changes,
 			before: r.before,
 			after: r.after,
-			next: 'Nothing is saved yet. Show the user what changes, in plain words, and ask. To make it happen, call setup again with the same changes, apply: true and this check.'
+			next: 'Nothing is saved yet. Show the user what changes, in plain words, and ask. To make it happen, call setup again with the same changes, apply: true and this check. Things this makes get their ids when it is applied, so cite those from the apply answer, not from here.'
 		};
 	}
 

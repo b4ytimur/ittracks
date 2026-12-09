@@ -304,7 +304,12 @@ export function logDone(
 		if (r === 'gone') throw new ActionError('not_found', `${day.habit.name} has nothing to log.`);
 		if (r !== 'needsInput') return resultOf(occ.id);
 		const left = leftOpen(actor, occ);
-		return resultOf(occ.id, left.length ? { left } : { missing: missingRequired(occ.id) });
+		if (left.length) return resultOf(occ.id, { left });
+		const missing = missingRequired(occ.id);
+		// Nothing it needs is empty (its fields are optional and there was no log to copy): a call without a value means
+		// done, as Today's quick log would let it finish with them blank.
+		if (!missing.length && doneOcc(actor, occ, 'mark', input.level ?? null) === 'done') return resultOf(occ.id);
+		return resultOf(occ.id, { missing });
 	});
 }
 
@@ -469,7 +474,7 @@ export function logValue(
 		finish?: 'auto' | 'yes' | 'no';
 		extra?: boolean;
 	}
-): LogResult & { field: string; value: unknown; target: number | null } {
+): LogResult & { field: string; value: unknown; unit: string; target: number | null } {
 	requireScope(actor, 'log');
 	const day = buildDay(actor, input.habit, input.date);
 	return change(actor, day, () => {
@@ -520,7 +525,7 @@ export function logValue(
 		});
 		finishIf(actor, occ, input.finish ?? 'auto', 'value');
 		const target = t.targets[m.id] ?? null;
-		return { ...resultOf(occ.id), field: `${t.label}: ${m.name}`, value: m.type === 'text' ? '(saved)' : m.type === 'choice' ? optionName(m.choices, value) : value, target };
+		return { ...resultOf(occ.id), field: `${t.label}: ${m.name}`, value: m.type === 'text' ? '(saved)' : m.type === 'choice' ? optionName(m.choices, value) : value, unit: numeric(m.type) ? (m.unit ?? '') : '', target };
 	});
 }
 

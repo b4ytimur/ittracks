@@ -61,12 +61,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 			event.locals.actor = actor;
 		} else if (event.request.method === 'GET' && (event.request.headers.get('accept') ?? '').includes('text/html'))
 			// An NFC tag or QR code with a revoked key: say so, rather than asking a stranger to sign in.
-			return textPage(401, "This quick-log link's key is not valid: it may have been revoked or mistyped. Make a new key in ittracks under Settings → Integrations.");
+			return textPage(401, "This quick-log link's key is not valid: it may have been revoked or mistyped. Make a new key in ittracks under Settings → Other apps → Keys.");
 	}
 	// The desktop app's pages open only in its own window, which holds the session. API calls
 	// answer for themselves (a key, or 401).
 	if (local && !event.locals.account && !event.url.pathname.startsWith('/api/'))
-		return textPage(401, 'ittracks runs in its own window on this computer. Open the ittracks app to see your habits. Scripts and AI assistants connect with a key from Settings → Integrations.');
+		return textPage(401, 'ittracks runs in its own window on this computer. Open the ittracks app to see your habits. Scripts and AI assistants connect with a key from Settings → Other apps → Keys.');
 	const response = await resolve(event);
 	// The key is in this page's address: don't pass it on to other sites as a referrer.
 	if (event.locals.actor?.source === 'link') response.headers.set('referrer-policy', 'no-referrer');

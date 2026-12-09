@@ -33,7 +33,8 @@ A link that logs as soon as it is opened: from a Shortcut, Siri, an NFC tag, a Q
 - `/q/<habit id>` opens the habit's quick log. Signed in, it works without a key, and what it did is said on Today, with Undo. When the habit isn't due, Today offers **Log it anyway**. A link opened with a key alone answers with one sentence.
 - `?go=1` logs "same as last time" at once.
 - `?value=250` adds 250 to the habit's number (or replaces it, when the field is set to [replace a second log](tasks.md#fields-metrics)), and marks the habit done once the target is reached. Add `&field=Minutes` when the habit has several numbers. A [tracker](habits.md#trackers) logs any day.
-- Without a value, the link marks the habit done (copying your last log when it has Tasks).
+- Without a value, the link marks the habit done (copying your last log when it has Tasks). With no last log to copy, it is done when none of its fields is required; a required field still asks.
+- A tracker's link logs the number and says it with its unit ("Weight: Weight 72.5 kg"); a tracker is never done.
 - For a break habit, the link logs a slip (`?value=3` logs three), or a resisted craving with `&craving=1`.
 - `&key=itk_…` lets it work without signing in.
 - `&reply=text` answers with one plain line ("Drink water: 6 of 8 glasses") that Siri can read out.
@@ -131,9 +132,9 @@ What the assistant reads is sent to its provider, so pick the key's access with 
 
 ### Restore
 
-Under **Restore from a backup**, pick a JSON export. It shows who made it, when, and what it holds. Press **Replace my data**, then **Download it, then replace**: what is here now is downloaded first, and if that fails nothing is replaced.
+Under **Restore from a backup**, pick a JSON export. It shows who made it, when, and what it holds. Press **Replace my data**, then **Replace** (or **Keep what is here** to stop): a copy of what is here now is kept in the backups folder first (**Before a restore** under Settings › Backups), and if that fails nothing is replaced.
 
-Restoring replaces every habit, Task, log, note and setting in the account. Your login, keys and reminder devices stay. To go back, restore the file it downloaded. Large files need the server's `BODY_SIZE_LIMIT` raised (the Docker image sets 50M).
+Restoring replaces every habit, Task, log, note and setting in the account. Your login, keys and reminder devices stay. A delete still waiting in the file stays waiting, with its Put back; one whose time has passed since comes back archived. The event log keeps its numbers, so a script reading `events` with `after` goes on where it was. To go back, restore the copy it kept from its row under Settings › Backups; the message after the restore names it. Large files need the server's `BODY_SIZE_LIMIT` raised (the Docker image sets 50M).
 
 ### From a script
 

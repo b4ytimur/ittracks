@@ -5,6 +5,7 @@ import { habitForm, noteDefaults, rowWords, type HabitForm, type TaskForm } from
 import { shareDetails, shareForm, type ShareCtx } from './share';
 import { checkShare, shareRules } from './rules/share';
 import { normalize } from './rules/core';
+import { STARTER } from './units';
 
 const T1 = '00000000-0000-4000-8000-000000000001';
 const M1 = '00000000-0000-4000-8000-000000000002';
@@ -467,6 +468,17 @@ describe('number questions keep Minimum and Stretch in step', () => {
 		expect(out.habit.variants[1].slots[0].targets).toEqual({ m1: 80 });
 	});
 
+	it('in proportion, a field with no step of its own rounds to the unit step the account has', () => {
+		const base = tpl(true);
+		const noStep: TemplateFile = { ...base, tasks: base.tasks.map((t) => ({ ...t, metrics: t.metrics.map(({ step: _, ...m }) => m) })) as TemplateFile['tasks'] };
+		const out = applyAnswers(noStep, { w: 55 }, STARTER);
+		// kg moves by 2.5 there: 40 × 1.1 = 44 → 45, 60 × 1.1 = 66 → 65.
+		expect(out.habit.variants[0].slots[0]).toMatchObject({ targets: { m1: 55 }, minTargets: { m1: 45 }, stretchTargets: { m1: 65 } });
+		expect(out.habit.variants[1].slots[0].targets).toEqual({ m1: 45 });
+		// Without units it rounds to hundredths, as before.
+		expect(applyAnswers(noStep, { w: 55 }).habit.variants[1].slots[0].targets).toEqual({ m1: 44 });
+	});
+
 	it('a time answer replaces a part of the day', () => {
 		const t = templateFile.parse({
 			...tpl(false),
@@ -587,6 +599,11 @@ describe('checking a file before adding it', () => {
 		expect(why(JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION + 1 }))).toMatch(/newer ittracks \(version 14/);
 		expect(why(JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION, name: 'x', habit: {} }))).toMatch(/broken at habit/);
 		expect(why('x'.repeat(1_000_001))).toMatch(/too large/);
+	});
+	it('calls pasted text text, not a file', () => {
+		const c = checkTemplate('nope', 'text');
+		expect(!c.ok && c.why).toBe('That text can’t be read: it isn’t JSON. Nothing was changed.');
+		expect(why('nope')).toMatch(/^That file/);
 	});
 	it('reads what the Gallery ships', () => {
 		for (const i of listGallery()) expect(checkTemplate(JSON.stringify(i.template)).ok).toBe(true);

@@ -22,6 +22,7 @@ import {
 import { tidyPhases } from './engine/schedule';
 import { addDays, daysBetween } from './engine/dates';
 import { SAME_DAY, SCORINGS } from './engine/scoring';
+import type { UnitTable } from './units';
 
 export const TEMPLATE_FORMAT = 'ittracks-template';
 /**
@@ -700,9 +701,10 @@ function onDays(s: PlainScheduleForm, days: number[], variantKeys: string[]): Pl
 /**
  * Fill a template from the answers to its questions. Unanswered questions take their default.
  * Days and time are the file's own habit's (the habits inside that follow it take its days);
- * a number sets its fields wherever they are.
+ * a number sets its fields wherever they are. Numbers moved in proportion round to the field's own step, else to its
+ * unit's step in `units` (the account's, so 2.5 kg plates give loadable weights).
  */
-export function applyAnswers(tpl: TemplateFile, answers: TemplateAnswers): TemplateFile {
+export function applyAnswers(tpl: TemplateFile, answers: TemplateAnswers, units?: UnitTable): TemplateFile {
 	const out: TemplateFile = structuredClone(tpl);
 	for (const q of tpl.questions) {
 		const a = answers[q.key] ?? q.default;
@@ -731,7 +733,8 @@ export function applyAnswers(tpl: TemplateFile, answers: TemplateAnswers): Templ
 					for (const k of q.metrics) {
 						const m = has.get(k);
 						if (!m) continue;
-						const round = (x: number) => roundTo(x, m.step ?? (m.type === 'count' ? 1 : 0.01));
+						const step = m.step ?? (m.type === 'count' ? 1 : m.type === 'number' ? (units?.stepOf(m.unit) ?? 0.01) : 0.01);
+						const round = (x: number) => roundTo(x, step);
 						const old = slot.targets[k];
 						const next = ratio !== null && old !== undefined ? round(old * ratio) : n;
 						slot.targets[k] = next;
@@ -803,18 +806,19 @@ export function changeTasks(tpl: TemplateFile, changes: TaskChanges): TemplateFi
 	return out;
 }
 
-/** Why a file can't be added, in words, or the template in it. Nothing is added by looking. */
-export function checkTemplate(text: string): { ok: true; tpl: TemplateFile } | { ok: false; why: string } {
-	if (text.length > 1_000_000) return { ok: false, why: 'That file is too large for a template. A whole backup is restored in Settings.' };
+/** Why a file, or text pasted in its place (`what`), can't be added, in words, or the template in it. Nothing is added by looking. */
+export function checkTemplate(text: string, what: 'file' | 'text' = 'file'): { ok: true; tpl: TemplateFile } | { ok: false; why: string } {
+	const that = `That ${what}`;
+	if (text.length > 1_000_000) return { ok: false, why: `${that} is too large for a template. A whole backup is restored in Settings.` };
 	let json: unknown;
 	try {
 		json = JSON.parse(text);
 	} catch {
-		return { ok: false, why: 'That file can’t be read: it isn’t JSON. Nothing was changed.' };
+		return { ok: false, why: `${that} can’t be read: it isn’t JSON. Nothing was changed.` };
 	}
 	const o = (json ?? {}) as { format?: unknown; version?: unknown; tables?: unknown };
-	if (o.format !== TEMPLATE_FORMAT) return { ok: false, why: o.tables ? 'That is a whole backup, not a template. It is restored under Settings → Restore from a backup.' : 'That file isn’t an ittracks template. Nothing was changed.' };
-	if (typeof o.version === 'number' && o.version > TEMPLATE_VERSION) return { ok: false, why: `That file was made by a newer ittracks (version ${o.version}; this one reads up to ${TEMPLATE_VERSION}). Update this server, then add it.` };
+	if (o.format !== TEMPLATE_FORMAT) return { ok: false, why: o.tables ? 'That is a whole backup, not a template. It is restored under Settings → Restore from a backup.' : `${that} isn’t an ittracks template. Nothing was changed.` };
+	if (typeof o.version === 'number' && o.version > TEMPLATE_VERSION) return { ok: false, why: `${that} was made by a newer ittracks (version ${o.version}; this one reads up to ${TEMPLATE_VERSION}). Update this server, then add it.` };
 	const p = templateFile.safeParse(json);
 	if (p.success) return { ok: true, tpl: p.data };
 	const at = p.error.issues[0];

@@ -52,5 +52,5 @@ export class ActionError extends Error {
 }
 
 export function requireScope(a: Actor, scope: Scope) {
-	if (!a.scopes.has(scope)) throw new ActionError('forbidden', `This key can't ${SCOPES[scope].toLowerCase()}. Add the “${scope}” access to it in Settings → Integrations.`);
+	if (!a.scopes.has(scope)) throw new ActionError('forbidden', `This key can't ${SCOPES[scope].toLowerCase()}. Keys can't be changed, so make one with “${scope}” access in Settings → Other apps → Keys.`);
 }

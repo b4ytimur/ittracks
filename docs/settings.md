@@ -52,8 +52,8 @@ Everything acts at once with Undo, except what can't be undone:
 
 - **How often**: **Off**, **Every hour**, **Every 6 hours**, **Every day** or **Every week**. The time counts from the last copy, so a server that was off makes one as soon as it is back.
 - **Folder on the server**: a whole path on the computer the app runs on, such as `/data/backups` (or `C:\Backups` on Windows). It is checked when you save it, and with copies on the first copy is made at once, so the line says straight away whether copies can be made there. In Docker, use `/data/backups` (the default) or a folder you mounted; a folder inside the container itself is refused, because rebuilding the app would delete it.
-- **Copies to keep**: the newest this many stay, and older copies in that folder are deleted. Only files named like a copy (`ittracks-backup-2026-11-26T15-13-04Z.db`, the time in UTC) are ever counted or deleted.
-- **Back up now** makes a copy at once, whether or not copies are on: before an update, for example.
+- **Copies to keep**: the newest this many stay, and older copies in that folder are deleted. Only files named like a copy (`ittracks-backup-2026-11-26T15-13-04Z.db`, the time in UTC, or `ittracks-copy-…` for one made by hand) are ever counted or deleted. A copy from before a restore is never deleted.
+- **Back up now** makes a copy at once, whether or not copies are on: before an update, for example. It is named `ittracks-copy-…` and listed as **Copy made by hand**.
 
 The line says when the last copy was made and how big it is, or why the last try failed. A failed try is tried again an hour later. When a folder that held copies is missing, as when its drive is not connected, nothing is written and the line says so; the app never makes that folder again by itself.
 

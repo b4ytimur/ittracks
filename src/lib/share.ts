@@ -47,6 +47,11 @@ export const shareForm = z.object({
 });
 export type ShareForm = z.infer<typeof shareForm>;
 
+/** What a habit's Share page starts with before anything was sent: its name, its Area, the Tasks its slots pick from and
+ *  their How to notes, and the reminder suggested when it has one. No questions. */
+export const shareStart = (name: string, ctx: Pick<ShareCtx, 'area' | 'pool' | 'howTo' | 'remind'>): ShareForm =>
+	shareForm.parse({ name, includeArea: !!ctx.area, includePool: ctx.pool > 0, includeHowTo: ctx.howTo > 0, suggestReminder: ctx.remind });
+
 /** What the share form needs to know about the habit. */
 export interface ShareCtx {
 	/** The days question can fill this schedule (weekly, rotation by week, times per week). */

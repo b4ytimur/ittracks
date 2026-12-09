@@ -1,6 +1,9 @@
 // Sharing a habit as a template file: the habits inside it, the Tasks they use, the Library
 // Tasks their auto-filled Slots can pick, Area names, and what the person sharing adds
 // (description, questions).
+import { and, eq } from 'drizzle-orm';
+import { db } from './db';
+import { habit as habitRow } from './db/schema';
 import { getHabitForm, listHabits } from './repo/habits';
 import { listIdentities } from './repo/identities';
 import { getTaskForm } from './repo/tasks';
@@ -8,7 +11,7 @@ import { listAreas } from './repo/areas';
 import { candidates } from './today';
 import { matches, type FillRule } from '#lib/engine/fill.ts';
 import { templateFile, toTemplate, type InsideHabit, type ShareDetails, type TemplateFile } from '#lib/template.ts';
-import { scheduleDays, shareDetails, shareForm, type ShareCtx } from '#lib/share.ts';
+import { scheduleDays, shareDetails, shareForm, shareStart, type ShareCtx, type ShareForm } from '#lib/share.ts';
 import { checkShare, shareRules } from '#lib/rules/share.ts';
 import { normalize } from '#lib/rules/core.ts';
 import { getGroups, getPacks } from './settings';
@@ -110,7 +113,7 @@ export function shareField(f: FormData): unknown {
  * The file the Share page asks for, to download or to keep in your Gallery: its form read and
  * checked on the server as on the page, and the file checked to import again.
  */
-export function sharedFile(accountId: string, habitId: string, raw: unknown): { file: TemplateFile } | { status: 400 | 404 | 500; error: string } {
+export function sharedFile(accountId: string, habitId: string, raw: unknown): { file: TemplateFile; form: ShareForm } | { status: 400 | 404 | 500; error: string } {
 	const sc = shareContext(accountId, habitId);
 	if (!sc) return { status: 404, error: 'Not found' };
 	const parsed = shareForm.safeParse(raw);
@@ -121,7 +124,28 @@ export function sharedFile(accountId: string, habitId: string, raw: unknown): { 
 	const file = shareFile(accountId, habitId, shareDetails(form, sc.ctx));
 	// What goes out must import again.
 	if (!file || !templateFile.safeParse(file).success) return { status: 500, error: 'Could not build the template.' };
-	return { file };
+	return { file, form };
+}
+
+/** What was sent, kept with the habit (downloaded or kept in the Gallery), so its next version starts from it. */
+export function keepShared(accountId: string, habitId: string, form: ShareForm) {
+	db.update(habitRow).set({ shared: form }).where(and(eq(habitRow.id, habitId), eq(habitRow.accountId, accountId))).run();
+}
+
+/**
+ * What the Share page starts with: what was sent last, with the fields and Variants that are gone since taken out of
+ * its questions; else the habit's own start (its name, Area, Tasks, How to notes and reminder, no questions).
+ */
+export function shareStartFor(accountId: string, habitId: string, sc: { habit: { name: string; variants: { id: string }[] }; ctx: ShareCtx; metrics: { id: string }[] }): ShareForm {
+	const row = db.select({ shared: habitRow.shared }).from(habitRow).where(and(eq(habitRow.id, habitId), eq(habitRow.accountId, accountId))).get();
+	const was = shareForm.safeParse(row?.shared);
+	if (!was.success) return shareStart(sc.habit.name, sc.ctx);
+	const fields = new Set(sc.metrics.map((m) => m.id));
+	const variants = new Set(sc.habit.variants.map((v) => v.id));
+	const numbers = was.data.numbers
+		.map((n) => ({ ...n, metrics: n.metrics.filter((m) => fields.has(m)), leave: n.leave.filter((v) => variants.has(v)) }))
+		.filter((n) => n.metrics.length);
+	return normalize(shareRules, { ...was.data, numbers }, sc.ctx).form;
 }
 
 /** A file name for a template: "push-pull-legs.ittracks.json". */

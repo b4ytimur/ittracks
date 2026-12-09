@@ -82,6 +82,25 @@ const EN: [string, string][] = [
 	['evening walk 20 minutes in the evening', 'Evening walk · 20 min · every day · in the evening'],
 	['run mornings', 'Run · just done · every day · in the morning'],
 	['the sun salutation', 'The sun salutation · just done · every day · any time'],
+	// Round 6.
+	['back squat 3 sets of 5 at 60 kg on Mon, Wed and Fri', 'Back squat 3 sets of 5 · 60 kg · on Monday, Wednesday and Friday · any time'],
+	['bench at 70 kg', 'Bench · 70 kg · every day · any time'],
+	['Rust 1 hour on Tue Thu Sat', 'Rust · 1 h · on Tuesday, Thursday and Saturday · any time'],
+	['lift weights mon tue thu fri', 'Lift weights · just done · on Monday, Tuesday, Thursday and Friday · any time'],
+	['yoga Monday sun salutations', 'Yoga sun salutations · just done · on Monday · any time'],
+	['change the bed sheets every 2 weeks', 'Change the bed sheets · just done · every other week · any time'],
+	['deep clean every 3 weeks', 'Deep clean · just done · every 3 weeks · any time'],
+	['call grandma every fortnight', 'Call grandma · just done · every other week · any time'],
+	['replace the water filter on the 1st of every month', 'Replace the water filter on the 1st · just done · once a month · any time'],
+	['read a bit before bed every night', 'Read a bit · just done · every day · at night'],
+	['6 glasses water', 'Water · 6 glasses · every day · any time'],
+	['track my Anki retention %', 'Anki retention · to keep track of in % · every day · any time'],
+	['track my Anki retention in %', 'Anki retention · to keep track of in % · every day · any time'],
+	['no more than 3 drinks a week', 'Drinks · to stop · at most 3 a week'],
+	['at most 3 drinks a week', 'Drinks · to stop · at most 3 a week'],
+	['cut down to 5 cigarettes a day', 'Cigarettes · to stop · at most 5 a day'],
+	['no more than 2 coffees', 'Coffees · to stop · at most 2 a day'],
+	['meet at 7 in the evening', 'Meet · just done · every day · at 07:00'],
 	['', ' · just done · every day · any time']
 ];
 const DE: [string, string][] = [
@@ -131,7 +150,9 @@ const DE: [string, string][] = [
 	['Lesen nach 21 Uhr', 'Lesen · just done · every day · at 21:00'],
 	['Rauchen aufhören 22:00', 'Rauchen 22:00 · to stop'],
 	['Naschen abgewöhnen abends', 'Naschen · to stop'],
-	['Lesen 5 am Abend', 'Lesen · 5 · every day · in the evening']
+	['Lesen 5 am Abend', 'Lesen · 5 · every day · in the evening'],
+	['höchstens 2 Kaffee am Tag', 'Kaffee · to stop · at most 2 a day'],
+	['Fenster putzen alle 2 Wochen', 'Fenster putzen · just done · every other week · any time']
 ];
 
 describe('what is said', () => {
@@ -144,7 +165,7 @@ describe('what is said', () => {
 			const s = readHabit(text, STARTER);
 			if (s.stop) continue;
 			const back = `${s.name} ${s.amount ?? ''} ${s.unit ?? ''} ${JSON.stringify(s.days)} ${s.part ?? ''} ${s.time ?? ''}`.toLowerCase();
-			for (const w of text.toLowerCase().match(/\p{L}{4,}/gu) ?? []) if (!filler.test(w) && !back.includes(w.slice(0, 3))) expect(['once', 'twice', 'three', 'drei', 'zweimal', 'dreimal', 'einmal', 'weekly', 'monthly', 'monatlich', 'other', 'zweiten', 'minutes', 'hours', 'weekdays', 'werktags', 'weekends', 'wochenende', 'before', 'after', 'dinner', 'lunch', 'schlafen', 'essen', 'abends', 'morgen', 'morgens', 'nachmittags', 'täglich', 'sundays', 'sunday', 'sonntag', 'sonntags', 'monday', 'thursday', 'montags', 'donnerstags', 'night', 'want', 'track', 'keep', 'tracken', 'before', 'abend']).toContain(w);
+			for (const w of text.toLowerCase().match(/\p{L}{4,}/gu) ?? []) if (!filler.test(w) && !back.includes(w.slice(0, 3))) expect(['once', 'twice', 'three', 'drei', 'zweimal', 'dreimal', 'einmal', 'weekly', 'monthly', 'monatlich', 'other', 'zweiten', 'minutes', 'hours', 'weekdays', 'werktags', 'weekends', 'wochenende', 'before', 'after', 'dinner', 'lunch', 'schlafen', 'essen', 'abends', 'morgen', 'morgens', 'nachmittags', 'täglich', 'sundays', 'sunday', 'sonntag', 'sonntags', 'monday', 'thursday', 'montags', 'donnerstags', 'night', 'want', 'track', 'keep', 'tracken', 'before', 'abend', 'hour', 'weeks', 'wochen', 'fortnight']).toContain(w);
 		}
 	});
 	it('never takes a number that can’t be a clock for a time', () => {

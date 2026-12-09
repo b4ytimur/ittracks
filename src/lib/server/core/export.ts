@@ -439,7 +439,7 @@ function rekeyRows(rows: Rows): RekeyPlan<RekeyDay & Record<string, unknown>, Re
 }
 
 /** A row from the file, shaped for its table: known columns only, dates as dates. */
-function rowFor(table: SQLiteTable, raw: Record<string, unknown>, accountId: string): Record<string, unknown> {
+function rowFor(table: SQLiteTable, raw: Record<string, unknown>, accountId: string, o: { keepSeq?: boolean } = {}): Record<string, unknown> {
 	const cols = getTableColumns(table);
 	const out: Record<string, unknown> = {};
 	for (const [key, col] of Object.entries(cols)) {
@@ -447,11 +447,16 @@ function rowFor(table: SQLiteTable, raw: Record<string, unknown>, accountId: str
 			out.accountId = accountId;
 			continue;
 		}
-		if (table === s.event && key === 'seq') continue;
-		// A backup made just after a delete brings it back archived; restoring never deletes.
-		if (key === 'deleteAfter') continue;
+		if (table === s.event && key === 'seq' && !o.keepSeq) continue;
 		if (!(key in raw)) continue;
 		let v = raw[key];
+		// A delete still waiting stays waiting, with its Put back, until its time. One whose time has passed since the
+		// backup was made comes back archived: restoring never deletes anything at once.
+		if (key === 'deleteAfter') {
+			const at = v === null || v === undefined ? null : new Date(v as string | number);
+			out.deleteAfter = at && !Number.isNaN(at.getTime()) && at.getTime() > Date.now() ? at : null;
+			continue;
+		}
 		if (col.columnType === 'SQLiteTimestamp' && v !== null && v !== undefined) {
 			const d = new Date(v as string | number);
 			v = Number.isNaN(d.getTime()) ? null : d;
@@ -503,12 +508,17 @@ export function importReplace(actor: Actor, raw: unknown): { counts: Record<stri
 		const days = rekeyRows(rowsOf);
 
 		const known = new Map<TableName, Set<string>>(WITH_ID.map((name) => [name, new Set((rowsOf[name] ?? []).map((x) => String(x.id ?? '')).filter(Boolean))]));
+		// The event log keeps its numbers, so a reader that went as far as one (events after: N) isn't sent it all again.
+		// Numbers another account here already has would clash: then the events are numbered anew, after every other.
+		const seqs = (rowsOf.event ?? []).map((e) => Number(e.seq)).filter((n) => Number.isInteger(n) && n > 0);
+		let keepSeq = !renumbered && seqs.length === (rowsOf.event ?? []).length && new Set(seqs).size === seqs.length;
+		for (let i = 0; keepSeq && i < seqs.length; i += 500) if (tx.select({ seq: s.event.seq }).from(s.event).where(inArray(s.event.seq, seqs.slice(i, i + 500))).get()) keepSeq = false;
 		for (const [name, table] of Object.entries(TABLES) as [TableName, SQLiteTable][]) {
 			// A group goes in before the habits inside it, so their link to it holds.
 			const rows = name === 'habit' ? parentsFirst(rowsOf[name] ?? []) : (rowsOf[name] ?? []);
 			counts[name] = (tables[name] ?? []).length;
 			for (let i = 0; i < rows.length; i++) {
-				const row = rowFor(table, rows[i], accountId);
+				const row = rowFor(table, rows[i], accountId, { keepSeq });
 				checkRefs(name, row, i, known);
 				try {
 					tx.insert(table).values(row as never).run();

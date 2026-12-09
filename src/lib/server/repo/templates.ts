@@ -12,6 +12,7 @@ import { checkTask } from '#lib/rules/task.ts';
 import { identityFor } from './identities';
 import { areaFor, listAreas } from './areas';
 import { trash } from '../trash';
+import { getUnits } from '../settings';
 
 export interface AddResult {
 	habitId: string;
@@ -74,7 +75,7 @@ export function addTemplate(
 ): AddResult | { error: string } {
 	if (opts.area && opts.area !== SUGGESTED_AREA && !listAreas(accountId).some((a) => a.id === opts.area))
 		return { error: 'The Area picked for it is gone. Pick another, or None. Nothing was changed.' };
-	const filled = applyAnswers(tpl, opts.answers ?? {});
+	const filled = applyAnswers(tpl, opts.answers ?? {}, getUnits(accountId));
 	const { tasks, habit, identities, children } = fromTemplate(filled, opts.today, undefined, opts.start ?? opts.today);
 	if (opts.remind && filled.habit.remind && (habit.cue.time || habit.cue.range)) habit.remind = true;
 	// Each habit inside comes after the one it sits in, so it can be put there once that one is saved.

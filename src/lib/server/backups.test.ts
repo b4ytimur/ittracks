@@ -86,7 +86,10 @@ describe('the copies in the folder', () => {
 		const folder = join(dir, 'before-update');
 		await changePlan({ every: 0 }, {}, here);
 		await changePlan({ folder }, {}, here);
-		expect((await backupNow(here)).state.ok?.folder).toBe(folder);
+		const made = (await backupNow(here)).state.ok!;
+		expect(made.folder).toBe(folder);
+		// Made by hand, and listed as one.
+		expect(made.file).toMatch(/^ittracks-copy-/);
 	});
 });
 

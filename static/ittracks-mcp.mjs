@@ -37,7 +37,7 @@ const INSTRUCTIONS = `ittracks is the user's own habit tracker. Use these tools 
 
 How to work with it:
 1. Call describe first: it lists habits, Tasks, fields (with ids, types and units) and the date range of the data.
-2. Let the server do the math. Use habit_summary for rates and streaks, series for any number over time (sums, averages, bests, volume, consistency; per day, week or month; split by habit, Task, muscle group or weekday), and the statistics tools for questions a statistician would answer:
+2. Let the server do the math. Use habit_summary for rates and streaks, series for any number over time (sums, averages, bests, volume, consistency; per day, week or month; split by habit, Task, a grouping of your tags such as muscle groups or school subjects, or weekday), and the statistics tools for questions a statistician would answer:
    - stats_describe: mean with a confidence interval, median, spread, skew, outliers and unusual days.
    - stats_trend: is it going up or down (least squares with a CI, Mann-Kendall, Sen's slope), and when did it shift.
    - stats_compare: did it change after a date (Welch's t-test, Mann-Whitney, effect sizes; rates with Fisher's exact test).

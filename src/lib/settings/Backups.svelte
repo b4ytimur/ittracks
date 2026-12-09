@@ -93,7 +93,7 @@
 	</div>
 </div>
 <div class="field">
-	<label class="label" for="bk-folder">Folder on the server</label>
+	<label class="label" for="bk-folder">Folder on {shell ? 'this computer' : 'the server'}</label>
 	<p class="field-hint meta" id="bk-folder-h">
 		{#if container}The app runs in Docker: <code>/data</code> is the data folder next to docker-compose.yml. Any other folder has to be mounted there first.{:else}A whole path on the computer the app runs on, not on this device.{/if}
 	</p>

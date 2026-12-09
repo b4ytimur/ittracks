@@ -3,7 +3,7 @@
 // of ("track my mood") or to stop ("less phone in bed"). What it doesn't understand, or reads but can't use
 // (a time for something to stop), stays in the name: nothing typed is lost. Units come from the account;
 // nothing here knows a kind of tracking.
-import type { UnitTable } from '../units';
+import { STARTER, type UnitTable } from '../units';
 
 export type Days = { kind: 'every'; every: number } | { kind: 'days'; days: number[] } | { kind: 'times'; times: number; period: 'week' | 'month' };
 export type Part = 'Morning' | 'Afternoon' | 'Evening' | 'Night';
@@ -19,6 +19,8 @@ export interface Said {
 	stop: boolean;
 	/** Something to keep track of: a number logged, nothing done or missed. */
 	track?: boolean;
+	/** Something to stop, allowed this many times a day or week ("no more than 3 drinks a week"). */
+	limit?: { max: number; period: 'day' | 'week' } | null;
 }
 
 // Monday is 0, as everywhere in the app.
@@ -67,17 +69,23 @@ const LOOSE_START = /^(?:(?:for|of|at|on|um|am|von|für|à|etwa|about|to)\s+)+/i
 /** Said as something to stop: first ("less phone in bed", "kein Zucker"), or last ("Rauchen aufhören", "naschen nicht mehr"). */
 const STOP_FIRST = /^\s*(?:i want to |ich (?:will|möchte) )?(?:stop|quit|give up|no more|avoid|don['’]?t|do not|less|fewer|cut (?:down|back) on|aufhören (?:mit|zu)|schluss mit|kein(?:e|en)?|nicht mehr|weniger|verzicht auf|no)(?= )/iu;
 const STOP_LAST = / (?:aufhören|abgewöhnen|aufgeben) *$/iu;
+/** Said as a limit on something to stop: "no more than 3 drinks a week", "at most 2 coffees", "cut down to 5 a day". */
+const LIMIT = new RegExp(`^\\s*(?:i want to |ich (?:will|möchte) )?(?:no more than|not more than|at most|max(?:imum)?(?: of)?|cut (?:down|back) to|höchstens|maximal|nicht mehr als) (${NUM})(?= )`, 'iu');
 const STOP_NOT = / nicht mehr(?= |$)/iu;
 
 export function readHabit(text: string, units: UnitTable): Said {
 	let rest = ` ${text.replace(/[“”"„]/g, '').replace(/\s+/g, ' ').trim()} `;
-	const out: Said = { name: '', amount: null, unit: null, days: { kind: 'every', every: 1 }, part: null, time: null, stop: false, track: false };
+	const out: Said = { name: '', amount: null, unit: null, days: { kind: 'every', every: 1 }, part: null, time: null, stop: false, track: false, limit: null };
 	/** Take the first match out of what is left. */
 	const take = (re: RegExp): RegExpExecArray | null => {
 		const m = re.exec(rest);
 		if (m) rest = `${rest.slice(0, m.index)} ${rest.slice(m.index + m[0].length)}`;
 		return m;
 	};
+
+	// ----- a limit, before its period is read as how often -----
+	const limitSaid = LIMIT.exec(rest);
+	if (limitSaid) rest = ` ${rest.slice(limitSaid.index + limitSaid[0].length)}`;
 
 	// ----- how often -----
 	const times = (n: string, period: string): void => void (out.days = { kind: 'times', times: Math.min(31, Math.max(1, Math.round(num(n)))), period: /mon/i.test(period) ? 'month' : 'week' });
@@ -97,6 +105,8 @@ export function readHabit(text: string, units: UnitTable): Said {
 	else if ((m = take(word(`(once|twice|thrice|einmal|zweimal|dreimal|viermal|fünfmal|sechsmal) ${PER} (week|month|woche|monat)`))))
 		times(String(ONCE[m[1].toLowerCase()]), m[2]);
 	else if ((m = take(word(`(?:every|alle) (${NUM}) (?:days|tage)`)))) out.days = { kind: 'every', every: Math.min(365, Math.max(1, Math.round(num(m[1])))) };
+	else if ((m = take(word(`(?:every|alle) (${NUM}) (?:weeks|wochen)`)))) out.days = { kind: 'every', every: Math.min(52, Math.max(1, Math.round(num(m[1])))) * 7 };
+	else if (take(word('(?:every |each )?fortnight|fortnightly|alle zwei wochen|alle 14 tage'))) out.days = { kind: 'every', every: 14 };
 	else if (take(word('every (?:other|second) day|jeden zweiten tag'))) out.days = { kind: 'every', every: 2 };
 	else if (take(word('every (?:other|second) week|jede zweite woche'))) out.days = { kind: 'every', every: 14 };
 	else if (take(word('(?:on |every |each )?(?:weekdays?|workdays?|working days?)|werktags|an (?:werktagen|wochentagen)|unter der woche'))) out.days = { kind: 'days', days: WORKDAYS };
@@ -105,7 +115,9 @@ export function readHabit(text: string, units: UnitTable): Said {
 	else {
 		// Named days: "on Mon, Wed and Fri", "montags", "every Sunday". The two-letter ones only in a list or after a word that asks for a day.
 		const one = DAY_WORDS.map(([w]) => w).join('|');
-		const list = word(`(?:(?:on|every|each|am|an|jeden|immer) )?(?:${one})s?\\.?(?:(?: ?[,/&+] ?| and | und )(?:${one})s?\\.?)*`);
+		// After a space alone, only a name that can't be another word: "Tue Thu Sat", not "Monday sun salutation".
+		const spaced = DAY_WORDS.map(([w]) => w.split('|').filter((x) => x.length > 2 && x !== 'sun').join('|')).join('|');
+		const list = word(`(?:(?:on|every|each|am|an|jeden|immer) )?(?:${one})s?\\.?(?:(?: ?[,/&+] ?| and | und )(?:${one})s?\\.?| (?:${spaced})s?\\.?(?![\\p{L}]))*`);
 		const found = list.exec(rest);
 		const short = found && /^(?:mo|di|mi|do|fr|sa|so|sun|sat|mon|wed)\.?$/i.test(found[0].trim());
 		if (found && !short) {
@@ -127,8 +139,15 @@ export function readHabit(text: string, units: UnitTable): Said {
 	};
 	/** A time read without "at", for the name if the line turns out to be something to stop, which has no time. */
 	let bareSaid = '';
-	if ((m = take(/(?<![\p{L}\d])(?:at|um|gegen|@) (\d{1,2})(?:[:.](\d{2}))? ?(am|pm|uhr)?(?![\p{L}\d])/iu))) out.time = clock(m[1], m[2], m[3]);
-	else if (![STOP_FIRST, STOP_LAST, STOP_NOT].some((re) => re.test(rest))) {
+	// "at 7", "um 8 Uhr": a clock that can be, and not "at 70 kg".
+	const AT = /(?<![\p{L}\d])(?:at|um|gegen|@) (\d{1,2})(?:[:.](\d{2}))? ?(am|pm|uhr)?(?![\p{L}\d]|[.,]\d)/iu;
+	const at = AT.exec(rest);
+	const atNext = at && /^ ?(\p{L}+)/u.exec(rest.slice(at.index + at[0].length))?.[1];
+	const atHalf = at?.[3] && !/uhr/i.test(at[3]);
+	if (at && Number(at[1]) <= (atHalf ? 12 : 23) && !(atHalf && Number(at[1]) === 0) && !(!at[2] && !at[3] && atNext && (units.find(atNext) || STARTER.find(atNext)))) {
+		take(AT);
+		out.time = clock(at[1], at[2], at[3]);
+	} else if (![STOP_FIRST, STOP_LAST, STOP_NOT].some((re) => re.test(rest))) {
 		// A time said without "at": "7:30", "7am", "by 23:00", "after 9pm". Only a clock that can be: 7 am, not 20 am; a number alone stays an amount.
 		const bare = /(?<![\p{L}\d.,:])(?:(?:by|before|until|after|bis|vor|nach|ab) )?(\d{1,2})(?::([0-5]\d)(?: ?(am|pm|uhr))?| ?(am|pm|uhr)(?! (?:morgen|abend|mittag|nachmittag|vormittag|tag|wochenende)))(?![\p{L}\d])/iu;
 		const b = bare.exec(rest);
@@ -142,12 +161,26 @@ export function readHabit(text: string, units: UnitTable): Said {
 	for (const [src, part] of PARTS) {
 		if (!take(word(src))) continue;
 		if (!out.time) out.part = part;
+		// "before bed every night": both say the night.
+		while (take(word(src)));
 		break;
 	}
 	take(word('today|heute'));
 
 	// ----- something to stop -----
-	if (take(STOP_FIRST) || take(STOP_LAST) || take(STOP_NOT)) {
+	if (limitSaid) {
+		out.stop = true;
+		const max = Math.min(1000, Math.max(0, Math.round(num(limitSaid[1]))));
+		const d = out.days;
+		const period = d.kind === 'every' && d.every === 1 ? 'day' : d.kind === 'times' && d.times === 1 && d.period === 'week' ? 'week' : null;
+		// A day, unless a week is said. A limit a month, or on some days, isn't one a habit keeps: its words stay in the name.
+		if (period) out.limit = { max, period };
+		else rest = `${rest} ${limitSaid[0].trim()} ${daysWords(d)} `;
+		if (bareSaid) {
+			rest = `${rest} ${bareSaid} `;
+			out.time = null;
+		}
+	} else if (take(STOP_FIRST) || take(STOP_LAST) || take(STOP_NOT)) {
 		out.stop = true;
 		// Only known to be one once the rest was read ("Rauchen aufhören" with a time after it): the time goes back in the name.
 		if (bareSaid) {
@@ -165,14 +198,17 @@ export function readHabit(text: string, units: UnitTable): Said {
 	// "Track my mood 1-10": a scale stays in the name, and is not a number to reach.
 	const scale = out.track && /(?<![\p{L}\d.,])\d+ ?(?:-|–|to|bis) ?\d+(?![\p{L}\d])/iu.test(rest);
 	if (!out.stop) {
-		const all = scale ? [] : [...rest.matchAll(new RegExp(`(?<![\\p{L}\\d.,])(${NUM})(?:( ?)(\\p{L}[\\p{L}%°/]*))?(?![\\p{L}\\d])`, 'giu'))];
+		// "the 1st" is a day of the month, not one "st".
+		const all = scale ? [] : [...rest.matchAll(new RegExp(`(?<![\\p{L}\\d.,])(${NUM})(?:( ?)(\\p{L}[\\p{L}%°/]*|%))?(?![\\p{L}\\d])`, 'giu'))].filter((x) => !(x[2] === '' && /^(?:st|nd|rd|th)$/i.test(x[3] ?? '')));
 		// A number with a unit you have wins over one with a plain word.
 		const pick = all.find((x) => x[3] && units.find(x[3])) ?? all.find((x) => x[3] || /^\d/.test(x[1])) ?? null;
 		if (pick) {
 			const known = pick[3] ? units.find(pick[3]) : null;
-			// A plain word is a unit when it ends what is said, "of" follows, or it is written as a German noun: "20 push ups" are ups of nothing.
+			// A plain word is a unit when it ends what is said, "of" follows, it is a plural ("6 glasses water"), a "%", or it is
+			// written as a German noun: "20 push ups" are ups of nothing.
 			const next = rest.slice(pick.index! + pick[0].length);
-			if (pick[3] && !known && tidy(next) && !/^\s*(?:of|von|à)\s/iu.test(next) && !/^\p{Lu}/u.test(pick[3])) {
+			const plural = /^\p{L}{2,}[^s]s$/iu.test(pick[3] ?? '') && !/(?:us|is)$/i.test(pick[3] ?? '');
+			if (pick[3] && !known && pick[3] !== '%' && !plural && tidy(next) && !/^\s*(?:of|von|à)\s/iu.test(next) && !/^\p{Lu}/u.test(pick[3])) {
 				pick[0] = pick[1];
 				pick[3] = '';
 			}
@@ -192,9 +228,12 @@ export function readHabit(text: string, units: UnitTable): Said {
 			out.unit = 'times';
 			perDaySaid = '';
 		}
-		// "Track weight in kg": the unit, with no number yet.
+		// "Track weight in kg": the unit, with no number yet. "Track my retention %": a share.
 		if (out.track && !out.unit && (m = / in (\p{L}+) *$/iu.exec(rest)) && units.find(m[1])) {
 			out.unit = units.find(m[1])!.name;
+			rest = rest.slice(0, m.index);
+		} else if (out.track && !out.unit && (m = / (?:in )?% *$/u.exec(rest))) {
+			out.unit = '%';
 			rest = rest.slice(0, m.index);
 		}
 	}
@@ -212,7 +251,7 @@ export function readHabit(text: string, units: UnitTable): Said {
 const DAY = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const same = (a: number[], b: number[]) => a.length === b.length && a.every((x) => b.includes(x));
 export function daysWords(d: Days): string {
-	if (d.kind === 'every') return d.every === 1 ? 'every day' : d.every === 2 ? 'every other day' : d.every === 14 ? 'every other week' : `every ${d.every} days`;
+	if (d.kind === 'every') return d.every === 1 ? 'every day' : d.every === 2 ? 'every other day' : d.every === 14 ? 'every other week' : d.every > 14 && d.every % 7 === 0 ? `every ${d.every / 7} weeks` : `every ${d.every} days`;
 	if (d.kind === 'times') return d.times === 1 ? `once a ${d.period}` : `${d.times} times a ${d.period}`;
 	if (d.days.length === 7) return 'every day';
 	if (same(d.days, WORKDAYS)) return 'on weekdays';
@@ -227,5 +266,7 @@ export type Kind = 'do' | 'track' | 'stop';
 export const kindOf = (s: Pick<Said, 'stop' | 'track'>): Kind => (s.stop ? 'stop' : s.track ? 'track' : 'do');
 export const KIND_WORDS: Record<Kind, string> = { do: 'to do', track: 'to keep track of', stop: 'to stop' };
 /** The line read back. A tracker has no amount, but asks on its days and at its time as a habit does. */
+/** "at most 3 a week". */
+export const limitWords = (l: NonNullable<Said['limit']>): string => `at most ${l.max} a ${l.period}`;
 export const sayWords = (s: Said): string =>
-	s.stop ? `${s.name} · to stop` : [s.name, s.track ? `to keep track of${s.unit ? ` in ${s.unit}` : ''}` : amountWords(s), daysWords(s.days), partWords(s)].join(' · ');
+	s.stop ? `${s.name} · to stop${s.limit ? ` · ${limitWords(s.limit)}` : ''}` : [s.name, s.track ? `to keep track of${s.unit ? ` in ${s.unit}` : ''}` : amountWords(s), daysWords(s.days), partWords(s)].join(' · ');

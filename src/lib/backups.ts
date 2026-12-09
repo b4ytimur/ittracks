@@ -80,19 +80,28 @@ export function nextBackup(plan: BackupPlan, state: BackupState, now: Date): Dat
 }
 
 /** A copy's file name: its time in UTC, so names sort by age. */
-export const backupName = (at: Date) => `ittracks-backup-${at.toISOString().slice(0, 19).replace(/:/g, '-')}Z.db`;
-/** Only files named like a copy are ever counted or deleted; anything else in the folder is left alone. */
-export const isBackupName = (name: string) => readCopyName(name)?.kind === 'automatic';
+export const backupName = (at: Date, kind: 'automatic' | 'by-hand' = 'automatic') => `${COPY_KINDS[kind].prefix}${at.toISOString().slice(0, 19).replace(/:/g, '-')}Z.db`;
+/** Only files named like a copy are ever counted or deleted; anything else in the folder is left alone. Copies made by
+ *  hand count toward how many are kept like the automatic ones; a copy from before a restore is never deleted. */
+export const isBackupName = (name: string) => {
+	const k = readCopyName(name)?.kind;
+	return k === 'automatic' || k === 'by-hand';
+};
 
-/** The copies to delete so the newest `keep` stay. */
+/** The copies to delete so the newest `keep` stay, by the time in their names (automatic and by hand together). */
 export function pruneList(names: string[], keep: number): string[] {
-	return names.filter(isBackupName).sort().reverse().slice(keep);
+	const at = (n: string) => readCopyName(n)?.at ?? '';
+	return names
+		.filter(isBackupName)
+		.sort((a, b) => at(b).localeCompare(at(a)) || b.localeCompare(a))
+		.slice(keep);
 }
 
 /** What made a copy in the backups folder. Another kind is another row here and in COPY_KINDS. */
-export type CopyKind = 'automatic' | 'before-restore';
+export type CopyKind = 'automatic' | 'by-hand' | 'before-restore';
 export const COPY_KINDS: Record<CopyKind, { prefix: string; label: string }> = {
 	automatic: { prefix: 'ittracks-backup-', label: 'Automatic copy' },
+	'by-hand': { prefix: 'ittracks-copy-', label: 'Copy made by hand' },
 	'before-restore': { prefix: 'ittracks-before-restore-', label: 'Before a restore' }
 };
 
