@@ -193,9 +193,10 @@ describe.skipIf(!unix)('the helper, run for real', () => {
 		const child = startSwap({ bundle, staged, version: '1.1.0', from: '1.0.0', logFile, args: ['--data-root=/tmp/x'], timeoutS, opener: [join(scripts, 'open')], pid: /** @type {number} */ (old.pid), spawn: (cmd, args, opts) => spawn(cmd, args, { ...opts, env: { ...opts.env, FAKE_REPORT: reportFile, FAKE_LOG: logFile } }) });
 		const code = await new Promise((r) => child.on('exit', r));
 		const reports = () => (existsSync(reportFile) ? readFileSync(reportFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
-		// The version opened last settles in its own time.
-		for (let i = 0; i < 50 && !reports().some((r) => r.event === (code === 0 ? 'ready' : 'open') && r.version === (code === 0 ? '1.1.0' : '1.0.0')); i++) await sleep(100);
-		await sleep(200);
+		// The version opened last settles in its own time: wait until it says it is ready (300 ms after it opens), so
+		// what it reports is the same on every run.
+		for (let i = 0; i < 50 && !reports().some((r) => r.event === 'ready' && r.version === (code === 0 ? '1.1.0' : '1.0.0')); i++) await sleep(100);
+		await sleep(100);
 		apps.push(...reports().map((r) => r.pid));
 		const version = plistValue(readFileSync(join(bundle, 'Contents', 'Info.plist'), 'utf8'), 'CFBundleShortVersionString');
 		return { code, version, reports: reports(), log: existsSync(logFile) ? readFileSync(logFile, 'utf8') : '', stage: stageDirOf(bundle), bundle };
@@ -228,7 +229,8 @@ describe.skipIf(!unix)('the helper, run for real', () => {
 		expect(r.reports.map((x) => [x.version, x.event])).toEqual([
 			['1.1.0', 'open'],
 			['1.1.0', 'term'],
-			['1.0.0', 'open']
+			['1.0.0', 'open'],
+			['1.0.0', 'ready']
 		]);
 		expect(r.log).toContain('going back: 1.1.0 was not ready within 2 s');
 	});
@@ -238,7 +240,8 @@ describe.skipIf(!unix)('the helper, run for real', () => {
 		expect(r.reports.map((x) => [x.version, x.event])).toEqual([
 			['1.1.0', 'open'],
 			['1.1.0', 'term'],
-			['1.0.0', 'open']
+			['1.0.0', 'open'],
+			['1.0.0', 'ready']
 		]);
 	});
 	it('a new version macOS cannot open: the old one is back at once', async () => {
