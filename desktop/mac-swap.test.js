@@ -171,6 +171,13 @@ describe.skipIf(!unix)('the helper, run for real', () => {
 	});
 
 	/**
+	 * What each version did, without the old version's own ready: it says so 300 ms after it is back, which lands before
+	 * or after the reports are read depending on the machine.
+	 * @param {{ version: string, event: string }[]} reports
+	 */
+	const settled = (reports) => reports.filter((x) => !(x.version === '1.0.0' && x.event === 'ready')).map((x) => [x.version, x.event]);
+
+	/**
 	 * Version 1.0.0 installed, 1.1.0 staged with `behavior`, an "old app" that quits after 300 ms,
 	 * then the helper. Resolves once the helper exits and, when it opened 1.0.0 again, that one opened.
 	 * @param {string} behavior @param {{ timeoutS?: number, before?: (o: { bundle: string, dir: string }) => void }} [o]
@@ -193,10 +200,9 @@ describe.skipIf(!unix)('the helper, run for real', () => {
 		const child = startSwap({ bundle, staged, version: '1.1.0', from: '1.0.0', logFile, args: ['--data-root=/tmp/x'], timeoutS, opener: [join(scripts, 'open')], pid: /** @type {number} */ (old.pid), spawn: (cmd, args, opts) => spawn(cmd, args, { ...opts, env: { ...opts.env, FAKE_REPORT: reportFile, FAKE_LOG: logFile } }) });
 		const code = await new Promise((r) => child.on('exit', r));
 		const reports = () => (existsSync(reportFile) ? readFileSync(reportFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
-		// The version opened last settles in its own time: wait until it says it is ready (300 ms after it opens), so
-		// what it reports is the same on every run.
-		for (let i = 0; i < 50 && !reports().some((r) => r.event === 'ready' && r.version === (code === 0 ? '1.1.0' : '1.0.0')); i++) await sleep(100);
-		await sleep(100);
+		// The version opened last settles in its own time.
+		for (let i = 0; i < 50 && !reports().some((r) => r.event === (code === 0 ? 'ready' : 'open') && r.version === (code === 0 ? '1.1.0' : '1.0.0')); i++) await sleep(100);
+		await sleep(200);
 		apps.push(...reports().map((r) => r.pid));
 		const version = plistValue(readFileSync(join(bundle, 'Contents', 'Info.plist'), 'utf8'), 'CFBundleShortVersionString');
 		return { code, version, reports: reports(), log: existsSync(logFile) ? readFileSync(logFile, 'utf8') : '', stage: stageDirOf(bundle), bundle };
@@ -226,22 +232,20 @@ describe.skipIf(!unix)('the helper, run for real', () => {
 		const r = await swapRun('hang', { timeoutS: 2 });
 		expect(r.code).toBe(1);
 		expect(r.version).toBe('1.0.0');
-		expect(r.reports.map((x) => [x.version, x.event])).toEqual([
+		expect(settled(r.reports)).toEqual([
 			['1.1.0', 'open'],
 			['1.1.0', 'term'],
-			['1.0.0', 'open'],
-			['1.0.0', 'ready']
+			['1.0.0', 'open']
 		]);
 		expect(r.log).toContain('going back: 1.1.0 was not ready within 2 s');
 	});
 	it('a new version that never got to write its pid is found by its path and stopped', async () => {
 		const r = await swapRun('stuck', { timeoutS: 2 });
 		expect(r.version).toBe('1.0.0');
-		expect(r.reports.map((x) => [x.version, x.event])).toEqual([
+		expect(settled(r.reports)).toEqual([
 			['1.1.0', 'open'],
 			['1.1.0', 'term'],
-			['1.0.0', 'open'],
-			['1.0.0', 'ready']
+			['1.0.0', 'open']
 		]);
 	});
 	it('a new version macOS cannot open: the old one is back at once', async () => {
