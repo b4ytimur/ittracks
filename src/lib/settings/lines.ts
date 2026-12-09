@@ -47,6 +47,10 @@ export interface Now {
 	local: boolean;
 	/** Whether the desktop app checks GitHub for updates; null without the desktop app. */
 	updateCheck: boolean | null;
+	/** The ground's dust is stilled on this device (EL.13). */
+	still: boolean;
+	/** This device asks for less motion, which stills the dust whatever the line says. */
+	lessMotion: boolean;
 }
 export interface Line {
 	id: string;
@@ -146,6 +150,7 @@ export function settingGroups(s: Now): Group[] {
 			lines: [
 				{ id: 'startpage', label: 'Start page', words: `${s.startPage}.`, says: 'What opens when you start the app from its icon, a bookmark or the address bar.', also: 'open home' },
 				{ id: 'shortcuts', label: 'App icon shortcuts', words: s.pinned.length ? `${names(s.pinned)}.` : 'None yet.', says: `Up to ${MAX_PINS} habits show when you long-press the installed app’s icon. A habit to build opens its quick log; one to break logs a slip.`, also: 'home screen pinned pin long-press manifest quick log' },
+				{ id: 'dust', label: 'Dust on the ground', words: s.lessMotion ? 'Still: this device asks for less motion.' : s.still ? 'Still.' : 'Drifting.', says: 'A few specks drift slowly up behind the page, on this device. Still takes them away at once; the dots stay.', also: 'specks particles motion animation moving movement calm reduce stop distracting' },
 				{ id: 'hints', label: 'Hints', words: hintWords(s.hints), says: 'One line beside a thing you haven’t used yet, saying what a press does. Each goes for good once you use its thing or press Got it. Examples in empty fields change from visit to visit, so none of them is the right answer.', also: 'tips help tutorial guide onboarding learn explain first time' },
 				{ id: 'features', label: 'Features', words: s.hidden.length ? `${used} in use. Off: ${s.hidden.map(featureName).join(', ')}.` : 'All in use.', says: 'One that is off hides its controls everywhere. What you set in it is kept, and is back when you turn it on.', also: `hide switch off ${Object.values(FEATURES).join(' ')}` }
 			]

@@ -32,7 +32,9 @@ const now: Now = {
 	backup: { plan: { every: 0, folder: '/data/backups', keep: 30 }, state: {}, copies: [], folder: '/data/backups' },
 	waiting: 0,
 	local: false,
-	updateCheck: null
+	updateCheck: null,
+	still: false,
+	lessMotion: false
 };
 const words = (id: string, o: Partial<Now> = {}) => settingGroups({ ...now, ...o }).flatMap((g) => g.lines).find((l) => l.id === id)!.words;
 
@@ -47,6 +49,9 @@ describe('the words of a setting', () => {
 		expect(words('units')).toBe('Time, Weight in kg, Distance in km.');
 		expect(words('features', { hidden: ['levels', 'journal'] })).toBe('7 in use. Off: Levels, Journal.');
 		expect(words('logout', { waiting: 1 })).toBe('1 change on this device is not saved yet.');
+		expect(words('dust')).toBe('Drifting.');
+		expect(words('dust', { still: true })).toBe('Still.');
+		expect(words('dust', { lessMotion: true })).toBe('Still: this device asks for less motion.');
 	});
 	it('a vacation that is over is not planned', () => {
 		const v = (start: string, end: string) => ({ start, end, note: null });

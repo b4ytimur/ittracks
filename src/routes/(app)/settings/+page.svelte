@@ -3,6 +3,7 @@
 	// short tour; after it, each group shows one hint at a time, beside the line it is about.
 	import { tick, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import { page } from '$app/state';
 	import { goto, refreshAll } from '$app/navigation';
 	import { deserialize } from '$app/forms';
@@ -36,6 +37,7 @@
 	import { exFill } from '#lib/turn.svelte.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
+	import { setStill, still } from '#lib/ui/still.svelte.ts';
 	import TaskTypes from '#lib/settings/TaskTypes.svelte';
 	import Units from '#lib/settings/Units.svelte';
 	import Vacations from '#lib/settings/Vacations.svelte';
@@ -47,6 +49,18 @@
 	import { FEATURES, PAGES, PAGE_LABEL, type FeatureKey, type Page } from '#lib/views.ts';
 
 	let { data } = $props();
+
+	// ----- The dust (EL.13) -----
+	// This device's own, kept in the browser. Less motion is read once the page has hydrated, as the still line is
+	// (Ground reads it), so the server's words and the first client render agree.
+	let lessMotion = $state(false);
+	$effect(() => {
+		lessMotion = prefersReducedMotion.current;
+	});
+	function stillDust(on: boolean) {
+		setStill(on);
+		showToast(on ? 'The dust is still on this device.' : 'The dust drifts on this device.', () => setStill(!on));
+	}
 
 	const s = $derived(data.settings);
 	const views = $derived(data.views);
@@ -72,7 +86,9 @@
 			backup: data.backup,
 			waiting: outbox.items.length,
 			local: data.client.auth === 'local',
-			updateCheck: data.updateCheck
+			updateCheck: data.updateCheck,
+			still: still.on,
+			lessMotion
 		})
 	);
 
@@ -382,6 +398,11 @@
 	{:else if id === 'startpage'}
 		<div class="chips" role="radiogroup" aria-label="Start page">
 			{#each PAGES as p (p)}<label class="toggle"><input type="radio" class="vh" name="startpage" checked={views.startPage === p} onchange={() => view('startpage', { startPage: p }, { startPage: views.startPage as Page }, `The app opens on ${PAGE_LABEL[p]}.`)} /><span data-reserve={PAGE_LABEL[p]}>{PAGE_LABEL[p]}</span></label>{/each}
+		</div>
+	{:else if id === 'dust'}
+		<div class="option-row">
+			<label class="check"><input type="checkbox" class="pick" checked={!still.on && !lessMotion} disabled={lessMotion} aria-describedby="dust-h" onchange={(e) => stillDust(!e.currentTarget.checked)} /> Drifting dust</label>
+			<p class="field-hint meta" id="dust-h">{lessMotion ? 'This device asks for less motion, so the dust stays still.' : 'Off: the specks go at once, on this device only.'}</p>
 		</div>
 	{:else if id === 'hints'}
 		<div class="option-row">

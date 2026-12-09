@@ -1,21 +1,77 @@
-/* Ground: the fixed layer under every screen (EL.8, EL.15). The page's fill, dots and grain are on body (app.css), so they
-   scroll with the page. What stays put is here, at z-ground inside .app's isolation: over body's paint, under all of
-   the screen's content.
+/* Ground: the fixed layer under every screen (EL.7, EL.8, EL.15). The page's fill, dots and grain are on body (app.css),
+   so they scroll with the page. The dust and the vignette are here, at z-ground inside .app's isolation: over body's
+   paint, under all of the screen's content. The dust comes first, so the vignette darkens it too.
    Markup:
      <div class="ground" aria-hidden="true">   the first child of .app. It holds nothing to read or focus, and it takes
                                                no pointer events (they inherit, so nothing in it takes them back)
+       <div class="dust">                      once the page has hydrated, and not while the still line says still
+         <span class="mote" data-path="a|b|c|d" [data-soft] style:--mote-*><i></i></span>   one per speck of dust.ts
+       </div>
        <div class="vignette"></div>            one fixed layer at the window's largest height (lvh), so a phone's
      </div>                                    toolbar showing or hiding neither resizes nor repaints it
 */
 .ground { pointer-events: none; }
-/* The vignette darkens the corners with each theme's --ground-vignette (at most .07 in light and .8 in dark). It is
-   fixed, so the dots move under it. */
+
+/* ---------- The dust (EL.7) ---------- */
+/* A band 200svh tall from the page's top, clipped to .app. Each speck is one animated element, its drift on translate
+   with opacity and its sway on transform; its i holds the colour and the brightness and never moves. It shows only
+   where motion is welcome (the block below). */
+.dust { display: none; position: absolute; inset: 0; overflow: hidden; contain: strict; pointer-events: none; z-index: var(--z-ground); }
+.mote {
+	position: absolute; left: calc(var(--mote-x) * 100%); top: calc(var(--mote-y) * 200svh);
+	width: calc(var(--mote-size) * var(--ground-pitch)); aspect-ratio: 1;
+}
+/* Each speck's brightness is its place in its theme's range: small .12–.35 and soft .06–.18 in light, small .20–.70
+   and soft .05–.12 in dark (Q3). A soft speck is a radial gradient, never a filter, and its middle reaches its peak. */
+.mote > i {
+	--speck-low: 0.12; --speck-high: 0.35;
+	display: block; height: 100%; border-radius: 50%; background: var(--ground-speck);
+	opacity: calc(var(--speck-low) + var(--mote-bright) * (var(--speck-high) - var(--speck-low)));
+}
+.mote[data-soft] > i {
+	--speck-low: 0.06; --speck-high: 0.18;
+	background: radial-gradient(closest-side, var(--ground-speck), transparent);
+	opacity: calc((var(--speck-low) + var(--mote-bright) * (var(--speck-high) - var(--speck-low))) * var(--mote-peak));
+}
+@media (prefers-color-scheme: dark) {
+	.mote > i { --speck-low: 0.2; --speck-high: 0.7; }
+	.mote[data-soft] > i { --speck-low: 0.05; --speck-high: 0.12; }
+}
+/* Motion is opt-in: the dust shows only here, so reduced motion hides it rather than freezing it. It waits while a
+   modal is open or the window isn't focused (Ground puts .away on <html>). */
+@media (prefers-reduced-motion: no-preference) {
+	.dust { display: block; }
+	.mote {
+		animation-duration: calc(var(--mote-drift) * 1s), calc(var(--mote-sway) * 1s);
+		animation-delay: calc(var(--mote-delay) * 1s), 0s;
+		animation-timing-function: linear, ease-in-out;
+		animation-iteration-count: infinite;
+		animation-direction: normal, alternate;
+	}
+	.mote[data-path='a'] { animation-name: dust-a, dust-sway; }
+	.mote[data-path='b'] { animation-name: dust-b, dust-sway; }
+	.mote[data-path='c'] { animation-name: dust-c, dust-sway; }
+	.mote[data-path='d'] { animation-name: dust-d, dust-sway; }
+	html.away .mote, html:has(dialog:modal) .mote { animation-play-state: paused; }
+}
+/* The four drift paths, in pitches: each fades in, rises and fades out. The sway rocks a speck to and fro on the way. */
+@keyframes dust-a { 0% { translate: 0 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { translate: calc(5.8333 * var(--ground-pitch)) calc(-11.6667 * var(--ground-pitch)); opacity: 0; } }
+@keyframes dust-b { 0% { translate: 0 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { translate: calc(-7.5 * var(--ground-pitch)) calc(-9.1667 * var(--ground-pitch)); opacity: 0; } }
+@keyframes dust-c { 0% { translate: 0 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { translate: calc(10 * var(--ground-pitch)) calc(-4.5833 * var(--ground-pitch)); opacity: 0; } }
+@keyframes dust-d { 0% { translate: 0 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { translate: calc(-3.75 * var(--ground-pitch)) calc(-14.1667 * var(--ground-pitch)); opacity: 0; } }
+@keyframes dust-sway { from { transform: none; } to { transform: translate(calc(0.6667 * var(--ground-pitch)), calc(0.2917 * var(--ground-pitch))); } }
+
+/* ---------- The vignette ---------- */
+/* It darkens the corners with each theme's --ground-vignette (at most .07 in light and .8 in dark). It is fixed, so the
+   dots move under it. */
 .vignette {
 	position: fixed; top: 0; inset-inline: 0; height: 100lvh; z-index: var(--z-ground);
 	pointer-events: none; background: var(--ground-vignette);
 }
-/* Each preference that takes the vignette's token away also takes its layer, so nothing is left to composite. Each is
-   its own block: joined with and, a condition the browser doesn't know would turn the whole query off. */
-@media (forced-colors: active) { .vignette { display: none; } }
-@media (prefers-contrast: more) { .vignette { display: none; } }
-@media (prefers-reduced-transparency: reduce) { .vignette { display: none; } }
+
+/* Each preference that takes the ground's veils away also takes the dust and the vignette's layer, so nothing is left to
+   draw or composite. Each is its own block: joined with and, a condition the browser doesn't know would turn the whole
+   query off. They come after the motion block, so they win over its display. */
+@media (forced-colors: active) { .dust, .vignette { display: none; } }
+@media (prefers-contrast: more) { .dust, .vignette { display: none; } }
+@media (prefers-reduced-transparency: reduce) { .dust, .vignette { display: none; } }
