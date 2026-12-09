@@ -15,13 +15,15 @@ Each habit inside keeps its own log, streak and Stats. The holder adds a streak 
 
 **Habits → New habit → Make a group or routine**, then **A group** or **A routine**. Either opens the full editor: a group's **Days** read **From the habits inside it (a group)**; a routine has days of its own, and its rule (**On its days, judged from the habits inside**) stands there from the start, counting once habits are inside. Once saved, its page offers **+ New habit inside**.
 
+A routine made this way stays a routine before anything is inside it, reloads included.
+
 Any habit with days of its own and no Tasks can become a routine: its **Days** line has **Put habits inside this one**. If it was already done or skipped today, that stays: the habits put inside count in it from tomorrow.
 
 ## Put a habit inside another
 
-- On the group's or routine's page, under **Days**: pick one under **A habit to put inside** and press **Put inside**. It moves from today on, with **Undo** in the band. **+ New habit inside** makes a new habit already inside it; inside a routine it follows the routine's days to begin with.
+- On the group's or routine's page, under **Days**: pick one under **A habit to put inside** and press **Put inside**. It moves from today on, with **Undo** and **Past days too** in the band. **+ New habit inside** makes a new habit already inside it, in the holder's Area; inside a routine it follows the routine's days to begin with.
 - In the habit's page, pick the holder under **Inside**. The list shows **Groups**, **Routines** and **Habits with no Tasks, to make a routine**, each saying how many habits it holds; the ones that hold habits come first.
-- Or, on the Habits page in **my order**, drag the habit's ⠿ under a group or routine and sideways to the right to put it inside. Sideways to the left takes it out. Or tap its ⠿ and choose **Put inside** or **Take out of**. See [Habits](views-and-edit-mode.md#habits). The grip only puts habits inside a group, or a routine that already holds habits or has its rule set: to turn a plain habit into a routine, use its page.
+- Or, on the Habits page in **my order**, drag the habit's ⠿ under a group or routine and sideways to the right to put it inside. Sideways to the left takes it out. Or tap its ⠿ and choose **Put inside** or **Take out of**. See [Habits](views-and-edit-mode.md#habits). The grip only puts habits inside a group, or a routine that already holds habits or has its rule set: to turn a plain habit into a routine, use its page. A habit to break can't sit inside another habit yet: its Move menu lists **Put inside** greyed out and says so, and the editor says so when you pick **Break**. A habit that follows its routine's days has no **Take out of** while taking it out would leave it with no routine to follow.
 
 A habit with past days counts in its new holder **from today on**, unless you say otherwise. Under **Inside** in the editor, choose **Past days too**; on the Habits page, press **Past days too** beside the move's Undo. Then all its days count in the holder, as if it had always been there. A group that starts later than the habit reaches back to the habit's start (Started on moves back, as **Start from this day** does). A routine keeps its own start, since its days are its own plan. **Undo** puts it back to from today on.
 
@@ -36,7 +38,7 @@ Choose when a day is done:
 
 On Today, a group shows a progress bar of the habits inside it. You can't log a group or set a reminder on it; do those on the habits inside. Sharing a group or a routine as a template takes the habits inside it along (see [Templates](templates.md#share-a-habit)).
 
-Groups can sit inside other groups, but not inside routines. Moving a habit into or out of a group or routine applies from that day on, unless you choose **Past days too** (see above): past days keep the habits they had, so the holder's past days and streak don't change. Logging a day from before the move counts for the holder the habit was in that day. A habit that follows its routine's days with **To past days too** counts in the routine on its past days as well.
+Groups can sit inside other groups, but not inside routines. Moving a habit into or out of a group or routine applies from that day on, unless you choose **Past days too** (see above): past days keep the habits they had, so the holder's past days and streak don't change. Logging a day from before the move counts for the holder the habit was in that day, and **Log a past day** shows the habit there, in the Area it had then. Picking **From the habits inside it (a group)** for a routine's Days turns it into a group; the Days line says so before you save. A habit that follows its routine's days with **To past days too** counts in the routine on its past days as well.
 
 ## Routines
 
@@ -44,7 +46,7 @@ A routine is a build habit with its own schedule and no Tasks of its own. Make o
 
 ### Habits inside a routine
 
-A habit inside a routine can keep its own schedule, or set **How often** to **Whenever <routine> is due**. If the routine has several Variants, **Only when <routine> is on** limits it to some of them (stretches only on leg day). Pick the habit's own Variant under **Variant**.
+A habit inside a routine can keep its own schedule, or set **How often** to **Whenever <routine> is due**. If the routine has several Variants, **Only when <routine> is on** limits it to some of them (stretches only on leg day): none pressed is any of them, and each one you press is one it comes up on. Pick the habit's own Variant under **Variant**.
 
 ### Keeping two rotations in step
 

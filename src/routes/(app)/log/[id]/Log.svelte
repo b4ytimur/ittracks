@@ -996,7 +996,7 @@
 				for (const m of t.metrics.filter((x) => isNumeric(x) && s.targets[x.id] !== undefined))
 					g.numbers.push({ id: m.id, label: m.name, text: `${s.targets[m.id]} ${m.unit || (m.type === 'duration' ? 'min' : m.name.toLowerCase())}`, kind: m.type === 'duration' ? 'minutes' : m.type === 'number' ? 'number' : 'count' });
 			// The clock between rows is the Task's, everywhere.
-			if (t && (inRows(it) || it.kids)) g.numbers.push({ id: 'pause', label: t.betweenName, text: t.restTimerEnabled ? `${t.betweenName.toLowerCase()} ${clockText(t.restTimerSeconds)}` : `no ${t.betweenName.toLowerCase()}`, kind: 'seconds' });
+			if (t && (inRows(it) || it.kids)) g.numbers.push({ id: 'pause', label: t.betweenName, everywhere: true, text: t.restTimerEnabled ? `${t.betweenName.toLowerCase()} ${clockText(t.restTimerSeconds)}` : `no ${t.betweenName.toLowerCase()}`, kind: 'seconds' });
 			// The rounds of a circuit keep their order.
 			if (g.at.length === 1 || !g.at.some((i) => items[i].roundHead || items[i].path.includes('#')))
 				for (const i of g.at) {

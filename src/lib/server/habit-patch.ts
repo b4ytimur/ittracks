@@ -7,6 +7,11 @@ import { checkHabitEdit, checkHabitForm, checkLinks, getHabitForm, saveHabit, ty
 import { PastEditError } from './history';
 import { withSnapshot } from './snapshot';
 import { routineTurnFor } from './routine-start';
+import { history } from './today';
+import { db } from './db';
+import { occurrence } from './db/schema';
+import { and, eq } from 'drizzle-orm';
+import { dueOn, isFollow, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 
 export const habitPatch = z.object({
 	set: z.record(z.string(), z.unknown()),
@@ -62,9 +67,38 @@ export function patchHabit(accountId: string, id: string, p: HabitPatch, today: 
 		// A move into a group for past days too can move the group's start back: kept for the Undo too.
 		const into = typeof set.parentId === 'string' ? [set.parentId] : turn ? [turn.routineId] : [];
 		const undo = p.keep || turn ? withSnapshot(accountId, id, save, Date.now(), into).undo : (save(), undefined);
-		return { form: currentForm(accountId, id)!, undo, ...(turn ? { said: turn.said } : {}) };
+		const todayNow = keys.includes('schedule') ? todaySaid(id, now, parsed.data, today) : null;
+		const said = [turn?.said, todayNow].filter(Boolean).join(' ');
+		return { form: currentForm(accountId, id)!, undo, ...(said ? { said } : {}) };
 	} catch (e) {
 		if (e instanceof PastEditError) return { error: e.message, status: 400 };
 		throw e;
 	}
+}
+
+/**
+ * What a new schedule does to today, in words, when today isn't logged yet: due now or not any more, or another
+ * Variant's turn (a rotation's order changed). Null when today stays as it was.
+ */
+function todaySaid(id: string, before: HabitForm, after: HabitForm, today: string): string | null {
+	const a = before.schedule as Schedule | null;
+	const b = after.schedule as Schedule | null;
+	// A group's day, and a follower's (its routine's, planned again after this save), aren't its own to say here.
+	if (!a || !b || isGroup(a) || isGroup(b) || isFollow(a) || isFollow(b)) return null;
+	const logged = db
+		.select({ status: occurrence.status })
+		.from(occurrence)
+		.where(and(eq(occurrence.habitId, id), eq(occurrence.date, today)))
+		.all()
+		.some((o) => o.status !== 'due');
+	if (logged) return null;
+	const past = history(id, today);
+	const was = dueOn(a, past, today);
+	const now = dueOn(b, past, today);
+	if (was === now) return null;
+	const several = after.variants.length > 1;
+	const name = (v: string) => after.variants.find((x) => x.id === v)?.name ?? '';
+	if (!now) return 'It isn’t due today any more.';
+	if (!was) return `It is due today now${several && name(now) ? ` (${name(now)})` : ''}.`;
+	return several && name(now) ? `Today is now ${name(now)}.` : null;
 }

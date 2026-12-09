@@ -528,6 +528,24 @@ export function deleteTask(accountId: string, id: string) {
 	});
 }
 
+/**
+ * Delete Tasks that nothing uses: no Slot (an archived Variant's too), no Task holds them, nothing is logged with them.
+ * For Tasks made from a habit's editor that was then left without saving. Returns the ids deleted.
+ */
+export function dropUnusedTasks(accountId: string, ids: string[]): string[] {
+	if (!ids.length) return [];
+	const mine = db.select({ id: task.id }).from(task).where(and(inArray(task.id, ids), eq(task.accountId, accountId), isNull(task.parentTaskId))).all().map((t) => t.id);
+	if (!mine.length) return [];
+	const used = new Set([
+		...db.select({ id: slot.taskId }).from(slot).where(inArray(slot.taskId, mine)).all().map((r) => r.id),
+		...db.select({ id: taskPart.childTaskId }).from(taskPart).where(inArray(taskPart.childTaskId, mine)).all().map((r) => r.id),
+		...db.select({ id: entry.taskId }).from(entry).where(inArray(entry.taskId, mine)).all().map((r) => r.id)
+	]);
+	const drop = mine.filter((id) => !used.has(id));
+	for (const id of drop) deleteTask(accountId, id);
+	return drop;
+}
+
 /** Archive or bring back a Library Task. False when there is no such Task. */
 export function setTaskArchived(accountId: string, id: string, archived: boolean): boolean {
 	const r = db
@@ -587,7 +605,7 @@ export function taskUsage(accountId: string): Map<string, TaskUsage> {
 	}
 	const edges = edgesOf(parts);
 	const uses = db
-		.select({ taskId: slot.taskId, habitId: habit.id, name: habit.name })
+		.select({ taskId: slot.taskId, habitId: habit.id, name: habit.name, archived: habit.archived, deleteAfter: habit.deleteAfter })
 		.from(slot)
 		.innerJoin(variant, eq(slot.variantId, variant.id))
 		.innerJoin(habit, eq(variant.habitId, habit.id))
@@ -595,9 +613,12 @@ export function taskUsage(accountId: string): Map<string, TaskUsage> {
 		.all();
 	for (const u of uses) {
 		if (!u.taskId) continue;
+		// An archived habit still uses it, and says so; a deleted one waiting to go is gone already as far as the Library goes.
+		if (u.deleteAfter) continue;
+		const name = u.archived ? `${u.name} (archived)` : u.name;
 		for (const id of [u.taskId, ...descendants(edges, u.taskId)]) {
 			const g = get(id);
-			if (!g.habits.some((h) => h.id === u.habitId)) g.habits.push({ id: u.habitId, name: u.name });
+			if (!g.habits.some((h) => h.id === u.habitId)) g.habits.push({ id: u.habitId, name });
 		}
 	}
 	const logs = db

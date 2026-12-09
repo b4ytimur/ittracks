@@ -48,12 +48,20 @@
 			// A row being added stays; the rest is as the server has it. When only the day's start moved, what is typed
 			// stays and each part takes its place in the new order.
 			const adding = rows.filter((r) => !r.was && !r.name.trim());
-			rows = [...(saved ? rowsOf(ranges, rows) : inDayOrder(rows.filter((r) => !adding.includes(r)), from)), ...adding];
+			// What was typed in a row after its save was sent (the end time, typed fast after the start) stays, to save in turn.
+			const typed = (r: PartRow) => {
+				const now = rows.find((x) => x.key === r.key);
+				const sent = sentRows.get(r.key);
+				return now && sent && (now.name !== sent.name || now.start !== sent.start || now.end !== sent.end) ? { ...r, name: now.name, start: now.start, end: now.end } : r;
+			};
+			rows = [...(saved ? rowsOf(ranges, rows).map(typed) : inDayOrder(rows.filter((r) => !adding.includes(r)), from)), ...adding];
 			if (saved) problem = '';
 		});
 	});
 
 	const setFor = (n: string) => used.filter((u) => u === n).length;
+	/** Each row as it was when the last save was sent. */
+	let sentRows = new Map<number, { name: string; start: string; end: string }>();
 	function leave(said: string) {
 		const next = rows.filter((r) => r.name.trim() || r.was).map((r) => ({ name: r.name.trim(), start: r.start, end: r.end }));
 		if (JSON.stringify(inDayOrder(next, dayStart)) === JSON.stringify(inDayOrder(ranges, dayStart))) return void (problem = '');
@@ -74,6 +82,7 @@
 		// Saved in the order of the day; one that moved is said to have.
 		const sorted = inDayOrder(next, dayStart);
 		const moved = sorted.some((r, i) => r !== next[i]);
+		sentRows = new Map(rows.map((r) => [r.key, { name: r.name, start: r.start, end: r.end }]));
 		onsave(sorted, `${from ? `Renamed ${from} to ${to}.` : said}${moved ? ' The parts are in the order of the day now.' : ''}`, renames);
 	}
 	function remove(i: number) {

@@ -107,6 +107,7 @@ export const skipDays: Run<'skip_days'> = (ctx, habits, { from, to }) => {
 	const pauses = pausesOf(ctx.actor.accountId);
 	const along: Along = new Map();
 	let days = 0;
+	const dates = new Set<string>();
 	for (const h of holdersFirst(ctx.actor.accountId, habits, (h) => h.id)) {
 		const line = { id: h.id, label: h.name };
 		const refused = cantSkip(h);
@@ -129,6 +130,7 @@ export const skipDays: Run<'skip_days'> = (ctx, habits, { from, to }) => {
 			else if (r !== 'not_due') failed.set(r.failed, [...(failed.get(r.failed) ?? []), d]);
 		}
 		days += skipped.length;
+		for (const d of skipped) dates.add(d);
 		if (skipped.length) report.change({ ...line, detail: `${plural(skipped.length, 'day')}: ${dayList(skipped)}` });
 		if (done.length) report.skip('Already done on some of these days, which stay done', { ...line, detail: dayList(done) });
 		if (logged.length) report.skip(LOGGED, { ...line, detail: dayList(logged) });
@@ -137,7 +139,8 @@ export const skipDays: Run<'skip_days'> = (ctx, habits, { from, to }) => {
 			report.skip(already ? 'Already skipped' : carriesOver(h.schedule as Schedule) ? NO_FIXED_DAYS : 'Nothing was due on these days', line);
 	}
 	days += reportAlong(ctx, along, new Set(habits.map((h) => h.id)));
-	report.summary(days ? `Skipped ${plural(days, 'day')} of ${plural(report.count, 'habit')}` : 'Nothing to skip');
+	// The days are the dates: one day of 3 habits is 1 day, not 3.
+	report.summary(days ? `Skipped ${plural(dates.size || days, 'day')} of ${plural(report.count, 'habit')}` : 'Nothing to skip');
 };
 
 /** Days picked one by one: each is skipped, or listed with why it can't be. */
@@ -147,6 +150,7 @@ export const skipPicked: Run<'skip'> = (ctx, picked) => {
 	const pauses = pausesOf(ctx.actor.accountId);
 	const along: Along = new Map();
 	const habits = new Set<string>();
+	const dates = new Set<string>();
 	let days = 0;
 	for (const { id, habit: h, date: d } of holdersFirst(ctx.actor.accountId, picked, (r) => r.habit.id)) {
 		const line = { id, label: h.name, detail: dayLabel(d) };
@@ -167,6 +171,7 @@ export const skipPicked: Run<'skip'> = (ctx, picked) => {
 		if (r === 'skipped') {
 			report.change(line);
 			habits.add(h.id);
+			dates.add(d);
 			days++;
 		} else
 			report.skip(
@@ -185,5 +190,5 @@ export const skipPicked: Run<'skip'> = (ctx, picked) => {
 	const picks = new Set(picked.map((p) => p.habit.id));
 	for (const id of along.keys()) if (!picks.has(id)) habits.add(id);
 	days += reportAlong(ctx, along, picks);
-	report.summary(days ? `Skipped ${plural(days, 'day')} of ${plural(habits.size, 'habit')}` : 'Nothing to skip');
+	report.summary(days ? `Skipped ${plural(dates.size || days, 'day')} of ${plural(habits.size, 'habit')}` : 'Nothing to skip');
 };

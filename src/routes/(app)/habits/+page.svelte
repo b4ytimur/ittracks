@@ -168,6 +168,20 @@
 		if (isGroup(h.schedule) && !isGroup(into.schedule)) return false;
 		return !(isFollow(h.schedule) && isGroup(into.schedule));
 	}
+	/** A move inside that only a habit to break misses: the Move menu says why, instead of leaving it out. */
+	function whyNot(m: Move) {
+		if (m.position !== 'inside') return null;
+		const h = byId(m.key);
+		const into = byId(m.target);
+		return h?.direction === 'break' && into && isHolder(into) && !into.archived ? 'A habit to break can’t sit inside another habit yet.' : null;
+	}
+	/** Whether a habit can leave `from` for the level it sits at: one that follows its routine's schedule needs a routine to be in. */
+	function canLeave(id: string, from: Habit) {
+		const h = byId(id);
+		if (!h || !isFollow(h.schedule)) return true;
+		const to = from.parentId ? byId(from.parentId) : null;
+		return !!to && !isGroup(to.schedule);
+	}
 
 	/**
 	 * Indent and outdent: put a habit inside another (at the end of what it holds) or out to the
@@ -342,8 +356,13 @@
 		{:else if !shown.length && (view.areas.length || view.identity || view.direction !== 'all')}
 			<EmptyState kind="filtered" text="No habit shows for “{words[0].shown}”." onclear={clearFilters} />
 		{:else if !shown.length}
-			<!-- Every habit is archived: the way to see them is the sentence's "and the archived". -->
-			<EmptyState kind="filtered" text="Every habit is archived." clearLabel="Show the archived" onclear={() => setView({ ...view, archived: true }, 'now shows every habit and the archived', 'With archived')} />
+			{@const deleted = habits.filter((h) => h.deleteAfter).length}
+			<!-- Every habit is archived (or deleted): the way to see them is the sentence's "and the archived". -->
+			<EmptyState
+				kind="filtered"
+				text={deleted === habits.length ? `Every habit is deleted. Until ${deleted === 1 ? 'it goes' : 'they go'} for good, ${deleted === 1 ? 'it' : 'each'} can be put back.` : deleted ? 'Every habit is archived or deleted.' : 'Every habit is archived.'}
+				clearLabel={deleted === habits.length ? 'Show the deleted' : 'Show the archived'}
+				onclear={() => setView({ ...view, archived: true }, 'now shows every habit and the archived', 'With archived')} />
 		{/if}
 
 		{#if selecting}
@@ -376,8 +395,10 @@
 		childKeys={(k) => (kids.get(k) ?? []).map((x) => x.id)}
 		ariaLabel={name}
 		{canDrop}
+		{whyNot}
 		onmove={gripped ? (m, order, text) => (m.position === 'inside' ? (indent(m.key, m.target), true) : reorder(order, text)) : undefined}
-		onoutdent={gripped && holder ? (k) => outdent(k, holder) : undefined}
+		onoutdent={gripped && holder ? (k) => (outdent(k, holder), true) : undefined}
+		canOutdent={holder ? (k) => canLeave(k, holder) : undefined}
 		outOf={holder?.name}
 	>
 		{#snippet row(h)}

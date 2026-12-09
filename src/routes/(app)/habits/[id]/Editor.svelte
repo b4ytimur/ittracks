@@ -192,11 +192,12 @@
 			.filter((pv) => !followOn || followOn.includes(pv.id))
 			.map((pv) => ({ ...pv, logs: [followMap[pv.id], followVariant].find((id) => id && h.variants.some((v) => v.id === id)) ?? firstVariant }))
 	);
+	/** The chips narrow: none pressed is any of the routine's Variants (null), and a press picks that one (Exam alone, not Base). */
 	function toggleFollowOn(id: string) {
 		const all = parent?.variants.map((v) => v.id) ?? [];
-		const now = followOn ?? all;
+		const now = followOn ?? [];
 		const next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
-		followOn = next.length === all.length ? null : next;
+		followOn = next.length === 0 || next.length === all.length ? null : next;
 	}
 	/** Just made, and what as: kept for this visit once the page has said it, so a remount or dropping ?added keeps it. */
 	const madeAs = $derived(typeof data.justAdded === 'string' ? data.justAdded : (made[data.id] ?? null));
@@ -205,9 +206,11 @@
 	 * rule from the start, before anything is inside it.
 	 */
 	const canHold = $derived(scored && kind !== 'group' && !h.variants.some((v) => v.slots.length));
-	const ruleShown = $derived(isRoutine || (canHold && (data.make === 'routine' || madeAs === 'routine' || groupTarget !== null || groupMinimum !== null)));
-	/** A routine's rule, kept with its schedule only when it isn't the default (all, no Minimum). */
-	const routineRule = $derived(ruleShown && (groupTarget !== null || groupMinimum !== null) ? { rollup: { target: groupTarget, minimum: groupMinimum } } : {});
+	/** Saved as a routine before anything was inside it: its schedule keeps the rule, so it still reads as one after a reload. */
+	const savedRoutine = !!s0 && 'rollup' in s0 && !!s0.rollup;
+	const ruleShown = $derived(isRoutine || (canHold && (data.make === 'routine' || madeAs === 'routine' || savedRoutine || groupTarget !== null || groupMinimum !== null)));
+	/** A routine's rule, kept with its schedule when it isn't the default (all, no Minimum), or while nothing is inside it yet. */
+	const routineRule = $derived(ruleShown && (groupTarget !== null || groupMinimum !== null || !isRoutine) ? { rollup: { target: groupTarget, minimum: groupMinimum } } : {});
 
 	/**
 	 * A new start date for the habit. The schedule's own start follows: along with it when the
@@ -453,6 +456,7 @@
 			tasks = [...tasks, { id: t.id, name: t.name }].sort((a, b) => a.name.localeCompare(b.name));
 			metricsByTask = { ...metricsByTask, [t.id]: t.metrics };
 			if (t.repeats) repeating = new Set([...repeating, t.id]);
+			madeHere.add(t.id);
 			s.taskId = t.id;
 			s.fillRule = null;
 			newTaskFor = null;
@@ -703,7 +707,7 @@
 		if (l.held) {
 			byDays = false;
 			retireHint('habit-held');
-			forgetHeld();
+			keepOtherHeld(id);
 			flush();
 			onreset(Object.keys(opened).filter((k) => opened[k] && k !== id));
 			return true;
@@ -723,6 +727,8 @@
 		h.variants = shown.variants;
 		base = takeAddedElsewhere(base, server, [mine, set], HABIT_CHILDREN) ?? base;
 	}
+	/** What the band says a line's save changed: "Renamed to Gym." for the name alone, else "Changed Gym: Days." */
+	const changedWords = (id: string, keys: Key[], name: string) => (keys.length === 1 && keys[0] === 'name' ? `Renamed to ${name}.` : `Changed ${name}: ${LINES[id].label}.`);
 	/** The band says what changed, with its way back. It works from any page. */
 	function tell(id: string, keys: Key[], was: Partial<HabitForm>, undo?: string, also?: string) {
 		const l = LINES[id];
@@ -730,7 +736,7 @@
 		if (undo) {
 			// `also`: another habit the change moved too (a routine started where this one is).
 			// After it, before the band reloads the page itself: two reloads at once would show the older one.
-			showToast(`Changed ${l.label.toLowerCase()} of ${name}.${also ? ` ${also}` : ''}`, undoThen(undoApi('/api/undo', { id: undo }, { says: { 409: `${name} changed again since, so it is left as it is.` } }), () => onreset()));
+			showToast(`${changedWords(id, keys, name)}${also ? ` ${also}` : ''}`, undoThen(undoApi('/api/undo', { id: undo }, { says: { 409: `${name} changed again since, so it is left as it is.` } }), () => onreset()));
 			return;
 		}
 		const first = said.get(id);
@@ -739,7 +745,7 @@
 		const now = pick(onServer, Object.keys(back) as Key[]);
 		// A new Area counts from today on, so Stats keep its past days where they were; asked here, past days too.
 		const areaMoved = id === 'area' && savedStart < data.today && back.areaId !== undefined && back.areaId !== onServer.areaId;
-		const text = id === 'name' ? `Renamed to ${name}.` : `Changed ${l.label.toLowerCase()} of ${name}${areaMoved ? ', from today on' : ''}.`;
+		const text = `${areaMoved ? `Changed ${name}: ${l.label}, from today on.` : changedWords(id, keys, name)}${also ? ` ${also}` : ''}`;
 		const revert = undoApi(`/api/habits/${HABIT}`, { set: back, was: now }, { method: 'PATCH', says: { 409: `${l.label} changed again since, so it is left as it is.` } });
 		const entry = showToast(
 			text,
@@ -757,6 +763,8 @@
 		const areaId = onServer.areaId;
 		const a = await send('area', { set: { areaId }, was: { areaId }, applies: 'past', keep: true });
 		if (!a?.r.form) return a?.r.error ?? false;
+		// Past days are in this Area now too: a next change compares with it, not with the Area before (and offers Past days too again).
+		said.delete('area');
 		const where = data.areas.find((x) => x.id === areaId)?.name;
 		const undo = a.r.undo;
 		showToast(
@@ -800,14 +808,33 @@
 		await answerRaise(a, { id: data.id, name: h.name }, () => startOver('[data-raise-now]', '#line-raise .fold'));
 		answering = false;
 	}
+	/** Lines just added with a starting value nobody typed yet (+ Cost's 1): not saved until they are. */
+	let untouched = $state<Record<string, boolean>>({});
 	$effect(() => {
 		if (data.isNew) return;
-		const ids = Object.keys(LINES).filter((id) => !LINES[id].held && edited[id] && !(id === 'what' && byDays));
+		const ids = Object.keys(LINES).filter((id) => !LINES[id].held && edited[id] && !untouched[id] && !(id === 'what' && byDays));
 		void ordered(ids.map((id) => pick(full, LINES[id].fields)));
 		untrack(() => ids.forEach(wait));
 	});
 	const flush = () => [...timers.keys()].forEach((id) => void saveLine(id));
 	beforeNavigate(flush);
+	/**
+	 * Tasks made here (+ New Task…) for a new habit: left without saving, the ones nothing uses go again (the server
+	 * checks), so abandoned editors leave no "Unused" Tasks behind. A saved habit uses them, so they stay.
+	 */
+	const madeHere = new Set<string>();
+	function dropMade() {
+		if (!data.isNew || !madeHere.size) return;
+		const body = new FormData();
+		for (const id of madeHere) body.append('id', id);
+		madeHere.clear();
+		void fetch('?/dropTasks', { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' }, keepalive: true }).catch(() => undefined);
+	}
+	beforeNavigate(dropMade);
+	$effect(() => {
+		addEventListener('pagehide', dropMade);
+		return () => removeEventListener('pagehide', dropMade);
+	});
 	/**
 	 * Start over from what is saved, after an action that changed more than a line (archive, a pause, a habit put
 	 * inside, a raise): each line's change waiting to be saved is sent first, so the page made anew has it and no save
@@ -828,6 +855,22 @@
 	const heldIds = $derived(data.isNew ? [] : Object.keys(LINES).filter((id) => holds(id)));
 	let cameBack = $state('');
 	let watching = false;
+	/**
+	 * A held line was saved and the page starts over: another line still waiting keeps what was typed in it, through the
+	 * same store a reload uses. Only its fields the saved line didn't change (Save inside keeps a typed Started date).
+	 */
+	function keepOtherHeld(saved: string) {
+		const done = new Set<string>(LINES[saved].fields);
+		const ids = heldIds.filter((x) => x !== saved);
+		const keys = [...new Set(ids.flatMap((x) => LINES[x].fields))].filter((k) => !done.has(k)) as Key[];
+		watching = false;
+		try {
+			if (ids.length && keys.length) localStorage.setItem(HELD, JSON.stringify({ at: Date.now(), ids, set: pick(full, keys), was: pick(base, keys) }));
+			else localStorage.removeItem(HELD);
+		} catch {
+			/* storage blocked */
+		}
+	}
 	function forgetHeld() {
 		watching = false;
 		try {
@@ -857,7 +900,8 @@
 				const { schedule: _, ...rest } = d.set;
 				Object.assign(h, rest);
 				for (const id of d.ids) opened[id] = true;
-				cameBack = new Date(d.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+				// Kept a moment ago, as another line was saved: nothing came back from another visit.
+				if (Date.now() - d.at > 60_000) cameBack = new Date(d.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 			}
 		} catch {
 			/* storage blocked */
@@ -911,7 +955,7 @@
 		reframe: f.reframe,
 		notes: W.noteWords(f.notes),
 		area: [...data.areas, ...madeAreas].find((a) => a.id === f.areaId)?.name ?? 'None.',
-		inside: data.groups.find((g) => g.id === f.parentId)?.name ?? 'Nothing: it stands on its own.',
+		inside: (f.direction === 'build' && data.groups.find((g) => g.id === f.parentId)?.name) || 'Nothing: it stands on its own.',
 		kind: f.direction === 'break' ? 'Break: something to stop.' : f.scoring === 'track' ? 'Track: something to keep a log of.' : 'Build: something to do.'
 	});
 	const now = $derived(say(full));
@@ -973,9 +1017,10 @@
 	// ----- The days ahead, as the schedule stands -----
 	const dayWords = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 	const ahead = $derived.by(() => {
-		if (!build || (!data.isNew && data.hasLogs && dependsOnLogs(schedule))) return null;
+		if (!build) return null;
 		const from = h.startDate > data.today ? h.startDate : data.today;
-		const days = nextDays(schedule, from);
+		// One that waits for a log goes on from what was done (pastDays), not from its start.
+		const days = nextDays(schedule, from, 3, 62, !data.isNew && data.hasLogs && dependsOnLogs(schedule) ? data.pastDays : []);
 		if (!days) return null;
 		if (!days.length) return tracker ? 'It asks on no day in the next two months.' : 'Nothing comes up in the next two months.';
 		const name = (id: string) => (h.variants.length > 1 ? ` (${h.variants.find((v) => v.id === id)?.name ?? ''})` : '');
@@ -1086,7 +1131,11 @@
 		opened[id] = true;
 		if (id === 'levels') h.levels.enabled = true;
 		if (id === 'raise') h.progression ??= { after: 6, by: 5, unit: 'percent' };
-		if (id === 'cost') h.cost ??= { amount: 1, unit: myCurrency(), perDay: null };
+		if (id === 'cost' && !h.cost) {
+			h.cost = { amount: 1, unit: myCurrency(), perDay: null };
+			// Its 1 is a start, not a cost: saved once the amount is typed.
+			untouched.cost = true;
+		}
 		if (id === 'quick') h.quickDone = true;
 		if (id === 'reward' && !h.reward.celebrate && !h.reward.jar) h.reward.celebrate = true;
 		tick().then(() => {
@@ -1172,7 +1221,7 @@
 					...resetOrder,
 					'-' as const,
 					data.archived ? { label: 'Unarchive', onselect: () => void archive(false) } : { label: 'Archive', onselect: () => void archive(true) },
-					{ label: 'Delete…', onselect: () => deleteHere('habit', data.id, h.name, '/habits') }
+					{ label: 'Delete', onselect: () => deleteHere('habit', data.id, h.name, '/habits') }
 				]
 	);
 	async function setPinned(v: boolean) {
@@ -1201,8 +1250,23 @@
 		const r = await runAction('/habits?/move', { id: m.id, parent: HABIT });
 		if (!r.ok) return void showError(r.error ?? `${m.name} wasn’t moved: the server didn’t answer. Try again.`);
 		retireHint('habit-holds');
-		showToast(`Put ${m.name} inside ${h.name}, from today on.`, undoWith('/habits?/move', { id: m.id, parent: m.parentId ?? '' }));
+		// A habit with past days: the move counts from today on, or, asked here, from its start (as the Habits page's grip).
+		const past = m.startDate < data.today;
+		showToast(
+			`Put ${m.name} inside ${h.name}${past ? ', from today on' : ''}.`,
+			undoWith('/habits?/move', { id: m.id, parent: m.parentId ?? '' }),
+			undefined,
+			past ? { label: 'Past days too', run: () => putPastToo(m) } : undefined
+		);
 		await startOver('[data-put-inside] select', '[data-put-inside] a');
+	}
+	/** The move counts on the habit's past days too, with an Undo back to from today on. */
+	async function putPastToo(m: { id: string; name: string }) {
+		const r = await runAction<{ undo: string | null; groupStart: string | null }>('/habits?/move', { id: m.id, parent: HABIT, applies: 'past' });
+		if (!r.ok) return r.error ?? false;
+		const undo = r.data?.undo;
+		const start = r.data?.groupStart ? ` ${h.name} now starts ${shortDate(r.data.groupStart)}.` : '';
+		showToast(`${m.name} counts in ${h.name} on its past days too.${start}`, undo ? undoApi('/api/undo', { id: undo }) : undefined);
 	}
 
 	// ----- Pauses: at once, with Undo -----
@@ -1271,9 +1335,6 @@
 							<MenuButton class="quiet glyph" label="More for {v.name}" items={[{ label: 'Duplicate', onselect: () => duplicateVariant(h.variants.indexOf(v)) }, { label: usedVariant(v.id) ? 'Archive' : 'Remove', value: usedVariant(v.id) ? 'Past days keep it.' : undefined, onselect: () => removeVariant(v) }]} />
 						</div>
 					</div>
-				{:else if !isRoutine}
-					<!-- One Variant: its name still heads its log, so it can be renamed here. -->
-					<p class="meta muted">On its log this is called <InlineText editing value={v.name} label="Name of the Variant" onsave={(x) => (v.name = x.trim().slice(0, 120) || v.name)} />.</p>
 				{/if}
 				<div class="shelf">
 					<EditableList
@@ -1545,6 +1606,8 @@
 	{:else if kind === 'group'}
 		<p class="muted meta">
 			A group has no Tasks of its own. It is due on days a habit inside it is due, and its streak counts the days enough of them were done.
+			{#if s0 && s0.kind !== 'group' && data.inside.length}Saved this way, this routine becomes a group: no Start or Done of its own, and each habit inside keeps
+				days of its own.{/if}
 		</p>
 		<label
 			>Done when
@@ -1580,10 +1643,10 @@
 			{parent.name} done marks this done too.
 		</p>
 		{#if parent.variants.length > 1}
-			<span class="muted meta">Only when {parent.name} is on</span>
-			<div class="chips" role="group" aria-label="{parent.name}'s Variants">
+			<span class="muted meta">Only when {parent.name} is on{followOn ? '' : ': any of these now'}</span>
+			<div class="chips" role="group" aria-label="Only when {parent.name} is on">
 				{#each parent.variants as pv (pv.id)}
-					<button type="button" class="toggle" aria-pressed={!followOn || followOn.includes(pv.id)} onclick={() => toggleFollowOn(pv.id)}>{pv.name}</button>
+					<button type="button" class="toggle" aria-pressed={!!followOn?.includes(pv.id)} onclick={() => toggleFollowOn(pv.id)}>{pv.name}</button>
 				{/each}
 			</div>
 		{/if}
@@ -1795,6 +1858,7 @@
 		>
 		{#if directionLocked}<p class="muted meta" style="margin: var(--space-tight) 0 0">{directionLocked}: <a href="/habits/new?from={data.id}&direction={h.direction === 'break' ? 'build' : 'break'}">a copy to {h.direction === 'break' ? 'build' : 'break'}</a>.</p>{/if}
 		{#if noTrack && type !== 'track' && type !== 'break'}<p class="muted meta" style="margin: var(--space-tight) 0 0">Track: {noTrack.charAt(0).toLowerCase() + noTrack.slice(1)}.</p>{/if}
+		{#if type === 'break' && parent}<p class="muted meta" style="margin: var(--space-tight) 0 0">A habit to break can’t sit inside another habit yet, so this one stands on its own, outside {parent.name}.</p>{/if}
 	</fieldset>
 {/snippet}
 
@@ -1881,7 +1945,7 @@
 
 {#snippet costPart()}
 	{#if h.cost}
-		<div class="row">
+		<div class="row" oninput={() => (untouched.cost = false)}>
 			<label>Cost per slip <input class="w-num" type="number" min="0" step="any" bind:value={h.cost.amount} /></label>
 			<label>Unit <input class="w-text" bind:value={h.cost.unit} placeholder="{exList('unitFree')}" /></label>
 			<label class="grow"
@@ -1894,7 +1958,7 @@
 {/snippet}
 
 {#snippet limitPart()}
-	<p class="meta">{h.limit ? 'Log each one as it happens; the counter shows how many days in a row you stayed within the limit.' : 'The habit shows the days since your last slip. To cut down instead of quitting, set a limit.'}</p>
+	<p class="meta">{h.limit ? `Log each one as it happens; the counter shows how many ${h.limit.period === 'week' ? 'weeks' : 'days'} in a row you stayed within the limit.` : 'The habit shows the days since your last slip. To cut down instead of quitting, set a limit.'}</p>
 	<label style="color: var(--ink)"
 		><input
 			type="checkbox"
@@ -2019,7 +2083,7 @@
 					<p class="muted meta" style="margin: var(--space-tight) 0 0" hidden={kind === 'group'}>
 						{h.minimumCounts
 							? h.levels.enabled
-								? 'Doing the Minimum keeps the streak alive. Less than that is a miss once the day is over.'
+								? `Doing the Minimum ${h.streakRule.kind === 'consistency' ? 'counts as a done day' : 'keeps the streak alive'}. Less than that is a miss once the day is over.`
 								: `${short.charAt(0).toUpperCase()}${short.slice(1)} is a done day, shown as “Done · ${short}”.`
 							: `Good when every part matters: ${short} is a miss once the day is over, shown as “Missed · ${short}”.`}
 						What you logged always stays in History and Stats.

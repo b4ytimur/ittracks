@@ -1,5 +1,6 @@
 <script lang="ts">
 	// A number with − and + beside it, for one thumb: hold to repeat, arrow keys in the box step too.
+	import { unitFor } from '#lib/stats/format.ts';
 	let {
 		value,
 		step = 1,
@@ -93,7 +94,7 @@
 		tabindex="-1"
 		class:lg-step={large}
 		{disabled}
-		aria-label="{step}{unit ? ` ${unit}` : ''} {word}, {label}"
+		aria-label="{step}{unit ? ` ${unitFor(step, unit)}` : ''} {word}, {label}"
 		onpointerdown={() => press(by)}
 		onpointerup={lift}
 		onpointerleave={lift}

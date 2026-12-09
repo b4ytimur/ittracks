@@ -530,7 +530,7 @@
 					...saveTypeWay,
 					'-' as const,
 					data.archived ? { label: 'Unarchive', action: '?/unarchive' } : { label: 'Archive', onselect: archiveHere },
-					{ label: 'Delete…', onselect: () => deleteHere('task', data.taskId, t.name, '/library') }
+					{ label: 'Delete', onselect: () => deleteHere('task', data.taskId, t.name, '/library') }
 				]
 	);
 	/**

@@ -67,7 +67,8 @@
 	let error = $state('');
 
 	function pick(b: BulkButton) {
-		if (open?.id === b.id) return close();
+		// The only action stays open: pressing it again chooses it, it doesn't put it away ("Nothing would change").
+		if (open?.id === b.id) return only?.id === b.id ? undefined : close();
 		open = b;
 		values = initialValues(b.fields, today, lists);
 		preview = null;
@@ -104,6 +105,8 @@
 	};
 
 	let asked = 0;
+	/** Apply was pressed while the check `asked` was still away: it applies when that check comes back. */
+	let applyNext = 0;
 	async function run(apply: boolean) {
 		if (!open || !ids.length) return;
 		const act = open.id;
@@ -121,6 +124,9 @@
 		const a = r.result as Answer;
 		if (!apply) {
 			preview = a;
+			// Apply was pressed while this check was away, with nothing changed since.
+			if (applyNext === mine && a.count) run(true);
+			applyNext = 0;
 			return;
 		}
 		close();
@@ -229,6 +235,8 @@
 				onsubmit={(e) => {
 					e.preventDefault();
 					if (ready) run(true);
+					// Still checking: Apply goes ahead once the check is back, if it finds something to change.
+					else if (!preview && !busy && !error) applyNext = asked;
 				}}
 			>
 				<!-- Applying: all but the status line is inert, so its Applying… is still announced. -->

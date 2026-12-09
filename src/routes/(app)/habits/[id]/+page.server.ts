@@ -17,10 +17,10 @@ import {
 } from '#lib/server/repo/habits.ts';
 import { feelingsUsed, habitLogged } from '#lib/server/history.ts';
 import { identityFor, listIdentities } from '#lib/server/repo/identities.ts';
-import { listTagNames, listTasks, saveTask } from '#lib/server/repo/tasks.ts';
+import { dropUnusedTasks, listTagNames, listTasks, saveTask } from '#lib/server/repo/tasks.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, pinnable, setPinned } from '#lib/server/settings.ts';
-import { previewRaise, raiseFor, userToday } from '#lib/server/today.ts';
+import { history, previewRaise, raiseFor, userToday } from '#lib/server/today.ts';
 import { raiseTargets } from '#lib/server/day-plan.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
 import { appActor } from '#lib/server/core/actor.ts';
@@ -184,6 +184,8 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 	if (holder && fitsIn(kindOf(form), holder)) {
 		form.parentId = holder.id;
 		if (holder.routine) form.schedule = { kind: 'follow', variantId: form.variants[0]?.id ?? '', on: null };
+		// It belongs where the habit holding it does, unless the link names an Area.
+		if (!url.searchParams.get('area')) form.areaId = withArchived.find((x) => x.id === holder.id)?.areaId ?? form.areaId;
 	}
 	// The habits above this one: none of them can go inside it.
 	const above = new Set<string>();
@@ -225,7 +227,7 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 			? []
 			: allHabits
 					.filter((x) => x.direction === 'build' && x.scoring !== 'track' && x.id !== params.id && x.parentId !== params.id && !above.has(x.id) && (isGroup(loaded.schedule) || !isGroup(x.schedule)))
-					.map(({ id, name, parentId }) => ({ id, name, parentId, in: parentId ? (withArchived.find((p) => p.id === parentId)?.name ?? null) : null })),
+					.map(({ id, name, parentId, startDate }) => ({ id, name, parentId, startDate, in: parentId ? (withArchived.find((p) => p.id === parentId)?.name ?? null) : null })),
 		/** Made as a group or a routine from the start page. */
 		make,
 		/** Just made (as a group or a routine, or ''): the page says so, with the next steps. */
@@ -270,6 +272,8 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 				.from(occurrence)
 				.where(and(eq(occurrence.habitId, params.id), inArray(occurrence.status, ['done', 'skipped'])))
 				.get(),
+		/** Days done or skipped before today: a rotation that waits for a log brings up its next days from them. */
+		pastDays: isNew ? [] : history(params.id, userToday(accountId, cookies.get('tz'))),
 		types: getTaskTypes(accountId).map(({ key, name, description }) => ({ key, name, description }))
 	};
 };
@@ -300,6 +304,11 @@ export const actions: Actions = {
 		redirect(303, params.id === 'new' ? `/habits/${id}?added=${made === 'group' || made === 'routine' ? made : ''}` : '/habits');
 	},
 	/** Make a Task from inside the editor, from a Task type. Returns it so a Slot can use it. */
+	/** Leaving the editor without saving: Tasks made in it that nothing uses go again, so no "Unused" ones pile up. */
+	dropTasks: async ({ request, locals }) => {
+		const f = await request.formData();
+		return { dropped: dropUnusedTasks(locals.account!.id, f.getAll('id').map(String)) };
+	},
 	quickTask: async ({ request, locals }) => {
 		const f = await request.formData();
 		const name = String(f.get('name') ?? '').trim().slice(0, 120);

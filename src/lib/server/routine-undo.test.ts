@@ -168,7 +168,7 @@ describe('skipping days in bulk', () => {
 
 		// Only the routine selected: the habits it skips are listed with it.
 		const one = bulk({ action: { name: 'skip_days', from: today, to: today }, ids: [r], apply: true });
-		expect(one.summary).toBe('Skipped 4 days of 4 habits');
+		expect(one.summary).toBe('Skipped 1 day of 4 habits');
 		expect(one.changes.find((c) => c.label === 'Meds PM')?.detail).toMatch(/, with Evening routine$/);
 		expect(statuses([...kids, r])).toEqual(['skipped', 'skipped', 'skipped', 'skipped']);
 	});

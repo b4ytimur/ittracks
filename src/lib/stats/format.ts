@@ -35,6 +35,15 @@ const isSymbol = (u: string) => /^[^\p{L}\p{N}\s]{1,3}$/u.test(u);
 /** Signs written right after the number, as in 94% or 20°; any other sign (a currency's) goes in front. */
 const TRAILING = new Set(['%', '‰', '°']);
 
+/**
+ * A unit as it reads after `n`: one of a plural word drops its ending ("1 word", "1 glass", "1 rep"); anything else
+ * stays as typed ("2 words", "1 min", "1 kg").
+ */
+export function unitFor(n: number, unit: string): string {
+	if (Math.abs(n) !== 1 || unit.length < 3 || !/[a-z]s$/i.test(unit) || /ss$/i.test(unit)) return unit;
+	return /(ss|x|ch|sh)es$/i.test(unit) ? unit.slice(0, -2) : unit.slice(0, -1);
+}
+
 /** An amount of money or of a jar's unit: "$0.60", "$129", "3.50 EUR", "14 stars". A sign such as $ goes in front. */
 export function money(v: number, unit: string): string {
 	const n = new Intl.NumberFormat(undefined, { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }).format(Math.abs(v));

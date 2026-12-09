@@ -333,7 +333,8 @@ function filterWord(s: ViewState, scopes: (Choice & { on: boolean })[], more: Ch
 		after: ',',
 		options: [
 			...(pure ? [] : [opt('_', shown, `now shows ${shown}`)]),
-			...scopes.map((x) => opt(`scope:${x.value}`, label(next(x)), `now shows ${label(next(x))}`)),
+			// The scope that is on already reads as the whole line above while more is on: listed once.
+			...scopes.filter((x) => pure || label(next(x)) !== shown).map((x) => opt(`scope:${x.value}`, label(next(x)), `now shows ${label(next(x))}`)),
 			// One of several that can be on together says itself ("in Fitness", ticked); one of a kind says the whole line.
 			...more.map((o) => ({ ...opt(`more:${o.value}`, o.checked === undefined && !o.act ? `${scope.label} ${o.label}` : o.label, `now shows ${label(next(o))}`, o.name), checked: o.checked, act: o.act }))
 		],

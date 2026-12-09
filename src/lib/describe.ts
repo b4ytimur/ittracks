@@ -66,7 +66,7 @@ export function describeSchedule(
 			return days.length ? `Weekly on ${days.join(', ')}` : 'Weekly, no days set';
 		}
 		case 'frequency':
-			return `${s.times} times a ${s.period}`;
+			return `${s.times} ${s.times === 1 ? 'time' : 'times'} a ${s.period}`;
 		case 'interval':
 			return s.every === 1 ? 'Every day' : `Every ${s.every} days`;
 		case 'rotation': {
@@ -74,7 +74,8 @@ export function describeSchedule(
 			const n = new Set(s.order.map((o) => o.variantId)).size;
 			const variants = `${n} Variant${n === 1 ? '' : 's'}`;
 			const turns = n < s.order.length ? ` in ${s.order.length} turns` : '';
-			return s.step === 'week' ? `Rotates weekly through ${variants}${turns}` : `Rotation of ${variants}${turns} with rest days`;
+			const rests = s.order.some((o) => o.restDays > 0) ? ' with rest days' : '';
+			return s.step === 'week' ? `Rotates weekly through ${variants}${turns}` : `Rotation of ${variants}${turns}${rests}`;
 		}
 		case 'group':
 			return groupRuleText(s);

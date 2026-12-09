@@ -134,7 +134,7 @@ describe('skip_days', () => {
 		const r = bulk({ action: { name: 'skip_days', from: from(), to: to() }, ids: [ids.water, ids.read], apply: true });
 		expect(r.preview).toBe(false);
 		expect(r.batch).toBeTruthy();
-		expect(r.summary).toBe('Skipped 5 days of 2 habits');
+		expect(r.summary).toBe('Skipped 3 days of 2 habits');
 		for (let i = 4; i <= 6; i++) expect(statusOn(ids.water, addDays(today, -i))).toBe('skipped');
 		expect(statusOn(ids.read, addDays(today, -5))).toBe('done');
 		expect(reasons(r)['Already done on some of these days, which stay done']).toEqual(['Read']);
@@ -422,7 +422,7 @@ describe('skip: days picked one by one', () => {
 		expect(why['Break habits count slips, not days']).toEqual(['Quit smoking']);
 
 		const r = bulk({ action: { name: 'skip' }, ids: picked, apply: true });
-		expect(r.summary).toBe('Skipped 2 days of 2 habits');
+		expect(r.summary).toBe('Skipped 1 day of 2 habits');
 		expect([statusOn(ids.water, d), statusOn(ids.walk, d)]).toEqual(['skipped', 'skipped']);
 		expect(r.changes[0]).toMatchObject({ id: occ.id, label: 'Drink water' });
 		undo(r.batch!);

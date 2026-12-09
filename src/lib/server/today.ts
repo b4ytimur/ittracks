@@ -17,9 +17,10 @@ import {
 	taskTag,
 	variant
 } from './db/schema';
-import { dueOn, historyOn, isFollow, isGroup, nextInRotation, planOn, rollupRuleOf, type Done, type ParentDue, type Schedule } from '#lib/engine/schedule.ts';
+import { dueOn, historyOn, isFollow, isGroup, isPhases, nextInRotation, phaseSpans, planOn, rollupRuleOf, type Done, type ParentDue, type Phases, type Schedule } from '#lib/engine/schedule.ts';
 import { followDue, markedBy, parentDueFor, syncParents } from './rollup';
-import { depthOf, parentsEver } from '#lib/engine/tree.ts';
+import { depthOf, parentOn, parentsEver } from '#lib/engine/tree.ts';
+import { areaOn } from '#lib/engine/dated.ts';
 import { pickTask, seededTie, type Candidate, type FillRule } from '#lib/engine/fill.ts';
 import {
 	daysSinceSlip,
@@ -800,6 +801,8 @@ export interface TodayItem {
 	nextDue?: string | null;
 	/** And the Variant due then, for a habit with more than one. */
 	nextVariant?: string | null;
+	/** Resting for good: its plan in phases ended on this day. */
+	ended?: string | null;
 	name: string;
 	occurrence: {
 		id: string;
@@ -917,7 +920,10 @@ export function loadToday(accountId: string, today: string, now = today) {
 		.all();
 	/** On a past day, habits set up later than it: they can be started from that day. */
 	const later = past ? all.filter((h) => h.startDate > today).map((h) => ({ habitId: h.id, name: h.name })) : [];
-	const habits = past ? all.filter((h) => h.startDate <= today) : all;
+	// A past day shows each habit where it sat and in the Area it had then (moves and Area changes "from today on").
+	const habits = past
+		? all.filter((h) => h.startDate <= today).map((h) => ({ ...h, parentId: parentOn(h.parentId, h.earlierParents, today), areaId: areaOn(h, today) }))
+		: all;
 
 	let build: TodayItem[] = [];
 	const todayRows: Parameters<typeof progressFor>[0] = [];
@@ -1162,6 +1168,9 @@ export function loadToday(accountId: string, today: string, now = today) {
 			const next = nextDueOf(h.id, schedule, today);
 			item.nextDue = next?.date ?? null;
 			item.nextVariant = next && variants.length > 1 ? (variants.find((x) => x.id === next.variantId)?.name ?? null) : null;
+			// A plan in phases whose last phase is over (a course of tablets): the day it ended.
+			const last = isPhases(schedule) ? phaseSpans(schedule as Phases).at(-1) : undefined;
+			item.ended = !next && last?.to && last.to < today ? last.to : null;
 			resting.push(item);
 		}
 	}

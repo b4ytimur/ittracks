@@ -12,6 +12,8 @@
 		label: string;
 		/** How what is typed is read: "2 min" and "1:30" for a clock or a time, a sign for a number that can go below 0. */
 		kind: PlanKind;
+		/** The Task's own, not the plan's (a rest): a change reaches every habit that uses the Task, and the line says so. */
+		everywhere?: boolean;
 	}
 	export interface EditPlace {
 		id: string;
@@ -80,7 +82,7 @@
 					<InlineText
 						editing
 						value={n.text}
-						label="{n.label} of {p.name}"
+						label="{n.label} of {p.name}{n.everywhere ? ', in every habit' : ''}"
 						maxlength={20}
 						onsave={(v) => {
 							const x = planNumberIn(v, n.kind);
@@ -89,6 +91,7 @@
 						}}
 					/>
 				{/each}
+				{#if p.numbers.some((n) => n.everywhere)}<span class="muted" aria-hidden="true">({p.numbers.find((n) => n.everywhere)?.label.toLowerCase()} in every habit)</span>{/if}
 			</p>
 			{#if unread[p.id]}<p class="meta-line error" role="alert">{unread[p.id]}</p>{/if}
 		{/if}
