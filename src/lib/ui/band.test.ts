@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import { refocus } from './Band.svelte';
+import { refocus, TUCKED } from './Band.svelte';
 import { band, keepBand, showToast, undoWith } from '#lib/toast.svelte.ts';
 
 // A page whose focus moves to whatever takes it; `takes: false` is a place that is inert or hidden.
@@ -83,5 +84,14 @@ describe('the band is kept for the account across a reload', () => {
 		expect(band.entries.map((e) => e.text)).toEqual(['Renamed to “Walk”.']);
 		expect(band.entries[0].replay).toEqual([{ action: '/habits?/rename', fields: { id: 'h1', name: 'Run' } }]);
 		expect(typeof band.entries[0].undo).toBe('function');
+	});
+});
+
+// The floor asks TUCKED whether the band pill is tucked, so it must be the stylesheet's own rule, or a menu would
+// place itself over a band that is showing (or under one that is gone).
+describe('TUCKED', () => {
+	it("is echo-shelf.css's tuck rule, word for word", () => {
+		const css = readFileSync('src/styles/echo-shelf.css', 'utf8');
+		expect(css).toContain(`\n${TUCKED} {\n\ttransform: `);
 	});
 });

@@ -1,5 +1,6 @@
 <script lang="ts" module>
 	import type { SubmitFunction } from '$app/forms';
+	import { dockFloor } from './Band.svelte';
 
 	/** One thing to choose: a form action with its fields, a page to open, or something this page does. */
 	export interface Way {
@@ -20,13 +21,11 @@
 		download?: boolean;
 	}
 
-	// Placement (R2.6) and keys, shared with EditableList's Move menu, which hangs from the grip's row.
-	/** Below `from` where a menu `tall` px tall fits, else on the side with more room, and how tall it may grow (it scrolls inside). */
-	export function menuFit(from: DOMRect, tall: number): { up: boolean; room: number } {
-		// The floor is the tab bar, or the band above it while it shows: a menu never runs under either.
-		const band = document.querySelector('.band')?.getBoundingClientRect();
-		const bar = Math.min(document.querySelector('.tabbar')?.getBoundingClientRect().top ?? window.innerHeight, band && band.height > 0 ? band.top : Infinity);
-		const below = bar - from.bottom - 12;
+	// Placement (R2.6) and keys, shared with EditableList's Move menu, which hangs from the grip's row, and BoardTabs.
+	/** Below `from` where a menu `tall` px tall fits, else on the side with more room, and how tall it may grow (it scrolls
+	 * inside). The floor is the dock's (Band's dockFloor): a menu never runs under the band pill or the tab pill. */
+	export function menuFit(from: DOMRect, tall: number, floor = dockFloor()): { up: boolean; room: number } {
+		const below = floor - from.bottom - 12;
 		const above = from.top - 12;
 		const up = tall > below && above > below;
 		return { up, room: Math.max(120, up ? above : below) };
@@ -37,6 +36,16 @@
 		// The page's width, not innerWidth: on a phone the menu's own overflow widens innerWidth to fit it.
 		const edge = document.documentElement.clientWidth - 8;
 		return box.right > edge ? box.right - edge : 0;
+	}
+	/** While `open()` is true, places the menu again each time the dock's floor moves (echo:floor: the band pill comes,
+	 * goes or tucks). No frame loop: one placement per event. */
+	export function onFloor(open: () => boolean, place: (floor: number) => void) {
+		$effect(() => {
+			if (!open()) return;
+			const moved = (e: Event) => place((e as CustomEvent<{ floor: number }>).detail.floor);
+			window.addEventListener('echo:floor', moved);
+			return () => window.removeEventListener('echo:floor', moved);
+		});
 	}
 	/** An open menu's keys: arrows, Home and End move through its items, Esc closes it back to its button, Tab closes it. */
 	export function menuKeys(e: KeyboardEvent, items: HTMLElement[], close: (refocus?: boolean) => void) {
@@ -85,6 +94,10 @@
 		open = false;
 		if (refocus) more?.focus();
 	}
+	onFloor(
+		() => open,
+		(floor) => more && menu && ({ up, room } = menuFit(more.getBoundingClientRect(), menu.scrollHeight, floor))
+	);
 </script>
 
 <svelte:window

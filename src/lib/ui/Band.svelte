@@ -8,6 +8,28 @@
 			if (el?.isConnected) el.focus?.();
 		}
 	}
+
+	/** echo-shelf.css's tuck rule, word for word: the band is tucked only where this matches (not under Select, with
+	 * the history open or with keyboard focus in the dock). */
+	export const TUCKED = ".dock:not(:has(:focus-visible)) > .band.tucked:not([data-mode='select'], :has(> .history:not([hidden])))";
+
+	/** The floor a menu never runs under (R2.6), where the dock comes to rest: the band pill's top while it shows,
+	 * else the tab pill's (the flush bar's), or the dock's bottom on a link-only page, else the screen's. Read from
+	 * layout, not from what is drawn, so a slide still running counts as done. */
+	export function dockFloor(): number {
+		const dock = document.querySelector<HTMLElement>('.dock');
+		if (!dock) return window.innerHeight;
+		const band = dock.querySelector<HTMLElement>(':scope > .band');
+		const bar = dock.querySelector<HTMLElement>(':scope > .tabbar');
+		const box = dock.getBoundingClientRect();
+		if (band?.offsetHeight && !band.matches(TUCKED)) return box.top + band.offsetTop;
+		return bar ? bar.getBoundingClientRect().top : box.bottom;
+	}
+
+	/** Tells open menus that the floor moved: the band tucked or came back, or the dock resized. */
+	export function sendFloor() {
+		window.dispatchEvent(new CustomEvent('echo:floor', { detail: { floor: dockFloor() } }));
+	}
 </script>
 
 <script lang="ts">
@@ -68,6 +90,13 @@
 			if (forgotten(r, at)) endRest();
 		}, 250);
 		return () => clearInterval(t);
+	});
+
+	// Each time .tucked comes or goes (scroll down or up, at rest, a new line, a rest clock starting or ending), open
+	// menus re-place on the new floor.
+	$effect(() => {
+		void (tucked && !rest.now);
+		sendFloor();
 	});
 
 	let y = 0;
@@ -168,8 +197,7 @@
 <style>
 	.clocked {
 		flex-wrap: wrap;
-		min-height: var(--band-height);
-		border-top: 1px solid var(--line);
+		row-gap: var(--space-inline);
 	}
 	.clock,
 	.clocked > :global(.echo) {
@@ -179,8 +207,7 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-inline);
-		min-height: calc(var(--band-height) - 1px);
-		padding-block: calc(var(--space-tight) - 1px) var(--space-tight);
+		min-height: calc(var(--band-height) - 2 * var(--space-tight)); /* the pill pads it, as it does the line */
 	}
 	.clock a {
 		flex: 1 1 8em;
@@ -191,7 +218,7 @@
 	}
 	@media (pointer: coarse) {
 		.clock {
-			min-height: calc(var(--target-touch) - 1px);
+			min-height: calc(var(--target-touch) - 2 * var(--space-tight));
 		}
 	}
 </style>

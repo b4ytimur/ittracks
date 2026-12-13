@@ -1,6 +1,6 @@
-/* EchoShelf: the tab bar and the sunken band on it that names every change; UndoToast is retired (N.5).
-   Owns .dock (the fixed unit that holds both), .tabbar (the row its Tab links sit in), .band (and its .tucked state),
-   .echo (the band's line and its parts .echo-*), .history.
+/* EchoShelf: the dock (EL.12, shape B): the tab pill, and the band pill above it that names every change; UndoToast is retired (N.5).
+   Owns .dock (the fixed column that holds both and draws nothing), .tabbar (the tab pill, the row its Tab links sit in),
+   .band (the band pill, and its .tucked state), .echo (the band's line and its parts .echo-*), .history.
    Markup: <div class="dock">                                         ← no landmark: the band is no part of the navigation (L2)
              <div class="band" data-mode="use|select">              ← always rendered: it holds the one live region
                <p class="vh" role="status" id="echo-status">newest text</p>   ← never re-keyed; empty while idle
@@ -18,80 +18,109 @@
    In select mode SelectionBar's .selbar takes the place of .echo; the status <p> stays, so changes are still announced.
    .tucked: Band's scroll listener adds it on scroll down and drops it on scroll up, after 900ms at rest and on
    every new line. The CSS below refuses it in select mode, with the history open and with keyboard focus in the dock.
-   The band is out of the dock's flow, so the layout's one ResizeObserver observes both .band and .tabbar and writes
-   their two heights, added, to --tabbar-height on <html>; the reserve below takes it. Tucking is a transform, so it
-   never changes the band's box: the observer never sees it, and the reserve keeps the band while it is tucked.
-   echo:floor (R2.6): the scroll listener, each time it toggles .tucked, and the observer's callback
-   (the band mounts or resizes) dispatch it on window. detail.floor = the resting floor, tabbar top - band.offsetHeight
-   (offsetHeight ignores the tuck and is 0 while idle), or the tab bar's top while tucked. Open menus re-place on it. */
+   The dock is a column, band pill over tab pill, so the layout's one ResizeObserver observes the dock and writes its
+   height to --tabbar-height on <html>; the reserve below takes it. Tucking is a transform, so it never changes the
+   band's box: the observer never sees it, and the reserve keeps the band while it is tucked.
+   echo:floor (R2.6): Band dispatches it on window each time .tucked comes or goes, and the layout's observer each
+   time the dock resizes (the band mounts, grows or goes). detail.floor = the resting floor, read from layout so a
+   slide still running counts as done: the band pill's top while it shows, else the tab pill's (the flush bar's),
+   or on a link-only page the dock's bottom. Open menus re-place on it (MenuButton, EditableList's Move menu, BoardTabs).
+   Band.svelte's TUCKED is the tuck rule's selector below, word for word: the floor asks it whether the band is tucked.
 
-/* ---------- Reserve: the page never ends under the bar (focus never lands under it either, WCAG 2.4.11) ---------- */
+   Three widths, measured on the six tabs (0.9rem, 600: 280px of labels in Inter) and kept in rem, so they follow the
+   reader's text size; a system font a little wider than Inter spends some of the 16px inset, evenly:
+     roomy pill from 30.5rem (488px)    12px inline padding on each tab, 4px gaps: a 454px pill inside the inset
+     tight pill from 23.25rem (372px)   4px padding, no gap: a 338px pill (375 and 390px phones)
+     flush bar below                    today's full-width bar with its top line (a 320 or 360px phone, or 200% text) */
+
+/* ---------- Reserve: the page never ends under the dock (focus never lands under it either, WCAG 2.4.11) ---------- */
 /* The app's main takes --tabbar-clear as its padding-bottom. A one-line band is always reserved (R2.15):
    from the start, while idle and while tucked. The band appears with a change, often one made on the last row, and
-   must not land on it (24 - 32 would cover 8px). Taller than that (a wrapped message, the select-mode band with its
-   fields, tabs wrapped at 200% text), the measured bar plus space-section takes over, so the last row still scrolls
-   clear of the band; it never lowers the reserve. */
+   must not land on it. So the reserve is space-tabbar-clear and a one-line band pill, with the 3 pitches between the
+   pills and the dock's inset over the bottom edge and the safe area. Taller than that (a wrapped message, the
+   select-mode band with its fields, tabs wrapped at 200% text), the measured dock plus its inset and space-section
+   takes over, so the last row still scrolls clear of the band; it never lowers the reserve. */
 html:has(.dock) {
-	--tabbar-height: 0px; /* until the layout's observer measures it: its inline style on <html> wins */
-	--tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--band-height)), calc(var(--tabbar-height) + var(--space-section)));
+	--dock-gap: calc(var(--space-inline) + var(--space-tight)); /* the 3 pitches between the pills (2a #28), as Notice writes its 12 */
+	--dock-bottom: calc(var(--space-group) + env(safe-area-inset-bottom)); /* the dock over the bottom edge; 0 where the bar is flush */
+	--tabbar-height: 0px; /* until the layout's observer measures the dock: its inline style on <html> wins */
+	--tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--band-height) + var(--dock-gap) + var(--dock-bottom)), calc(var(--tabbar-height) + var(--dock-bottom) + var(--space-section)));
 	scroll-padding-bottom: var(--tabbar-clear);
 }
 
-/* ---------- The dock and the tab bar: one fixed unit, band on top, tabs below, one outline ---------- */
-/* The dock is the fixed unit and draws nothing; the tabs are the bar's own row; the band stands on the bar's top line. */
-.dock { position: fixed; inset: auto 0 0; z-index: var(--z-band); }
-.tabbar {
-	display: flex; flex-wrap: wrap; /* at 200% text the tabs take a second row rather than clip */
-	padding-bottom: env(safe-area-inset-bottom);
-	background: var(--surface-raised); border-top: 1px solid var(--line);
+/* ---------- The dock: a centred column, the band pill 3 pitches over the tab pill ---------- */
+/* Fixed at z-band, space-group in from the sides and over the bottom edge plus the safe area. It draws nothing, and
+   the page beside and between its pills stays live: only the pills take the pointer. */
+.dock {
+	/* the band pill's cap: the one-column page less space-group each side (D4.38). 40rem is --page-width below 64rem:
+	   where the frame takes a side column the dock keeps that one measure, so an open history or the selection bar
+	   never runs 984px wide over a 454px tab pill. In vw, so the history and Select resolve it against the screen,
+	   not against the pill they hang from. */
+	--band-cap: min(100vw - 2 * var(--space-group), 40rem - 2 * var(--space-group));
+	position: fixed; inset: auto var(--space-group) var(--dock-bottom); z-index: var(--z-band);
+	display: flex; flex-direction: column; align-items: center; gap: var(--dock-gap);
+	pointer-events: none;
 }
-/* The tabs are Tab (a.tab.label), which owns their look. Content first, spare width shared (Settings never overflows
-   at 320px); 2px inline padding, so six bold-width tabs fit one row at 320px; 44px at every pointer; the bar faces the page. */
-.tabbar > .tab { flex: 1 1 auto; min-height: var(--target-touch); padding-inline: calc(var(--space-tight) / 2); }
+.dock > * { pointer-events: auto; }
+
+/* ---------- The tab pill: as wide as its tabs, floating at mid ---------- */
+/* Positioned, and after the band in the DOM, so it paints over the band pill even while that one is transformed. */
+.tabbar {
+	position: relative;
+	display: flex; gap: var(--space-tight); padding: var(--space-tight);
+	background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-card);
+	box-shadow: var(--shadow-float-mid); /* no grain on the dock (2a #6) */
+}
+/* The tabs are Tab (a.tab.label), which owns their look: 44px at every pointer, the current tab's 2px bar on the
+   top edge, the pill facing the page. */
+.tabbar > .tab { flex: none; min-height: var(--target-touch); padding-inline: var(--dock-gap); }
 .tabbar > .tab::before { inset-block: 0 auto; }
 
-/* ---------- The band: recessed, inside the bar's outline, the way a shelf sits inside its holder's ---------- */
-/* Out of the dock's flow, standing on the bar's top line (which divides band from tabs); the band's own top line
-   closes the outline. On a link-only page there is no bar, and the band stands on the screen's bottom edge.
-   The page reserves it (--tabbar-clear), so it never covers the end of the list.
-   The 1px line counts inside the band's pitch (as a card's border does in ListRow): the padding under it gives it back. */
+/* ---------- The band pill: sunken, floating at mid, as wide as its words ---------- */
+/* Centred over the tab pill, at most the one-column page less space-group each side, its text 16 inside it and Undo
+   4 from its edge on three sides (the 1px edge comes out of every padding). Positioned: the history hangs from it. */
 .dock .band {
-	/* the content column: band text and Undo line up with the page's text on every width */
-	--band-pad: max(var(--space-group), (100% - var(--page-width)) / 2 + var(--space-group));
-	position: absolute; inset-inline: 0; bottom: 100%; /* the dock holds the bar's border box, so 100% is its top line */
-	display: flex; align-items: center; min-height: var(--band-height); padding-inline: var(--band-pad);
+	position: relative;
+	display: flex; align-items: center; max-inline-size: var(--band-cap); min-height: var(--band-height);
+	padding-block: calc(var(--space-tight) - 1px); padding-inline: calc(var(--space-group) - 1px) calc(var(--space-tight) - 1px);
 	background: var(--surface-sunken); color: var(--ink); /* ink, by S.2 (ink-muted is 5.79:1 on sunken in light) */
-	border-top: 1px solid var(--line);
-	/* The tuck's edge: nothing of the band ever draws below its own bottom line, which is the tab bar's top.
-	   Upward it clips nothing (the history and focus rings stand above the band). */
-	clip-path: inset(-100vh 0 0);
+	border: 1px solid var(--line); border-radius: var(--radius-card);
+	box-shadow: var(--shadow-float-mid); /* the tab pill's height, so the two read as one dock (2a #27, confirm-only) */
+	/* The tuck's edge: nothing of the band ever draws below the tab pill's top line, 3 pitches under it.
+	   Up and sideways it clips nothing (the history, focus rings and its shadow). */
+	clip-path: inset(-100vh -100vw calc(-1 * var(--dock-gap)));
 }
-/* The band is the selection bar's height: 1 + 7, then the bar (-8 margin, 4 + 24 + 4, -8 margin), then 8 = 32 with nothing ticked,
+/* Select: the selection bar takes the line's place and the pill widens to its cap (the bar sizes to its column, not to
+   its words). 1 + 7, then the bar (-8 margin, 4 + 24 + 4, -8 margin), then 7 + 1 = 32 with nothing ticked,
    band-height as in Use mode (44 on touch, where the bar keeps 10 of its own). SelectionBar's pitch. */
-.dock .band[data-mode='select'] { padding-block: calc(var(--space-inline) - 1px) var(--space-inline); }
+.dock .band[data-mode='select'] { inline-size: var(--band-cap); padding-block: calc(var(--space-inline) - 1px); }
 
-/* Idle: no line yet this session, so no band. The element stays for its live region; it draws nothing, 0px tall. */
-.dock .band:not(:has(> .echo, > .selbar)) { min-height: 0; border-top-width: 0; }
+/* An open history and Select never tuck, and both stand wider than the tab pill: with nothing to clip, their shadow
+   falls whole beside it rather than ending at the tuck's edge. */
+.dock .band:is([data-mode='select'], :has(> .history:not([hidden]))) { clip-path: none; }
 
-/* Tucked while scrolling down: the band slides down its own height under an edge fixed at the tab bar's top line,
-   so it passes under the bar. A transform, so its box (and the reserve) stay as they were.
-   Never in select mode, with the history open, or with keyboard focus anywhere in the dock (Tab never lands on a
-   hidden Undo). Visual only: the live region and the controls stay in the accessibility tree. */
+/* Idle: no line yet this session, so no pill. The element stays for its live region; it draws nothing, 0px tall. */
+.dock .band:not(:has(> .echo, > .selbar, > .clock)) { min-height: 0; padding: 0; border-width: 0; box-shadow: none; }
+
+/* Tucked while scrolling down: the pill slides down its height and the 3 pitches, behind the tab pill, under an edge
+   that stays at the tab pill's top line: the clip's bottom moves up by what the pill moves down. Its top closes to
+   the pill's own, so no shadow is left above the tab pill. A transform, so its box (and the reserve) stay as they
+   were. Never in select mode, with the history open, or with keyboard focus anywhere in the dock (Tab never lands on
+   a hidden Undo). Visual only: the live region and the controls stay in the accessibility tree. */
 .dock:not(:has(:focus-visible)) > .band.tucked:not([data-mode='select'], :has(> .history:not([hidden]))) {
-	transform: translateY(100%); clip-path: inset(-100vh 0 100%);
+	transform: translateY(calc(100% + var(--dock-gap))); clip-path: inset(0 -100vw 100%);
 }
 
-/* The line: one entry, no timer. Text wraps, never truncates; the band grows and --tabbar-clear follows.
-   1 + 3 + 24 + 4 = 32 with a button (the band's 1px top line comes out of the padding under it, as in select mode);
-   a two-line entry is 48. The actions drop to their own trailing line before any word breaks (200% text).
-   The line fills the band down to the clip edge, so its ring is drawn just inside it, 2px clear of the text: the markup
-   adds base's .focus-inset. */
+/* The line: one entry, no timer. Text wraps, never truncates; the pill grows and --tabbar-clear follows.
+   1 + 3 + 24 + 3 + 1 = 32 with a button; a two-line entry is 48. The actions drop to their own trailing line
+   before any word breaks (200% text). The line fills the pill's padding box sideways, so its ring is drawn just
+   inside it, 2px clear of the text: the markup adds base's .focus-inset. */
 .echo {
 	flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-inline);
-	min-height: calc(var(--band-height) - 1px); padding: calc(var(--space-tight) - 1px) var(--space-tight) var(--space-tight);
-	margin-inline: calc(-1 * var(--space-tight)); /* the inline padding is room for its ring; the text stays in the column */
+	min-height: calc(var(--band-height) - 2 * var(--space-tight));
+	padding-inline: var(--space-tight); margin-inline: calc(-1 * var(--space-tight)); /* room for its ring; the text stays 16 in */
 }
-.echo-text { flex: 1 1 10em; min-width: 0; overflow-wrap: break-word; }
+.echo-text { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
 /* The count and the action wrap as one unit and keep the trailing end (loose, the count stayed on the text's
    line while Undo dropped to the leading edge on 280px screens). A history entry has one action, bare. */
 .echo-acts { flex: none; display: flex; align-items: center; column-gap: var(--space-inline); }
@@ -102,13 +131,15 @@ html:has(.dock) {
 /* Their areas meet in the 8px between them at every pointer, so this ::before takes the place of Button's centred one. */
 .echo-act::before, .echo-more::before { content: ''; position: absolute; inset: 0 calc(var(--space-inline) / -2); }
 
-/* ---------- History: the earlier entries, pulled up out of the band as one region ---------- */
-/* bottom: 100% lays the panel over the band's top line, so panel and band join as one region; a line-inset
-   hairline divides the oldest-on-top list from the band's line, which is the newest entry. Newest first in the
-   DOM (focus walks up from the band), drawn bottom-up, so a long list starts scrolled to the band end.
-   It takes at most half the screen, and never runs past the top of a short screen: at most what the bar leaves free. */
+/* ---------- History: the earlier entries, pulled up out of the band pill as one region ---------- */
+/* Open, the pill widens to its cap and squares its top corners, and the panel stands on it at the same width:
+   bottom: 100% lays the panel over the pill's top line, so they join as one region, and a line-inset hairline
+   divides the oldest-on-top list from the pill's line, which is the newest entry. Newest first in the DOM (focus
+   walks up from the band), drawn bottom-up, so a long list starts scrolled to the band end. It takes at most half the
+   screen, and never runs past the top of a short screen: at most what the dock leaves free. */
+.dock .band:has(> .history:not([hidden])) { inline-size: var(--band-cap); border-start-start-radius: 0; border-start-end-radius: 0; }
 .dock .history {
-	position: absolute; bottom: 100%; inset-inline: calc(var(--band-pad) - var(--space-group));
+	position: absolute; bottom: 100%; inset-inline: -1px;
 	display: flex; flex-direction: column-reverse;
 	max-height: 50vh; max-height: min(50dvh, 100dvh - var(--tabbar-clear)); /* one cap for overlays docked to the band (D3.17) */
 	overflow: auto; list-style: none; margin: 0; padding: 0;
@@ -119,17 +150,37 @@ html:has(.dock) {
 .dock .history[hidden] { display: none; }
 .dock .history > li {
 	display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-inline);
-	/* inline: the panel's 1px side borders come out of the padding, so every Undo and Retry stands in the band's column */
-	min-height: var(--band-height); padding: var(--space-tight) calc(var(--space-group) - 1px);
+	/* the panel's 1px side borders come out of the padding, so every entry starts 16 in and every Undo stands 4 from
+	   the edge, as on the pill */
+	min-height: var(--band-height); padding-block: var(--space-tight); padding-inline: calc(var(--space-group) - 1px) calc(var(--space-tight) - 1px);
 }
 /* decorative hairline, as on a shelf (column-reverse: the next li is above); its 1px comes out of the padding */
 .dock .history > li + li { border-bottom: 1px solid var(--line-inset); padding-bottom: calc(var(--space-tight) - 1px); }
 
+/* ---------- Narrow: the tight pill, then the flush bar ---------- */
+/* Where the roomy pill would not fit inside the 16px inset: 4px on each tab and no gap. */
+@media (max-width: 30.49rem) {
+	.tabbar { gap: 0; }
+	.tabbar > .tab { padding-inline: var(--space-tight); }
+}
+/* Where even that would not fit: today's flush bar, full width on the bottom edge, its top line and the safe area
+   under the tabs, no radius, side edges or shadow; the tabs share the width and wrap rather than clip. The band pill
+   still floats 3 pitches over its top line. A link-only page has no bar, so its band pill keeps the inset. */
+@media (max-width: 23.24rem) {
+	html:has(.dock > .tabbar) { --dock-bottom: 0px; }
+	.dock { inset-inline: 0; }
+	.tabbar {
+		align-self: stretch; flex-wrap: wrap; padding: 0 0 env(safe-area-inset-bottom);
+		border-width: 1px 0 0; border-radius: 0; box-shadow: none;
+	}
+	.tabbar > .tab { flex: 1 1 auto; padding-inline: calc(var(--space-tight) / 2); }
+}
+
 /* ---------- Touch: the band is 44px, so Undo, Retry and the count get 44px hit areas ---------- */
 @media (pointer: coarse) {
-	html:has(.dock) { --tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--target-touch)), calc(var(--tabbar-height) + var(--space-section))); }
+	html:has(.dock) { --tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--target-touch) + var(--dock-gap) + var(--dock-bottom)), calc(var(--tabbar-height) + var(--dock-bottom) + var(--space-section))); }
 	.dock .band, .dock .history > li { min-height: var(--target-touch); }
-	.echo { min-height: calc(var(--target-touch) - 1px); }
+	.echo { min-height: calc(var(--target-touch) - 2 * var(--space-tight)); }
 	.echo-act::before, .echo-more::before { inset-block: calc((var(--target-min) - var(--target-touch)) / 2); }
 }
 
@@ -139,7 +190,7 @@ html:has(.dock) {
 	.dock .band { transition: transform var(--duration-settle) var(--ease-settle), clip-path var(--duration-settle) var(--ease-settle); }
 }
 
-/* ---------- Forced colours: the band's fill vanishes, so it is drawn by two lines ---------- */
+/* ---------- Forced colours: the fills and shadows vanish, so each pill is drawn by its edge ---------- */
 @media (forced-colors: active) {
 	.tabbar, .band, .history { border-color: CanvasText; }
 }

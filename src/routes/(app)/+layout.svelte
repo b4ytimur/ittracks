@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { onNavigate, refreshAll } from '$app/navigation';
 	import { nextTurn } from '#lib/turn.svelte.ts';
-	import Band from '#lib/ui/Band.svelte';
+	import Band, { sendFloor } from '#lib/ui/Band.svelte';
 	import Ground from '#lib/ui/Ground.svelte';
 	import { keepBand, showToast } from '#lib/toast.svelte.ts';
 	import { discard, outbox, retry, startOutbox } from '#lib/outbox.svelte.ts';
@@ -55,19 +55,19 @@
 		};
 	});
 
-	// The band stands out of the dock's flow, on the bar's top line, so one observer measures both, and the page's end
-	// stays clear of them whatever the band holds (a wrapped line, the selection bar): echo-shelf.css takes
-	// --tabbar-height into the reserve. Link-only pages have no bar, so the band alone.
+	// The dock is one column, band pill over tab pill, so one observer measures it, and the page's end stays clear of it
+	// whatever the band holds (a wrapped line, the selection bar): echo-shelf.css takes --tabbar-height into the reserve.
+	// Each time it resizes (the band mounts, grows or goes), open menus re-place on the new floor (echo:floor).
 	let dock = $state<HTMLElement>();
-	let bar = $state<HTMLElement>();
 	$effect(() => {
-		const shelf = dock?.querySelector<HTMLElement>(':scope > .band');
-		if (!shelf) return;
-		const tabs = bar;
+		const box = dock;
+		if (!box) return;
 		const root = document.documentElement.style;
-		const measure = new ResizeObserver(() => root.setProperty('--tabbar-height', `${(tabs?.offsetHeight ?? 0) + shelf.offsetHeight}px`));
-		if (tabs) measure.observe(tabs, { box: 'border-box' });
-		measure.observe(shelf, { box: 'border-box' });
+		const measure = new ResizeObserver(() => {
+			root.setProperty('--tabbar-height', `${box.offsetHeight}px`);
+			sendFloor();
+		});
+		measure.observe(box, { box: 'border-box' });
 		return () => {
 			measure.disconnect();
 			root.removeProperty('--tabbar-height');
@@ -100,7 +100,7 @@
 	<div class="dock" bind:this={dock}>
 		<Band {status} />
 		{#if !page.data.linkOnly}
-			<nav class="tabbar" aria-label="Main" bind:this={bar}>
+			<nav class="tabbar" aria-label="Main">
 				{#each tabs as tab (tab.href)}
 					<a class="tab" href={tab.href} data-reserve={tab.label} aria-current={active(tab.href) ? 'page' : undefined}>{tab.label}</a>
 				{/each}
