@@ -70,8 +70,8 @@
 	background: var(--surface-lifted); border: 1px solid var(--line-control); border-radius: var(--radius-card);
 	box-shadow: var(--shadow-lifted);
 }
-/* shadow-lifted is invisible on the near-black page, so dark swaps in shadow-lifted-dark. The 1px line-control
-   border is the edge in both themes; a ring on top would make it 2px, the chosen width. */
+/* Dark swaps in its own lift (a black ring and deep layers), so a held card reads above Up next on the dark page. The
+   1px line-control border is the edge in both themes; a line-control ring on top would make it 2px, the chosen width. */
 .dragging .verb { visibility: hidden; }
 /* Dark surface-tint and surface-lifted are one colour, so a held row's tags step down to sunken (ink 17.13:1). */
 .dragging .tag:not(.strong):not(.pending) { background: var(--surface-sunken); }
