@@ -18,7 +18,11 @@
 [role='search'].page-wide { margin-block: 0 var(--space-inline); }
 /* Both columns start on one line: the side's first heading drops its top margin, as a list's first heading does. */
 .page-side > .group-heading:first-child { margin-block-start: 0; }
-.side-card { padding: var(--space-tight); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface-raised); }
+/* A side block floats at mid with the module matte, as the days block does (EL.2): on Habits, Library and Settings. */
+.side-card {
+	padding: var(--space-tight); border: 1px solid var(--line); border-radius: var(--radius-card);
+	background: var(--surface-grain) 0 0 / 256px 256px, var(--surface-raised); box-shadow: var(--shadow-float-mid);
+}
 .side-list { display: grid; }
 /* A compact row (44px) in a box of pressable items: the card's 4px and the row's 12 put its words 16 in, and its corners
    nest in the card's (10 - 4). */
