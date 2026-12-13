@@ -118,7 +118,7 @@
 {#each groups as g (g.title)}
 	<section class="ob-sec" aria-label={g.title}>
 		<GroupHeading title={g.title} count={String(g.items.length)} />
-		<ul class="elist" style="--gap: var(--space-inline)">
+		<ul class="elist floats">
 			{#each g.items as i (i.slug)}
 				<li class="row">
 					<div class="card link">
