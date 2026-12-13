@@ -142,6 +142,8 @@ const directives: [file: string, name: string][] = [];
 // The classes written beside card or holder in a class="…" (class="card float su-lines" gives float and su-lines): a
 // module's own names, which a scoped rule can reach it by (p).
 const besideModule = new Set<string>();
+// Whether a compound names a module by one of its own classes (besideModule).
+const ownName = (compound: string) => [...compound.matchAll(/\.([\w-]+)/g)].some(([, c]) => besideModule.has(c));
 for (const [f, src] of files) {
 	if (f.endsWith('.css')) walk(f, src, noComments(src), 0, [], null);
 	if (!/\.(?:svelte|html)$/.test(f)) continue;
@@ -629,8 +631,10 @@ it('the page colour fills only where listed', () => {
 
 // (n) A float is set, never drawn (EL.2, R1.1). One composer draws a row card's shadow (the chosen ring over its height),
 // one a holder's height and one a block card's, and every other rule sets only --picked, --elev or --matte, so no float
-// rule can take Held's lift or the ink chosen ring away. A box-shadow on a .card or a .holder anywhere else fails, but for
-// Held's own rules (a .dragging in every alternative of the selector, outside :not()) and the done rule's none (EL.5).
+// rule can take Held's lift or the ink chosen ring away. A box-shadow on a .card or a .holder anywhere else, by those names
+// or by a class written beside them in markup (.variant), fails, but for Held's own rules (a .dragging in every
+// alternative of the selector, outside :not()), the done rule's none (EL.5) and a popover's own shadow-popover (.pop: a
+// popover has no height, EL.2).
 const COMPOSERS: Record<string, string> = {
 	'styles/list-row.css .elist > li > .card': 'var(--picked, 0 0 transparent), var(--elev, 0 0 transparent)',
 	'styles/nested-row.css :is(.elist > .holder, .holder.float)': 'var(--elev, 0 0 transparent)',
@@ -643,7 +647,7 @@ it("one composer draws a row card's shadow, one a holder's and one a block card'
 	const seen = new Set<string>();
 	for (const r of eachSelector(rules)) {
 		const alternatives = flatten(r.selector);
-		if (!alternatives.some((a) => FLOATS.test(compounds(a).at(-1) ?? ''))) continue;
+		if (!alternatives.some((a) => FLOATS.test(compounds(a).at(-1) ?? '') || ownName(compounds(a).at(-1) ?? ''))) continue;
 		for (const d of r.decls.filter((d) => SHADOW.test(d.prop))) {
 			const key = `${r.file} ${r.selector}`;
 			if (!r.context.length && COMPOSERS[key] === bare(d.value)) {
@@ -652,7 +656,8 @@ it("one composer draws a row card's shadow, one a holder's and one a block card'
 			}
 			const held = alternatives.every((a) => /\.dragging(?![\w-])/.test(a));
 			const done = bare(d.value) === 'none' && alternatives.every((a) => compounds(a).some((c) => /^li\.(?:done|skipped)(?![\w-])/.test(c)));
-			if (!held && !done) found.push(`${r.file}:${lineOf(r.src, d.at)} ${r.selector} { ${d.prop}: ${d.value} }`);
+			const popover = bare(d.value) === 'var(--shadow-popover)';
+			if (!held && !done && !popover) found.push(`${r.file}:${lineOf(r.src, d.at)} ${r.selector} { ${d.prop}: ${d.value} }`);
 		}
 	}
 	expect(found, 'set --picked, --elev or --matte instead').toEqual([]);
