@@ -382,6 +382,7 @@
 
 {#snippet habitList(items: Habit[], kids: Map<string, Habit[]>, name: string, holder: Habit | null, gk: string)}
 	<EditableList
+		class="floats"
 		{items}
 		key={(h) => h.id}
 		label={(h) => h.name}
