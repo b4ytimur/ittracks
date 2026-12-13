@@ -1118,7 +1118,7 @@
 {/if}
 
 {#if typeCard}
-	<div class="card float l-stack">
+	<div class="card l-stack">
 		<span class="muted meta" id="type-label">Start from a type</span>
 		<!-- Each type is described to a screen reader by its own words; the line under them shows them to the eye only, so
 		     nothing is said twice, and pointing at one says nothing. -->
@@ -1142,19 +1142,19 @@
 
 
 {#snippet lines()}
-	<div class="card float su-lines">
+	<div class="card su-lines">
 		{@render line('name', namePart, true)}
 		{#if shows.notes}{@render line('notes', notesPart)}{/if}
 	</div>
 	<GroupHeading title="What you log" />
-	<div class="card float su-lines">
+	<div class="card su-lines">
 		{@render line('fields', fieldsPart)}
 		{#if t.metrics.some((m) => m.repeats) || t.parts.some((p) => p.kind === 'task')}{@render line('words', wordsPart)}{/if}
 		{#if shows.rest}{@render line('rest', restPart)}{/if}
 		{#if shows.parts}{@render line('parts', partsPart)}{/if}
 	</div>
 	<GroupHeading title="About" />
-	<div class="card float su-lines">
+	<div class="card su-lines">
 		{@render line('area', areaPart)}
 		{@render line('collections', collectionsPart)}
 		{#if shows.tags}{@render line('tags', tagsPart)}{/if}

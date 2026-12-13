@@ -50,6 +50,7 @@
 		slotOpen = false,
 		row,
 		rowCard = false,
+		landed = false,
 		href,
 		holder,
 		actions,
@@ -106,8 +107,11 @@
 		/** With `rowCard`: the slot stays open with nothing in it, so names keep the column of grips nearby. */
 		slotOpen?: boolean;
 		row: Snippet<[T, RowContext]>;
-		/** The list draws the card: the grip and the verb sit inside it, and `row` renders its content only. */
+		/** The list draws the card: the grip and the verb sit inside it, and `row` renders its content only. On the ground
+		 * its cards float, 16 apart; inside a card, a shelf or a dialog they are flat (ListRow). */
 		rowCard?: boolean;
+		/** With `rowCard`: a list of finished rows (Today's Done), which lie on the ground: its cards don't float, and keep 8 apart (EL.5). */
+		landed?: boolean;
 		/** With `rowCard`: the whole card follows this link (a stretched link on `a.name` in the row), except while selecting. */
 		href?: (item: T) => string | undefined;
 		/** With `rowCard`: this row holds others, so it and its `children` draw as one unit. */
@@ -556,6 +560,7 @@
 	data-density={density}
 	class:grid={axis === 'grid'}
 	class:block={layout === 'block'}
+	class:landed
 	class:grips
 	class:selecting
 	class:slotted={grips || selecting || slotOpen}

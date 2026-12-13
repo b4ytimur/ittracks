@@ -113,7 +113,7 @@
 {/if}
 <Hint id="log-routine" when={canLog && open(r.status)} />
 
-<ul class="elist lg-page lg-places floats" aria-label="Habits in {r.name}">
+<ul class="elist lg-page lg-places" aria-label="Habits in {r.name}">
 	{#each r.steps as k (k.occurrenceId)}
 		{#if k === here}
 			<li class="holder lg-place" class:done={k.status === 'done'}>

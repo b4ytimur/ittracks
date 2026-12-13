@@ -1486,7 +1486,7 @@
 {#if editing}
 	<EditPlaces places={editPlaces} open={items.find((it) => placeKey(it) === row?.key)?.slotId ?? null} onorder={editOrder} onname={editName} onnumber={editNumber} onrows={editRows} onremove={editRemove} onadd={() => (adding = { from: document.activeElement as HTMLElement | null })} onreplace={(p) => (picking = { it: items.find((x) => x.slotId === p.id && x.depth === 0)!, from: document.activeElement as HTMLElement | null, plan: true })} />
 {:else}
-<ul class="elist lg-page lg-places floats" aria-label="What to log">
+<ul class="elist lg-page lg-places" aria-label="What to log">
 	{#each items as it, i (placeKey(it))}
 		{@const t = it.task}
 		{@const key = placeKey(it)}
@@ -1680,7 +1680,7 @@
 	{#if problem}<div class="notice" data-tone="error" role="alert"><span class="notice-text">{problem}</span></div>{/if}
 	{#if form?.error}<div class="notice" data-tone="error" role="alert"><span class="notice-text">{form.error}</span></div>{/if}
 {#if theirs}
-	<section class="card float elsewhere" role="alert">
+	<section class="card elsewhere" role="alert">
 		<p>
 			This log changed on another device{changed.length ? `: ${changed.join(', ')} ${changed.length === 1 ? 'is' : 'are'} different there` : ''}. Nothing here is saved over it yet.
 		</p>

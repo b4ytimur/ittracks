@@ -139,7 +139,7 @@ const EXPRESSION_DECLARATION = new RegExp(String.raw`(?:^|;)\s*(?:${EXPRESSION}\
 // shorthand {style}, so either fails on its own. Svelte's transition:, in:, out: and animate: are kept for (h).
 const unreadable: string[] = [];
 const directives: [file: string, name: string][] = [];
-// The classes written beside card or holder in a class="…" (class="card float su-lines" gives float and su-lines): a
+// The classes written beside card or holder in a class="…" (class="card stack hi-setup" gives stack and hi-setup): a
 // module's own names, which a scoped rule can reach it by (p).
 const besideModule = new Set<string>();
 // Whether a compound names a module by one of its own classes (besideModule).
@@ -637,7 +637,7 @@ it('the page colour fills only where listed', () => {
 // popover has no height, EL.2).
 const COMPOSERS: Record<string, string> = {
 	'styles/list-row.css .elist > li > .card': 'var(--picked, 0 0 transparent), var(--elev, 0 0 transparent)',
-	'styles/nested-row.css :is(.elist > .holder, .holder.float)': 'var(--elev, 0 0 transparent)',
+	'styles/nested-row.css :is(.elist > .holder, .holder:has(> .card))': 'var(--elev, 0 0 transparent)',
 	'app.css .card': 'var(--elev, 0 0 transparent)'
 };
 

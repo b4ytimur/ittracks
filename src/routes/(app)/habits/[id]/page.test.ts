@@ -128,7 +128,7 @@ describe('Starting the page over after an action', () => {
 		const b = html({ habit: habit({ variants: [], schedule: { kind: 'group', target: null, minimum: null } }), movable: [m] }, ['days']);
 		expect(b).toMatch(/<div class="row" data-put-inside=""><label class="grow[^"]*">A habit to put inside <select>/);
 		const p = html({ pauses: [pause] });
-		expect(p).toMatch(/<section class="card float stack" id="pause">/);
+		expect(p).toMatch(/<section class="card stack" id="pause">/);
 		expect(p).toContain('data-unpause="" aria-label="Remove the pause');
 		expect(p).toMatch(/<form class="row">[\s\S]*?<button>Pause<\/button><\/form>/);
 		const r = html({ habit: habit({ progression: { after: 6, by: 5, unit: 'percent' } }) }, ['raise']);

@@ -33,7 +33,7 @@
 	const fresh = (c: StatCard) => ({ ...structuredClone(c), id: makeCard({}).id });
 </script>
 
-<section class="card float add">
+<section class="card add">
 	<div class="bar">
 		<!-- Focus comes here as it opens: the title line's New card, which opened it, steps back while it is open. -->
 		<h2 tabindex="-1" {@attach (h) => h.focus()}>{after ? `Add a card after “${after}”` : 'Add a card'}</h2>

@@ -26,8 +26,7 @@
 		hint = true,
 		start,
 		showStart = true,
-		label = 'How often',
-		float = false
+		label = 'How often'
 	}: {
 		value: PlainScheduleForm;
 		kind?: string;
@@ -46,8 +45,6 @@
 		/** Show the schedule's own start date (a phase starts on the phase's first day instead). */
 		showStart?: boolean;
 		label?: string;
-		/** Whether its cards float (its form card, and its turns as a floating list): on the ground, yes; inside a form card (a line's card in the full editor), they stay flat (EL.2). */
-		float?: boolean;
 	} = $props();
 
 	/** The last schedule of each kind, so switching back keeps what was set, with the habit's Variants at that time. */
@@ -207,7 +204,6 @@
 		<span class="label">{byWeek ? 'Order: each turn is a week' : 'Order, with the rest days after each turn'}</span>
 		<Hint id="habit-rotation-order" when={!inPhase && hint} />
 		<EditableList
-			class={float ? 'floats' : ''}
 			items={turns}
 			key={(t) => t.key}
 			label={(t) => `turn ${t.i + 1}, ${nameOf(t.variantId)}`}
@@ -246,10 +242,10 @@
 				</div>
 			{/snippet}
 		</EditableList>
-		<button type="button" class="add-turn" class:after-floats={float} onclick={addTurn}>+ Turn</button>
+		<button type="button" class="add-turn" onclick={addTurn}>+ Turn</button>
 	</div>
 	{#if value.step === 'variant'}
-		<fieldset class="card" class:float>
+		<fieldset class="card">
 			<legend class="muted">If you miss a day</legend>
 			<label style="color: var(--ink)"><input type="radio" bind:group={value.onMiss} value="wait" /> Wait: the Variant stays due until you do it</label>
 			<label style="color: var(--ink)"><input type="radio" bind:group={value.onMiss} value="skip" /> Skip ahead to the next Variant</label>
@@ -285,12 +281,14 @@
 		align-items: stretch;
 		gap: var(--space-tight);
 	}
+	/* On the ground the turns float (EL.2), so + Turn keeps a row's gap (16) under them, for their shadows. Inside a form
+	   card (a line's card in the full editor) they are flat, a label's 4 apart. */
 	.add-turn {
 		align-self: flex-start;
-	}
-	/* Floating turns keep a row's gap (16) to + Turn, so their shadows have room. */
-	.add-turn.after-floats {
 		margin-block-start: calc(var(--space-group) - var(--space-tight));
+	}
+	:global(:is(.card, .shelf, dialog)) .add-turn {
+		margin-block-start: 0;
 	}
 	/* One turn on one line where it fits: its place, the Variant (taking what is left), the rest days. */
 	.turn {

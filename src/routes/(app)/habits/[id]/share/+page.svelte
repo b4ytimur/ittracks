@@ -78,7 +78,7 @@
 />
 
 <form method="POST" action="/habits/{data.id}/template.json" class="stack" onsubmit={(e) => blocking.length && e.preventDefault()}>
-	<section class="card float stack">
+	<section class="card stack">
 		<h2>About it</h2>
 		<label>Template name <input bind:value={f.name} maxlength="120" required /></label>
 		<label>Description <textarea bind:value={f.description} rows="3" maxlength="2000" placeholder={ex('templateAbout')}></textarea></label>
@@ -105,7 +105,7 @@
 		</details>
 	</section>
 
-	<section class="card float stack">
+	<section class="card stack">
 		<h2>What travels with it</h2>
 		{#if data.inside.length}
 			<div>
@@ -154,7 +154,7 @@
 		>
 	</section>
 
-	<section class="card float stack">
+	<section class="card stack">
 		<h2>Questions</h2>
 		<p class="muted meta" style="margin: 0">Asked when someone adds the template, so it fits them. Each has your setting as its answer to start with.</p>
 

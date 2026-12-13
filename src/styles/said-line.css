@@ -45,8 +45,9 @@
 /* an open line taller than the room keeps its label and words in the one stuck-heading place (R1.3) */
 .su-value.open[data-stick] > .su-said { position: sticky; top: 0; z-index: 2; }
 .su-value.open > .su-said.stuck::before { content: ''; position: absolute; z-index: -1; inset: 0 calc(-1 * var(--space-group)); background: var(--surface-raised); }
-/* In a floating card the patch takes the card's grain over the fill (EL.4's exception), so the stuck words keep its surface. */
-.card.float .su-value.open > .su-said.stuck::before { background: var(--surface-grain) 0 0 / 256px 256px, var(--surface-raised); }
+/* In a card on the ground, which floats, the patch takes the card's grain over the fill (EL.4's exception), so the stuck
+   words keep its surface. */
+.card:not(:is(.card, .shelf, dialog) .card) .su-value.open > .su-said.stuck::before { background: var(--surface-grain) 0 0 / 256px 256px, var(--surface-raised); }
 html.pinned .su-value.open[data-stick] > .su-said { top: var(--titlebar-height); }
 .su-value.open[data-stick] > .su-said.stuck { z-index: var(--z-heading); }
 .su-said.stuck::after { content: ''; position: absolute; inset: auto calc(-1 * var(--space-group)) 0; border-block-end: 1px solid var(--line); }

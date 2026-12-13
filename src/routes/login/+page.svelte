@@ -8,7 +8,7 @@
 
 <main class="ob-auth">
 	<h1 class="page-title">ittracks</h1>
-	<form method="POST" class="card float">
+	<form method="POST" class="card">
 		<div class="field">
 			<label class="label" for="user">Username</label>
 			<input id="user" name="username" value={form?.username ?? ''} autocomplete="username" required aria-invalid={form?.field === 'username' || undefined} aria-describedby={form?.field === 'username' ? 'user-e' : undefined} />
