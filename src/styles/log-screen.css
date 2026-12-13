@@ -30,8 +30,9 @@
    quiet verb's text does. */
 .lg-more { margin-inline-end: calc(-1 * var(--space-tight)); }
 
-/* Up next first: a heading between the Tasks, an item of the one list. 16 + the list's 8 above, 8 under it */
-.lg-heading { margin-block-start: var(--space-group); }
+/* Up next first: a heading between the Tasks, an item of the one list. 16 + the list's 8 above, 8 under it. Words on the
+   ground, over the floats' shadows (EL.3). */
+.lg-heading { margin-block-start: var(--space-group); position: relative; z-index: 1; }
 .lg-heading > h2 { font-weight: 600; }
 /* The count tag follows the name (All open) */
 .lg-head > .content > .tags { align-self: center; }
