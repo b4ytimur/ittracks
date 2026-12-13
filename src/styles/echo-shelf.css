@@ -13,7 +13,7 @@
              <a class="tab label" href="/" data-reserve="Today" aria-current="page">Today</a> …   ← no tab links on link-only pages
            </nav>
    In select mode SelectionBar's .selbar takes the place of .echo; the status <p> stays, so changes are still announced.
-   .tucked: the layout's scroll listener adds it on scroll down and drops it on scroll up, after 900ms at rest and on
+   .tucked: Band's scroll listener adds it on scroll down and drops it on scroll up, after 900ms at rest and on
    every new line. The CSS below refuses it in select mode, with the history open and with keyboard focus in the bar.
    The band is out of the bar's flow, so the layout's one ResizeObserver observes both .band and .tabbar and writes
    their two heights, added, to --tabbar-height on <html>; the reserve below takes it. Tucking is a transform, so it
