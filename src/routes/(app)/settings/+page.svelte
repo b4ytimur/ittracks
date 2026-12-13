@@ -290,7 +290,7 @@
 			{@render groupLines(group.title, group.lines, wide.current)}
 		{:else}
 			<!-- A phone: the groups, each with what it is set to. -->
-			<nav class="card se-groups" aria-label="Settings groups">
+			<nav class="card float se-groups" aria-label="Settings groups">
 				{#each groups as g (g.id)}
 					<a class="se-group" href="?g={g.id}"><span class="se-group-text"><span class="se-group-name">{g.title}</span><span class="se-group-says meta">{#each g.lines as l, i (l.id)}{i ? ' ' : ''}<span class="vh">{l.label}: </span>{exFill(l.words, l.id)}{/each}</span></span><span class="chev" aria-hidden="true">›</span></a>
 				{/each}
@@ -314,7 +314,7 @@
 	{@const hintAt = hinted(ls)}
 	<section class="se-sec su-sec" aria-label={title}>
 		{#if head}<GroupHeading {title} count={String(ls.length)} />{/if}
-		<div class="card su-lines">
+		<div class="card float su-lines">
 			{#each ls as l (l.id)}
 				<SaidLine id={l.id} label={l.label} words={exFill(l.words, l.id)} always problem={problem[l.id]}>
 					{#if l.id !== 'password'}<p class="field-hint meta">{exFill(l.says, l.id)}</p>{/if}
@@ -329,7 +329,7 @@
 {#snippet places(list: typeof ELSEWHERE, head: boolean)}
 	<section class="se-sec su-sec" aria-label="Set where they act">
 		{#if head}<GroupHeading title="Set where they act" count={String(list.length)} />{/if}
-		<ul class="card places">
+		<ul class="card float places">
 			{#each list as e (e.label)}<li><a href={e.href}>{e.label}</a> <span class="meta muted">{e.place}</span></li>{/each}
 		</ul>
 	</section>
