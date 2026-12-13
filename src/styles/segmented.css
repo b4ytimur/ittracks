@@ -14,7 +14,7 @@
 	position: relative; display: inline-grid; grid-auto-flow: column;
 	grid-auto-columns: minmax(0, 1fr); /* equal even when squeezed: every segment is the widest label's width */
 	padding: var(--seg-pad); border-radius: var(--radius-control); background: var(--surface-sunken);
-	box-shadow: inset 0 0 0 1px var(--line); /* decorative contour: the dark track is 1.06:1 on the page without it */
+	box-shadow: inset 0 0 0 1px var(--line); /* decorative contour: the dark track is 1.12:1 on the page without it */
 }
 /* On a shelf or the band the track is the ground's own colour and line is 1.05:1 on it. */
 .shelf .segmented, .band .segmented { box-shadow: inset 0 0 0 1px var(--line-inset); }
