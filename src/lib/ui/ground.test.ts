@@ -1,6 +1,6 @@
 // (l) The ground is decoration: assistive tech skips it, the pointer passes through it and nothing in it takes focus. Its
-// root is aria-hidden, and its look is ground.css alone. There its root takes no pointer events, and since they
-// inherit, no rule for a class of Ground's may take them back.
+// root is aria-hidden, and its look is ground.css alone: its markup carries only the dust table's values (style:--mote-*).
+// There its root takes no pointer events, and since they inherit, no rule for a class of Ground's may take them back.
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { render } from 'svelte/server';
@@ -8,14 +8,18 @@ import Ground from './Ground.svelte';
 
 const source = readFileSync('src/lib/ui/Ground.svelte', 'utf8').replace(/<!--[\s\S]*?-->/g, '');
 const drawn = (render as (c: unknown) => { body: string })(Ground).body.replace(/<!--[\s\S]*?-->/g, '').trim();
+const markup = source.replace(/<script[\s\S]*?<\/script>/g, '');
+const FOCUSABLE = /<(?:a\s[^>]*\bhref|button|input|select|textarea|iframe|details|summary|audio|video|embed|object)\b|\b(?:tabindex|contenteditable|autofocus)\b/i;
 
 it('its root is aria-hidden and holds nothing focusable', () => {
 	expect(drawn).toMatch(/^<div class="ground" aria-hidden="true">[\s\S]*<\/div>$/);
-	expect(drawn).not.toMatch(/<(?:a\s[^>]*\bhref|button|input|select|textarea|iframe|details|summary|audio|video|embed|object)\b|\b(?:tabindex|contenteditable|autofocus)\b/i);
+	// As the server draws it (no dust yet), and everything its markup can draw once hydrated.
+	expect(drawn).not.toMatch(FOCUSABLE);
+	expect(markup).not.toMatch(FOCUSABLE);
 });
 
 it('takes no pointer events, and nothing in it takes them back', () => {
-	expect(source, 'its look is ground.css alone').not.toMatch(/<style\b|\sstyle[=:]/);
+	expect(markup, 'its look is ground.css alone').not.toMatch(/<style\b|\sstyle=|\sstyle:(?!--mote-)/);
 	const classes = [...new Set([...source.matchAll(/\bclass="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)))];
 	expect(classes).toContain('ground');
 	const css = ['app.css', ...readdirSync('src/styles').filter((f) => f.endsWith('.css')).map((f) => `styles/${f}`)]
