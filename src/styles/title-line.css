@@ -91,6 +91,7 @@ html.pinned {
 .hint-line {
 	display: grid; grid-template-columns: minmax(0, 1fr); align-items: center;
 	min-height: var(--target-min); margin: 0 0 var(--space-inline); color: var(--ink-muted); /* the one gap to what follows, on every screen */
+	position: relative; z-index: 1; /* words on the ground, over the floats' shadows (EL.3) */
 }
 .hint-line[data-mode='state'] { color: var(--ink); } /* the state's figure, without a fill */
 .hint-line > [data-hint] { grid-area: 1 / 1; }

@@ -12,7 +12,10 @@
 /* GroupHeading's line: its 4px over the title, so the title sits level with a heading beside it; the title on the rows'
    name column (its foldColumn; .slotted is its slotOpen), ‹ › ⋯ quiet glyphs (24px) and the ⋯'s glyph on the rows' verb
    edge, as its .more. A coarse pointer puts them 20px apart, so their 44px areas meet and never cover each other. */
-.days-head { display: flex; align-items: center; gap: var(--space-tight); margin-block-end: var(--space-inline); padding-block-start: var(--space-tight); padding-inline: calc(1px + var(--space-indent)) calc(var(--space-group) + 1px); }
+/* The head stands on the ground, over the floats' shadows (EL.3). At z 1 it is a stacking context, so while its picker or ⋯
+   is open it rises to z-heading, as a heading does: its menu then opens over the headings, hints and rows after it. */
+.days-head { display: flex; align-items: center; gap: var(--space-tight); margin-block-end: var(--space-inline); padding-block-start: var(--space-tight); padding-inline: calc(1px + var(--space-indent)) calc(var(--space-group) + 1px); position: relative; z-index: 1; }
+.days-head:has(.days-pick[aria-expanded='true'], .days-more > [aria-expanded='true']) { z-index: var(--z-heading); }
 .days-head.slotted { padding-inline-start: calc(1px + var(--space-indent) + var(--handle-slot)); }
 @media (pointer: coarse) { .days-head { column-gap: calc(var(--target-touch) - var(--target-min)); } }
 .days-more { flex: none; display: flex; position: relative; margin-inline-end: calc(-1 * var(--space-tight)); }
