@@ -13,6 +13,9 @@
    grain. :where() keeps these at no weight, so the held and pick rules below still win. */
 :where(.elist.floats:not(.shelf > .elist) > li.holder:not(.dragging)) { --elev: var(--shadow-float-mid); }
 :where(.elist.floats:not(.shelf > .elist) > li.holder:not(.dragging)) > .card { --matte: var(--surface-grain); }
+/* With Up next on its shelf the holder floats high; finished, after any hold, it sits low (EL.2, EL.5). */
+:where(.elist.floats:not(.shelf > .elist) > li.holder.up-next:not(.dragging)) { --elev: var(--shadow-float-high); }
+:where(.elist.floats:not(.shelf > .elist) > li.holder:is(.done, .skipped):not(.dragging, .just-done)) { --elev: var(--shadow-float-low); }
 /* The seam and the outline's bottom edge both count toward the pitch: 1 + 15 + 44 + 14 + 1 = 75 above the shelf,
    + 1 below it, so a holder is 76 + 52n (whole pitches) and the parent's text keeps a ListRow card's y. */
 .elist > .holder > .card {
