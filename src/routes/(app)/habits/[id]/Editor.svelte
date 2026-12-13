@@ -82,6 +82,8 @@
 
 	let h = $state<HabitForm>(untrack(() => structuredClone(data.habit)));
 	let mode = $state(untrack(() => data.mode));
+	// Guided, the parts stand on the ground, so their form cards float; in the full editor they sit in a line's card, flat (EL.2).
+	const partsFloat = $derived(mode === 'guided');
 	let step = $state(0);
 	let pinned = $state(untrack(() => data.pinned));
 	let tasks = $state(untrack(() => [...data.tasks]));
@@ -1345,7 +1347,8 @@
 		onmove={h.variants.length > 1 ? (_, order) => (h.variants = order.map((k) => h.variants.find((v) => v.id === k)!)) : undefined}
 	>
 		{#snippet row(v, ctx)}
-			<div class="holder variant">
+			<!-- With a head card it is a holder, and floats as one unit; one Variant has no card, only its name line, and stays flat. -->
+			<div class="holder variant" class:float={h.variants.length > 1}>
 				{#if h.variants.length > 1}
 					<div class="card">
 						<div class="slot">{@render ctx.grip?.()}</div>
@@ -1524,7 +1527,7 @@
 			</div>
 		{/snippet}
 	</EditableList>
-	<button type="button" onclick={addVariant}>{h.variants.length > 1 ? '+ Variant' : '+ Another Variant (for A/B plans)'}</button>
+	<button type="button" class:after-floats={h.variants.length > 1} onclick={addVariant}>{h.variants.length > 1 ? '+ Variant' : '+ Another Variant (for A/B plans)'}</button>
 	{#each archivedVariants as v (v.id)}
 		<p class="meta muted archived">{v.name} is archived. <button type="button" class="quiet" aria-label="Bring back {v.name}" onclick={() => bringBack(v)}>Bring back</button></p>
 	{/each}
@@ -1543,6 +1546,7 @@
 	<ScheduleFields
 		bind:value={plain}
 		bind:kind
+		float={partsFloat}
 		variants={h.variants}
 		start={h.startDate}
 		hint={!daysHintShows}
@@ -1612,7 +1616,7 @@
 							</select>
 						</label>
 					</div>
-					<ScheduleFields bind:value={p.schedule} variants={h.variants} start={phasesStart} inPhase showStart={false} label="Schedule in this phase" />
+					<ScheduleFields bind:value={p.schedule} variants={h.variants} start={phasesStart} inPhase showStart={false} label="Schedule in this phase" float={partsFloat} />
 				</div>
 			{/snippet}
 		</EditableList>
@@ -1670,7 +1674,7 @@
 			</div>
 		{/if}
 		{#if h.variants.length > 1 && parent.variants.length > 1}
-			<fieldset class="card">
+			<fieldset class="card" class:float={partsFloat}>
 				<legend class="muted">Variant on each of {parent.name}'s Variants</legend>
 				{#each followRows as row (row.id)}
 					<label
@@ -1696,7 +1700,7 @@
 	{/if}
 
 	{#if ruleShown}
-		<fieldset class="card">
+		<fieldset class="card" class:float={partsFloat}>
 			<legend class="muted">On its days, judged from the habits inside</legend>
 			<label
 				>Done when
@@ -1862,7 +1866,7 @@
 	{@const type = h.direction === 'break' ? 'break' : h.scoring === 'track' ? 'track' : 'build'}
 	<!-- A tracker is judged by nothing, so it can't be a group, hold habits or sit in one (rules T1, checkLinks). -->
 	{@const noTrack = isGroupKind ? 'A group is judged by the habits inside it, so it can’t be a tracker' : isRoutine ? 'It holds habits, and a tracker counts nothing for them' : h.parentId ? 'Take it out of its group or routine first' : ''}
-	<fieldset class="card">
+	<fieldset class="card" class:float={partsFloat}>
 		<legend class="muted">Kind</legend>
 		<label style="color: var(--ink)"
 			><input type="radio" name="type" checked={type === 'build'} onchange={() => ((h.direction = 'build'), (h.scoring = 'habit'))} disabled={!!directionLocked && h.direction !== 'build'} /> Build: something to do</label
@@ -2261,7 +2265,7 @@
 	{#if problems.what}<p class="error meta" role="alert">{problems.what}</p>{/if}
 {/snippet}
 {#snippet countsSection()}
-	<div class="card su-lines">
+	<div class="card float su-lines">
 		{#if shows('levels')}{@render line('levels', levelsPart)}{/if}
 		{#if shows('streak')}{@render line('streak', streakPart)}{/if}
 		{#if shows('quick')}{@render line('quick', quickPart)}{/if}
@@ -2280,13 +2284,13 @@
 	{/if}
 {/snippet}
 {#snippet slipSection()}
-	<div class="card su-lines">
+	<div class="card float su-lines">
 		{@render line('feelings', feelingsPart)}
 		{#if shows('cost')}{@render line('cost', costPart)}{/if}
 	</div>
 {/snippet}
 {#snippet keepsSection()}
-	<div class="card su-lines">
+	<div class="card float su-lines">
 		{#if shows('identity')}{@render line('identity', identityPart)}{/if}
 		{#if shows('treat')}{@render line('treat', treatPart)}{/if}
 		{#if shows('reward')}{@render line('reward', rewardPart)}{/if}
@@ -2295,7 +2299,7 @@
 	</div>
 {/snippet}
 {#snippet aboutSection()}
-	<div class="card su-lines">
+	<div class="card float su-lines">
 		{#if shows('notes')}{@render line('notes', notesPart)}{/if}
 		{@render line('area', areaPart)}
 		{#if shows('inside')}{@render line('inside', insidePart, { question: moveQuestion, effect: movedIn && moveApplies === 'past' ? `Its past days count in ${parent?.name} too.` : undefined })}{/if}
@@ -2310,7 +2314,7 @@
 {/snippet}
 
 {#snippet lines()}
-	<div class="card su-lines">
+	<div class="card float su-lines">
 		{@render line('name', namePart, { lead: true })}
 		<!-- The first choice about a new habit: what kind it is. -->
 		{#if data.isNew}{@render line('kind', typePart)}{/if}
@@ -2367,20 +2371,20 @@
 
 {#if mode === 'choose'}
 	<TitleLine title="New habit" back={{ href: '/habits', label: 'Habits' }} hint={parent ? `How do you want to start? It goes inside ${parent.name}.` : 'How do you want to start?'} />
-	<ul class="list">
+	<ul class="list floats start-ways">
 		<!-- Said in a line, as on Today: started at once, with Undo and Open it in the band. Not inside a group: it starts on its own. -->
-		{#if !parent}<li class="card say-card"><Box question="What do you want to track?" areas={data.areas} /></li>{/if}
-		{#if !parent}<li><a class="card" href="/gallery"><strong>Pick a ready-made habit</strong><div class="muted meta">Ready-made habits to build, track or break, with their Tasks and days set. Adjust any of it after.</div></a></li>{/if}
-		<li><a class="card" href="?mode=guided{carried}"><strong>Build it step by step</strong><div class="muted meta">Four short steps, each with a line on what it does: what it is, its days, when and where, and a check.</div></a></li>
+		{#if !parent}<li class="card float say-card"><Box question="What do you want to track?" areas={data.areas} /></li>{/if}
+		{#if !parent}<li><a class="card float" href="/gallery"><strong>Pick a ready-made habit</strong><div class="muted meta">Ready-made habits to build, track or break, with their Tasks and days set. Adjust any of it after.</div></a></li>{/if}
+		<li><a class="card float" href="?mode=guided{carried}"><strong>Build it step by step</strong><div class="muted meta">Four short steps, each with a line on what it does: what it is, its days, when and where, and a check.</div></a></li>
 		{#if copyable.length}
-			<li class="card">
+			<li class="card float">
 				<strong>Copy one of my habits</strong>
 				<div class="chips">
 					{#each copyable as x (x.id)}<a class="toggle" href="?from={x.id}{parent ? `&parent=${parent.id}` : ''}">{x.name}</a>{/each}
 				</div>
 			</li>
 		{/if}
-		<li class="card">
+		<li class="card float">
 			<strong>Make a group or routine</strong>
 			<div class="muted meta">
 				A habit that holds other habits. A group is done when enough of them are; a routine has days of its own, and Done on it marks the ones inside.
@@ -2391,9 +2395,9 @@
 				<a class="toggle" href="?make=routine{carried}">A routine</a>
 			</div>
 		</li>
-		<li><a class="card" href="?mode=full{carried}"><strong>Start blank in the full editor</strong><div class="muted meta">Every option on one page.</div></a></li>
+		<li><a class="card float" href="?mode=full{carried}"><strong>Start blank in the full editor</strong><div class="muted meta">Every option on one page.</div></a></li>
 		{#if !data.hidden.includes('journal')}
-			<li><a class="card" href="/journal?setup"><strong>Start a daily journal</strong><div class="muted meta">A few lines each evening with a prompt, a mood to chart, and an optional day note on Today.</div></a></li>
+			<li><a class="card float" href="/journal?setup"><strong>Start a daily journal</strong><div class="muted meta">A few lines each evening with a prompt, a mood to chart, and an optional day note on Today.</div></a></li>
 		{/if}
 	</ul>
 	<p class="muted meta">You can skip this choice in <a href="/settings#newhabits">Settings</a>.</p>
@@ -2507,7 +2511,7 @@
 			{/if}
 		{:else}
 			<h2>Check</h2>
-			<div class="card stack">
+			<div class="card float stack">
 				<div><strong>{h.name || 'Unnamed habit'}</strong> · {checkKind}</div>
 				{#if build}
 					<div>{tracker ? describeAsks(schedule) : describeSchedule(schedule, parent ?? undefined, h.variants)}.</div>
@@ -2559,7 +2563,7 @@
 
 {#if !data.isNew && h.direction === 'build' && mode === 'full'}
 	<GroupHeading title="Pauses" />
-	<section class="card stack" id="pause">
+	<section class="card float stack" id="pause">
 		<p class="muted meta">Paused days aren't due and never break the streak; a pause over past days takes back the misses counted for them. For a break from every habit, use <a href="/settings#vacation">Vacation</a> in Settings.</p>
 		{#each data.pauses as p (p.id)}
 			<div class="row" style="align-items: center">
@@ -2597,6 +2601,14 @@
 		border: 1px solid var(--line);
 		border-radius: var(--radius-inset);
 	}
+	/* The ways to start float, a row's gap (16) above the line under them, so their shadows have room. */
+	.start-ways {
+		margin-block-end: var(--space-group);
+	}
+	/* A form card on the ground floats with a module's corners (EL.2). */
+	fieldset.float {
+		border-radius: var(--radius-card);
+	}
 	.lead {
 		margin-block-end: var(--space-inline);
 	}
@@ -2625,6 +2637,10 @@
 	}
 	.variant > .card > .verb {
 		position: relative;
+	}
+	/* The floating Variants keep a row's gap (16) to the button under them, so their shadows have room. */
+	.after-floats {
+		margin-block-start: var(--space-inline);
 	}
 	.variant > .shelf:first-child {
 		border-radius: calc(var(--radius-card) - 1px);

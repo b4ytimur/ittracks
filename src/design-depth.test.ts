@@ -2,7 +2,7 @@
 // hover changes an edge or a colour, no glass, no blur, no parallax, nothing on the ground draws a slab, and nothing on
 // a root (html, body, .app, .main) makes a containing block or a scroll container. Every exception is listed with its
 // reason; a stale entry fails too, so the lists only shrink.
-// Not covered: a style written through document.querySelector(…).style, Object.assign on an element other than a root, a cssText or .style assigned from a variable or built by concatenation, setAttribute('style', …), a style passed in a {...spread}, a { or } in a string inside a markup {expression}, an {expression} in a property name (overflow-{axis}: auto), infinite in a template string spread over lines, a variable event name, actions (use:x) that write styles, <svelte:element this="style">, a class a component is handed and writes beside card (p), a blur radius written as var(), the page's colour through a token in tokens.css that holds it (--ink-inverse).
+// Not covered: a style written through document.querySelector(…).style, Object.assign on an element other than a root, a cssText or .style assigned from a variable or built by concatenation, setAttribute('style', …), a style passed in a {...spread}, a { or } in a string inside a markup {expression}, an {expression} in a property name (overflow-{axis}: auto), infinite in a template string spread over lines, a variable event name, actions (use:x) that write styles, <svelte:element this="style">, a class a component is handed and writes beside card or holder (p), a blur radius written as var(), the page's colour through a token in tokens.css that holds it (--ink-inverse).
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
@@ -139,9 +139,9 @@ const EXPRESSION_DECLARATION = new RegExp(String.raw`(?:^|;)\s*(?:${EXPRESSION}\
 // shorthand {style}, so either fails on its own. Svelte's transition:, in:, out: and animate: are kept for (h).
 const unreadable: string[] = [];
 const directives: [file: string, name: string][] = [];
-// The classes written beside card in a class="…" (class="card float su-lines" gives float and su-lines): a module's own
-// names, which a scoped rule can reach it by (p).
-const besideCard = new Set<string>();
+// The classes written beside card or holder in a class="…" (class="card float su-lines" gives float and su-lines): a
+// module's own names, which a scoped rule can reach it by (p).
+const besideModule = new Set<string>();
 for (const [f, src] of files) {
 	if (f.endsWith('.css')) walk(f, src, noComments(src), 0, [], null);
 	if (!/\.(?:svelte|html)$/.test(f)) continue;
@@ -155,7 +155,7 @@ for (const [f, src] of files) {
 		});
 		const quotedClass = attributes.find((a) => a.name === 'class' && /^["']/.test(a.value ?? ''))?.value ?? '""';
 		const classes = quotedClass.slice(1, -1).replace(new RegExp(EXPRESSION, 'g'), ' ').split(/\s+/).filter(Boolean);
-		if (classes.includes('card')) for (const c of classes) if (c !== 'card') besideCard.add(c);
+		if (classes.includes('card') || classes.includes('holder')) for (const c of classes) if (c !== 'card' && c !== 'holder') besideModule.add(c);
 		const selector = `${t[1] === 'svelte:body' ? 'body' : t[1]}${classes.map((c) => `.${c}`).join('')}[style]`;
 		for (const { name, value, at, textAt } of attributes) {
 			if (name === 'style' && value && EXPRESSION_DECLARATION.test(unquote(value))) unreadable.push(`${f}:${lineOf(src, at)} style=${value}`);
@@ -633,7 +633,7 @@ it('the page colour fills only where listed', () => {
 // Held's own rules (a .dragging in every alternative of the selector, outside :not()) and the done rule's none (EL.5).
 const COMPOSERS: Record<string, string> = {
 	'styles/list-row.css .elist > li > .card': 'var(--picked, 0 0 transparent), var(--elev, 0 0 transparent)',
-	'styles/nested-row.css .elist > .holder': 'var(--elev, 0 0 transparent)',
+	'styles/nested-row.css :is(.elist > .holder, .holder.float)': 'var(--elev, 0 0 transparent)',
 	'app.css .card': 'var(--elev, 0 0 transparent)'
 };
 
@@ -697,7 +697,7 @@ it('words on the ground stand at z 1, over the floats', () => {
 
 // (p) A float's height is set in a few places, so a module can't float by a rule of its own: a --shadow-float-* is named
 // only in the files listed (tokens.css defines them), in a declaration or in code. No card, holder, days card, year card or side card sets
-// isolation, by those names or by a class written beside card in markup (.su-lines, .elsewhere): a stacking context on a
+// isolation, by those names or by a class written beside card or holder in markup (.su-lines, .elsewhere, .variant): a stacking context on a
 // module would trap its menus under the next module (menu.css lifts the open row).
 const FLOAT_FILES = ['tokens.css', 'styles/list-row.css', 'styles/nested-row.css', 'styles/days.css', 'styles/page-frame.css', 'app.css'];
 const FLOAT = /(?<![\w-])--shadow-float-[\w-]*/;
@@ -706,7 +706,7 @@ it('only the listed files name a float height, and no module sets isolation', ()
 	const named = declarations.filter((d) => !FLOAT_FILES.includes(d.rule.file) && FLOAT.test(`${d.prop} ${d.value}`)).map(show);
 	const scripted = filesWhere(FLOAT, script).filter(([f]) => !FLOAT_FILES.includes(f)).map(say);
 	expect([...named, ...scripted]).toEqual([]);
-	const own = (s: string) => [...s.matchAll(/\.([\w-]+)/g)].some(([, c]) => besideCard.has(c));
+	const own = (s: string) => [...s.matchAll(/\.([\w-]+)/g)].some(([, c]) => besideModule.has(c));
 	const isolating = eachSelector(rules).filter((r) => subjects(r.selector).some((s) => /\.(?:card|holder|days-card|year-card|side-card)(?![\w-])/.test(s) || own(s)));
 	expect(declarationsOf(isolating).filter((d) => d.prop === 'isolation' && bare(d.value) !== 'auto').map(show)).toEqual([]);
 });
