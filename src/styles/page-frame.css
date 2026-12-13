@@ -38,7 +38,12 @@
 .side-fold { margin-block: var(--space-inline) var(--space-group); }
 @media (min-width: 64rem) {
 	.page-cols { grid-template-columns: minmax(0, 640fr) minmax(0, 344fr); column-gap: var(--space-page); align-items: start; }
-	/* The left column's width, the same sum as the grid's: (frame − gap) × 640 / 984. */
-	.main:not(:has(.page-cols)) > :not(.titlebar, .page-wide) { max-width: calc((100% - var(--space-page)) * 640 / 984); }
+	/* A page with no side column keeps to the left column's width, the same sum as the grid's: (frame − gap) × 640 / 984.
+	   The :has() only sets that value on .main, and its children read it: a row's hover or a heading sticking makes the
+	   browser check .main's :has() again, and with the value on .main that restyles .main alone, not everything inside
+	   it (on a long list, ~25ms a scroll step; guard (q)). The children's rule weighs what the old :has() rule did, so a
+	   page's own max-width on one of them still gives way to it (Chain's grid), as before. */
+	.main:not(:has(.page-cols)) { --left-column: calc((100% - var(--space-page)) * 640 / 984); }
+	.main > :not(.titlebar, .page-wide):not(.page-cols) { max-width: var(--left-column, none); }
 }
 @media (forced-colors: active) { .side-row:is([aria-pressed='true'], [aria-current]):where(:not(:focus-visible)) { outline: var(--chosen-width) solid Highlight; outline-offset: calc(-1 * var(--chosen-width)); } }
