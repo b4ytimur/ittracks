@@ -9,7 +9,7 @@
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import InlineText from '#lib/ui/InlineText.svelte';
-	import MenuButton, { menuFit, menuKeys, menuNudge, type Way } from '#lib/ui/MenuButton.svelte';
+	import MenuButton, { menuFit, menuKeys, menuNudge, onFloor, type Way } from '#lib/ui/MenuButton.svelte';
 	import { gridDrop, moveKey, pressMoved } from '#lib/ui/list.ts';
 	import { statsOp, undoOp } from '../client';
 	import { boardPlaces, keyMoved, movedSaid, type Named } from '../boards';
@@ -125,6 +125,13 @@
 		placing = false;
 		if (refocus) trigger()?.focus();
 	}
+	onFloor(
+		() => placing,
+		(floor) => {
+			const t = trigger();
+			if (placeEl && t) ({ up: placeUp, room: placeRoom } = menuFit(t.getBoundingClientRect(), placeEl.scrollHeight, floor));
+		}
+	);
 
 	const menu = $derived<(Way | '-')[]>([
 		...before,

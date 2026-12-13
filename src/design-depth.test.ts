@@ -704,7 +704,7 @@ it('words on the ground stand at z 1, over the floats', () => {
 // only in the files listed (tokens.css defines them), in a declaration or in code. No card, holder, days card, year card or side card sets
 // isolation, by those names or by a class written beside card or holder in markup (.su-lines, .elsewhere, .variant): a stacking context on a
 // module would trap its menus under the next module (menu.css lifts the open row).
-const FLOAT_FILES = ['tokens.css', 'styles/list-row.css', 'styles/nested-row.css', 'styles/days.css', 'styles/page-frame.css', 'app.css'];
+const FLOAT_FILES = ['tokens.css', 'styles/list-row.css', 'styles/nested-row.css', 'styles/days.css', 'styles/page-frame.css', 'styles/echo-shelf.css', 'app.css'];
 const FLOAT = /(?<![\w-])--shadow-float-[\w-]*/;
 
 it('only the listed files name a float height, and no module sets isolation', () => {

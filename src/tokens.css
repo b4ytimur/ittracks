@@ -134,8 +134,8 @@
 	/* The chosen look, one everywhere: a 2px ink edge drawn inside the box, so nothing changes size. */
 	--chosen-shadow: inset 0 0 0 var(--chosen-width) var(--line-chosen);
 }
-/* From 64rem the frame takes a side column. .main and the band both read --page-width, so the band's text keeps to the
-   page's left edge on every width. */
+/* From 64rem the frame takes a side column: .main reads --page-width. The dock's band pill keeps the one-column 40rem
+   (EchoShelf). */
 @media (min-width: 64rem) {
 	:root { --page-width: 63.5rem; }
 }

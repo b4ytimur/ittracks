@@ -24,7 +24,7 @@
 	import { flip, type FlipParams } from 'svelte/animate';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { inSentence } from '#lib/echo.ts';
-	import { menuFit, menuKeys, menuNudge } from './MenuButton.svelte';
+	import { menuFit, menuKeys, menuNudge, onFloor } from './MenuButton.svelte';
 	import { applyMove, dropDepth, dropPosition, gridDrop, moveChoices, nearest, nestsAny, pressMoved, rangeKeys, refocusAt, withDescendants, type Move, type MoveChoice, type Position, type RowContext } from './list';
 
 	let {
@@ -200,6 +200,7 @@
 	let menuNudgeBy = $state(0);
 	let menuEl = $state<HTMLElement>();
 	let menuGrip: HTMLElement | null = null;
+	let menuFrom: Element | null = null;
 	const choicesOf = (k: string) => moveChoices(keys, k, { allowed, nameOf: (x) => nameOf(items[keys.indexOf(x)]), outOf: outable(k) ? outOf : undefined, grid: axis === 'grid', whyNot });
 	const menuItems = () => [...(menuEl?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
 
@@ -214,7 +215,7 @@
 		await tick();
 		if (!menuEl) return;
 		// It hangs from the card (or the block's bar) it follows, or in a bare row from the grip's own wrapper.
-		const from = (menuEl.parentElement?.classList.contains('move-at') ? menuEl.parentElement : menuEl.previousElementSibling) ?? grip;
+		const from = (menuFrom = (menuEl.parentElement?.classList.contains('move-at') ? menuEl.parentElement : menuEl.previousElementSibling) ?? grip);
 		({ up: menuUp, room: menuRoom } = menuFit(from.getBoundingClientRect(), menuEl.scrollHeight));
 		menuNudgeBy = 0;
 		await tick();
@@ -227,6 +228,10 @@
 		menuFor = null;
 		if (refocus) menuGrip?.focus();
 	}
+	onFloor(
+		() => menuFor !== null,
+		(floor) => menuEl && menuFrom?.isConnected && ({ up: menuUp, room: menuRoom } = menuFit(menuFrom.getBoundingClientRect(), menuEl.scrollHeight, floor))
+	);
 
 	function choose(k: string, c: MoveChoice) {
 		menuFor = null;
