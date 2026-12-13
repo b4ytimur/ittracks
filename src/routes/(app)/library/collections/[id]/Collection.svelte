@@ -309,7 +309,7 @@
 {#if data.isNew}
 	<form method="POST" action="?/save" class="stack" use:enhance={({ cancel }) => (blocked ? ((tried = true), cancel()) : added)}>
 		<input type="hidden" name="payload" value={payload} />
-		<div class="card float l-stack">
+		<div class="card l-stack">
 			<div class="field">{@render namePart()}</div>
 			{#if data.parents.length}{@render insidePart()}{/if}
 			{@render tasksPart()}
@@ -323,7 +323,7 @@
 		</div>
 	</form>
 {:else}
-	<div class="card float su-lines">
+	<div class="card su-lines">
 		{@render line('name', namePart, true)}
 		{#if data.parents.length || data.hasChildren}{@render line('inside', insidePart)}{/if}
 		{@render line('tasks', tasksPart)}

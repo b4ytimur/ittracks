@@ -140,7 +140,7 @@
 			<noscript><div><button>Answer</button></div></noscript>
 		</form>
 
-		<section class="card float answer" aria-labelledby="{uid}-title" aria-live="polite">
+		<section class="card answer" aria-labelledby="{uid}-title" aria-live="polite">
 			<h2 id="{uid}-title" class="section-title">{QUESTIONS[ask.q]}</h2>
 			{#if data.problem}
 				<p class="error">{data.problem}</p>

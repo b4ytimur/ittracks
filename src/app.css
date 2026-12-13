@@ -91,18 +91,23 @@ label > input, label > select, label > textarea { margin-top: var(--space-tight)
 .bar > div { min-width: 0; }
 .stack > * + * { margin-top: var(--space-group); }
 .row { display: flex; gap: var(--space-inline); align-items: end; flex-wrap: wrap; }
-/* A block card draws ListRow's float parts (its height, its matte) and sets none; .float floats it at mid with the matte
-   (EL.2, EL.4). :where() keeps the setter at no weight, so any card's own rule wins over it. A row card has its own
-   composer (ListRow), which adds the chosen ring. */
+/* A block card draws ListRow's float parts (its height, its matte). On the ground it floats at mid with the matte (EL.2,
+   EL.4); inside a card, a shelf or a dialog (a sheet) it is flat. A popover (.pop) has no height but its own
+   shadow-popover; a row card floats by its list, with its own composer (ListRow, which adds the chosen ring); a holder's
+   head card floats with its holder (NestedRow). :where() keeps the setter at no weight, so any card's own rule wins over it. */
 .card {
 	background: var(--matte, none) 0 0 / 256px 256px, var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-card); padding: var(--space-group);
 	box-shadow: var(--elev, 0 0 transparent);
 }
-:where(.card.float) { --elev: var(--shadow-float-mid); --matte: var(--surface-grain); }
+:where(.card:not(.pop, .elist > li > .card, .holder > .card, :is(.card, .shelf, dialog) .card)) { --elev: var(--shadow-float-mid); --matte: var(--surface-grain); }
 .list { list-style: none; padding: 0; margin: 0; }
 .list li + li { margin-top: var(--space-inline); }
-.list.floats li + li { margin-top: var(--space-group); } /* a floating list's cards, 16 apart (EL.6) */
+.list:where(:not(:is(.card, .shelf, dialog) .list):has(> li.card, > li > .card)) li + li { margin-top: var(--space-group); } /* cards on the ground, 16 apart (EL.6) */
 .list a.card, .elist a.card { display: block; text-decoration: none; color: inherit; }
+/* A card that is one link (New habit's ways to start): hover turns its edge line-control, on the quick clock, as a link
+   row's does (ListRow). The edge only, never a fill, a lift or a move (States). */
+@media (hover: hover) { .list a.card:hover { border-color: var(--line-control); } }
+@media (prefers-reduced-motion: no-preference) { .list a.card { transition: border-color var(--duration-quick) var(--ease-standard); } }
 .page-title { font-size: var(--font-size-page-title); line-height: 2rem; font-weight: 700; }
 .section-title { font-size: var(--font-size-section-title); line-height: 1.5rem; font-weight: 700; }
 .card-title { font-size: var(--font-size-card-title); line-height: 1.25rem; font-weight: 600; }

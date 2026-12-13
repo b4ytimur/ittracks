@@ -8,17 +8,16 @@
 /* No overflow: clip on the li. It would clip DragHandle's drop line (drawn on the li, outside its box)
    and the card's focus ring, so the card and the shelf take the inner radius instead. The holder floats as one unit:
    its height (--elev, ListRow's float parts) is drawn on the li, around the card and the shelf, and its card draws none.
-   A holder of its own outside a list (the habit editor's Variants) is the same unit, and floats with .float. */
-:is(.elist > .holder, .holder.float) { border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--elev, 0 0 transparent); }
-/* In a floating list the holder floats at mid as one unit, and its card takes the matte; the shelf stays sunken, with no
-   grain. :where() keeps these at no weight, so the held and pick rules below still win. */
-:where(.elist.floats:not(.shelf > .elist) > li.holder:not(.dragging)) { --elev: var(--shadow-float-mid); }
-:where(.elist.floats:not(.shelf > .elist) > li.holder:not(.dragging)) > .card { --matte: var(--surface-grain); }
-:where(.holder.float) { --elev: var(--shadow-float-mid); }
-:where(.holder.float) > .card { --matte: var(--surface-grain); }
+   A holder of its own outside a list (the habit editor's Variants, with a head card) is the same unit. */
+:is(.elist > .holder, .holder:has(> .card)) { border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--elev, 0 0 transparent); }
+/* On the ground the holder floats at mid as one unit, and its card takes the matte; the shelf stays sunken, with no
+   grain. Inside a card, a shelf or a dialog, or in a landed list (ListRow), it is flat. :where() keeps these at no
+   weight, so the held and pick rules below still win. */
+:where(.holder:not(.dragging, .landed > .holder, :is(.card, .shelf, dialog) .holder):has(> .card)) { --elev: var(--shadow-float-mid); }
+:where(.holder:not(.dragging, .landed > .holder, :is(.card, .shelf, dialog) .holder)) > .card { --matte: var(--surface-grain); }
 /* With Up next on its shelf the holder floats high; finished, after any hold, it sits low (EL.2, EL.5). */
-:where(.elist.floats:not(.shelf > .elist) > li.holder.up-next:not(.dragging)) { --elev: var(--shadow-float-high); }
-:where(.elist.floats:not(.shelf > .elist) > li.holder:is(.done, .skipped):not(.dragging, .just-done)) { --elev: var(--shadow-float-low); }
+:where(.elist:not(.landed, :is(.card, .shelf, dialog) .elist) > li.holder.up-next:not(.dragging)) { --elev: var(--shadow-float-high); }
+:where(.elist:not(.landed, :is(.card, .shelf, dialog) .elist) > li.holder:is(.done, .skipped):not(.dragging, .just-done)) { --elev: var(--shadow-float-low); }
 /* The seam and the outline's bottom edge both count toward the pitch: 1 + 15 + 44 + 14 + 1 = 75 above the shelf,
    + 1 below it, so a holder is 76 + 52n (whole pitches) and the parent's text keeps a ListRow card's y. */
 .elist > .holder > .card {

@@ -82,7 +82,6 @@
 <Hint id="identities-habits" when={list.length > 0 && !list.some((i) => i.habits.length)} />
 {#if !list.length}<EmptyState text="None yet. Write one as a sentence, such as “{ex('identity')}”." />{/if}
 <EditableList
-	class="floats"
 	items={list}
 	key={(i) => i.id}
 	label={(i) => i.statement}

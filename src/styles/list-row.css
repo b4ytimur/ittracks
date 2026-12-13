@@ -21,9 +21,11 @@
 	display: flex; flex-direction: column; gap: var(--gap);
 }
 .elist > li { display: block; position: relative; } /* block resets base .row on li.row */
-/* A floating list puts its rows 16 apart, so each card's shadow has room (EL.6). Its shelves keep their own
-   gap (NestedRow): rows on a shelf are divided, not spaced. */
-.elist.floats:not(.shelf > .elist) { --gap: var(--space-group); }
+/* A list of cards on the ground floats them: its rows (below) and its holders (NestedRow) rest at mid with the matte, 16
+   apart, so each card's shadow has room (EL.2, EL.6). A list inside a card, a shelf or a dialog (a sheet) is flat, and
+   on a shelf its rows are divided, not spaced (NestedRow). A landed list (Done, EditableList's landed) is flat and keeps
+   8: its finished rows lie on the ground (EL.5). */
+.elist:where(:not(.landed, :is(.card, .shelf, dialog) .elist):has(> li > .card)) { --gap: var(--space-group); }
 
 /* ---------- One piece: slot, content, verb inside the card ---------- */
 .elist > li > .card {
@@ -36,11 +38,11 @@
 /* A floating list's rows float at mid, with the matte (EL.2, EL.4). :where() keeps this at no weight, so every state rule
    wins over it; a held row (DragHandle) and a holder (NestedRow) take none of it, and a finished row's done rule clears
    its fill and shadow, so it lands on the ground (EL.5). */
-:where(.elist.floats:not(.shelf > .elist) > li:not(.holder, .dragging)) > .card { --elev: var(--shadow-float-mid); --matte: var(--surface-grain); }
+:where(.elist:not(.landed, :is(.card, .shelf, dialog) .elist) > li:not(.holder, .dragging)) > .card { --elev: var(--shadow-float-mid); --matte: var(--surface-grain); }
 /* Heights by state (EL.2): the rest lists (Paused, Not due today, Started later) sit low, and Up next floats high. Each is
    at the same no weight as mid, so it comes after mid to take its place. */
-:where(.elist.floats-low:not(.shelf > .elist) > li:not(.holder, .dragging)) > .card { --elev: var(--shadow-float-low); }
-:where(.elist.floats:not(.shelf > .elist) > li.up-next:not(.holder, .dragging)) > .card { --elev: var(--shadow-float-high); }
+:where(.elist.floats-low:not(.landed, :is(.card, .shelf, dialog) .elist) > li:not(.holder, .dragging)) > .card { --elev: var(--shadow-float-low); }
+:where(.elist:not(.landed, :is(.card, .shelf, dialog) .elist) > li.up-next:not(.holder, .dragging)) > .card { --elev: var(--shadow-float-high); }
 /* What hangs under the name and meta (.lines: a line kind, a notice, Today's open-row inset, a note) is its own full-width
    flex line after the content and the verb, starting on the name column. The first line holds only the slot, the name and
    meta, and the verb, so the grip, the checkbox and the verb centre on the name and meta at any meta height. */

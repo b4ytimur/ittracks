@@ -223,7 +223,7 @@
 {/snippet}
 
 {#snippet newBoardPanel(first: boolean)}
-	<section class="card float new" aria-labelledby="new-board-title">
+	<section class="card new" aria-labelledby="new-board-title">
 		<div class="bar">
 			<!-- Opened from the Boards ⋯, focus comes to it, so the templates are the next stop. -->
 			<h2 id="new-board-title" tabindex="-1" {@attach (h) => void (!first && h.focus())}>{first ? 'Make a board' : 'New board'}</h2>

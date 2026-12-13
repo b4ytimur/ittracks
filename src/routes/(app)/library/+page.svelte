@@ -319,7 +319,6 @@
 		<AreaGroups {groups} areas={data.areas} {byArea} {selecting} {allAreas} slotOpen={selecting}>
 			{#snippet group(g)}
 			<EditableList
-				class="floats"
 				items={g.items}
 				key={(t) => t.id}
 				label={(t) => t.name}

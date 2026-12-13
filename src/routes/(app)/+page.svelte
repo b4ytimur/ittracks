@@ -1089,13 +1089,13 @@
 					{#if g.label}
 						<GroupHeading title={a?.name ?? g.label} icon={a?.icon} color={g.color} folded={folded(`group:${g.key}`)} onfold={() => fold(`group:${g.key}`)} />
 					{/if}
-					{#if !g.label || !folded(`group:${g.key}`)}{@render habitList(g.items, g.label || (data.past ? dayName(data.today, { weekday: 'long', day: 'numeric', month: 'long' }) : 'Today'), undefined, true)}{/if}
+					{#if !g.label || !folded(`group:${g.key}`)}{@render habitList(g.items, g.label || (data.past ? dayName(data.today, { weekday: 'long', day: 'numeric', month: 'long' }) : 'Today'), undefined, false)}{/if}
 				{/each}
 			{/if}
 			{@render timeLine()}
 			{#if doneFold}
 				<GroupHeading title="Done" slotOpen={gripped} count={String(leavesIn(doneFold).length)} folded={folded('done')} onfold={() => fold('done')} />
-				{#if !folded('done')}{@render habitList(doneFold.items, data.past ? 'Done that day' : 'Done today', doneFold, false)}{/if}
+				{#if !folded('done')}{@render habitList(doneFold.items, data.past ? 'Done that day' : 'Done today', doneFold, true)}{/if}
 			{/if}
 		</div>
 		<div class="today-side">
@@ -1156,18 +1156,18 @@
 {#snippet slot(s: Slot<Item>)}
 	<li class="slot">
 		<span class="when num">{s.label ?? 'Any time'}</span>
-		<div class="slot-rows">{@render habitList(s.items, s.label ?? 'Any time', s, s !== doneSlot)}</div>
+		<div class="slot-rows">{@render habitList(s.items, s.label ?? 'Any time', s, s === doneSlot)}</div>
 	</li>
 {/snippet}
 
-<!-- floats: the day's lists and the timeline's slots float, 16 apart; Done and the timeline's Done slot keep 8 (EL.6).
-     A shelf takes the class from its holder's list and keeps its own gap (ListRow). -->
-{#snippet habitList(items: Item[], name: string, s: Slot<Item> | undefined, floats: boolean)}
+<!-- landed: Done and the timeline's Done slot lie on the ground, 8 apart; the day's other lists and slots float, 16 apart
+     (EL.5, EL.6). A shelf takes it from its holder's list and keeps its own gap (ListRow). -->
+{#snippet habitList(items: Item[], name: string, s: Slot<Item> | undefined, landed: boolean)}
 	<!-- By time, a group whose habits stand at several times is in each of those slots: past its first, it is only a
 	     heading for the habits there ("continued"), with its count, time and controls kept to its first slot. -->
 	{@const continued = (b: Item) => !!s && !!b.group && !!homeSlot.get(b.habitId) && homeSlot.get(b.habitId) !== s.key}
 	<EditableList
-		class={floats ? 'floats' : ''}
+		{landed}
 		{items}
 		key={(b) => b.habitId}
 		label={(b) => b.name}
@@ -1181,7 +1181,7 @@
 		{#snippet row(item)}{#if continued(item)}<a class="name" href="/habits/{item.habitId}/chain">{item.name}</a><p class="meta-line">continued</p>{:else}{@render habitRow(item)}{/if}{/snippet}
 		{#snippet actions(item)}{#if !continued(item)}{@render verb(item)}{/if}{/snippet}
 		{#snippet lines(item)}{#if !continued(item)}{@render habitLines(item)}{/if}{/snippet}
-		{#snippet children(item)}{@render habitList(kidsIn(s, item.habitId), `Inside ${item.name}`, undefined, floats)}{/snippet}
+		{#snippet children(item)}{@render habitList(kidsIn(s, item.habitId), `Inside ${item.name}`, undefined, landed)}{/snippet}
 	</EditableList>
 {/snippet}
 
@@ -1309,7 +1309,7 @@
 
 {#snippet breakingSection()}
 	<Hint id="log-resisted" when={sideHint === 'log-resisted'} />
-	<EditableList class="floats" items={breakingShown} key={(b) => b.habitId} label={(b) => b.name} rowCard ariaLabel={limiting ? 'Limits' : 'Breaking'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
+	<EditableList items={breakingShown} key={(b) => b.habitId} label={(b) => b.name} rowCard ariaLabel={limiting ? 'Limits' : 'Breaking'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(b)}
 			<a class="name" href="/habits/{b.habitId}/chain">{b.name}</a>
 			{@render fold1(b.habitId, b.name, breakLines(b).some((l) => view.hide.includes(l.k)))}
@@ -1475,9 +1475,9 @@
 {#snippet prepSection()}
 	{#if data.prep.length && !hidden('prep')}
 		<h3 class="card-title later-head">Prepare for tomorrow</h3>
-		<ul class="list floats">
+		<ul class="list">
 			{#each data.prep as p (p.habitId)}
-				<li class="card float">
+				<li class="card">
 					<strong>{p.name}</strong>
 					<p class="meta-line">For {dueWhen(p.date)}</p>
 					{#each p.items as it (it.item)}
@@ -1496,7 +1496,7 @@
 {/snippet}
 
 {#snippet pausedSection()}
-	<EditableList class="floats floats-low" items={pausedShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Paused" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
+	<EditableList class="floats-low" items={pausedShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Paused" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
 			<span class="name">{item.name}</span>
 			<p class="meta-line">Paused until {shortDate(item.pausedUntil!)}. Streak is safe.</p>
@@ -1510,7 +1510,7 @@
 
 {#snippet trackingSection()}
 	<Hint id="log-tracker" when={sideHint === 'log-tracker'} />
-	<EditableList class="floats" items={trackingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Tracking" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
+	<EditableList items={trackingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Tracking" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
 			<span class="name">{item.name}</span>
 			{@render fold1(item.habitId, item.name, true)}
@@ -1527,7 +1527,7 @@
 
 {#snippet restingSection()}
 	<Hint id="log-extra" when={sideHint === 'log-extra'} />
-	<EditableList class="floats floats-low" items={restingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel={data.past ? 'Not logged that day' : 'Not due today'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
+	<EditableList class="floats-low" items={restingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel={data.past ? 'Not logged that day' : 'Not due today'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
 			<span class="name">{item.name}</span>
 			{#if item.nextDue || item.ended || item.streak}<p class="meta-line">{[item.nextDue ? `Due ${dueWhen(item.nextDue)}${item.nextVariant ? `: ${item.nextVariant}` : ''}` : item.ended ? `Ended ${dueWhen(item.ended)}` : '', item.streak].filter(Boolean).join(' · ')}</p>{/if}
@@ -1562,7 +1562,7 @@
 {/snippet}
 
 {#snippet laterSection()}
-	<EditableList class="floats floats-low" items={data.later} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Started later">
+	<EditableList class="floats-low" items={data.later} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Started later">
 		{#snippet row(item)}
 			<span class="name">{item.name}</span>
 			<p class="meta-line">Set up after this day</p>
