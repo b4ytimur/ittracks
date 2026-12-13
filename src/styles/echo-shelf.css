@@ -1,6 +1,7 @@
 /* EchoShelf: the tab bar and the sunken band on it that names every change; UndoToast is retired (N.5).
-   Owns .tabbar (the row its Tab links sit in), .band (and its .tucked state), .echo (the band's line and its parts .echo-*), .history.
-   Markup: <nav class="tabbar" aria-label="Main">
+   Owns .dock (the fixed unit that holds both), .tabbar (the row its Tab links sit in), .band (and its .tucked state),
+   .echo (the band's line and its parts .echo-*), .history.
+   Markup: <div class="dock">                                         ← no landmark: the band is no part of the navigation (L2)
              <div class="band" data-mode="use|select">              ← always rendered: it holds the one live region
                <p class="vh" role="status" id="echo-status">newest text</p>   ← never re-keyed; empty while idle
                {#if line}  ← an entry, or offline / syncing / an error; with no line the band draws nothing (idle)
@@ -10,12 +11,14 @@
                <ol class="history" id="…" hidden> <li> .echo-text.label[id] [button.small.echo-act[aria-labelledby]] </li> … </ol>
                {/if}
              </div>
-             <a class="tab label" href="/" data-reserve="Today" aria-current="page">Today</a> …   ← no tab links on link-only pages
-           </nav>
+             <nav class="tabbar" aria-label="Main">                ← not on link-only pages, which have no tabs
+               <a class="tab label" href="/" data-reserve="Today" aria-current="page">Today</a> …
+             </nav>
+           </div>
    In select mode SelectionBar's .selbar takes the place of .echo; the status <p> stays, so changes are still announced.
    .tucked: Band's scroll listener adds it on scroll down and drops it on scroll up, after 900ms at rest and on
-   every new line. The CSS below refuses it in select mode, with the history open and with keyboard focus in the bar.
-   The band is out of the bar's flow, so the layout's one ResizeObserver observes both .band and .tabbar and writes
+   every new line. The CSS below refuses it in select mode, with the history open and with keyboard focus in the dock.
+   The band is out of the dock's flow, so the layout's one ResizeObserver observes both .band and .tabbar and writes
    their two heights, added, to --tabbar-height on <html>; the reserve below takes it. Tucking is a transform, so it
    never changes the band's box: the observer never sees it, and the reserve keeps the band while it is tucked.
    echo:floor (R2.6): the scroll listener, each time it toggles .tucked, and the observer's callback
@@ -28,16 +31,16 @@
    must not land on it (24 - 32 would cover 8px). Taller than that (a wrapped message, the select-mode band with its
    fields, tabs wrapped at 200% text), the measured bar plus space-section takes over, so the last row still scrolls
    clear of the band; it never lowers the reserve. */
-html:has(.tabbar) {
+html:has(.dock) {
 	--tabbar-height: 0px; /* until the layout's observer measures it: its inline style on <html> wins */
 	--tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--band-height)), calc(var(--tabbar-height) + var(--space-section)));
 	scroll-padding-bottom: var(--tabbar-clear);
 }
 
-/* ---------- The tab bar: one fixed unit, band on top, tabs below, one outline ---------- */
-/* The tabs are the bar's own row; the band stands on the bar's top line. */
+/* ---------- The dock and the tab bar: one fixed unit, band on top, tabs below, one outline ---------- */
+/* The dock is the fixed unit and draws nothing; the tabs are the bar's own row; the band stands on the bar's top line. */
+.dock { position: fixed; inset: auto 0 0; z-index: var(--z-band); }
 .tabbar {
-	position: fixed; inset: auto 0 0; z-index: var(--z-band);
 	display: flex; flex-wrap: wrap; /* at 200% text the tabs take a second row rather than clip */
 	padding-bottom: env(safe-area-inset-bottom);
 	background: var(--surface-raised); border-top: 1px solid var(--line);
@@ -48,13 +51,14 @@ html:has(.tabbar) {
 .tabbar > .tab::before { inset-block: 0 auto; }
 
 /* ---------- The band: recessed, inside the bar's outline, the way a shelf sits inside its holder's ---------- */
-/* Out of the bar's flow, standing on its top line (which divides band from tabs); the band's own top line
-   closes the outline. The page reserves it (--tabbar-clear), so it never covers the end of the list.
+/* Out of the dock's flow, standing on the bar's top line (which divides band from tabs); the band's own top line
+   closes the outline. On a link-only page there is no bar, and the band stands on the screen's bottom edge.
+   The page reserves it (--tabbar-clear), so it never covers the end of the list.
    The 1px line counts inside the band's pitch (as a card's border does in ListRow): the padding under it gives it back. */
-.tabbar .band {
+.dock .band {
 	/* the content column: band text and Undo line up with the page's text on every width */
 	--band-pad: max(var(--space-group), (100% - var(--page-width)) / 2 + var(--space-group));
-	position: absolute; inset-inline: 0; bottom: calc(100% + 1px);
+	position: absolute; inset-inline: 0; bottom: 100%; /* the dock holds the bar's border box, so 100% is its top line */
 	display: flex; align-items: center; min-height: var(--band-height); padding-inline: var(--band-pad);
 	background: var(--surface-sunken); color: var(--ink); /* ink, by S.2 (ink-muted is 5.79:1 on sunken in light) */
 	border-top: 1px solid var(--line);
@@ -64,16 +68,16 @@ html:has(.tabbar) {
 }
 /* The band is the selection bar's height: 1 + 7, then the bar (-8 margin, 4 + 24 + 4, -8 margin), then 8 = 32 with nothing ticked,
    band-height as in Use mode (44 on touch, where the bar keeps 10 of its own). SelectionBar's pitch. */
-.tabbar .band[data-mode='select'] { padding-block: calc(var(--space-inline) - 1px) var(--space-inline); }
+.dock .band[data-mode='select'] { padding-block: calc(var(--space-inline) - 1px) var(--space-inline); }
 
 /* Idle: no line yet this session, so no band. The element stays for its live region; it draws nothing, 0px tall. */
-.tabbar .band:not(:has(> .echo, > .selbar)) { min-height: 0; border-top-width: 0; }
+.dock .band:not(:has(> .echo, > .selbar)) { min-height: 0; border-top-width: 0; }
 
 /* Tucked while scrolling down: the band slides down its own height under an edge fixed at the tab bar's top line,
    so it passes under the bar. A transform, so its box (and the reserve) stay as they were.
-   Never in select mode, with the history open, or with keyboard focus anywhere in the bar (Tab never lands on a
+   Never in select mode, with the history open, or with keyboard focus anywhere in the dock (Tab never lands on a
    hidden Undo). Visual only: the live region and the controls stay in the accessibility tree. */
-.tabbar:not(:has(:focus-visible)) > .band.tucked:not([data-mode='select'], :has(> .history:not([hidden]))) {
+.dock:not(:has(:focus-visible)) > .band.tucked:not([data-mode='select'], :has(> .history:not([hidden]))) {
 	transform: translateY(100%); clip-path: inset(-100vh 0 100%);
 }
 
@@ -103,7 +107,7 @@ html:has(.tabbar) {
    hairline divides the oldest-on-top list from the band's line, which is the newest entry. Newest first in the
    DOM (focus walks up from the band), drawn bottom-up, so a long list starts scrolled to the band end.
    It takes at most half the screen, and never runs past the top of a short screen: at most what the bar leaves free. */
-.tabbar .history {
+.dock .history {
 	position: absolute; bottom: 100%; inset-inline: calc(var(--band-pad) - var(--space-group));
 	display: flex; flex-direction: column-reverse;
 	max-height: 50vh; max-height: min(50dvh, 100dvh - var(--tabbar-clear)); /* one cap for overlays docked to the band (D3.17) */
@@ -112,19 +116,19 @@ html:has(.tabbar) {
 	border: 1px solid var(--line); border-bottom-color: var(--line-inset);
 	border-radius: var(--radius-card) var(--radius-card) 0 0;
 }
-.tabbar .history[hidden] { display: none; }
-.tabbar .history > li {
+.dock .history[hidden] { display: none; }
+.dock .history > li {
 	display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-inline);
 	/* inline: the panel's 1px side borders come out of the padding, so every Undo and Retry stands in the band's column */
 	min-height: var(--band-height); padding: var(--space-tight) calc(var(--space-group) - 1px);
 }
 /* decorative hairline, as on a shelf (column-reverse: the next li is above); its 1px comes out of the padding */
-.tabbar .history > li + li { border-bottom: 1px solid var(--line-inset); padding-bottom: calc(var(--space-tight) - 1px); }
+.dock .history > li + li { border-bottom: 1px solid var(--line-inset); padding-bottom: calc(var(--space-tight) - 1px); }
 
 /* ---------- Touch: the band is 44px, so Undo, Retry and the count get 44px hit areas ---------- */
 @media (pointer: coarse) {
-	html:has(.tabbar) { --tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--target-touch)), calc(var(--tabbar-height) + var(--space-section))); }
-	.tabbar .band, .tabbar .history > li { min-height: var(--target-touch); }
+	html:has(.dock) { --tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--target-touch)), calc(var(--tabbar-height) + var(--space-section))); }
+	.dock .band, .dock .history > li { min-height: var(--target-touch); }
 	.echo { min-height: calc(var(--target-touch) - 1px); }
 	.echo-act::before, .echo-more::before { inset-block: calc((var(--target-min) - var(--target-touch)) / 2); }
 }
@@ -132,7 +136,7 @@ html:has(.tabbar) {
 /* ---------- Motion (F.12): nothing times out ---------- */
 @media (prefers-reduced-motion: no-preference) {
 	/* the tuck and its return: one slide on the settle clock (instant under reduced motion) */
-	.tabbar .band { transition: transform var(--duration-settle) var(--ease-settle), clip-path var(--duration-settle) var(--ease-settle); }
+	.dock .band { transition: transform var(--duration-settle) var(--ease-settle), clip-path var(--duration-settle) var(--ease-settle); }
 }
 
 /* ---------- Forced colours: the band's fill vanishes, so it is drawn by two lines ---------- */
