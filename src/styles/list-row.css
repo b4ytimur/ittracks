@@ -158,6 +158,14 @@
 	}
 }
 @keyframes row-lift { from { background-color: var(--surface-page); } }
+/* The land (EL.5): when its hold ends, a finished row drops 1.5 pitches onto the ground while the land's halo goes out,
+   once. Its fill and edge have gone at once (the done look). translate sits on the card, so it adds to FLIP's and
+   DragHandle's moves on the li. A holder (it stays a module, low) and a row on a shelf (it keeps its surface) don't land.
+   Today keeps .landing on the row until the land ends; under reduced motion nothing moves. */
+@media (prefers-reduced-motion: no-preference) {
+	.elist:not(.shelf > .elist) > li.landing:not(.holder) > .card { animation: land var(--duration-pop) var(--ease-settle); }
+}
+@keyframes land { from { translate: 0 calc(-1.5 * var(--pitch)); box-shadow: var(--shadow-land); } }
 .elist:not(.selecting) > li.done:not(.holder, .dragging, .just-done) > .card:not(.shelf .card):focus-within,
 .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card):focus-within { border-color: var(--line-control); }
 @media (hover: hover) {
