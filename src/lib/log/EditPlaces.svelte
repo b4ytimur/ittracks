@@ -67,7 +67,7 @@
 	label={(p) => p.name}
 	rowCard
 	holder={isOpen}
-	class="lg-page lg-places"
+	class="lg-page lg-places floats"
 	ariaLabel="What to log"
 	onmove={(m, order) => (onorder(order, m.key), true)}
 	onremove={(p) => onremove(p)}

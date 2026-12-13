@@ -670,6 +670,7 @@ const GROUND_WORDS: [file: string, selector: string][] = [
 	['styles/empty-state.css', '.empty-filtered'],
 	['styles/title-line.css', '.hint-line'],
 	['styles/days.css', '.days-head'],
+	['styles/log-screen.css', '.lg-heading'],
 	['styles/notice.css', '.notice:not(:is(.card, .shelf, dialog) .notice)']
 ];
 const RISES: [file: string, selector: string][] = [
