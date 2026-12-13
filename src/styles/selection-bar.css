@@ -17,7 +17,7 @@
 
 .selbar {
 	container: selbar / inline-size;
-	flex: 1; min-width: 0; color: var(--ink); /* ink: ink-muted on surface-sunken is 4.03:1 in light */
+	flex: 1; min-width: 0; color: var(--ink); /* ink, by S.2 (ink-muted is 5.79:1 on surface-sunken in light) */
 	/* Block: the bar sits in the band's 8px padding (the negative margin takes it back) and keeps 4px of its own
 	   for focus rings, 10 under coarse pointers. So the band is the bar's height at any text size, and the cap
 	   below (D3.17) is exactly half the screen; past that the bar scrolls inside and the commit line sticks. */

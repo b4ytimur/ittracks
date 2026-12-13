@@ -169,4 +169,9 @@
 		gap: var(--space-inline) var(--space-group);
 		font-size: var(--font-size-meta);
 	}
+	/* These marks stand on the page, not on a card, so a good mark takes line-good for its edge (DayTile's hook). */
+	.grid,
+	.legend {
+		--day-edge: var(--line-good);
+	}
 </style>

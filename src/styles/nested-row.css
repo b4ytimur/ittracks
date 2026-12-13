@@ -68,8 +68,8 @@
 .shelf > .elist.grips { --divider: transparent; --divider-width: 0px; } /* R1.5: no lines on lines */
 .shelf > .elist.selecting { --row-slot: var(--handle-slot); }
 
-/* Weight: a child is ground (400); a holder on a shelf is the figure of its own level (600). Meta is ink:
-   ink-muted on surface-sunken is 4.03:1 in light. */
+/* Weight: a child is ground (400); a holder on a shelf is the figure of its own level (600). Meta is ink, by S.2
+   (ink-muted is 5.79:1 on surface-sunken in light). */
 .shelf .card .name { font-weight: 400; }
 /* A finished nested holder drops to 400 like any finished row; a finished parent never reaches it (ListRow's
    row states use child combinators, so a holder's state stays on its own card). */

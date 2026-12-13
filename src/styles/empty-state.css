@@ -45,7 +45,7 @@ button.ghost-slot { cursor: text; }
 /* ---------- Grounds and density ---------- */
 .card .ghost-slot { background: var(--surface-raised); } /* a list inside a card: Areas settings, the editors */
 /* On a shelf: the shelf's own fill (page fill is darker than the shelf in dark: a hole, F.1) and 44px, a plain row's
-   height. Words in ink: ink-muted on surface-sunken is 4.03:1 in light (S.2). The typed name is ground (400), like a child.
+   height. Words in ink, by S.2 (ink-muted is 5.79:1 on surface-sunken in light). The typed name is ground (400), like a child.
    NestedRow starts the box 8px before the child grip column; 8 inside (edge + padding) puts the + on that column. */
 .shelf .ghost-slot {
 	--words: var(--ink);

@@ -63,8 +63,8 @@ input.inline-text, textarea.inline-text, select.inline-text {
 	outline: none; /* the line is the focus indicator; a ring around it would draw focus twice */
 }
 select.inline-text { appearance: none; } /* no native padding or arrow, so the text stays put; opening shows the picker */
-/* Invalid (the number kind): States' invalid edge, here the open line, turns danger (4.83 / 6.32 on raised, 4.05 /
-   6.76 on a shelf); the hint line carries the message with the status disc. */
+/* Invalid (the number kind): States' invalid edge, here the open line, turns danger (6.47 / 7.58 on raised, 5.43 /
+   8.10 on a shelf); the hint line carries the message with the status disc. */
 .inline-text[aria-invalid='true'] { background-image: linear-gradient(var(--danger), var(--danger)); }
 
 /* ---------- Touch: a 44px hit area grown by a pseudo-element, so the line never grows ---------- */
