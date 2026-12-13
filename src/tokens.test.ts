@@ -11,10 +11,72 @@ it('no var(--…) without a definition', () => {
 	expect(unknown.filter((x) => !x.startsWith('--series in'))).toEqual([]);
 });
 
-// --pitch is the one spacing length typed: every step is a number of pitches, so changing it changes them all.
+// tokens.css as rules, each with the preludes around it (`@media (…)`, then `:root`) and its declarations. Comments are
+// read as space; braces and semicolons count only outside strings, parentheses and escapes, so none in a data-URI tile ends a rule.
+type Rule = { preludes: string[]; decls: { prop: string; value: string }[] };
+const PIECE = /"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|\/\*[\s\S]*?(?:\*\/|$)|(?:\\[\s\S]|[^"'/(){};,\\])+|[\s\S]/g;
+const rulesOf = (css: string) => {
+	const done: Rule[] = [];
+	const open: Rule[] = [{ preludes: [], decls: [] }];
+	let text = '';
+	let parens = 0;
+	for (const [piece] of css.matchAll(PIECE)) {
+		const rule = open[open.length - 1];
+		if (piece.startsWith('/*')) text += ' ';
+		else if (parens > 0 || !/^[{};]$/.test(piece)) {
+			parens = Math.max(0, parens + (piece === '(' ? 1 : piece === ')' ? -1 : 0));
+			text += piece;
+		} else {
+			if (piece === '{') open.push({ preludes: [...rule.preludes, text.trim().replace(/\s+/g, ' ')], decls: [] });
+			else {
+				const d = /^\s*([\w-]+)\s*:([\s\S]*)$/.exec(text);
+				if (d) rule.decls.push({ prop: d[1], value: d[2].trim() });
+				if (piece === '}' && open.length > 1) done.push(open.pop()!);
+			}
+			text = '';
+		}
+	}
+	return done;
+};
+const tokenRules = rulesOf(readFileSync('src/tokens.css', 'utf8'));
+
+// --pitch is the one spacing length typed: every step, and the ground's dot pitch, is a number of pitches, so changing it changes them all.
 it('spacing steps derive from --pitch', () => {
-	const css = readFileSync('src/tokens.css', 'utf8');
-	const steps = [...css.matchAll(/(--(?:space-(?:tight|inline|group|section|page|indent)|handle-slot)):\s*([^;]+);/g)];
-	expect(steps.map(([, name]) => name).sort()).toEqual(['--handle-slot', '--space-group', '--space-indent', '--space-inline', '--space-page', '--space-section', '--space-tight']);
-	expect(steps.filter(([, , value]) => /\d(rem|px)/.test(value)).map(([, name]) => name)).toEqual([]);
+	const steps = tokenRules.flatMap((r) => r.decls).filter((d) => /^--(?:space-(?:tight|inline|group|section|page|indent)|handle-slot|ground-pitch)$/.test(d.prop));
+	expect(steps.map((d) => d.prop).sort()).toEqual(['--ground-pitch', '--handle-slot', '--space-group', '--space-indent', '--space-inline', '--space-page', '--space-section', '--space-tight']);
+	expect(steps.filter((d) => /\d(?:[a-z]+|%)/i.test(d.value)).map((d) => d.prop)).toEqual([]);
+});
+
+// The dark block re-declares, never adds: every property it sets, and every later :root block's (the 64rem width, the preference swaps), is set in light :root.
+// tokens.css sets properties on :root alone, so no other selector can add one.
+it('later :root blocks set only what light :root sets', () => {
+	const roots = tokenRules.filter((r) => r.preludes.at(-1) === ':root');
+	const light = roots.filter((r) => r.preludes.length === 1);
+	const later = roots.filter((r) => r.preludes.length > 1);
+	expect(light.length, `one top-level :root, found ${light.length}`).toBe(1);
+	expect(tokenRules.filter((r) => r.decls.length && r.preludes.at(-1) !== ':root').map((r) => r.preludes.join(' ')), 'tokens.css sets properties on :root only').toEqual([]);
+	const dark = later.filter((r) => r.preludes.some((p) => /prefers-color-scheme\s*:\s*dark\b/i.test(p))).map((r) => r.preludes.join(' '));
+	expect(dark.length, `one dark :root block, found ${JSON.stringify(dark)}`).toBe(1);
+	const lightProps = new Set(light[0].decls.map((d) => d.prop));
+	expect(later.flatMap((r) => r.decls.filter((d) => !lightProps.has(d.prop)).map((d) => `${r.preludes.join(' ')} ${d.prop}`))).toEqual([]);
+});
+
+// An off shadow is 0 0 transparent: none is no layer, so a none in a shadow list voids the whole declaration. No --shadow-* value or layer is none, in any block.
+it('no --shadow-* is none', () => {
+	// A value's layers: split at commas outside parentheses and strings.
+	const layers = (value: string) => {
+		const out = [''];
+		let parens = 0;
+		for (const [piece] of value.replace(/\s*!\s*important\s*$/i, '').matchAll(PIECE)) {
+			if (piece === ',' && parens === 0) out.push('');
+			else {
+				parens += piece === '(' ? 1 : piece === ')' ? -1 : 0;
+				out[out.length - 1] += piece;
+			}
+		}
+		return out.map((l) => l.trim());
+	};
+	const shadows = tokenRules.flatMap((r) => r.decls.filter((d) => d.prop.startsWith('--shadow-')).map((d) => ({ ...d, where: r.preludes.join(' ') })));
+	expect(shadows.length).toBeGreaterThan(0);
+	expect(shadows.filter((d) => layers(d.value).some((l) => /^none$/i.test(l))).map((d) => `${d.where} ${d.prop}: ${d.value}`)).toEqual([]);
 });
