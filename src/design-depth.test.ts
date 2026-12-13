@@ -703,3 +703,34 @@ it('only the listed files name a float height, and no module sets isolation', ()
 	const isolating = eachSelector(rules).filter((r) => subjects(r.selector).some((s) => /\.(?:card|holder|days-card|side-card)(?![\w-])/.test(s)));
 	expect(declarationsOf(isolating).filter((d) => d.prop === 'isolation' && bare(d.value) !== 'auto').map(show)).toEqual([]);
 });
+
+// (q) A :has() above a selector's subject makes the browser check that ancestor again whenever anything inside it changes
+// in a way some :has() might see (a hover, a heading sticking), and restyle what the rest of the selector reaches. With a
+// subject that names nothing (* or only :not()), that is the whole subtree: `.main:not(:has(.page-cols)) > :not(…)`
+// restyled every element on the page at each scroll step of a long list. So such a subject names a class, an id, an
+// attribute or an element; a :has() that only decides a value sets it on its own subject (PageFrame's --left-column).
+// Selectors are split at top-level combinators; a parenthesised group (:not(…), :has(…), :is(…)) counts as no name.
+const compoundsOf = (alternative: string) => {
+	const out: string[] = [];
+	let depth = 0;
+	let start = 0;
+	const s = alternative.replace(STRING, '""').replace(/\[[^\]]*\]/g, '[]');
+	for (let i = 0; i < s.length; i++) {
+		if (s[i] === '(') depth++;
+		else if (s[i] === ')') depth--;
+		else if (depth === 0 && /[\s>+~]/.test(s[i])) {
+			out.push(s.slice(start, i));
+			start = i + 1;
+		}
+	}
+	return [...out, s.slice(start)].filter((c) => c.trim());
+};
+const namesSomething = (compound: string) => /[.#[]|^[a-z]/i.test(compound.replace(new RegExp(`::?[\\w-]+(?:${PARENS})?`, 'g'), ''));
+
+it('a :has() above a subject never reaches a subject that names nothing', () => {
+	const found = eachSelector(rules).filter((r) => {
+		const parts = compoundsOf(r.selector);
+		return parts.slice(0, -1).some((c) => c.includes(':has(')) && !namesSomething(parts.at(-1) ?? '');
+	});
+	expect(found.map((r) => `${r.file}:${lineOf(r.src, r.decls[0]?.at ?? 0)} ${r.selector}`)).toEqual([]);
+});
