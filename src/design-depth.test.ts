@@ -691,7 +691,7 @@ it('words on the ground stand at z 1, over the floats', () => {
 });
 
 // (p) A float's height is set in a few places, so a module can't float by a rule of its own: a --shadow-float-* is named
-// only in the files listed (tokens.css defines them), in a declaration or in code. No card, holder, days card or side card sets
+// only in the files listed (tokens.css defines them), in a declaration or in code. No card, holder, days card, year card or side card sets
 // isolation: a stacking context on a module would trap its menus under the next module (menu.css lifts the open row).
 const FLOAT_FILES = ['tokens.css', 'styles/list-row.css', 'styles/nested-row.css', 'styles/days.css', 'styles/page-frame.css', 'app.css'];
 const FLOAT = /(?<![\w-])--shadow-float-[\w-]*/;
@@ -700,7 +700,7 @@ it('only the listed files name a float height, and no module sets isolation', ()
 	const named = declarations.filter((d) => !FLOAT_FILES.includes(d.rule.file) && FLOAT.test(`${d.prop} ${d.value}`)).map(show);
 	const scripted = filesWhere(FLOAT, script).filter(([f]) => !FLOAT_FILES.includes(f)).map(say);
 	expect([...named, ...scripted]).toEqual([]);
-	const isolating = eachSelector(rules).filter((r) => subjects(r.selector).some((s) => /\.(?:card|holder|days-card|side-card)(?![\w-])/.test(s)));
+	const isolating = eachSelector(rules).filter((r) => subjects(r.selector).some((s) => /\.(?:card|holder|days-card|year-card|side-card)(?![\w-])/.test(s)));
 	expect(declarationsOf(isolating).filter((d) => d.prop === 'isolation' && bare(d.value) !== 'auto').map(show)).toEqual([]);
 });
 

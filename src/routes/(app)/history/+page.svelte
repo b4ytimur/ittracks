@@ -182,7 +182,7 @@
 			<p class="notice" role="status"><span class="notice-text">{data.ready.includes('habit') ? 'Added the Journal habit to Today. ' : ''}{data.ready.includes('note') ? 'The day note is on Today now. ' : ''}</span><span class="notice-acts"><a class="quiet" href="/settings#daynote">Change in Settings</a></span></p>
 		{/if}
 		{#if data.setup}
-			<form method="POST" action="/journal?/setup" class="card stack" use:enhance={() => async ({ result, update }) => {
+			<form method="POST" action="/journal?/setup" class="card float stack hi-setup" use:enhance={() => async ({ result, update }) => {
 				setupProblem = result.type === 'failure' ? String(result.data?.error ?? 'Not set up.') : '';
 				await update({ reset: false });
 			}}>
@@ -197,7 +197,7 @@
 		{#if data.dayNote !== null && !data.q && !data.mood}<div class="hi-daynote"><DayNote date={data.today} text={data.dayNote} link={false} /></div>{/if}
 		{#if data.lookBack.length}
 			<GroupHeading title="On this day" foldColumn />
-			<ul class="elist" aria-label="On this day">
+			<ul class="elist floats hi-back" aria-label="On this day">
 				{#each data.lookBack as x (x.date)}
 					<li><div class="card link"><span class="slot"></span><div class="content"><a class="name" href={x.href}>{x.label}</a><p class="meta-line">{title(x.date)}</p></div><div class="lines"><p class="row-line">{dayExcerpt(x.day!) || x.day!.moods.map((m) => `${m.field}: ${m.value}`).join(' · ')}</p></div></div></li>
 				{/each}
@@ -237,6 +237,7 @@
 							{selected}
 							rowCard
 							density="compact"
+							class="floats"
 							href={(o) => hrefOf(o, day.date)}
 							itemClass={(o) => (o.status === 'missed' && !logged(o) ? 'hi-missed' : '')}
 							ariaLabel={title(day.date)}
@@ -254,7 +255,7 @@
 						</EditableList>
 					{/if}
 					{#if day.slips.length}
-						<ul class="elist slips" data-density="compact" aria-label="Slips on {title(day.date)}">
+						<ul class="elist floats slips" data-density="compact" aria-label="Slips on {title(day.date)}">
 							{#each day.slips as s, i (i)}
 								<li><div class="card link"><span class="slot"></span><div class="content"><a class="name" href="/?day={day.date}">{s.habit}</a><p class="meta-line">Slip{s.count !== 1 ? ` × ${s.count}` : ''}</p></div><div class="lines">{#each day.notes.slip.get(i) ?? [] as it, n (n)}{@render note(it, `${day.date}:s${i}:${n}`, day.date)}{/each}</div></div></li>
 							{/each}
@@ -288,8 +289,9 @@
 	.find {
 		align-items: center;
 	}
-	.slips {
-		margin-block-start: var(--space-inline);
+	/* After the day's rows the slips keep the rows' gap, 16 while they float; under the heading, a list's. */
+	:global(.elist) + .slips {
+		margin-block-start: var(--gap);
 	}
 	.moods {
 		margin-block-end: var(--space-inline);
