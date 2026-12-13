@@ -142,7 +142,7 @@
 </script>
 
 <Hint id="template-questions" when={hints && changed.questions.length > 0} />
-<div class="card ob-sent">
+<div class="card float ob-sent">
 	<p class="ob-said"><strong>{name.trim() || tpl.name}</strong>{stop ? ' · to stop. A slip is logged when it happens.' : ` · ${lower(made.days)}${cue ? ` · ${/^\d/.test(cue) ? `at ${cue}` : `in the ${cue.toLowerCase()}`}` : ''}`}</p>
 	<!-- A starting number for Tasks that are all left out is no longer asked. -->
 	{#each changed.questions as q (q.key)}
