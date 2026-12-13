@@ -113,7 +113,32 @@
 		setTimeout(() => {
 			just.delete(habitId);
 			if (entry) release(entry);
+			// In the same tick the hold ends, a row still finished lands, so one remounted in Done mounts landing. An Undo
+			// in the hold reopened it, so it doesn't.
+			const now = data.build.find((b) => b.habitId === habitId);
+			if (now && isDone(now)) land(habitId);
 		}, HOLD_MS);
+	}
+	/**
+	 * Rows landing (EL.5): at the end of its hold a finished row drops onto the ground once (ListRow's land). Only the
+	 * hold's end puts a row here, so a row loaded done, a reload or a view change never lands. It leaves when its land
+	 * ends (landed), or after --duration-pop with no land running (reduced motion, or a row that isn't shown).
+	 */
+	const landing = new SvelteSet<string>();
+	function land(habitId: string) {
+		landing.add(habitId);
+		const token = getComputedStyle(document.documentElement).getPropertyValue('--duration-pop').trim();
+		const ms = token.endsWith('ms') ? parseFloat(token) : parseFloat(token) * 1000;
+		setTimeout(async () => {
+			const lands = () => [...document.querySelectorAll(`${rowOf(habitId)} > .card`)].flatMap((c) => c.getAnimations().filter((a) => a instanceof CSSAnimation && a.animationName === 'land'));
+			for (let running = lands(); running.length; running = lands()) await Promise.all(running.map((a) => a.finished.catch(() => {})));
+			landing.delete(habitId);
+		}, ms || 0);
+	}
+	/** A land ended: its row is landed. */
+	function landed(e: AnimationEvent) {
+		const key = e.animationName === 'land' ? (e.target as Element).closest<HTMLElement>('li[data-key]')?.dataset.key : undefined;
+		if (key) landing.delete(key);
 	}
 	onMount(() => {
 		if (data.finished) {
@@ -1038,7 +1063,7 @@
 	<Tour id="views-today" when={tourWhen} />
 	<Hint id={hintIds} when={!touring} />
 
-	<div class="page-cols">
+	<div class="page-cols" onanimationend={landed}>
 		<div class="today-day">
 			{#if view.first && breakingShown.length}{@render breaking()}{/if}
 			<!-- Beside Breaking, the day takes a heading of the same kind, so both columns start alike (TS.11). -->
@@ -1148,7 +1173,7 @@
 		label={(b) => b.name}
 		rowCard
 		holder={(b) => !!b.group && kidsOf(b.habitId).length > 0}
-		itemClass={(b) => [isDone(b) && statusOf(b.occurrence!) === 'skipped' ? 'skipped' : isDone(b) ? 'done' : '', just.has(b.habitId) ? 'just-done' : '', b.afterHabitId && view.group !== 'area' && (!s || s.items.some((x) => x.habitId === b.afterHabitId)) ? 'stacked' : '', b.habitId === upNext || (b.group && holdsUpNext(s, b.habitId)) ? 'up-next' : ''].join(' ')}
+		itemClass={(b) => [isDone(b) && statusOf(b.occurrence!) === 'skipped' ? 'skipped' : isDone(b) ? 'done' : '', just.has(b.habitId) ? 'just-done' : '', landing.has(b.habitId) ? 'landing' : '', b.afterHabitId && view.group !== 'area' && (!s || s.items.some((x) => x.habitId === b.afterHabitId)) ? 'stacked' : '', b.habitId === upNext || (b.group && holdsUpNext(s, b.habitId)) ? 'up-next' : ''].join(' ')}
 		ariaLabel={name}
 		canDrop={(m) => sameSide(sunk, m)}
 		onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}
