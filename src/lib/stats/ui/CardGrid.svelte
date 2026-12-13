@@ -240,7 +240,7 @@
 {/if}
 
 <EditableList
-	class="cards"
+	class="cards floats"
 	axis="grid"
 	layout="bare"
 	items={shown}
