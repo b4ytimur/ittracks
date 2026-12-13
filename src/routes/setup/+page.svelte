@@ -7,7 +7,7 @@
 <main class="ob-auth">
 	<h1 class="page-title">Welcome to ittracks</h1>
 	<p class="meta muted">Create the account for this server. You only do this once.</p>
-	<form method="POST" class="card">
+	<form method="POST" class="card float">
 		<div class="field">
 			<label class="label" for="user">Username</label>
 			<input id="user" name="username" value={form?.username ?? ''} autocomplete="username" required aria-invalid={form?.field === 'username' || undefined} aria-describedby={form?.field === 'username' ? 'user-e' : undefined} />
