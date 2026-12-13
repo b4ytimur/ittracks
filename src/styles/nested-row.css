@@ -9,6 +9,10 @@
    and the card's focus ring, so the card and the shelf take the inner radius instead. The holder floats as one unit:
    its height (--elev, ListRow's float parts) is drawn on the li, around the card and the shelf, and its card draws none. */
 .elist > .holder { border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--elev, 0 0 transparent); }
+/* In a floating list the holder floats at mid as one unit, and its card takes the matte; the shelf stays sunken, with no
+   grain. :where() keeps these at no weight, so the held and pick rules below still win. */
+:where(.elist.floats:not(.shelf > .elist) > li.holder:not(.dragging)) { --elev: var(--shadow-float-mid); }
+:where(.elist.floats:not(.shelf > .elist) > li.holder:not(.dragging)) > .card { --matte: var(--surface-grain); }
 /* The seam and the outline's bottom edge both count toward the pitch: 1 + 15 + 44 + 14 + 1 = 75 above the shelf,
    + 1 below it, so a holder is 76 + 52n (whole pitches) and the parent's text keeps a ListRow card's y. */
 .elist > .holder > .card {

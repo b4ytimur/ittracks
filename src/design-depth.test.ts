@@ -623,16 +623,17 @@ it('the page colour fills only where listed', () => {
 	expect(stale(PAGE_ALLOWED, used)).toEqual([]);
 });
 
-// (n) A float is set, never drawn (EL.2, R1.1). One composer draws a row card's shadow (the chosen ring over its height)
-// and one a holder's height, and every other rule sets only --picked, --elev or --matte, so no float rule can take Held's
-// lift or the ink chosen ring away. A box-shadow on a .card or a .holder anywhere else fails, but for Held's own rules (a
-// .dragging in every alternative of the selector, outside :not()) and the done rule's none (EL.5).
+// (n) A float is set, never drawn (EL.2, R1.1). One composer draws a row card's shadow (the chosen ring over its height),
+// one a holder's height and one a block card's, and every other rule sets only --picked, --elev or --matte, so no float
+// rule can take Held's lift or the ink chosen ring away. A box-shadow on a .card or a .holder anywhere else fails, but for
+// Held's own rules (a .dragging in every alternative of the selector, outside :not()) and the done rule's none (EL.5).
 const COMPOSERS: Record<string, string> = {
 	'styles/list-row.css .elist > li > .card': 'var(--picked, 0 0 transparent), var(--elev, 0 0 transparent)',
-	'styles/nested-row.css .elist > .holder': 'var(--elev, 0 0 transparent)'
+	'styles/nested-row.css .elist > .holder': 'var(--elev, 0 0 transparent)',
+	'app.css .card': 'var(--elev, 0 0 transparent)'
 };
 
-it("one composer draws a row card's shadow, and one a holder's", () => {
+it("one composer draws a row card's shadow, one a holder's and one a block card's", () => {
 	const FLOATS = /\.(?:card|holder)(?![\w-])/;
 	const found: string[] = [];
 	const seen = new Set<string>();
@@ -687,4 +688,18 @@ it('words on the ground stand at z 1, over the floats', () => {
 	expect(low.map(([f, s]) => `${f} ${s}`)).toEqual([]);
 	const stuck = RISES.filter(([f, s]) => last(f, s, 'z-index') !== 'var(--z-heading)');
 	expect(stuck.map(([f, s]) => `${f} ${s}`), 'rises to z-heading while its menu is open').toEqual([]);
+});
+
+// (p) A float's height is set in a few places, so a module can't float by a rule of its own: a --shadow-float-* is named
+// only in the files listed (tokens.css defines them), in a declaration or in code. No card, holder or days card sets
+// isolation: a stacking context on a module would trap its menus under the next module (menu.css lifts the open row).
+const FLOAT_FILES = ['tokens.css', 'styles/list-row.css', 'styles/nested-row.css', 'styles/days.css', 'app.css'];
+const FLOAT = /(?<![\w-])--shadow-float-[\w-]*/;
+
+it('only the listed files name a float height, and no module sets isolation', () => {
+	const named = declarations.filter((d) => !FLOAT_FILES.includes(d.rule.file) && FLOAT.test(`${d.prop} ${d.value}`)).map(show);
+	const scripted = filesWhere(FLOAT, script).filter(([f]) => !FLOAT_FILES.includes(f)).map(say);
+	expect([...named, ...scripted]).toEqual([]);
+	const isolating = eachSelector(rules).filter((r) => subjects(r.selector).some((s) => /\.(?:card|holder|days-card)(?![\w-])/.test(s)));
+	expect(declarationsOf(isolating).filter((d) => d.prop === 'isolation' && bare(d.value) !== 'auto').map(show)).toEqual([]);
 });
