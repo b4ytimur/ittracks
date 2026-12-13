@@ -33,7 +33,7 @@
 	const fresh = (c: StatCard) => ({ ...structuredClone(c), id: makeCard({}).id });
 </script>
 
-<section class="card add">
+<section class="card float add">
 	<div class="bar">
 		<!-- Focus comes here as it opens: the title line's New card, which opened it, steps back while it is open. -->
 		<h2 tabindex="-1" {@attach (h) => h.focus()}>{after ? `Add a card after “${after}”` : 'Add a card'}</h2>
@@ -85,6 +85,10 @@
 </section>
 
 <style>
+	/* It floats over the cards, a row's gap above them, so its shadow has room. */
+	.add {
+		margin-block-end: var(--space-group);
+	}
 	.add h2 {
 		margin: 0;
 		overflow-wrap: anywhere;
