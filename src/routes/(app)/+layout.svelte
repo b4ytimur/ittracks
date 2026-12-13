@@ -55,16 +55,18 @@
 		};
 	});
 
-	// The band stands out of the bar's flow, so one observer measures both, and the page's end stays clear of them
-	// whatever the band holds (a wrapped line, the selection bar): echo-shelf.css takes --tabbar-height into the reserve.
+	// The band stands out of the dock's flow, on the bar's top line, so one observer measures both, and the page's end
+	// stays clear of them whatever the band holds (a wrapped line, the selection bar): echo-shelf.css takes
+	// --tabbar-height into the reserve. Link-only pages have no bar, so the band alone.
+	let dock = $state<HTMLElement>();
 	let bar = $state<HTMLElement>();
 	$effect(() => {
+		const shelf = dock?.querySelector<HTMLElement>(':scope > .band');
+		if (!shelf) return;
 		const tabs = bar;
-		const shelf = tabs?.querySelector<HTMLElement>(':scope > .band');
-		if (!tabs || !shelf) return;
 		const root = document.documentElement.style;
-		const measure = new ResizeObserver(() => root.setProperty('--tabbar-height', `${tabs.offsetHeight + shelf.offsetHeight}px`));
-		measure.observe(tabs, { box: 'border-box' });
+		const measure = new ResizeObserver(() => root.setProperty('--tabbar-height', `${(tabs?.offsetHeight ?? 0) + shelf.offsetHeight}px`));
+		if (tabs) measure.observe(tabs, { box: 'border-box' });
 		measure.observe(shelf, { box: 'border-box' });
 		return () => {
 			measure.disconnect();
@@ -94,14 +96,17 @@
 	<main class="main">
 		{@render children()}
 	</main>
-	<nav class="tabbar" aria-label="Main" bind:this={bar}>
+	<!-- The dock: the band, then the tabs. The band is no part of the navigation; it comes first, so focus reaches it before the tabs. -->
+	<div class="dock" bind:this={dock}>
 		<Band {status} />
 		{#if !page.data.linkOnly}
-			{#each tabs as tab (tab.href)}
-				<a class="tab" href={tab.href} data-reserve={tab.label} aria-current={active(tab.href) ? 'page' : undefined}>{tab.label}</a>
-			{/each}
+			<nav class="tabbar" aria-label="Main" bind:this={bar}>
+				{#each tabs as tab (tab.href)}
+					<a class="tab" href={tab.href} data-reserve={tab.label} aria-current={active(tab.href) ? 'page' : undefined}>{tab.label}</a>
+				{/each}
+			</nav>
 		{/if}
-	</nav>
+	</div>
 </div>
 
 <style>
