@@ -72,7 +72,11 @@
 /* What is above owns the gap over its heading (the sentence's 16, as over the list); a section's step to the days under it. */
 .year > .group-heading { margin-block-start: 0; }
 .year + .page-cols { margin-block-start: var(--space-section); }
-.year-card { padding: var(--space-tight) var(--space-inline); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface-raised); }
+/* The strip's card floats at mid with the matte, as the days block's does (EL.2, EL.4). */
+.year-card {
+	padding: var(--space-tight) var(--space-inline); border: 1px solid var(--line); border-radius: var(--radius-card);
+	background: var(--surface-grain) 0 0 / 256px 256px, var(--surface-raised); box-shadow: var(--shadow-float-mid);
+}
 .year-months, .year-grid { display: grid; grid-template-columns: var(--space-group) repeat(52, minmax(0, 1fr)); gap: 2px; }
 .year-months > span { white-space: nowrap; overflow: visible; }
 .year-col { display: grid; gap: 2px; }
