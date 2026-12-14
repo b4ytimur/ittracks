@@ -10,7 +10,8 @@ import { parsePath } from '#lib/engine/parts.ts';
 import { getGroups, getSettings, getUnits } from '../settings';
 import { perLogOf } from '#lib/stats/model.ts';
 import { getStats, loadDataset } from '../stats';
-import { emptyExtra, ensureToday, loadPrep, nextEarly, pausesOf, raiseFor, settleAll, unloggedDays, userToday } from '../today';
+import { emptyExtra, ensureToday, loadPrep, nextEarly, pausesOf, raiseFor, scheduleAt, settleAll, unloggedDays, userToday } from '../today';
+import { placedByPeriod } from '#lib/engine/unlogged.ts';
 import { pauseOn } from '#lib/engine/pause.ts';
 import { prepare, describeLog, insteadOf, type Dataset, type Prepared } from '#lib/stats/engine.ts';
 import { insteadLine } from '#lib/log/places.ts';
@@ -828,11 +829,23 @@ export function habitSummary(actor: Actor, input: { from?: string | null; to?: s
 				const ruled = st.unit === 'streak' ? bestStreak(occs, h.streakRule as StreakRule, { minimumCounts: h.minimumCounts }) : null;
 				if (ruled !== null) best = Math.max(ruled, st.value);
 				const lastDone = [...occs].reverse().find((o) => o.status === 'done')?.date ?? null;
+				// A weekly or monthly target that ended short is missed on the period's last free days, so
+				// those misses (and days nobody logged, for a habit that ignores them) belong to no weekday.
+				const plan = db.select({ schedule: habit.schedule, earlierSchedules: habit.earlierSchedules }).from(habit).where(eq(habit.id, h.id)).get();
+				const byPeriod = (d: string) => !!plan && placedByPeriod(scheduleAt(plan, d), d);
+				const dayMissed = inR.filter((o) => o.status === 'missed' && !byPeriod(o.date));
+				const dayUnlogged = unlogged.filter((d) => !byPeriod(d));
 				const weekdays = WEEKDAYS.map((w, i) => {
-					const day = inR.filter((o) => weekday(o.date) === i && (o.status === 'done' || o.status === 'missed'));
-					const none = unlogged.filter((d) => weekday(d) === i).length;
-					return { weekday: w, done: day.filter((o) => o.status === 'done').length, missed: day.filter((o) => o.status === 'missed').length, ...(none ? { unlogged: none } : {}) };
+					const none = dayUnlogged.filter((d) => weekday(d) === i).length;
+					return {
+						weekday: w,
+						done: inR.filter((o) => o.status === 'done' && weekday(o.date) === i).length,
+						missed: dayMissed.filter((o) => weekday(o.date) === i).length,
+						...(none ? { unlogged: none } : {})
+					};
 				}).filter((w) => w.done || w.missed || w.unlogged);
+				const periodMissed = missed - dayMissed.length;
+				const periodUnlogged = unlogged.length - dayUnlogged.length;
 				const ignores = !h.group && db.select({ u: habit.unlogged }).from(habit).where(eq(habit.id, h.id)).get()?.u === 'ignore';
 				return {
 					ref: `habit:${h.id}`,
@@ -850,7 +863,16 @@ export function habitSummary(actor: Actor, input: { from?: string | null; to?: s
 					streakNow: { value: st.value, unit: st.unit, atRisk: st.atRisk, rule: (h.streakRule as StreakRule).kind },
 					longestRunEver: best,
 					lastDone,
-					byWeekday: weekdays
+					byWeekday: weekdays,
+					...(periodMissed || periodUnlogged
+						? {
+								periodMisses: {
+									missed: periodMissed,
+									...(periodUnlogged ? { unlogged: periodUnlogged } : {}),
+									means: 'Sessions a weekly or monthly target (N times a week or month) ended short of. They belong to the week or month, not a weekday, so byWeekday leaves them out; missed and the rate still count them.'
+								}
+							}
+						: {})
 				};
 			})
 	};

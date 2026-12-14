@@ -31,7 +31,7 @@ What each day counts as:
 How a miss is found depends on the [schedule](schedules.md):
 
 - Weekdays, every N days, a weekly rotation and a rotation that skips ahead: every due day with no log is one miss.
-- N times a week or month: when the period ends short, each missing session is one miss.
+- N times a week or month: when the period ends short, each missing session is one miss. It is written on the last free days of the week or month, so it says nothing about the weekday: an AI assistant's `habit_summary` leaves these misses out of its weekday breakdown and counts them under `periodMisses`.
 - A rotation that waits: each time the Variant's gap comes round again without it, one more miss.
 
 ## A day that falls short
