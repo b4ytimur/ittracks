@@ -153,10 +153,11 @@ describe('Today: the button a habit picks', () => {
 			...more
 		});
 	const button = (b: string) => b.match(/aria-label="([^"]*): Push day"/)?.[1];
-	it('copies the last log when it picks nothing', () => {
+	it('opens the log when it picks nothing, with Same as last and the levels in ⋯', () => {
 		const b = html({ build: [gym()] });
-		expect(button(b)).toBe('Same as last');
-		expect(b).toContain('Minimum');
+		expect(button(b)).toBe('Log');
+		expect(b).toContain('<span class="menu-label">Same as last</span>');
+		expect(b).toContain('<span class="menu-label">Minimum</span>');
 	});
 	it('opens the log when it picks Log, with Same as last and the levels in ⋯', () => {
 		const b = html({ build: [gym({ logButton: 'log' })] });
@@ -174,7 +175,8 @@ describe('Today: the button a habit picks', () => {
 	});
 	it('logs the Target with Done, and falls back to the usual when Minimum has no Levels', () => {
 		expect(button(html({ build: [gym({ logButton: 'target' })] }))).toBe('Done');
-		expect(button(html({ build: [gym({ logButton: 'minimum', levels: null })] }))).toBe('Same as last');
+		expect(button(html({ build: [gym({ logButton: 'minimum', levels: null })] }))).toBe('Log');
+		expect(button(html({ build: [gym({ logButton: 'same' })] }))).toBe('Same as last');
 		expect(button(html({ build: [gym({ logButton: 'same', canRepeat: false })] }))).toBe('Log');
 	});
 });

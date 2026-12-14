@@ -297,7 +297,7 @@ export const habit = sqliteTable('habit', {
 	/** Does a done at the Minimum level keep the streak alive? */
 	minimumCounts: integer('minimum_counts', { mode: 'boolean' }).notNull().default(true),
 	levels: text('levels', { mode: 'json' }).$type<Levels>(),
-	/** Today's button for it (src/lib/log/usual.ts): Same as last, Log, Minimum or Done (its targets); null is the usual. */
+	/** Today's button for it (src/lib/log/usual.ts): Same as last, Log, Minimum or Done (its targets); null is the usual (Log, or a step for one number to reach). */
 	logButton: text('log_button', { enum: LOG_BUTTONS }),
 	/** Push a reminder at the cue time. */
 	remind: integer('remind', { mode: 'boolean' }).notNull().default(false),

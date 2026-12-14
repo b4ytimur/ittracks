@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { usualWay } from './usual';
 
 describe('the usual way to log a habit with Tasks', () => {
-	it('copies the last log, or opens the log before there is one', () => {
-		expect(usualWay({ button: null, canRepeat: true })).toBe('same');
+	it('opens the log when nothing is picked, even with a last log to copy', () => {
+		expect(usualWay({ button: null, canRepeat: true })).toBe('log');
 		expect(usualWay({ button: null, canRepeat: false })).toBe('log');
 	});
 
@@ -16,7 +16,7 @@ describe('the usual way to log a habit with Tasks', () => {
 
 	it('falls back when the pick has nothing to do: Same as last with no last log, Minimum with Levels off', () => {
 		expect(usualWay({ button: 'same', canRepeat: false })).toBe('log');
-		expect(usualWay({ button: 'minimum', canRepeat: true, levels: false })).toBe('same');
+		expect(usualWay({ button: 'minimum', canRepeat: true, levels: false })).toBe('log');
 	});
 
 	it('counts a step on a number to reach, unless another button is picked', () => {

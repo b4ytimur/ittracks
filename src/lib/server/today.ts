@@ -847,7 +847,7 @@ export interface TodayItem {
 	startedEarly: boolean;
 	/** A habit done some times a week: how many, for "2 of 5 done this week". */
 	perWeek: number | null;
-	/** "Same as last time" is the usual way to log it (see canRepeat). */
+	/** "Same as last time" has a log to copy (see canRepeat): offered in ⋯, or on the button when the habit picks it. */
 	canRepeat: boolean;
 	areaId: string | null;
 	/** Paused until this date (inclusive), for habits in a pause. */
@@ -1480,7 +1480,7 @@ function lastLogFor(habitId: string, day: { id: string | null; date: string; var
 }
 
 /**
- * Whether "Same as last" is the usual way to log a habit's day: its last log (see lastLogFor) holds
+ * Whether "Same as last" has something to copy for a habit's day: its last log (see lastLogFor) holds
  * a value it copies, or one tick. Ticked steps alone are a checklist, so the log opens and only what
  * was done gets ticked; readings set to start blank are never copied, so there is nothing to repeat.
  */
