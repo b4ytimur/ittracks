@@ -11,6 +11,8 @@
 	import EditPlaces, { type EditPlace } from '#lib/log/EditPlaces.svelte';
 	import { clockText, inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '#lib/log/plan.ts';
 	import { circuitsOf, roundWords, type Circuit } from '#lib/log/circuit.ts';
+	import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
+	import type { Level } from '#lib/engine/streak.ts';
 	import { moveDayKeys } from '#lib/log/day-keys.ts';
 	import { cap, cursor, follow, rowsText, rowText, valueText, type Cursor, type Field, type RowState } from '#lib/log/run.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
@@ -65,8 +67,23 @@
 	const away = (id: string) => !isLoopback() && online.current === false && !onDevice(id)?.task;
 	/** Swaps that wait to be sent (made offline), by Slot: shown at once, until they sync. */
 	const offlinePicks = $derived(waitingSwaps(outbox.items, `/log/${data.occurrence.id}?/swap`));
-	/** The places in the log: the server's, with a swap made offline in place of its Slot's Task (and its parts). */
-	const items = $derived(withWaiting(data.items, offlinePicks, onDevice, data.orphans.map((e) => ({ taskId: e.taskId, path: e.path ?? null, values: e.values }))));
+	/** Every place in the plan: the server's, with a swap made offline in place of its Slot's Task (and its parts). */
+	const allItems = $derived(withWaiting(data.items, offlinePicks, onDevice, data.orphans.map((e) => ({ taskId: e.taskId, path: e.path ?? null, values: e.values }))));
+	/** The level logged at. Its plan picks the places shown, their sets and numbers (see engine/levels.ts). */
+	let level = $state<Level>(untrack(() => (data.levels ? data.occurrence.level : 'target')));
+	/** Change the plan is open: it shows every place of the plan, whatever the level. */
+	let changing = $state(false);
+	/** The places the level holds: all of them, except at a Minimum the plan gives numbers or sets of its own. */
+	const inLevel = $derived(placesAt(allItems, level, (it) => isYesNo(it)));
+	/** A place out of the level stays while it holds something: what was logged there is never hidden. */
+	const holds = (it: (typeof allItems)[number]) => {
+		const s = places[placeKey(it)];
+		return it.saved.length > 0 || (!!s && (s.sets.some((x) => x.done) || !!s.tick || !!s.kept || !!s.own?.length));
+	};
+	/** The places in the log: the level's, in the plan's order. */
+	const items = $derived(changing ? allItems : allItems.filter((it) => inLevel.has(it.path) || holds(it)));
+	/** Places of the plan the level leaves out, at the top: "7 Tasks aren't in the Minimum." */
+	const leftOut = $derived(changing ? 0 : allItems.filter((it) => it.depth === 0 && !items.includes(it)).length);
 	// A swap that leaves the outbox reached the server (or was refused there): the Slot shows what the server holds
 	// now, which this page loads again, as a page save that sends it first doesn't.
 	let waited: Record<string, string> = {};
@@ -103,6 +120,9 @@
 	function prefillValue(m: Metric, it: Item, last: unknown): unknown {
 		const target = it.targets[m.id];
 		if (m.prefill === 'blank' || m.type === 'checkbox') return undefined;
+		// A Minimum or Stretch that gives the field a number of its own starts from it: that is the plan for this level.
+		const own = level === 'minimum' ? it.minTargets[m.id] : level === 'stretch' ? it.stretchTargets[m.id] : undefined;
+		if (own !== undefined) return own;
 		if (m.prefill === 'target') return target ?? last;
 		if (typeof last === 'number' && typeof target === 'number' && (m.better === 'less' ? target < last : target > last)) return target;
 		return last ?? target;
@@ -131,9 +151,7 @@
 		const single = t.metrics.filter((m) => !m.repeats);
 		const prev = it.previous.filter((v) => !isSummary(v));
 		const prevSummary = it.previous.find(isSummary) ?? {};
-		// Swapped in after sets were done with another Task: only the sets still to do. Read when the place starts.
-		const before = untrack(() => setsBefore(it));
-		const count = repeating.length ? setsToDo(it.sets ?? (prev.length || 1), before) : 0;
+		const count = repeating.length ? plannedCount(it, level) : 0;
 		// Never done: from the values the Task it replaced still had to do.
 		const from = prev.length ? prev : carriedTo(it).rows;
 		const sets = Array.from({ length: count }, (_, i) => ({
@@ -149,6 +167,15 @@
 		) as Values;
 		// A Yes or no Task or a step starts unticked like any tick box: you tick the ones you did.
 		return { sets, summary: withStarters(summary, t), tick: false };
+	}
+
+	/**
+	 * The rows a place plans at a level: the level's sets, else the Target's, else as many as last time. Swapped in after
+	 * sets were done with another Task: only the sets still to do. Read when the place starts.
+	 */
+	function plannedCount(it: Item, l: Level): number {
+		const before = untrack(() => setsBefore(it));
+		return setsToDo(setsAt(it, l) ?? (it.previous.filter((v) => !isSummary(v)).length || 1), before);
 	}
 
 	/** What carries over to a place from the Task its Slot had before a swap (see `carried`), and from which Task. */
@@ -219,13 +246,13 @@
 	 */
 	let held = $state.raw<Record<string, Logged[]>>({});
 	/** What is being logged, by place. A place that goes keeps its values here, in case it comes back. */
-	const places = $state<Record<string, ItemState>>(untrack(() => Object.fromEntries(items.map((it) => [placeKey(it), initial(it)]))));
+	const places = $state<Record<string, ItemState>>(untrack(() => Object.fromEntries(allItems.map((it) => [placeKey(it), initial(it)]))));
 	/** The prefill, to show which values differ from it. */
 	const startOf = (it: Item): ItemState => (data.occurrence.status === 'done' ? initial(it) : { ...initial(it), sets: planned(it).sets });
-	let base = $state.raw<Record<string, ItemState>>(untrack(() => Object.fromEntries(items.map((it) => [placeKey(it), startOf(it)]))));
+	let base = $state.raw<Record<string, ItemState>>(untrack(() => Object.fromEntries(allItems.map((it) => [placeKey(it), startOf(it)]))));
 	// A place that comes into the log (a swap, a reroll, a part added) starts as the log does.
 	$effect.pre(() => {
-		const fresh = items.filter((it) => untrack(() => !places[placeKey(it)]));
+		const fresh = allItems.filter((it) => untrack(() => !places[placeKey(it)]));
 		untrack(() => {
 			for (const it of fresh) {
 				const s = initial(it);
@@ -238,13 +265,12 @@
 	const log = $derived(items.map((it) => places[placeKey(it)] ?? initial(it)));
 	const baseOf = (i: number): ItemState | undefined => base[placeKey(items[i])];
 	let notes = $state(untrack(() => data.occurrence.notes));
-	let level = $state<'minimum' | 'target' | 'stretch'>(untrack(() => data.occurrence.level));
 	let problem = $state('');
 	const levelNames = { minimum: 'Minimum', target: 'Target', stretch: 'Stretch' } as const;
-	/** The target for a Metric at the chosen level, falling back to Target. */
-	const targetAt = (it: Item, id: string) =>
-		(level === 'minimum' ? it.minTargets[id] : level === 'stretch' ? it.stretchTargets[id] : undefined) ??
-		it.targets[id];
+	/** The number a field aims for at the chosen level (see engine/levels.ts). */
+	function targetAt(it: Item, id: string): number | undefined {
+		return numbersAt(it, level)[id];
+	}
 	// ----- Autosave: every change is kept on this device at once, and on the server shortly after -----
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
 	/** The autosave sent and not answered yet. */
@@ -267,8 +293,8 @@
 		// Also what is planned and not logged yet, such as a weight carried to the sets still to do,
 		// as long as the server's log is still the one this draft grew from.
 		if (d && data.occurrence.status !== 'done' && (!d.synced || d.bases?.includes(data.rev))) {
-			Object.assign(places, fromDraft(d.log, items));
-			level = d.level;
+			Object.assign(places, fromDraft(d.log, allItems));
+			if (data.levels) level = d.level;
 			held = d.held ?? {};
 			// Not what is on the server now: if that changed since, the save says so.
 			if (d.bases?.length) bases = d.bases;
@@ -427,9 +453,9 @@
 				localStorage.setItem(ASIDE, JSON.stringify(mine));
 				return 'Open the log to bring yours back.';
 			}
-			Object.assign(places, fromDraft(mine.log, items));
+			Object.assign(places, fromDraft(mine.log, allItems));
 			notes = mine.notes;
-			level = mine.level;
+			if (data.levels) level = mine.level;
 		});
 	}
 
@@ -485,34 +511,35 @@
 	);
 	/** A once-per-log field set by hand. */
 	const setOnce = (i: number, id: string, v: unknown) => void setByHand(log[i], id, v);
-	/** A place's numbers at a level, falling back to Target where the level has none. */
-	const numbersAt = (it: Item, l: 'minimum' | 'target' | 'stretch'): Record<string, unknown> => ({
-		...it.targets,
-		...((l === 'minimum' ? it.minTargets : l === 'stretch' ? it.stretchTargets : null) ?? {})
-	});
 	/**
-	 * A level chip: the fields still showing a suggestion or the last level's number take the new level's number, and so
-	 * do sets not ticked yet, so what is logged is the level picked. A number typed or saved here stays.
+	 * A level chip brings that level's plan (see engine/levels.ts): its places, and at each place still to log its sets
+	 * and numbers. Only rows not done come or go, and a count changed by hand stays. A number the level gives a field
+	 * goes where nothing was typed or ticked; a number typed or saved here stays.
 	 */
-	function pickLevel(l: 'minimum' | 'target' | 'stretch') {
+	function pickLevel(l: Level) {
 		const was = level;
 		level = l;
 		if (was === l || stage === 'read') return;
-		items.forEach((it, i) => {
+		for (const it of allItems) {
 			const key = placeKey(it);
 			const s = places[key];
-			if (!s || !it.task) return;
-			const from = numbersAt(it, was);
-			const to = numbersAt(it, l);
-			for (const m of it.task.metrics) {
-				if (to[m.id] === undefined || to[m.id] === from[m.id]) continue;
-				if (m.repeats) {
-					for (const x of s.sets) if (!x.done && !x.own?.includes(m.id) && (x.values[m.id] === from[m.id] || x.values[m.id] === undefined)) x.values[m.id] = to[m.id];
-				} else if (!s.own?.includes(m.id) && !(m.id in starts[i].saved) && (s.summary[m.id] === undefined || s.summary[m.id] === from[m.id] || isSuggestion(s, starts[i], m.id))) {
-					s.summary[m.id] = to[m.id];
-				}
+			if (!s || !it.task) continue;
+			if (it.task.metrics.some((m) => m.repeats)) {
+				const from = plannedCount(it, was);
+				const to = plannedCount(it, l);
+				if (s.sets.length === from && to !== from) s.sets = toCount(s.sets, to);
 			}
-		});
+			const numbers = numbersAt(it, l);
+			const saved = it.saved.find(isSummary) ?? {};
+			for (const m of it.task.metrics) {
+				if (numbers[m.id] === undefined) continue;
+				if (m.repeats) {
+					for (const x of s.sets) if (!x.done && !x.own?.includes(m.id)) x.values[m.id] = numbers[m.id];
+				} else if (!s.own?.includes(m.id) && !(m.id in saved)) s.summary[m.id] = numbers[m.id];
+			}
+			// What the level suggests is the start now: what differs from it reads as changed.
+			if (isOpen) base = { ...base, [key]: startOf(it) };
+		}
 	}
 	/** A chip that only shows a suggestion is picked by a tap; one picked by hand is unpicked. */
 	const pickChip = (i: number, id: string, choice: string) =>
@@ -532,9 +559,12 @@
 		entries.push(...elsewhere());
 		return JSON.stringify({ finish, stay, notes, entries, level, back: data.back, bases });
 	}
-	/** What the log holds besides the places it shows: a Slot's Task before a swap, a part removed. */
+	/**
+	 * What the log holds besides the places of its plan: a Slot's Task before a swap, a part removed. A place the level
+	 * leaves out holds nothing (else it shows), so nothing it held before is sent again.
+	 */
 	function elsewhere() {
-		return besides(held, items, data.orphans.map((e) => ({ taskId: e.taskId, path: e.path ?? null, values: e.values })));
+		return besides(held, allItems, data.orphans.map((e) => ({ taskId: e.taskId, path: e.path ?? null, values: e.values })));
 	}
 	/**
 	 * Sets done here with another Task before its Slot was swapped, at this place only: the parts of a Task with parts
@@ -971,7 +1001,6 @@
 	};
 	// ----- Change the plan: names, order and the plan's numbers, from now on; a row's place, for this log -----
 
-	let changing = $state(false);
 	const canEdit = $derived(stage === 'run' && !data.past && !quickMode && !!data.plan);
 	const editing = $derived(canEdit && changing);
 	const editPlaces = $derived.by((): EditPlace[] => {
@@ -1216,7 +1245,7 @@
 		const variant = plan.find((v) => v.slots.some((x) => x.id === slot))?.name ?? data.variantName ?? '';
 		// While the plan still names `task`, the pick differs from it and is kept; once the plan goes back, it is Keep's again.
 		const pick = dropped ? (back: boolean) => runAction(`/log/${data.occurrence.id}?/swap`, { slot, task: back ? dropped! : task }).then((r) => r.ok) : undefined;
-		await editPlan(withSlot(plan, slot, { taskId: task, targets: a.data.targets, minTargets: {}, stretchTargets: {} }), keptText(nameOf(was.taskId) ?? "the plan's Task", nameOf(task) ?? 'another Task', variant, a.data.aim), undefined, pick);
+		await editPlan(withSlot(plan, slot, { taskId: task, targets: a.data.targets, minTargets: {}, stretchTargets: {}, minSets: null, stretchSets: null }), keptText(nameOf(was.taskId) ?? "the plan's Task", nameOf(task) ?? 'another Task', variant, a.data.aim), undefined, pick);
 	}
 	/** The swap picker, for a place, and what had focus before it, to go back to. `plan`: Replace…, from now on. */
 	let picking = $state<{ it: Item; from: HTMLElement | null; plan?: boolean } | null>(null);
@@ -1359,7 +1388,7 @@
 					<button type="button" class="toggle" aria-pressed={level === l} disabled={stage === 'read'} onclick={() => pickLevel(l)}>{levelNames[l]}</button>
 				{/each}
 			</div>
-			{#if data.levels[level]}<p class="meta">{data.levels[level]}</p>{/if}
+			{#if data.levels[level] || leftOut}<p class="meta">{[data.levels[level], leftOut ? `${leftOut} ${leftOut === 1 ? 'Task isn’t' : 'Tasks aren’t'} in the ${levelNames[level]}.` : ''].filter(Boolean).join(' · ')}</p>{/if}
 		</div>
 	</div>
 {/if}

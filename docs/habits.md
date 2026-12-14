@@ -53,7 +53,7 @@ Each Variant holds **Slots**, one per thing you log:
 
 For each Slot you can set:
 
-- **Target sets**, when the Task logs something per set. For a Task that has Tasks inside it, this reads **Rounds**: everything inside is logged once per round.
+- **Target sets**, when the Task logs something per set. For a Task that has Tasks inside it, this reads **Rounds**: everything inside is logged once per round. With Levels on, sets are the first row of the Task's table instead: **Minimum**, **Target** and **Stretch** sets. An empty Minimum or Stretch asks for the Target's (shown in grey).
 - A **Target** for each number field (weight, reps, minutes…). With Levels on, also a **Minimum** and a **Stretch**. A field where [less is better](tasks.md#fields-metrics) is marked "at most": its target is the most a done day has.
 
 A habit with no Slots has nothing to fill in: you just tick it off.
@@ -75,7 +75,11 @@ Push needs HTTPS (or `localhost`). On iPhone and iPad it works only after adding
 
 ## Levels
 
-Tick **Use levels** to give the habit a two-minute **Minimum**, your **Target**, and a **Stretch**, each with a short description ("1 page", "10 pages", "30 pages"). Then set numbers per level in each Slot, under **What you do**. On Today, the habit's **⋯** offers **Minimum**, **Target** and **Stretch** next to its button. Whether a Minimum day keeps the streak alive is a [streak setting](streaks.md#a-day-that-falls-short).
+Tick **Use levels** to give the habit a two-minute **Minimum**, your **Target**, and a **Stretch**, each with a short description ("1 page", "10 pages", "30 pages"). Then set sets and numbers per level in each Slot, under **What you do**.
+
+Each level is a plan of its own. The **Minimum** is the Tasks you give a Minimum to, a number or sets: a short day of a ten-exercise routine can be three of them, one set each. A field without a Minimum number in such a Task is left for you to fill in. With no Minimum anywhere, the Minimum is the whole plan under another name. **Target** and **Stretch** hold every Task; Stretch can ask for more sets or bigger numbers.
+
+On Today, the habit's **⋯** offers **Minimum**, **Target** and **Stretch** next to its button: each logs that level's plan in one tap. On the log, the level buttons at the top show that plan to log set by set (see [Logging](logging.md#the-log-screen)). Whether a Minimum day keeps the streak alive is a [streak setting](streaks.md#a-day-that-falls-short).
 
 ## Streak settings
 

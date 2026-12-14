@@ -422,6 +422,9 @@ export const slot = sqliteTable('slot', {
 	/** Targets for the Minimum and Stretch levels; `targets` is the Target level. */
 	minTargets: text('min_targets', { mode: 'json' }).$type<Record<string, number>>(),
 	stretchTargets: text('stretch_targets', { mode: 'json' }).$type<Record<string, number>>(),
+	/** Sets at the Minimum and Stretch levels; null asks for the Target's `sets`. */
+	minSets: integer('min_sets'),
+	stretchSets: integer('stretch_sets'),
 	sortOrder: integer('sort_order').notNull().default(0)
 });
 
@@ -497,6 +500,9 @@ export interface SlotGoals {
 	targets: Record<string, number> | null;
 	minTargets: Record<string, number> | null;
 	stretchTargets: Record<string, number> | null;
+	/** Absent in rows kept before levels had their own sets: the Target's then. */
+	minSets?: number | null;
+	stretchSets?: number | null;
 }
 
 /** One row of Metric values for one Task, e.g. one gym set. */

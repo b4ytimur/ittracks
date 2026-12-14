@@ -46,6 +46,9 @@ export interface LogTask {
 	targets: Record<string, number>;
 	minTargets: Record<string, number>;
 	stretchTargets: Record<string, number>;
+	/** Sets at the Minimum and Stretch; null asks for `sets` (see engine/levels.ts). */
+	minSets: number | null;
+	stretchSets: number | null;
 	task: {
 		id: string;
 		name: string;
@@ -209,6 +212,8 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 			targets: p.targets ?? {},
 			minTargets: p.minTargets ?? {},
 			stretchTargets: p.stretchTargets ?? {},
+			minSets: p.minSets ?? null,
+			stretchSets: p.stretchSets ?? null,
 			task: t,
 			saved: (placed.at.get(p.path) ?? []).map((e) => e.values).filter((v) => !(v._summary === true && Object.keys(v).length === 1)),
 			previous: lastEntries(p.taskId, o.occ.id, p.path)
@@ -220,7 +225,7 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 	for (const s of plan)
 		if (!s.taskId) {
 			const at = items.findIndex((it) => plan.findIndex((x) => x.slotId === it.slotId) > plan.indexOf(s));
-			const empty: LogTask = { path: s.slotId, slotId: s.slotId, depth: 0, kids: 0, roundHead: null, open: !!slots.find((x) => x.id === s.slotId)?.fillRule, own: null, used: [], sets: s.sets, targets: {}, minTargets: {}, stretchTargets: {}, task: null, saved: [], previous: [] };
+			const empty: LogTask = { path: s.slotId, slotId: s.slotId, depth: 0, kids: 0, roundHead: null, open: !!slots.find((x) => x.id === s.slotId)?.fillRule, own: null, used: [], sets: s.sets, targets: {}, minTargets: {}, stretchTargets: {}, minSets: s.minSets, stretchSets: s.stretchSets, task: null, saved: [], previous: [] };
 			if (at < 0) items.push(empty);
 			else items.splice(at, 0, empty);
 		}

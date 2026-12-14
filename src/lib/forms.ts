@@ -291,7 +291,10 @@ export const habitForm = z
 						sets: z.number().int().min(0).max(50).nullable(),
 						targets: z.record(z.string(), z.number()).default({}),
 						minTargets: z.record(z.string(), z.number()).default({}),
-						stretchTargets: z.record(z.string(), z.number()).default({})
+						stretchTargets: z.record(z.string(), z.number()).default({}),
+						/** Sets at the Minimum and Stretch; none asks for the Target's. */
+						minSets: z.number().int().min(1).max(50).nullish(),
+						stretchSets: z.number().int().min(1).max(50).nullish()
 					})
 				)
 			})
@@ -351,6 +354,8 @@ const FIELD_WORDS: Record<string, string> = {
 	targets: 'A target',
 	minTargets: 'A Minimum',
 	stretchTargets: 'A Stretch',
+	minSets: 'The Minimum sets',
+	stretchSets: 'The Stretch sets',
 	variants: 'Variants',
 	slots: 'A Slot',
 	schedule: 'The schedule',

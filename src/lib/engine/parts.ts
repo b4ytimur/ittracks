@@ -18,6 +18,9 @@ export interface Goals {
 	targets: Record<string, number> | null;
 	minTargets: Record<string, number> | null;
 	stretchTargets: Record<string, number> | null;
+	/** A Slot's sets at the Minimum and Stretch (see engine/levels.ts); a part has none of its own. */
+	minSets?: number | null;
+	stretchSets?: number | null;
 }
 
 /** A Task in a Task. */
@@ -93,7 +96,7 @@ export interface ExpandOptions {
 	keep?: (partId: string) => boolean;
 }
 
-const goalsOf = (g: Goals): Goals => ({ targets: g.targets, minTargets: g.minTargets, stretchTargets: g.stretchTargets });
+const goalsOf = (g: Goals): Goals => ({ targets: g.targets, minTargets: g.minTargets, stretchTargets: g.stretchTargets, minSets: g.minSets ?? null, stretchSets: g.stretchSets ?? null });
 
 /**
  * Every place in a log, top down: each Slot's Task followed by its parts, round by round.
