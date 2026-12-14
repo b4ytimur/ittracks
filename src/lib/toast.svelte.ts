@@ -9,8 +9,19 @@ let next = 1;
 /** An entry, with what had focus when it was posted: its Undo goes with it, and focus goes back there (Band). */
 export type Posted = Entry & { from?: Element | null };
 
-/** `select` is what a page's select mode shows in the band instead. `note` is said without a line of its own. */
-export const band = $state<{ entries: Posted[]; select: Snippet | null; note: { text: string; n: number } | null }>({ entries: [], select: null, note: null });
+/**
+ * `select` is what a page's select mode shows in the band instead. `note` is said without a line of its own. `hidden`:
+ * when the band was hidden, as the newest entry's time (`at`), or 0 while it shows; a newer change shows it again.
+ */
+export const band = $state<{ entries: Posted[]; select: Snippet | null; note: { text: string; n: number } | null; hidden: number }>({
+	entries: [],
+	select: null,
+	note: null,
+	hidden: 0
+});
+
+/** Whether the band is hidden: Hide was pressed and nothing has changed since. Select and a rest clock show it all the same (Band). */
+export const bandHidden = () => band.hidden > 0 && !!band.entries[0] && (band.entries[0].at ?? 0) <= band.hidden;
 
 /** Say something to a screen reader through the band, with no line or Undo: an Undo pressed in a row says it is done. */
 export const announce = (text: string) => void (band.note = { text, n: (band.note?.n ?? 0) + 1 });
@@ -33,6 +44,31 @@ function store() {
 function set(entries: Posted[]) {
 	band.entries = entries;
 	store();
+}
+
+/** Keep the band's hidden state with its entries, so a reload doesn't bring back a band that was hidden. */
+function storeHidden() {
+	if (!storeKey) return;
+	try {
+		if (band.hidden) localStorage.setItem(`${storeKey}:hidden`, String(band.hidden));
+		else localStorage.removeItem(`${storeKey}:hidden`);
+	} catch {
+		// As store: it just isn't kept.
+	}
+}
+
+/** Hide the band until the next change: it folds behind the tab bar, leaving a tab with the count (Band). */
+export function hideBand() {
+	const newest = band.entries[0];
+	if (!newest) return;
+	band.hidden = Math.max(newest.at ?? 0, 1);
+	storeHidden();
+}
+/** Show the band again. */
+export function showBand() {
+	if (!band.hidden) return;
+	band.hidden = 0;
+	storeHidden();
 }
 
 const post = (e: Omit<Entry, 'id'>) => {
@@ -82,6 +118,11 @@ export function keepBand(account: string) {
 		from: null
 	}));
 	set([...band.entries, ...back].slice(0, 10));
+	try {
+		band.hidden = Number(localStorage.getItem(`${key}:hidden`)) || 0;
+	} catch {
+		band.hidden = 0;
+	}
 }
 
 /** Send one step: whether it worked, or a sentence that says why not. */

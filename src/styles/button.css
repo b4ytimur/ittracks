@@ -36,7 +36,7 @@ button, .button {
 :where(button, .button).danger { color: var(--danger); }
 /* Link: words in a line of words. No box and no padding; in a sentence its line is its target (WCAG 2.5.8). */
 :where(button, .button).link { border: none; background: none; color: var(--accent-ink); padding: 0; min-height: 0; }
-/* In a sentence it is underlined (D3.29): accent-ink is 1.03 / 1.01:1 against ink-muted words and 2.61 / 2.33:1 against
+/* In a sentence it is underlined (D3.29): accent-ink is 1.01 / 1.01:1 against ink-muted words and 2.55 / 2.33:1 against
    ink ones, under the 3:1 a link in text needs without one (WCAG 1.4.1). In a sentence = directly in a p and with no type
    class of its own, since it takes the sentence's size. A link that stands alone carries its type class (the selection
    bar's "Select all 12", link meta) or sits outside a p, and isn't underlined at rest. */

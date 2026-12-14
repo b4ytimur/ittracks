@@ -57,6 +57,7 @@
 
 	// The dock is one column, band pill over tab pill, so one observer measures it, and the page's end stays clear of it
 	// whatever the band holds (a wrapped line, the selection bar): echo-shelf.css takes --tabbar-height into the reserve.
+	// The tab pill alone is --tabs-height: a hidden band's tab stands on it, and the reserve then counts only those two.
 	// Each time it resizes (the band mounts, grows or goes), open menus re-place on the new floor (echo:floor).
 	let dock = $state<HTMLElement>();
 	$effect(() => {
@@ -65,12 +66,14 @@
 		const root = document.documentElement.style;
 		const measure = new ResizeObserver(() => {
 			root.setProperty('--tabbar-height', `${box.offsetHeight}px`);
+			root.setProperty('--tabs-height', `${box.querySelector<HTMLElement>(':scope > .tabbar')?.offsetHeight ?? 0}px`);
 			sendFloor();
 		});
 		measure.observe(box, { box: 'border-box' });
 		return () => {
 			measure.disconnect();
 			root.removeProperty('--tabbar-height');
+			root.removeProperty('--tabs-height');
 		};
 	});
 
