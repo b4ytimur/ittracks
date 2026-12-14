@@ -28,10 +28,10 @@
 	--line-good: #068a06; /* the edge of the logged control and of the chain page's good marks: on the light ground a good fill alone is too faint */
 	--line-chosen: var(--ink);
 	--accent: #2563eb;
-	--accent-ink: #1d4ed8;
+	--accent-ink: #1d4dd4; /* text: 4.55:1 even in the vignette's corners, 6.85 on raised */
 	--on-accent: #ffffff;
 	--focus-ring: var(--accent);
-	--danger: #b91c1c;
+	--danger: #b11c1c; /* text: 4.57:1 even in the vignette's corners, 6.88 on raised */
 	--warn: #92400e;
 	--good: #0ca30c;
 	--on-good: #0c0a09; /* words on a good fill, both themes: 5.89:1 (white would be 3.35:1) */
