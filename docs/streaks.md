@@ -26,7 +26,7 @@ What each day counts as:
 **Days you don't log**:
 
 - **Count as missed once the day is over** (default). Streaks, consistency, the chain and Stats treat a forgotten day as a miss. Log or skip it later to change that.
-- **Don't count them: only what you log counts.** A day you forget leaves your streak and consistency as they were. Logging it later still counts.
+- **Don't count them: only what you log counts.** A day you forget leaves your streak and consistency as they were. Logging it later still counts. The chain still marks those days as not logged, and an AI assistant's `describe` and `habit_summary` count them as `unlogged`, apart from missed, so a quiet record never reads as a perfect one.
 
 How a miss is found depends on the [schedule](schedules.md):
 
