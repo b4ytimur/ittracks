@@ -85,7 +85,7 @@ html:has(.dock) {
 	padding-block: calc(var(--space-tight) - 1px); padding-inline: calc(var(--space-group) - 1px) calc(var(--space-tight) - 1px);
 	background: var(--surface-sunken); color: var(--ink); /* ink, by S.2 (ink-muted is 5.79:1 on sunken in light) */
 	border: 1px solid var(--line); border-radius: var(--radius-card);
-	box-shadow: var(--shadow-float-mid); /* the tab pill's height, so the two read as one dock (2a #27, confirm-only) */
+	box-shadow: var(--shadow-float-mid); /* the tab pill's height, so the two read as one dock (2a #27, confirmed) */
 	/* The tuck's edge: nothing of the band ever draws below the tab pill's top line, 3 pitches under it.
 	   Up and sideways it clips nothing (the history, focus rings and its shadow). */
 	clip-path: inset(-100vh -100vw calc(-1 * var(--dock-gap)));

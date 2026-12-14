@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barSays, BULK, openingButton, takesAnswer } from './catalog';
+import { barSays, BULK, jumpMargin, nextOutOfView, openingButton, rowSeen, takesAnswer } from './catalog';
 import { fieldUnit, unitExample, unitNear } from './fields';
 import { STARTER } from '#lib/units.ts';
 
@@ -40,6 +40,54 @@ describe('barSays: the bar’s status line', () => {
 	});
 	it('puts an error first', () => {
 		expect(barSays({ ...base, applying: true, error: 'Couldn’t reach the server.' })).toBe('Couldn’t reach the server.');
+	});
+});
+
+describe('jumpMargin: the view Jump to next counts a row in', () => {
+	it('takes the pinned title line and one stuck heading off the top, and the dock’s clearance off the foot', () => {
+		expect(jumpMargin({ scrollPaddingTop: '88px', scrollPaddingBottom: '176px' })).toBe('-88px 0px -176px 0px');
+	});
+	it('rounds out to whole pixels, so a row a fraction under the line or the dock is out of view', () => {
+		expect(jumpMargin({ scrollPaddingTop: '87.5px', scrollPaddingBottom: '175.2px' })).toBe('-88px 0px -176px 0px');
+	});
+	it('takes nothing off where the page sets no scroll padding', () => {
+		expect(jumpMargin({ scrollPaddingTop: 'auto', scrollPaddingBottom: '' })).toBe('0px 0px 0px 0px');
+	});
+});
+
+describe('rowSeen: where a changing row is, from its observer entry', () => {
+	const at = (intersectionRatio: number, height = 56) => ({ intersectionRatio, boundingClientRect: { height } });
+	it('is in view only while all of it is, allowing for rounding', () => {
+		expect(rowSeen(at(1))).toBe('in');
+		expect(rowSeen(at(0.995))).toBe('in');
+	});
+	it('is out of view while any of it is cut off by the title line or the dock, or off the screen', () => {
+		expect(rowSeen(at(0.5))).toBe('out');
+		expect(rowSeen(at(0))).toBe('out');
+	});
+	it('is gone while it has no box, so Jump to next never offers it', () => {
+		expect(rowSeen(at(0, 0))).toBe('gone');
+	});
+});
+
+describe('nextOutOfView: the row Jump to next goes to', () => {
+	const order = ['a', 'b', 'c', 'd'];
+	it('starts from the top, skipping rows already in view', () => {
+		expect(nextOutOfView(order, new Set(['c', 'd']), null)).toBe('c');
+	});
+	it('goes on after the row it went to last, round to the top again', () => {
+		expect(nextOutOfView(order, new Set(['a', 'c', 'd']), 'c')).toBe('d');
+		expect(nextOutOfView(order, new Set(['a', 'c']), 'c')).toBe('a');
+	});
+	it('comes back to the last row once it is the only one out of view again', () => {
+		expect(nextOutOfView(order, new Set(['b']), 'b')).toBe('b');
+	});
+	it('starts from the top when the row it went to last no longer changes', () => {
+		expect(nextOutOfView(order, new Set(['b', 'd']), 'x')).toBe('b');
+	});
+	it('has nowhere to go while every changing row is in view', () => {
+		expect(nextOutOfView(order, new Set(), 'a')).toBeNull();
+		expect(nextOutOfView([], new Set(), null)).toBeNull();
 	});
 });
 

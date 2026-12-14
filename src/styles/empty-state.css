@@ -1,7 +1,7 @@
 /* EmptyState: the sentence a list shows when it has no rows, and the ghost slot that ends a list (EditableList's
    add slot, with onadd). Owns .ghost, .ghost-slot, .empty-first, .empty-filtered and .empty-range.
    The li is ListRow's (.elist > li); on a shelf NestedRow places it (.shelf .ghost).
-   Dashes mean "type here or drop here", and the slot is both (R1.6). Its fill is the ground it stands on
+   Dashes mean "type here or drop here", and the slot is both (R1.6). Its fill is the surface it stands on
    (page, card, shelf), so it reads as a place for a row: never a raised card, never a hole. */
 
 /* ---------- The sentence ---------- */
@@ -45,10 +45,10 @@ button.ghost-slot { cursor: text; }
 .elist:not(.slotted) > .ghost > .ghost-slot { padding-inline-start: calc(var(--space-tight) / 2); }
 .elist:not(.slotted) > .ghost > .ghost-slot > :first-child { width: calc(var(--handle-slot) - var(--space-tight) / 2); }
 
-/* ---------- Grounds and density ---------- */
+/* ---------- Surfaces and density ---------- */
 .card .ghost-slot { background: var(--surface-raised); } /* a list inside a card: Areas settings, the editors */
 /* On a shelf: the shelf's own fill (page fill is darker than the shelf in dark: a hole, F.1) and 44px, a plain row's
-   height. Words in ink, by S.2 (ink-muted is 5.79:1 on surface-sunken in light). The typed name is ground (400), like a child.
+   height. Words in ink, by S.2 (ink-muted is 5.79:1 on surface-sunken in light). The typed name is plain (400), like a child.
    NestedRow starts the box 8px before the child grip column; 8 inside (edge + padding) puts the + on that column. */
 .shelf .ghost-slot {
 	--words: var(--ink);

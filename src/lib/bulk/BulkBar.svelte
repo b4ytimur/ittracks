@@ -10,7 +10,7 @@
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import { band, dismissAbout, showToast } from '#lib/toast.svelte.ts';
 	import Hint from '#lib/ui/Hint.svelte';
-	import { barSays, buttonsFor, openingButton, takesAnswer, TARGETS, type BulkButton, type TargetKind } from './catalog';
+	import { ALL_SEEN, barSays, buttonsFor, jumpMargin, nextOutOfView, openingButton, rowSeen, takesAnswer, TARGETS, type BulkButton, type TargetKind } from './catalog';
 	import { initialValues, type FieldSources } from './fields';
 	import { forgetLast, keepLast, last } from './last.svelte';
 	import BulkForm from './BulkForm.svelte';
@@ -195,13 +195,77 @@
 	});
 	const say = $derived(barSays({ error, applying: busy, filled: !form || form.checkValidity(), preview, left }));
 	const ready = $derived(!!preview?.count && !busy);
-	/** Bring the next row that changes into view. */
-	let at = -1;
+
+	// Jump to next shows only while a row that changes is out of view: off the screen, or cut off by the pinned title line
+	// and one stuck heading on top or by the dock at the foot (jumpMargin). A press brings the next such row, in reading
+	// order, to the middle of the screen and puts focus on its checkbox, so a screen reader reads what will happen to it.
+	// While the link has focus it stays, so a scroll that brings every row into view never drops focus to the page; a
+	// press then goes on to the next changing row round.
+	const changing = $derived((preview?.changes ?? []).map((c) => c.id));
+	let out = $state<ReadonlySet<string>>(new Set());
+	let held = $state(false);
+	const offView = $derived(changing.some((id) => out.has(id)));
+	/** The row it went to last. */
+	let went: string | null = null;
+	/** Each changing row that has a box on the page, in reading order, with its own card: a holder's card, not the shelf
+	 *  under it, which can be taller than the screen. */
+	function rowsOf(ids: string[]): [string, HTMLElement][] {
+		const rows: [string, HTMLElement][] = [];
+		for (const id of ids) {
+			const li = document.querySelector<HTMLElement>(`li[data-key="${CSS.escape(id)}"]`);
+			if (li) rows.push([id, li.querySelector<HTMLElement>(':scope > .card, :scope > .head') ?? li]);
+		}
+		return rows.sort(([, a], [, b]) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+	}
+	// Watch the changing rows: again for each new preview, and when a filter shows or hides rows (visible).
+	$effect(() => {
+		const ids = changing;
+		void visible;
+		if (!ids.length) return void (held = false);
+		const off = new Set<string>();
+		let seen: IntersectionObserver | undefined;
+		let margin = '';
+		// Now, and again each time the dock resizes (echo:floor: the layout measures it after this, and --tabbar-clear
+		// follows it). The old observer's answers stand until the new one's first, so the link never flickers.
+		const look = () => {
+			const m = jumpMargin(getComputedStyle(document.documentElement));
+			if (m === margin) return;
+			margin = m;
+			seen?.disconnect();
+			const idOf = new Map(rowsOf(ids).map(([id, el]) => [el as Element, id]));
+			const here = new Set(idOf.values());
+			for (const id of off) if (!here.has(id)) off.delete(id);
+			seen = new IntersectionObserver(
+				(entries) => {
+					for (const e of entries) {
+						const id = idOf.get(e.target);
+						if (id === undefined) continue;
+						if (rowSeen(e) === 'out') off.add(id);
+						else off.delete(id);
+					}
+					out = new Set(off);
+				},
+				{ rootMargin: m, threshold: [0, ALL_SEEN, 1] }
+			);
+			for (const el of idOf.keys()) seen.observe(el);
+		};
+		look();
+		window.addEventListener('echo:floor', look);
+		return () => {
+			window.removeEventListener('echo:floor', look);
+			seen?.disconnect();
+		};
+	});
 	function jump() {
-		const els = (preview?.changes ?? []).map((c) => document.querySelector<HTMLElement>(`li[data-key="${CSS.escape(c.id)}"]`)).filter((x) => x !== null);
-		if (!els.length) return;
-		at = (at + 1) % els.length;
-		els[at].scrollIntoView({ block: 'center' });
+		const rows = rowsOf(changing);
+		const order = rows.map(([id]) => id);
+		const to = nextOutOfView(order, out, went) ?? nextOutOfView(order, new Set(order), went);
+		const row = rows.find(([id]) => id === to)?.[1];
+		if (!row) return;
+		went = to;
+		row.scrollIntoView({ block: 'center' });
+		// It is in the middle already: focus without a second scroll, which would move the row again.
+		row.querySelector<HTMLElement>('input.pick')?.focus({ preventScroll: true });
 	}
 	$effect(() => {
 		band.select = bar;
@@ -245,7 +309,7 @@
 				<div class="part" inert={busy}><BulkForm fields={open.fields} bind:values sources={lists} /></div>
 				<div class="selbar-commit">
 					<p class="selbar-say" role="status">{say}</p>
-					{#if (preview?.count ?? 0) > 1}<button class="link meta" type="button" onclick={jump} inert={busy}>Jump to next</button>{/if}
+					{#if changing.length && (offView || held)}<button class="link meta" type="button" onclick={jump} onfocus={() => (held = true)} onblur={() => (held = false)} inert={busy}>Jump to next</button>{/if}
 					<span class="selbar-go" inert={busy}>
 						<button class="small primary" aria-disabled={!ready}>{busy ? 'Applying…' : preview?.count ? `Apply ${preview.count} ${preview.count === 1 ? 'change' : 'changes'}` : 'Apply'}</button>
 						<button class="small" type="button" onclick={close}>Cancel</button>

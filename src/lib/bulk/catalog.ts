@@ -234,5 +234,43 @@ export function barSays(o: { error: string; applying: boolean; filled: boolean; 
 	return `${count} will change${o.left ? `, ${o.left} will stay as ${o.left === 1 ? 'it is' : 'they are'}` : ''}. ${notes.join(' ')}`.trim();
 }
 
+/**
+ * Jump to next's view, as an IntersectionObserver rootMargin: the screen less what stands over the page's rows, read from
+ * the root's computed scroll padding. On top that is the pinned title line and one stuck group heading (html.pinned in
+ * title-line.css; Select always pins the line), at the foot --tabbar-clear, the dock (echo-shelf.css). Whole pixels,
+ * rounded out, so a row a fraction under either is out of view; 'auto' takes nothing off.
+ */
+export function jumpMargin(root: { scrollPaddingTop: string; scrollPaddingBottom: string }): string {
+	const px = (v: string) => Math.max(0, Math.ceil(parseFloat(v) || 0));
+	return `${-px(root.scrollPaddingTop)}px 0px ${-px(root.scrollPaddingBottom)}px 0px`;
+}
+
+/** The share of a row that counts as all of it, for rounding: the observer reports as a row crosses it (rowSeen). */
+export const ALL_SEEN = 0.99;
+
+/**
+ * Where a changing row is, from its IntersectionObserver entry against jumpMargin's view: 'in' while all of it is
+ * inside, 'out' while any of it is cut off or off the screen, 'gone' while it has no box (a filter or a fold took it off
+ * the page), where Jump to next can't take it.
+ */
+export function rowSeen(e: { intersectionRatio: number; boundingClientRect: { height: number } }): 'in' | 'out' | 'gone' {
+	if (!e.boundingClientRect.height) return 'gone';
+	return e.intersectionRatio >= ALL_SEEN ? 'in' : 'out';
+}
+
+/**
+ * The row Jump to next goes to: the first changing row out of view after the one it went to last (`from`), in reading
+ * order and round to the top again; from the top before its first press, or once that row no longer changes. Null while
+ * every changing row is in view.
+ */
+export function nextOutOfView(order: readonly string[], out: ReadonlySet<string>, from: string | null): string | null {
+	const at = from === null ? -1 : order.indexOf(from);
+	for (let i = 1; i <= order.length; i++) {
+		const id = order[(at + i) % order.length];
+		if (out.has(id)) return id;
+	}
+	return null;
+}
+
 /** Units for the unit field's suggestions. */
 export const unitOptions = (names: string[]) => names.map((u) => ({ value: u, label: u }));

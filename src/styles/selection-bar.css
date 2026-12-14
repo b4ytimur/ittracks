@@ -1,6 +1,8 @@
-/* SelectionBar: select mode's content in the band on the tab bar (EchoShelf's .band[data-mode='select']).
-   Owns .selbar and everything inside it. The band pads it (8px block, the page column inline) and keeps the
-   page's one live region; the preview itself is on the rows (ListRow .pending, Chip .tag.pending).
+/* SelectionBar: select mode's content in the band pill, its own pill in the dock, 3 pitches above the tab pill or the
+   flush bar (EchoShelf's .dock > .band[data-mode='select'], over .dock > nav.tabbar), at the cap's full width.
+   Owns .selbar and everything inside it. The band pill pads it (8px block; inline 16 at the start and 4 at the end,
+   its 1px edge counted in each) and keeps the page's one live region; the preview itself is on the rows (ListRow
+   .pending, Chip .tag.pending).
    Markup:
    <section class="selbar label" aria-label="Change the selected habits">
      <p class="selbar-head"><span class="selbar-count num">3 selected</span><button class="link meta">Select all 12</button><button class="link meta">Clear</button></p>
@@ -10,6 +12,7 @@
      <div class="selbar-commit"><p class="selbar-say" id="say">2 change, 1 stays.</p><button class="link meta">Jump to next</button>
        <span class="selbar-go"><button class="small primary" aria-describedby="say">Apply 2 changes</button><button class="small">Cancel</button></span></div>
    </section>
+   Jump to next is there only while a changing row is out of view; a press focuses that row's checkbox (BulkBar).
    The links carry the meta type class (F.21: scope controls are meta links after the count). The count takes base's .num.
    Pitch (fine pointers): 4 · head 24 · 16 · actions 24 · 8 · form rows 32 (Field's box), 8 apart · 16 + 8 · commit 24 · 4.
    The band is exactly the bar's height: 32 with nothing ticked (band-height, as in Use mode), 72 with the
