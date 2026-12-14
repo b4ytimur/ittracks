@@ -2,7 +2,7 @@
 // left them; putting it back touches only rows that are still as the change left them, so a log made
 // since is never lost.
 import { and, eq, inArray, lt } from 'drizzle-orm';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { db } from './db';
 import { entry, habit, habitIdentity, occurrence, slot, undoSnapshot, variant } from './db/schema';
 import { descendants } from '#lib/engine/tree.ts';
@@ -14,6 +14,8 @@ interface Rows {
 	variant: Row[];
 	slot: Row[];
 	occurrence: Row[];
+	/** What each log holds, as a fingerprint of its Entries: a log written since the change is left as it is. Absent in older snapshots. */
+	logged?: Record<string, string>;
 }
 interface Snapshot {
 	habitId: string;
@@ -32,13 +34,25 @@ function familyOf(accountId: string, habitId: string): string[] {
 
 function rowsOf(ids: string[]): Rows {
 	const variants = ids.length ? db.select().from(variant).where(inArray(variant.habitId, ids)).all() : [];
+	const occs = ids.length ? (db.select().from(occurrence).where(inArray(occurrence.habitId, ids)).all() as Row[]) : [];
 	return {
 		habit: ids.length ? (db.select().from(habit).where(inArray(habit.id, ids)).all() as Row[]) : [],
 		identities: ids.length ? db.select().from(habitIdentity).where(inArray(habitIdentity.habitId, ids)).all() : [],
 		variant: variants as Row[],
 		slot: variants.length ? (db.select().from(slot).where(inArray(slot.variantId, variants.map((v) => v.id))).all() as Row[]) : [],
-		occurrence: ids.length ? (db.select().from(occurrence).where(inArray(occurrence.habitId, ids)).all() as Row[]) : []
+		occurrence: occs,
+		logged: loggedIn(occs.map((o) => o.id))
 	};
+}
+
+/** A fingerprint of each log's Entries, by Occurrence id (logs with none are left out). */
+function loggedIn(occIds: string[]): Record<string, string> {
+	const rows: { occurrenceId: string; id: string; path: string | null; values: unknown }[] = [];
+	for (let i = 0; i < occIds.length; i += 900)
+		rows.push(...db.select({ occurrenceId: entry.occurrenceId, id: entry.id, path: entry.path, values: entry.values }).from(entry).where(inArray(entry.occurrenceId, occIds.slice(i, i + 900))).all());
+	const by = new Map<string, string[]>();
+	for (const r of rows) by.set(r.occurrenceId, [...(by.get(r.occurrenceId) ?? []), JSON.stringify([r.id, r.path, r.values])]);
+	return Object.fromEntries([...by].map(([id, xs]) => [id, createHash('sha256').update(xs.sort().join('\n')).digest('base64url').slice(0, 16)]));
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -122,12 +136,14 @@ export function restoreSnapshot(accountId: string, id: string): boolean {
 			tx.delete(occurrence).where(eq(occurrence.id, o.id)).run();
 			gone.add(o.id);
 		}
-		// Days of this habit and of those judged with it: only the ones still as the change left them.
+		// Days of this habit and of those judged with it: only the ones still as the change left them,
+		// with nothing logged in them since (a value logged into a day that took the new Slots stays where it shows).
 		const rest = now.occurrence.filter((o) => !gone.has(o.id));
+		const untouched = (oid: string) => !after.logged || after.logged[oid] === now.logged?.[oid];
 		for (const o of before.occurrence) {
 			const left = at(after.occurrence, o.id);
 			const cur = at(rest, o.id);
-			if (cur && left && same(plain(cur), plain(left)) && !same(plain(cur), plain(o))) tx.update(occurrence).set(revive(o) as never).where(eq(occurrence.id, o.id)).run();
+			if (cur && left && same(plain(cur), plain(left)) && !same(plain(cur), plain(o)) && untouched(o.id)) tx.update(occurrence).set(revive(o) as never).where(eq(occurrence.id, o.id)).run();
 			else if (!cur && !left && !rest.some((x) => x.habitId === o.habitId && x.date === o.date)) tx.insert(occurrence).values(revive(o) as never).onConflictDoNothing().run();
 		}
 		tx.delete(undoSnapshot).where(eq(undoSnapshot.id, id)).run();

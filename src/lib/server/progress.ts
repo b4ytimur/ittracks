@@ -1,7 +1,7 @@
 // Progress of logs ("3 of 6 glasses", "2 of 4 steps") for many Occurrences at once,
 // and the +1 button on Today that counts toward a habit's one target.
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNull, lt } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import { db } from './db';
 import { entry, habit, metric, occurrence, slot, task, type SlotGoals } from './db/schema';
 import { getUnits } from './settings';
@@ -316,6 +316,46 @@ export function keepSlots(tx: Tx, gone: (typeof slot.$inferSelect)[]) {
 		const kept = { ...o.kept, ...Object.fromEntries(mine.map((s) => [s.id, { sortOrder: s.sortOrder, taskId: s.taskId ?? o.picks?.[s.id] ?? null, sets: null, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null }])) };
 		tx.update(occurrence).set({ kept }).where(eq(occurrence.id, o.id)).run();
 	}
+}
+
+/**
+ * Which logs take a Variant's Slots as they are after a change. open (the default): logs not
+ * finished yet; a finished one keeps the plan it had (keepGoals). today: today's log too, even
+ * when finished. all: every log, past ones too.
+ */
+export const LOGS_FOLLOW = ['open', 'today', 'all'] as const;
+export type LogsFollow = (typeof LOGS_FOLLOW)[number];
+
+/**
+ * Logs of these Variants that keep an earlier plan (keepGoals) take the Slots as they are now:
+ * today's, or every one. What they hold stays where it is: a Slot that left the plan and has
+ * values in a log stays in that log (as keepSlots does for open logs). Done, skipped and missed
+ * stay as they are; a value logged into one later judges it by the plan it follows now.
+ * Returns the dates of the logs that changed.
+ */
+export function followPlan(tx: Tx, variantIds: string[], which: Exclude<LogsFollow, 'open'>, today: string): string[] {
+	if (!variantIds.length) return [];
+	const now = new Set(tx.select({ id: slot.id }).from(slot).where(inArray(slot.variantId, variantIds)).all().map((s) => s.id));
+	const rows = tx
+		.select({ id: occurrence.id, date: occurrence.date, goals: occurrence.goals, kept: occurrence.kept, picks: occurrence.picks })
+		.from(occurrence)
+		.where(and(inArray(occurrence.variantId, variantIds), isNotNull(occurrence.goals), which === 'today' ? eq(occurrence.date, today) : undefined))
+		.all();
+	for (const o of rows) {
+		const paths = tx.select({ path: entry.path }).from(entry).where(eq(entry.occurrenceId, o.id)).all();
+		const gone = Object.entries(o.goals ?? {}).filter(([id]) => !now.has(id) && paths.some((e) => e.path && slotOfPath(e.path) === id));
+		const kept = {
+			...o.kept,
+			...Object.fromEntries(
+				gone.map(([id, g]) => [id, { sortOrder: g.sortOrder, taskId: o.picks?.[id] ?? g.taskId, sets: null, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null }])
+			)
+		};
+		tx.update(occurrence)
+			.set({ goals: null, kept: Object.keys(kept).length ? kept : null })
+			.where(eq(occurrence.id, o.id))
+			.run();
+	}
+	return rows.map((o) => o.date).sort();
 }
 
 /**

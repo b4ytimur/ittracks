@@ -155,7 +155,7 @@ Edits never rewrite what you logged, with one exception you choose yourself (con
 
 - Changing the streak rule, Levels, the short-day rule or the unlogged-day rule recounts streaks from the days logged.
 - A schedule change applies **From today on** or **To past days too**. See [Changing a schedule](schedules.md#changing-a-schedule).
-- Changing targets, sets or the Task in a Slot, or adding or removing Slots, applies from then on. Past logs keep the Slots and targets they had, in History, Stats and how they were judged.
+- Changing targets, sets or the Task in a Slot, or adding or removing Slots, applies from then on. Past logs keep the Slots and targets they had, in History, Stats and how they were judged. So does a log of today that is already finished: a Slot added after it can't be logged there. Clearing that log (**Clear the log** on Today) brings it the Slots as they are now. An AI assistant can also bring them to today's log or to every log (`logsFollow` in [setup](integrations.md#set-things-up-by-talking)); what you logged stays, and so does done or missed.
 - Removing a Variant unlinks the days logged with it from it.
 
 If an edit can't apply to a habit that already has logs, the editor says why and refuses to save it.
