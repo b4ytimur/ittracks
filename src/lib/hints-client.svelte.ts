@@ -1,7 +1,8 @@
 // The hints a person is done with, on every page: what the server keeps (settings.hints, in the app frame's data)
 // and what was retired since it was read. A retire saves at once and needs no Undo: Settings › Hints brings them back.
-import { getContext, onDestroy, setContext, tick } from 'svelte';
+import { getContext, onDestroy, setContext, tick, untrack } from 'svelte';
 import { refreshAll } from '$app/navigation';
+import { page } from '$app/state';
 import { HINTS_OFF, type HintId, type TourId } from './hints';
 import { pageData, pagesMoved } from './turn.svelte';
 
@@ -75,8 +76,10 @@ export function forgetRetired() {
 /** A hint or tour that would stand if it could: whether its thing is on the page and it isn't done with. */
 interface Asker {
 	wants: () => boolean;
+	/** The route it is drawn on: its page. */
+	route: string | null;
 }
-/** The notices of one page, in the order they are drawn: the first that wants to stand is the one shown. */
+/** The notices of the pages drawn, in the order they are drawn: on each page, the first that wants to stand is the one shown. */
 class Notices {
 	askers = $state.raw<Asker[]>([]);
 }
@@ -87,7 +90,7 @@ let tabNotices: Notices | null = null;
 /** The page a Got it was pressed on: the next hint waits for another page (or the next visit), not the next second. */
 let quietOn = $state<number | null>(null);
 
-/** The app frame gives each page drawn its own list, so the server and the browser pick the same notice. */
+/** The app frame gives the pages it draws their list, so the server and the browser pick the same notice. */
 export const provideNotices = () => setContext(NOTICES, new Notices());
 /** The same list as a context entry, to draw one page on its own as the app frame would (a test). */
 export const noticesEntry = (): [symbol, Notices] => [NOTICES, new Notices()];
@@ -100,10 +103,21 @@ export const noticesEntry = (): [symbol, Notices] => [NOTICES, new Notices()];
 export function stand(wants: () => boolean): () => boolean {
 	const list = getContext<Notices | undefined>(NOTICES) ?? (typeof window === 'undefined' ? null : (tabNotices ??= new Notices()));
 	if (!list) return wants;
-	const me: Asker = { wants };
+	const me: Asker = { wants, route: untrack(routeNow) };
 	list.askers = [...list.askers, me];
 	onDestroy(() => (list.askers = list.askers.filter((a) => a !== me)));
-	return () => wants() && quietOn !== pagesMoved() && list.askers.find((a) => a.wants()) === me;
+	// Only its own page's: while the next page draws, the last one's are still listed (they leave as it goes), and
+	// asking them would read that page's state against the next page's data.
+	return () => wants() && quietOn !== pagesMoved() && list.askers.find((a) => a.route === me.route && a.wants()) === me;
+}
+
+/** The route drawn now. SvelteKit draws a new page when it changes, and keeps the page while only its params do. */
+function routeNow(): string | null {
+	try {
+		return page.route.id;
+	} catch {
+		return null; // drawn outside the app (a test of one part)
+	}
 }
 
 const CONTROLS = 'a[href], button, input, select, textarea, summary, [tabindex]';
