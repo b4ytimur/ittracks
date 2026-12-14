@@ -164,3 +164,25 @@ describe('Today with nothing due', () => {
 		expect(b).toContain('Clear filters');
 	});
 });
+
+describe('Today on a wide screen', () => {
+	// The server can't see the screen: it draws what this browser said last time (#lib/wide.ts), so a wide screen's
+	// first paint already has the days block beside the day, the heading over it and the date as words, and nothing
+	// moves when the scripts arrive.
+	const block = { today: '2026-11-27', first: '2026-01-05', counts: {}, habits: [], show: 'week', habit: null };
+	const read = [item('h1', 'Read')];
+	it('draws the side column when the browser was wide last time', () => {
+		const b = html({ group: 'none' }, read, { block, wide: true });
+		expect(b).toMatch(/<section class="days[ "]/);
+		expect(b).toContain('Due today');
+		expect(b).not.toContain('aria-controls="today-strip"');
+	});
+	it("draws a phone's page otherwise, where the date opens the days block", () => {
+		for (const wide of [false, undefined]) {
+			const b = html({ group: 'none' }, read, { block, wide });
+			expect(b).not.toMatch(/<section class="days[ "]/);
+			expect(b).not.toContain('Due today');
+			expect(b).toContain('aria-controls="today-strip"');
+		}
+	});
+});

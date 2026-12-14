@@ -3,6 +3,8 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import { setReachability } from '#lib/reachability.ts';
 	import { provideNotices } from '#lib/hints-client.svelte.ts';
+	import { MediaQuery } from 'svelte/reactivity';
+	import { WIDE, WIDE_COOKIE } from '#lib/wide.ts';
 
 	let { data, children } = $props();
 
@@ -18,6 +20,13 @@
 		if (!('serviceWorker' in navigator)) return;
 		if (data.client.offlineCache) navigator.serviceWorker.register('/service-worker.js', { type: 'module' });
 		else navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister()));
+	});
+
+	// Tell the server whether the screen is wide, now and whenever that changes, so it draws the next page with its side
+	// column from the start (#lib/wide.ts). Before the time zone's reload, so that one has it too.
+	const wide = new MediaQuery(WIDE);
+	$effect(() => {
+		document.cookie = `${WIDE_COOKIE}=${wide.current ? 1 : 0}; path=/; max-age=31536000; samesite=lax`;
 	});
 
 	// Tell the server the browser's time zone, so "today" matches the user's calendar.

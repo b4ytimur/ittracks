@@ -2,7 +2,7 @@
 	// Settings: one page of lines. Each opens where it stands and is saved as it is left, with Undo. A first visit has a
 	// short tour; after it, each group shows one hint at a time, beside the line it is about.
 	import { tick, untrack } from 'svelte';
-	import { MediaQuery } from 'svelte/reactivity';
+	import { wideQuery } from '#lib/wide.ts';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { page } from '$app/state';
 	import { goto, refreshAll } from '$app/navigation';
@@ -124,7 +124,9 @@
 	// ----- Which group shows (TS.15) -----
 	// One group at a time, every line open. ?g= names it; a link to a line (#past) shows the line's group. On a wide
 	// screen the first group shows until another is pressed; on a phone the list of groups shows instead.
-	const wide = new MediaQuery('min-width: 64rem');
+	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
+	// svelte-ignore state_referenced_locally
+	const wide = wideQuery(data.wide);
 	const ofLine = (id: string) => groups.find((g) => g.lines.some((l) => l.id === id))?.id;
 	const chosen = $derived.by(() => {
 		const g = page.url.searchParams.get('g');

@@ -2,7 +2,8 @@
 	import { describeAsks, describeSchedule } from '#lib/describe.ts';
 	import { forest } from '#lib/engine/tree.ts';
 	import { untrack } from 'svelte';
-	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { wideQuery } from '#lib/wide.ts';
 	import ViewSentence from '#lib/ViewSentence.svelte';
 	import { habitsInMyOrder, habitsWords, sentence } from '#lib/view-words.ts';
 	import Hint from '#lib/ui/Hint.svelte';
@@ -102,7 +103,9 @@
 	const identitiesOn = $derived(!views.hidden.includes('identities'));
 	/** The habits the side column counts: the ones not archived. */
 	const live = $derived(habits.filter((h) => !h.archived));
-	const wide = new MediaQuery('min-width: 64rem');
+	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
+	// svelte-ignore state_referenced_locally
+	const wide = wideQuery(data.wide);
 	const sideSays = $derived([data.areas.length ? 'Areas' : '', identitiesOn ? 'Identities' : '', 'Add from'].filter(Boolean).join(', '));
 	const wordsCtx = $derived({ areas: data.areas, identities: identitiesOn ? identityNames : [], lines: views.habits.lines, setLines, identitiesOn });
 	const words = $derived(habitsWords(view, wordsCtx));
