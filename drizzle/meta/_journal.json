@@ -204,6 +204,13 @@
       "when": 1797284119489,
       "tag": "0028_level_sets",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1797285246342,
+      "tag": "0029_log_button",
+      "breakpoints": true
     }
   ]
 }

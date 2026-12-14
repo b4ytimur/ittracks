@@ -463,6 +463,8 @@ function rowFor(table: SQLiteTable, raw: Record<string, unknown>, accountId: str
 		} else if (col.columnType === 'SQLiteBoolean' && v !== null && v !== undefined) v = v === true || v === 1 || v === 'true';
 		out[key] = v;
 	}
+	// Before migration 0029 a habit's One-tap Done was `quickDone`; it is now the Target button.
+	if (table === s.habit && !('logButton' in raw) && raw.quickDone === true) out.logButton = 'target';
 	return out;
 }
 

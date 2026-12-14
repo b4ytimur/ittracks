@@ -110,7 +110,7 @@ export function getHabitForm(accountId: string, id: string): HabitForm | null {
 		streakRule: h.streakRule as StreakRule,
 		minimumCounts: h.minimumCounts,
 		levels: h.levels ?? defaultLevels(),
-		quickDone: h.quickDone,
+		logButton: h.logButton ?? null,
 		remind: h.remind,
 		reminder: h.reminder ?? null,
 		identityIds: db
@@ -478,7 +478,7 @@ export function saveHabit(
 			streakRule: f.streakRule,
 			minimumCounts: f.minimumCounts,
 			levels: f.levels.enabled ? f.levels : null,
-			quickDone: f.quickDone,
+			logButton: f.logButton ?? null,
 			remind: f.remind,
 			reminder: isBreak ? null : f.reminder,
 			ifThen: isBreak && (f.ifThen.when || f.ifThen.then || f.ifThen.habitId) ? f.ifThen : null,

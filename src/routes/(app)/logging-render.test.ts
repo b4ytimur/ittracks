@@ -1,5 +1,6 @@
 // Today's logging controls as they draw: Log (or Done) on a habit that isn't due, today too, with its Variants behind
-// ⋯; a tracker's Log; a plain habit's note way; Resisted with its ⋯ (a slip, a craving earlier, the day's list).
+// ⋯; a tracker's Log; a plain habit's note way; Resisted with its ⋯ (a slip, a craving earlier, the day's list); the
+// button a habit picks.
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import { habitStats } from '#lib/engine/stats.ts';
@@ -18,7 +19,7 @@ const item = (id: string, name: string, more: Record<string, unknown> = {}) => (
 	afterHabitId: null,
 	upNext: false,
 	levels: null,
-	quickDone: false,
+	logButton: null,
 	identities: [],
 	reframe: null,
 	bundle: null,
@@ -140,5 +141,40 @@ describe('Today: logging what has no log yet', () => {
 	});
 	it('offers the day note while it is off', () => {
 		expect(html({ build: [item('h0', 'Read')], dayNoteOff: true })).toContain('Add a day note');
+	});
+});
+
+describe('Today: the button a habit picks', () => {
+	const gym = (more: Record<string, unknown> = {}) =>
+		item('g', 'Push day', {
+			occurrence: { id: 'o-g', status: 'due', variantName: null, slotCount: 3, fieldCount: 6, level: null },
+			levels: { minimum: 'Two sets', target: 'Full plan', stretch: 'Extra set' },
+			canRepeat: true,
+			...more
+		});
+	const button = (b: string) => b.match(/aria-label="([^"]*): Push day"/)?.[1];
+	it('copies the last log when it picks nothing', () => {
+		const b = html({ build: [gym()] });
+		expect(button(b)).toBe('Same as last');
+		expect(b).toContain('Minimum');
+	});
+	it('opens the log when it picks Log, with Same as last and the levels in ⋯', () => {
+		const b = html({ build: [gym({ logButton: 'log' })] });
+		expect(button(b)).toBe('Log');
+		expect(b).toContain('Same as last');
+		expect(b).toContain('Two sets');
+	});
+	it('logs the Minimum in one tap when it picks Minimum, without saying Minimum twice', () => {
+		const b = html({ build: [gym({ logButton: 'minimum' })] });
+		expect(button(b)).toBe('Minimum');
+		expect(b).toContain('name="level" value="minimum"');
+		expect(b).not.toContain('<span class="menu-label">Minimum</span>');
+		expect(b).toContain('<span class="menu-label">Target</span>');
+		expect(b).toContain('Same as last');
+	});
+	it('logs the Target with Done, and falls back to the usual when Minimum has no Levels', () => {
+		expect(button(html({ build: [gym({ logButton: 'target' })] }))).toBe('Done');
+		expect(button(html({ build: [gym({ logButton: 'minimum', levels: null })] }))).toBe('Same as last');
+		expect(button(html({ build: [gym({ logButton: 'same', canRepeat: false })] }))).toBe('Log');
 	});
 });

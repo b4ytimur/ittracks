@@ -35,6 +35,7 @@
 	import { enhance } from '#lib/enhance.ts';
 	import type { Snippet } from 'svelte';
 	import type { HabitForm, PlainScheduleForm, ScheduleForm } from '#lib/forms.ts';
+	import type { LogButton } from '#lib/log/usual.ts';
 	import { readerFor } from '#lib/time-text.ts';
 	import { keepEnter } from '#lib/keep-enter.ts';
 	import { units } from '#lib/units-here.ts';
@@ -625,7 +626,7 @@
 		what: { label: 'What you do', fields: ['variants'] },
 		levels: { label: 'Levels', fields: ['levels'], held: true, effect: JUDGED },
 		streak: { label: 'Streak', fields: ['streakRule', 'minimumCounts', 'unlogged'], held: true, effect: JUDGED },
-		quick: { label: 'One-tap Done', fields: ['quickDone'] },
+		quick: { label: 'Today’s button', fields: ['logButton'] },
 		raise: { label: 'Raise targets', fields: ['progression'] },
 		feelings: { label: 'Feelings', fields: ['triggers'] },
 		cost: { label: 'Cost', fields: ['cost'] },
@@ -660,7 +661,7 @@
 	function keysOf(id: string): Key[] {
 		const ids = (f: HabitForm) => f.variants.map((v) => v.id).join();
 		const others: Key[] =
-			id === 'what' && ids(full) !== ids(base) ? ['schedule'] : id === 'days' && byDays ? ['variants'] : id === 'kind' ? ['variants', 'schedule', 'limit', 'cost', 'triggers', 'parentId', 'levels', 'streakRule', 'minimumCounts', 'unlogged', 'quickDone', 'progression', 'reward'] : [];
+			id === 'what' && ids(full) !== ids(base) ? ['schedule'] : id === 'days' && byDays ? ['variants'] : id === 'kind' ? ['variants', 'schedule', 'limit', 'cost', 'triggers', 'parentId', 'levels', 'streakRule', 'minimumCounts', 'unlogged', 'logButton', 'progression', 'reward'] : [];
 		return [...LINES[id].fields, ...others].filter(changedKey);
 	}
 	/** Two lines that share a field: the one that was opened for it holds it. */
@@ -957,6 +958,24 @@
 
 	// What each line says, now and as it was.
 	const nameOf = (id: string | null) => data.habits.find((x) => x.id === id)?.name;
+	/** One number to reach on every Variant (glasses of water): the usual button adds a step (amountTarget in engine/progress.ts). */
+	const oneNumber = (f: HabitForm) => {
+		const slotted = f.variants.filter((v) => v.slots.length);
+		const amount = (x: Slot) => !!x.taskId && !repeating.has(x.taskId) && !data.withParts.includes(x.taskId) && (metricsByTask[x.taskId] ?? []).filter((m) => (x.targets[m.id] ?? 0) > 0).length === 1;
+		return slotted.length > 0 && slotted.every((v) => v.slots.length === 1 && amount(v.slots[0]));
+	};
+	/** The buttons Today can show for it (src/lib/log/usual.ts), in its words: the usual first, Minimum only with Levels. */
+	const buttonWays = (f: HabitForm): { value: LogButton | null; label: string; says: string }[] => [
+		{ value: null, label: 'The usual', says: oneNumber(f) ? 'Adds a step toward the number.' : 'Same as last once there is a last log, Log before that.' },
+		{ value: 'log', label: 'Log', says: 'Opens the log, to fill in set by set.' },
+		{ value: 'same', label: 'Same as last', says: 'Copies the last log in one tap. Log until there is one.' },
+		...((f.levels.enabled && !off('levels')) || f.logButton === 'minimum' ? [{ value: 'minimum' as const, label: 'Minimum', says: 'Logs the Minimum’s plan in one tap.' }] : []),
+		{ value: 'target', label: 'Done', says: f.levels.enabled ? 'Logs the Target’s plan in one tap.' : 'Logs the whole plan in one tap.' }
+	];
+	const buttonWords = (f: HabitForm) => {
+		const w = buttonWays(f).find((x) => x.value === f.logButton) ?? buttonWays(f)[0];
+		return `${w.label}: ${w.says.charAt(0).toLowerCase()}${w.says.slice(1)}`;
+	};
 	const say = (f: HabitForm): Record<string, string> => ({
 		name: f.name,
 		days: W.sentence(describeSchedule(f.schedule, parent ?? undefined, f.variants)),
@@ -966,7 +985,7 @@
 		instead: W.insteadWords(f.ifThen, f.ifThen.habitId ? nameOf(f.ifThen.habitId) : undefined),
 		levels: W.levelWords(f.levels),
 		streak: W.streakWords(f, { group: f.schedule?.kind === 'group', build: f.direction === 'build' }),
-		quick: f.quickDone ? 'Done logs the whole plan in one tap.' : 'Off.',
+		quick: buttonWords(f),
 		raise: W.raiseWords(f.progression),
 		feelings: W.listWords(f.triggers.map((x) => x.name), 'None.'),
 		cost: W.costWords(f.cost),
@@ -997,7 +1016,7 @@
 		streakRule: 'streak',
 		minimumCounts: 'streak',
 		unlogged: 'streak',
-		quickDone: 'quick',
+		logButton: 'quick',
 		progression: 'raise',
 		cost: 'cost',
 		bundle: 'treat',
@@ -1059,7 +1078,7 @@
 		instead: { on: !!now.instead, can: !build && !off('ifThen'), clear: () => (h.ifThen = { when: '', then: '', habitId: null }), word: 'Instead' },
 		levels: { on: scored && (h.levels.enabled || base.levels.enabled), can: scored && !isGroupKind && !off('levels'), clear: () => (h.levels.enabled = false), word: 'Levels' },
 		streak: { on: scored && (base.streakRule.kind !== 'neverTwice' || base.unlogged === 'ignore' || !base.minimumCounts || edited.streak), can: scored, clear: () => ((h.streakRule = { kind: 'neverTwice' }), (h.unlogged = 'missed'), (h.minimumCounts = true)), word: 'Streak and days you don’t log' },
-		quick: { on: scored && (h.quickDone || base.quickDone), can: scored && !isGroupKind && h.variants.some((v) => v.slots.length), clear: () => (h.quickDone = false), word: 'One-tap Done' },
+		quick: { on: scored && (h.logButton !== null || base.logButton !== null), can: scored && !isGroupKind && h.variants.some((v) => v.slots.length), clear: () => (h.logButton = null), word: 'Today’s button' },
 		raise: { on: scored && !!h.progression, can: scored && hasTargets && !off('progression'), clear: () => (h.progression = null), word: 'Raise targets' },
 		cost: { on: !!h.cost, can: !build && !off('cost'), clear: () => (h.cost = null), word: 'Cost' },
 		identity: { on: h.identityIds.length > 0, can: !off('identities'), clear: () => (h.identityIds = []), word: 'Identity' },
@@ -1160,7 +1179,6 @@
 			// Its 1 is a start, not a cost: saved once the amount is typed.
 			untouched.cost = true;
 		}
-		if (id === 'quick') h.quickDone = true;
 		if (id === 'reward' && !h.reward.celebrate && !h.reward.jar) h.reward.celebrate = true;
 		tick().then(() => {
 			const el = document.getElementById(`line-${id}`);
@@ -2388,7 +2406,14 @@
 	<input id="habit-name" bind:value={h.name} placeholder="{exList('habitShort')}" maxlength="120" required />
 {/snippet}
 {#snippet quickPart()}
-	<label class="check"><input type="checkbox" class="pick" bind:checked={h.quickDone} /> One-tap Done on Today (logs your targets)</label>
+	<div class="l-stack" style="--gap: var(--space-inline)" role="radiogroup" aria-label="The button on Today">
+		{#each buttonWays(h) as w (w.value ?? 'usual')}
+			<div class="option-row">
+				<label class="check"><input type="radio" class="choice" name="log-button" aria-describedby="log-button-{w.value ?? 'usual'}" checked={h.logButton === w.value} onchange={() => (h.logButton = w.value)} /> {w.label}</label>
+				<p class="field-hint meta" id="log-button-{w.value ?? 'usual'}">{w.says}</p>
+			</div>
+		{/each}
+	</div>
 {/snippet}
 {#snippet notesPart()}
 	<NoteBox bind:value={h.notes} label="Notes" hint="Markdown: why this habit matters, the plan, links." />

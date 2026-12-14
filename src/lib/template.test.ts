@@ -120,10 +120,23 @@ describe('templates', () => {
 		expect(habit.variants[1].slots[0]).toMatchObject({ minSets: null, stretchSets: null });
 	});
 
+	it('carries the button on Today (version 15), and reads One-tap Done from older files as Done', () => {
+		const withButton = toTemplate({ ...gym, logButton: 'minimum' }, new Map([[T1, bench]]));
+		expect(withButton.habit.logButton).toBe('minimum');
+		expect(fromTemplate(templateFile.parse(JSON.parse(JSON.stringify(withButton))), '2026-12-01').habit.logButton).toBe('minimum');
+		const v14 = JSON.parse(JSON.stringify(tpl));
+		v14.version = 14;
+		delete v14.habit.logButton;
+		v14.habit.quickDone = true;
+		expect(fromTemplate(templateFile.parse(v14), '2026-12-01').habit.logButton).toBe('target');
+		v14.habit.quickDone = false;
+		expect(fromTemplate(templateFile.parse(v14), '2026-12-01').habit.logButton).toBeNull();
+	});
+
 	it('still imports version 1 files, keeping their strict streak', () => {
 		const v1 = JSON.parse(JSON.stringify(tpl));
 		v1.version = 1;
-		for (const k of ['reframe', 'bundle', 'prep', 'reward', 'cost', 'limit', 'progression', 'cue', 'streakRule', 'levels', 'identities', 'ifThen', 'triggers', 'minimumCounts', 'quickDone'])
+		for (const k of ['reframe', 'bundle', 'prep', 'reward', 'cost', 'limit', 'progression', 'cue', 'streakRule', 'levels', 'identities', 'ifThen', 'triggers', 'minimumCounts', 'quickDone', 'logButton'])
 			delete v1.habit[k];
 		const parsed = templateFile.parse(v1);
 		const { habit } = fromTemplate(parsed, '2026-12-01');
@@ -601,7 +614,7 @@ describe('checking a file before adding it', () => {
 		expect(why('nope')).toMatch(/isn’t JSON/);
 		expect(why('{}')).toMatch(/isn’t an ittracks template/);
 		expect(why(JSON.stringify({ tables: {}, username: 'x' }))).toMatch(/whole backup/);
-		expect(why(JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION + 1 }))).toMatch(/newer ittracks \(version 15/);
+		expect(why(JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION + 1 }))).toMatch(/newer ittracks \(version 16/);
 		expect(why(JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION, name: 'x', habit: {} }))).toMatch(/broken at habit/);
 		expect(why('x'.repeat(1_000_001))).toMatch(/too large/);
 	});

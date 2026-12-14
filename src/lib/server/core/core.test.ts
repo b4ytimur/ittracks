@@ -395,6 +395,20 @@ describe('export and import', () => {
 		expect(text).toContain('ref,date,weekday,habit,status,variant,level,task,set,round,field,type,unit,value,score');
 	});
 
+	it("reads an older backup's One-tap Done as the Done button", async () => {
+		const { exportJson, importReplace } = await import('./export');
+		const file = JSON.parse(JSON.stringify(exportJson(app)));
+		const water = file.tables.habit.find((h: { id: string }) => h.id === ids.water);
+		delete water.logButton;
+		water.quickDone = true;
+		const them = appActor(await createAccount('older-backup', 'an older backup password'));
+		importReplace(them, file);
+		const rows = db.select({ name: habit.name, logButton: habit.logButton }).from(habit).where(eq(habit.accountId, them.accountId)).all();
+		expect(rows.find((h) => h.name === water.name)?.logButton).toBe('target');
+		// A newer backup's own pick stays as it is.
+		for (const h of file.tables.habit.filter((x: { id: string }) => x.id !== ids.water)) expect(rows.find((r) => r.name === h.name)?.logButton).toBe(h.logButton);
+	});
+
 	it("refuses a file that points at another account's rows", async () => {
 		const { exportJson, importReplace } = await import('./export');
 		const intruder = appActor(await createAccount('intruder', 'yet another long password'));

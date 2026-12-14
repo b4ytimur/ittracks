@@ -12,6 +12,7 @@ import type { EarlierArea } from '../../engine/dated';
 import type { ShareForm } from '../../share';
 import { SAME_DAY, SCORINGS } from '../../engine/scoring';
 import type { ChoiceOption, EarlierScores, Scores } from '../../options';
+import { LOG_BUTTONS } from '../../log/usual';
 
 /** Temptation bundling: something you want, paired with the habit. */
 export interface Bundle {
@@ -296,8 +297,8 @@ export const habit = sqliteTable('habit', {
 	/** Does a done at the Minimum level keep the streak alive? */
 	minimumCounts: integer('minimum_counts', { mode: 'boolean' }).notNull().default(true),
 	levels: text('levels', { mode: 'json' }).$type<Levels>(),
-	/** Show a one-tap Done on Today that logs the Slot targets. */
-	quickDone: integer('quick_done', { mode: 'boolean' }).notNull().default(false),
+	/** Today's button for it (src/lib/log/usual.ts): Same as last, Log, Minimum or Done (its targets); null is the usual. */
+	logButton: text('log_button', { enum: LOG_BUTTONS }),
 	/** Push a reminder at the cue time. */
 	remind: integer('remind', { mode: 'boolean' }).notNull().default(false),
 	/** Its own time, words and buttons (src/lib/reminder.ts); null follows the cue. */

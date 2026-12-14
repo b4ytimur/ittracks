@@ -93,7 +93,7 @@ const blank = (today: string): HabitForm => ({
 	streakRule: DEFAULT_STREAK_RULE,
 	minimumCounts: true,
 	levels: defaultLevels(),
-	quickDone: false,
+	logButton: null,
 	remind: false,
 	reminder: null,
 	identityIds: [],

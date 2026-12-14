@@ -22,6 +22,7 @@ import {
 import { tidyPhases } from './engine/schedule';
 import { addDays, daysBetween } from './engine/dates';
 import { SAME_DAY, SCORINGS } from './engine/scoring';
+import { LOG_BUTTONS } from './log/usual';
 import type { UnitTable } from './units';
 
 export const TEMPLATE_FORMAT = 'ittracks-template';
@@ -46,9 +47,10 @@ export const TEMPLATE_FORMAT = 'ittracks-template';
  * counts) and what a number logged again the same day does (a field's `sameDay`: add or replace).
  * Version 13 adds the Variants a starting number leaves as they are (a number question's `leave`).
  * Version 14 adds a Slot's own sets at the Minimum and Stretch (`minSets`, `stretchSets`).
+ * Version 15 adds the habit's button on Today (`logButton`), in place of `quickDone` (true reads as 'target').
  * Older files still import; the new fields take their defaults.
  */
-export const TEMPLATE_VERSION = 14;
+export const TEMPLATE_VERSION = 15;
 
 const key = z.string().min(1).max(64);
 
@@ -200,7 +202,10 @@ const templateHabit = z.object({
 	streakRule: streakRuleForm.nullable().default(null),
 	minimumCounts: z.boolean().default(true),
 	levels: levelsForm.nullable().default(null),
-	quickDone: z.boolean().default(false),
+	/** Version 15: Today's button (src/lib/log/usual.ts); null is the usual. */
+	logButton: z.enum(LOG_BUTTONS).nullable().default(null),
+	/** Before version 15: Done logged the targets in one tap, now `logButton: 'target'`. */
+	quickDone: z.boolean().optional(),
 	/** Version 5: the author had a reminder on. Imports offer to turn it on; it starts off otherwise. */
 	remind: z.boolean().default(false),
 	/** Version 5: whether a due day left unlogged counts as missed, or is ignored. */
@@ -240,7 +245,7 @@ export type TemplateChild = z.infer<typeof templateChild>;
 
 export const templateFile = z.object({
 	format: z.literal(TEMPLATE_FORMAT),
-	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14)]),
+	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15)]),
 	name: z.string().min(1).max(120),
 	/** Version 4: a view template this habit works well with (e.g. "gym"). Only ever offered, never applied by itself. */
 	view: z.string().max(32).nullable().default(null),
@@ -389,7 +394,7 @@ export function toTemplate(
 		streakRule: h.streakRule,
 		minimumCounts: h.minimumCounts,
 		levels: h.levels.enabled ? h.levels : null,
-		quickDone: h.quickDone,
+		logButton: h.logButton,
 		remind: h.remind && !share.noRemind,
 		unlogged: h.unlogged ?? 'missed',
 		identities: h.identityIds.map((id) => names.identities?.get(id)).filter((x): x is string => !!x),
@@ -644,7 +649,7 @@ export function fromTemplate(
 			streakRule: th.streakRule ?? (tpl.version === 1 ? { kind: 'strict' } : { kind: 'neverTwice' }),
 			minimumCounts: th.minimumCounts,
 			levels: th.levels ?? defaultLevels(),
-			quickDone: th.quickDone,
+			logButton: th.logButton ?? (th.quickDone ? 'target' : null),
 			// Reminders are a choice for each device, so imports start with them off. The import
 			// page offers to turn on one the template suggests (`tpl.habit.remind`).
 			remind: false,
