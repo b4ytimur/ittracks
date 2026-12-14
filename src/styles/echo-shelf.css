@@ -159,18 +159,19 @@ html:has(.dock > .band.folded) {
 .dock:not(:has(> .tabbar)) > .band.folded { transform: translateY(calc(100% - var(--peek-height))); }
 .dock > .band.folded > .echo { opacity: 0; }
 /* Out of the column, centred on the dock (so on the tab pill, which the column centres), its bottom on the pill's top
-   line. Before the tab pill in the DOM, so the pill and its shadow paint over its foot. The count is ink-muted, as a
-   tab's label, and ink under the pointer. */
+   line. Before the tab pill in the DOM, so the pill and its shadow paint over its foot. The mark and the count are ink,
+   as all words on sunken are (S.2); as on a button, the edge turns ink under the pointer and while pressed. */
 .band-peek {
 	position: absolute; inset-inline: 0; inset-block-end: var(--tabs-height); margin-inline: auto;
 	inline-size: var(--peek-width); block-size: var(--peek-height);
 	display: flex; align-items: center; justify-content: center; gap: var(--space-tight); padding: 0;
-	background: var(--surface-sunken); color: var(--ink-muted);
+	background: var(--surface-sunken); color: var(--ink); /* 14.68 / 17.13:1 */
 	border: 1px solid var(--line); border-block-end: 0; border-radius: var(--radius-card) var(--radius-card) 0 0;
 	box-shadow: var(--shadow-float-mid); /* the band pill's, so it still reads as the band; its fall is under the tab pill */
 	font-size: var(--font-size-meta); line-height: 1rem;
 }
-.band-peek:hover { color: var(--ink); }
+.band-peek:active { border-color: var(--ink); }
+@media (hover: hover) { .band-peek:hover { border-color: var(--ink); } }
 .band-peek > svg { flex: none; }
 
 /* ---------- History: the earlier entries, pulled up out of the band pill as one region ---------- */
