@@ -13,12 +13,14 @@
 	 * the history open or with keyboard focus in the dock). */
 	export const TUCKED = ".dock:not(:has(:focus-visible)) > .band.tucked:not([data-mode='select'], :has(> .history:not([hidden])))";
 
-	/** The floor a menu never runs under (R2.6), where the dock comes to rest: the band pill's top while it shows,
-	 * else the tab pill's (the flush bar's), or the dock's bottom on a link-only page, else the screen's. Read from
-	 * layout, not from what is drawn, so a slide still running counts as done. */
+	/** The floor a menu never runs under (R2.6), where the dock comes to rest: the band pill's top while it shows, the
+	 * top of its tab while it is hidden, else the tab pill's (the flush bar's), or the dock's bottom on a link-only
+	 * page, else the screen's. Read from layout, not from what is drawn, so a slide still running counts as done. */
 	export function dockFloor(): number {
 		const dock = document.querySelector<HTMLElement>('.dock');
 		if (!dock) return window.innerHeight;
+		const peek = dock.querySelector<HTMLElement>(':scope > .band-peek');
+		if (peek) return peek.getBoundingClientRect().top;
 		const band = dock.querySelector<HTMLElement>(':scope > .band');
 		const bar = dock.querySelector<HTMLElement>(':scope > .tabbar');
 		const box = dock.getBoundingClientRect();
@@ -34,12 +36,13 @@
 
 <script lang="ts">
 	// The band above the tab bar: the newest change with its Undo, how many more there are, and the
-	// connection. Nothing in it goes away on a timer; it tucks under the bar while you scroll down.
+	// connection. Nothing in it goes away on a timer; it tucks under the bar while you scroll down. Hide folds it behind
+	// the bar until the next change, leaving a tab over the bar's middle that brings it back with its list open.
 	import { tick } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { canUndo } from '#lib/echo.ts';
 	import { endRest, forgotten, moreRest, rest, restText } from '#lib/rest.svelte.ts';
-	import { band, dismiss, showError, type Posted as Entry } from '#lib/toast.svelte.ts';
+	import { band, bandHidden, dismiss, hideBand, showBand, showError, type Posted as Entry } from '#lib/toast.svelte.ts';
 
 	let { status = '' }: { status?: string } = $props();
 
@@ -48,11 +51,16 @@
 	let tucked = $state(false);
 	let said = $state('');
 	let shelf = $state<HTMLElement>();
+	let peek = $state<HTMLElement>();
+	/** Hidden: folded behind the tab bar (echo-shelf.css .folded). Select and a rest clock always show the band. */
+	const folded = $derived(bandHidden() && !band.select && !rest.now);
 	/**
 	 * Where focus lands when the place a change was made is gone (a rename's box, a row that moved): the band while it
-	 * shows something, else the page's heading, never the empty band under the tab bar where focus can't be seen.
+	 * shows something, its tab while it is hidden, else the page's heading, never the empty band under the tab bar
+	 * where focus can't be seen.
 	 */
 	const landing = (): HTMLElement | null => {
+		if (folded && peek) return peek;
 		if (shelf && (band.entries.length || rest.now)) {
 			tucked = false;
 			return shelf;
@@ -73,6 +81,30 @@
 	$effect(() => {
 		if (band.note) said = band.note.text;
 	});
+	// Being offline or having changes waiting is news too: when that starts, a hidden band shows.
+	let hadStatus = false;
+	$effect(() => {
+		if (status && !hadStatus) showBand();
+		hadStatus = !!status;
+	});
+
+	// Hide: the list closes, the band folds, and focus goes to the tab that brings it back.
+	async function hide() {
+		open = false;
+		hideBand();
+		await tick();
+		peek?.focus();
+	}
+	// The tab: the band comes back, then its list opens once the band has risen (at once under reduced motion), and
+	// focus goes to the band, which reads the newest line.
+	async function unfold() {
+		showBand();
+		await tick();
+		shelf?.focus();
+		const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const rise = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--duration-settle')) || 0;
+		setTimeout(() => (open = band.entries.length > 1), still ? 0 : rise);
+	}
 
 	// The rest clock. It ticks only while there is one, and is silent: it buzzes once when it ends.
 	let at = $state(Date.now());
@@ -96,6 +128,7 @@
 	// menus re-place on the new floor.
 	$effect(() => {
 		void (tucked && !rest.now);
+		void folded;
 		sendFloor();
 	});
 
@@ -149,7 +182,7 @@
 	{:else if canUndo(e)}<button type="button" class="small echo-act" aria-label="Undo: {e.text}" onclick={() => act(e)}>Undo</button>{/if}
 {/snippet}
 
-<div class="band focus-inset" tabindex="-1" bind:this={shelf} class:tucked={tucked && !rest.now} class:clocked={rest.now && !band.select} data-mode={band.select ? 'select' : 'use'}>
+<div class="band focus-inset" tabindex="-1" bind:this={shelf} class:tucked={tucked && !rest.now && !folded} class:folded class:clocked={rest.now && !band.select} data-mode={band.select ? 'select' : 'use'}>
 	<p class="vh" role="status">{said}</p>
 	{#if rest.now && !band.select}
 		<div class="clock" role="group" aria-label={rest.now.name ?? 'Rest'}>
@@ -170,7 +203,7 @@
 		{/if}
 		{@render band.select()}
 	{:else if first || status}
-		<div class="echo focus-inset">
+		<div class="echo focus-inset" inert={folded}>
 			<span class="echo-text">{[first?.text, status].filter(Boolean).join(' · ')}</span>
 			{#if first}
 				<!-- A new line has new buttons: a pressed Undo goes with its entry, so a second press can't undo the one under it. -->
@@ -182,6 +215,7 @@
 							>{band.entries.length - 1} more</button
 						>
 					{/if}
+					<button type="button" class="small quiet echo-hide" aria-label="Hide the changes" onclick={hide}>Hide</button>
 				</span>
 				{/key}
 			{/if}
@@ -193,6 +227,15 @@
 		{/each}
 	</ol>
 </div>
+{#if folded}
+	{@const n = band.entries.length}
+	<!-- The tab over the bar's middle while the band is hidden: behind the tab pill, so only its top shows. -->
+	<button type="button" class="band-peek focus-inset" bind:this={peek} aria-label="Show {n} {n === 1 ? 'change' : 'changes'}" onclick={unfold}
+		><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+			><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></svg
+		><span class="num">{n}</span></button
+	>
+{/if}
 
 <style>
 	.clocked {

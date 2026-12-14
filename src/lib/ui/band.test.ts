@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { refocus, TUCKED } from './Band.svelte';
-import { band, keepBand, showToast, undoWith } from '#lib/toast.svelte.ts';
+import { band, bandHidden, dismiss, hideBand, keepBand, showBand, showToast, undoWith } from '#lib/toast.svelte.ts';
 
 // A page whose focus moves to whatever takes it; `takes: false` is a place that is inert or hidden.
 const page = () => {
@@ -84,6 +84,56 @@ describe('the band is kept for the account across a reload', () => {
 		expect(band.entries.map((e) => e.text)).toEqual(['Renamed to “Walk”.']);
 		expect(band.entries[0].replay).toEqual([{ action: '/habits?/rename', fields: { id: 'h1', name: 'Run' } }]);
 		expect(typeof band.entries[0].undo).toBe('function');
+	});
+});
+
+describe('Hide keeps the band hidden until the next change', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		band.entries = [];
+		band.hidden = 0;
+	});
+	it('hides the newest change, through a reload, and a newer change shows it again', () => {
+		const store = new Map<string, string>();
+		(globalThis as { localStorage?: unknown }).localStorage = {
+			getItem: (k: string) => store.get(k) ?? null,
+			setItem: (k: string, v: string) => void store.set(k, v),
+			removeItem: (k: string) => void store.delete(k)
+		};
+		vi.useFakeTimers();
+		vi.setSystemTime(1_000);
+		keepBand('acct-hide');
+		showToast('Renamed to “Walk”.', undoWith('/habits?/rename', { id: 'h1', name: 'Run' }));
+		vi.setSystemTime(2_000);
+		showToast('Logged Water.', undoWith('/log?/undo', { id: 'l1' }));
+		expect(bandHidden()).toBe(false);
+		hideBand();
+		expect(bandHidden()).toBe(true);
+		expect(store.get('ittracks:band:acct-hide:hidden')).toBe('2000');
+		// A reload reads it back with the entries.
+		band.entries = [];
+		band.hidden = 0;
+		keepBand('acct-other');
+		keepBand('acct-hide');
+		expect(band.entries.map((e) => e.text)).toEqual(['Logged Water.', 'Renamed to “Walk”.']);
+		expect(bandHidden()).toBe(true);
+		// The newest going (taken back on its row) is no new change: it stays hidden, with the one before.
+		dismiss(band.entries[0].id);
+		expect(bandHidden()).toBe(true);
+		// A new change shows it.
+		vi.setSystemTime(3_000);
+		showToast('Logged Stretch.');
+		expect(bandHidden()).toBe(false);
+		// The tab's press clears it, and so does the store.
+		hideBand();
+		showBand();
+		expect(bandHidden()).toBe(false);
+		expect(store.has('ittracks:band:acct-hide:hidden')).toBe(false);
+	});
+	it('has nothing to hide with no change', () => {
+		hideBand();
+		expect(band.hidden).toBe(0);
+		expect(bandHidden()).toBe(false);
 	});
 });
 

@@ -1,16 +1,19 @@
 /* EchoShelf: the dock (EL.12, shape B): the tab pill, and the band pill above it that names every change; UndoToast is retired (N.5).
    Owns .dock (the fixed column that holds both and draws nothing), .tabbar (the tab pill, the row its Tab links sit in),
-   .band (the band pill, and its .tucked state), .echo (the band's line and its parts .echo-*), .history.
+   .band (the band pill, and its .tucked and .folded states), .echo (the band's line and its parts .echo-*), .history,
+   .band-peek (the tab left over the tab pill's middle while the band is hidden).
    Markup: <div class="dock">                                         ← no landmark: the band is no part of the navigation (L2)
              <div class="band" data-mode="use|select">              ← always rendered: it holds the one live region
                <p class="vh" role="status" id="echo-status">newest text</p>   ← never re-keyed; empty while idle
                {#if line}  ← an entry, or offline / syncing / an error; with no line the band draws nothing (idle)
                <div class="echo focus-inset" tabindex="-1" role="group" aria-labelledby="echo-status">   ← named by the region, so focus here reads the line
                  .echo-text.label[aria-hidden][id]
-                 [span.echo-acts: [button.quiet.echo-more "3 earlier<span.vh> changes</span>"] [button.small.echo-act[id][aria-labelledby="own-id text-id"]]] </div>
+                 [span.echo-acts: [button.quiet.echo-more "3 earlier<span.vh> changes</span>"] [button.small.echo-act[id][aria-labelledby="own-id text-id"]]
+                   button.quiet.echo-hide "Hide"] </div>
                <ol class="history" id="…" hidden> <li> .echo-text.label[id] [button.small.echo-act[aria-labelledby]] </li> … </ol>
                {/if}
              </div>
+             {#if hidden} <button class="band-peek focus-inset" aria-label="Show 4 changes"> svg + span.num "4" </button> {/if}
              <nav class="tabbar" aria-label="Main">                ← not on link-only pages, which have no tabs
                <a class="tab label" href="/" data-reserve="Today" aria-current="page">Today</a> …
              </nav>
@@ -18,6 +21,9 @@
    In select mode SelectionBar's .selbar takes the place of .echo; the status <p> stays, so changes are still announced.
    .tucked: Band's scroll listener adds it on scroll down and drops it on scroll up, after 900ms at rest and on
    every new line. The CSS below refuses it in select mode, with the history open and with keyboard focus in the dock.
+   .folded: Hide on the line sets it (band.hidden) and keeps it, through scrolling and from page to page, until the
+   next change, the next offline or waiting notice, or the tab's press; never in select mode or under a rest clock.
+   The layout's observer also writes the tab pill's height to --tabs-height, which places the tab and the reserve.
    The dock is a column, band pill over tab pill, so the layout's one ResizeObserver observes the dock and writes its
    height to --tabbar-height on <html>; the reserve below takes it. Tucking is a transform, so it never changes the
    band's box: the observer never sees it, and the reserve keeps the band while it is tucked.
@@ -44,8 +50,16 @@ html:has(.dock) {
 	--dock-gap: calc(var(--space-inline) + var(--space-tight)); /* the 3 pitches between the pills (2a #28), as Notice writes its 12 */
 	--dock-bottom: calc(var(--space-group) + env(safe-area-inset-bottom)); /* the dock over the bottom edge; 0 where the bar is flush */
 	--tabbar-height: 0px; /* until the layout's observer measures the dock: its inline style on <html> wins */
+	--tabs-height: 0px; /* the tab pill's (the flush bar's) height, from the same observer; 0 on a link-only page */
+	--peek-width: 4.5rem; /* the hidden band's tab: 72 by 28, as wide as Undo and its gaps, a target-min and a pitch tall */
+	--peek-height: 1.75rem;
 	--tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--band-height) + var(--dock-gap) + var(--dock-bottom)), calc(var(--tabbar-height) + var(--dock-bottom) + var(--space-section)));
 	scroll-padding-bottom: var(--tabbar-clear);
+}
+
+/* Hidden, the band reserves no line of its own: only the tab over the tab pill, so the page's end can scroll lower. */
+html:has(.dock > .band.folded) {
+	--tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--peek-height) + var(--dock-bottom)), calc(var(--tabs-height) + var(--peek-height) + var(--dock-bottom) + var(--space-section)));
 }
 
 /* ---------- The dock: a centred column, the band pill 3 pitches over the tab pill ---------- */
@@ -127,9 +141,37 @@ html:has(.dock) {
 .echo-text + :is(.echo-acts, .echo-act) { margin-inline-start: auto; }
 /* Undo and Retry: Button's small (surface-raised, line-control edge 4.03:1 on light sunken) in accent text. */
 .echo-act { flex: none; color: var(--accent-ink); }
-.echo-more { flex: none; } /* Button's quiet: accent text, no edge (5.75:1 on light sunken) */
+.echo-more, .echo-hide { flex: none; } /* Button's quiet: accent text, no edge (5.75:1 on light sunken) */
 /* Their areas meet in the 8px between them at every pointer, so this ::before takes the place of Button's centred one. */
-.echo-act::before, .echo-more::before { content: ''; position: absolute; inset: 0 calc(var(--space-inline) / -2); }
+.echo-act::before, .echo-more::before, .echo-hide::before { content: ''; position: absolute; inset: 0 calc(var(--space-inline) / -2); }
+
+/* ---------- Hidden: the band folds behind the tab pill, and a tab peeks over its middle ---------- */
+/* Hide slides the pill down as the tuck does, and its sides close in on the middle while it goes: it stops with its
+   top a tab's height over the tab pill's top line, and the clip keeps only that tab, square where it meets the pill.
+   A transform and a clip, so its box (and the dock's) stay; the reserve drops by the rule above. The line goes at
+   once and is inert, so Tab never lands on a hidden Undo; the live region stays. Then the tab itself (.band-peek)
+   fades in over the same place, drawn with its own edge, and takes the press. On a link-only page there is no tab
+   pill, so the pill comes down only its height less the tab's. */
+.dock > .band.folded {
+	transform: translateY(calc(100% + var(--dock-gap) - var(--peek-height)));
+	clip-path: inset(0 calc(50% - var(--peek-width) / 2) calc(100% - var(--peek-height)) round var(--radius-card) var(--radius-card) 0 0);
+}
+.dock:not(:has(> .tabbar)) > .band.folded { transform: translateY(calc(100% - var(--peek-height))); }
+.dock > .band.folded > .echo { opacity: 0; }
+/* Out of the column, centred on the dock (so on the tab pill, which the column centres), its bottom on the pill's top
+   line. Before the tab pill in the DOM, so the pill and its shadow paint over its foot. The count is ink-muted, as a
+   tab's label, and ink under the pointer. */
+.band-peek {
+	position: absolute; inset-inline: 0; inset-block-end: var(--tabs-height); margin-inline: auto;
+	inline-size: var(--peek-width); block-size: var(--peek-height);
+	display: flex; align-items: center; justify-content: center; gap: var(--space-tight); padding: 0;
+	background: var(--surface-sunken); color: var(--ink-muted);
+	border: 1px solid var(--line); border-block-end: 0; border-radius: var(--radius-card) var(--radius-card) 0 0;
+	box-shadow: var(--shadow-float-mid); /* the band pill's, so it still reads as the band; its fall is under the tab pill */
+	font-size: var(--font-size-meta); line-height: 1rem;
+}
+.band-peek:hover { color: var(--ink); }
+.band-peek > svg { flex: none; }
 
 /* ---------- History: the earlier entries, pulled up out of the band pill as one region ---------- */
 /* Open, the pill widens to its cap and squares its top corners, and the panel stands on it at the same width:
@@ -181,16 +223,22 @@ html:has(.dock) {
 	html:has(.dock) { --tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--target-touch) + var(--dock-gap) + var(--dock-bottom)), calc(var(--tabbar-height) + var(--dock-bottom) + var(--space-section))); }
 	.dock .band, .dock .history > li { min-height: var(--target-touch); }
 	.echo { min-height: calc(var(--target-touch) - 2 * var(--space-tight)); }
-	.echo-act::before, .echo-more::before { inset-block: calc((var(--target-min) - var(--target-touch)) / 2); }
+	.echo-act::before, .echo-more::before, .echo-hide::before { inset-block: calc((var(--target-min) - var(--target-touch)) / 2); }
+	/* The tab's area grows up only: under it is the tab pill. */
+	.band-peek::before { content: ''; position: absolute; inset: calc(var(--peek-height) - var(--target-touch)) 0 0; }
 }
 
 /* ---------- Motion (F.12): nothing times out ---------- */
 @media (prefers-reduced-motion: no-preference) {
-	/* the tuck and its return: one slide on the settle clock (instant under reduced motion) */
+	/* the tuck and its return: one slide on the settle clock (instant under reduced motion); the fold is the same slide */
 	.dock .band { transition: transform var(--duration-settle) var(--ease-settle), clip-path var(--duration-settle) var(--ease-settle); }
+	/* the line fades as the band folds, and back as it rises; the tab fades in once the fold has settled */
+	.dock .band > .echo { transition: opacity var(--duration-quick) var(--ease-standard); }
+	.band-peek { animation: peek-in var(--duration-quick) var(--ease-standard) var(--duration-settle) both; }
 }
+@keyframes peek-in { from { opacity: 0; } }
 
 /* ---------- Forced colours: the fills and shadows vanish, so each pill is drawn by its edge ---------- */
 @media (forced-colors: active) {
-	.tabbar, .band, .history { border-color: CanvasText; }
+	.tabbar, .band, .history, .band-peek { border-color: CanvasText; }
 }
