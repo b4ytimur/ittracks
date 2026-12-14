@@ -165,17 +165,12 @@ it('the grain tiles stay under their alpha caps', () => {
 // (k) Contrast on the ground (EL.10): a figure "on the page" is taken at the ground's worst pixel, a dot's centre over
 // the grain at its strongest, composited from the tokens. Text tokens reach 4.5 there and edge tokens 3, in each
 // theme; edges reach 3 on raised, sunken and lifted under the card's grain too. In light every layer darkens the page
-// toward the words, and the vignette's corner adds its full alpha: ink-muted and every edge must hold under it as
-// well. In dark the vignette only darkens, away from the light words, so the dots and the grain are the worst.
+// toward the words, and the vignette's corner adds its full alpha: every word and edge must hold under it as well.
+// In dark the vignette only darkens, away from the light words, so the dots and the grain are the worst.
 const TEXT = ['--ink', '--ink-muted', '--accent-ink', '--danger', '--warn'];
 const EDGES = ['--line-control', '--focus-ring', '--line-good'];
-const UNDER_VIGNETTE: Record<string, string> = {
-	'light --danger': 'danger text dips to 4.30 in the vignette corners (4.5 wherever it is under .04); kept as drawn until the owner says otherwise',
-	'light --accent-ink': 'accent-ink text dips to 4.45 in the vignette corners (4.5 wherever it is under .063); kept as drawn until the owner says otherwise'
-};
 it('words reach 4.5 and edges 3 at the ground’s worst pixel', () => {
 	const short: string[] = [];
-	const used = new Set<string>();
 	for (const dark of [false, true]) {
 		const theme = dark ? 'dark' : 'light';
 		const dots = stopOf('--ground-dots', dark);
@@ -191,10 +186,7 @@ it('words reach 4.5 and edges 3 at the ground’s worst pixel', () => {
 			for (const name of [...TEXT, ...EDGES]) {
 				const need = TEXT.includes(name) ? 4.5 : 3;
 				const got = ratio(colourOf(name, dark), ground);
-				if (got >= need) continue;
-				const key = `${theme} ${name}`;
-				if (where === 'under the vignette' && key in UNDER_VIGNETTE) used.add(key);
-				else short.push(`${theme} ${name} ${got.toFixed(2)} at the ${where} (needs ${need})`);
+				if (got < need) short.push(`${theme} ${name} ${got.toFixed(2)} at the ${where} (needs ${need})`);
 			}
 		const matte = grainOf('--surface-grain', dark);
 		for (const surface of ['--surface-raised', '--surface-sunken', '--surface-lifted']) {
@@ -206,5 +198,4 @@ it('words reach 4.5 and edges 3 at the ground’s worst pixel', () => {
 		}
 	}
 	expect(short).toEqual([]);
-	expect(Object.keys(UNDER_VIGNETTE).filter((k) => !used.has(k)), 'an entry that holds is stale').toEqual([]);
 });

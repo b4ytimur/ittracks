@@ -127,7 +127,7 @@ html:has(.dock) {
 .echo-text + :is(.echo-acts, .echo-act) { margin-inline-start: auto; }
 /* Undo and Retry: Button's small (surface-raised, line-control edge 4.03:1 on light sunken) in accent text. */
 .echo-act { flex: none; color: var(--accent-ink); }
-.echo-more { flex: none; } /* Button's quiet: accent text, no edge (5.63:1 on light sunken) */
+.echo-more { flex: none; } /* Button's quiet: accent text, no edge (5.75:1 on light sunken) */
 /* Their areas meet in the 8px between them at every pointer, so this ::before takes the place of Button's centred one. */
 .echo-act::before, .echo-more::before { content: ''; position: absolute; inset: 0 calc(var(--space-inline) / -2); }
 
