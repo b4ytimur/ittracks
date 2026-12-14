@@ -19,7 +19,8 @@
 	export function dockFloor(): number {
 		const dock = document.querySelector<HTMLElement>('.dock');
 		if (!dock) return window.innerHeight;
-		const peek = dock.querySelector<HTMLElement>(':scope > .band-peek');
+		// Only while the band is folded: as it unfolds, the tab is still fading out over a band that shows.
+		const peek = dock.querySelector<HTMLElement>(':scope > .band.folded ~ .band-peek');
 		if (peek) return peek.getBoundingClientRect().top;
 		const band = dock.querySelector<HTMLElement>(':scope > .band');
 		const bar = dock.querySelector<HTMLElement>(':scope > .tabbar');
@@ -37,8 +38,9 @@
 <script lang="ts">
 	// The band above the tab bar: the newest change with its Undo, how many more there are, and the
 	// connection. Nothing in it goes away on a timer; it tucks under the bar while you scroll down. Hide folds it behind
-	// the bar until the next change, leaving a tab over the bar's middle that brings it back with its list open.
+	// the bar until the next change, leaving a tab over the bar's middle that brings it back.
 	import { tick } from 'svelte';
+	import { fade } from 'svelte/transition';
 	import { refreshAll } from '$app/navigation';
 	import { canUndo } from '#lib/echo.ts';
 	import { endRest, forgotten, moreRest, rest, restText } from '#lib/rest.svelte.ts';
@@ -95,16 +97,18 @@
 		await tick();
 		peek?.focus();
 	}
-	// The tab: the band comes back, then its list opens once the band has risen (at once under reduced motion), and
-	// focus goes to the band, which reads the newest line.
+	// The tab: the band grows back out of it to its own line (its history stays shut: the count opens it), and focus
+	// goes to the band, which reads the newest line. Not tucked, even if the page moved a moment ago.
 	async function unfold() {
+		tucked = false;
 		showBand();
 		await tick();
 		shelf?.focus();
-		const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-		const rise = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--duration-settle')) || 0;
-		setTimeout(() => (open = band.entries.length > 1), still ? 0 : rise);
 	}
+	// The tab fades as the band grows from under it, gone by the time the band is full width: half of duration-quick,
+	// at once under reduced motion.
+	const fading = () =>
+		matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--duration-quick')) || 0) / 2;
 
 	// The rest clock. It ticks only while there is one, and is silent: it buzzes once when it ends.
 	let at = $state(Date.now());
@@ -230,7 +234,7 @@
 {#if folded}
 	{@const n = band.entries.length}
 	<!-- The tab over the bar's middle while the band is hidden: behind the tab pill, so only its top shows. -->
-	<button type="button" class="band-peek focus-inset" bind:this={peek} aria-label="Show {n} {n === 1 ? 'change' : 'changes'}" onclick={unfold}
+	<button type="button" class="band-peek focus-inset" bind:this={peek} out:fade={{ duration: fading() }} aria-label="Show {n} {n === 1 ? 'change' : 'changes'}" onclick={unfold}
 		><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
 			><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></svg
 		><span class="num">{n}</span></button
