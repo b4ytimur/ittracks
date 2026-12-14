@@ -266,4 +266,39 @@ const TOPICS = {
 export type GuideTopic = keyof typeof TOPICS;
 export const GUIDE_TOPICS = Object.keys(TOPICS) as [GuideTopic, ...GuideTopic[]];
 
-export const setupGuide = (topic: GuideTopic = 'overview') => ({ topic, ...TOPICS[topic]() });
+/**
+ * A format's pattern written once, under `formats`, instead of on every field that has it (a
+ * UUID's is 150 characters and the habit form has dozens of ids). Only patterns that repeat move;
+ * a field whose pattern differs from the one listed keeps its own.
+ */
+export function patternsOnce<T>(topic: T): T & { formats?: Record<string, string> } {
+	const seen = new Map<string, number>();
+	const each = (v: unknown, fn: (o: Record<string, unknown>) => void) => {
+		if (Array.isArray(v)) v.forEach((x) => each(x, fn));
+		else if (v && typeof v === 'object') {
+			fn(v as Record<string, unknown>);
+			Object.values(v).forEach((x) => each(x, fn));
+		}
+	};
+	const key = (o: Record<string, unknown>) => (typeof o.format === 'string' && typeof o.pattern === 'string' ? `${o.format}\n${o.pattern}` : null);
+	each(topic, (o) => {
+		const k = key(o);
+		if (k) seen.set(k, (seen.get(k) ?? 0) + 1);
+	});
+	const formats: Record<string, string> = {};
+	for (const [k, n] of seen) {
+		const [f, pattern] = k.split('\n');
+		if (n > 1 && !(f in formats)) formats[f] = pattern;
+	}
+	if (!Object.keys(formats).length) return topic as T & { formats?: Record<string, string> };
+	const walk = (v: unknown): unknown => {
+		if (Array.isArray(v)) return v.map(walk);
+		if (!v || typeof v !== 'object') return v;
+		const o = v as Record<string, unknown>;
+		const moved = typeof o.format === 'string' && formats[o.format] === o.pattern;
+		return Object.fromEntries(Object.entries(o).flatMap(([k, x]) => (moved && k === 'pattern' ? [] : [[k, walk(x)]])));
+	};
+	return { ...(walk(topic) as T), formats: { about: 'Every string field with one of these formats is checked against its pattern, written here once.', ...formats } };
+}
+
+export const setupGuide = (topic: GuideTopic = 'overview') => patternsOnce({ topic, ...TOPICS[topic]() });

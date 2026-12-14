@@ -12,7 +12,7 @@ import { addSlip, logDone, logSkip, logTask, logUndo, logValue, removeSlip, resi
 import { logPlan } from './plan';
 import { logMany, logManyInput } from './log-batch';
 import { answered, restoreLogs } from './day-copies';
-import { describe, getRecord, habitSummary, listLogs, listValues, searchNotes, today } from './read';
+import { describeFor, getRecord, habitSummary, listLogs, listValues, searchNotes, today } from './read';
 import { analysisOptions, correlation, series } from './analysis';
 import { statsCompare, statsDescribe, statsGroups, statsTrend } from './statistics';
 import { listEvents, EVENT_TYPES } from './events';
@@ -88,9 +88,12 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'read',
 		title: 'Describe the data',
 		description:
-			'Start here. Lists every habit (schedule, Variants, the Tasks each uses and their targets, totals of done, missed and skipped days, and unlogged: whether a due day nobody logged counts as missed or is ignored; an ignoring habit\'s totals.unlogged counts those days), every Task with its fields (id, type, unit, per set or once per log, choice options and scores), Areas, custom measures, the date range of the data, and what this key may see. Ids from here make every other call exact.',
-		input: z.object({}),
-		run: (a) => describe(a)
+			'Start here. Lists every habit (schedule, Variants, the Tasks each uses and their targets, totals of done, missed and skipped days, and unlogged: whether a due day nobody logged counts as missed or is ignored; an ignoring habit\'s totals.unlogged counts those days), every Task with its fields (id, type, unit, per set or once per log, choice options and scores), Areas, custom measures, the date range of the data, and what this key may see. Ids from here make every other call exact. Archived habits (and archived Tasks no listed habit uses) are left out and counted in leftOut unless archived: true. compact: true gives ids and names only (Variants list Task names, each field is one line), for a first look.',
+		input: z.object({
+			archived: z.boolean().optional().describe('Also list archived habits and Tasks. Default false.'),
+			compact: z.boolean().optional().describe('Ids and names only: no targets, sets, phases, tags or option ids. Default false.')
+		}),
+		run: (a, i) => describeFor(a, i)
 	}),
 	def({
 		name: 'analysis_options',

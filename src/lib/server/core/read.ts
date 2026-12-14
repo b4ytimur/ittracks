@@ -79,14 +79,37 @@ const metricUnit = (m: { unit: string | null; type: string }) => (m.unit && m.un
 
 // ---------- describe ----------
 
+/** The Tasks these Slots use, and every Task inside those, to any depth. */
+function insideOf(slots: { taskId: string | null }[], parts: { taskId: string; childTaskId: string }[]) {
+	const used = new Set(slots.map((x) => x.taskId).filter((x): x is string => !!x));
+	for (let grew = true; grew; ) {
+		grew = false;
+		for (const p of parts)
+			if (used.has(p.taskId) && !used.has(p.childTaskId)) {
+				used.add(p.childTaskId);
+				grew = true;
+			}
+	}
+	return used;
+}
+
+export interface DescribeOptions {
+	/** Archived habits, and archived Tasks no shown habit uses. Off for the describe action; internal callers see everything. */
+	archived?: boolean;
+	/** Names and ids instead of every detail: Variants list their Tasks by name, fields read as one line each. */
+	compact?: boolean;
+}
+
 /** What there is to ask about: habits, Tasks and their fields with units, Areas, tags, and the data's date range. */
-export function describe(actor: Actor) {
+export function describe(actor: Actor, opts: DescribeOptions = { archived: true }) {
 	requireScope(actor, 'read');
 	const s = getSettings(actor.accountId);
 	const today = userToday(actor.accountId, actor.tz);
 	// Days nobody logged are written as misses first, as Today and habit_summary do, so the totals agree.
 	settleAll(actor.accountId, today);
 	const habits = visibleHabits(actor, { archived: true });
+	// Archived habits stay in `habits` for names (the routine a habit follows); `shown` is what is listed.
+	const shown = opts.archived ? habits : habits.filter((h) => !h.archived);
 	const ids = habits.map((h) => h.id);
 	const variants = ids.length ? db.select().from(variant).where(and(inArray(variant.habitId, ids), eq(variant.archived, false))).orderBy(asc(variant.sortOrder)).all() : [];
 	const slotRows = variants.length
@@ -107,16 +130,11 @@ export function describe(actor: Actor) {
 		.all()
 		.map((r) => r.p);
 	// A key limited to some habits sees only the Tasks those habits use, and what is inside them.
-	const used = new Set(slotRows.map((x) => x.taskId).filter((x): x is string => !!x));
-	for (let grew = true; grew; ) {
-		grew = false;
-		for (const p of allParts)
-			if (used.has(p.taskId) && !used.has(p.childTaskId)) {
-				used.add(p.childTaskId);
-				grew = true;
-			}
-	}
-	const tasks = actor.habitIds ? allTasks.filter((t) => used.has(t.id) || (t.parentTaskId && used.has(t.parentTaskId))) : allTasks;
+	const used = insideOf(slotRows, allParts);
+	const visible = actor.habitIds ? allTasks.filter((t) => used.has(t.id) || (t.parentTaskId && used.has(t.parentTaskId))) : allTasks;
+	// Without archived: an archived Task stays only while a listed habit uses it (or a Task it uses holds it).
+	const usedByShown = opts.archived ? used : insideOf(slotRows.filter((x) => shown.some((h) => variants.some((v) => v.id === x.variantId && v.habitId === h.id))), allParts);
+	const tasks = opts.archived ? visible : visible.filter((t) => !t.archived || usedByShown.has(t.id) || (t.parentTaskId && usedByShown.has(t.parentTaskId)));
 	const taskIds = tasks.map((t) => t.id);
 	const metrics = taskIds.length ? db.select().from(metric).where(inArray(metric.taskId, taskIds)).orderBy(asc(metric.sortOrder)).all() : [];
 	const tags = taskIds.length
@@ -145,7 +163,10 @@ export function describe(actor: Actor) {
 		data: { firstDay: dates[0] ?? null, lastDay: dates.at(-1) ?? null },
 		access: { scopes: [...actor.scopes], allHabits: !actor.habitIds },
 		privacy: actor.scopes.has('notes') ? 'Notes, journal entries and text fields are included.' : 'Notes, journal entries and text field values are left out (this key has no notes access).',
-		habits: habits.map((h) => {
+		...(habits.length > shown.length || visible.length > tasks.length
+			? { leftOut: { archivedHabits: habits.length - shown.length, archivedTasks: visible.length - tasks.length, note: 'Archived and not listed: send archived: true to see them.' } }
+			: {}),
+		habits: shown.map((h) => {
 			const mine = counts.filter((c) => c.habitId === h.id);
 			const n = (st: string) => mine.filter((c) => c.status === st).length;
 			return {
@@ -175,11 +196,11 @@ export function describe(actor: Actor) {
 				// The feelings a slip can be logged with (log_slip takes one by name or id).
 				...(h.direction === 'break' ? { feelings: activeOptions(h.triggers).map((o) => ({ id: o.id, name: o.name })) } : {}),
 				// A group's days are worked out from the habits inside it; it can't be logged itself.
-				...(isGroup(h.schedule as Schedule | null) ? { group: { inside: habits.filter((x) => x.parentId === h.id).map((x) => x.name) } } : {}),
+				...(isGroup(h.schedule as Schedule | null) ? { group: { inside: shown.filter((x) => x.parentId === h.id).map((x) => x.name) } } : {}),
 				// A routine has days of its own; on them it is judged from the habits inside, and log_done
 				// or skip on it marks them.
-				...(!isGroup(h.schedule as Schedule | null) && habits.some((x) => x.parentId === h.id && x.direction === 'build')
-					? { routine: { inside: habits.filter((x) => x.parentId === h.id).map((x) => x.name), rule: groupRuleText(rollupRuleOf(h.schedule as Schedule)) } }
+				...(!isGroup(h.schedule as Schedule | null) && shown.some((x) => x.parentId === h.id && x.direction === 'build')
+					? { routine: { inside: shown.filter((x) => x.parentId === h.id).map((x) => x.name), rule: groupRuleText(rollupRuleOf(h.schedule as Schedule)) } }
 					: {}),
 				...(h.parentId ? { inGroup: habits.find((x) => x.id === h.parentId)?.name ?? null } : {}),
 				// A tracker keeps what is logged (weight, mood): nothing is done or missed, and it has no streak.
@@ -269,6 +290,57 @@ export function describe(actor: Actor) {
 		})),
 		areas: areas.map((a) => a.name),
 		customMeasures: getStats(actor.accountId).measures.map((m) => ({ id: perLogOf(m), name: m.name, formula: m.formula, unit: m.unit }))
+	};
+}
+
+export type Described = ReturnType<typeof describe>;
+
+/** The describe action: archived things left out unless asked for, and the short shape on request. */
+export function describeFor(actor: Actor, input: { archived?: boolean; compact?: boolean }) {
+	const d = describe(actor, { archived: input.archived ?? false });
+	return input.compact ? compactOf(d) : d;
+}
+
+/** One line for a field: its name, type, unit, per set, and a choice's options. */
+const fieldLine = (f: Described['tasks'][number]['fields'][number]) =>
+	`${f.name} (${[
+		f.type === 'choice' && 'options' in f && f.options ? `choice: ${f.options.filter((o) => !('archived' in o && o.archived)).map((o) => o.name).join(' | ')}` : f.type,
+		f.unit,
+		f.perSet ? 'per set' : null,
+		'archived' in f && f.archived ? 'archived' : null
+	]
+		.filter(Boolean)
+		.join(', ')})`;
+
+/** describe with ids and names only: no targets, phases, tags or option ids. Log tools take these names. */
+export function compactOf(d: Described) {
+	return {
+		...d,
+		compact: 'Short form: send compact: false (or leave it out) for targets, sets, phases, option ids and tags.',
+		habits: d.habits.map((h) => ({
+			id: h.id,
+			name: h.name,
+			direction: h.direction,
+			...(h.area ? { area: h.area } : {}),
+			...(h.archived ? { archived: true } : {}),
+			schedule: h.schedule,
+			...('feelings' in h && h.feelings ? { feelings: h.feelings.map((f) => f.name) } : {}),
+			...('group' in h && h.group ? { group: h.group } : {}),
+			...('routine' in h && h.routine ? { routine: h.routine } : {}),
+			...('inGroup' in h && h.inGroup ? { inGroup: h.inGroup } : {}),
+			...('tracker' in h && h.tracker ? { tracker: true } : {}),
+			...('unlogged' in h && h.unlogged ? { unlogged: h.unlogged } : {}),
+			variants: h.variants.map((v) => ({ id: v.id, name: v.name, tasks: v.tasks.map((t) => t.task ?? (t.autoFilled ? 'auto-filled' : null)) })),
+			totals: h.totals
+		})),
+		tasks: d.tasks.map((t) => ({
+			id: t.id,
+			name: t.name,
+			...(t.parent ? { parent: t.parent } : {}),
+			...(t.archived ? { archived: true } : {}),
+			...('inside' in t && t.inside ? { inside: t.inside.map((p) => p.task) } : {}),
+			fields: t.fields.map(fieldLine)
+		}))
 	};
 }
 

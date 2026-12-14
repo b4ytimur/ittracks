@@ -24,7 +24,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 /** A server's address. Unset or empty: the ittracks app on this computer. */
 const URL_SET = (process.env.ITTRACKS_URL || '').replace(/\/+$/, '');
 const HOME = process.env.ITTRACKS_HOME || join(homedir(), '.ittracks');
@@ -36,7 +36,7 @@ const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const INSTRUCTIONS = `ittracks is the user's own habit tracker. Use these tools to answer questions about their habits and logs, to analyse them, to log things when they ask, and to set up habits with them.
 
 How to work with it:
-1. Call describe first: it lists habits, Tasks, fields (with ids, types and units) and the date range of the data.
+1. Call describe first: it lists habits, Tasks, fields (with ids, types and units) and the date range of the data. compact: true is enough for a first look; archived habits are left out unless you send archived: true.
 2. Let the server do the math. Use habit_summary for rates and streaks, series for any number over time (sums, averages, bests, volume, consistency; per day, week or month; split by habit, Task, a grouping of your tags such as muscle groups or school subjects, or weekday), and the statistics tools for questions a statistician would answer:
    - stats_describe: mean with a confidence interval, median, spread, skew, outliers and unusual days.
    - stats_trend: is it going up or down (least squares with a CI, Mann-Kendall, Sen's slope), and when did it shift.
