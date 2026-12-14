@@ -115,7 +115,7 @@ export const BULK = {
 		title: 'Change a setting',
 		description: `Set fields on every habit at once: ${Object.entries(habitBulk)
 			.map(([k, f]) => `${k} (${f.label})`)
-			.join(', ')}. Habits a setting can't apply to (a reminder needs a time) are left as they are, with the reason.`,
+			.join(', ')}. Habits a setting can't apply to (a reminder needs a time) are left as they are, with the reason. A schedule or Slots differ per habit: setup takes one edit_habit or slot change per habit, with one preview and one undo.`,
 		input: z.object({
 			set: z
 				.object(setShape)

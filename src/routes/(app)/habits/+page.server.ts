@@ -1,6 +1,6 @@
 import { listHabits } from '#lib/server/repo/habits.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
-import { getViews } from '#lib/server/settings.ts';
+import { getSettings, getViews } from '#lib/server/settings.ts';
 import { identitiesByHabit, listIdentities } from '#lib/server/repo/identities.ts';
 import { habitStats } from '#lib/engine/stats.ts';
 import { db } from '#lib/server/db/index.ts';
@@ -74,6 +74,8 @@ export const load: PageServerLoad = ({ locals, url, cookies }) => {
 			};
 		}),
 		areas: listAreas(accountId),
+		// Parts of the day, for the selection bar's cue setting.
+		ranges: getSettings(accountId).ranges.map((r) => r.name),
 		views,
 		initial,
 		/** For the bulk bar's date inputs. */

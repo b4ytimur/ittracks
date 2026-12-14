@@ -18,7 +18,7 @@ import { habitBulk, habitPast } from '#lib/rules/habit.ts';
 import { BULK, BULK_NAMES, bulkInput, buttonsFor } from '#lib/bulk/catalog.ts';
 import { askedFields, initialValues } from '#lib/bulk/fields.ts';
 import { habitForm, taskForm } from '#lib/forms.ts';
-import { saveHabit } from '../repo/habits';
+import { getHabitForm, saveHabit } from '../repo/habits';
 import { saveTask } from '../repo/tasks';
 import { moveHabit } from '../habit-actions';
 import { randomUUID } from 'node:crypto';
@@ -74,7 +74,7 @@ describe('the catalog', () => {
 		const columns = getTableColumns(habit);
 		for (const k of Object.keys(habitBulk)) {
 			expect(['display', 'recompute'], k).toContain(habitPast[k as keyof typeof habitPast].kind);
-			expect(k in columns, k).toBe(true);
+			expect(k.split('.')[0] in columns, k).toBe(true);
 		}
 		const buttons = [...buttonsFor('habit'), ...buttonsFor('task'), ...buttonsFor('day')].map((b) => b.action);
 		for (const n of BULK_NAMES) expect(buttons, n).toContain(n);
@@ -403,6 +403,52 @@ describe("set: streak rule and days you don't log", () => {
 		expect(db.select({ u: habit.unlogged }).from(habit).where(eq(habit.id, ids.water)).get()!.u).toBe('missed');
 		settleAll(me, today);
 		expect(misses()).toBe(n);
+	});
+});
+
+describe('set: Levels and the cue', () => {
+	const row = (id: string) => db.select({ cue: habit.cue, levels: habit.levels }).from(habit).where(eq(habit.id, id)).get()!;
+	const cueOf = (id: string) => getHabitForm(me, id)!.cue;
+
+	it('sets a cue time, refuses it beside a part of the day unless that is cleared too, and undo puts the whole cue back', () => {
+		const before = Object.fromEntries([ids.read, ids.walk, ids.meditate].map((h) => [h, cueOf(h)]));
+		const r = bulk({ action: { name: 'set', set: { 'cue.time': '07:30' } }, ids: [ids.read, ids.walk, ids.meditate, ids.smoke] });
+		expect(r.changes.map((c) => c.label).sort()).toEqual(['Meditate', 'Walk']);
+		expect(reasons(r)['Pick a time or a part of the day, not both']).toEqual(['Read']);
+		expect(reasons(r)['Only build habits use this']).toEqual(['Quit smoking']);
+		const a = bulk({ action: { name: 'set', set: { 'cue.time': '07:30', 'cue.range': null } }, ids: [ids.read, ids.walk, ids.meditate], apply: true });
+		expect(a.summary).toBe('Set Cue time: 07:30, Part of the day: none for 3 habits');
+		expect(cueOf(ids.read)).toEqual({ ...before[ids.read], time: '07:30', range: null });
+		expect(cueOf(ids.walk)).toEqual({ ...before[ids.walk], time: '07:30' });
+		undo(a.batch!);
+		// As the habit's form reads it: a habit with no cue at all comes back with a blank one.
+		for (const h of [ids.read, ids.walk, ids.meditate]) expect(cueOf(h)).toEqual(before[h]);
+	});
+
+	it('sets a part of the day by name, as Settings spells it', () => {
+		expect(() => bulk({ action: { name: 'set', set: { 'cue.range': 'Lunch' } }, ids: [ids.walk] })).toThrow(/no parts of the day yet|No part of the day called/);
+		saveSettings(me, { ranges: [{ name: 'Morning', start: '06:00', end: '10:00' }] });
+		expect(() => bulk({ action: { name: 'set', set: { 'cue.range': 'Lunch' } }, ids: [ids.walk] })).toThrow(/Pick one of: Morning/);
+		const a = bulk({ action: { name: 'set', set: { 'cue.range': 'morning', 'cue.time': null } }, ids: [ids.meditate], apply: true });
+		expect(row(ids.meditate).cue).toMatchObject({ time: null, range: 'Morning' });
+		undo(a.batch!);
+		expect(row(ids.meditate).cue).toMatchObject({ time: '07:00', range: null });
+	});
+
+	it('turns Levels on, and leaves off for a habit whose Slots have Minimum numbers', () => {
+		const on = bulk({ action: { name: 'set', set: { 'levels.enabled': true } }, ids: [ids.water, ids.smoke], apply: true });
+		expect(on.changes.map((c) => c.label)).toEqual(['Drink water']);
+		expect(reasons(on)['Only build habits use this']).toEqual(['Quit smoking']);
+		expect(row(ids.water).levels).toMatchObject({ enabled: true });
+		const s = db.select({ id: slot.id, targets: slot.targets }).from(slot).where(eq(slot.id, getHabitForm(me, ids.read)!.variants[0].slots[0].id)).get()!;
+		const field = Object.keys(s.targets!)[0];
+		db.update(slot).set({ minTargets: { [field]: 1 } }).where(eq(slot.id, s.id)).run();
+		const off = bulk({ action: { name: 'set', set: { 'levels.enabled': false } }, ids: [ids.read, ids.water] });
+		expect(off.changes.map((c) => c.label)).toEqual(['Drink water']);
+		expect(reasons(off)["Its Slots have Minimum or Stretch numbers: turn Levels off in the habit's editor, which takes them away"]).toEqual(['Read']);
+		db.update(slot).set({ minTargets: null }).where(eq(slot.id, s.id)).run();
+		undo(on.batch!);
+		expect(row(ids.water).levels).toMatchObject({ enabled: false });
 	});
 });
 

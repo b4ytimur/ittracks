@@ -11,11 +11,15 @@ import { areaOf } from './select';
 import { same } from './undo';
 import { plural } from './report';
 import { writeHabitFields } from './habit-fields';
+import { getSettings } from '../settings';
+import { ActionError } from '../core/actor';
+import { ownsMinimum } from '#lib/engine/levels.ts';
 import type { Run } from './types';
 
 /** A value as the preview says it: "Fitness", "on", "Grace days: 2 per week". */
 function shown(k: HabitBulkField, v: unknown, areas: { id: string; name: string }[]): string {
 	if (k === 'areaId') return v ? (areas.find((a) => a.id === v)?.name ?? '') : 'no Area';
+	if (v === null) return 'none';
 	const f = habitBulk[k];
 	if ('fields' in f && v && typeof v === 'object') {
 		const r = v as Record<string, unknown>;
@@ -27,13 +31,35 @@ function shown(k: HabitBulkField, v: unknown, areas: { id: string; name: string 
 	return typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v);
 }
 
+/** A part of the day by name, any case, as Settings spells it. */
+function rangeOf(accountId: string, ref: string): string {
+	const ranges = getSettings(accountId).ranges;
+	const r = ranges.find((x) => x.name.trim().toLowerCase() === ref.trim().toLowerCase());
+	if (!r) throw new ActionError('invalid', ranges.length ? `No part of the day called “${ref}”. Pick one of: ${ranges.map((x) => x.name).join(', ')}.` : 'There are no parts of the day yet: add them in Settings first.');
+	return r.name;
+}
+
+/**
+ * What the editor's save does besides the field that a bulk change can't do: such habits are
+ * left as they are, with the reason. Levels off takes the Slots' Minimum and Stretch numbers
+ * away (their past is versioned), so that is for the habit's editor.
+ */
+const GUARD: Partial<Record<HabitBulkField, (form: HabitForm, value: unknown) => string | null>> = {
+	'levels.enabled': (f, v) =>
+		v === false && f.variants.some((x) => x.slots.some((s) => ownsMinimum(s) || s.stretchSets != null || Object.keys(s.stretchTargets ?? {}).length))
+			? "Its Slots have Minimum or Stretch numbers: turn Levels off in the habit's editor, which takes them away"
+			: null
+};
+
 export const setFields: Run<'set'> = ({ actor, undo, report }, habits, input) => {
 	const areas = listAreas(actor.accountId);
-	// Values as stored: an Area named by the caller becomes its id.
+	// Values as stored: an Area named by the caller becomes its id, a part of the day its name as Settings spells it.
+	const stored = (k: string, v: unknown) =>
+		typeof v !== 'string' ? v : k === 'areaId' ? areaOf(actor.accountId, v) : k === 'cue.range' ? rangeOf(actor.accountId, v) : v;
 	const values = Object.fromEntries(
 		Object.entries(input.set)
 			.filter(([, v]) => v !== undefined)
-			.map(([k, v]) => [k, k === 'areaId' && typeof v === 'string' ? areaOf(actor.accountId, v) : v])
+			.map(([k, v]) => [k, stored(k, v)])
 	) as Partial<Record<HabitBulkField, unknown>>;
 	const fields = Object.keys(values) as HabitBulkField[];
 	const detail = fields.map((k) => `${habitBulk[k].label}: ${shown(k, values[k], areas)}`).join(', ');
@@ -54,12 +80,15 @@ export const setFields: Run<'set'> = ({ actor, undo, report }, habits, input) =>
 		const ctx = habitCtx(patched);
 		const refused = todo
 			.map((k) => {
-				if (same(get(checked.form, k), values[k]) && !checked.errors.some((e) => e.path === k)) return null;
-				return blocked(habitRules, patched, k as FieldPath<HabitForm>, ctx)?.reason ?? checked.errors.find((e) => e.path === k)?.reason ?? "It can't be set on this habit";
+				// An exclusive pair is reported on the field that gives way, so a value that wins (a cue time over a part of the day) is caught by `other`.
+				const clash = checked.errors.find((e) => e.path === k || e.other === k);
+				if (same(get(checked.form, k), values[k]) && !clash) return null;
+				return blocked(habitRules, patched, k as FieldPath<HabitForm>, ctx)?.reason ?? clash?.reason ?? "It can't be set on this habit";
 			})
 			.filter((r): r is string => !!r);
-		if (refused.length) {
-			report.skip(refused[0], line);
+		const guarded = todo.map((k) => GUARD[k]?.(form, values[k])).find((r) => !!r);
+		if (refused.length || guarded) {
+			report.skip(refused[0] ?? guarded!, line);
 			continue;
 		}
 		// History policies: a field past days depend on is refused once something is logged, and

@@ -184,3 +184,19 @@ describe('logs already finished', () => {
 		run('setup_undo', { undo: a.undo });
 	});
 });
+
+describe('reading one setting across habits', () => {
+	it('setup_read ref habits gives each habit the form paths asked for', () => {
+		const r = run('setup_read', { ref: 'habits', fields: ['unlogged', 'levels.enabled', 'cue.time'] });
+		const legs = (r.habits as Row[]).find((h) => h.name === 'Legs')!;
+		expect(legs).toEqual({ id: expect.any(String), name: 'Legs', unlogged: 'missed', 'levels.enabled': true, 'cue.time': null });
+		expect((r.habits as Row[]).find((h) => h.name === 'Gym')).toMatchObject({ 'levels.enabled': false });
+	});
+
+	it('without fields, each habit\'s settings in short; an unknown path lists the form\'s fields', () => {
+		const r = run('setup_read', { ref: 'habits' });
+		expect((r.habits as Row[]).map((h) => h.name).sort()).toEqual(['Gym', 'Legs']);
+		expect((r.habits as Row[]).find((h) => h.name === 'Legs')).toMatchObject({ streakRule: 'neverTwice', levels: expect.any(Object) });
+		refused(() => run('setup_read', { ref: 'habits', fields: ['bedtime'] }), /no “bedtime”\. Its fields: name, direction/);
+	});
+});
