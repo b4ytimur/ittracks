@@ -39,6 +39,7 @@ import { notYet, raiseTargets } from '../day-plan';
 import { LOGS_FOLLOW, type LogsFollow } from '../progress';
 import { ActionError, requireScope, type Actor } from './actor';
 import { brief } from './brief';
+import { dryRun } from './dry-run';
 import { findHabit } from './day';
 import { describe } from './read';
 import { emit } from './events';
@@ -785,23 +786,6 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 
 // ---------- preview and apply ----------
 
-/** Thrown inside a transaction to roll it back while keeping what it found. */
-class Rollback<T> extends Error {
-	constructor(public value: T) {
-		super('rollback');
-	}
-}
-function dryRun<T>(fn: () => T): T {
-	try {
-		db.transaction(() => {
-			throw new Rollback(fn());
-		});
-	} catch (e) {
-		if (e instanceof Rollback) return e.value as T;
-		throw e;
-	}
-	throw new Error('unreachable');
-}
 
 type Described = ReturnType<typeof describe>;
 

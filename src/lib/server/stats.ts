@@ -113,7 +113,7 @@ export function loadDataset(accountId: string, tz?: string): Dataset {
 			goals: o.goals ?? null,
 			...(o.rollup ? { rollup: o.rollup } : {}),
 			// Logged for another day (past-day logging): the finish time says nothing about when it happened.
-			time: o.finishedAt && timeIn(zone, o.finishedAt) && sameDay(o.finishedAt, o.date, zone, s.dayStart) ? timeIn(zone, o.finishedAt) : null
+			time: clockOf(o.finishedAt, o.date, zone, s.dayStart)
 		})),
 		entries: entries.map((e) => ({ occurrenceId: e.occurrenceId, taskId: e.taskId, values: e.values ?? {}, sortOrder: e.sortOrder, path: e.path })),
 		slips: slips.map((x) => ({ habitId: x.habitId, date: x.date, count: x.count, time: x.time })),
@@ -144,6 +144,10 @@ function partsOfTasks(taskIds: string[]): DsPart[] {
 		);
 	return out;
 }
+
+/** The time of day a log was finished (HH:MM in the user's zone), or null when it was finished on another day. */
+export const clockOf = (at: Date | null, date: string, zone: string | undefined, dayStart = '00:00'): string | null =>
+	at && sameDay(at, date, zone, dayStart) ? timeIn(zone, at) : null;
 
 /** Did `at` fall on `date` in the user's zone, counting the day from `dayStart` as Today does? */
 function sameDay(at: Date, date: string, zone: string | undefined, dayStart = '00:00'): boolean {

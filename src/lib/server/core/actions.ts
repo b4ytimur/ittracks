@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { ActionError, requireScope, type Actor, type Scope } from './actor';
 import { addSlip, logDone, logSkip, logTask, logUndo, logValue, removeSlip, resistCraving, writeDayNote, writeLogNote } from './log';
 import { logPlan } from './plan';
+import { logMany, logManyInput, restoreLogs } from './log-batch';
 import { describe, getRecord, habitSummary, listLogs, listValues, searchNotes, today } from './read';
 import { analysisOptions, correlation, series } from './analysis';
 import { statsCompare, statsDescribe, statsGroups, statsTrend } from './statistics';
@@ -407,6 +408,27 @@ export const ACTIONS: ActionDef[] = [
 		description: "Save the day's free Markdown note (Settings → Journal). append: true adds to it instead of replacing. Needs notes access.",
 		input: z.object({ date, text: z.string().max(20000), append: z.boolean().optional() }),
 		run: (a, i) => writeDayNote(a, i)
+	}),
+	def({
+		name: 'log_many',
+		version: 1,
+		kind: 'write',
+		scope: 'log',
+		title: 'Log many at once',
+		description:
+			'Many logs in one call: a value backfilled over many days, several habits done today, a value changed on many logs. Each entry is one habit on a day (or on each of dates): with value it logs that value as log_value does (field, task, mode: "set" replaces what is there); without value it marks the day done as log_done does (how, level). Without apply nothing is saved: it answers each log\'s before and after (status, level, progress, time; the value and the one it replaces) or why it can\'t be logged, and a check. With apply: true and the check it logs all of them or none and returns one undo id; log_restore with it puts every day back.',
+		input: logManyInput,
+		run: (a, i) => logMany(a, i)
+	}),
+	def({
+		name: 'log_restore',
+		version: 1,
+		kind: 'write',
+		scope: 'log',
+		title: 'Put days back',
+		description: 'Put every day a log_many call changed back as it was, time and level included, by the undo id it returned (kept for a day). A day logged again since stays as it is and is listed under kept.',
+		input: z.object({ undo: z.string().min(1).max(80).describe('The undo id log_many returned.') }),
+		run: (a, i) => restoreLogs(a, i.undo)
 	}),
 	// ---------- change many at once ----------
 	def({
