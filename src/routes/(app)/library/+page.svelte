@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
-	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { wideQuery } from '#lib/wide.ts';
 	import ViewSentence from '#lib/ViewSentence.svelte';
 	import { libraryWords, sentence } from '#lib/view-words.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
@@ -130,7 +131,9 @@
 	// One at a time, under the sentence once the Library's tour is done with: its words, then a view of its own.
 	const hintIds = $derived<HintId[]>(['views-sentence', ...(views.saved.some((s) => s.page === 'library') ? [] : ['views-keep' as const])]);
 	const toured = $derived(seenHints().includes('task-library-tour'));
-	const wide = new MediaQuery('min-width: 64rem');
+	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
+	// svelte-ignore state_referenced_locally
+	const wide = wideQuery(data.wide);
 	const sideSays = $derived([data.areas.length ? 'Areas' : '', 'Collections', data.tags.length ? 'Tags' : ''].filter(Boolean).join(', '));
 
 	/** Select mode: tick Tasks, then change them together from the band. */

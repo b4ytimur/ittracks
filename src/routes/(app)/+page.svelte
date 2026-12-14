@@ -42,7 +42,8 @@
 	import LogControl, { type Way } from '#lib/ui/LogControl.svelte';
 	import StatusTag from '#lib/ui/StatusTag.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
-	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { wideQuery } from '#lib/wide.ts';
 	import { focusOn, keepFocus, rowOf } from '#lib/ui/focus.ts';
 	import { mergeOrder } from '#lib/ui/list.ts';
 	import { cueClock } from '#lib/engine/day.ts';
@@ -672,7 +673,9 @@
 	// ----- The date opens the days block (TS.5) -----
 	let strip = $state(false);
 	/** From 64rem the side column holds the days block, always shown (TS.11). */
-	const wide = new MediaQuery('min-width: 64rem');
+	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
+	// svelte-ignore state_referenced_locally
+	const wide = wideQuery(data.wide);
 	// One at a time, under the sentence: 'done' while something is due, then the view's own (its words, a row's ›, the
 	// grips, a view of its own), and 'days' while the days block is on screen. The view's first look, a short tour, comes
 	// once 'done' is dealt with, while Today has no view of its own; nothing else stands while it does.

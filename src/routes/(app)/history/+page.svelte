@@ -1,7 +1,8 @@
 <script lang="ts">
 	// What happened, a day at a time, newest first. The Journal is this page with notes only.
 	import { untrack } from 'svelte';
-	import { MediaQuery, SvelteSet } from 'svelte/reactivity';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { wideQuery } from '#lib/wide.ts';
 	import { goto } from '$app/navigation';
 	import { enhance } from '#lib/enhance.ts';
 	import ViewSentence from '#lib/ViewSentence.svelte';
@@ -70,7 +71,9 @@
 	const countedOn = <T extends DayLog>(date: string, logs: T[]): DayLog[] => (date === data.today ? [...logs, ...data.openToday] : logs);
 	const logsOf = $derived(new Map(data.history.map(([date, d]) => [date, countedOn(date, d.occurrences)])));
 	const yesterday = $derived(dayCount(logsOf.get(data.yesterday) ?? []));
-	const wide = new MediaQuery('min-width: 64rem');
+	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
+	// svelte-ignore state_referenced_locally
+	const wide = wideQuery(data.wide);
 	const withLogs = $derived(data.history.filter(([, d]) => d.occurrences.some((o) => o.status === 'done')).length);
 
 	/** A tracker's log is a record: it says Logged, never done or missed. */
