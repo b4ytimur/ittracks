@@ -10,7 +10,7 @@ import { parsePath } from '#lib/engine/parts.ts';
 import { getGroups, getSettings, getUnits } from '../settings';
 import { perLogOf } from '#lib/stats/model.ts';
 import { getStats, loadDataset } from '../stats';
-import { emptyExtra, ensureToday, loadPrep, nextEarly, pausesOf, raiseFor, settleAll, userToday } from '../today';
+import { emptyExtra, ensureToday, loadPrep, nextEarly, pausesOf, raiseFor, settleAll, unloggedDays, userToday } from '../today';
 import { pauseOn } from '#lib/engine/pause.ts';
 import { prepare, describeLog, insteadOf, type Dataset, type Prepared } from '#lib/stats/engine.ts';
 import { insteadLine } from '#lib/log/places.ts';
@@ -72,6 +72,9 @@ export function rangeOf(actor: Actor, input: { from?: string | null; to?: string
 	return { from, to, today };
 }
 
+/** A build habit judged day by day (not a group, not a tracker): a due day nobody logged is missed or ignored, as its setting says. */
+const judged = (h: { direction: string; scoring: string | null; schedule: unknown }) => h.direction === 'build' && !isTracker(h) && !isGroup(h.schedule as Schedule | null);
+
 const metricUnit = (m: { unit: string | null; type: string }) => (m.unit && m.unit.trim() ? m.unit : m.type === 'duration' ? 'min' : null);
 
 // ---------- describe ----------
@@ -81,6 +84,8 @@ export function describe(actor: Actor) {
 	requireScope(actor, 'read');
 	const s = getSettings(actor.accountId);
 	const today = userToday(actor.accountId, actor.tz);
+	// Days nobody logged are written as misses first, as Today and habit_summary do, so the totals agree.
+	settleAll(actor.accountId, today);
 	const habits = visibleHabits(actor, { archived: true });
 	const ids = habits.map((h) => h.id);
 	const variants = ids.length ? db.select().from(variant).where(and(inArray(variant.habitId, ids), eq(variant.archived, false))).orderBy(asc(variant.sortOrder)).all() : [];
@@ -180,6 +185,8 @@ export function describe(actor: Actor) {
 				// A tracker keeps what is logged (weight, mood): nothing is done or missed, and it has no streak.
 				...(isTracker(h) ? { tracker: true } : {}),
 				streakRule: isTracker(h) ? null : (h.streakRule as StreakRule).kind,
+				// What a due day nobody logged counts as: a miss, or nothing (then totals.unlogged counts those days).
+				...(judged(h) ? { unlogged: h.unlogged } : {}),
 				variants: variants
 					.filter((v) => v.habitId === h.id)
 					.map((v) => ({
@@ -200,7 +207,12 @@ export function describe(actor: Actor) {
 				totals: isTracker(h)
 					? { logged: mine.filter((c) => c.status !== 'skipped' && c.status !== 'due').length }
 					: h.direction === 'build'
-						? { done: n('done'), missed: n('missed'), skipped: n('skipped') }
+						? {
+								done: n('done'),
+								missed: n('missed'),
+								skipped: n('skipped'),
+								...(judged(h) && h.unlogged === 'ignore' ? { unlogged: unloggedDays(h.id, h.startDate, today, today).length } : {})
+							}
 						: { slips: slipRows.filter((x) => x.habitId === h.id).reduce((a, x) => a + x.count, 0) }
 			};
 		}),
@@ -731,6 +743,8 @@ export function habitSummary(actor: Actor, input: { from?: string | null; to?: s
 				const n = (s: string) => inR.filter((o) => o.status === s).length;
 				const done = n('done');
 				const missed = n('missed');
+				// A habit that ignores days nobody logged has no row for them: counted here, apart from missed.
+				const unlogged = unloggedDays(h.id, from, to, today);
 				let run = 0;
 				let best = 0;
 				for (const o of occs) {
@@ -744,8 +758,10 @@ export function habitSummary(actor: Actor, input: { from?: string | null; to?: s
 				const lastDone = [...occs].reverse().find((o) => o.status === 'done')?.date ?? null;
 				const weekdays = WEEKDAYS.map((w, i) => {
 					const day = inR.filter((o) => weekday(o.date) === i && (o.status === 'done' || o.status === 'missed'));
-					return { weekday: w, done: day.filter((o) => o.status === 'done').length, missed: day.filter((o) => o.status === 'missed').length };
-				}).filter((w) => w.done || w.missed);
+					const none = unlogged.filter((d) => weekday(d) === i).length;
+					return { weekday: w, done: day.filter((o) => o.status === 'done').length, missed: day.filter((o) => o.status === 'missed').length, ...(none ? { unlogged: none } : {}) };
+				}).filter((w) => w.done || w.missed || w.unlogged);
+				const ignores = !h.group && db.select({ u: habit.unlogged }).from(habit).where(eq(habit.id, h.id)).get()?.u === 'ignore';
 				return {
 					ref: `habit:${h.id}`,
 					habit: h.name,
@@ -754,8 +770,11 @@ export function habitSummary(actor: Actor, input: { from?: string | null; to?: s
 					missed,
 					skipped: n('skipped'),
 					stillDue: n('due'),
+					...(ignores ? { unlogged: unlogged.length } : {}),
 					rate: done + missed ? Math.round((done / (done + missed)) * 1000) / 10 : null,
-					rateMeans: 'done ÷ (done + missed), in %; skipped days count neither way',
+					rateMeans: ignores
+						? 'done ÷ (done + missed), in %; skipped days count neither way. This habit ignores days nobody logged: they are in unlogged, not in missed or the rate'
+						: 'done ÷ (done + missed), in %; skipped days count neither way',
 					streakNow: { value: st.value, unit: st.unit, atRisk: st.atRisk, rule: (h.streakRule as StreakRule).kind },
 					longestRunEver: best,
 					lastDone,

@@ -410,6 +410,30 @@ function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, paus
 }
 
 /**
+ * The due days a habit that ignores unlogged days was left without a log, from `from` to `to`
+ * (never past yesterday): the days settling would have written as misses if it counted them.
+ * Read only, so the chain, describe and habit_summary can show them instead of letting them
+ * vanish. Empty for every other habit: one that counts them has them as misses already, and
+ * a group, a tracker or a break habit has no such days.
+ */
+export function unloggedDays(habitId: string, from: string, to: string, today: string): string[] {
+	const h = db.select().from(habit).where(eq(habit.id, habitId)).get();
+	if (!h || h.unlogged !== 'ignore' || h.direction !== 'build' || !h.schedule || !counts(h) || isGroup(h.schedule as Schedule)) return [];
+	const last = addDays(today, -1);
+	const hi = to < last ? to : last;
+	if (from > hi) return [];
+	const rows = db
+		.select({ date: occurrence.date, status: occurrence.status, variantId: occurrence.variantId, extra: occurrence.extra })
+		.from(occurrence)
+		.where(eq(occurrence.habitId, h.id))
+		.all();
+	const pauses = pausesForHabit(h.accountId, h.id);
+	return missedDaysOver(h.schedule as Schedule, h.earlierSchedules, rows, h.startDate, from, hi, (d) => !!pauseOn(pauses, h.id, d), followsAt(h, h.schedule, today)).map(
+		(m) => m.date
+	);
+}
+
+/**
  * Auto-filled Slots of a log that have no Task picked yet get one (misses written before
  * picks were, a Slot added later). Returns the log's picks.
  */

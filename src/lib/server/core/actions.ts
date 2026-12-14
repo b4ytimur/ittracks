@@ -86,7 +86,7 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'read',
 		title: 'Describe the data',
 		description:
-			'Start here. Lists every habit (schedule, Variants, the Tasks each uses and their targets), every Task with its fields (id, type, unit, per set or once per log, choice options and scores), Areas, custom measures, the date range of the data, and what this key may see. Ids from here make every other call exact.',
+			'Start here. Lists every habit (schedule, Variants, the Tasks each uses and their targets, totals of done, missed and skipped days, and unlogged: whether a due day nobody logged counts as missed or is ignored; an ignoring habit\'s totals.unlogged counts those days), every Task with its fields (id, type, unit, per set or once per log, choice options and scores), Areas, custom measures, the date range of the data, and what this key may see. Ids from here make every other call exact.',
 		input: z.object({}),
 		run: (a) => describe(a)
 	}),
@@ -158,7 +158,7 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'read',
 		title: 'Habit summary',
 		description:
-			'Per habit over a range: done, missed, skipped, completion rate (done ÷ (done + missed)), the streak now under its own rule, the longest run, last done, and done/missed by weekday. Break habits: slips, days with slips, clean days, cravings resisted. Default: the last 30 days.',
+			'Per habit over a range: done, missed, skipped, unlogged (only for a habit that ignores days nobody logged: those due days, which are in neither missed nor the rate), completion rate (done ÷ (done + missed)), the streak now under its own rule, the longest run, last done, and done/missed/unlogged by weekday. Break habits: slips, days with slips, clean days, cravings resisted. Default: the last 30 days.',
 		// `habit` for one, as the other actions name it: without it, a call that asks for one habit got all of them.
 		input: z.object({ ...range, habits: habitList, habit: z.string().min(1).max(120).optional() }),
 		run: (a, i) => habitSummary(a, { ...i, habits: [...(i.habits ?? []), ...(i.habit ? [i.habit] : [])] })
