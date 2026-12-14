@@ -146,6 +146,16 @@ export function missedDays(
 }
 
 /**
+ * Whether a miss on this day stands for a week or month that ended short (N times a week or
+ * month, also inside a phase) rather than for the day itself: missedDays writes those on the
+ * period's last free days, so their weekday says nothing. `s` is the schedule in force that day.
+ */
+export function placedByPeriod(s: Schedule, date: ISODate): boolean {
+	const own = s.kind === 'phases' ? phaseOn(s, date)?.schedule : s;
+	return own?.kind === 'frequency';
+}
+
+/**
  * After a past day changes, the misses of a schedule that carries over can change too: a
  * weekly target met late, a waiting rotation done on another day. The date to count them
  * again from, or null when each day's miss stands on its own.
