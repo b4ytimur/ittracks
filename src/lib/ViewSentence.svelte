@@ -452,7 +452,7 @@
 			<ul class="starts">
 				{#each starters as t (t.name)}
 					<li>
-						<button type="button" class="toggle" onmousedown={(e) => e.preventDefault()} onclick={() => startFrom(t)}>{t.name}</button>
+						<button type="button" onmousedown={(e) => e.preventDefault()} onclick={() => startFrom(t)}>{t.name}</button>
 						{#if say}<span class="meta muted">{say(t.state)}</span>{/if}
 					</li>
 				{/each}

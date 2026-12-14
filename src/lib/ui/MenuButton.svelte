@@ -18,6 +18,9 @@
 		multi?: boolean;
 		/** The ghost slot at the end of a list, as a menu row: dashed, with + in the ✓ column (TS.10). */
 		ghost?: boolean;
+		/** A group's name over the rows after it (the Stats range's Calendar, Rolling, Other). Not a row: the keys pass it,
+		 *  and a screen reader skips it, as each row's own name says what it is. */
+		heading?: boolean;
 		download?: boolean;
 	}
 
@@ -132,6 +135,8 @@
 	{#each items as w, i (i)}
 		{#if w === '-'}
 			<hr />
+		{:else if w.heading}
+			<div class="menu-head" aria-hidden="true">{w.label}</div>
 		{:else if w.href}
 			<a role="menuitem" tabindex="-1" href={w.href} download={w.download ? '' : undefined}><span class="menu-label">{w.label}</span></a>
 		{:else}

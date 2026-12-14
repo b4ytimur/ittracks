@@ -15,7 +15,7 @@
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
-	import type { Way } from '#lib/ui/MenuButton.svelte';
+	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 
 	let { data } = $props();
 
@@ -84,20 +84,37 @@
 		if (await op({ op: 'board.patch', id, toggle: [{ list, value, on }] })) showToast(said, undoOp({ op: 'board.patch', id, toggle: [{ list, value, on: !on }] }));
 	}
 
-	// ----- Since a date: the last range pill opens a date box in place -----
-	// A date box gives a date after each part typed, so a typed date is kept on Enter or on leaving the box, and one
-	// picked from its calendar at once; never part way through typing.
+	// ----- The range: one button, its menu in three groups (calendar, rolling, the rest) -----
+	// Since a date… is the menu's last item: it opens a date box beside the button. A date box gives a date after each part
+	// typed, so a typed date is kept on Enter or on leaving the box, and one picked from its calendar at once; never part
+	// way through typing.
 	let sinceOpen = $state(false);
-	let sincePill = $state<HTMLButtonElement>();
+	let rangeAt = $state<HTMLElement>();
 	let sinceBox = $state<HTMLInputElement>();
 	let sinceTyped = false;
 	const since = $derived(board?.range.startsWith('since:') ? board.range.slice(6) : '');
+	const RANGE_GROUPS: [string, (keyof typeof RANGES)[]][] = [
+		['Calendar', ['week', 'month', 'year']],
+		['Rolling', ['7d', '30d', '90d', '12m']],
+		['Other', ['all']]
+	];
+	const rangeWays = $derived<Way[]>(
+		board
+			? [
+					...RANGE_GROUPS.flatMap(([name, ks]) => [
+						{ label: name, heading: true },
+						...ks.map((k) => ({ label: RANGES[k], checked: board.range === k, onselect: () => void patch({ range: k }) }))
+					]),
+					{ label: since ? rangeLabel(board.range) : 'Since a date…', checked: !!since, onselect: () => (sinceOpen = true) }
+				]
+			: []
+	);
 	async function closeSince(refocus = true) {
 		sinceOpen = false;
 		sinceTyped = false;
 		if (!refocus) return;
 		await tick();
-		sincePill?.focus();
+		rangeAt?.querySelector('button')?.focus();
 	}
 	/** Close the box, keeping the date in it when it is typed in full. */
 	function keepSince(refocus: boolean) {
@@ -222,6 +239,9 @@
 	</li>
 {/snippet}
 
+<!-- The ⌄ on the range and Filter buttons: each opens something under it. -->
+{#snippet chevron()}<svg class="opens" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>{/snippet}
+
 {#snippet newBoardPanel(first: boolean)}
 	<section class="card new" aria-labelledby="new-board-title">
 		<div class="bar">
@@ -269,30 +289,30 @@
 	{:else}
 		{#if newBoard}{@render newBoardPanel(false)}{/if}
 		<div class="filters">
-			<div class="chips" role="group" aria-label="Range">
-				{#each Object.entries(RANGES) as [k, label] (k)}<button type="button" class="toggle" aria-pressed={board.range === k} onclick={() => patch({ range: k })}>{label}</button>{/each}
-				<!-- Pressed while the box is open, it keeps the date there; the box keeps its focus until then. -->
-				<button type="button" class="toggle" bind:this={sincePill} aria-pressed={!!since} aria-expanded={sinceOpen} onmousedown={(e) => sinceOpen && e.preventDefault()} onclick={() => (sinceOpen ? keepSince(true) : (sinceOpen = true))}>{since ? rangeLabel(board.range) : 'Since a date…'}</button>
-				{#if sinceOpen}
-					<label class="since">
-						<span class="vh">Since</span>
-						<input
-							type="date"
-							class="w-text"
-							bind:this={sinceBox}
-							value={since}
-							max={data.today}
-							onkeydown={sinceKey}
-							onpointerdown={() => (sinceTyped = false)}
-							onchange={() => !sinceTyped && keepSince(true)}
-							onblur={() => keepSince(false)}
-							{@attach (el) => (el as HTMLInputElement).focus()}
-						/>
-					</label>
-				{/if}
-			</div>
+			<span class="range" bind:this={rangeAt}
+				><MenuButton class="label drop-box" label="Range: {rangeLabel(board.range)}" menuLabel="Range" items={rangeWays} align="start"
+					>{#snippet trigger()}<span class="range-word">Range</span><span class="range-now">{rangeLabel(board.range)}</span>{@render chevron()}{/snippet}</MenuButton
+				></span
+			>
+			{#if sinceOpen}
+				<label class="since">
+					<span class="vh">Since</span>
+					<input
+						type="date"
+						class="w-text"
+						bind:this={sinceBox}
+						value={since}
+						max={data.today}
+						onkeydown={sinceKey}
+						onpointerdown={() => (sinceTyped = false)}
+						onchange={() => !sinceTyped && keepSince(true)}
+						onblur={() => keepSince(false)}
+						{@attach (el) => (el as HTMLInputElement).focus()}
+					/>
+				</label>
+			{/if}
 			<details class="filter">
-				<summary class="toggle">Filter{filterCount ? ` (${filterCount})` : ''}</summary>
+				<summary class="button label drop-box">Filter{filterCount ? ` (${filterCount})` : ''}{@render chevron()}</summary>
 				<div class="card pop stack">
 					<label>
 						Habits
@@ -412,18 +432,34 @@
 		margin-bottom: var(--space-group);
 		flex-wrap: wrap;
 	}
-	/* The range pills and Filter share one line, so the chips' own top margin goes. */
-	.filters > .chips {
-		margin-block-start: 0;
+	/* The range: one button saying Range and what it is now, its menu hanging from the button's start edge. */
+	.range {
+		position: relative;
+		display: inline-flex;
 	}
-	/* The since date stands in the row of pills, as wide as a date. */
+	/* Range and Filter are secondary boxes (Button) in the label type, a ⌄ at the end: each opens something under it. */
+	.filters :global(.drop-box) {
+		gap: var(--space-inline);
+		padding-inline: var(--space-group) var(--space-inline);
+	}
+	.range-word {
+		color: var(--ink-muted);
+	}
+	.range-now {
+		font-weight: 600;
+	}
+	.opens {
+		flex: none;
+		color: var(--ink-muted);
+	}
+	/* The since date stands beside the range button, as wide as a date. */
 	.since {
 		display: inline-flex;
 	}
 	.filter {
 		position: relative;
 	}
-	/* The summary is Chip's toggle, a pill beside the range pills; only the disclosure marker goes. */
+	/* The summary is a button beside the range; only the disclosure marker goes. */
 	.filter summary {
 		list-style: none;
 	}

@@ -62,9 +62,16 @@ describe('the Stats page', () => {
 		const b = html(data(board(0)));
 		expect(b).toMatch(/This board has no cards yet\. <button type="button" class="link">Add a card<\/button>/);
 	});
-	it('the range row ends with Since a date…, which says the date once one is set', () => {
-		expect(html(data(board(2)))).toMatch(/aria-pressed="false" aria-expanded="false">Since a date…<\/button>/);
-		expect(html(data(board(2, 'since:2026-03-01')))).toMatch(/aria-pressed="true" aria-expanded="false">Since [^<]*2026<\/button>/);
+	it('the range is one button whose menu groups its choices and ends with Since a date…, which says the date once set', () => {
+		const b = html(data(board(2)));
+		expect(b).toMatch(/aria-label="Range: Last 30 days" aria-haspopup="menu"/);
+		const heads = [...b.matchAll(/<div class="menu-head" aria-hidden="true">([^<]+)<\/div>/g)].map((m) => m[1]);
+		expect(heads).toEqual(['Calendar', 'Rolling', 'Other']);
+		expect(b).toMatch(/aria-checked="true" tabindex="-1"><span class="menu-check" aria-hidden="true">✓<\/span><span class="menu-label">Last 30 days<\/span>/);
+		expect(b).toMatch(/aria-checked="false" tabindex="-1"><span class="menu-check" aria-hidden="true">✓<\/span><span class="menu-label">Since a date…<\/span><\/button><\/div>/);
+		const since = html(data(board(2, 'since:2026-03-01')));
+		expect(since).toMatch(/aria-label="Range: Since [^"]*2026"/);
+		expect(since).toMatch(/aria-checked="true" tabindex="-1"><span class="menu-check" aria-hidden="true">✓<\/span><span class="menu-label">Since [^<]*2026<\/span><\/button><\/div>/);
 	});
 	it('a first look with nothing logged has its tour, and no other hint beside it', () => {
 		const b = html(data(board(2), 0));

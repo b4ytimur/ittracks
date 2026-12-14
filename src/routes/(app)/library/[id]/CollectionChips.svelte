@@ -70,8 +70,13 @@
 	}
 </script>
 
-<div class="chips" role="group" aria-label="Collections" bind:this={chips}>
-	{#each picked as c (c.id)}<button type="button" class="toggle" data-collection={c.id} aria-pressed={value.includes(c.id)} onclick={() => toggle(c.id)}>{named(c)}</button>{/each}
+<!-- The choices are one track; + New Collection is a verb, so it stands after the track, not in it. -->
+<div class="l-cluster">
+	{#if picked.length}
+		<div class="chips" role="group" aria-label="Collections" bind:this={chips}>
+			{#each picked as c (c.id)}<button type="button" class="toggle" data-collection={c.id} aria-pressed={value.includes(c.id)} onclick={() => toggle(c.id)}>{named(c)}</button>{/each}
+		</div>
+	{/if}
 	{#if !open}<button type="button" class="quiet" bind:this={opener} onclick={start}>+ New Collection</button>{/if}
 </div>
 {#if open}
