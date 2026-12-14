@@ -34,8 +34,9 @@
 	font-size: var(--font-size-body); line-height: 1.5rem; font-weight: 400;
 }
 .menu[hidden] { display: none; }
-/* Upward: the downward box would cross the floor (echo:floor) or the screen's bottom less 8px. The script sets
-   data-side on open and on every echo:floor (Placement, in the README). */
+/* Upward: the downward box would come within 8px of the floor (echo:floor: where the dock comes to rest, or the
+   screen's bottom where there is no dock) and there is more room above. menuFit counts 12 from the trigger: the box's
+   4px hang and those 8. The script sets data-side on open and on every echo:floor (Placement, in the README). */
 .menu[data-side='up'] { top: auto; bottom: calc(100% + var(--space-tight)); }
 /* The open row rises above the rows after it (z-drop names this layer), under a stuck heading (z-heading) and the
    pinned title line (R1.3): a .link card's verb and slot are stacking contexts (z 1, ListRow), so a menu inside one clears

@@ -1,8 +1,8 @@
 /* Notice: one inline box for a fact the app tells you (a nudge, a suggestion, why a screen is read-only, a risk,
    something that couldn't be worked out).
-   Owns .notice (tones notice, warn, error: data-tone), .notice-text, .notice-acts, and the notice's place as a row line
+   Owns .notice (tones notice, warn, error: data-tone; and day, the day band's edge on a past day), .notice-text, .notice-acts, and the notice's place as a row line
    (.lines > .notice) and on a shelf.
-   Markup: <div class="notice" [data-tone="warn|error"] [role="alert": an error a submit returned, only]>
+   Markup: <div class="notice" [data-tone="warn|error|day"] [role="alert": an error a submit returned, only]>
              <div class="notice-text"> <p class="label">Words…</p> [p.label …] </div>
              [<div class="notice-acts"> <button class="quiet">Verb</button> … </div>]
            </div>

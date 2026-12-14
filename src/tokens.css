@@ -9,9 +9,9 @@
 	--surface-sunken: #ecebe9;
 	--surface-inverse: var(--ink);
 
-	/* ground: the page's texture over surface-page, and a module's matte over surface-raised. Decoration, never a fact,
-	   a state or a depth step. A grain is a 256px tile; the rule that lays it sets its size. The light tiles filter in
-	   sRGB, so their rows paint ink (#1c1917); the dark ones keep SVG's default, linear RGB. */
+	/* ground: the page's texture over surface-page; and the matte, a module's texture over surface-raised. Decoration,
+	   never a fact, a state or a depth step. A grain is a 256px tile; the rule that lays it sets its size. The light tiles
+	   filter in sRGB, so their rows paint ink (#1c1917); the dark ones keep SVG's default, linear RGB. */
 	--ground-pitch: var(--space-section); /* the dots' pitch, so the grid follows the text size */
 	--ground-dots: radial-gradient(circle, rgba(28, 25, 23, 0.1) 1px, transparent 1.5px); /* one ink dot per pitch, at 10% */
 	--ground-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='grain' color-interpolation-filters='sRGB' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.11  0 0 0 0 0.098  0 0 0 0 0.09  0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23grain)'/%3E%3C/svg%3E"); /* a static dark grain, at most 3% */
