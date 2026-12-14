@@ -19,7 +19,7 @@ export const EVENT_TYPES = {
 	'occurrence.skipped': { v: 2, about: 'A habit was skipped for a day. data: occurrenceId, via (the routine day whose Skip marked it; v2)' },
 	'occurrence.reopened': { v: 1, about: 'A done or skipped day was put back to due (Undo). data: occurrenceId, cleared' },
 	'occurrence.cleared': { v: 1, about: "A past day's log was taken away. data: occurrenceId" },
-	'occurrence.restored': { v: 1, about: 'Undo on the Day page put a day back as it was before the last change. data: none' },
+	'occurrence.restored': { v: 1, about: 'A day was put back as it was before a change (Undo on the Day page, log_restore). data: none' },
 	'value.logged': { v: 2, about: "A value was logged for a field. A Choice's value is its option's id (describe lists the options). data: occurrenceId, taskId, metricId, value, total" },
 	'sets.logged': { v: 1, about: 'Sets or values were logged for a Task. data: occurrenceId, taskId, sets, replaced' },
 	'log.saved': { v: 1, about: 'The full log screen saved a finished log. data: occurrenceId, entries' },

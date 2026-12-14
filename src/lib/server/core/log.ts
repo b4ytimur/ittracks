@@ -474,7 +474,7 @@ export function logValue(
 		finish?: 'auto' | 'yes' | 'no';
 		extra?: boolean;
 	}
-): LogResult & { field: string; value: unknown; unit: string; target: number | null } {
+): LogResult & { field: string; value: unknown; previous: unknown; unit: string; target: number | null } {
 	requireScope(actor, 'log');
 	const day = buildDay(actor, input.habit, input.date);
 	return change(actor, day, () => {
@@ -525,7 +525,8 @@ export function logValue(
 		});
 		finishIf(actor, occ, input.finish ?? 'auto', 'value');
 		const target = t.targets[m.id] ?? null;
-		return { ...resultOf(occ.id), field: `${t.label}: ${m.name}`, value: m.type === 'text' ? '(saved)' : m.type === 'choice' ? optionName(m.choices, value) : value, unit: numeric(m.type) ? (m.unit ?? '') : '', target };
+		const shown = (v: unknown) => (v === undefined || v === null ? null : m.type === 'text' ? '(saved)' : m.type === 'choice' ? optionName(m.choices, v) : v);
+		return { ...resultOf(occ.id), field: `${t.label}: ${m.name}`, value: shown(value), previous: shown(before), unit: numeric(m.type) ? (m.unit ?? '') : '', target };
 	});
 }
 

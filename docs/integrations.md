@@ -107,6 +107,7 @@ The tools come from your server, so the file never needs updating, and a key onl
 - **Understand**: `describe` explains what is tracked; `today`, `logs`, `values` and `record` read days, logs and single records.
 - **Analyse**: `habit_summary`, `series` and `correlate` do the maths on the server; `stats_describe`, `stats_trend`, `stats_compare` and `stats_groups` run real statistics (confidence intervals, trends with a change point, t-tests, Mann-Whitney, Fisher's exact test, Kruskal-Wallis and ANOVA, effect sizes), each with n, a plain reading and caveats. Answers carry refs (`log:<id>`, `day:<date>`…) the assistant can cite and open.
 - **Log** (needs Log): `log_done`, `log_value`, `log_task`, `log_skip`, `log_undo`, `log_slip`, `remove_slip`, `log_craving`, `log_plan` (what Today and the log screen do without logging: tick tomorrow's prep, start a resting rotation early, swap or re-pick a day's Task), and `bulk` / `bulk_undo` ([Bulk editing](bulk-editing.md)).
+- **Log many at once** (needs Log): `log_many` takes a list of logs (a value backfilled over many days, several habits done today, a value changed on many logs). It shows each one before and after first and saves nothing; once you agree it logs all of them or none, and `log_restore` puts every day back as it was, for a day. A day logged again since stays as it is.
 - **Notes** (needs Notes): `search_notes`, `write_day_note`, `write_log_note`.
 - **Set up** (needs Edit): `setup_guide`, `setup_read`, `setup` and `setup_undo`. See below.
 - `events` reads the event log.

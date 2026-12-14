@@ -24,7 +24,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-const VERSION = '1.5.1';
+const VERSION = '1.6.0';
 /** A server's address. Unset or empty: the ittracks app on this computer. */
 const URL_SET = (process.env.ITTRACKS_URL || '').replace(/\/+$/, '');
 const HOME = process.env.ITTRACKS_HOME || join(homedir(), '.ittracks');
@@ -46,7 +46,7 @@ How to work with it:
    Fetch raw rows (values, logs) only to look closer, and prefer format "csv" when you need many.
 3. Cite what an answer rests on with the refs the tools return (log:<id>, slip:<id>, day:<date>, habit:<id>); record opens any of them. Say which date range you looked at.
 4. Be honest about uncertainty. Lead with effect sizes and confidence intervals, not just p-values; report n; pass on the caveats each tool returns (small samples, skew, days that follow each other, before/after is not an experiment). Correlation is not causation. Running many tests finds some p < 0.05 by chance (about 1 in 20), so say how many you ran and treat a lone hit as a hint to watch, not a finding.
-5. Only log when the user asks. Logging tools change data; say what you logged and the progress they report. log_plan does what Today does without logging: tick tomorrow's prep, start a resting rotation early, swap or re-pick a day's Task.
+5. Only log when the user asks. Logging tools change data; say what you logged and the progress they report. Many logs at once (a value over many days, several habits done today, a value changed on many logs) go in one log_many call: preview it, then apply; log_restore with its undo id puts every day back. log_plan does what Today does without logging: tick tomorrow's prep, start a resting rotation early, swap or re-pick a day's Task.
 6. Setting things up ("I want to start running", "make my gym days A/B", "change Spanish to weekdays", "add a measure for volume", "a Stats board for my runs", "my day starts at 4"): you advise, the user decides. setup reaches everything the app can change: habits, Tasks and their fields, templates, views, settings, measures, Stats boards and cards, Areas, identities, tags, pauses and vacations.
    - Understand the goal and what limits it (time, days, experience, what failed before). Look at what exists (describe) and, where it helps, their own data (habit_summary, series).
    - Recommend two or three concrete options: schedule, a small first target and a Minimum for bad days, a cue. Say why in a sentence each, and let the user pick or change them.
