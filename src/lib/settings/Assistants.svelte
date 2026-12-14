@@ -9,6 +9,7 @@
 	let {
 		origin,
 		discovery,
+		script = null,
 		scopes,
 		keyText,
 		keys = []
@@ -16,6 +17,8 @@
 		origin: string;
 		/** The desktop app: the script finds it on this computer, so no address is pinned. */
 		discovery: boolean;
+		/** The script's whole path once downloaded, when the server knows it (the browser is on its computer). */
+		script?: string | null;
 		scopes: Record<string, string>;
 		/** A key made under Keys or pasted under Quick-log links, as the examples show it. */
 		keyText: string;
@@ -102,8 +105,11 @@
 	// It lives in ~/.ittracks: macOS doesn't let Claude Desktop read Documents, Desktop or Downloads.
 	const get = $derived(`mkdir -p ~/.ittracks && curl -fsS ${origin}/ittracks-mcp.mjs -o ~/.ittracks/ittracks-mcp.mjs`);
 	const env = $derived(discovery ? { ITTRACKS_KEY: key } : { ITTRACKS_URL: origin, ITTRACKS_KEY: key });
-	// A client runs it without a shell, so it needs the whole path, which `echo` prints.
-	const config = $derived(JSON.stringify({ mcpServers: { ittracks: { command: 'node', args: ['/Users/you/.ittracks/ittracks-mcp.mjs'], env } } }, null, 2));
+	// A client runs it without a shell, so it needs the whole path: the server's word for it when it
+	// knows it, else the one `echo` prints, put in place of the placeholder.
+	const PLACEHOLDER = '/Users/you/.ittracks/ittracks-mcp.mjs';
+	const download = $derived(script ? get : `${get} && echo ~/.ittracks/ittracks-mcp.mjs`);
+	const config = $derived(JSON.stringify({ mcpServers: { ittracks: { command: 'node', args: [script ?? PLACEHOLDER], env } } }, null, 2));
 	// --scope user: every project of yours sees it, not only the folder the command ran in.
 	const code = $derived(`${get} && claude mcp add --scope user ittracks ${Object.entries(env).map(([k, v]) => `-e ${k}=${v}`).join(' ')} -- node ~/.ittracks/ittracks-mcp.mjs`);
 </script>
@@ -149,8 +155,8 @@
 			{:else if client === 'code'}
 				<li>In Terminal, this puts the script in <code>~/.ittracks/</code> and adds it to Claude Code for all your projects: <Copy text={code} label="the Claude Code command" /> If ittracks is there already, run <code>claude mcp remove --scope user ittracks</code> first.</li>
 			{:else}
-				<li>In Terminal, this puts the script in <code>~/.ittracks/</code> and prints its whole path: <Copy text={`${get} && echo ~/.ittracks/ittracks-mcp.mjs`} label="the download command" /></li>
-				<li>Add this to the assistant's MCP settings, with the path the command printed in place of <code>/Users/you/.ittracks/ittracks-mcp.mjs</code>. Cursor, Windsurf and most others take it as it is; VS Code calls <code>mcpServers</code> <code>servers</code>. <Copy lines text={config} label="the MCP config" /></li>
+				<li>In Terminal, this puts the script in <code>~/.ittracks/</code>{script ? '' : ' and prints its whole path'}: <Copy text={download} label="the download command" /></li>
+				<li>Add this to the assistant's MCP settings{#if !script}, with the path the command printed in place of <code>{PLACEHOLDER}</code>{/if}. Cursor, Windsurf and most others take it as it is; VS Code calls <code>mcpServers</code> <code>servers</code>. <Copy lines text={config} label="the MCP config" /></li>
 			{/if}
 			{#if mine}
 				<li role="status">
@@ -164,8 +170,8 @@
 			<details>
 				<summary class="meta">Set it up by hand instead</summary>
 				<ol class="meta steps">
-					<li>This needs Node.js 18 or newer. In Terminal, this puts the script in <code>~/.ittracks/</code> and prints its whole path: <Copy text={`${get} && echo ~/.ittracks/ittracks-mcp.mjs`} label="the download command" /></li>
-					<li>In Claude Desktop: Settings → Developer → Edit Config. Add this, with the path the command printed in place of <code>/Users/you/.ittracks/ittracks-mcp.mjs</code>: <Copy lines text={config} label="the Claude Desktop config" /></li>
+					<li>This needs Node.js 18 or newer. In Terminal, this puts the script in <code>~/.ittracks/</code>{script ? '' : ' and prints its whole path'}: <Copy text={download} label="the download command" /></li>
+					<li>In Claude Desktop: Settings → Developer → Edit Config. Add this{#if !script}, with the path the command printed in place of <code>{PLACEHOLDER}</code>{/if}: <Copy lines text={config} label="the Claude Desktop config" /></li>
 				</ol>
 				<p class="meta">If you set it up by hand before, take ittracks out of that file once the extension is on, so Claude doesn't have it twice.</p>
 			</details>
