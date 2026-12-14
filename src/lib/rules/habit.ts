@@ -37,6 +37,7 @@ const notTracker = (h: HabitForm) => !isTracker(h);
 const BUILD_ONLY = 'Only build habits use this';
 const TRACKER = 'A tracker only keeps what you log, so nothing is done or missed and it doesn’t use this';
 const BREAK_ONLY = 'Only break habits use this';
+const LEVEL_SETS = 'A level’s own sets need a Task that logs something per set';
 const NOT_GROUP = "A group's days come from the habits inside it, so it doesn't use this";
 
 /** Times a habit comes up per week or month, when the Schedule says. */
@@ -256,7 +257,10 @@ export const slotRules = defineRules<SlotForm, SlotCtx>({
 	// T2: a tracker has no goal to aim for.
 	targets: [onlyWhen((_s, c) => notTracker(c.habit), TRACKER, {})],
 	minTargets: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', {})],
-	stretchTargets: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', {})]
+	stretchTargets: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', {})],
+	// A level's own sets: rows to log, so not a Task whose sets are rounds of the Tasks inside it.
+	minSets: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', null), onlyWhen((s, c) => !s.taskId || c.taskRepeats?.(s.taskId) !== false, LEVEL_SETS, null)],
+	stretchSets: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', null), onlyWhen((s, c) => !s.taskId || c.taskRepeats?.(s.taskId) !== false, LEVEL_SETS, null)]
 });
 
 export interface HabitCheck {
@@ -354,7 +358,9 @@ export const slotPast = definePolicies<SlotForm>({
 	sets: versioned('Past logs keep the sets they aimed for'),
 	targets: versioned('Past logs keep the targets they aimed for'),
 	minTargets: versioned('Past logs keep the targets they aimed for'),
-	stretchTargets: versioned('Past logs keep the targets they aimed for')
+	stretchTargets: versioned('Past logs keep the targets they aimed for'),
+	minSets: versioned('Past logs keep the sets they aimed for'),
+	stretchSets: versioned('Past logs keep the sets they aimed for')
 });
 
 /** Feelings an edit removes: archived when a slip used them, deleted otherwise. */

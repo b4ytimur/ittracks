@@ -45,9 +45,10 @@ export const TEMPLATE_FORMAT = 'ittracks-template';
  * Version 12 adds trackers (a build habit's `scoring`: 'track' keeps what is logged and never
  * counts) and what a number logged again the same day does (a field's `sameDay`: add or replace).
  * Version 13 adds the Variants a starting number leaves as they are (a number question's `leave`).
+ * Version 14 adds a Slot's own sets at the Minimum and Stretch (`minSets`, `stretchSets`).
  * Older files still import; the new fields take their defaults.
  */
-export const TEMPLATE_VERSION = 13;
+export const TEMPLATE_VERSION = 14;
 
 const key = z.string().min(1).max(64);
 
@@ -178,7 +179,10 @@ const templateHabit = z.object({
 					/** Metric key -> target value. */
 					targets: z.record(z.string(), z.number()).default({}),
 					minTargets: z.record(z.string(), z.number()).default({}),
-					stretchTargets: z.record(z.string(), z.number()).default({})
+					stretchTargets: z.record(z.string(), z.number()).default({}),
+					/** Version 14. Sets at the Minimum and Stretch; none asks for `sets`. */
+					minSets: z.number().int().min(1).max(50).nullish(),
+					stretchSets: z.number().int().min(1).max(50).nullish()
 				})
 			)
 		})
@@ -236,7 +240,7 @@ export type TemplateChild = z.infer<typeof templateChild>;
 
 export const templateFile = z.object({
 	format: z.literal(TEMPLATE_FORMAT),
-	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13)]),
+	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14)]),
 	name: z.string().min(1).max(120),
 	/** Version 4: a view template this habit works well with (e.g. "gym"). Only ever offered, never applied by itself. */
 	view: z.string().max(32).nullable().default(null),
@@ -368,7 +372,9 @@ export function toTemplate(
 				sets: s.sets,
 				targets: rekey(s.targets, metricKey),
 				minTargets: rekey(s.minTargets, metricKey),
-				stretchTargets: rekey(s.stretchTargets, metricKey)
+				stretchTargets: rekey(s.stretchTargets, metricKey),
+				...(s.minSets != null ? { minSets: s.minSets } : {}),
+				...(s.stretchSets != null ? { stretchSets: s.stretchSets } : {})
 			}))
 		})),
 		cue:
@@ -617,7 +623,9 @@ export function fromTemplate(
 					sets: s.sets,
 					targets: rekey(s.targets, metricIds),
 					minTargets: rekey(s.minTargets, metricIds),
-					stretchTargets: rekey(s.stretchTargets, metricIds)
+					stretchTargets: rekey(s.stretchTargets, metricIds),
+					minSets: s.minSets ?? null,
+					stretchSets: s.stretchSets ?? null
 				}))
 			})),
 			schedule: mapSchedule(

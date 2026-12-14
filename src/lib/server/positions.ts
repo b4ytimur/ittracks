@@ -58,6 +58,8 @@ export interface PlannedSlot {
 	targets: Record<string, number> | null;
 	minTargets: Record<string, number> | null;
 	stretchTargets: Record<string, number> | null;
+	minSets: number | null;
+	stretchSets: number | null;
 }
 
 /**
@@ -69,7 +71,7 @@ export function plannedSlots(o: OccLike, current: (typeof slot.$inferSelect)[]):
 	const kept = Object.entries(o.kept ?? {})
 		.filter(([id]) => !out.some((s) => s.slotId === id))
 		.sort(([, a], [, b]) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-	for (const [slotId, g] of kept) out.splice(Math.min(g.sortOrder ?? out.length, out.length), 0, { slotId, taskId: o.picks?.[slotId] ?? g.taskId, sets: g.sets, targets: null, minTargets: null, stretchTargets: null });
+	for (const [slotId, g] of kept) out.splice(Math.min(g.sortOrder ?? out.length, out.length), 0, { slotId, taskId: o.picks?.[slotId] ?? g.taskId, sets: g.sets, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null });
 	return out;
 }
 
@@ -84,11 +86,13 @@ function plannedNow(o: OccLike, current: (typeof slot.$inferSelect)[]): PlannedS
 				sets: g.sets,
 				targets: g.targets,
 				minTargets: g.minTargets,
-				stretchTargets: g.stretchTargets
+				stretchTargets: g.stretchTargets,
+				minSets: g.minSets ?? null,
+				stretchSets: g.stretchSets ?? null
 			}));
 	return current
 		.filter((s) => s.variantId === o.variantId)
-		.map((s) => ({ slotId: s.id, taskId: o.picks?.[s.id] ?? s.taskId, sets: s.sets, targets: s.targets, minTargets: s.minTargets, stretchTargets: s.stretchTargets }));
+		.map((s) => ({ slotId: s.id, taskId: o.picks?.[s.id] ?? s.taskId, sets: s.sets, targets: s.targets, minTargets: s.minTargets, stretchTargets: s.stretchTargets, minSets: s.minSets, stretchSets: s.stretchSets }));
 }
 
 /**

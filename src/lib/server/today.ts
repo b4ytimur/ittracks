@@ -35,6 +35,7 @@ import { topTriggers, type Trigger } from '#lib/engine/triggers.ts';
 import { addDays, weekStart } from '#lib/engine/dates.ts';
 import { limitOn, nextDrop, usedIn, withinStreak } from '#lib/engine/limit.ts';
 import { hitsInARow, raise, type Progression } from '#lib/engine/progression.ts';
+import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
 import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
 import { activeOptions, optionName } from '#lib/options.ts';
 import { identitiesByHabit } from './repo/identities';
@@ -1202,22 +1203,21 @@ export function loadToday(accountId: string, today: string, now = today) {
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
- * Entries that log a Slot's targets at a level (falling back to Target). `own`: at the Minimum, only the fields the
- * level gives a number to are logged, so a short day never holds a full day's numbers.
+ * Entries that log a place's plan at a level: that level's sets and numbers (see engine/levels.ts). `strict`: a place
+ * with Minimum numbers logs only those, so a short day never holds a full day's numbers.
  */
 function targetEntries(
 	tx: Tx,
-	s: Pick<Position, 'sets' | 'targets' | 'minTargets' | 'stretchTargets'>,
+	s: Pick<Position, 'sets' | 'targets' | 'minTargets' | 'stretchTargets' | 'minSets' | 'stretchSets'>,
 	taskId: string,
 	level: Level | null,
-	own = false
+	strict = false
 ): Record<string, unknown>[] {
-	const atLevel = (level === 'minimum' ? s.minTargets : level === 'stretch' ? s.stretchTargets : null) ?? {};
-	const targets = own ? atLevel : { ...(s.targets ?? {}), ...atLevel };
+	const targets = numbersAt(s, level, strict);
 	const metrics = tx.select().from(metric).where(and(eq(metric.taskId, taskId), eq(metric.archived, false))).all();
 	const repeating = metrics.filter((m) => m.repeats && targets[m.id] !== undefined);
 	const single = metrics.filter((m) => !m.repeats && targets[m.id] !== undefined);
-	const sets = repeating.length ? Math.max(1, s.sets ?? 1) : 0;
+	const sets = repeating.length ? Math.max(1, setsAt(s, level) ?? 1) : 0;
 	const out: Record<string, unknown>[] = [];
 	for (let i = 0; i < sets; i++) out.push(Object.fromEntries(repeating.map((m) => [m.id, targets[m.id]])));
 	if (single.length) out.push({ ...Object.fromEntries(single.map((m) => [m.id, targets[m.id]])), _summary: true });
@@ -1378,11 +1378,13 @@ function isTickOnly(tx: Tx, p: Pick<Position, 'taskId' | 'kids'>): boolean {
 
 /**
  * A log keeps the plan it had when its Slots changed later (keepGoals). A Minimum or Stretch set after that isn't in
- * the kept plan, so logging that level takes the level's numbers from the Slot as it is now; its Target stays as kept.
+ * the kept plan, so logging that level takes the level's numbers and sets from the Slot as it is now; its Target stays
+ * as kept.
  */
 function levelsNow(tx: Tx, occ: typeof occurrence.$inferSelect, positions: Position[], level: Level | null): Position[] {
 	if (!occ.goals || (level !== 'minimum' && level !== 'stretch')) return positions;
 	const key = level === 'minimum' ? 'minTargets' : 'stretchTargets';
+	const setsKey = level === 'minimum' ? 'minSets' : 'stretchSets';
 	const now = new Map(
 		tx
 			.select()
@@ -1393,8 +1395,10 @@ function levelsNow(tx: Tx, occ: typeof occurrence.$inferSelect, positions: Posit
 	);
 	return positions.map((p) => {
 		const s = now.get(p.slotId);
-		if (p.depth > 0 || Object.keys(p[key] ?? {}).length || !s?.[key] || !Object.keys(s[key]).length) return p;
-		return { ...p, [key]: s[key] };
+		if (p.depth > 0 || !s) return p;
+		const numbers = !Object.keys(p[key] ?? {}).length && s[key] && Object.keys(s[key]).length ? { [key]: s[key] } : {};
+		const sets = p[setsKey] == null && s[setsKey] != null ? { [setsKey]: s[setsKey] } : {};
+		return { ...p, ...numbers, ...sets };
 	});
 }
 
@@ -1408,18 +1412,20 @@ export function quickDone(occurrenceId: string, level: Level | null): 'done' | '
 		tx.delete(entry).where(eq(entry.occurrenceId, occ.id)).run();
 		let order = 0;
 		const positions = levelsNow(tx, occ, positionsOf(occ, { q: tx }), level);
-		// At the Minimum, when any field has a Minimum number, the others are left empty rather than given their Target:
-		// nothing is logged that wasn't the plan for a short day. With no Minimum number anywhere, the level is a label.
-		const own = level === 'minimum' && positions.some((p) => Object.keys(p.minTargets ?? {}).length > 0);
-		// Every place in the log, parts and rounds included. "Done" means every step: a Yes or
+		// The places the level holds (see engine/levels.ts): when the plan gives the Minimum numbers or sets of its own,
+		// only the places that have some, and a field without a Minimum number there is left empty rather than given its
+		// Target: nothing is logged that wasn't the plan for a short day. With nothing of its own anywhere, the level is a label.
+		const held = placesAt(positions, level, (p) => isTickOnly(tx, p));
+		// Every place in the level, parts and rounds included. "Done" means every step: a Yes or
 		// no Task and each step inside a Task is ticked.
 		for (const p of positions) {
+			if (!held.has(p.path)) continue;
 			const add = (values: Record<string, unknown>) =>
 				tx.insert(entry).values({ id: randomUUID(), occurrenceId: occ.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
-			let rows = targetEntries(tx, p, p.taskId, level, own);
+			let rows = targetEntries(tx, p, p.taskId, level, true);
 			// An auto-filled Slot has no targets: the day's pick logs what it did last time, as Same as last would,
 			// rather than drop out of the log while the day counts as done.
-			if (!rows.length && !own && !Object.keys(p.targets ?? {}).length && p.partId === null && autoFilled(tx, p.slotId))
+			if (!rows.length && !Object.keys(numbersAt(p, level)).length && p.partId === null && autoFilled(tx, p.slotId))
 				rows = lastEntries(p.taskId, occ.id, p.path, { earlierOnly: true }) as Record<string, unknown>[];
 			for (const values of rows) add(values);
 			if (isTickOnly(tx, p)) add({ done: true });

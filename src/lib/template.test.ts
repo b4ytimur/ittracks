@@ -51,7 +51,9 @@ const gym: HabitForm = habitForm.parse({
 					sets: 3,
 					targets: { [M2]: 8 },
 					minTargets: { [M2]: 1 },
-					stretchTargets: { [M2]: 12 }
+					stretchTargets: { [M2]: 12 },
+					minSets: 1,
+					stretchSets: 4
 				}
 			]
 		},
@@ -113,6 +115,9 @@ describe('templates', () => {
 		const reps = tasks[0].form.metrics.find((m) => m.name === 'Reps')!;
 		expect(habit.variants[0].slots[0].minTargets).toEqual({ [reps.id]: 1 });
 		expect(habit.variants[0].slots[0].stretchTargets).toEqual({ [reps.id]: 12 });
+		// Each level's own sets travel too (version 14); a Slot without them asks for its Target sets.
+		expect(habit.variants[0].slots[0]).toMatchObject({ minSets: 1, stretchSets: 4 });
+		expect(habit.variants[1].slots[0]).toMatchObject({ minSets: null, stretchSets: null });
 	});
 
 	it('still imports version 1 files, keeping their strict streak', () => {
@@ -596,7 +601,7 @@ describe('checking a file before adding it', () => {
 		expect(why('nope')).toMatch(/isn’t JSON/);
 		expect(why('{}')).toMatch(/isn’t an ittracks template/);
 		expect(why(JSON.stringify({ tables: {}, username: 'x' }))).toMatch(/whole backup/);
-		expect(why(JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION + 1 }))).toMatch(/newer ittracks \(version 14/);
+		expect(why(JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION + 1 }))).toMatch(/newer ittracks \(version 15/);
 		expect(why(JSON.stringify({ format: TEMPLATE_FORMAT, version: TEMPLATE_VERSION, name: 'x', habit: {} }))).toMatch(/broken at habit/);
 		expect(why('x'.repeat(1_000_001))).toMatch(/too large/);
 	});

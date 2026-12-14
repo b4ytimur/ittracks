@@ -560,6 +560,9 @@
 			.filter(Boolean)
 			.join(' · ');
 
+	/** With Levels, a Slot's sets go in its table, a number per level: only for a Task that logs something per set. */
+	const levelSets = (x: Slot) => h.levels.enabled && scored && !x.fillRule && !!x.taskId && repeating.has(x.taskId) && !!metricsByTask[x.taskId]?.length;
+
 	/** From this many Tasks in the Library, a Slot's picker has a box to find one by name. */
 	const FIND_FROM = 12;
 	/** What is typed in each Slot's find box. */
@@ -591,7 +594,9 @@
 			sets: null,
 			targets: {},
 			minTargets: {},
-			stretchTargets: {}
+			stretchTargets: {},
+			minSets: null,
+			stretchSets: null
 		});
 	}
 
@@ -1013,7 +1018,7 @@
 
 	// ----- Hints: each stands by its thing, until that is used or Got it is pressed -----
 	const numbered = $derived(h.variants.some((v) => v.slots.some((x) => x.taskId && metricsByTask[x.taskId]?.length)));
-	const hasMinimums = $derived(h.variants.some((v) => v.slots.some((x) => Object.keys(x.minTargets).length)));
+	const hasMinimums = $derived(h.variants.some((v) => v.slots.some((x) => Object.keys(x.minTargets).length || x.minSets != null)));
 	// One retire at a time: the others stand only while their thing is missing, so they go without one.
 	$effect(() => {
 		if (hasTargets) retireHint('habit-targets');
@@ -1333,6 +1338,20 @@
 	{/if}
 {/snippet}
 
+<!-- A level's sets: empty asks for the Target's. -->
+{#snippet setsBox(x: Slot, key: 'sets' | 'minSets' | 'stretchSets', word: string)}
+	<input
+		type="number"
+		min={key === 'sets' ? 0 : 1}
+		max="50"
+		inputmode="numeric"
+		value={x[key] ?? ''}
+		placeholder={key === 'sets' ? '' : String(x.sets ?? '')}
+		oninput={(e) => (x[key] = e.currentTarget.value ? Number(e.currentTarget.value) : null)}
+		aria-label="{word} sets"
+	/>
+{/snippet}
+
 {#snippet whatYouDo()}
 	{#if h.variants.length > 1}<p class="meta lead">Each Variant is a version of this habit, such as {ex('variantPair')}. Its Tasks and targets are its own.</p>{/if}
 	<Hint id="habit-variants-days" when={variantsIdle} />
@@ -1451,7 +1470,7 @@
 								oninput={(e) => (s.sets = e.currentTarget.value ? Number(e.currentTarget.value) : null)}
 							/>
 						</label>
-					{:else if !s.taskId || repeating.has(s.taskId)}
+					{:else if (!s.taskId || repeating.has(s.taskId)) && !levelSets(s)}
 						<label
 							>Target sets
 							<input
@@ -1478,6 +1497,15 @@
 								</tr>
 							</thead>
 							<tbody>
+								<!-- With Levels, sets are a row of the table: each level can ask for its own number of sets. -->
+								{#if levelSets(s)}
+									<tr>
+										<td>Sets</td>
+										<td>{@render setsBox(s, 'minSets', 'Minimum')}</td>
+										<td>{@render setsBox(s, 'sets', 'Target')}</td>
+										<td>{@render setsBox(s, 'stretchSets', 'Stretch')}</td>
+									</tr>
+								{/if}
 								{#each metricsByTask[s.taskId] as m (m.id)}
 									<tr>
 										<td>{m.name}{m.unit ? ` (${m.unit})` : ''}{m.less ? ', at most' : ''}</td>
@@ -2061,7 +2089,7 @@
 				<label>Target <input bind:value={h.levels.target} placeholder={exLevels()[1]} /></label>
 				<label>Stretch <input bind:value={h.levels.stretch} placeholder={exLevels()[2]} /></label>
 				<Hint id="habit-levels-numbers" when={numbered && !hasMinimums} />
-				<p class="muted meta">Set numbers for each level per Task under What you do. Whether a Minimum day counts is under Streak.</p>
+				<p class="muted meta">Set sets and numbers for each level per Task under What you do. The Minimum is the Tasks you give a Minimum to; with none anywhere, it is the whole plan. Whether a Minimum day counts is under Streak.</p>
 			{/if}
 {/snippet}
 
