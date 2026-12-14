@@ -68,3 +68,18 @@ const motes: Mote[] = [
 	{ x: 0.3923, y: 0.4745, size: 0.0833, bright: 0.198, path: 'd', drift: 40.3, delay: -7.9, sway: 6.7 }
 ];
 export const DUST: readonly Readonly<Mote>[] = Object.freeze(motes.map((m) => Object.freeze(m)));
+
+// The dust's clock: how far along its drift the dust is, in seconds. The browser keeps it in a cookie when a page is left
+// (Ground), and the server draws the next page from there, so a reload carries on where the dust was rather than
+// starting it over. It runs only while the dust moves, and wraps at CLOCK_WRAP.
+export const DUST_COOKIE = 'dust';
+const CLOCK_WRAP = 100000;
+
+/** A clock as kept: wrapped, to the hundredth of a second. */
+export const dustClock = (seconds: number): number => Math.round((((seconds % CLOCK_WRAP) + CLOCK_WRAP) % CLOCK_WRAP) * 100) / 100;
+
+/** The cookie as the server reads it: a clock, or 0 for none or nonsense. */
+export function readDustClock(cookie: string | undefined): number {
+	const n = Number(cookie);
+	return Number.isFinite(n) && n >= 0 && n < CLOCK_WRAP ? n : 0;
+}

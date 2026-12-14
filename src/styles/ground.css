@@ -4,7 +4,7 @@
    Markup:
      <div class="ground" aria-hidden="true">   the first child of .app. It holds nothing to read or focus, and it takes
                                                no pointer events (they inherit, so nothing in it takes them back)
-       <div class="dust">                      once the page has hydrated, and not while the still line says still
+       <div class="dust" style:--dust-clock>   drawn by the server too, not while the still line says still
          <span class="mote" data-path="a|b|c|d" [data-soft] style:--mote-*><i></i></span>   one per speck of dust.ts
        </div>
        <div class="vignette"></div>            one fixed layer at the window's largest height (lvh), so a phone's
@@ -43,7 +43,8 @@
 	.dust { display: block; }
 	.mote {
 		animation-duration: calc(var(--mote-drift) * 1s), calc(var(--mote-sway) * 1s);
-		animation-delay: calc(var(--mote-delay) * 1s), 0s;
+		/* Each speck's own start, moved on by the dust's clock (Ground): a reload carries on where the dust was. */
+		animation-delay: calc((var(--mote-delay) - var(--dust-clock, 0)) * 1s), calc(var(--dust-clock, 0) * -1s);
 		animation-timing-function: linear, ease-in-out;
 		animation-iteration-count: infinite;
 		animation-direction: normal, alternate;

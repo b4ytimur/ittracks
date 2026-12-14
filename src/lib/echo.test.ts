@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canUndo, dropEntry, inSentence, keepable, oneStop, pushEntry, readKept, setHeld, undoShows, type Entry } from './echo';
+import { canUndo, dropEntry, faceOf, inSentence, keepable, oneStop, pushEntry, readFace, readKept, setHeld, undoShows, type Entry } from './echo';
 
 const e = (id: number, o: Partial<Entry> = {}): Entry => ({ id, text: `change ${id}`, ...o });
 
@@ -68,5 +68,31 @@ describe('the band across a reload', () => {
 		const ok = { text: 'Renamed to “Walk”.', at: now - 1000, replay: [step] };
 		expect(readKept([ok, { text: 'old', at: now - 25 * 3600_000, replay: [step] }, { text: 'no steps', at: now, replay: [] }, 'junk', null], now)).toEqual([ok]);
 		expect(readKept('not a list', now)).toEqual([]);
+	});
+});
+
+describe("the band's face, which the server draws before the page has read its band", () => {
+	const step = { action: '/habits?/rename' as const, fields: { id: 'h1', name: 'Walk' } };
+	const now = 1_000_000_000;
+	const lines = [
+		e(4, { text: 'Logged Magnesium.', undo: () => {}, replay: [step], at: now - 1000, also: { label: 'Past days too', run: () => {}, replay: [step] } }),
+		e(3, { text: 'Moved a card.', undo: () => {} }),
+		e(2, { text: 'Logged Water.', undo: () => {}, replay: [step], at: now - 2000 }),
+		e(1, { text: 'Renamed.', undo: () => {}, replay: [step], at: now - 26 * 3600_000 })
+	];
+	const cookie = (f: unknown) => JSON.stringify(f);
+	it('is the newest line a reload keeps, with its other way and the times of the kept lines', () => {
+		expect(faceOf('a1', lines, 0)).toEqual({ u: 'a1', t: 'Logged Magnesium.', o: 'Past days too', a: [now - 1000, now - 2000, now - 26 * 3600_000], h: 0 });
+		expect(faceOf('a1', [e(1, { undo: () => {} })], 0)).toBeNull();
+	});
+	it('reads back as keepBand will show it: lines less than a day old, hidden while nothing is newer', () => {
+		expect(readFace(cookie(faceOf('a1', lines, 0)), 'a1', now)).toEqual({ text: 'Logged Magnesium.', also: 'Past days too', count: 2, hidden: false });
+		expect(readFace(cookie(faceOf('a1', lines, now - 1000)), 'a1', now)?.hidden).toBe(true);
+		expect(readFace(cookie(faceOf('a1', lines, now - 1500)), 'a1', now)?.hidden).toBe(false);
+	});
+	it("is nothing for another account, a newest line gone, or what isn't a face", () => {
+		expect(readFace(cookie(faceOf('a1', lines, 0)), 'a2', now)).toBeNull();
+		expect(readFace(cookie(faceOf('a1', lines, 0)), 'a1', now + 25 * 3600_000)).toBeNull();
+		for (const junk of [undefined, '', 'junk', '{}', '[]', 'null']) expect(readFace(junk, 'a1', now)).toBeNull();
 	});
 });

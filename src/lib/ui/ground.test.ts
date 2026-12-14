@@ -1,5 +1,6 @@
 // (l) The ground is decoration: assistive tech skips it, the pointer passes through it and nothing in it takes focus. Its
-// root is aria-hidden, and its look is ground.css alone: its markup carries only the dust table's values (style:--mote-*).
+// root is aria-hidden, and its look is ground.css alone: its markup carries only the dust's values (style:--mote-*, and
+// its clock, style:--dust-clock).
 // There its root takes no pointer events, and since they inherit, no rule for a class of Ground's may take them back.
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
@@ -13,13 +14,13 @@ const FOCUSABLE = /<(?:a\s[^>]*\bhref|button|input|select|textarea|iframe|detail
 
 it('its root is aria-hidden and holds nothing focusable', () => {
 	expect(drawn).toMatch(/^<div class="ground" aria-hidden="true">[\s\S]*<\/div>$/);
-	// As the server draws it (no dust yet), and everything its markup can draw once hydrated.
+	// As the server draws it, and everything its markup can draw once hydrated.
 	expect(drawn).not.toMatch(FOCUSABLE);
 	expect(markup).not.toMatch(FOCUSABLE);
 });
 
 it('takes no pointer events, and nothing in it takes them back', () => {
-	expect(markup, 'its look is ground.css alone').not.toMatch(/<style\b|\sstyle=|\sstyle:(?!--mote-)/);
+	expect(markup, 'its look is ground.css alone').not.toMatch(/<style\b|\sstyle=|\sstyle:(?!--mote-|--dust-clock\b)/);
 	const classes = [...new Set([...source.matchAll(/\bclass="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)))];
 	expect(classes).toContain('ground');
 	const css = ['app.css', ...readdirSync('src/styles').filter((f) => f.endsWith('.css')).map((f) => `styles/${f}`)]

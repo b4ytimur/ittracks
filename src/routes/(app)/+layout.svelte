@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { onNavigate, refreshAll } from '$app/navigation';
-	import { nextTurn } from '#lib/turn.svelte.ts';
+	import { nextTurn, turnNow } from '#lib/turn.svelte.ts';
+	import { quietNow } from '#lib/hints-client.svelte.ts';
+	import { LEFT_COOKIE, leftValue } from '#lib/turn-cookie.ts';
 	import Band, { sendFloor } from '#lib/ui/Band.svelte';
 	import Ground from '#lib/ui/Ground.svelte';
 	import { keepBand, showToast } from '#lib/toast.svelte.ts';
@@ -13,6 +15,15 @@
 	// Each page moved to shows the next examples and hint wordings (src/lib/turn.svelte.ts).
 	onNavigate((n) => {
 		if (n.from?.url.pathname !== n.to?.url.pathname) nextTurn();
+	});
+	// As the page is left, say where it was, its turn and whether its hints were quiet: a reload of it is the same visit,
+	// with the same words and no hint that wasn't there (#lib/turn-cookie.ts). Before a reload's request goes out.
+	$effect(() => {
+		const left = () => {
+			document.cookie = `${LEFT_COOKIE}=${leftValue({ at: location.pathname + location.search, turn: turnNow(), quiet: quietNow() })}; path=/; max-age=60; samesite=lax`;
+		};
+		addEventListener('beforeunload', left);
+		return () => removeEventListener('beforeunload', left);
 	});
 
 	const tabs = [
@@ -88,7 +99,7 @@
 </script>
 
 <div class="app">
-	<Ground />
+	<Ground stillAtLoad={data.still} clock={data.dust} />
 	{#each refused as q (q.id)}
 		<div class="refused" role="alert">
 			Not saved: {q.label}. {q.refused}
@@ -101,7 +112,7 @@
 	</main>
 	<!-- The dock: the band, then the tabs. The band is no part of the navigation; it comes first, so focus reaches it before the tabs. -->
 	<div class="dock" bind:this={dock}>
-		<Band {status} />
+		<Band {status} face={data.band} />
 		{#if !page.data.linkOnly}
 			<nav class="tabbar" aria-label="Main">
 				{#each tabs as tab (tab.href)}

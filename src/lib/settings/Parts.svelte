@@ -161,9 +161,10 @@
 		gap: var(--space-tight);
 	}
 	.times input {
-		width: 6.5rem;
+		width: var(--field-time);
 	}
-	@media (max-width: 26rem) {
+	/* The name, both times and × need about 26rem of row; below that the times take a line of their own. */
+	@media (max-width: 30rem) {
 		.se-part {
 			grid-template-columns: minmax(0, 1fr) auto;
 		}

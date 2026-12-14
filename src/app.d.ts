@@ -13,6 +13,8 @@ declare global {
 			actor?: Actor;
 			/** Which example and hint wording shows on this page (src/lib/turn.svelte.ts). */
 			turn?: number;
+			/** Whether this page's hints are quiet: a Got it was pressed on it, and this is a reload of it (#lib/turn-cookie.ts). */
+			quiet?: boolean;
 		}
 	}
 }

@@ -129,3 +129,16 @@ it('a page asks only its own hints which stands: the last page’s are still lis
 	const { body } = render(Hint, { props: { id: 'views-sentence' }, context: new Map([[key, list]]) });
 	expect(body).toContain('data-hint="views-sentence"');
 });
+
+it('a reload of a page whose hint was put away with Got it draws none, and the next page asks again', async () => {
+	const h = await load();
+	const { render } = await import('svelte/server');
+	const Hint = (await import('./ui/Hint.svelte')).default;
+	app.page.route = { id: '/(app)/habits' };
+	const draw = (quiet: boolean) => render(Hint, { props: { id: 'views-sentence' }, context: new Map([h.noticesEntry(quiet)]) }).body;
+	expect(draw(true)).not.toContain('data-hint');
+	expect(draw(false)).toContain('data-hint="views-sentence"');
+	// The quiet holds for the page opened, not the next one moved to.
+	(await import('./turn.svelte')).nextTurn();
+	expect(draw(true)).toContain('data-hint="views-sentence"');
+});

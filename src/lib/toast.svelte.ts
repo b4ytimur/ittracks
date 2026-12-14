@@ -2,7 +2,7 @@
 // covers the end of a list. Quick actions happen at once and offer Undo, instead of asking first.
 import type { Snippet } from 'svelte';
 import { deserialize } from '$app/forms';
-import { dropEntry, keepable, oneStop, pushEntry, readKept, setHeld, type Entry, type Kept, type Replay, type Step } from './echo';
+import { BAND_COOKIE, dropEntry, faceOf, keepable, oneStop, pushEntry, readKept, setHeld, type Entry, type Kept, type Replay, type Step } from './echo';
 
 let next = 1;
 
@@ -12,12 +12,14 @@ export type Posted = Entry & { from?: Element | null };
 /**
  * `select` is what a page's select mode shows in the band instead. `note` is said without a line of its own. `hidden`:
  * when the band was hidden, as the newest entry's time (`at`), or 0 while it shows; a newer change shows it again.
+ * `kept`: whether this tab has read the band it keeps (keepBand); until then Band draws the face the server drew.
  */
-export const band = $state<{ entries: Posted[]; select: Snippet | null; note: { text: string; n: number } | null; hidden: number }>({
+export const band = $state<{ entries: Posted[]; select: Snippet | null; note: { text: string; n: number } | null; hidden: number; kept: boolean }>({
 	entries: [],
 	select: null,
 	note: null,
-	hidden: 0
+	hidden: 0,
+	kept: false
 });
 
 /** Whether the band is hidden: Hide was pressed and nothing has changed since. Select and a rest clock show it all the same (Band). */
@@ -31,6 +33,8 @@ export type Replayable = (() => Promise<unknown>) & { replay: Replay };
 
 /** Where this tab keeps the band for the account signed in (keepBand); none until then, and on the server. */
 let storeKey: string | null = null;
+/** The account signed in, once keepBand knows it. */
+let storeAccount: string | null = null;
 
 function store() {
 	if (!storeKey) return;
@@ -39,6 +43,14 @@ function store() {
 	} catch {
 		// Private mode or a full store: the band still works, it just isn't kept.
 	}
+	storeFace();
+}
+
+/** The band's face in a cookie, so the server draws the band a reload brings back (echo.ts BandFace). */
+function storeFace() {
+	if (!storeAccount || !globalThis.document) return;
+	const face = faceOf(storeAccount, band.entries, band.hidden);
+	document.cookie = face ? `${BAND_COOKIE}=${encodeURIComponent(JSON.stringify(face))}; path=/; max-age=86400; samesite=lax` : `${BAND_COOKIE}=; path=/; max-age=0; samesite=lax`;
 }
 
 function set(entries: Posted[]) {
@@ -55,6 +67,7 @@ function storeHidden() {
 	} catch {
 		// As store: it just isn't kept.
 	}
+	storeFace();
 }
 
 /** Hide the band until the next change: it folds behind the tab bar, leaving a tab with the count (Band). */
@@ -100,6 +113,7 @@ export function keepBand(account: string) {
 	const key = `ittracks:band:${account}`;
 	if (storeKey === key) return;
 	storeKey = key;
+	storeAccount = account;
 	let kept: Kept[] = [];
 	try {
 		kept = readKept(JSON.parse(localStorage.getItem(key) ?? '[]'), Date.now());
@@ -123,6 +137,8 @@ export function keepBand(account: string) {
 	} catch {
 		band.hidden = 0;
 	}
+	band.kept = true;
+	storeFace();
 }
 
 /** Send one step: whether it worked, or a sentence that says why not. */

@@ -104,7 +104,7 @@
 	--band-height: 2rem;
 	--page-width: 40rem;
 	--field-num: 5rem; /* field widths by what they hold (Field): a number, a time, a short text or a date */
-	--field-time: 7rem;
+	--field-time: 8.25rem; /* a 12-hour time whole, "12:00 PM", with the clock button */
 	--field-text: 10rem;
 	--control-sm: 1.5rem;
 	--control-md: 2rem;

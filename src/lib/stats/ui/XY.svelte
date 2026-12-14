@@ -13,11 +13,18 @@
 		onpick
 	}: { r: CardResult; chart: 'bars' | 'line'; stacked?: boolean; onpick?: (bucket: number, series: string | null) => void } = $props();
 
-	let w = $state(320);
+	// Drawn without measuring the card, so the server's chart is the one the browser keeps: the numbers' column is in
+	// pixels (from the numbers themselves), and the plot takes the rest of the width, its marks placed by percentages
+	// and CSS. Only the readout's place, which waits for the pointer, uses the measured width.
+	let w = $state(0);
 	let hover = $state<number | null>(null);
 	const H = 180;
 	const top = 10;
 	const bottom = 22;
+	/** Room for one date under the plot, in pixels. */
+	const LABEL = 58;
+	/** The plot's inset from the card's right edge, in pixels. */
+	const RIGHT = 6;
 
 	const n = $derived(r.buckets.length);
 	const horizontal = $derived(chart === 'bars' && n === 1 && r.series.length > 1);
@@ -42,39 +49,51 @@
 	const y1 = $derived(ticks[ticks.length - 1]);
 	const maxTick = $derived(Math.max(...ticks.map(Math.abs)));
 	const left = $derived(Math.max(...ticks.map((t) => tick(t, r.unit, r.kind, maxTick).length)) * 7 + 8); // a 12px (note) digit is about 7px wide
-	const plotW = $derived(Math.max(w - left - 6, 40));
-	const band = $derived(plotW / Math.max(n, 1));
 	const y = (v: number) => top + (1 - (v - y0) / (y1 - y0 || 1)) * (H - top - bottom);
-	const cx = (i: number) => left + band * (i + 0.5);
+	/** A bucket's middle, as a percentage of the plot's width. */
+	const mid = (i: number) => ((i + 0.5) / Math.max(n, 1)) * 100;
 	const groups = $derived(stacked ? 1 : r.series.length);
-	const barW = $derived(Math.max(1, Math.min(24, band / groups - 2)));
 
-	/** A bar with a 4px rounded data end and a square base. */
-	function bar(x: number, base: number, end: number, width: number, round = true): string {
-		const h = Math.abs(end - base);
-		const rad = round ? Math.min(4, width / 2, h) : 0;
-		if (end <= base) {
-			return `M${x},${base}L${x},${end + rad}Q${x},${end} ${x + rad},${end}L${x + width - rad},${end}Q${x + width},${end} ${x + width},${end + rad}L${x + width},${base}Z`;
-		}
-		return `M${x},${base}L${x},${end - rad}Q${x},${end} ${x + rad},${end}L${x + width - rad},${end}Q${x + width},${end} ${x + width},${end - rad}L${x + width},${base}Z`;
+	/** A bar's top and height in pixels, and which end is rounded; its place and width across are CSS's (.bar). */
+	function plainBar(v: number) {
+		const base = y(Math.max(0, y0));
+		const end = y(v);
+		return { top: Math.min(base, end), height: Math.abs(end - base), round: true, down: end > base };
+	}
+	/** A stacked part: on the parts below it, a pixel apart, rounded only on the top part. */
+	function stackedBar(si: number, i: number, v: number) {
+		const below = r.series.slice(0, si).reduce((a, x) => a + Math.max(x.values[i] ?? 0, 0), 0);
+		const isTop = r.series.slice(si + 1).every((x) => !(x.values[i] ?? 0));
+		const base = y(below) - (si && below ? 1 : 0);
+		const end = Math.min(y(below + Math.max(v, 0)) + (isTop ? 0 : 1), y(below) - 0.5);
+		return { top: Math.min(base, end), height: Math.abs(end - base), round: isTop, down: end > base };
 	}
 
+	/** A line in bucket units across: drawn in a box of n by H stretched to the plot, with a stroke that keeps its width. */
 	const linePath = (vals: (number | null)[]) =>
 		vals
-			.map((v, i) => (v === null ? null : `${cx(i)},${y(v)}`))
+			.map((v, i) => (v === null ? null : `${i + 0.5},${y(v)}`))
 			.filter(Boolean)
 			.map((p, i) => `${i ? 'L' : 'M'}${p}`)
 			.join('');
 
-	const labelEvery = $derived(Math.max(1, Math.ceil(n / Math.max(1, Math.floor(plotW / 58)))));
+	// The dates under the plot: as many as fit LABEL apart, thinned by halves (every 2nd, 4th, 8th...), so whether a date
+	// shows depends only on the plot's width and CSS decides it (.date). Date i shows once the plot is LABEL × ⌈n ÷ step⌉
+	// wide, step being the largest power of two that divides i; the first date always shows.
+	function dateAt(i: number): number {
+		if (i === 0) return 0;
+		let step = 1;
+		while (i % (step * 2) === 0) step *= 2;
+		return LABEL * Math.ceil(n / step);
+	}
 	const fmt = (v: number | null) => value(v, r.unit, r.kind);
 
 	const readout = (i: number) =>
 		`${r.buckets[i]?.label ?? ''}: ${r.series.map((s) => `${r.series.length > 1 ? `${s.label || 'All'} ` : ''}${fmt(s.values[i])}`).join(', ')}`;
 
 	function move(e: PointerEvent) {
-		const rect = (e.currentTarget as SVGElement).getBoundingClientRect();
-		const i = Math.floor((e.clientX - rect.left - left) / band);
+		const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		const i = Math.floor(((e.clientX - rect.left) / (rect.width || 1)) * n);
 		hover = i >= 0 && i < n ? i : null;
 	}
 	function key(e: KeyboardEvent) {
@@ -84,6 +103,11 @@
 		else return;
 		e.preventDefault();
 	}
+	/** Where the readout sits, in pixels from the card's left: over the bucket, kept inside the card. */
+	const tipAt = (i: number) => {
+		const x = left + (Math.max(w - left - RIGHT, 40) * mid(i)) / 100;
+		return Math.min(Math.max(x - 80, 0), Math.max(w - 170, 0));
+	};
 
 	const legend = $derived([
 		...(r.series.length > 1 ? r.series.map((s, i) => ({ label: s.label || 'All', color: seriesColor(i, s.key), line: chart === 'line' })) : []),
@@ -138,10 +162,18 @@
 			{/each}
 		</ul>
 	{/if}
-	<div class="wrap" bind:clientWidth={w}>
-		<svg
-			width={w}
-			height={H}
+	<div class="wrap" bind:clientWidth={w} style:height="{H}px">
+		<svg class="numbers" width={left} height={H} aria-hidden="true">
+			{#each ticks as t (t)}
+				<text x={left - 6} y={y(t) + 4} text-anchor="end" class="axis">{tick(t, r.unit, r.kind, maxTick)}</text>
+			{/each}
+		</svg>
+		<div
+			class="plot"
+			style:left="{left}px"
+			style:right="{RIGHT}px"
+			style:--n={Math.max(n, 1)}
+			style:--groups={groups}
 			role="slider"
 			aria-roledescription="chart"
 			tabindex="0"
@@ -155,74 +187,82 @@
 			onclick={() => hover !== null && onpick?.(hover, null)}
 			onkeydown={key}
 		>
-			{#each ticks as t (t)}
-				<line x1={left} x2={left + plotW} y1={y(t)} y2={y(t)} class="grid" class:zero={t === 0} />
-				<text x={left - 6} y={y(t) + 4} text-anchor="end" class="axis">{tick(t, r.unit, r.kind, maxTick)}</text>
-			{/each}
+			<svg width="100%" height={H} aria-hidden="true">
+				{#each ticks as t (t)}
+					<line x1="0" x2="100%" y1={y(t)} y2={y(t)} class="grid" class:zero={t === 0} />
+				{/each}
 
-			{#if r.goal}
-				{#if r.goal.max !== null}
-					<rect x={left} width={plotW} y={y(r.goal.max)} height={Math.max(0, y(r.goal.min) - y(r.goal.max))} class="band" />
+				{#if r.goal}
+					{#if r.goal.max !== null}
+						<rect x="0" width="100%" y={y(r.goal.max)} height={Math.max(0, y(r.goal.min) - y(r.goal.max))} class="band" />
+					{/if}
+					<line x1="0" x2="100%" y1={y(r.goal.min)} y2={y(r.goal.min)} class="goal" />
+					<text x="100%" y={y(r.goal.max ?? r.goal.min) - 4} text-anchor="end" class="axis">
+						Goal {r.goal.max !== null ? `${fmt(r.goal.min)} to ${fmt(r.goal.max)}` : fmt(r.goal.min)}
+					</text>
 				{/if}
-				<line x1={left} x2={left + plotW} y1={y(r.goal.min)} y2={y(r.goal.min)} class="goal" />
-				<text x={left + plotW} y={y(r.goal.max ?? r.goal.min) - 4} text-anchor="end" class="axis">
-					Goal {r.goal.max !== null ? `${fmt(r.goal.min)} to ${fmt(r.goal.max)}` : fmt(r.goal.min)}
-				</text>
-			{/if}
 
-			{#if hover !== null}
-				<rect x={left + band * hover} width={band} y={top} height={H - top - bottom} class="hover" />
-			{/if}
+				{#if hover !== null}
+					<rect x="{(hover / n) * 100}%" width="{100 / n}%" y={top} height={H - top - bottom} class="hover" />
+				{/if}
+			</svg>
 
 			{#if chart === 'bars'}
-				{#each r.series as s, si (s.key)}
-					{#each s.values as v, i (i)}
-						{#if v !== null && v !== 0}
-							{#if stacked}
-								{@const below = r.series.slice(0, si).reduce((a, x) => a + Math.max(x.values[i] ?? 0, 0), 0)}
-								{@const isTop = r.series.slice(si + 1).every((x) => !(x.values[i] ?? 0))}
-								{@const base = y(below)}
-								{@const end = y(below + Math.max(v, 0))}
-								<path
-									d={bar(cx(i) - barW / 2, base - (si && below ? 1 : 0), Math.min(end + (isTop ? 0 : 1), base - 0.5), barW, isTop)}
-									fill={seriesColor(si, s.key)}
-								/>
-							{:else}
-								<path
-									d={bar(cx(i) - (groups * (barW + 2) - 2) / 2 + si * (barW + 2), y(Math.max(0, y0)), y(v), barW)}
-									fill={seriesColor(si, s.key)}
-								/>
+				<div class="bars" aria-hidden="true">
+					{#each r.series as s, si (s.key)}
+						{#each s.values as v, i (i)}
+							{#if v !== null && v !== 0}
+								{@const b = stacked ? stackedBar(si, i, v) : plainBar(v)}
+								<i
+									class="bar"
+									class:round={b.round}
+									class:down={b.down}
+									style:--i={i}
+									style:--s={stacked ? 0 : si}
+									style:top="{b.top}px"
+									style:height="{b.height}px"
+									style:background={seriesColor(si, s.key)}
+								></i>
 							{/if}
-						{/if}
+						{/each}
 					{/each}
-				{/each}
-			{:else}
-				{#each r.series as s, si (s.key)}
-					<path d={linePath(s.values)} class="line" stroke={seriesColor(si, s.key)} />
-					{#each s.values as v, i (i)}
-						{#if v !== null && (n <= 40 || i === s.values.length - 1 || hover === i)}
-							<circle cx={cx(i)} cy={y(v)} r="4" fill={seriesColor(si, s.key)} class="dot" />
-						{/if}
-					{/each}
-				{/each}
+				</div>
 			{/if}
 
-			{#if r.previous}
-				<path d={linePath(r.previous)} class="line previous" />
-			{/if}
-			{#if r.rolling}
-				<path d={linePath(r.rolling)} class="line rolling" />
-			{/if}
-
-			{#each r.buckets as b, i (b.key)}
-				{#if i % labelEvery === 0}
-					<text x={cx(i)} y={H - 6} text-anchor="middle" class="axis">{b.label}</text>
+			<svg width="100%" height={H} aria-hidden="true">
+				{#if chart === 'line' || r.previous || r.rolling}
+					<svg width="100%" height={H} viewBox="0 0 {Math.max(n, 1)} {H}" preserveAspectRatio="none">
+						{#if chart === 'line'}
+							{#each r.series as s, si (s.key)}
+								<path d={linePath(s.values)} class="line" stroke={seriesColor(si, s.key)} vector-effect="non-scaling-stroke" />
+							{/each}
+						{/if}
+						{#if r.previous}
+							<path d={linePath(r.previous)} class="line previous" vector-effect="non-scaling-stroke" />
+						{/if}
+						{#if r.rolling}
+							<path d={linePath(r.rolling)} class="line rolling" vector-effect="non-scaling-stroke" />
+						{/if}
+					</svg>
 				{/if}
-			{/each}
-		</svg>
+				{#if chart === 'line'}
+					{#each r.series as s, si (s.key)}
+						{#each s.values as v, i (i)}
+							{#if v !== null && (n <= 40 || i === s.values.length - 1 || hover === i)}
+								<circle cx="{mid(i)}%" cy={y(v)} r="4" fill={seriesColor(si, s.key)} class="dot" />
+							{/if}
+						{/each}
+					{/each}
+				{/if}
+
+				{#each r.buckets as b, i (b.key)}
+					<text x="{mid(i)}%" y={H - 6} text-anchor="middle" class="axis date" style:--at="{dateAt(i)}px">{b.label}</text>
+				{/each}
+			</svg>
+		</div>
 		{#if hover !== null && r.buckets[hover]}
 			{@const b = r.buckets[hover]}
-			<div class="tip" style:left="{Math.min(Math.max(cx(hover) - 80, 0), Math.max(w - 170, 0))}px" role="status">
+			<div class="tip" style:left="{tipAt(hover)}px" role="status">
 				<div class="muted">{b.from === b.to ? b.label : `${b.label} – ${b.to.slice(5).replace('-', '/')}`}</div>
 				{#each r.series as s, si (s.key)}
 					<div class="tiprow">
@@ -252,12 +292,52 @@
 	svg {
 		display: block;
 		overflow: visible;
+	}
+	.numbers {
+		position: absolute;
+		inset-block-start: 0;
+		inset-inline-start: 0;
+	}
+	/* The plot: everything right of the numbers. Its width is the container the dates are shown by (.date). */
+	.plot {
+		position: absolute;
+		inset-block: 0;
+		min-width: 40px;
+		container-type: inline-size;
 		touch-action: pan-y;
 		cursor: pointer;
+		/* A bar's width: its share of the bucket, 2px apart, at most 24px; and its slot, the bar and the gap after it. */
+		--bar: clamp(1px, 100% / var(--n) / var(--groups) - 2px, 24px);
+		--slot: calc(var(--bar) + 2px);
+	}
+	.plot > svg {
+		position: absolute;
+		inset: 0;
 	}
 	/* Base's focus ring, with corners. */
-	svg:focus-visible {
+	.plot:focus-visible {
 		border-radius: var(--radius-mark);
+	}
+	.bars {
+		position: absolute;
+		inset: 0;
+	}
+	/* In the bucket's middle, less half its group of bars, then this series' place in the group. */
+	.bar {
+		position: absolute;
+		width: var(--bar);
+		left: calc((var(--i) + 0.5) * 100% / var(--n) - (var(--groups) * var(--slot) - 2px) / 2 + var(--s) * var(--slot));
+	}
+	/* The data end is rounded, the base square. */
+	.bar.round {
+		border-radius: var(--radius-mark) var(--radius-mark) 0 0;
+	}
+	.bar.round.down {
+		border-radius: 0 0 var(--radius-mark) var(--radius-mark);
+	}
+	/* A date takes no room until the plot is --at wide (dateAt): a size of 0 below that, the note's size from there. */
+	.axis.date {
+		font-size: clamp(0px, calc((100cqi - var(--at) + 1px) * 1000), var(--font-size-note));
 	}
 	.grid {
 		stroke: var(--chart-grid);

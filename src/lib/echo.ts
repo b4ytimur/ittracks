@@ -60,6 +60,44 @@ export function readKept(raw: unknown, now: number): Kept[] {
 }
 
 
+/**
+ * The band as a reload brings it back, in a cookie the server reads, so the server draws the band the browser will
+ * show rather than none: whose it is (u), the newest kept line (t) and its other way (o), when each kept line was
+ * posted, newest first (a), and when the band was hidden (h, 0 while it shows). Kept beside the entries (toast.svelte.ts).
+ */
+export interface BandFace {
+	u: string;
+	t: string;
+	o?: string;
+	a: number[];
+	h: number;
+}
+export const BAND_COOKIE = 'band';
+
+/** The face of these entries, as keepBand will bring them back; none when no line would come back. */
+export function faceOf(account: string, entries: Entry[], hidden: number): BandFace | null {
+	const kept = keepable(entries);
+	if (!kept.length) return null;
+	return { u: account, t: kept[0].text, ...(kept[0].also ? { o: kept[0].also.label } : {}), a: kept.map((k) => k.at ?? 0), h: hidden };
+}
+
+/** What the server draws from the cookie: this account's band, its lines as readKept keeps them, else none. */
+export function readFace(raw: string | undefined, account: string, now: number): { text: string; also: string | null; count: number; hidden: boolean } | null {
+	let f: Partial<BandFace>;
+	try {
+		f = JSON.parse(raw ?? '');
+	} catch {
+		return null;
+	}
+	if (!f || f.u !== account || typeof f.t !== 'string' || !Array.isArray(f.a)) return null;
+	const alive = (at: unknown) => typeof at === 'number' && now - at < DAY_MS && at <= now + 60_000;
+	// The newest line is the one shown: if it went, the older ones went before it.
+	if (!alive(f.a[0])) return null;
+	const first = f.a[0] as number;
+	const h = typeof f.h === 'number' ? f.h : 0;
+	return { text: f.t, also: typeof f.o === 'string' ? f.o : null, count: Math.min(f.a.filter(alive).length, CAP), hidden: h > 0 && first <= h };
+}
+
 export const pushEntry = (entries: Entry[], e: Entry): Entry[] => [e, ...entries].slice(0, CAP);
 export const dropEntry = (entries: Entry[], id: number): Entry[] => entries.filter((e) => e.id !== id);
 export const setHeld = (entries: Entry[], id: number, held: boolean): Entry[] => entries.map((e) => (e.id === id ? { ...e, held } : e));
