@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, canStep, historyHref, isoWeek, markOf, monthEnd, monthWeeks, showsNow, spanOf, statusCount, stepOf, total, wordsOf } from './days';
+import { addMonths, canStep, dayRange, historyHref, isoWeek, markOf, monthEnd, monthWeeks, showsNow, spanOf, statusCount, stepOf, total, wordsOf } from './days';
 
 const today = '2026-11-26';
 describe('the days block', () => {
@@ -71,5 +71,21 @@ describe('the days block', () => {
 		// Older than the list goes: the list loaded back to it.
 		expect(historyHref('2026-08-01', today, listed, 90, true, older)).toBe('/history?days=118#d-2026-08-01');
 		expect(historyHref('2026-08-01', today, listed, 90, false, older)).toBe('/?day=2026-08-01');
+	});
+});
+
+describe('dayRange', () => {
+	const DM = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' });
+	const GB = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+	it('joins days of one month with a bare en dash, whatever ICU spaces it with', () => {
+		expect(dayRange(DM, '2026-12-14', '2026-12-20')).toBe('Dec 14–20');
+		expect(dayRange(GB, '2026-11-23', '2026-11-29')).toBe('23–29 Nov');
+	});
+	it('spaces the dash across months and years', () => {
+		expect(dayRange(DM, '2026-11-30', '2026-12-06')).toBe('Nov 30 – Dec 6');
+		expect(dayRange(GB, '2026-12-28', '2027-01-03')).toBe('28 Dec 2026 – 3 Jan 2027');
+	});
+	it('names one day once', () => {
+		expect(dayRange(DM, '2026-12-14', '2026-12-14')).toBe('Dec 14');
 	});
 });

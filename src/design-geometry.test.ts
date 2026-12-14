@@ -12,6 +12,9 @@ const files = readdirSync('src', { recursive: true, encoding: 'utf8' })
 // The few literals that aren't geometry, each with its reason. A stale entry fails too, so the list only shrinks.
 const allowed: [file: string, declaration: string, reason: string][] = [
 	['lib/stats/ui/Breakdown.svelte', 'gap: 2px', "the hairline between one stacked bar's segments: part of the drawn mark, like its 14px height"],
+	['lib/stats/ui/Calendar.svelte', 'gap: 2px', "the hairline between the calendar's days: part of the drawn mark, like its 6 to 28px cells"],
+	['lib/stats/ui/Calendar.svelte', 'box-shadow: inset 0 0 0 1px var(--chart-grid)', "a day still to come, drawn as a 1px outline: the mark's own stroke"],
+	['lib/stats/ui/Calendar.svelte', 'box-shadow: inset 0 0 0 1px var(--ink)', "the day under the pointer, outlined 1px: the mark's own stroke"],
 	['lib/stats/ui/Streaks.svelte', 'gap: 2px', "the hairline between a strip's days: part of the drawn mark, like its 10px cells"],
 	['routes/(app)/habits/[id]/chain/+page.svelte', 'gap: 2px', "the hairline between the chain's 16px cells, each its own target"]
 ];

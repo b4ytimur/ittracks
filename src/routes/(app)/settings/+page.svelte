@@ -37,7 +37,7 @@
 	import { exFill } from '#lib/turn.svelte.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
-	import { setStill, still } from '#lib/ui/still.svelte.ts';
+	import { isStill, setStill } from '#lib/ui/still.svelte.ts';
 	import TaskTypes from '#lib/settings/TaskTypes.svelte';
 	import Units from '#lib/settings/Units.svelte';
 	import Vacations from '#lib/settings/Vacations.svelte';
@@ -51,8 +51,8 @@
 	let { data } = $props();
 
 	// ----- The dust (EL.13) -----
-	// This device's own, kept in the browser. Less motion is read once the page has hydrated, as the still line is
-	// (Ground reads it), so the server's words and the first client render agree.
+	// This device's own, kept in a cookie the server reads too (data.still), so the box is drawn as the browser keeps it.
+	// Less motion is read once the page has hydrated, so the server's words and the first client render agree.
 	let lessMotion = $state(false);
 	$effect(() => {
 		lessMotion = prefersReducedMotion.current;
@@ -87,7 +87,7 @@
 			waiting: outbox.items.length,
 			local: data.client.auth === 'local',
 			updateCheck: data.updateCheck,
-			still: still.on,
+			still: isStill(data.still),
 			lessMotion
 		})
 	);
@@ -403,7 +403,7 @@
 		</div>
 	{:else if id === 'dust'}
 		<div class="option-row">
-			<label class="check"><input type="checkbox" class="pick" checked={!still.on && !lessMotion} disabled={lessMotion} aria-describedby="dust-h" onchange={(e) => stillDust(!e.currentTarget.checked)} /> Drifting dust</label>
+			<label class="check"><input type="checkbox" class="pick" checked={!isStill(data.still) && !lessMotion} disabled={lessMotion} aria-describedby="dust-h" onchange={(e) => stillDust(!e.currentTarget.checked)} /> Drifting dust</label>
 			<p class="field-hint meta" id="dust-h">{lessMotion ? 'This device asks for less motion, so the dust stays still.' : 'Off: the specks go at once, on this device only.'}</p>
 		</div>
 	{:else if id === 'hints'}

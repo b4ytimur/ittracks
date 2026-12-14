@@ -9,7 +9,7 @@
 	import { saveLayout, viewOp } from '#lib/viewclient.ts';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { addDays, daysBetween, weekStart } from '#lib/engine/dates.ts';
-	import { addMonths, canStep, datesIn, isoWeek, markOf, monthEnd, monthStart, monthWeeks, showsNow, spanOf, stepOf, total, weekDays, wordsOf, yearStart, YEAR_WEEKS, type Count, type Show } from './days';
+	import { addMonths, canStep, datesIn, dayRange, isoWeek, markOf, monthEnd, monthStart, monthWeeks, showsNow, spanOf, stepOf, total, weekDays, wordsOf, yearStart, YEAR_WEEKS, type Count, type Show } from './days';
 
 	let {
 		today,
@@ -99,7 +99,7 @@
 	const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, o);
 	const DM = fmt({ day: 'numeric', month: 'short' }), LONG = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
 	const WD = fmt({ weekday: 'narrow' }), MONTH = fmt({ month: 'long' }), MONTH_Y = fmt({ month: 'long', year: 'numeric' }), M1 = fmt({ month: 'narrow' });
-	const range = (a: string, b: string) => DM.formatRange(noon(a), noon(b));
+	const range = (a: string, b: string) => dayRange(DM, a, b);
 	const pct = (c: Count) => (c[1] ? `${Math.round((100 * c[0]) / c[1])}%` : '');
 	const letters = weekDays('2026-11-23').map((d) => WD.format(noon(d)));
 

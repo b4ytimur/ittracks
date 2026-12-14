@@ -46,16 +46,33 @@
 	import { endRest, forgotten, moreRest, rest, restText } from '#lib/rest.svelte.ts';
 	import { band, bandHidden, dismiss, hideBand, showBand, showError, type Posted as Entry } from '#lib/toast.svelte.ts';
 
-	let { status = '' }: { status?: string } = $props();
+	type Face = { text: string; also: string | null; count: number; hidden: boolean };
+	let {
+		status = '',
+		face = null
+	}: {
+		status?: string;
+		/** The band a reload brings back, as the server read it from the cookie (echo.ts readFace), or none. */
+		face?: Face | null;
+	} = $props();
 
-	const first = $derived(band.entries[0]);
+	// Until this tab has read the band it keeps (keepBand, right after the page starts), it draws the face the server
+	// drew: the same line, buttons and count, so the band is there from the first paint and nothing changes as the
+	// real lines take over. A kept line always comes back with its Undo, so the face's line has one.
+	const notYet = () => false;
+	const faceLines = (f: Face): Entry[] => [
+		{ id: -1, text: f.text, undo: notYet, ...(f.also ? { also: { label: f.also, run: notYet } } : {}) },
+		...Array.from({ length: f.count - 1 }, (_, i) => ({ id: -2 - i, text: '', undo: notYet }))
+	];
+	const entries = $derived(band.kept || !face ? band.entries : faceLines(face));
+	const first = $derived(entries[0]);
 	let open = $state(false);
 	let tucked = $state(false);
 	let said = $state('');
 	let shelf = $state<HTMLElement>();
 	let peek = $state<HTMLElement>();
 	/** Hidden: folded behind the tab bar (echo-shelf.css .folded). Select and a rest clock always show the band. */
-	const folded = $derived(bandHidden() && !band.select && !rest.now);
+	const folded = $derived((band.kept || !face ? bandHidden() : face.hidden) && !band.select && !rest.now);
 	/**
 	 * Where focus lands when the place a change was made is gone (a rename's box, a row that moved): the band while it
 	 * shows something, its tab while it is hidden, else the page's heading, never the empty band under the tab bar
@@ -63,7 +80,7 @@
 	 */
 	const landing = (): HTMLElement | null => {
 		if (folded && peek) return peek;
-		if (shelf && (band.entries.length || rest.now)) {
+		if (shelf && (entries.length || rest.now)) {
 			tucked = false;
 			return shelf;
 		}
@@ -78,7 +95,7 @@
 			said = first.text;
 			tucked = false;
 		}
-		if (band.entries.length < 2) open = false;
+		if (entries.length < 2) open = false;
 	});
 	$effect(() => {
 		if (band.note) said = band.note.text;
@@ -214,9 +231,9 @@
 				{#key first.id}
 				<span class="echo-acts">
 					{@render acts(first)}
-					{#if band.entries.length > 1}
-						<button type="button" class="small quiet echo-more" aria-expanded={open} aria-controls="band-history" aria-label="{band.entries.length - 1} earlier changes" onclick={() => (open = !open)}
-							>{band.entries.length - 1} more</button
+					{#if entries.length > 1}
+						<button type="button" class="small quiet echo-more" aria-expanded={open} aria-controls="band-history" aria-label="{entries.length - 1} earlier changes" onclick={() => (open = !open)}
+							>{entries.length - 1} more</button
 						>
 					{/if}
 					<button type="button" class="small quiet echo-hide" aria-label="Hide the changes" onclick={hide}>Hide</button>
@@ -226,13 +243,13 @@
 		</div>
 	{/if}
 	<ol class="history" id="band-history" hidden={!open}>
-		{#each band.entries.slice(1) as e (e.id)}
+		{#each entries.slice(1) as e (e.id)}
 			<li><span class="echo-text">{e.text}</span><span class="echo-acts">{@render acts(e)}</span></li>
 		{/each}
 	</ol>
 </div>
 {#if folded}
-	{@const n = band.entries.length}
+	{@const n = entries.length}
 	<!-- The tab over the bar's middle while the band is hidden: behind the tab pill, so only its top shows. -->
 	<button type="button" class="band-peek focus-inset" bind:this={peek} out:fade={{ duration: fading() }} aria-label="Show {n} {n === 1 ? 'change' : 'changes'}" onclick={unfold}
 		><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"

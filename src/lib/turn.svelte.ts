@@ -1,7 +1,8 @@
 // Which example and which wording of a hint shows now. The turn moves once per page opened, so a field's example
 // changes between visits but never while you look at it: the server counts full page loads in a cookie (hooks), the
-// browser adds one for each page it moves to. A save that reloads the page's data keeps the turn, so nothing changes
-// under the pointer. The server and the browser read the same turn, so a page never changes as it starts.
+// browser adds one for each page it moves to. A save that reloads the page's data keeps the turn, and so does a reload of
+// the page (#lib/turn-cookie.ts), so nothing changes under the pointer. The server and the browser read the same turn,
+// so a page never changes as it starts.
 import { untrack } from 'svelte';
 import { page } from '$app/state';
 import { example, examples, fill, LEVEL_EXAMPLES, pick, type ExampleKind } from './examples';
@@ -21,9 +22,9 @@ export const pagesMoved = (): number => moves;
 export const turnNow = (): number => untrack(() => ((pageData().turn ?? 0) + moves) >>> 0);
 
 /** The app frame's data, or nothing where a part is drawn outside the app (a test rendering one page). */
-export function pageData(): { turn?: number; hints?: string[] } {
+export function pageData(): { turn?: number; hints?: string[]; quiet?: boolean } {
 	try {
-		return (page.data as { turn?: number; hints?: string[] } | undefined) ?? {};
+		return (page.data as { turn?: number; hints?: string[]; quiet?: boolean } | undefined) ?? {};
 	} catch {
 		return {};
 	}

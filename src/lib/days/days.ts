@@ -21,6 +21,17 @@ export const addMonths = (d: ISODate, n: number): ISODate => {
 	return `${Number(d.slice(0, 4)) + Math.floor(m / 12)}-${String((((m % 12) + 12) % 12) + 1).padStart(2, '0')}-01`;
 };
 export const monthEnd = (d: ISODate): ISODate => addDays(addMonths(d, 1), -1);
+/** A range of days in the house style (CF.1): "Dec 14–20" in one month, "Nov 30 – Dec 6" across two, in the format's own
+ * locale and order. The dash is set here, not by ICU: Node's and a browser's ICU space it differently, so the server's
+ * words and the page's would not match. */
+export function dayRange(f: Intl.DateTimeFormat, from: ISODate, to: ISODate): string {
+	const noon = (d: ISODate) => new Date(`${d}T12:00:00`);
+	const dash = from.slice(0, 7) === to.slice(0, 7) ? '$1' : ' $1 ';
+	return f
+		.formatRangeToParts(noon(from), noon(to))
+		.map((p) => (p.type === 'literal' && p.source === 'shared' ? p.value.replace(/^\s*([\u2013\u2014-])\s*$/, dash) : p.value))
+		.join('');
+}
 export const weekDays = (monday: ISODate): ISODate[] => Array.from({ length: 7 }, (_, i) => addDays(monday, i));
 export const datesIn = (from: ISODate, to: ISODate): ISODate[] => Array.from({ length: daysBetween(from, to) + 1 }, (_, i) => addDays(from, i));
 /** The Mondays of the weeks a month's days fall in: its rows. */

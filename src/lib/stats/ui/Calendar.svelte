@@ -6,12 +6,13 @@
 
 	let { r, onpick }: { r: CardResult; onpick?: (date: string) => void } = $props();
 
-	let w = $state(320);
+	// A grid in CSS, its cells sized from the card's width (--cell), so the server draws the calendar the browser keeps.
+	// Only the readout's place, which waits for the pointer, uses the measured width.
+	let w = $state(0);
 	let hover = $state<{ date: string; v: number | null; status: string | null; x: number; y: number } | null>(null);
 	const days = $derived(r.days ?? []);
 	const lead = $derived(days.length ? weekday(days[0].date) : 0);
 	const weeks = $derived(Math.ceil((lead + days.length) / 7));
-	const cell = $derived(Math.max(6, Math.min(28, Math.floor((w - 24) / Math.max(weeks, 1)) - 2)));
 	const max = $derived(Math.max(0, ...days.map((d) => d.value ?? 0)));
 	const ROWS = ['M', '', 'W', '', 'F', '', ''];
 	const months = $derived(
@@ -21,41 +22,42 @@
 			.map(({ d, i }) => ({ col: Math.floor((lead + i) / 7), label: new Date(d.date + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' }) }))
 			.filter((m, i, all) => i === 0 || m.col - all[i - 1].col >= 3)
 	);
+
+	/** The readout goes under the cell, kept inside the card. */
+	function show(e: PointerEvent, d: { date: string; value: number | null; status: string | null }) {
+		const cell = e.currentTarget as HTMLElement;
+		hover = { date: d.date, v: d.value, status: d.status, x: cell.offsetLeft, y: cell.offsetTop + cell.offsetHeight + 4 };
+	}
 </script>
 
 <div class="cal" bind:clientWidth={w}>
-	<svg width={22 + weeks * (cell + 2)} height={16 + 7 * (cell + 2)} role="img" aria-label="Calendar of {days.length} days">
+	<div class="grid" style:--weeks={Math.max(weeks, 1)} role="img" aria-label="Calendar of {days.length} days">
 		{#each months as m (m.col)}
-			<text x={22 + m.col * (cell + 2)} y="10" class="axis">{m.label}</text>
+			<span class="month axis" style:grid-column={m.col + 2}>{m.label}</span>
 		{/each}
 		{#each ROWS as l, i (i)}
-			{#if l}<text x="0" y={16 + i * (cell + 2) + cell - 1} class="axis">{l}</text>{/if}
+			{#if l}<span class="weekday axis" style:grid-row={i + 2}>{l}</span>{/if}
 		{/each}
 		{#each days as d, i (d.date)}
-			{@const col = Math.floor((lead + i) / 7)}
-			{@const row = (lead + i) % 7}
 			{@const s = step(d.value, max)}
-			<rect
-				x={22 + col * (cell + 2)}
-				y={16 + row * (cell + 2)}
-				width={cell}
-				height={cell}
-				rx="2"
+			<span
 				class="c s{s}"
 				class:missed={d.status === 'missed' && !s}
 				class:future={d.status === 'future'}
+				style:grid-column={Math.floor((lead + i) / 7) + 2}
+				style:grid-row={((lead + i) % 7) + 2}
 				role="button"
 				tabindex="-1"
 				aria-label="{longDate(d.date)}: {value(d.value, r.unit, r.kind)}{d.status ? `, ${d.status}` : ''}"
-				onpointerenter={() => (hover = { date: d.date, v: d.value, status: d.status, x: 22 + col * (cell + 2), y: 16 + row * (cell + 2) })}
+				onpointerenter={(e) => show(e, d)}
 				onpointerleave={() => (hover = null)}
 				onclick={() => onpick?.(d.date)}
 				onkeydown={(e) => e.key === 'Enter' && onpick?.(d.date)}
-			/>
+			></span>
 		{/each}
-	</svg>
+	</div>
 	{#if hover}
-		<div class="tip" style:left="{Math.min(hover.x, Math.max(w - 170, 0))}px" style:top="{hover.y + cell + 4}px" role="status">
+		<div class="tip" style:left="{Math.min(hover.x, Math.max(w - 170, 0))}px" style:top="{hover.y}px" role="status">
 			<strong>{value(hover.v, r.unit, r.kind)}</strong>
 			<div class="muted">{longDate(hover.date)}{hover.status && hover.status !== 'done' ? ` · ${hover.status}` : ''}</div>
 		</div>
@@ -70,39 +72,53 @@
 	.cal {
 		position: relative;
 		overflow-x: auto;
+		container-type: inline-size;
 	}
-	svg {
-		display: block;
+	/* The days' labels, then a column a week: a cell is its share of the width less 2px apart, 6 to 28px. */
+	.grid {
+		--cell: clamp(6px, (100cqi - 24px) / var(--weeks) - 2px, 28px);
+		display: grid;
+		grid-template-columns: 20px repeat(var(--weeks), var(--cell));
+		grid-template-rows: 14px repeat(7, var(--cell));
+		gap: 2px;
+		inline-size: max-content;
 	}
 	.axis {
-		fill: var(--ink-muted);
+		color: var(--ink-muted);
 		font-size: var(--font-size-note);
+		line-height: 1;
+		white-space: nowrap;
+	}
+	.month {
+		grid-row: 1;
+		align-self: start;
+		inline-size: 0; /* a month's name runs over the next weeks, which stay their width */
+	}
+	.weekday {
+		grid-column: 1;
+		align-self: end;
 	}
 	.c {
-		fill: var(--chart-grid);
 		background: var(--chart-grid);
+		border-radius: var(--radius-indicator);
 		cursor: pointer;
 	}
-	.c.s1 { fill: var(--seq-1); background: var(--seq-1); }
-	.c.s2 { fill: var(--seq-2); background: var(--seq-2); }
-	.c.s3 { fill: var(--seq-3); background: var(--seq-3); }
-	.c.s4 { fill: var(--seq-4); background: var(--seq-4); }
-	.c.s5 { fill: var(--seq-5); background: var(--seq-5); }
+	.c.s1 { background: var(--seq-1); }
+	.c.s2 { background: var(--seq-2); }
+	.c.s3 { background: var(--seq-3); }
+	.c.s4 { background: var(--seq-4); }
+	.c.s5 { background: var(--seq-5); }
 	.c.missed {
-		fill: transparent;
-		stroke: var(--danger);
-		stroke-width: 1.5;
 		background: transparent;
 		box-shadow: inset 0 0 0 var(--chosen-width) var(--danger);
 	}
 	.c.future {
-		fill: transparent;
-		stroke: var(--chart-grid);
+		background: transparent;
+		box-shadow: inset 0 0 0 1px var(--chart-grid);
 	}
 	@media (hover: hover) {
-		.c:hover {
-			stroke: var(--ink);
-			stroke-width: 1;
+		.grid .c:hover {
+			box-shadow: inset 0 0 0 1px var(--ink);
 		}
 	}
 	.key {

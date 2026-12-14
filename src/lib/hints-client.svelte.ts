@@ -82,6 +82,8 @@ interface Asker {
 /** The notices of the pages drawn, in the order they are drawn: on each page, the first that wants to stand is the one shown. */
 class Notices {
 	askers = $state.raw<Asker[]>([]);
+	/** Whether the page drawn first is a reload of one whose hints a Got it had quieted (#lib/turn-cookie.ts). */
+	constructor(readonly quietAtLoad = false) {}
 }
 const NOTICES = Symbol('notices');
 /** Where no frame gave a page its list (a part drawn on its own in the browser). */
@@ -89,11 +91,23 @@ let tabNotices: Notices | null = null;
 
 /** The page a Got it was pressed on: the next hint waits for another page (or the next visit), not the next second. */
 let quietOn = $state<number | null>(null);
+/** In the browser: whether the page it opened on is a reload of one a Got it had quieted. Read once, as the frame starts. */
+let quietAtLoad = false;
+
+/**
+ * Whether this page's hints wait for another page: a Got it was pressed on it, or it is a reload of a page that had one
+ * (`atLoad`, which the server reads from the page left and the browser from the page's data as it starts).
+ */
+export const quietNow = (atLoad = quietAtLoad): boolean => quietOn === pagesMoved() || (atLoad && pagesMoved() === 0);
 
 /** The app frame gives the pages it draws their list, so the server and the browser pick the same notice. */
-export const provideNotices = () => setContext(NOTICES, new Notices());
-/** The same list as a context entry, to draw one page on its own as the app frame would (a test). */
-export const noticesEntry = (): [symbol, Notices] => [NOTICES, new Notices()];
+export function provideNotices() {
+	const list = new Notices(pageData().quiet === true);
+	if (typeof window !== 'undefined') quietAtLoad = list.quietAtLoad;
+	return setContext(NOTICES, list);
+}
+/** The same list as a context entry, to draw one page on its own as the app frame would (a test), a reload quieted or not. */
+export const noticesEntry = (quietAtLoad = false): [symbol, Notices] => [NOTICES, new Notices(quietAtLoad)];
 
 /**
  * A hint or tour joins its page's list (call it as it starts). A page shows one notice at a time: the first, in the
@@ -108,7 +122,7 @@ export function stand(wants: () => boolean): () => boolean {
 	onDestroy(() => (list.askers = list.askers.filter((a) => a !== me)));
 	// Only its own page's: while the next page draws, the last one's are still listed (they leave as it goes), and
 	// asking them would read that page's state against the next page's data.
-	return () => wants() && quietOn !== pagesMoved() && list.askers.find((a) => a.route === me.route && a.wants()) === me;
+	return () => wants() && !quietNow(list.quietAtLoad) && list.askers.find((a) => a.route === me.route && a.wants()) === me;
 }
 
 /** The route drawn now. SvelteKit draws a new page when it changes, and keeps the page while only its params do. */
