@@ -19,7 +19,7 @@ import { keepValue, type EarlierArea } from '#lib/engine/dated.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { startFrom } from '../backfill';
-import { keepGoals, keepSlots, rejudge } from '../progress';
+import { followPlan, keepGoals, keepSlots, rejudge, type LogsFollow } from '../progress';
 import type { StreakRule } from '#lib/engine/streak.ts';
 import { checkHabit, checkHabitPast, removedTriggers, type HabitCheck, type HabitCtx } from '#lib/rules/habit.ts';
 import { feelingsUsed, habitLogged, PastEditError } from '../history';
@@ -445,8 +445,11 @@ export function saveHabit(
 	id: string | null,
 	f: HabitForm,
 	today: string = new Date().toISOString().slice(0, 10),
-	/** `areaApplies`: an Area change counts from today on (the default), or on past days too. */
-	opts: { scheduleApplies?: ScheduleApplies; areaApplies?: ScheduleApplies } = {}
+	/**
+	 * `areaApplies`: an Area change counts from today on (the default), or on past days too.
+	 * `logsFollow`: which logs take the Slots as they are after the save (see followPlan).
+	 */
+	opts: { scheduleApplies?: ScheduleApplies; areaApplies?: ScheduleApplies; logsFollow?: LogsFollow } = {}
 ): string | null {
 	// Values that can't apply (Levels on a break habit, a reminder with no time) are cleared.
 	f = checkHabitForm(f).form;
@@ -613,6 +616,7 @@ export function saveHabit(
 					.run();
 			});
 		});
+		if (opts.logsFollow && opts.logsFollow !== 'open') followPlan(tx, variants.map((v) => v.id), opts.logsFollow, today);
 		return habitId;
 	});
 	if (saved && judgeAgain) rejudge(saved, today);

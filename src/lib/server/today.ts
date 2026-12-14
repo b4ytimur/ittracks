@@ -1654,7 +1654,8 @@ export function reopen(occurrenceId: string, clear: boolean, drop: string[] = []
 		if (clear) tx.delete(entry).where(eq(entry.occurrenceId, occurrenceId)).run();
 		else if (drop.length) tx.delete(entry).where(and(eq(entry.occurrenceId, occurrenceId), inArray(entry.id, drop))).run();
 		tx.update(occurrence)
-			.set({ status: 'due', finishedAt: null, level: null })
+			// A cleared log holds nothing that needs the plan it had: it takes the Slots as they are now, as a day never logged would.
+			.set({ status: 'due', finishedAt: null, level: null, ...(clear ? { goals: null, kept: null } : {}) })
 			.where(eq(occurrence.id, occurrenceId))
 			.run();
 	});

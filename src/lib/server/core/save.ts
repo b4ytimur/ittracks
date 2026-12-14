@@ -9,6 +9,7 @@ import { checkHabitEdit, checkHabitForm, checkLinks, saveHabit, type ScheduleApp
 import { checkTaskEdit, checkTaskLinks, getTaskForm, saveTask } from '../repo/tasks';
 import { listAreas } from '../repo/areas';
 import { PastEditError } from '../history';
+import type { LogsFollow } from '../progress';
 import { emit } from './events';
 import type { Actor } from './actor';
 
@@ -17,7 +18,14 @@ export type Saved = { id: string; name: string; warnings: string[] };
 export type Refused = { error: string; zod?: z.ZodError; notFound?: true };
 
 /** Save a habit form (id null: a new habit). */
-export function saveHabitChecked(accountId: string, id: string | null, raw: unknown, today: string, applies: ScheduleApplies = 'today'): Saved | Refused {
+export function saveHabitChecked(
+	accountId: string,
+	id: string | null,
+	raw: unknown,
+	today: string,
+	applies: ScheduleApplies = 'today',
+	logsFollow: LogsFollow = 'open'
+): Saved | Refused {
 	const parsed = habitForm.safeParse(raw);
 	if (!parsed.success) return { error: firstError(parsed.error), zod: parsed.error };
 	const checked = checkHabitForm(parsed.data);
@@ -29,7 +37,7 @@ export function saveHabitChecked(accountId: string, id: string | null, raw: unkn
 	if (refused) return { error: refused };
 	let saved: string | null;
 	try {
-		saved = saveHabit(accountId, id, parsed.data, today, { scheduleApplies: applies });
+		saved = saveHabit(accountId, id, parsed.data, today, { scheduleApplies: applies, logsFollow });
 	} catch (e) {
 		if (e instanceof PastEditError) return { error: e.message };
 		throw e;

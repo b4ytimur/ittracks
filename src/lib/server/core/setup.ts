@@ -8,10 +8,10 @@
 // so a field the app gains is settable here without new code. What this file adds is the part an
 // assistant needs and a browser doesn't: names or short keys wherever the forms want ids.
 import { createHash, randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
-import { habit, metric, slot, task, taskPart, undoSnapshot, variant } from '../db/schema';
+import { habit, metric, occurrence, slot, task, taskPart, undoSnapshot, variant } from '../db/schema';
 import { defaultLevels, defaultTriggers, emptyCue, habitForm, rowWords, type HabitForm, type TaskForm } from '#lib/forms.ts';
 import { DEFAULT_STREAK_RULE } from '#lib/engine/streak.ts';
 import { isPhases, tidyPhases } from '#lib/engine/schedule.ts';
@@ -36,6 +36,7 @@ import { DEFAULT_VIEW, emptyState, FEATURES, GROUPS, HABIT_LINES, LINES, ROWS, P
 import { trash } from '../trash';
 import { previewRaise, raiseFor, userToday } from '../today';
 import { notYet, raiseTargets } from '../day-plan';
+import { LOGS_FOLLOW, type LogsFollow } from '../progress';
 import { ActionError, requireScope, type Actor } from './actor';
 import { brief } from './brief';
 import { findHabit } from './day';
@@ -55,7 +56,16 @@ const set = fields.describe('Only the fields that change, in the shape setup_rea
 // The shapes inside (habit, task, template, set) are in setup_guide, so the tool stays short.
 export const setupChange = z.discriminatedUnion('op', [
 	z.object({ op: z.literal('add_habit'), key, habit: fields }),
-	z.object({ op: z.literal('edit_habit'), habit: ref, set, scheduleApplies: z.enum(['today', 'past']).optional() }),
+	z.object({
+		op: z.literal('edit_habit'),
+		habit: ref,
+		set,
+		scheduleApplies: z.enum(['today', 'past']).optional().describe('The schedule (and a move into a group or routine): from today on (default), or past days too. Not the Slots: see logsFollow.'),
+		logsFollow: z
+			.enum(LOGS_FOLLOW)
+			.optional()
+			.describe("Which logs take the Variants' Slots as they are after the change: open (default: logs not finished yet; finished ones keep the plan they had), today (today's too, even if finished), all (every log, past ones too). What is logged stays, and so does done or missed.")
+	}),
 	z.object({ op: z.literal('progression'), habit: ref, answer: z.enum(['raise', 'not_yet']).describe("Today's raise suggestion: raise the targets, or not yet.") }),
 	z.object({ op: z.literal('add_task'), key, task: fields }),
 	z.object({ op: z.literal('edit_task'), task: ref, set, units: z.record(z.string(), z.enum(['convert', 'relabel'])).optional() }),
@@ -459,7 +469,26 @@ function saved(what: string, raw: Obj, r: Saved | Refused): Saved {
 	if (r.zod) throw zodError(`${what} “${raw.name ?? ''}”`, r.zod);
 	throw invalid(`${what} “${raw.name ?? ''}”: ${r.error}.`);
 }
-const saveHabitForm = (run: Run, id: string | null, raw: Obj, applies: ScheduleApplies) => saved('Habit', raw, saveHabitChecked(run.accountId, id, raw, run.today, applies));
+const saveHabitForm = (run: Run, id: string | null, raw: Obj, applies: ScheduleApplies, logsFollow: LogsFollow = 'open') =>
+	saved('Habit', raw, saveHabitChecked(run.accountId, id, raw, run.today, applies, logsFollow));
+
+/** A habit's logs that keep an earlier plan of their Variant's Slots (see keepGoals), on its Variants in use. */
+const keepingPlan = (habitId: string) =>
+	db
+		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status })
+		.from(occurrence)
+		.innerJoin(variant, eq(occurrence.variantId, variant.id))
+		.where(and(eq(occurrence.habitId, habitId), eq(variant.archived, false), isNotNull(occurrence.goals)))
+		.all()
+		.sort((a, b) => a.date.localeCompare(b.date));
+
+/** "today's log (done)", "3 logs (2026-12-09 to 2026-12-11)", or both. */
+function logsText(rows: { date: string; status: string }[], today: string): string {
+	const now = rows.find((r) => r.date === today);
+	const past = rows.filter((r) => r.date !== today);
+	const span = past.length === 1 ? past[0].date : `${past[0]?.date} to ${past.at(-1)?.date}`;
+	return [now ? `today's log (${now.status})` : '', past.length ? `${plural(past.length, 'earlier log')} (${span})` : ''].filter(Boolean).join(' and ');
+}
 function saveTaskForm(run: Run, id: string | null, raw: Obj, units: Record<string, 'convert' | 'relabel'> = {}) {
 	// Unit choices by field id or name.
 	const metrics = (Array.isArray(raw.metrics) ? raw.metrics : []) as { id: string; name: string }[];
@@ -620,16 +649,28 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 		const before = getHabitForm(run.accountId, id);
 		if (!before) throw new ActionError('not_found', `No habit “${c.habit}”.`);
 		const raw = resolveHabit(run, { ...before, ...c.set }, id);
-		const { result, undo } = withSnapshot(run.accountId, id, () => saveHabitForm(run, id, raw, c.scheduleApplies ?? 'today'));
+		const kept = keepingPlan(id);
+		const { result, undo } = withSnapshot(run.accountId, id, () => saveHabitForm(run, id, raw, c.scheduleApplies ?? 'today', c.logsFollow ?? 'open'));
 		run.undo.push({ k: 'habit', snapshot: undo });
 		run.touched.habits.add(id);
-		const changed = changedFields(before, getHabitForm(run.accountId, id));
+		const after = getHabitForm(run.accountId, id);
+		const changed = changedFields(before, after);
+		// Logs that took the Slots as they are now, and the finished ones that keep an earlier plan.
+		const keeping = keepingPlan(id);
+		const followed = kept.filter((k) => !keeping.some((x) => x.id === k.id));
+		const slotsChanged = JSON.stringify(before.variants) !== JSON.stringify(after?.variants);
+		const warnings = [...result.warnings];
+		if (keeping.length && (slotsChanged || c.logsFollow))
+			warnings.push(
+				`${logsText(keeping, run.today)} keep${keeping.length === 1 ? 's' : ''} the Slots ${keeping.length === 1 ? 'it' : 'they'} had: the new ones don't reach ${keeping.length === 1 ? 'it' : 'them'}, so nothing can be logged in a new Slot there. To bring the Slots as they are now to them, send logsFollow: "${keeping.some((k) => k.date !== run.today) ? 'all' : 'today'}" (what is logged stays, and so does done or missed).`
+			);
+		const parts = [changed.length ? changed.join(', ') : '', followed.length ? `${logsText(followed, run.today)} take${followed.length === 1 ? 's' : ''} the Slots as they are now` : ''].filter(Boolean);
 		return {
 			op: c.op,
-			summary: changed.length ? `Change habit “${before.name}”: ${changed.join(', ')}` : `Habit “${before.name}”: nothing changes`,
+			summary: parts.length ? `Change habit “${before.name}”: ${parts.join('; ')}` : `Habit “${before.name}”: nothing changes`,
 			habitId: id,
 			changed,
-			warnings: result.warnings
+			warnings
 		};
 	},
 	progression: (run, c) => {

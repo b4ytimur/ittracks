@@ -167,6 +167,20 @@ export function clearDay(accountId: string, habitId: string, schedule: ScheduleF
 
 // ---------- Undo: a copy of a day's log, taken before a change ----------
 
+const numbers = z.record(z.string(), z.number()).nullable();
+const slotGoals = z.record(
+	z.string().uuid(),
+	z.object({
+		sortOrder: z.number().int().optional(),
+		taskId: z.string().uuid().nullable(),
+		sets: z.number().int().nullable(),
+		targets: numbers,
+		minTargets: numbers,
+		stretchTargets: numbers,
+		minSets: z.number().int().nullable().optional(),
+		stretchSets: z.number().int().nullable().optional()
+	})
+);
 const daySchema = z.object({
 	habitId: z.string().uuid(),
 	date: z.string().refine(isRealDate),
@@ -179,6 +193,9 @@ const daySchema = z.object({
 			picks: z.record(z.string(), z.string()).nullable(),
 			finishedAt: z.number().nullable(),
 			extra: z.boolean().default(false),
+			// The plan it kept (see keepGoals), so an Undo of a clear brings that back too. Absent in older copies.
+			goals: slotGoals.nullable().optional(),
+			kept: slotGoals.nullable().optional(),
 			entries: z
 				.array(z.object({ taskId: z.string().uuid(), path: z.string().regex(PATH_RE).nullable().default(null), values: z.record(z.string(), z.unknown()) }))
 				.max(1000)
@@ -225,6 +242,8 @@ function daySnapshot(habitId: string, date: string): DaySnapshot {
 					picks: occ.picks ?? null,
 					finishedAt: occ.finishedAt ? occ.finishedAt.getTime() : null,
 					extra: occ.extra,
+					goals: occ.goals ?? null,
+					kept: occ.kept ?? null,
 					entries: db
 						.select({ taskId: entry.taskId, path: entry.path, values: entry.values })
 						.from(entry)
@@ -290,7 +309,9 @@ function restoreDay(accountId: string, snap: DaySnapshot): boolean {
 			notes: o.notes,
 			picks: o.picks,
 			finishedAt: o.finishedAt ? new Date(o.finishedAt) : o.status === 'done' ? new Date() : null,
-			extra: o.extra
+			extra: o.extra,
+			...(o.goals !== undefined ? { goals: o.goals } : {}),
+			...(o.kept !== undefined ? { kept: o.kept } : {})
 		};
 		let id = existing?.id;
 		if (id) {
