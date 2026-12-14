@@ -1379,20 +1379,6 @@
 <Tour id="log-first" when={tourHere} />
 <Hint id={logHints} when={!touring && !editing} />
 
-<!-- Only when it holds the level: empty, its 16px under the hint line's 8 would be a gap no other screen has. -->
-{#if data.levels && !quickMode}
-	<div class="l-cluster lg-top" class:lg-editing={editing}>
-		<div class="lg-level" role="group" aria-label="Level">
-			<div class="chips">
-				{#each ['minimum', 'target', 'stretch'] as const as l (l)}
-					<button type="button" class="toggle" aria-pressed={level === l} disabled={stage === 'read'} onclick={() => pickLevel(l)}>{levelNames[l]}</button>
-				{/each}
-			</div>
-			{#if data.levels[level] || leftOut}<p class="meta">{[data.levels[level], leftOut ? `${leftOut} ${leftOut === 1 ? 'Task isn’t' : 'Tasks aren’t'} in the ${levelNames[level]}.` : ''].filter(Boolean).join(' · ')}</p>{/if}
-		</div>
-	</div>
-{/if}
-
 {#snippet onceFields(it: Item, i: number, metrics: Metric[])}
 	{#each metrics as m (m.id)}
 		{@const prev = prevSummary(i)[m.id]}
@@ -1512,6 +1498,28 @@
 	{#if t && howTo === placeKey(it)}<div class="howto"><Markdown text={t.notes} small /></div>{/if}
 {/snippet}
 
+<!-- PageFrame's columns: on a wide screen the Tasks take the left column and the level and the log's end (the note,
+     what Finish asks, Finish) stand in the side column, so the log uses the frame as Today does; one column below 64rem,
+     in this order. -->
+<div class="page-cols lg-cols">
+{#snippet planHelp()}<p class="meta muted lg-help">Press a number to change it. A time reads 90 s, 2 min or 1:30; 0 or “no” turns a clock off.</p>{/snippet}
+<!-- Only when it holds the level: empty, its 16px under the hint line's 8 would be a gap no other screen has. While the
+     plan changes, the level hides in place and the plan's help stands in its stead, so the Tasks don't move. -->
+{#if data.levels && !quickMode}
+	<div class="l-cluster lg-top" class:lg-editing={editing}>
+		{#if editing}{@render planHelp()}{/if}
+		<div class="lg-level" role="group" aria-label="Level">
+			<div class="chips">
+				{#each ['minimum', 'target', 'stretch'] as const as l (l)}
+					<button type="button" class="toggle" aria-pressed={level === l} disabled={stage === 'read'} onclick={() => pickLevel(l)}>{levelNames[l]}</button>
+				{/each}
+			</div>
+			{#if data.levels[level] || leftOut}<p class="meta">{[data.levels[level], leftOut ? `${leftOut} ${leftOut === 1 ? 'Task isn’t' : 'Tasks aren’t'} in the ${levelNames[level]}.` : ''].filter(Boolean).join(' · ')}</p>{/if}
+		</div>
+	</div>
+{/if}
+
+<div class="lg-main">
 {#if editing}
 	<EditPlaces places={editPlaces} open={items.find((it) => placeKey(it) === row?.key)?.slotId ?? null} onorder={editOrder} onname={editName} onnumber={editNumber} onrows={editRows} onremove={editRemove} onadd={() => (adding = { from: document.activeElement as HTMLElement | null })} onreplace={(p) => (picking = { it: items.find((x) => x.slotId === p.id && x.depth === 0)!, from: document.activeElement as HTMLElement | null, plan: true })} />
 {:else}
@@ -1680,6 +1688,11 @@
 	/>
 {/if}
 
+</div>
+
+<!-- With no level, the help ends the plan (the side column's top on a wide screen). -->
+{#if editing && !(data.levels && !quickMode)}{@render planHelp()}{/if}
+
 <div class="lg-end" class:lg-editing={editing}>
 	{#if items.length === 0}<p class="empty-first">Nothing to log here. Add Tasks to it in <a href="/habits/{data.habitId}">the habit's editor</a>, or finish it as it is.</p>{/if}
 	{#if data.orphanNames.length && !quickMode}
@@ -1791,6 +1804,7 @@
 	{/if}
 	{/if}
 </div>
+</div>
 
 <style>
 	.elsewhere {
@@ -1807,10 +1821,50 @@
 	h2 {
 		margin: 0;
 	}
+	/* One column: the blocks stack by their margins, as before PageFrame's grid. */
+	.lg-cols {
+		display: block;
+	}
+	/* Two: the Tasks span both rows of the left column; the level, then the log's end, stack at the top of the side.
+	   Both columns start on one line, and the side's blocks keep a section apart. */
+	@media (min-width: 64rem) {
+		.lg-cols {
+			display: grid;
+			grid-template-rows: auto 1fr;
+		}
+		.lg-main {
+			grid-area: 1 / 1 / span 2;
+		}
+		.lg-main > :global(:first-child) {
+			margin-block-start: 0;
+		}
+		.lg-top {
+			grid-area: 1 / 2;
+			margin-block-end: var(--space-section);
+		}
+		.lg-end {
+			grid-area: 2 / 2;
+			margin-block-start: 0;
+		}
+		.lg-cols > .lg-help {
+			grid-area: 1 / 2;
+			margin-block: 0 var(--space-section);
+		}
+	}
 	.lg-top {
 		justify-content: space-between;
 		align-items: start;
 		margin-block-end: var(--space-group);
+	}
+	/* The help and the hidden level share one cell, so the block is as tall as the taller of them. */
+	.lg-top.lg-editing {
+		display: grid;
+	}
+	.lg-top.lg-editing > :global(*) {
+		grid-area: 1 / 1;
+	}
+	.lg-cols > .lg-help {
+		margin-block-start: var(--space-group);
 	}
 	.lg-end {
 		display: grid;

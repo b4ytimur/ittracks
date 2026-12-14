@@ -1,8 +1,10 @@
 <script lang="ts">
-	// Change the plan, on a log: the Tasks in plan order with their names and the plan's numbers to change, and
-	// inside an open Task its rows to drag. The plan changes from now on; a row's place is this log's only.
+	// Change the plan, on a log: the Tasks in plan order with their names and the plan's numbers to change, and on
+	// each Task's shelf its rows to drag, folded but the one being logged. The plan changes from now on; a row's place
+	// is this log's only. A Task's acts (Replace…, Remove) are in its ⋯, the row's one trailing control (G.5).
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
 	import { cap, rowText, type Field, type RowState } from './run';
 	import { planNumberIn, type PlanKind } from './plan';
 
@@ -54,6 +56,10 @@
 
 	let shown = $state<Record<string, boolean>>({});
 	const isOpen = (p: EditPlace) => p.rows.length > 0 && (shown[p.id] ?? p.id === open);
+	const actsOf = (p: EditPlace) => [
+		...(p.replace ? [{ label: 'Replace…', onselect: () => onreplace(p) }] : []),
+		{ label: 'Remove', onselect: () => onremove(p) }
+	];
 
 	// Rows have no id of their own; they are the same objects for as long as the page is open.
 	const ids = new WeakMap<RowState, string>();
@@ -66,16 +72,14 @@
 	key={(p) => p.id}
 	label={(p) => p.name}
 	rowCard
-	holder={isOpen}
+	holder={(p) => p.rows.length > 0}
 	class="lg-page lg-places"
 	ariaLabel="What to log"
 	onmove={(m, order) => (onorder(order, m.key), true)}
-	onremove={(p) => onremove(p)}
 >
+	{#snippet actions(p)}<MenuButton class="quiet glyph lg-more" label="More for {p.name}" menuLabel={p.name} items={actsOf(p)} />{/snippet}
 	{#snippet row(p)}
 		<h2 class="name">{#if p.task}<InlineText editing value={p.name} label="Name of the Task" onsave={(v) => onname(p, v)} />{:else}{p.name}{/if}</h2>
-		{#if p.replace}<button type="button" class="quiet" aria-label="Replace {p.replace}…" onclick={() => onreplace(p)}>Replace…</button>{/if}
-		{#if p.rows.length}<button type="button" class="fold" aria-expanded={isOpen(p)} aria-label="{cap(p.rows[0].many)} of {p.name}" onclick={() => (shown[p.id] = !isOpen(p))}><span aria-hidden="true" class="chev">›</span></button>{/if}
 		{#if p.numbers.length}
 			<p class="meta-line numbers">
 				{#each p.numbers as n (n.id)}
@@ -97,7 +101,11 @@
 		{/if}
 	{/snippet}
 	{#snippet children(p)}
-		{#each p.rows as r (r.key)}
+		<!-- NestedRow's fold row, first on the shelf: the rows of this log, to put in another order for this log only. -->
+		<button type="button" class="shelf-fold meta" aria-expanded={isOpen(p)} aria-label="{cap(p.rows[0].many)} of {p.name}, in this log" onclick={() => (shown[p.id] = !isOpen(p))}
+			><span class="chev" aria-hidden="true">›</span>{cap(p.rows[0].many)} in this log</button
+		>
+		{#each isOpen(p) ? p.rows : [] as r (r.key)}
 			{#if p.rows.length > 1}<p class="label">{r.name}</p>{/if}
 			<EditableList
 				items={r.sets}
@@ -116,15 +124,15 @@
 		{/each}
 	{/snippet}
 </EditableList>
-<!-- The Library's picker, searched as a swap is: the Task goes at the end, from now on. -->
-<div class="l-cluster add">
-	<button type="button" aria-label="Add a Task, from now on" onclick={onadd}>+ Task…</button>
-	<p class="meta muted">Press a number to change it. A time reads 90 s, 2 min or 1:30; 0 or “no” turns a clock off.</p>
-</div>
+<!-- The end of the list (G.5): the ghost slot, which opens the Library's picker, searched as a swap is. The Task goes at
+     the end, from now on. -->
+<button type="button" class="ghost-slot add" aria-label="Add a Task, from now on" onclick={onadd}><span aria-hidden="true">+</span><span>Add a Task…</span></button>
 
 <style>
-	.add > p {
-		flex: 1 1 14rem;
+	/* The slot stands a row's gap under the last card; it picks from a list, so it doesn't read as a place to type. */
+	.add {
+		margin-block-start: var(--space-group);
+		cursor: pointer;
 	}
 	p,
 	h2 {
@@ -148,16 +156,5 @@
 	}
 	.num {
 		min-inline-size: var(--lg-lead);
-	}
-	/* A fold's hit area is its placer's (Disclosure) and its ::before is the focus ring, so Button's area is ::after here. */
-	@media (pointer: coarse) {
-		.fold {
-			position: relative;
-		}
-		.fold::after {
-			content: '';
-			position: absolute;
-			inset: min(0px, calc((100% - var(--target-touch)) / 2));
-		}
 	}
 </style>

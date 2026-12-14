@@ -1,5 +1,5 @@
 /* PageFrame: every page in Today's frame (TS.15). One column on a phone. From 64rem the page is --page-width (63.5rem,
-   1016px) wide: a page with a side column (Today, a day, Habits, Library, History, Settings) splits it 640fr / 344fr,
+   1016px) wide: a page with a side column (Today, a day, Habits, Library, History, Settings, the Log) splits it 640fr / 344fr,
    40 apart (space-page); any other page keeps to the left column, so the left edge never moves between tabs. The title
    line spans the frame on every page.
    Markup:
