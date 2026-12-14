@@ -99,17 +99,31 @@ Also on the page:
 - **+ Reframe**: a line to see on the card ("I get to do this today").
 - **+ Identity**: who this habit makes you ("I am a learner"). The **Identities** page lists them: tap a sentence to change it, drag its ⠿ (or tap it for **Move up** and **Move down**) to put them in your order, **Delete** one, or add one in the slot at the end. Each change has Undo, and deleting one keeps its habits. Each row says in words what stands for it, and lists its habits: **+ Habit** gives it another from there, and **×** takes one off. Nothing about identities is said when you log; an identity's line on Today is off for new accounts (a row opened with **›** on Today has **Show** for it).
 - **Notes**: Markdown. See [Notes and journal](notes-and-journal.md).
-- **+ One-tap Done**: Done on Today logs your targets in one tap, for habits with Tasks.
+- **+ Today’s button**: what the button on Today does for this habit, for habits with Tasks. See [Today's button](#todays-button).
 - **In the app icon's menu**: the habit appears when you long-press the app icon. Tapping it opens its quick log for today; for a habit to break it logs one slip, with Undo on Today. The menu holds four.
 - The habit's **quick-log link**: `?go=1` logs "same as last time"; for a habit to break, `?value=1` logs a slip and `?craving=1` a craving you resisted. See [Integrations](integrations.md#quick-log-links).
 
 Features you never use can be hidden app-wide in **Settings → Features**. See [Views](views-and-edit-mode.md#switch-features-off).
 
+### Today's button
+
+**+ Today’s button** picks the one button Today shows on the habit's row. The other ways stay in its **⋯**.
+
+| Pick | The button |
+| --- | --- |
+| **The usual** | **Same as last** once there is a last log, **Log** before that. A habit with one number to reach counts a step (**+1**) |
+| **Log** | Opens the log, to fill in set by set |
+| **Same as last** | Copies the last log in one tap. **Log** until there is one |
+| **Minimum** | With Levels on: logs the Minimum's plan in one tap. Turning Levels off goes back to the usual |
+| **Done** | Logs the whole plan (the Target's, with Levels) in one tap |
+
+A pick is for each habit. A log started and saved on the log screen shows **Resume** whatever the pick.
+
 ## Trackers
 
 A tracker only keeps what you log. Pick **Track** under **Kind** on the habit's page (or in the full editor when you make one). It has Tasks and fields like any habit, but:
 
-- Nothing it logs is done or missed. It has no streak, targets, Levels, One-tap Done, raises or jar, and never counts toward the day's progress, the days block, consistency, groups or Stats done-rates.
+- Nothing it logs is done or missed. It has no streak, targets, Levels, Today’s button, raises or jar, and never counts toward the day's progress, the days block, consistency, groups or Stats done-rates.
 - You can log it any day. Its days (shown as **Asks**) only say when its reminder asks.
 - Today lists it under **Tracking**, with its last value: "82.4 kg, yesterday · −0.6 kg in a week". The value is the first number, count, duration or choice it logs once per log; the change compares with the latest value a week or more before.
 - It can't sit in a group or routine, or hold habits.

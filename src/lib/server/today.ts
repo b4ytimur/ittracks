@@ -36,6 +36,7 @@ import { addDays, weekStart } from '#lib/engine/dates.ts';
 import { limitOn, nextDrop, usedIn, withinStreak } from '#lib/engine/limit.ts';
 import { hitsInARow, raise, type Progression } from '#lib/engine/progression.ts';
 import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
+import type { LogButton } from '#lib/log/usual.ts';
 import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
 import { activeOptions, optionName } from '#lib/options.ts';
 import { identitiesByHabit } from './repo/identities';
@@ -831,7 +832,8 @@ export interface TodayItem {
 	/** Stacked after a Habit that is done today, and still due. */
 	upNext: boolean;
 	levels: { minimum: string; target: string; stretch: string } | null;
-	quickDone: boolean;
+	/** Today's button it picked (src/lib/log/usual.ts); null is the usual. */
+	logButton: LogButton | null;
 	identities: string[];
 	reframe: string | null;
 	bundle: { reward: string; strict: boolean } | null;
@@ -1116,7 +1118,7 @@ export function loadToday(accountId: string, today: string, now = today) {
 			levels: h.levels?.enabled
 				? { minimum: h.levels.minimum, target: h.levels.target, stretch: h.levels.stretch }
 				: null,
-			quickDone: h.quickDone,
+			logButton: h.logButton ?? null,
 			identities: idents.get(h.id) ?? [],
 			reframe: h.reframe,
 			bundle: h.bundle?.reward ? h.bundle : null,

@@ -640,7 +640,7 @@ const seedAll = db.transaction(() => {
   if (!habitCols.includes("cue")) return;
 
   const setHabit = db.prepare(
-    `UPDATE habit SET cue = ?, streak_rule = ?, minimum_counts = 1, levels = ?, quick_done = ?, if_then = ?, triggers = ?
+    `UPDATE habit SET cue = ?, streak_rule = ?, minimum_counts = 1, levels = ?, log_button = ?, if_then = ?, triggers = ?
      WHERE id = ?`,
   );
   const cue = (time, place, afterHabitId = null, afterText = null) =>
@@ -661,7 +661,7 @@ const seedAll = db.transaction(() => {
       "Full session",
       "Full session plus an extra set each",
     ),
-    0,
+    null,
     null,
     null,
     gym,
@@ -674,7 +674,7 @@ const seedAll = db.transaction(() => {
       "20 minutes and the checklist",
       "40 minutes and a podcast",
     ),
-    1,
+    "target",
     null,
     null,
     sp,
@@ -683,7 +683,7 @@ const seedAll = db.transaction(() => {
     cue("09:00", "my desk, phone in the drawer", sp, null),
     JSON.stringify({ kind: "consistency", days: 30 }),
     null,
-    0,
+    null,
     null,
     null,
     dw,
@@ -692,7 +692,7 @@ const seedAll = db.transaction(() => {
     cue(null, null),
     JSON.stringify({ kind: "strict" }),
     null,
-    0,
+    null,
     JSON.stringify({
       when: "want a cigarette",
       then: "do 10 push-ups and drink a glass of water",
@@ -705,7 +705,7 @@ const seedAll = db.transaction(() => {
     cue(null, null),
     JSON.stringify({ kind: "strict" }),
     null,
-    0,
+    null,
     JSON.stringify({
       when: "reach for my phone in bed",
       then: "read two pages of my book",

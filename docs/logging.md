@@ -18,14 +18,15 @@ Its **⋯** chooses what it shows: **A week**, **Last seven days**, **A month** 
 
 ### Logging a habit
 
-Each habit that is due has one control: the usual way to log it on the button, and the others behind **⋯**. The habit that is up next stands out.
+Each habit that is due has one control: the usual way to log it on the button, and the others behind **⋯**. The habit that is up next stands out. A habit with Tasks can pick its own button under **Today’s button** on its page (see [Habits](habits.md#todays-button)); without a pick, the button is the usual one below.
 
 | Button | Does |
 | --- | --- |
-| **Done** | A habit with nothing to fill in: marks it done. A habit with Tasks and **One-tap Done** on: logs your targets. One-tap Done comes before **Same as last** |
-| **+1**, **+5 min**, **+2.5 kg**… | A habit with one number to reach (glasses of water, minutes read): counts one step toward the target. The step is the field's **+/− step**. With **One-tap Done** on, the button is **Done** (it logs the target) and the step waits in **⋯**. Offline, each tap waits on the device and the row counts it at once, so two taps show two more; each counts once it syncs, never twice. Focus stays on the button for the next tap. Short of the target today, the row says **In progress**, or **Counts already** once the amount is enough for the habit's [short-day rule](streaks.md#a-day-that-falls-short) |
-| **Log** | Opens the log screen |
-| **Same as last** | Copies your last log and finishes it, with Undo. A Task that log left empty stays empty. Shown when that log has values to repeat, or one tick; a log of only ticked steps (a morning and an evening dose) or of readings that start blank opens with **Log** instead |
+| **Done** | A habit with nothing to fill in: marks it done. A habit with Tasks whose button is **Done**: logs its plan at Target in one tap, and **Same as last** waits in **⋯** |
+| **Minimum** | A habit with Levels whose button is **Minimum**: logs the Minimum's plan in one tap (see **⋯ → Minimum** below). **Target**, **Stretch** and **Same as last** wait in **⋯** |
+| **+1**, **+5 min**, **+2.5 kg**… | A habit with one number to reach (glasses of water, minutes read): counts one step toward the target. The step is the field's **+/− step**. With another button picked (**Done**, **Same as last**, **Log**), that is the button and the step waits in **⋯**. Offline, each tap waits on the device and the row counts it at once, so two taps show two more; each counts once it syncs, never twice. Focus stays on the button for the next tap. Short of the target today, the row says **In progress**, or **Counts already** once the amount is enough for the habit's [short-day rule](streaks.md#a-day-that-falls-short) |
+| **Log** | Opens the log screen. The usual button before there is a last log to copy, or the habit's pick; then **Same as last** waits in **⋯** |
+| **Same as last** | The usual button once there is a last log. Copies your last log and finishes it, with Undo. A Task that log left empty stays empty. Shown when that log has values to repeat, or one tick; a log of only ticked steps (a morning and an evening dose) or of readings that start blank opens with **Log** instead |
 | **Resume** | A log you started and haven't finished |
 | **⋯ → Minimum, Target, Stretch** | With Levels on: logs that level's plan, its Tasks with their sets and numbers. Where the habit gives Tasks a Minimum (a number or sets), Minimum logs only those Tasks, and a field without a Minimum number stays empty. To log a level set by set instead, open the log and pick the level there |
 | **⋯ → Open the log** | Opens the log screen |

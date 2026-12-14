@@ -109,13 +109,13 @@ describe('habit rules', () => {
 	});
 
 	it('B1-B3: build-only options are cleared on a break habit and the reverse', () => {
-		const b = { ...base(), direction: 'break' as const, levels: { enabled: true, minimum: 'x', target: '', stretch: '' }, quickDone: true };
+		const b = { ...base(), direction: 'break' as const, levels: { enabled: true, minimum: 'x', target: '', stretch: '' }, logButton: 'target' as const };
 		const r = checkHabit(b);
 		expect(r.form.schedule).toBeNull();
 		expect(r.form.variants).toEqual([]);
 		expect(r.form.levels.enabled).toBe(false);
 		expect(r.form.levels.minimum).toBe('');
-		expect(r.form.quickDone).toBe(false);
+		expect(r.form.logButton).toBeNull();
 		expect(r.errors).toEqual([]);
 		const built = checkHabit({ ...base(), cost: { amount: 5, unit: '€', perDay: null }, ifThen: { when: 'a', then: 'b', habitId: null } });
 		expect(built.form.cost).toBeNull();
@@ -132,6 +132,15 @@ describe('habit rules', () => {
 		expect(r.form.variants[0].slots[0].minTargets).toEqual({});
 		// A break habit has no target, so it goes back to the default.
 		expect(checkHabit({ ...h, direction: 'break' }).form.minimumCounts).toBe(true);
+	});
+
+	it('the button on Today needs Tasks, and Minimum needs Levels', () => {
+		expect(checkHabit({ ...base(), logButton: 'same' }).form.logButton).toBe('same');
+		expect(checkHabit({ ...base(), variants: [{ id: V, name: 'A', slots: [] }], logButton: 'same' }).form.logButton).toBeNull();
+		expect(checkHabit({ ...base(), logButton: 'minimum' }).form.logButton).toBeNull();
+		const levels = { enabled: true, minimum: 'a', target: 'b', stretch: 'c' };
+		expect(checkHabit({ ...base(), levels, logButton: 'minimum' }).form.logButton).toBe('minimum');
+		expect(checkHabit({ ...base(), scoring: 'track', logButton: 'log' }).form.logButton).toBeNull();
 	});
 
 	it('L4: progression needs a number target', () => {
@@ -226,7 +235,7 @@ describe('habit rules', () => {
 		const g: HabitForm = {
 			...base(),
 			schedule: { kind: 'group', target: null, minimum: null },
-			quickDone: true,
+			logButton: 'same',
 			remind: true,
 			cue: { ...base().cue, time: '07:00' },
 			levels: { enabled: true, minimum: 'a', target: 'b', stretch: 'c' },
@@ -235,7 +244,7 @@ describe('habit rules', () => {
 		};
 		const r = checkHabit(g);
 		expect(r.errors).toEqual([]);
-		expect(r.form).toMatchObject({ variants: [], quickDone: false, remind: false, progression: null, unlogged: 'missed' });
+		expect(r.form).toMatchObject({ variants: [], logButton: null, remind: false, progression: null, unlogged: 'missed' });
 		expect(r.form.levels.enabled).toBe(false);
 		expect(habitForm.safeParse({ ...g, variants: [] }).success).toBe(true);
 		expect(checkHabit({ ...base(), direction: 'break', parentId: H }).form.parentId).toBeNull();

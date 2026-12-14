@@ -4,6 +4,7 @@ import { reminderForm } from './reminder';
 import { metricTypes } from './metric-types';
 import { optionForm, type ChoiceOption } from './options';
 import { SAME_DAY, SCORINGS } from './engine/scoring';
+import { LOG_BUTTONS } from './log/usual';
 
 const id = z.string().uuid();
 /** The rule for a name of a habit or Task, shared by the editors and rename in place. */
@@ -304,7 +305,8 @@ export const habitForm = z
 		streakRule: streakRuleForm.default({ kind: 'neverTwice' }),
 		minimumCounts: z.boolean().default(true),
 		levels: levelsForm.default(defaultLevels),
-		quickDone: z.boolean().default(false),
+		/** Today's button (src/lib/log/usual.ts); null is the usual. */
+		logButton: z.enum(LOG_BUTTONS).nullable().default(null),
 		remind: z.boolean().default(false),
 		reminder: reminderForm.nullable().default(null),
 		identityIds: z.array(id).default([]),

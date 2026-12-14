@@ -133,7 +133,7 @@ export const NEW_LINE_WORDS: Record<string, string> = {
 	instead: 'Instead',
 	levels: 'Levels',
 	streak: 'Streak and days you don’t log',
-	quick: 'One-tap Done',
+	quick: 'Today’s button',
 	raise: 'Raise targets',
 	cost: 'Cost',
 	identity: 'Identity',

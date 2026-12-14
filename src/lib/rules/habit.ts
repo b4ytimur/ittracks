@@ -61,6 +61,7 @@ function timesPer(h: HabitForm, period: 'week' | 'month'): number | null {
 	return period === 'week' ? perWeek : perWeek * 4.35;
 }
 
+const hasTasks = (h: HabitForm) => h.variants.some((v) => v.slots.length > 0);
 const hasNumberTarget = (h: HabitForm) => h.variants.some((v) => v.slots.some((s) => Object.keys(s.targets).length > 0));
 
 export const habitRules = defineRules<HabitForm, HabitCtx>({
@@ -191,7 +192,14 @@ export const habitRules = defineRules<HabitForm, HabitCtx>({
 	// Days nobody logged: break habits count slips, not days, so only build habits choose.
 	// A tracker's days nobody logged are never missed: settling leaves them out like any ignored day.
 	unlogged: [onlyWhen(build, BUILD_ONLY, 'missed'), onlyWhen(notGroup, NOT_GROUP, 'missed'), onlyWhen(notTracker, TRACKER, 'ignore')],
-	quickDone: [onlyWhen(build, BUILD_ONLY, false), onlyWhen(notGroup, NOT_GROUP, false), onlyWhen(notTracker, TRACKER, false)],
+	// Today's button: a pick among the ways to log a habit with Tasks (src/lib/log/usual.ts); Minimum is a level.
+	logButton: [
+		onlyWhen(build, BUILD_ONLY, null),
+		onlyWhen(notGroup, NOT_GROUP, null),
+		onlyWhen(notTracker, TRACKER, null),
+		onlyWhen(hasTasks, 'Only a habit with Tasks picks its button on Today', null),
+		onlyWhen((h) => h.logButton !== 'minimum' || h.levels.enabled, 'Turn on Levels first', null)
+	],
 	// L4: progression raises targets, so it needs some.
 	progression: [
 		onlyWhen(build, BUILD_ONLY, null),
@@ -335,7 +343,7 @@ export const habitPast = definePolicies<HabitForm>({
 	'levels.stretch': display(),
 	minimumCounts: recompute(RECOUNT),
 	unlogged: recompute('Days nobody logged are counted again: as missed, or left out'),
-	quickDone: display(),
+	logButton: display(),
 	progression: display('A raise changes targets from then on; past logs keep the targets they aimed for'),
 	'bundle.reward': display(),
 	'bundle.strict': display(),

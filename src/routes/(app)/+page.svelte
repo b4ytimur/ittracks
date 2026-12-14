@@ -48,6 +48,7 @@
 	import { cueClock } from '#lib/engine/day.ts';
 	import { timeline, type Slot } from '#lib/engine/stack.ts';
 	import { usualWay } from '#lib/log/usual.ts';
+	import type { Level } from '#lib/engine/streak.ts';
 	import DaysBlock from '#lib/days/DaysBlock.svelte';
 	import { countedRows, statusCount } from '#lib/days/days.ts';
 	import {
@@ -892,25 +893,26 @@
 					'-'
 				]
 			: [];
+		// A number to reach counts a step (the +1) unless the habit picked another button.
+		const toReach = item.progress?.kind === 'amount' && !pending[o.id] ? item.progress : null;
+		const amount = !!toReach;
+		const usual = usualWay({ inProgress: item.inProgress, button: item.logButton, canRepeat: item.canRepeat, amount, levels: !!item.levels && featureOn('levels') });
+		const onButton: Level | null = o.slotCount && (usual === 'minimum' || usual === 'target') ? usual : null;
+		// The levels in ⋯ log one in a tap; the one on the button isn't said twice.
 		const levels: Way[] =
-			item.levels && featureOn('levels') && !item.inProgress && (o.slotCount === 0 || item.quickDone || item.canRepeat)
-				? (['minimum', 'target', 'stretch'] as const).map((l) => ({ label: levelName[l], value: item.levels![l], action: post, fields: { ...fields, level: l }, submit: log }))
+			item.levels && featureOn('levels') && !item.inProgress && (o.slotCount === 0 || onButton || item.canRepeat)
+				? (['minimum', 'target', 'stretch'] as const).filter((l) => l !== onButton).map((l) => ({ label: levelName[l], value: item.levels![l], action: post, fields: { ...fields, level: l }, submit: log }))
 				: [];
 		const rest = [...variants, ...levels, ...details, '-' as const, skip];
-		if (item.progress?.kind === 'amount' && !pending[o.id]) {
-			const step: Way = { label: stepLabel(item.progress), action: '?/plus', fields, submit: plus(o.id, item.name) };
-			// One-tap Done logs the whole target in one press, and the step waits in ⋯.
-			if (item.quickDone && o.slotCount)
-				return { act: { label: 'Done', action: '?/quick', fields, submit: log }, ways: [step, ...(item.canRepeat ? [{ label: 'Same as last', action: '?/same', fields, submit: log }] : []), ...rest] };
-			return { act: step, ways: rest };
-		}
+		const step: Way[] = toReach ? [{ label: stepLabel(toReach), action: '?/plus', fields, submit: plus(o.id, item.name) }] : [];
+		const same: Way[] = item.canRepeat ? [{ label: 'Same as last', action: '?/same', fields, submit: log }] : [];
+		if (usual === 'step') return { act: step[0], ways: rest };
 		if (o.slotCount) {
-			const usual = usualWay(item);
 			if (usual === 'resume') return { act: { label: 'Resume', href: `/log/${o.id}` }, ways: [...note, ...(note.length ? ['-' as const] : []), skip] };
-			// One-tap Done on the button; Same as last waits behind ⋯ when there is a last time to copy.
-			if (usual === 'done') return { act: { label: 'Done', action: '?/quick', fields, submit: log }, ways: item.canRepeat ? [{ label: 'Same as last', action: '?/same', fields, submit: log }, ...rest] : rest };
-			if (usual === 'same') return { act: { label: 'Same as last', action: '?/same', fields, submit: log }, ways: rest };
-			return { act: { label: 'Log', href: `/log/${o.id}` }, ways: [...variants, ...levels, ...note, ...(levels.length || note.length ? ['-' as const] : []), skip] };
+			// A level on the button logs its plan in one tap: Done is the Target, Minimum the Minimum's.
+			if (onButton) return { act: { label: onButton === 'target' ? 'Done' : levelName[onButton], action: '?/quick', fields: onButton === 'target' ? fields : { ...fields, level: onButton }, submit: log }, ways: [...step, ...same, ...rest] };
+			if (usual === 'same') return { act: same[0], ways: [...step, ...rest] };
+			return { act: { label: 'Log', href: `/log/${o.id}` }, ways: [...step, ...same, ...variants, ...levels, ...note, ...(levels.length || note.length || same.length || step.length ? ['-' as const] : []), skip] };
 		}
 		return { act: { label: 'Done', action: '?/done', fields, submit: log }, ways: rest };
 	}

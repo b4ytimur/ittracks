@@ -19,7 +19,7 @@ const item = (id: string, name: string, more: Record<string, unknown> = {}) => (
 	afterHabitId: null,
 	upNext: false,
 	levels: null,
-	quickDone: false,
+	logButton: null,
 	identities: [],
 	reframe: null,
 	bundle: null,
