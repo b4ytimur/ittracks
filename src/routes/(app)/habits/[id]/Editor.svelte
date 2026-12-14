@@ -964,10 +964,13 @@
 		const amount = (x: Slot) => !!x.taskId && !repeating.has(x.taskId) && !data.withParts.includes(x.taskId) && (metricsByTask[x.taskId] ?? []).filter((m) => (x.targets[m.id] ?? 0) > 0).length === 1;
 		return slotted.length > 0 && slotted.every((v) => v.slots.length === 1 && amount(v.slots[0]));
 	};
-	/** The buttons Today can show for it (src/lib/log/usual.ts), in its words: the usual first, Minimum only with Levels. */
+	/**
+	 * The buttons Today can show for it (src/lib/log/usual.ts), in its words: the usual first (Log, or a step for one number
+	 * to reach, where Log is a pick of its own), Minimum only with Levels.
+	 */
 	const buttonWays = (f: HabitForm): { value: LogButton | null; label: string; says: string }[] => [
-		{ value: null, label: 'The usual', says: oneNumber(f) ? 'Adds a step toward the number.' : 'Same as last once there is a last log, Log before that.' },
-		{ value: 'log', label: 'Log', says: 'Opens the log, to fill in set by set.' },
+		oneNumber(f) ? { value: null, label: 'A step (the usual)', says: 'Adds a step toward the number.' } : { value: null, label: 'Log (the usual)', says: 'Opens the log, to fill in set by set.' },
+		...(oneNumber(f) || f.logButton === 'log' ? [{ value: 'log' as const, label: 'Log', says: 'Opens the log, to fill in set by set.' }] : []),
 		{ value: 'same', label: 'Same as last', says: 'Copies the last log in one tap. Log until there is one.' },
 		...((f.levels.enabled && !off('levels')) || f.logButton === 'minimum' ? [{ value: 'minimum' as const, label: 'Minimum', says: 'Logs the Minimum’s plan in one tap.' }] : []),
 		{ value: 'target', label: 'Done', says: f.levels.enabled ? 'Logs the Target’s plan in one tap.' : 'Logs the whole plan in one tap.' }

@@ -111,8 +111,8 @@ Features you never use can be hidden app-wide in **Settings → Features**. See 
 
 | Pick | The button |
 | --- | --- |
-| **The usual** | **Same as last** once there is a last log, **Log** before that. A habit with one number to reach counts a step (**+1**) |
-| **Log** | Opens the log, to fill in set by set |
+| **Log (the usual)** | Opens the log, to fill in set by set. **Same as last** waits in **⋯** |
+| **A step (the usual)** | A habit with one number to reach (glasses of water): counts a step (**+1**). It can pick **Log** instead |
 | **Same as last** | Copies the last log in one tap. **Log** until there is one |
 | **Minimum** | With Levels on: logs the Minimum's plan in one tap. Turning Levels off goes back to the usual |
 | **Done** | Logs the whole plan (the Target's, with Levels) in one tap |

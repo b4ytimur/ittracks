@@ -13,7 +13,7 @@ export interface UsualOf {
 	inProgress?: boolean;
 	/** The habit's own pick; null is the usual. */
 	button: LogButton | null;
-	/** "Same as last" has something to repeat (canRepeat in src/lib/server/today.ts). */
+	/** "Same as last" has something to repeat (canRepeat in src/lib/server/today.ts): when it is the pick, it can be the button. */
 	canRepeat: boolean;
 	/** One number to reach (glasses of water): the usual button counts a step toward it. */
 	amount?: boolean;
@@ -22,14 +22,13 @@ export interface UsualOf {
 }
 
 /**
- * What you picked comes before a guess from history. With nothing picked: a number to reach counts a step, and a habit
- * with Tasks copies its last log, or opens the log before there is one. Same as last with nothing to copy opens the log
- * too, and Minimum with Levels off is the usual.
+ * What you picked, else the usual: a number to reach counts a step, and a habit with Tasks opens the log (Same as last
+ * waits in ⋯). Same as last with nothing to copy opens the log, and Minimum with Levels off is the usual.
  */
 export function usualWay(it: UsualOf): Usual {
 	if (it.inProgress && !it.amount) return 'resume';
 	const b = it.button === 'minimum' && !it.levels ? null : it.button;
-	if (b === 'target' || b === 'minimum' || b === 'log') return b;
-	if (b === null && it.amount) return 'step';
-	return it.canRepeat ? 'same' : 'log';
+	if (b === null) return it.amount ? 'step' : 'log';
+	if (b === 'same') return it.canRepeat ? 'same' : 'log';
+	return b;
 }
