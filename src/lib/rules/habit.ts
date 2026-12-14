@@ -1,6 +1,6 @@
 // Conflict rules for the habit editor. Ids (H1, B2...) name each rule.
 import { z } from 'zod';
-import { DEFAULT_TRIGGERS, streakRuleForm, type HabitForm } from '../forms';
+import { DEFAULT_TRIGGERS, streakRuleForm, time, type HabitForm } from '../forms';
 import { variantsIn, type Schedule } from '../engine/schedule';
 import { isTracker } from '../engine/scoring';
 import type { FieldEditor, FieldSpec } from '../bulk/fields';
@@ -466,6 +466,22 @@ export const habitBulk = {
 			],
 			initial: 'missed'
 		}
+	},
+	'levels.enabled': {
+		label: 'Levels',
+		input: z.boolean().describe('Levels (Minimum / Target / Stretch) on or off. Off is refused for a habit whose Slots have Minimum or Stretch numbers: its editor takes them away with it.'),
+		editor: { kind: 'toggle', on: 'On', off: 'Off' }
+	},
+	'cue.time': {
+		label: 'Cue time',
+		input: time.nullable().describe('A time like "07:30", or null to clear it. A habit with a part of the day is left as it is unless cue.range: null comes too.'),
+		fields: [{ key: 'time', label: 'Cue time', kind: 'text', placeholder: '07:30', optional: true }],
+		value: (v) => (typeof v.time === 'string' && v.time.trim() ? v.time.trim() : null)
+	},
+	'cue.range': {
+		label: 'Part of the day',
+		input: z.string().trim().min(1).max(40).nullable().describe('A part of the day by name (Settings → parts of the day), or null to clear it. A habit with a cue time is left as it is unless cue.time: null comes too.'),
+		editor: { kind: 'select', source: 'ranges', empty: 'None' }
 	}
 } satisfies Partial<Record<FieldPath<HabitForm>, BulkField>>;
 

@@ -43,6 +43,7 @@
 	let renaming = $state<string | null>(null);
 	let renamingRow: Element | null = null;
 	const areaOptions = $derived(data.areas.map((a) => ({ value: a.id, label: a.name })));
+	const rangeOptions = $derived(data.ranges.map((r) => ({ value: r, label: r })));
 
 	let views = $state(untrack(() => data.views));
 	let viewDismissed = $state(false);
@@ -369,7 +370,7 @@
 		{/if}
 
 		{#if selecting}
-			<BulkBar kind="habit" {selected} bind:outcome visible={shown.map((h) => h.id)} today={data.today} sources={{ areas: areaOptions }} />
+			<BulkBar kind="habit" {selected} bind:outcome visible={shown.map((h) => h.id)} today={data.today} sources={{ areas: areaOptions, ranges: rangeOptions }} />
 		{/if}
 
 		<AreaGroups {groups} areas={data.areas} {byArea} {selecting} {allAreas} slotOpen={gripped || selecting}>

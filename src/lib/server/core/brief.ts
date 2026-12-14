@@ -9,6 +9,9 @@ export const brief = <T extends z.ZodType>(schema: T, text: string) => (BRIEF.se
 
 /** z.toJSONSchema's override: a marked schema becomes `{ type: 'object', description }`. */
 export const shortenBrief = ({ zodSchema, jsonSchema }: { zodSchema: unknown; jsonSchema: Record<string, unknown> }) => {
+	// JSON keys are strings anyway: a record of string keys needn't say so each time.
+	const names = jsonSchema.propertyNames as Record<string, unknown> | undefined;
+	if (names && Object.keys(names).length === 1 && names.type === 'string') delete jsonSchema.propertyNames;
 	const text = BRIEF.get(zodSchema as object);
 	if (!text) return;
 	for (const k of Object.keys(jsonSchema)) delete jsonSchema[k];

@@ -25,6 +25,9 @@ While **Select** is on, a tap ticks a row instead of opening it, the title line 
 | **Reminders** | **On** or **Off** | Turns reminders on or off. Habits without a time or part of the day are left as they are |
 | **Streak rule** | **How the streak counts**, and **Misses** and **Per**, or **Over the last N days**, when the rule needs them | Sets the same streak rule on every habit. Break habits are left as they are. Streaks are worked out again from the days logged, and the preview says so. A grace rule with so many misses that the streak can never break is still set, with a warning next to the habit |
 | **Days you don't log** | **Count as missed once the day is over** or **Don't count them: only what you log counts** | As the same choice under Streak in the editor. Not counting them takes away the misses written for days nobody logged; counting them again writes them back. Groups and break habits are left as they are |
+| **Levels** | **On** or **Off** | Turns [Levels](habits.md#levels) (Minimum, Target, Stretch) on or off. Streaks and done days are worked out again, and the preview says so. **Off** leaves a habit whose Slots have Minimum or Stretch numbers as it is: turn Levels off in its editor, which takes those numbers away. Break habits, groups and trackers are left as they are |
+| **Cue time** | A time, such as 07:30, or nothing to clear it | Sets the time in the cue. A habit with a part of the day instead is left as it is, with the reason: set **Part of the day** to **None** first |
+| **Part of the day** | One of your parts of the day, or **None** | Sets the part of the day in the cue. A habit with a cue time instead is left as it is: clear its **Cue time** first |
 
 ## Actions on Tasks
 
@@ -53,4 +56,4 @@ On **History**, press **Select days** and tick the days: the bar opens on **Skip
 
 ## From scripts and AI assistants
 
-The same actions run through the `bulk` action of the [MCP server](integrations.md#ai-assistants-mcp): select by ids or by a filter (Area, build or break, tag), preview first, then apply with `apply: true`. Days are picked by id only: a log id, or the habit and the date as `Drink water@2026-11-16`. `bulk_undo` takes a change back. A key needs **Log** access, plus **Edit** for pausing, archiving, changing settings and units.
+The same actions run through the `bulk` action of the [MCP server](integrations.md#ai-assistants-mcp): select by ids or by a filter (Area, build or break, tag), preview first, then apply with `apply: true`. Days are picked by id only: a log id, or the habit and the date as `Drink water@2026-11-16`. `bulk_undo` takes a change back. There, a cue time and a part of the day can be set or cleared in one change (`"cue.time": "07:30", "cue.range": null`). A schedule or Slots differ per habit, so they aren't a bulk setting: an assistant changes them with `setup`, one change per habit, in one preview with one undo. A key needs **Log** access, plus **Edit** for pausing, archiving, changing settings and units.

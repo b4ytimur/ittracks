@@ -37,7 +37,8 @@ import { trash } from '../trash';
 import { previewRaise, raiseFor, userToday } from '../today';
 import { notYet, raiseTargets } from '../day-plan';
 import { LOGS_FOLLOW, type LogsFollow } from '../progress';
-import { ActionError, requireScope, type Actor } from './actor';
+import { ActionError, canSeeHabit, requireScope, type Actor } from './actor';
+import { get as getPath } from '#lib/rules/core.ts';
 import { brief } from './brief';
 import { dryRun } from './dry-run';
 import { findHabit } from './day';
@@ -984,6 +985,30 @@ function settingsOf(accountId: string, id: string, notes = false) {
 	);
 }
 
+/**
+ * One setting across every habit (not archived), so checking it doesn't take a read per habit:
+ * the fields asked for, as paths into the habit's form ("unlogged", "cue.time", "levels.enabled"),
+ * or without fields each habit's settings in short, as a setup preview shows them.
+ */
+function readHabits(actor: Actor, fields: string[] | undefined) {
+	const notes = actor.scopes.has('notes');
+	const habits = listHabits(actor.accountId).filter((h) => canSeeHabit(actor, h.id));
+	const forms = habits.map((h) => ({ h, f: getHabitForm(actor.accountId, h.id)! }));
+	if (!fields?.length)
+		return {
+			habits: forms.map(({ h, f }) => ({ id: h.id, name: h.name, streakRule: f.streakRule.kind, ...settingsOf(actor.accountId, h.id, notes) })),
+			next: 'Send fields (paths into the habit form, such as "unlogged", "cue.time" or "levels.enabled") to read exactly those; setup_guide topic "habit" has the form.'
+		};
+	const keys = new Set(Object.keys(habitForm.shape));
+	const bad = fields.filter((p) => !keys.has(p.split('.')[0]));
+	if (bad.length) throw invalid(`The habit form has no ${bad.map((p) => `“${p}”`).join(', ')}. Its fields: ${[...keys].join(', ')}.`);
+	const shown = fields.filter((p) => notes || p.split('.')[0] !== 'notes');
+	return {
+		habits: forms.map(({ h, f }) => ({ id: h.id, name: h.name, ...Object.fromEntries(shown.map((p) => [p, getPath(f, p) ?? null])) })),
+		...(shown.length < fields.length ? { privacy: 'notes is left out: this key has no notes access.' } : {})
+	};
+}
+
 /** The views as a person reads them: each page's views (only what differs from a blank view) and the layout. */
 export function viewsOf(v: ViewSettings) {
 	const blank = emptyState() as Record<string, unknown>;
@@ -1160,14 +1185,16 @@ function namesFor(accountId: string, taskIds: string[]) {
  * What to change, in the shape setup takes: a habit's or Task's form with names for its ids, a
  * habit as a template file (to copy or share), a template, the list of templates, or the views.
  */
-export function readSetup(actor: Actor, input: { ref: string; as?: 'form' | 'template' }) {
+export function readSetup(actor: Actor, input: { ref: string; as?: 'form' | 'template'; fields?: string[] }) {
 	requireScope(actor, 'read');
-	const m = input.ref.trim().match(/^(habit|task|template|templates|views|settings|stats)(?::(.*))?$/i);
-	if (!m) throw invalid('ref is habit:<id or name>, task:<id or name>, template:<slug or id>, templates, views, settings, or stats.');
+	const m = input.ref.trim().match(/^(habits|habit|task|template|templates|views|settings|stats)(?::(.*))?$/i);
+	if (!m) throw invalid('ref is habits, habit:<id or name>, task:<id or name>, template:<slug or id>, templates, views, settings, or stats.');
 	const kind = m[1].toLowerCase();
 	const what = (m[2] ?? '').trim();
 	const accountId = actor.accountId;
 	switch (kind) {
+		case 'habits':
+			return readHabits(actor, input.fields);
 		case 'settings':
 			return readAccount(accountId);
 		case 'stats':

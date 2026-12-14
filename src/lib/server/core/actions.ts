@@ -474,8 +474,8 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'read',
 		title: 'Read something to change',
 		description:
-			'What setup changes, in the shape it takes: habit:<id or name> (its form, with names for the ids in it; as "template" gives it as a template file to copy), task:<id or name> (its form), templates (the ready-made and saved templates, with their questions), template:<slug or id> (one of them), views (the views and layout, with every option), settings (settings, Areas, identities, tags, pauses, packs, Collections, My templates), stats (measures, boards and cards, board templates).',
-		input: z.object({ ref: z.string().trim().min(3).max(240), as: z.enum(['form', 'template']).optional() }),
+			'What setup changes, in the shape it takes: habits (every habit; fields: form paths such as "cue.time" to read just those), habit:<id or name> (its form, with names for the ids in it; as "template" gives it as a template file to copy), task:<id or name> (its form), templates (the ready-made and saved templates, with their questions), template:<slug or id> (one of them), views (the views and layout, with every option), settings (settings, Areas, identities, tags, pauses, packs, Collections, My templates), stats (measures, boards and cards, board templates).',
+		input: z.object({ ref: z.string().trim().min(3).max(240), as: z.enum(['form', 'template']).optional(), fields: z.array(z.string().max(80)).max(30).optional() }),
 		run: (a, i) => readSetup(a, i)
 	}),
 	def({

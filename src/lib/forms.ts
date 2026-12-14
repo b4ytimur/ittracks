@@ -183,7 +183,7 @@ const schedule = z.discriminatedUnion('kind', [
 ]);
 export type ScheduleForm = z.infer<typeof schedule>;
 
-const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 07:30');
+export const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 07:30');
 const shortText = z.string().trim().max(120);
 
 export const cueForm = z.object({
