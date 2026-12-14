@@ -1,125 +1,18 @@
-// Many logs in one call, and putting days back as they were. log_many runs log_value or log_done
-// for each entry, so every rule of a single log applies; without apply it runs them in a
-// transaction it rolls back (a preview), with apply all of them or none. Every day it touches is
-// copied before and after (the Day page's own copy, see backfill.ts), under one undo id that
-// log_restore takes: it puts back each day still as the call left it, and keeps any day logged since.
-import { createHash, randomUUID } from 'node:crypto';
-import { and, eq, lt } from 'drizzle-orm';
+// Many logs in one call. log_many runs log_value or log_done for each entry, so every rule of a
+// single log applies; without apply it runs them in a transaction it rolls back (a preview), with
+// apply all of them or none, and every day it touches is kept under one undo id for log_restore
+// (see day-copies.ts).
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '../db';
-import { habit, occurrence, undoSnapshot } from '../db/schema';
-import { restore, snapshot, type Snapshot } from '../backfill';
-import { progressForIds } from '../progress';
-import { getSettings } from '../settings';
-import { clockOf } from '../stats';
-import { userToday } from '../today';
-import { progressText } from '#lib/engine/progress.ts';
-import type { Level } from '#lib/engine/streak.ts';
+import { snapshot } from '../backfill';
 import { ActionError, requireScope, type Actor } from './actor';
-import { buildDay, change, dayOf, findHabit } from './day';
+import { dayOf, findHabit } from './day';
 import { logDone, logValue } from './log';
 import { dryRun } from './dry-run';
-import { emit } from './events';
+import { dayKey, same, stateOf, withDayCopies, type DayState } from './day-copies';
 
-const KEEP_MS = 24 * 3600_000;
 const MOST = 200;
-
-// ---------- a day as a person reads it ----------
-
-/** Where a habit's day stands: its status (none: no log), level, progress and the time it was finished. */
-export interface DayState {
-	status: 'none' | 'due' | 'done' | 'skipped' | 'missed';
-	level: Level | null;
-	progress: string | null;
-	time: string | null;
-}
-
-export function stateOf(actor: Actor, habitId: string, date: string): DayState {
-	const o = db.select().from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, date))).get();
-	if (!o) return { status: 'none', level: null, progress: null, time: null };
-	const s = getSettings(actor.accountId);
-	const p = o.status === 'skipped' ? undefined : progressForIds([o.id]).get(o.id);
-	return {
-		status: o.status,
-		// A done day without a level of its own was done at Target, as logs and the History page read it.
-		level: o.level ?? (o.status === 'done' ? 'target' : null),
-		progress: p ? progressText(p) : null,
-		time: o.status === 'done' ? clockOf(o.finishedAt, o.date, actor.tz || s.timeZone, s.dayStart) : null
-	};
-}
-
-// ---------- copies of days, under one undo id ----------
-
-interface Day {
-	habitId: string;
-	date: string;
-}
-interface Kept {
-	before: Snapshot;
-	after: Snapshot;
-}
-interface LogBatch {
-	logs: Kept[];
-	summary: string;
-	undone?: boolean;
-}
-
-const dayKey = (d: Day) => `${d.habitId}@${d.date}`;
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-
-/**
- * Run a change to these days and keep a copy of each one before and after, under one undo id for
- * log_restore. Null when nothing changed. Call it inside the change's own transaction.
- */
-export function withDayCopies<T>(actor: Actor, days: Day[], summary: string, run: () => T): { result: T; undo: string | null } {
-	const unique = [...new Map(days.map((d) => [dayKey(d), d])).values()];
-	const before = unique.map((d) => snapshot(d.habitId, d.date));
-	const result = run();
-	const logs = unique.map((d, i) => ({ before: before[i], after: snapshot(d.habitId, d.date) })).filter((k) => !same(k.before, k.after));
-	if (!logs.length) return { result, undo: null };
-	const id = randomUUID();
-	db.delete(undoSnapshot).where(lt(undoSnapshot.createdAt, new Date(Date.now() - KEEP_MS))).run();
-	db.insert(undoSnapshot).values({ id, accountId: actor.accountId, data: { logs, summary } satisfies LogBatch }).run();
-	return { result, undo: id };
-}
-
-/** Put back every day an undo id kept that is still as the change left it; a day logged since stays as it is. */
-export function restoreLogs(actor: Actor, id: string) {
-	requireScope(actor, 'log');
-	const row = db.select().from(undoSnapshot).where(and(eq(undoSnapshot.id, id), eq(undoSnapshot.accountId, actor.accountId))).get();
-	const b = row?.data as LogBatch | undefined;
-	if (!row || !Array.isArray(b?.logs) || Date.now() - row.createdAt.getTime() > KEEP_MS) throw new ActionError('not_found', 'No logs with that undo id to put back (they are kept for a day).');
-	if (b.undone) throw new ActionError('conflict', 'Those logs were already put back.');
-	const name = (habitId: string) => db.select({ name: habit.name }).from(habit).where(eq(habit.id, habitId)).get()?.name ?? 'A deleted habit';
-	const today = userToday(actor.accountId, actor.tz);
-	// Which days are still as the change left them, looked at before any is put back.
-	const ready = b.logs.filter((k) => same(snapshot(k.after.habitId, k.after.date), k.after));
-	const restored: { habit: string; date: string; now: DayState }[] = [];
-	const kept: string[] = b.logs.filter((k) => !ready.includes(k)).map((k) => `${name(k.before.habitId)} on ${k.before.date}: logged again since, so it stays as it is`);
-	db.transaction(() => {
-		for (const k of [...ready].reverse()) {
-			const { habitId, date } = k.before;
-			const put = () => restore(actor.accountId, k.before);
-			let ok: boolean;
-			try {
-				// A past day changes what is due today and which days count as missed: both are worked out again, as the Day page does.
-				ok = date < today ? change(actor, buildDay(actor, habitId, date), put) : put();
-			} catch (e) {
-				if (!(e instanceof ActionError)) throw e;
-				kept.push(`${name(habitId)} on ${date}: ${e.message}`);
-				continue;
-			}
-			if (!ok) {
-				kept.push(`${name(habitId)} on ${date}: its Variant or Tasks changed since`);
-				continue;
-			}
-			emit(actor, 'occurrence.restored', { habitId, date });
-			restored.push({ habit: name(habitId), date, now: stateOf(actor, habitId, date) });
-		}
-		db.update(undoSnapshot).set({ data: { ...b, undone: true } }).where(eq(undoSnapshot.id, id)).run();
-	});
-	return { restored: restored.reverse(), kept };
-}
 
 // ---------- log_many ----------
 

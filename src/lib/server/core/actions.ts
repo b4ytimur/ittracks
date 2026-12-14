@@ -10,7 +10,8 @@ import { z } from 'zod';
 import { ActionError, requireScope, type Actor, type Scope } from './actor';
 import { addSlip, logDone, logSkip, logTask, logUndo, logValue, removeSlip, resistCraving, writeDayNote, writeLogNote } from './log';
 import { logPlan } from './plan';
-import { logMany, logManyInput, restoreLogs } from './log-batch';
+import { logMany, logManyInput } from './log-batch';
+import { answered, restoreLogs } from './day-copies';
 import { describe, getRecord, habitSummary, listLogs, listValues, searchNotes, today } from './read';
 import { analysisOptions, correlation, series } from './analysis';
 import { statsCompare, statsDescribe, statsGroups, statsTrend } from './statistics';
@@ -272,9 +273,9 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'log',
 		title: 'Mark a habit done',
 		description:
-			'Mark a build habit done for a day. how: auto (default: copies the last log when the habit has Tasks, else a plain done), targets (logs the targets at a level), same (copies the last log), mark (keeps what is logged). If a required field is empty the log stays due and `missing` lists what to fill in.',
+			'Mark a build habit done for a day. how: auto (default: copies the last log when the habit has Tasks, else a plain done), targets (logs the targets at a level), same (copies the last log), mark (keeps what is logged). If a required field is empty the log stays due and `missing` lists what to fill in. On a day already done nothing is logged (already: true); a level given that differs changes only its level, values and time stay. Like every log tool it answers the day after the call (status, level, progress, time), before (the same before it) and changed.',
 		input: z.object({ habit: habitRef, date, how: z.enum(['auto', 'targets', 'same', 'mark']).optional(), level, variant: z.string().max(200).optional(), extra }),
-		run: (a, i) => logDone(a, i)
+		run: (a, i) => answered(a, i.habit, i.date, () => logDone(a, i))
 	}),
 	def({
 		name: 'log_value',
@@ -294,7 +295,7 @@ export const ACTIONS: ActionDef[] = [
 			finish,
 			extra
 		}),
-		run: (a, i) => logValue(a, i)
+		run: (a, i) => answered(a, i.habit, i.date, () => logValue(a, i))
 	}),
 	def({
 		name: 'log_task',
@@ -316,7 +317,7 @@ export const ACTIONS: ActionDef[] = [
 			finish,
 			extra
 		}),
-		run: (a, i) => logTask(a, i)
+		run: (a, i) => answered(a, i.habit, i.date, () => logTask(a, i))
 	}),
 	def({
 		name: 'log_skip',
@@ -326,7 +327,7 @@ export const ACTIONS: ActionDef[] = [
 		title: 'Skip a habit',
 		description: 'Skip a build habit for a day. A skip neither adds to nor breaks a streak.',
 		input: z.object({ habit: habitRef, date, extra }),
-		run: (a, i) => logSkip(a, i)
+		run: (a, i) => answered(a, i.habit, i.date, () => logSkip(a, i))
 	}),
 	def({
 		name: 'log_undo',
@@ -334,9 +335,9 @@ export const ACTIONS: ActionDef[] = [
 		kind: 'write',
 		scope: 'log',
 		title: 'Undo done or skipped',
-		description: 'Put a done or skipped day back to due. clear: true also removes what was logged (on a past day it takes the log away, as the Day page does).',
+		description: 'Put a done or skipped day back to due. clear: true also removes what was logged (on a past day it takes the log away, as the Day page does). It answers an undo id: log_restore with it puts the day back as it was, values, time and level included (for a day).',
 		input: z.object({ habit: habitRef, date, clear: z.boolean().optional() }),
-		run: (a, i) => logUndo(a, i)
+		run: (a, i) => answered(a, i.habit, i.date, () => logUndo(a, i), `log_undo${i.clear ? ' (clear)' : ''}`)
 	}),
 	def({
 		name: 'log_plan',
@@ -426,8 +427,8 @@ export const ACTIONS: ActionDef[] = [
 		kind: 'write',
 		scope: 'log',
 		title: 'Put days back',
-		description: 'Put every day a log_many call changed back as it was, time and level included, by the undo id it returned (kept for a day). A day logged again since stays as it is and is listed under kept.',
-		input: z.object({ undo: z.string().min(1).max(80).describe('The undo id log_many returned.') }),
+		description: 'Put every day a log_many or log_undo call changed back as it was, values, time and level included, by the undo id it returned (kept for a day). A day logged again since stays as it is and is listed under kept.',
+		input: z.object({ undo: z.string().min(1).max(80).describe('The undo id log_many or log_undo returned.') }),
 		run: (a, i) => restoreLogs(a, i.undo)
 	}),
 	// ---------- change many at once ----------

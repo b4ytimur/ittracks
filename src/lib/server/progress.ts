@@ -7,6 +7,7 @@ import { entry, habit, metric, occurrence, slot, task, type SlotGoals } from './
 import { getUnits } from './settings';
 import { positionsFor } from './positions';
 import { slotOfPath } from '#lib/engine/parts.ts';
+import { placesAt } from '#lib/engine/levels.ts';
 import { amountTarget, easierThan, isPartial, loggedValue, meets, progressOf, verdict, type Progress, type ProgressMetric, type ProgressSlot, type Verdict } from '#lib/engine/progress.ts';
 import { defaultStep } from '#lib/task-types.ts';
 import { STARTER, type UnitTable } from '#lib/units.ts';
@@ -56,17 +57,24 @@ function slotsFor(occs: OccRow[], level?: (o: OccRow) => Level | null): Map<stri
 	const metricsOf = new Map<string, ProgressMetric[]>();
 	for (const m of metrics) metricsOf.set(m.taskId, [...(metricsOf.get(m.taskId) ?? []), m]);
 	const out = new Map<string, ProgressSlot[]>();
-	for (const o of occs)
+	for (const o of occs) {
+		const lv = level ? level(o) : o.level;
+		const all = positions.get(o.id) ?? [];
+		// A short day is the places its level holds (engine/levels.ts): a Minimum log is measured by the Minimum's plan.
+		const held = placesAt(all, lv, (p) => !p.kids && !metricsOf.get(p.taskId)?.length);
 		out.set(
 			o.id,
-			(positions.get(o.id) ?? []).map((p) => ({
-				path: p.path,
-				taskId: p.taskId,
-				metrics: metricsOf.get(p.taskId) ?? [],
-				kids: p.kids,
-				targets: targetsAt(p, level ? level(o) : o.level)
-			}))
+			all
+				.filter((p) => held.has(p.path))
+				.map((p) => ({
+					path: p.path,
+					taskId: p.taskId,
+					metrics: metricsOf.get(p.taskId) ?? [],
+					kids: p.kids,
+					targets: targetsAt(p, lv)
+				}))
 		);
+	}
 	return out;
 }
 

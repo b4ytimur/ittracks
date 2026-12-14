@@ -9,6 +9,7 @@ import { craving, entry, habit, metric, occurrence, slip, slot, task } from '../
 import { missingRequired, quickDone, reopen, sameAsLast, timeIn, userToday } from '../today';
 import { clearDay, kidsDueOn } from '../backfill';
 import { getSettings } from '../settings';
+import { clockOf } from '../stats';
 import { getDayNote, saveDayNote } from '../journal';
 import { finishAs, plusOne, progressForIds, targetsAt } from '../progress';
 import { positionsOf } from '../positions';
@@ -39,6 +40,8 @@ export interface LogResult {
 	level: Level | null;
 	/** "3 of 6 glasses", "2 of 4 steps", or null. */
 	progress: string | null;
+	/** When a done day was finished (HH:MM), or null. */
+	time: string | null;
 	/** Required fields still empty: the log stays due until they are filled in. */
 	missing?: string[];
 	/** Nothing changed: it already was in that state. */
@@ -50,21 +53,24 @@ export interface LogResult {
 /** Where an Occurrence stands now, as actions report it. */
 export function resultOf(occurrenceId: string, extra: Partial<LogResult> = {}): LogResult {
 	const o = db
-		.select({ occ: occurrence, habit: { id: habit.id, name: habit.name } })
+		.select({ occ: occurrence, habit: { id: habit.id, name: habit.name, accountId: habit.accountId } })
 		.from(occurrence)
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
 		.where(eq(occurrence.id, occurrenceId))
 		.get();
 	if (!o) throw new ActionError('not_found', 'That log is gone.');
-	const p = progressForIds([o.occ.id]).get(o.occ.id);
+	const p = o.occ.status === 'skipped' ? undefined : progressForIds([o.occ.id]).get(o.occ.id);
+	const s = getSettings(o.habit.accountId);
 	return {
 		habitId: o.habit.id,
 		habit: o.habit.name,
 		date: o.occ.date,
 		occurrenceId: o.occ.id,
 		status: o.occ.status,
-		level: o.occ.level ?? null,
+		// A done day without a level of its own was done at Target, as logs and History read it.
+		level: o.occ.level ?? (o.occ.status === 'done' ? 'target' : null),
 		progress: p ? progressText(p) : null,
+		time: o.occ.status === 'done' ? clockOf(o.occ.finishedAt, o.occ.date, s.timeZone, s.dayStart) : null,
 		...extra
 	};
 }
@@ -299,7 +305,16 @@ export function logDone(
 	const day = buildDay(actor, input.habit, input.date);
 	return change(actor, day, () => {
 		const occ = act(day, actor, input);
-		if (occ.status === 'done') return resultOf(occ.id, { already: true });
+		if (occ.status === 'done') {
+			// Done already: a level given is the only change, as picking it on the finished log screen would be. Values and time stay.
+			if (input.level && input.level !== (occ.level ?? 'target') && !isRoutine(occ.habitId, occ.date)) {
+				db.update(occurrence).set({ level: input.level === 'target' ? null : input.level }).where(eq(occurrence.id, occ.id)).run();
+				const entries = db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, occ.id)).all().length;
+				emit(actor, 'log.saved', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, entries } });
+				return resultOf(occ.id);
+			}
+			return resultOf(occ.id, { already: true });
+		}
 		const r = doneOcc(actor, occ, input.how ?? 'auto', input.level ?? null);
 		if (r === 'gone') throw new ActionError('not_found', `${day.habit.name} has nothing to log.`);
 		if (r !== 'needsInput') return resultOf(occ.id);

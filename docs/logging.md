@@ -52,7 +52,7 @@ Under Today's title are the date and how many of the day's habits are done, as t
 
 **Tracking** works the same way: **Log** opens today's log in full, made when there is none.
 
-A day logged short of its target reads like "Done · 5 of 6 glasses" or "Missed · 1 of 2 steps". Whether it counts is the habit's [short-day rule](streaks.md#a-day-that-falls-short).
+A day logged short of its target reads like "Done · 5 of 6 glasses" or "Missed · 1 of 2 steps". Whether it counts is the habit's [short-day rule](streaks.md#a-day-that-falls-short). A day logged at the **Minimum** counts its steps against the Minimum's plan: three Tasks given a Minimum, all three done, read "3 of 3 steps".
 
 ## The log screen
 
