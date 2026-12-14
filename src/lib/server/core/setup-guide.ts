@@ -53,6 +53,7 @@ const OVERVIEW = {
 		add_template: '{ template } or { from: "<slug or id>", answers: { "<question key>": value } }, plus reuse (default true: a Task named like one in the Library uses that one), remind, and start ("YYYY-MM-DD": when its rotations, intervals and phases start; before today puts it where the plan is now). It takes the starter packs the template names that the account lacks. Best for anything new with new Tasks, several Variants, habits inside, or phases. Topic "template".',
 		add_habit: '{ habit }: a new habit using Tasks already in the Library (by name), or none (a plain yes/no habit). Topic "habit".',
 		edit_habit: '{ habit: "<id or name>", set: { only the fields that change }, scheduleApplies, logsFollow }. Read the form with setup_read first. scheduleApplies is for the schedule: "today" (default: past days keep their plan) or "past". logsFollow is for the Variants\' Slots: a finished log keeps the Slots it had, so a Slot added later can\'t be logged there; "today" brings the Slots as they are after the change to today\'s log, "all" to every log (what is logged stays, and so does done or missed). The preview warns when finished logs keep their Slots. set may be {} to only bring the Slots to those logs.',
+		slot: '{ habit, variant?, slot?, set?, at?, delete?, logsFollow? }: one Slot, without sending the Variants. set alone adds a Slot ({ taskId: "<Task name>", sets, targets, minTargets, stretchTargets, minSets, stretchSets }) at a place counting from 1 (at; default last). slot picks one by its Task (name or id), its id, or its place from 1; with set, only what is sent changes: targets, minTargets and stretchTargets are merged by field name ({ "Reps": 12 }; null takes a field\'s number away), sets, minSets, stretchSets, taskId and fillRule are replaced (another taskId drops the old numbers unless new ones come with it); with delete: true it is taken out (logs keep what was logged in it). variant (name or id) only when the habit has more than one. It answers and warns as edit_habit does, and takes logsFollow the same way.',
 		add_task: '{ task }: a new Library Task. Topic "task".',
 		edit_task: '{ task: "<id or name>", set, units: { "<field>": "convert" or "relabel" } }. units only when the preview says a field with values changes unit.',
 		progression: '{ habit, answer: "raise" or "not_yet" }: answers Today\'s raise suggestion (today lists them under raise). raise: Target and Stretch go up in every Slot by the habit\'s progression, logs before keep what they aimed for. not_yet: the targets stay and the count starts again today.',
@@ -73,7 +74,7 @@ const OVERVIEW = {
 		remove_template: '{ template }: take a template out of My templates.',
 		key: 'add_habit, add_task and add_template take key: your own name for what they make, so a later change in the same request can use it (a Slot\'s taskId, a parentId).'
 	},
-	refs: 'In add_habit, edit_habit, add_task and edit_task, ids can be written as short keys ("A", "push") for new things, and Tasks, fields, habits, Areas and Variants can be named instead of using ids. A key on one change (key: "press") lets a later change in the same request use what it made. Everything in one request applies together or not at all.',
+	refs: 'In add_habit, edit_habit, the Slot changes, add_task and edit_task, ids can be written as short keys ("A", "push") for new things, and Tasks, fields, habits, Areas and Variants can be named instead of using ids. A key on one change (key: "press") lets a later change in the same request use what it made. Everything in one request applies together or not at all.',
 	topics: { habit: 'The habit form', task: 'The Task form', schedule: 'Every schedule kind with examples', template: 'The template file', views: 'View changes', account: 'Settings, Areas, identities, tags, pauses, packs, Collections, deleting', stats: 'Measures, Stats boards and cards', examples: 'Worked requests for common goals' }
 };
 
@@ -184,6 +185,11 @@ export const EXAMPLES = [
 		goal: 'Run three times a week instead of every day, from today on.',
 		changes: [{ op: 'edit_habit', habit: 'Running', set: { schedule: { kind: 'frequency', times: 3, period: 'week' } } }],
 		note: 'A habit with more than one Variant needs variantId. The past keeps its old plan unless scheduleApplies is "past".'
+	},
+	{
+		goal: 'Run 6 km instead of 5, with 2 km as the Minimum on bad days, and have today\'s run count by it.',
+		changes: [{ op: 'slot', habit: 'Running', slot: 'Run', set: { targets: { Distance: 6 }, minTargets: { Distance: 2 } }, logsFollow: 'today' }],
+		note: 'One Slot, only the numbers that change: the rest of the habit, and the Slot\'s other fields, stay as they are.'
 	},
 	{
 		goal: 'A measure for running speed in km/h from the Distance and Time of each run.',

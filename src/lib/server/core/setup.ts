@@ -54,6 +54,11 @@ const fields = z.record(z.string(), z.unknown());
 const key = z.string().trim().min(1).max(64).optional();
 const set = fields.describe('Only the fields that change, in the shape setup_read shows. A list is replaced whole.');
 
+const logsFollow = z.enum(LOGS_FOLLOW).optional();
+// The Slot changes: shapes and picking rules are in setup_guide (overview, changes), to keep the tool short.
+const variantPick = z.string().trim().min(1).max(200).optional();
+const slotPick = z.union([z.string().trim().min(1).max(200), z.number().int().min(1).max(200)]);
+
 // The shapes inside (habit, task, template, set) are in setup_guide, so the tool stays short.
 export const setupChange = z.discriminatedUnion('op', [
 	z.object({ op: z.literal('add_habit'), key, habit: fields }),
@@ -62,11 +67,11 @@ export const setupChange = z.discriminatedUnion('op', [
 		habit: ref,
 		set,
 		scheduleApplies: z.enum(['today', 'past']).optional().describe('The schedule (and a move into a group or routine): from today on (default), or past days too. Not the Slots: see logsFollow.'),
-		logsFollow: z
-			.enum(LOGS_FOLLOW)
-			.optional()
-			.describe("Which logs take the Variants' Slots as they are after the change: open (default: logs not finished yet; finished ones keep the plan they had), today (today's too, even if finished), all (every log, past ones too). What is logged stays, and so does done or missed.")
+		logsFollow: logsFollow.describe("Which logs take the Slots as they are after the change: open (default: not finished yet), today (today's too), all (past ones too).")
 	}),
+	// One Slot at a time, so changing a target doesn't mean sending every Variant and Slot again:
+	// set alone adds one, slot and set change it, slot and delete take it out (as measure and area do).
+	z.object({ op: z.literal('slot'), habit: ref, variant: variantPick, slot: slotPick.optional(), set: fields.optional(), at: z.number().int().min(1).max(200).optional(), delete: z.literal(true).optional(), logsFollow }),
 	z.object({ op: z.literal('progression'), habit: ref, answer: z.enum(['raise', 'not_yet']).describe("Today's raise suggestion: raise the targets, or not yet.") }),
 	z.object({ op: z.literal('add_task'), key, task: fields }),
 	z.object({ op: z.literal('edit_task'), task: ref, set, units: z.record(z.string(), z.enum(['convert', 'relabel'])).optional() }),
@@ -483,6 +488,180 @@ const keepingPlan = (habitId: string) =>
 		.all()
 		.sort((a, b) => a.date.localeCompare(b.date));
 
+type FormSlot = HabitForm['variants'][number]['slots'][number];
+type FormVariant = HabitForm['variants'][number];
+
+/**
+ * Change a habit through its form: `change` takes the form as it is and gives the new one, which
+ * is checked and saved as the habit editor saves it. Every habit change (edit_habit and the Slot
+ * changes) answers the same way: what changed, and which logs took the new Slots or kept the old.
+ */
+function editHabit(
+	run: Run,
+	op: SetupChange['op'],
+	habitRef: string,
+	change: (before: HabitForm) => Obj & { what?: string },
+	opts: { applies?: ScheduleApplies; logsFollow?: LogsFollow }
+): ChangeResult {
+	const id = run.habit(habitRef);
+	const before = getHabitForm(run.accountId, id);
+	if (!before) throw new ActionError('not_found', `No habit “${habitRef}”.`);
+	const { what, ...next } = change(before);
+	const raw = resolveHabit(run, next, id);
+	const kept = keepingPlan(id);
+	const following = finishedFollowing(id);
+	const { result, undo } = withSnapshot(run.accountId, id, () => saveHabitForm(run, id, raw, opts.applies ?? 'today', opts.logsFollow ?? 'open'));
+	run.undo.push({ k: 'habit', snapshot: undo });
+	run.touched.habits.add(id);
+	const after = getHabitForm(run.accountId, id);
+	const changed = changedFields(before, after);
+	// Logs that took the Slots as they are now, and the finished ones that keep an earlier plan.
+	const keeping = keepingPlan(id);
+	const slotsChanged = JSON.stringify(before.variants) !== JSON.stringify(after?.variants);
+	// Finished logs that would have kept the old Slots of a Variant that changed, had logsFollow not brought the new ones.
+	const reach = opts.logsFollow === 'all' ? () => true : opts.logsFollow === 'today' ? (d: string) => d === run.today : () => false;
+	const changedVariants = new Set(
+		before.variants.filter((v) => JSON.stringify(v.slots) !== JSON.stringify(after?.variants.find((x) => x.id === v.id)?.slots)).map((v) => v.id)
+	);
+	const followed = [...kept, ...following.filter((f) => !!f.variantId && changedVariants.has(f.variantId) && reach(f.date))]
+		.filter((k) => !keeping.some((x) => x.id === k.id))
+		.sort((a, b) => a.date.localeCompare(b.date));
+	const warnings = [...result.warnings, ...leftOut(raw, after)];
+	if (keeping.length && (slotsChanged || opts.logsFollow))
+		warnings.push(
+			`${logsText(keeping, run.today)} keep${keeping.length === 1 ? 's' : ''} the Slots ${keeping.length === 1 ? 'it' : 'they'} had: the new ones don't reach ${keeping.length === 1 ? 'it' : 'them'}, so nothing can be logged in a new Slot there. To bring the Slots as they are now to them, send logsFollow: "${keeping.some((k) => k.date !== run.today) ? 'all' : 'today'}" (what is logged stays, and so does done or missed).`
+		);
+	const parts = [
+		what ?? (changed.length ? changed.join(', ') : ''),
+		followed.length ? `${logsText(followed, run.today)} take${followed.length === 1 ? 's' : ''} the Slots as they are now` : ''
+	].filter(Boolean);
+	return {
+		op,
+		summary: parts.length && (changed.length || followed.length) ? `Change habit “${before.name}”: ${parts.join('; ')}` : `Habit “${before.name}”: nothing changes`,
+		habitId: id,
+		changed,
+		warnings
+	};
+}
+
+const SLOT_NUMBERS = ['targets', 'minTargets', 'stretchTargets', 'minSets', 'stretchSets'] as const;
+
+/**
+ * Slot numbers the save left out: the rules clear what can't apply (a Minimum with Levels off,
+ * targets on a tracker), so the answer says so instead of the number going quietly.
+ */
+function leftOut(raw: Obj, after: HabitForm | null): string[] {
+	if (!after || !Array.isArray(raw.variants)) return [];
+	const empty = (v: unknown) => v === null || v === undefined || (isObj(v) && !Object.keys(v).length);
+	const where: string[] = [];
+	const why = new Set<string>();
+	for (const v of raw.variants as { id: string; name: string; slots: Obj[] }[]) {
+		const saved = after.variants.find((x) => x.id === v.id);
+		v.slots.forEach((s, i) => {
+			const now = saved?.slots.find((x) => x.id === s.id) as Obj | undefined;
+			const gone = now ? SLOT_NUMBERS.filter((k) => !empty(s[k]) && empty(now[k])) : [];
+			if (!gone.length) return;
+			where.push(`Slot ${i + 1}${after.variants.length > 1 ? ` of “${v.name}”` : ''}: ${gone.join(', ')}`);
+			for (const k of gone)
+				why.add(
+					k === 'targets'
+						? 'a tracker has no targets'
+						: !after.levels.enabled
+							? `Levels are off on “${after.name}” (turn them on first in the same request: edit_habit set: { levels: { enabled: true } })`
+							: "a level's own sets need a Task that logs something per set"
+				);
+		});
+	}
+	return where.length ? [`Not saved: ${where.join('; ')}. Why: ${[...why].join('; ')}.`] : [];
+}
+
+/** The habit's form with one Variant's Slots changed: the Variant by name or id, or its only one. */
+function inVariant(run: Run, form: HabitForm, ref: string | undefined, edit: (v: FormVariant) => { slots: unknown[]; what: string }): Obj & { what: string } {
+	const list = form.variants;
+	if (!list.length) throw invalid(`“${form.name}” has no Variants, so no Slots.`);
+	const v = ref ? (list.find((x) => x.id === ref) ?? list.find((x) => low(x.name) === low(ref))) : list.length === 1 ? list[0] : undefined;
+	if (!v)
+		throw invalid(
+			ref
+				? `“${form.name}” has no Variant “${ref}”. Its Variants: ${list.map((x) => x.name).join(', ')}.`
+				: `“${form.name}” has ${list.length} Variants: say which with variant (${list.map((x) => x.name).join(', ')}).`
+		);
+	const { slots, what } = edit(v);
+	return { ...form, variants: list.map((x) => (x.id === v.id ? { ...x, slots } : x)), what: list.length > 1 ? `${what} in “${v.name}”` : what };
+}
+
+/** A new Slot at a place counting from 1 (default last), from names: resolveHabit gives it its ids. */
+function addSlot(run: Run, v: FormVariant, set: Obj, at: number | undefined) {
+	const i = Math.min(at ?? v.slots.length + 1, v.slots.length + 1) - 1;
+	const slots: unknown[] = [...v.slots];
+	slots.splice(i, 0, { ...set, id: undefined });
+	return { slots, what: `add Slot ${i + 1} “${slotName(run, set.taskId) ?? 'auto-filled'}”` };
+}
+
+/** One Slot changed: targets merged by field (null takes one away), everything else replaced. */
+function editSlot(run: Run, v: FormVariant, pick: string | number, set: Obj) {
+	const i = slotAt(run, v, pick);
+	const old = v.slots[i];
+	// Another Task: its fields differ, so the old numbers go unless new ones are sent.
+	const taskId = typeof set.taskId === 'string' && set.taskId ? run.task(set.taskId) : set.taskId === null ? null : old.taskId;
+	const moved = taskId !== old.taskId;
+	const merged = (k: 'targets' | 'minTargets' | 'stretchTargets') => {
+		const now = moved ? {} : old[k];
+		if (set[k] === undefined) return now;
+		if (set[k] === null) return {};
+		if (!isObj(set[k])) throw invalid(`${k} takes numbers by field name, such as { "Reps": 12 }.`);
+		const add = run.goals(taskId, set[k]) as Record<string, unknown>;
+		return Object.fromEntries(Object.entries({ ...now, ...add }).filter(([, x]) => x !== null));
+	};
+	const next = { ...old, ...set, id: old.id, taskId, targets: merged('targets'), minTargets: merged('minTargets'), stretchTargets: merged('stretchTargets') };
+	const what = changedFields(old, next);
+	return {
+		slots: v.slots.map((x, j) => (j === i ? next : x)),
+		what: `change Slot ${i + 1} “${slotName(run, old.taskId) ?? 'auto-filled'}”${what.length ? `: ${what.join(', ')}` : ''}`
+	};
+}
+
+function removeSlot(run: Run, v: FormVariant, pick: string | number) {
+	const i = slotAt(run, v, pick);
+	return { slots: v.slots.filter((_, j) => j !== i), what: `remove Slot ${i + 1} “${slotName(run, v.slots[i].taskId) ?? 'auto-filled'}”` };
+}
+
+/** A Task's name for a summary. */
+function slotName(run: Run, taskRef: unknown): string | null {
+	if (typeof taskRef !== 'string' || !taskRef) return null;
+	return db.select({ name: task.name }).from(task).where(eq(task.id, run.task(taskRef))).get()?.name ?? null;
+}
+
+/** Which Slot of the Variant: its place from 1, its id, or its Task by id or name (one Slot with it). */
+function slotAt(run: Run, v: FormVariant, pick: string | number): number {
+	const listed = () => v.slots.map((x, i) => `${i + 1} ${slotName(run, x.taskId) ?? '(auto-filled)'}`).join(', ') || 'none';
+	if (typeof pick === 'number') {
+		if (pick > v.slots.length) throw invalid(`“${v.name}” has ${plural(v.slots.length, 'Slot')}: ${listed()}.`);
+		return pick - 1;
+	}
+	const byId = v.slots.findIndex((x) => x.id === pick);
+	if (byId >= 0) return byId;
+	let taskId: string | null = null;
+	try {
+		taskId = run.task(pick);
+	} catch {
+		// Not a Task: the message below lists the Slots.
+	}
+	const hits = v.slots.flatMap((x: FormSlot, i) => (taskId && x.taskId === taskId ? [i] : []));
+	if (hits.length === 1) return hits[0];
+	if (hits.length > 1) throw invalid(`“${v.name}” has ${hits.length} Slots with “${pick}” (${hits.map((i) => i + 1).join(', ')}): say which by its place.`);
+	throw invalid(`“${v.name}” has no Slot “${pick}”. Its Slots: ${listed()}.`);
+}
+
+/** A habit's finished logs (done or missed) that follow their Variant's Slots as they are now. */
+const finishedFollowing = (habitId: string) =>
+	db
+		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, variantId: occurrence.variantId })
+		.from(occurrence)
+		.innerJoin(variant, eq(occurrence.variantId, variant.id))
+		.where(and(eq(occurrence.habitId, habitId), eq(variant.archived, false), isNull(occurrence.goals), inArray(occurrence.status, ['done', 'missed'])))
+		.all();
+
 /** "today's log (done)", "3 logs (2026-12-09 to 2026-12-11)", or both. */
 function logsText(rows: { date: string; status: string }[], today: string): string {
 	const now = rows.find((r) => r.date === today);
@@ -645,35 +824,26 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 		run.undo.push({ k: 'added', made: { habits: [id], tasks: [] } });
 		return { op: c.op, summary: `Add habit “${raw.name}”`, habitId: id, warnings };
 	},
-	edit_habit: (run, c) => {
-		const id = run.habit(c.habit);
-		const before = getHabitForm(run.accountId, id);
-		if (!before) throw new ActionError('not_found', `No habit “${c.habit}”.`);
-		const raw = resolveHabit(run, { ...before, ...c.set }, id);
-		const kept = keepingPlan(id);
-		const { result, undo } = withSnapshot(run.accountId, id, () => saveHabitForm(run, id, raw, c.scheduleApplies ?? 'today', c.logsFollow ?? 'open'));
-		run.undo.push({ k: 'habit', snapshot: undo });
-		run.touched.habits.add(id);
-		const after = getHabitForm(run.accountId, id);
-		const changed = changedFields(before, after);
-		// Logs that took the Slots as they are now, and the finished ones that keep an earlier plan.
-		const keeping = keepingPlan(id);
-		const followed = kept.filter((k) => !keeping.some((x) => x.id === k.id));
-		const slotsChanged = JSON.stringify(before.variants) !== JSON.stringify(after?.variants);
-		const warnings = [...result.warnings];
-		if (keeping.length && (slotsChanged || c.logsFollow))
-			warnings.push(
-				`${logsText(keeping, run.today)} keep${keeping.length === 1 ? 's' : ''} the Slots ${keeping.length === 1 ? 'it' : 'they'} had: the new ones don't reach ${keeping.length === 1 ? 'it' : 'them'}, so nothing can be logged in a new Slot there. To bring the Slots as they are now to them, send logsFollow: "${keeping.some((k) => k.date !== run.today) ? 'all' : 'today'}" (what is logged stays, and so does done or missed).`
-			);
-		const parts = [changed.length ? changed.join(', ') : '', followed.length ? `${logsText(followed, run.today)} take${followed.length === 1 ? 's' : ''} the Slots as they are now` : ''].filter(Boolean);
-		return {
-			op: c.op,
-			summary: parts.length ? `Change habit “${before.name}”: ${parts.join('; ')}` : `Habit “${before.name}”: nothing changes`,
-			habitId: id,
-			changed,
-			warnings
-		};
-	},
+	edit_habit: (run, c) =>
+		editHabit(run, c.op, c.habit, (before) => ({ ...before, ...c.set }), { applies: c.scheduleApplies, logsFollow: c.logsFollow }),
+	slot: (run, c) =>
+		editHabit(
+			run,
+			c.op,
+			c.habit,
+			(before) =>
+				inVariant(run, before, c.variant, (v) => {
+					if (c.slot === undefined) {
+						if (c.delete || !c.set) throw invalid('Say which Slot with slot (its Task, id or place from 1), or send set alone to add one.');
+						return addSlot(run, v, c.set, c.at);
+					}
+					if (c.at !== undefined) throw invalid('at places a new Slot (set without slot).');
+					if (c.delete) return removeSlot(run, v, c.slot);
+					if (!c.set) throw invalid('Send set (what changes in the Slot), or delete: true to take it out.');
+					return editSlot(run, v, c.slot, c.set);
+				}),
+			{ logsFollow: c.logsFollow }
+		),
 	progression: (run, c) => {
 		const id = run.habit(c.habit);
 		const h = db.select().from(habit).where(eq(habit.id, id)).get()!;
