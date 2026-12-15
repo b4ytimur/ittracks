@@ -1,0 +1,1 @@
+ALTER TABLE `habit` ADD `private` integer DEFAULT false NOT NULL;

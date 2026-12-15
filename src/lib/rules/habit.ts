@@ -200,6 +200,8 @@ export const habitRules = defineRules<HabitForm, HabitCtx>({
 		onlyWhen(hasTasks, 'Only a habit with Tasks picks its button on Today', null),
 		onlyWhen((h) => h.logButton !== 'minimum' || h.levels.enabled, 'Turn on Levels first', null)
 	],
+	// Any kind can be kept from keys without private access.
+	private: [],
 	// L4: progression raises targets, so it needs some.
 	progression: [
 		onlyWhen(build, BUILD_ONLY, null),
@@ -344,6 +346,7 @@ export const habitPast = definePolicies<HabitForm>({
 	minimumCounts: recompute(RECOUNT),
 	unlogged: recompute('Days nobody logged are counted again: as missed, or left out'),
 	logButton: display(),
+	private: display(),
 	progression: display('A raise changes targets from then on; past logs keep the targets they aimed for'),
 	'bundle.reward': display(),
 	'bundle.strict': display(),

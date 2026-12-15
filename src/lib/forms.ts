@@ -307,6 +307,8 @@ export const habitForm = z
 		levels: levelsForm.default(defaultLevels),
 		/** Today's button (src/lib/log/usual.ts); null is the usual. */
 		logButton: z.enum(LOG_BUTTONS).nullable().default(null),
+		/** Kept from keys without private access (src/lib/server/core/private.ts). */
+		private: z.boolean().default(false),
 		remind: z.boolean().default(false),
 		reminder: reminderForm.nullable().default(null),
 		identityIds: z.array(id).default([]),

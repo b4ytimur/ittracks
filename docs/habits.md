@@ -100,6 +100,7 @@ Also on the page:
 - **+ Identity**: who this habit makes you ("I am a learner"). The **Identities** page lists them: tap a sentence to change it, drag its ⠿ (or tap it for **Move up** and **Move down**) to put them in your order, **Delete** one, or add one in the slot at the end. Each change has Undo, and deleting one keeps its habits. Each row says in words what stands for it, and lists its habits: **+ Habit** gives it another from there, and **×** takes one off. Nothing about identities is said when you log; an identity's line on Today is off for new accounts (a row opened with **›** on Today has **Show** for it).
 - **Notes**: Markdown. See [Notes and journal](notes-and-journal.md).
 - **+ Today’s button**: what the button on Today does for this habit, for habits with Tasks. See [Today's button](#todays-button).
+- **+ Private**: **Keep it private** keeps the habit, its logs and notes (and, for a group or routine, the habits inside it) from apps and AI assistants whose key has no private access. See [Private habits](integrations.md#private-habits).
 - **In the app icon's menu**: the habit appears when you long-press the app icon. Tapping it opens its quick log for today; for a habit to break it logs one slip, with Undo on Today. The menu holds four.
 - The habit's **quick-log link**: `?go=1` logs "same as last time"; for a habit to break, `?value=1` logs a slip and `?craving=1` a craving you resisted. See [Integrations](integrations.md#quick-log-links).
 

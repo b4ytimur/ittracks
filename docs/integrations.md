@@ -16,13 +16,20 @@ A key lets something other than the app use your account: a Shortcut, a quick-lo
    | **Notes** | Read and write notes and the journal |
    | **Export** | Download a full export |
    | **Edit** | Create and change habits, Tasks, templates and views (an assistant's setup, and bulk changes) |
+   | **Private habits** | See habits marked private, with their logs and notes |
 
-3. Under **For**, choose **Every habit, now and later** or **Only some habits**. A key limited to some habits can't download an export.
+3. Under **For**, choose **Every habit, now and later** or **Only some habits** (a private one says so). A key limited to some habits can't download an export.
 4. **Make the key**, and copy it now. It is shown only once; the server keeps only its hash. Treat it like a password.
 
 For a Shortcut, Read and Log are enough. For an AI assistant, Read lets it analyse; add Log if it may log for you, Edit if it may set up and change habits with you, and Notes only if it may read your notes and journal.
 
 The key list shows when each key was made and last used. **Revoke** stops a key at once.
+
+### Private habits
+
+A habit with **Keep it private** ticked on its page (**+ Private**) is kept from every key without **Private habits** access: it isn't in describe, Today, logs, values, stats, notes or events, and nothing can log to it or change it. The same goes for the habits inside a private group or routine, and for the Tasks only private habits use. A habit that points at a private one (its cue, its Instead) names it "a private habit". Marking a habit private takes effect at once, also for keys made before.
+
+Such a key is told how many habits it doesn't see (`access.privateLeftOut` in describe), so an assistant doesn't take what it sees for everything. Day notes and saved templates belong to no habit, so a key with Notes access still reads them. A full export holds everything, so a key without private access can't download one while any habit is private.
 
 Every change, from the app or a key, also goes into an append-only event log that records where it came from (the app, a key, a link, the MCP server, a reminder or an import).
 
@@ -62,7 +69,7 @@ Claude, Cursor and other assistants that support MCP can read your habits, run s
 
 **Settings → Other apps → AI assistants** walks you through it: pick your assistant, make its key there, and follow its steps. Once the assistant has used the key, the page says **Connected**.
 
-The key's access: **Read**, plus **Log** if it may log for you, **Notes** if it may search your notes, and **Edit** if it may set up and change habits (setup and bulk changes need a key for every habit).
+The key's access: **Read**, plus **Log** if it may log for you, **Notes** if it may search your notes, and **Edit** if it may set up and change habits (setup and bulk changes need a key for every habit). Leave **Private habits** off to keep the habits you marked private from the assistant: see [Private habits](#private-habits).
 
 **Claude Desktop**: press **Download the Claude extension** and open the file (double-click it, or drag it onto Claude Desktop). Press Install, paste the key when Claude asks for it, and turn the extension on. Claude Desktop brings its own Node.js and keeps the key in your system's keychain, so nothing else is installed or edited. The extension holds your server's address, which you can change in its settings in Claude; one downloaded from the desktop app holds none and finds the app on the computer. To update it, download and open it again.
 

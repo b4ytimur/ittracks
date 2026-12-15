@@ -8,7 +8,8 @@ export const SCOPES = {
 	log: 'Log, skip and undo, and add slips',
 	notes: 'Read and write notes and the journal',
 	export: 'Download a full export',
-	edit: 'Create and change habits, Tasks and templates (setup and bulk changes)'
+	edit: 'Create and change habits, Tasks and templates (setup and bulk changes)',
+	private: 'See habits marked private, with their logs and notes'
 } as const;
 export type Scope = keyof typeof SCOPES;
 export const ALL_SCOPES = Object.keys(SCOPES) as Scope[];
@@ -24,6 +25,8 @@ export interface Actor {
 	scopes: ReadonlySet<Scope>;
 	/** Only these habits; null means every habit. */
 	habitIds: ReadonlySet<string> | null;
+	/** Habits kept from it: private ones, and what is inside them, for a key without private access (core/private.ts). */
+	hidden?: ReadonlySet<string>;
 	/** The browser's time zone, when known (the app sends it as a cookie). */
 	tz?: string;
 	/** The bulk change this is part of: every event written meanwhile carries it, so Undo finds them. */
@@ -35,7 +38,17 @@ export function appActor(accountId: string, tz?: string, source: Source = 'app')
 	return { accountId, source, tokenId: null, scopes: new Set(ALL_SCOPES), habitIds: null, tz };
 }
 
-export const canSeeHabit = (a: Actor, habitId: string) => !a.habitIds || a.habitIds.has(habitId);
+export const canSeeHabit = (a: Actor, habitId: string) => (!a.habitIds || a.habitIds.has(habitId)) && !a.hidden?.has(habitId);
+/** It sees every habit: not limited to some, and nothing private kept from it. */
+export const seesAll = (a: Actor) => !a.habitIds && !a.hidden?.size;
+
+/** What a key may do and see, as describe and the action list say it. */
+export const accessOf = (a: Actor) => ({
+	scopes: [...a.scopes],
+	allHabits: seesAll(a),
+	// How many are kept from it, so an answer about "all my habits" can say some aren't in it.
+	...(a.hidden?.size ? { privateLeftOut: a.hidden.size, private: 'Habits marked private (and what is inside them) are left out: this key has no private access.' } : {})
+});
 
 /** A failure an action reports to its caller: a code a program can check and a sentence a person can read. */
 export class ActionError extends Error {

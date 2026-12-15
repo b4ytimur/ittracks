@@ -74,6 +74,7 @@ export function listHabits(accountId: string, opts: { archived?: boolean; /** Al
 			archived: habit.archived,
 			createdAt: habit.createdAt,
 			parentId: habit.parentId,
+			private: habit.private,
 			startDate: habit.startDate,
 			deleteAfter: habit.deleteAfter
 		})
@@ -111,6 +112,7 @@ export function getHabitForm(accountId: string, id: string): HabitForm | null {
 		minimumCounts: h.minimumCounts,
 		levels: h.levels ?? defaultLevels(),
 		logButton: h.logButton ?? null,
+		private: h.private,
 		remind: h.remind,
 		reminder: h.reminder ?? null,
 		identityIds: db
@@ -482,6 +484,7 @@ export function saveHabit(
 			minimumCounts: f.minimumCounts,
 			levels: f.levels.enabled ? f.levels : null,
 			logButton: f.logButton ?? null,
+			private: f.private,
 			remind: f.remind,
 			reminder: isBreak ? null : f.reminder,
 			ifThen: isBreak && (f.ifThen.when || f.ifThen.then || f.ifThen.habitId) ? f.ifThen : null,

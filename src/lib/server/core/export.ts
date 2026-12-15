@@ -18,6 +18,12 @@ import { zip } from '#lib/zip.js';
 import { describeSchedule } from '#lib/describe.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
 import { ActionError, requireScope, type Actor } from './actor';
+
+/** A full export holds every habit, so a key that can't see them all can't make one. */
+function fullExport(actor: Actor) {
+	if (actor.habitIds) throw new ActionError('forbidden', 'A full export needs a key that may see every habit.');
+	if (actor.hidden?.size) throw new ActionError('forbidden', 'A full export holds private habits too, so it needs a key with private access.');
+}
 import { emit } from './events';
 import { listLogs, listValues, type LogRow, type ValueRow } from './read';
 import { depthOf } from '#lib/engine/tree.ts';
@@ -147,7 +153,7 @@ export interface ExportFile {
 /** Everything as one JSON document. */
 export function exportJson(actor: Actor): ExportFile {
 	requireScope(actor, 'export');
-	if (actor.habitIds) throw new ActionError('forbidden', 'A full export needs a key that may see every habit.');
+	fullExport(actor);
 	const account = db.select({ username: s.account.username }).from(s.account).where(eq(s.account.id, actor.accountId)).get();
 	const notes = actor.scopes.has('notes');
 	const raw = accountRows(actor.accountId);
@@ -221,7 +227,7 @@ options. Ids match the JSON export and the app's links.
 export function exportCsvZip(actor: Actor): { body: Uint8Array; today: string } {
 	requireScope(actor, 'export');
 	requireScope(actor, 'read');
-	if (actor.habitIds) throw new ActionError('forbidden', 'A full export needs a key that may see every habit.');
+	fullExport(actor);
 	const notes = actor.scopes.has('notes');
 	const values = listValues(actor, { from: '1970-01-01', all: true }) as unknown as { rows: ValueRow[]; to: string };
 	const logs = listLogs(actor, { from: '1970-01-01', all: true }) as unknown as { rows: LogRow[] };

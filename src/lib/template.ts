@@ -650,6 +650,8 @@ export function fromTemplate(
 			minimumCounts: th.minimumCounts,
 			levels: th.levels ?? defaultLevels(),
 			logButton: th.logButton ?? (th.quickDone ? 'target' : null),
+			// Private is the person's own choice, as reminders are: a template never carries it.
+			private: false,
 			// Reminders are a choice for each device, so imports start with them off. The import
 			// page offers to turn on one the template suggests (`tpl.habit.remind`).
 			remind: false,

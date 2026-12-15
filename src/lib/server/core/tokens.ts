@@ -1,11 +1,12 @@
 // Keys for Shortcuts, quick-log links, the MCP server and scripts. A key is a random secret
 // shown once; the database keeps only its sha256, like the login cookie. Each key has scopes
-// (read, log, notes, export) and can be limited to some habits.
+// (read, log, notes, export, edit, private) and can be limited to some habits.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { apiToken, habit } from '../db/schema';
 import { ALL_SCOPES, type Actor, type Scope, type Source } from './actor';
+import { privateHabitIds } from './private';
 
 export const KEY_PREFIX = 'itk_';
 const hashKey = (secret: string) => createHash('sha256').update(secret).digest('hex');
@@ -84,12 +85,16 @@ export function actorForKey(secret: string | null | undefined, source: Source = 
 	const now = Date.now();
 	if (!row.lastUsedAt || now - row.lastUsedAt.getTime() > TOUCH_MS)
 		db.update(apiToken).set({ lastUsedAt: new Date(now) }).where(eq(apiToken.id, row.id)).run();
+	const scopes = new Set(cleanScopes(row.scopes));
+	// Worked out on each use, so a habit marked private later is kept from the key at once.
+	const hidden = scopes.has('private') ? null : privateHabitIds(row.accountId);
 	return {
 		accountId: row.accountId,
 		source,
 		tokenId: row.id,
-		scopes: new Set(cleanScopes(row.scopes)),
-		habitIds: row.habitIds ? new Set(row.habitIds) : null
+		scopes,
+		habitIds: row.habitIds ? new Set(row.habitIds) : null,
+		...(hidden?.size ? { hidden } : {})
 	};
 }
 

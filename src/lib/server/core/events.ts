@@ -1,7 +1,7 @@
 // The event log: one row for everything that happened, whoever did it. Append-only: rows are
 // never changed, and undoing something adds an event of its own. Webhooks, reminders by ntfy
 // or Telegram, and feeds will read from here later. Notes and journal text never go in.
-import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { event } from '../db/schema';
 import type { Actor } from './actor';
@@ -76,7 +76,25 @@ export interface EventRow {
 	data: Record<string, unknown>;
 }
 
-/** Events after a sequence number, oldest first. A key limited to some habits sees only theirs. */
+/**
+ * What a key without private access doesn't see: events about a habit kept from it, and setup or
+ * bulk changes that touched one (their data lists the habits; a setup change's summary names them,
+ * and so does its undo's).
+ */
+function hiddenOut(ids: string[]) {
+	const list = sql.join(
+		ids.map((id) => sql`${id}`),
+		sql`, `
+	);
+	const touched = (data: unknown) => sql`exists (select 1 from json_each(${data}, '$.habits') where value in (${list})) or exists (select 1 from json_each(${data}, '$.ids') where value in (${list}))`;
+	return and(
+		or(isNull(event.habitId), notInArray(event.habitId, ids)),
+		sql`not (${touched(event.data)})`,
+		sql`not (${event.type} = 'setup.undone' and exists (select 1 from event e2 where e2.account_id = ${event.accountId} and e2.type = 'setup.applied' and json_extract(e2.data, '$.undo') = json_extract(${event.data}, '$.undo') and (${touched(sql`e2.data`)})))`
+	);
+}
+
+/** Events after a sequence number, oldest first. A key limited to some habits sees only theirs; private ones are kept from a key without private access. */
 export function listEvents(actor: Actor, opts: { after?: number; limit?: number; types?: string[] } = {}): EventRow[] {
 	const limit = Math.min(Math.max(opts.limit ?? 100, 1), 500);
 	const rows = db
@@ -88,7 +106,8 @@ export function listEvents(actor: Actor, opts: { after?: number; limit?: number;
 				gt(event.seq, opts.after ?? 0),
 				opts.types?.length ? inArray(event.type, opts.types) : undefined,
 				// Filtered in the query, so paging by seq never skips a limited key's events.
-				actor.habitIds ? inArray(event.habitId, actor.habitIds.size ? [...actor.habitIds] : ['']) : undefined
+				actor.habitIds ? inArray(event.habitId, actor.habitIds.size ? [...actor.habitIds] : ['']) : undefined,
+				actor.hidden?.size ? hiddenOut([...actor.hidden]) : undefined
 			)
 		)
 		.orderBy(asc(event.seq))
