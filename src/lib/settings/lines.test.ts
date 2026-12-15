@@ -32,6 +32,7 @@ const now: Now = {
 	backup: { plan: { every: 0, folder: '/data/backups', keep: 30 }, state: {}, copies: [], folder: '/data/backups' },
 	waiting: 0,
 	local: false,
+	private: { passcode: false, canPassword: true },
 	updateCheck: null,
 	still: false,
 	lessMotion: false
@@ -49,6 +50,8 @@ describe('the words of a setting', () => {
 		expect(words('units')).toBe('Time, Weight in kg, Distance in km.');
 		expect(words('features', { hidden: ['levels', 'journal'] })).toBe('7 in use. Off: Levels, Journal.');
 		expect(words('logout', { waiting: 1 })).toBe('1 change on this device is not saved yet.');
+		expect(words('private')).toBe('No passcode: they show on every page.');
+		expect(words('private', { private: { passcode: true, canPassword: true } })).toBe('A passcode hides them on every page.');
 		expect(words('dust')).toBe('Drifting.');
 		expect(words('dust', { still: true })).toBe('Still.');
 		expect(words('dust', { lessMotion: true })).toBe('Still: this device asks for less motion.');
@@ -64,8 +67,10 @@ describe('the words of a setting', () => {
 		expect(new Set(ids).size).toBe(ids.length);
 	});
 	it('the desktop app has no password or log out, and keeps its copies on this computer', () => {
-		const groups = settingGroups({ ...now, local: true });
-		expect(groups.map((g) => g.id)).not.toContain('account');
+		const groups = settingGroups({ ...now, local: true, private: { passcode: true, canPassword: false } });
+		// Account keeps only the passcode of private habits: nothing signs in there.
+		expect(groups.find((g) => g.id === 'account')!.lines.map((l) => l.id)).toEqual(['private']);
+		expect(groups.flatMap((g) => g.lines).find((l) => l.id === 'private')!.says).not.toMatch(/sign-in password sets/);
 		expect(groups.flatMap((g) => g.lines).find((l) => l.id === 'backups')!.says).toMatch(/on this computer/);
 		expect(settingGroups(now).flatMap((g) => g.lines).find((l) => l.id === 'backups')!.says).toMatch(/on the server/);
 	});

@@ -12,8 +12,9 @@ import { getPacks } from '#lib/server/settings.ts';
 import { missingPacks, takePacks, undoPack } from '#lib/server/packs.ts';
 import { checkTemplate } from '#lib/template.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { lockable, lockActions } from '#lib/server/withhold.ts';
 
-export const load: PageServerLoad = ({ locals, cookies }) => {
+export const load: PageServerLoad = lockable(({ locals, cookies }) => {
 	const accountId = locals.account!.id;
 	const names = (rows: { name: string }[]) => rows.map((r) => r.name.trim().toLowerCase());
 	return {
@@ -26,9 +27,9 @@ export const load: PageServerLoad = ({ locals, cookies }) => {
 		/** Packs taken already: a file's other packs come with it. */
 		packs: getPacks(accountId)
 	};
-};
+});
 
-export const actions: Actions = {
+export const actions: Actions = lockActions({
 	add: async ({ request, locals, cookies }) => {
 		const accountId = locals.account!.id;
 		const f = await request.formData();
@@ -47,4 +48,4 @@ export const actions: Actions = {
 		}
 		return { added: addedAnswer(r, add.tpl.view, taken, brings) };
 	}
-};
+});

@@ -40,6 +40,18 @@
 @import './styles/onboard-screen.css';
 
 * { box-sizing: border-box; }
+/* A hidden private habit's name is its scramble, written in the Private Use Area (src/lib/private/scramble.ts). This
+   font draws only those characters, as grey pixel type in three shades (scripts/pixel-font.py), so a scramble shows as
+   pixels wherever a name is drawn. It loads only on a page that holds one, and holds the text back until it has: never a
+   row of empty boxes. Its grey is the theme's muted ink, from the font's own palettes. */
+@font-face {
+	font-family: 'ittracks pixels';
+	src: url('/fonts/ittracks-pixels.woff2') format('woff2');
+	unicode-range: U+E000-E033;
+	font-display: block;
+}
+@font-palette-values --pixels-dark { font-family: 'ittracks pixels'; base-palette: 1; }
+@media (prefers-color-scheme: dark) { :root { font-palette: --pixels-dark; } }
 /* The ground (EL.1): the page's fill with its dots and grain. On body, so it reaches the canvas: it scrolls with the
    page, fills a short one and shows in overscroll. One dot per pitch, the grid centred on the page and starting at its
    top; the grain's tile at its own size. Never fixed, and nothing over it moves at rest. */
@@ -50,7 +62,7 @@ body {
 	background-size: var(--ground-pitch) var(--ground-pitch), 256px 256px;
 	background-position: center top, 0 0;
 	color: var(--ink);
-	font: var(--font-size-body)/1.5rem var(--font-sans);
+	font: var(--font-size-body)/1.5rem 'ittracks pixels', var(--font-sans);
 }
 p:where(.meta-line, .row-line) { margin: 0; }
 h1 { font-size: var(--font-size-page-title); line-height: 2rem; margin: 0; overflow-wrap: anywhere; }

@@ -6,8 +6,9 @@ import { deleteCollection, listCollections, restoreCollection, saveCollection, t
 import { firstError } from '#lib/forms.ts';
 import { draftOf, NAME_MAX, problemOf, type CollectionDraft } from './rules';
 import type { Actions, PageServerLoad } from './$types';
+import { lockable, lockActions } from '#lib/server/withhold.ts';
 
-export const load: PageServerLoad = ({ locals, params, url }) => {
+export const load: PageServerLoad = lockable(({ locals, params, url }) => {
 	const accountId = locals.account!.id;
 	const all = listCollections(accountId);
 	const isNew = params.id === 'new';
@@ -34,7 +35,7 @@ export const load: PageServerLoad = ({ locals, params, url }) => {
 		tags: listTagNames(accountId),
 		areas
 	};
-};
+});
 
 const fields = {
 	name: z.string().trim().min(1, 'Name the Collection first.').max(NAME_MAX, `Keep the name to ${NAME_MAX} characters or fewer.`),
@@ -68,7 +69,7 @@ function store(accountId: string, id: string | null, f: CollectionDraft, named =
 	return saved ? { id: saved } : { error: 'That Collection is gone.', status: 404 };
 }
 
-export const actions: Actions = {
+export const actions: Actions = lockActions({
 	/** A new Collection, or a whole one saved at once where the page has no script. */
 	save: async ({ request, locals, params }) => {
 		const json = await read(request);
@@ -114,4 +115,4 @@ export const actions: Actions = {
 		restoreCollection(locals.account!.id, body.data.deleted as CollectionRow, body.data.children);
 		return { restored: body.data.deleted.id };
 	}
-};
+});

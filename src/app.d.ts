@@ -1,5 +1,6 @@
 // See https://svelte.dev/docs/kit/types#app.d.ts
 import type { Actor } from '#lib/server/core/actor.ts';
+import type { Privacy } from '#lib/server/private-lock.ts';
 
 declare global {
 	namespace App {
@@ -15,6 +16,8 @@ declare global {
 			turn?: number;
 			/** Whether this page's hints are quiet: a Got it was pressed on it, and this is a reload of it (#lib/turn-cookie.ts). */
 			quiet?: boolean;
+			/** What this page may show of private habits: none of them while they are locked (#lib/server/withhold.ts). */
+			privacy?: Privacy;
 		}
 	}
 }

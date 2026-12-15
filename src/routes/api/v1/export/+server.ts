@@ -3,10 +3,13 @@
 import { apiActor, bearer, fail, unauthorized } from '#lib/server/core/http.ts';
 import { exportCsvZip, exportJson } from '#lib/server/core/export.ts';
 import type { RequestHandler } from './$types';
+import { gateDownload } from '#lib/server/withhold.ts';
 
 export const GET: RequestHandler = (event) => {
 	const actor = apiActor(event);
 	if (!actor) return unauthorized(!!bearer(event.request));
+	// Downloaded from Settings with private habits locked: it waits until they are shown.
+	if (!bearer(event.request)) gateDownload(event.locals);
 	try {
 		if (event.url.searchParams.get('format') === 'csv') {
 			const { body, today } = exportCsvZip(actor);

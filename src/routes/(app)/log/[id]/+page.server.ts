@@ -26,6 +26,7 @@ import { contentOf, staleSave } from '#lib/server/stale.ts';
 import { revOf } from '#lib/logrev.ts';
 import type { Level } from '#lib/engine/streak.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { gate, lockable, lockActions } from '#lib/server/withhold.ts';
 
 /** One place in the log (see engine/parts.ts): a Slot's Task, or a Task inside it. */
 export interface LogTask {
@@ -154,7 +155,7 @@ const FINISHED = 'This log is finished: its Tasks stay as logged.';
 /** Where to go back to: a page of this app, or null. */
 const safeBack = (v: string | null | undefined) => (v && /^\/(?!\/)[\w\-/.?=&%]*$/.test(v) && v.length <= 200 ? v : null);
 
-export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
+export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) => {
 	const accountId = locals.account!.id;
 	// An id the day had before it was rekeyed: its page is at the day's id, where its drafts are kept.
 	const id = currentOccurrenceId(params.id);
@@ -166,6 +167,8 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 		if (group) redirect(303, `/habits/${group}/chain`);
 		error(404, 'Not found');
 	}
+	// A private habit's log, while they are locked: the passcode first.
+	gate(locals, o.habit.id, url);
 	const today = userToday(accountId, cookies.get('tz'));
 	const past = o.occ.date < today;
 	const back = safeBack(url.searchParams.get('back')) ?? (past ? `/?day=${o.occ.date}` : '/');
@@ -307,7 +310,7 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 		),
 		library: libraryFor(accountId, o.occ, o.occ.status !== 'done' && canLog)
 	};
-};
+});
 
 const savePayload = z.object({
 	finish: z.boolean(),
@@ -329,8 +332,11 @@ const savePayload = z.object({
 	)
 });
 
+/** What the helpers below read of an action's event. */
+type Ev = Pick<Parameters<Actions[string]>[0], 'locals' | 'cookies'> & { params: { id?: string } };
+
 /** A routine's day, or a habit inside it, from the form. */
-function step(event: Parameters<Actions[string]>[0], f: FormData) {
+function step(event: Ev, f: FormData) {
 	const accountId = event.locals.account!.id;
 	const day = routineDay(accountId, event.params.id ?? '');
 	if (!day) error(404, 'Not found');
@@ -344,14 +350,14 @@ function step(event: Parameters<Actions[string]>[0], f: FormData) {
 }
 
 /** A habit's own log, from the page's id. How far back it can change is write_log_note's to say. */
-function ownLog(event: Parameters<Actions[string]>[0]) {
+function ownLog(event: Ev) {
 	const accountId = event.locals.account!.id;
 	const o = ownedOccurrence(accountId, event.params.id ?? '');
 	if (!o) error(404, 'Not found');
 	return { occ: o.occ, actor: appActor(accountId, event.cookies.get('tz')) };
 }
 
-export const actions: Actions = {
+export const actions: Actions = lockActions({
 	/** Done: a habit inside a routine, or the routine (every habit inside still open gets its one tap). */
 	stepDone: async (event) => {
 		const { occ, actor } = step(event, await event.request.formData());
@@ -532,4 +538,4 @@ export const actions: Actions = {
 			return fail(400, { error: e.message });
 		}
 	}
-};
+});

@@ -12,6 +12,8 @@ const SESSION_DAYS = 30;
 
 // The cookie holds a random token; the database only stores its hash.
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+/** The sign-in a session cookie names, as auth_session keeps it: what private habits shown on it hang from. */
+export const sessionIdOf = hashToken;
 
 export const accountCount = () => db.select({ id: account.id }).from(account).all().length;
 

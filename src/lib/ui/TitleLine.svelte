@@ -27,6 +27,8 @@
 	// the hint line instead, and while it is on the title line holds one primary, Done, in the actions' place.
 	import { tick, type Snippet } from 'svelte';
 	import MenuButton, { type Way } from './MenuButton.svelte';
+	import PrivateAsk from './PrivateAsk.svelte';
+	import { ask, hidePrivate, readPrivacy } from '#lib/private/client.svelte.ts';
 
 	let {
 		title,
@@ -36,7 +38,8 @@
 		more = [],
 		actions,
 		hint,
-		state: second // `state` would shadow the $state rune here
+		state: second, // `state` would shadow the $state rune here
+		privateLine = true
 	}: {
 		title: string;
 		back?: { href: string; label: string };
@@ -59,9 +62,24 @@
 			/** 'hint': a quiet button with the label ends the hint line, no pressed button; while on, Done is the line's one primary. */
 			way?: 'hint';
 		};
+		/** Whether the line says how many private habits are hidden (Show them); /private asks on its own. */
+		privateLine?: boolean;
 	} = $props();
 
 	const on = $derived(!!second?.pressed);
+	// Private habits (C): while locked, the line says how many are hidden, with Show them, which asks for the passcode
+	// under it; while shown, Hide them. On every page, one switch for the whole app. /private asks on its own.
+	const privacyOf = readPrivacy();
+	const privacy = $derived(privateLine ? privacyOf?.() : undefined);
+	const hiddenNow = $derived(privacy?.hidden ?? 0);
+	const shownNow = $derived(!!privacy?.shown);
+	let opener = $state<HTMLButtonElement>();
+	const closeAsk = () => {
+		ask.open = false;
+		void tick().then(() => opener?.focus());
+	};
+	// The page loads afresh once they hide; only a refusal stays here.
+	const hide = () => void hidePrivate();
 	const fromHint = $derived(second?.way === 'hint');
 	// Done is described by the state's hint, so a screen reader hears what changes, as a pressed toggle says it is pressed.
 	const uid = $props.id();
@@ -116,9 +134,16 @@
 	{/if}
 	{#if second && !fromHint}<button type="button" class="toggle" aria-pressed={on} bind:this={toggle} onclick={() => go('press')}><span data-reserve={second.label}>{second.label}</span></button>{/if}
 </header>
-{#if hint !== undefined || second}
+{#if hint !== undefined || second || hiddenNow || shownNow}
 	<p class="hint-line meta" data-mode={on ? 'state' : 'use'}>
-		<span data-hint="use" inert={on}>{#if typeof hint === 'function'}{@render hint()}{:else}{hint ?? ''}{/if}{#if second && fromHint}<span class="hint-tools"><button type="button" class="quiet" bind:this={wayIn} onclick={() => go('press')}>{second.label}</button></span>{/if}</span>
+		<span data-hint="use" inert={on}
+			>{#if typeof hint === 'function'}{@render hint()}{:else}{hint ?? ''}{/if}{#if hiddenNow || shownNow}<span class="hint-private"
+					>{typeof hint === 'string' && hint ? ' · ' : ''}{#if hiddenNow}{hiddenNow} private {hiddenNow === 1 ? 'habit' : 'habits'} hidden.
+						<button type="button" class="quiet" bind:this={opener} aria-expanded={ask.open} aria-controls="ask-private" onclick={() => (ask.open = !ask.open)}>{hiddenNow === 1 ? 'Show it' : 'Show them'}</button
+						>{:else}Private habits shown. <button type="button" class="quiet" bind:this={opener} onclick={hide}>Hide them</button>{/if}</span
+				>{/if}{#if second && fromHint}<span class="hint-tools"><button type="button" class="quiet" bind:this={wayIn} onclick={() => go('press')}>{second.label}</button></span>{/if}</span
+		>
 		{#if second}<span data-hint="state" id={fromHint ? `${uid}-state` : undefined} inert={!on}>{second.hint}</span>{/if}
 	</p>
 {/if}
+{#if hiddenNow && ask.open && !on}<div id="ask-private" class="hint-ask"><PrivateAsk cancel={closeAsk} /></div>{/if}

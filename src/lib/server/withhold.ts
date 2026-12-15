@@ -1,0 +1,241 @@
+// What a page of the app gets while private habits are locked (src/lib/server/private-lock.ts): none of their names,
+// notes or figures. Every load, form action and endpoint the app's pages read goes through here (a guard test holds every
+// route to it), so a page built later is covered too:
+//
+// - A habit's own pages (its page, Stats, chain, share, log, quick log) and a Task only they use go to /private, which
+//   asks for the passcode and comes back.
+// - Anything else about one of them is left out of what is sent: an object that names it (habitId, taskId, habit, id),
+//   an id of it in a list, an entry keyed by its id. Today keeps a row for each that is due (lockedRow), with the
+//   scramble in place of its name, its time, and Done.
+// - Any name still left in a sentence (a note, a band message, an insight) becomes its scramble.
+//
+// With nothing locked, all of this does nothing at all.
+import { error, isActionFailure, json, redirect, type RequestEvent, type ServerLoadEvent } from '@sveltejs/kit';
+import { and, eq, inArray } from 'drizzle-orm';
+import { db } from './db';
+import { habit, task } from './db/schema';
+import { hiddenTasks } from './core/private';
+import { appActor } from './core/actor';
+import { scrambleOf } from '#lib/private/scramble.ts';
+import type { TodayItem } from './today';
+
+/** What is kept from one page: the locked habits and the Tasks only they use, by id, and their names' scrambles. */
+export interface Plan {
+	ids: ReadonlySet<string>;
+	/** Locked rows a page keeps on purpose (Today's), marked `locked: true`. */
+	keep: ReadonlySet<string>;
+	names: [RegExp, string, string][];
+}
+
+const PLANS = new WeakMap<object, Plan | null>();
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The plan for this request, worked out once; null when nothing is locked. */
+export function planOf(locals: App.Locals): Plan | null {
+	const privacy = locals.privacy;
+	if (!privacy?.locked.size || !locals.account) return null;
+	if (PLANS.has(privacy)) return PLANS.get(privacy)!;
+	const accountId = locals.account.id;
+	const habits = [...privacy.locked];
+	const tasks = [...hiddenTasks({ ...appActor(accountId), hidden: privacy.locked })];
+	const named = [
+		...db.select({ id: habit.id, name: habit.name }).from(habit).where(and(eq(habit.accountId, accountId), inArray(habit.id, habits))).all(),
+		...(tasks.length ? db.select({ id: task.id, name: task.name }).from(task).where(and(eq(task.accountId, accountId), inArray(task.id, tasks))).all() : [])
+	];
+	const names = named
+		.filter((n) => n.name.trim().length > 0)
+		.sort((a, b) => b.name.length - a.name.length)
+		// A short name is matched as written, so "Read" doesn't take every "read" in a sentence; a longer one in any case.
+		.map((n): [RegExp, string, string] => {
+			const name = n.name.trim();
+			return [new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, name.length > 4 ? 'giu' : 'gu'), name, scrambleOf(n.id)];
+		});
+	const plan: Plan = { ids: new Set([...habits, ...tasks]), keep: new Set(), names };
+	PLANS.set(privacy, plan);
+	return plan;
+}
+
+/** A sentence with every locked name in it as its scramble. */
+export function scrub(plan: Plan, text: string): string {
+	if (!text) return text;
+	let out = text;
+	for (const [re, , scramble] of plan.names) out = out.replace(re, scramble);
+	return out;
+}
+
+const isPlain = (v: unknown): v is Record<string, unknown> => {
+	if (!v || typeof v !== 'object') return false;
+	const p = Object.getPrototypeOf(v);
+	return p === Object.prototype || p === null;
+};
+
+/** Whether this object is about something locked: it names a locked habit or Task as itself or as what it belongs to. */
+function about(plan: Plan, o: Record<string, unknown>) {
+	for (const k of ['habitId', 'taskId', 'habit', 'task', 'id'] as const) {
+		const v = o[k];
+		if (typeof v === 'string' && plan.ids.has(v)) return v;
+	}
+	return null;
+}
+
+/** Whether a page may keep this: a locked row it asked for (Today), marked as one. */
+const kept = (plan: Plan, o: Record<string, unknown>, id: string) => plan.keep.has(id) && o.locked === true;
+
+/** The data with everything about a locked habit left out and every locked name scrambled. */
+export function withhold<T>(plan: Plan | null, data: T): T {
+	if (!plan) return data;
+	// Inside a kept row, the ids of the locked habits it holds (a routine's) stay, so the page can draw it.
+	const walk = (v: unknown, inKept = false): unknown => {
+		if (typeof v === 'string') return scrub(plan, v);
+		if (Array.isArray(v)) {
+			const out: unknown[] = [];
+			for (const x of v) {
+				if (typeof x === 'string' && plan.ids.has(x) && !(inKept && plan.keep.has(x))) continue;
+				if (isPlain(x)) {
+					const id = about(plan, x);
+					if (id && !kept(plan, x, id)) continue;
+					out.push(walk(x, inKept || id !== null));
+					continue;
+				}
+				out.push(walk(x, inKept));
+			}
+			return out;
+		}
+		if (v instanceof Map) {
+			const out = new Map();
+			for (const [k, x] of v) {
+				if (typeof k === 'string' && plan.ids.has(k)) continue;
+				if (isPlain(x)) {
+					const id = about(plan, x);
+					if (id && !kept(plan, x, id)) continue;
+				}
+				out.set(typeof k === 'string' ? scrub(plan, k) : k, walk(x));
+			}
+			return out;
+		}
+		if (v instanceof Set) return new Set([...v].filter((x) => !(typeof x === 'string' && plan.ids.has(x))).map((x) => walk(x)));
+		if (isPlain(v)) {
+			const out: Record<string, unknown> = {};
+			for (const [k, x] of Object.entries(v)) {
+				if (plan.ids.has(k)) continue;
+				if (isPlain(x)) {
+					const id = about(plan, x);
+					if (id && !kept(plan, x, id)) continue;
+					out[k] = walk(x, inKept || id !== null);
+					continue;
+				}
+				out[k] = walk(x, inKept);
+			}
+			return out;
+		}
+		return v;
+	};
+	return walk(data) as T;
+}
+
+/** Where a locked page sends the browser: the passcode, then back here. */
+export const privatePath = (url: URL) => `/private?to=${encodeURIComponent(url.pathname + url.search)}`;
+
+/** A page about a locked habit or Task: go and ask for the passcode. Nothing of the page is worked out first. */
+export function gate(locals: App.Locals, id: string | null | undefined, url: URL) {
+	const plan = planOf(locals);
+	if (plan && id && plan.ids.has(id)) redirect(303, privatePath(url));
+}
+
+/** An endpoint about a locked habit: refused, with what to do. */
+export function gateApi(locals: App.Locals, id: string | null | undefined) {
+	const plan = planOf(locals);
+	if (plan && id && plan.ids.has(id)) error(403, 'This habit is private: show your private habits first.');
+}
+
+type Event = Pick<RequestEvent, 'locals' | 'params' | 'url'>;
+// What a wrapped load or action is given when nothing says more. A route's own file says more (its PageServerLoad or
+// Actions); the copy SvelteKit makes of it to work out PageData drops that, and these keep its params as strings there.
+type LoadEvent = ServerLoadEvent<Record<string, string>, Record<string, any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+type ActionEvent = RequestEvent<Record<string, string>>;
+
+/** The route's own ids (a habit's, a Task's): a page named by a locked one asks for the passcode before it loads. */
+function gateParams(e: Event) {
+	for (const v of Object.values(e.params ?? {})) if (typeof v === 'string') gate(e.locals, v, e.url);
+}
+
+/** A load whose answer is withheld while private habits are locked, and whose page asks for the passcode if it is about one. */
+export function lockable<E extends Event = LoadEvent, R = unknown>(load: (e: E) => R, opts: { keep?: (e: E) => ReadonlySet<string> } = {}): (e: E) => R {
+	return ((e: E) => {
+		gateParams(e);
+		const done = (data: unknown) => {
+			const plan = planOf(e.locals);
+			if (!plan) return data;
+			return withhold(opts.keep ? { ...plan, keep: opts.keep(e) } : plan, data);
+		};
+		const r = load(e);
+		return r instanceof Promise ? r.then(done) : done(r);
+	}) as (e: E) => R;
+}
+
+/** Form actions whose answers are withheld the same way. A failure's data is too; a redirect or a thrown error goes on. */
+export function lockActions<A extends Record<string, (e: ActionEvent) => unknown>>(actions: A): A {
+	const out: Record<string, (e: Event) => unknown> = {};
+	for (const [name, act] of Object.entries(actions))
+		out[name] = async (e: Event) => {
+			gateParams(e);
+			const r = await (act as (e: Event) => unknown)(e);
+			const plan = planOf(e.locals);
+			if (!plan || r === undefined || r === null) return r;
+			if (isActionFailure(r)) {
+				(r as { data: unknown }).data = withhold(plan, r.data);
+				return r;
+			}
+			return withhold(plan, r);
+		};
+	return out as unknown as A;
+}
+
+/** json() for an endpoint the app's pages read: withheld the same way. */
+export function lockedJson(locals: App.Locals, data: unknown, init?: ResponseInit) {
+	return json(withhold(planOf(locals), data), init);
+}
+
+/** A download the app offers (an export, the journal): while private habits are locked it holds them too, so it waits. */
+export function gateDownload(locals: App.Locals) {
+	if (planOf(locals)) error(403, 'This download holds your private habits: show them first (Show them, under any page title), then download it again.');
+}
+
+
+/**
+ * Today's row for a locked habit: kept so it can be logged with one press, with its scramble for a name, its time, its
+ * button (Done or Log) and nothing else (no plan, streak, progress, note, Variant, level or identity). The page marks it Private (`locked`).
+ */
+export function lockedRow(item: TodayItem): TodayItem & { locked: true } {
+	const o = item.occurrence;
+	return {
+		...item,
+		locked: true,
+		name: scrambleOf(item.habitId),
+		nextDue: null,
+		nextVariant: null,
+		ended: null,
+		occurrence: o && { ...o, variantName: null, level: null },
+		streak: '',
+		atRisk: false,
+		earlyVariant: null,
+		multiVariant: false,
+		cue: { time: item.cue.time, place: null, after: null, range: null },
+		afterHabitId: null,
+		upNext: false,
+		levels: null,
+		identities: [],
+		reframe: null,
+		bundle: null,
+		reward: null,
+		progression: null,
+		startedEarly: false,
+		perWeek: null,
+		canRepeat: false,
+		pausedUntil: null,
+		stats: { consistency: null, days: 0, week: 0, total: 0, lastDone: null },
+		last: null,
+		progress: null
+	};
+}

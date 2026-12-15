@@ -9,14 +9,15 @@ import { galleryItem } from '#lib/gallery/index.ts';
 import { isRealDate } from '#lib/engine/backfill.ts';
 import { NOTE_MAX } from '#lib/forms.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { lockable, lockActions } from '#lib/server/withhold.ts';
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = lockable(({ url }) => {
 	const to = new URLSearchParams(url.searchParams);
 	to.set('notes', '');
 	redirect(303, `/history?${to}`);
-};
+});
 
-export const actions: Actions = {
+export const actions: Actions = lockActions({
 	/** Save the day note (also sent by the offline outbox, so it replaces the whole note). */
 	dayNote: async ({ request, locals, cookies }) => {
 		if (!locals.account) error(401, 'Sign in first');
@@ -53,4 +54,4 @@ export const actions: Actions = {
 		}
 		redirect(303, `/history?notes&ready=${wantHabit ? 'habit' : ''}${wantNote ? 'note' : ''}`);
 	}
-};
+});

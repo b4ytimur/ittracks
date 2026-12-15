@@ -16,7 +16,10 @@ const sourceOf = (request: Request): Source => (request.headers.get('x-ittracks-
 export function apiActor(event: Pick<RequestEvent, 'request' | 'locals' | 'cookies'>): Actor | null {
 	const key = bearer(event.request);
 	if (key) return actorForKey(key, sourceOf(event.request));
-	return event.locals.account ? appActor(event.locals.account.id, event.cookies.get('tz')) : null;
+	if (!event.locals.account) return null;
+	// Signed in with private habits locked: they are kept from the call as from a key without private access.
+	const locked = event.locals.privacy?.locked;
+	return { ...appActor(event.locals.account.id, event.cookies.get('tz')), ...(locked?.size ? { hidden: locked } : {}) };
 }
 
 const NO_STORE = { 'cache-control': 'no-store' };

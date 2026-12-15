@@ -16,8 +16,9 @@ import { doneOcc } from '#lib/server/core/log.ts';
 import { logsSomething, once, quickLog, quickParams, type QuickOutcome } from '#lib/server/core/quick.ts';
 import { setFlash, type Flash } from '#lib/server/flash.ts';
 import type { PageServerLoad } from './$types';
+import { lockable } from '#lib/server/withhold.ts';
 
-export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
+export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) => {
 	const accountId = locals.account!.id;
 	const actor = locals.actor ?? appActor(accountId, cookies.get('tz'));
 	const viaKey = actor.source === 'link';
@@ -79,4 +80,4 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 		return answer({ kind: 'did', text: `${h.name}: done`, occurrence: occ.id, clear: true });
 	}
 	redirect(303, `/log/${occ.id}?quick`);
-};
+});

@@ -8,6 +8,8 @@ import { habit, occurrence, reminderSent } from './db/schema';
 import { getSettings } from './settings';
 import { ensureToday } from './today';
 import { notifier, type Notifier } from './notify';
+import { hasPasscode } from './private-lock';
+import { privateHabitIds } from './core/private';
 import { dueBetween, LATE_LIMIT_MIN, type Due, type DueHabit, type DueSource } from '#lib/reminders/due.ts';
 import { SNOOZE_MIN } from '#lib/reminder.ts';
 import { minutesOf } from '#lib/engine/day.ts';
@@ -23,8 +25,10 @@ export function dbSource(n: Notifier): DueSource<Row> {
 				const s = getSettings(id);
 				return { id, timeZone: s.timeZone, dayStart: s.dayStart ?? '00:00', ranges: s.ranges };
 			}),
-		habits: (accountId) =>
-			db
+		habits: (accountId) => {
+			// Private habits behind a passcode are due as "a private habit": a lock screen is anyone's to read.
+			const hidden = hasPasscode(accountId) ? privateHabitIds(accountId) : new Set<string>();
+			return db
 				.select()
 				.from(habit)
 				.where(and(eq(habit.accountId, accountId), eq(habit.remind, true), eq(habit.archived, false)))
@@ -38,8 +42,10 @@ export function dbSource(n: Notifier): DueSource<Row> {
 					cue: h.cue,
 					reminder: h.reminder,
 					levels: h.levels,
-					scoring: h.scoring
-				})),
+					scoring: h.scoring,
+					private: hidden.has(h.id)
+				}));
+		},
 		sent: (habitId, date) =>
 			db
 				.select({ againAt: reminderSent.againAt, sentAt: reminderSent.sentAt })

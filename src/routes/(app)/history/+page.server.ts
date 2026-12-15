@@ -22,10 +22,11 @@ import { insteadLine } from '#lib/log/places.ts';
 import { dayCounts, daysData } from '#lib/server/days.ts';
 import { yearStart } from '#lib/days/days.ts';
 import type { PageServerLoad } from './$types';
+import { lockable } from '#lib/server/withhold.ts';
 
 const DAYS = 90;
 
-export const load: PageServerLoad = ({ locals, cookies, url }) => {
+export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	const accountId = locals.account!.id;
 	const q = (url.searchParams.get('q') ?? '').trim().slice(0, 200);
 	const mood = (url.searchParams.get('mood') ?? '').slice(0, 100);
@@ -197,7 +198,7 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 		history: shown,
 		openToday
 	};
-};
+});
 
 type Metric = { id: string; taskId: string; name: string; type: string; unit: string | null; times: boolean; choices: ChoiceOption[] | null };
 

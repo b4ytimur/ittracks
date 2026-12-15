@@ -16,12 +16,13 @@ import {
 	unaddIdentity
 } from '#lib/server/repo/identities.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { lockable, lockActions } from '#lib/server/withhold.ts';
 
-export const load: PageServerLoad = ({ locals, cookies }) => ({
+export const load: PageServerLoad = lockable(({ locals, cookies }) => ({
 	identities: identityVotes(locals.account!.id, userToday(locals.account!.id, cookies.get('tz'))),
 	/** Every habit that isn't archived, for + Habit under a sentence. */
 	habits: listHabits(locals.account!.id).map((h) => ({ id: h.id, name: h.name }))
-});
+}));
 
 const statementOf = (f: FormData) => String(f.get('statement') ?? '').trim().slice(0, 120);
 
@@ -34,7 +35,7 @@ function pairOf(accountId: string, f: FormData): { identityId: string; habitId: 
 	return mineI && mineH ? { identityId, habitId } : null;
 }
 
-export const actions: Actions = {
+export const actions: Actions = lockActions({
 	add: async ({ request, locals }) => {
 		const statement = statementOf(await request.formData());
 		if (!statement) return fail(400, { error: 'Write the identity as a sentence about who you want to be.' });
@@ -80,4 +81,4 @@ export const actions: Actions = {
 		db.delete(habitIdentity).where(and(eq(habitIdentity.habitId, pair.habitId), eq(habitIdentity.identityId, pair.identityId))).run();
 		return {};
 	}
-};
+});

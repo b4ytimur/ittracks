@@ -4,6 +4,7 @@ import { boardsOf, ctxFor, statsContext } from '#lib/server/stats.ts';
 import { cardCsv, computeCard, toCsv, type Prepared } from '#lib/stats/engine.ts';
 import { habitCards, taskCards } from '#lib/stats/auto.ts';
 import type { RequestHandler } from './$types';
+import { gateDownload } from '#lib/server/withhold.ts';
 
 const file = (name: string, body: string) =>
 	new Response(body, {
@@ -47,6 +48,8 @@ function allLogs(P: Prepared): string[][] {
 }
 
 export const GET: RequestHandler = ({ locals, url, cookies }) => {
+	// It holds private habits too: while they are locked, it waits until they are shown.
+	gateDownload(locals);
 	if (!locals.account) error(401);
 	const accountId = locals.account.id;
 	const { P, today } = statsContext(accountId, cookies.get('tz'));

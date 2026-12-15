@@ -87,6 +87,33 @@ export const authSession = sqliteTable('auth_session', {
 	expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull()
 });
 
+/**
+ * The passcode that keeps private habits hidden in the app (src/lib/server/private-lock.ts), and the recovery phrase that
+ * can set a new one: both as argon2 hashes. Wrong tries are counted, and after five the next waits (`waitUntil`).
+ */
+export const privateLock = sqliteTable('private_lock', {
+	accountId: text('account_id')
+		.primaryKey()
+		.references(() => account.id, { onDelete: 'cascade' }),
+	passcodeHash: text('passcode_hash').notNull(),
+	recoveryHash: text('recovery_hash').notNull(),
+	wrongTries: integer('wrong_tries').notNull().default(0),
+	waitUntil: integer('wait_until', { mode: 'timestamp' }),
+	createdAt: createdAt()
+});
+
+/**
+ * Private habits shown on one sign-in, until Hide them, ten minutes with nothing done, or the browser closing (the cookie
+ * holding the token is kept only while it is open). The id is the token's hash; it goes with the sign-in it was made on.
+ */
+export const privateShown = sqliteTable('private_shown', {
+	id: id(),
+	sessionId: text('session_id')
+		.notNull()
+		.references(() => authSession.id, { onDelete: 'cascade' }),
+	expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull()
+});
+
 /** Default units and other per-user preferences, stored as JSON. */
 export const settings = sqliteTable('settings', {
 	accountId: text('account_id')

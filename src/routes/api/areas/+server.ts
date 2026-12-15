@@ -1,9 +1,10 @@
 // Areas changed in place, one at a time: rename, recolour, reorder, add, delete and put back.
-import { error, json } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { addArea, changeArea, deleteArea, moveAreas, restoreArea } from '#lib/server/repo/areas.ts';
 import { AREA_ICON_UNITS, iconFits } from '#lib/settings/areas.ts';
 import type { RequestHandler } from './$types';
+import { lockedJson } from '#lib/server/withhold.ts';
 
 const id = z.string().uuid();
 const name = z.string().trim().min(1).max(40);
@@ -44,20 +45,20 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		case 'change': {
 			const { op: _, id, ...values } = b;
 			if (!changeArea(me, id, values)) error(404, 'No such Area');
-			return json({ ok: true });
+			return lockedJson(locals, { ok: true });
 		}
 		case 'add':
-			return json(addArea(me, b.name));
+			return lockedJson(locals, addArea(me, b.name));
 		case 'move':
 			moveAreas(me, b.order);
-			return json({ ok: true });
+			return lockedJson(locals, { ok: true });
 		case 'delete': {
 			const deleted = deleteArea(me, b.id);
 			if (!deleted) error(404, 'No such Area');
-			return json({ deleted });
+			return lockedJson(locals, { deleted });
 		}
 		case 'restore':
 			restoreArea(me, b.deleted);
-			return json({ ok: true });
+			return lockedJson(locals, { ok: true });
 	}
 };

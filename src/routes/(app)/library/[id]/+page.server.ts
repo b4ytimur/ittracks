@@ -32,6 +32,7 @@ import { getViews } from '#lib/server/settings.ts';
 import { taskCards } from '#lib/stats/auto.ts';
 import { saveTaskChecked } from '#lib/server/core/save.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { lockable, lockActions } from '#lib/server/withhold.ts';
 
 /** The most Task types of one's own there can be, as Settings keeps them (settings-patch: taskTypes). */
 const MOST_TYPES = 60;
@@ -46,7 +47,7 @@ function taskHistory(accountId: string, taskId: string, tz: string | undefined) 
 	return { items: itemsFor(taskCards(P, t), P, { catalog, stats: s, hidden: getViews(accountId).hidden, today }), catalog, measures: s.measures };
 }
 
-export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
+export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) => {
 	const accountId = locals.account!.id;
 	const isNew = params.id === 'new';
 	const form = isNew ? blankTask() : getTaskForm(accountId, params.id);
@@ -92,7 +93,7 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 		library: libraryForParts(accountId, isNew ? null : params.id),
 		history: isNew ? null : taskHistory(accountId, params.id, cookies.get('tz'))
 	};
-};
+});
 
 /** The editor's pick per Metric id for a unit change on a field with logged values. */
 const unitChoice = z.record(z.string().uuid(), z.enum(['convert', 'relabel']));
@@ -112,7 +113,7 @@ const parse = (s: string): unknown => {
 	}
 };
 
-export const actions: Actions = {
+export const actions: Actions = lockActions({
 	save: async ({ request, locals, params, url, cookies }) => {
 		const form = await request.formData();
 		let json: unknown;
@@ -225,4 +226,4 @@ export const actions: Actions = {
 		const deleted = trash(locals.account!.id, 'task', params.id, userToday(locals.account!.id, cookies.get('tz')));
 		return deleted ? { deleted } : fail(404, { error: 'No such Task' });
 	}
-};
+});

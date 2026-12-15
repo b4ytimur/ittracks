@@ -13,6 +13,7 @@ import { listHabits } from '#lib/server/repo/habits.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import type { TemplateFile } from '#lib/template.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { lockable, lockActions } from '#lib/server/withhold.ts';
 
 /** The packs a template brings that the account hasn't taken: a ready-made one's, or those a saved file names. */
 const packsFor = (accountId: string, slug: string) =>
@@ -27,7 +28,7 @@ function find(accountId: string, slug: string): { template: TemplateFile; mine: 
 	return saved ? { template: saved.template, mine: true } : null;
 }
 
-export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
+export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) => {
 	const accountId = locals.account!.id;
 	const item = find(accountId, params.slug);
 	if (!item) error(404, 'Template not found');
@@ -48,9 +49,9 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 		areas: listAreas(accountId).map(({ id, name }) => ({ id, name })),
 		today: userToday(accountId, cookies.get('tz'))
 	};
-};
+});
 
-export const actions: Actions = {
+export const actions: Actions = lockActions({
 	add: async ({ request, locals, params, cookies }) => {
 		const accountId = locals.account!.id;
 		// First, so its Tasks find their units and tags; taken out again when the habit isn't added.
@@ -72,4 +73,4 @@ export const actions: Actions = {
 		if (!removed) return fail(404, { error: 'That template is already gone from your templates.' });
 		return { removed };
 	}
-};
+});

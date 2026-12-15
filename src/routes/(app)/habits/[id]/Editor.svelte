@@ -27,6 +27,8 @@
 	import { saveSetting } from '#lib/settings/save.ts';
 	import * as W from '#lib/detail/words.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import MakePasscode from '#lib/private/MakePasscode.svelte';
+	import { readPrivacy } from '#lib/private/client.svelte.ts';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import RecordTabs from '#lib/detail/RecordTabs.svelte';
@@ -659,6 +661,10 @@
 		kind: { label: 'Kind', fields: ['direction', 'scoring'], held: true, effect: 'What only the other kind has goes. What you logged stays.' }
 	});
 	const full = $derived({ ...h, variants: filled, schedule, cue } as HabitForm);
+	/** The account has a passcode for private habits; one made here keeps its recovery phrase in view until the page goes. */
+	const privacyOf = readPrivacy();
+	const passcode = $derived(!!privacyOf?.().passcode);
+	let madePasscode = $state(false);
 	const ordered = (v: unknown): string =>
 		JSON.stringify(v ?? null, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 	const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v ?? null));
@@ -1020,7 +1026,11 @@
 		notes: W.noteWords(f.notes),
 		area: [...data.areas, ...madeAreas].find((a) => a.id === f.areaId)?.name ?? 'None.',
 		inside: (f.direction === 'build' && data.groups.find((g) => g.id === f.parentId)?.name) || 'Nothing: it stands on its own.',
-		private: f.private ? 'Kept from apps and AI assistants whose key has no private access.' : 'Apps and AI assistants with a key can see it.',
+		private: f.private
+			? passcode
+				? 'Hidden on every page until your passcode is given, and kept from keys without private access.'
+				: 'Kept from apps and AI assistants whose key has no private access.'
+			: 'Apps and AI assistants with a key can see it.',
 		kind: f.direction === 'break' ? 'Break: something to stop.' : f.scoring === 'track' ? 'Track: something to keep a log of.' : 'Build: something to do.'
 	});
 	const now = $derived(say(full));
@@ -2462,9 +2472,14 @@
 	<div class="option-row">
 		<label class="check"><input type="checkbox" class="pick" bind:checked={h.private} aria-describedby="private-hint" /> Keep it private</label>
 		<p class="field-hint meta" id="private-hint">
-			Its logs and notes{kind === 'group' ? ', and the habits inside it,' : ''} stay out of sight too. A key gets private access when you make it, in Settings → Other apps → Keys.
+			{passcode ? 'Its name is scrambled on every page until your passcode is given. ' : ''}Its logs and notes{kind === 'group' ? ', and the habits inside it,' : ''} stay out of sight too. A key gets private access when you make it, in Settings → Other apps → Keys.
 		</p>
 	</div>
+	<!-- The first time a habit is kept private: a passcode hides it on this screen too. It can wait: the habit is private
+	     from keys either way, and Settings, under Account, makes one later. -->
+	{#if h.private && (!passcode || madePasscode)}
+		<MakePasscode intro="To hide it on this screen too, make a passcode: until it is given, its name is scrambled on every page." reload={false} onmade={() => (madePasscode = true)} />
+	{/if}
 {/snippet}
 {#snippet notesPart()}
 	<NoteBox bind:value={h.notes} label="Notes" hint="Markdown: why this habit matters, the plan, links." />

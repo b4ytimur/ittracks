@@ -1,10 +1,11 @@
 // The app's view changes. The change itself is src/lib/server/views.ts, shared with setup.
-import { error, json } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { ActionError } from '#lib/server/core/actor.ts';
 import { listIdentities } from '#lib/server/repo/identities.ts';
 import { changeViews } from '#lib/server/views.ts';
 import { identityIdIn, identityNames } from '#lib/views.ts';
 import type { RequestHandler } from './$types';
+import { lockedJson } from '#lib/server/withhold.ts';
 
 type Identities = ReturnType<typeof listIdentities>;
 
@@ -27,7 +28,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		// The pages read identities by their sentence, as their loads hand them over: a view an assistant made keeps the id.
 		// The views before a layout switch go back as they are kept, ids too: the page only sends them back for its Undo,
 		// which then puts back exactly what was there.
-		return json({ ok: true, ...r, views: identityNames(r.views, ids) });
+		return lockedJson(locals, { ok: true, ...r, views: identityNames(r.views, ids) });
 	} catch (e) {
 		if (e instanceof ActionError) error(400, e.message);
 		throw e;

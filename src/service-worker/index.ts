@@ -1,9 +1,11 @@
 // Caches the app's built files so it starts fast and installs as an app, and keeps a copy
 // of the pages you open so Today and your logs still open with no signal. Pages always
-// come from the server first; the copy is only used when the network fails.
+// come from the server first; the copy is only used when the network fails. A page drawn
+// with private habits shown is never copied.
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self as sw } from '$app/service-worker';
+import { SHOWN_HEADER } from '#lib/private/shown.ts';
 
 const CACHE = `ittracks-${version}`;
 const PAGES = 'ittracks-pages';
@@ -49,7 +51,8 @@ sw.addEventListener('fetch', (event) => {
 	event.respondWith(
 		fetch(event.request)
 			.then((res) => {
-				if (res.ok && res.type === 'basic') {
+				// An answer drawn with private habits shown is never kept: only what anyone at the screen may see.
+				if (res.ok && res.type === 'basic' && !res.headers.has(SHOWN_HEADER)) {
 					const copy = res.clone();
 					caches.open(PAGES).then((c) => c.put(event.request, copy));
 				}

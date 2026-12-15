@@ -7,6 +7,13 @@ import { actorForKey, keyFrom } from '#lib/server/core/tokens.ts';
 import { fail, unauthorized } from '#lib/server/core/http.ts';
 import { once, quickLog, quickParams } from '#lib/server/core/quick.ts';
 import type { RequestHandler } from './$types';
+import { planOf, scrub, withhold } from '#lib/server/withhold.ts';
+
+/** A sentence for a signed-in browser, its private names scrambled while they are locked. */
+const scrubbed = (locals: App.Locals, text: string) => {
+	const plan = planOf(locals);
+	return plan ? scrub(plan, text) : text;
+};
 
 async function handle(event: Parameters<RequestHandler>[0], method: 'GET' | 'POST') {
 	const { request, url, params, locals, cookies } = event;
@@ -27,8 +34,9 @@ async function handle(event: Parameters<RequestHandler>[0], method: 'GET' | 'POS
 	try {
 		const run = () => quickLog(actor, params.habit, p);
 		const out = method === 'GET' ? once(`${actor.tokenId ?? actor.accountId}|${url.pathname}|${url.search}`, run) : run();
-		if ((body.reply ?? url.searchParams.get('reply')) === 'text') return text(out.message, { headers: { 'cache-control': 'no-store' } });
-		return json({ ok: true, message: out.message, needsInput: out.needsInput, repeated: 'repeated' in out ? out.repeated : false, result: out.result }, { headers: { 'cache-control': 'no-store' } });
+		if ((body.reply ?? url.searchParams.get('reply')) === 'text') return text(key ? out.message : scrubbed(locals, out.message), { headers: { 'cache-control': 'no-store' } });
+		const answer = { ok: true, message: out.message, needsInput: out.needsInput, repeated: 'repeated' in out ? out.repeated : false, result: out.result };
+		return json(key ? answer : withhold(planOf(locals), answer), { headers: { 'cache-control': 'no-store' } });
 	} catch (e) {
 		if ((body.reply ?? url.searchParams.get('reply')) === 'text' && e instanceof Error) return text(e.message, { status: 400 });
 		return fail(e);

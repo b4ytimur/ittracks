@@ -4,6 +4,8 @@ import { building } from '$app/env';
 import { db } from '#lib/server/db/index.ts';
 import { account } from '#lib/server/db/schema.ts';
 import { readSession, SESSION_COOKIE } from '#lib/server/auth.ts';
+import { privacyOf, SHOWN_COOKIE } from '#lib/server/private-lock.ts';
+import { SHOWN_HEADER } from '#lib/private/shown.ts';
 import { actorForKey } from '#lib/server/core/tokens.ts';
 import { getConfig } from '#lib/server/config.ts';
 import { boot } from '#lib/server/boot.ts';
@@ -73,8 +75,18 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// answer for themselves (a key, or 401).
 	if (local && !event.locals.account && !event.url.pathname.startsWith('/api/'))
 		return textPage(401, 'ittracks runs in its own window on this computer. Open the ittracks app to see your habits. Scripts and AI assistants connect with a key from Settings → Other apps → Keys.');
+	// Private habits: kept from the page while locked. A quick-log link's key keeps them as the key does (core/private.ts).
+	if (event.locals.actor?.source === 'link') {
+		const hidden = event.locals.actor.hidden ?? new Set<string>();
+		event.locals.privacy = { passcode: hidden.size > 0, all: hidden, shown: false, locked: hidden };
+	} else if (event.locals.account) event.locals.privacy = privacyOf(event.locals.account.id, event.cookies.get(SESSION_COOKIE), event.cookies.get(SHOWN_COOKIE));
 	const response = await resolve(event);
 	// The key is in this page's address: don't pass it on to other sites as a referrer.
 	if (event.locals.actor?.source === 'link') response.headers.set('referrer-policy', 'no-referrer');
+	// Shown private habits stay on the sign-in: neither the browser's cache nor the offline copy keeps this answer.
+	if (event.locals.privacy?.shown) {
+		response.headers.set('cache-control', 'no-store');
+		response.headers.set(SHOWN_HEADER, '1');
+	}
 	return response;
 };

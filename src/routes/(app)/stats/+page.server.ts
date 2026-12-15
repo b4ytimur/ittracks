@@ -2,8 +2,9 @@ import { boardsOf, catalogFor, itemsFor, statsContext } from '#lib/server/stats.
 import { getPacks, getViews } from '#lib/server/settings.ts';
 import { boardOffers, galleryCards, suggestedCards } from '#lib/stats/auto.ts';
 import type { PageServerLoad } from './$types';
+import { lockable } from '#lib/server/withhold.ts';
 
-export const load: PageServerLoad = ({ locals, cookies, url }) => {
+export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	const accountId = locals.account!.id;
 	const { P, today } = statsContext(accountId, cookies.get('tz'));
 	const s = boardsOf(accountId, P);
@@ -31,4 +32,4 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 		templates: boardOffers(getPacks(accountId)),
 		logged: P.logs.length + P.ds.occurrences.filter((o) => o.status !== 'due').length + P.ds.slips.length
 	};
-};
+});

@@ -70,6 +70,10 @@ These settings belong to the server, not to your data: they are not in an export
 
 Only in the desktop app. **Check for updates** is on at first: ittracks asks GitHub for the newest release a little after it starts and then once a day. Turned off, it asks nothing, and new versions are on the Releases page. See [Updates](desktop.md#updates).
 
+## Private habits
+
+**Account → Private habits** makes the passcode that hides private habits on every page, changes it, or sets a new one when it is forgotten (**Forgot it?**), with the recovery phrase or, on your own server, your sign-in password. In the desktop app it is the only line under Account. See [Hide private habits on screen](habits.md#hide-private-habits-on-screen).
+
 ## Logging out
 
 Changes made offline wait on your device until the server has them. **Log out** names what is still waiting and offers **Save them, then log out**. Logged out anyway, they stay on the device and are sent when you sign in there again. They belong to your account: someone else who signs in on the same device never sends them.
