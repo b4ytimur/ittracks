@@ -1,6 +1,6 @@
 <script lang="ts">
-	// Private habits' passcode, asked on a layer of its own over the whole page (from Show them, the band, or a hidden row's
-	// ⋯), on the page's own ground: a padlock in pixels, the title, and the passcode under them. Nothing on the page moves.
+	// Private habits' passcode, asked on a layer of its own over the whole page (from a hidden row's name or ⋯, Show private
+	// habits in a page's ⋯, or the band's Show them), on the page's own ground: a padlock in pixels, the title, and the passcode under them. Nothing on the page moves.
 	// The layer fades in; each character typed lights a cell of the padlock; wrong, the cells turn red and the padlock
 	// shakes; right, the shackle springs open, the layer lifts away as it fades, and the names on the page decode from their
 	// scramble (decode.ts). Esc or Cancel closes it. A modal dialog: focus stays in it, and the page behind is out of reach.

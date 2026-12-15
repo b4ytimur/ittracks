@@ -199,7 +199,7 @@ export function lockedJson(locals: App.Locals, data: unknown, init?: ResponseIni
 
 /** A download the app offers (an export, the journal): while private habits are locked it holds them too, so it waits. */
 export function gateDownload(locals: App.Locals) {
-	if (planOf(locals)) error(403, 'This download holds your private habits: show them first (Show them, under any page title), then download it again.');
+	if (planOf(locals)) error(403, 'This download holds your private habits: show them first (Show private habits, in any page’s ⋯), then download it again.');
 }
 
 

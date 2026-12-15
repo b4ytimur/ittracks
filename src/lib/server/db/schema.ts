@@ -103,7 +103,7 @@ export const privateLock = sqliteTable('private_lock', {
 });
 
 /**
- * Private habits shown on one sign-in, until Hide them, ten minutes with nothing done, or the browser closing (the cookie
+ * Private habits shown on one sign-in, until hidden again, ten minutes with nothing done, or the browser closing (the cookie
  * holding the token is kept only while it is open). The id is the token's hash; it goes with the sign-in it was made on.
  */
 export const privateShown = sqliteTable('private_shown', {
