@@ -36,7 +36,7 @@
 	];
 	/** What an assistant's key may do unless changed: analyse, log when asked, and set up habits with you. */
 	const SUGGESTED = ['read', 'log', 'edit'];
-	const scopeNames: Record<string, string> = { read: 'Read', log: 'Log', notes: 'Notes', export: 'Export', edit: 'Edit' };
+	const scopeNames: Record<string, string> = { read: 'Read', log: 'Log', notes: 'Notes', export: 'Export', edit: 'Edit', private: 'Private habits' };
 
 	let client = $state<Client>('desktop');
 	const chosen = $derived(CLIENTS.find((c) => c.id === client)!);

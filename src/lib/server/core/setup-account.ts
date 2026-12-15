@@ -25,7 +25,7 @@ import { boardSeeds, seedById } from '#lib/stats/auto.ts';
 import { customMeasure, isCustom, newId, perLogLabel, perLogOf, PER_LOG, type CustomMeasure, type StatCard } from '#lib/stats/model.ts';
 import type { StatKey } from '#lib/views.ts';
 import { formulaProblem } from '#lib/stats/formula.ts';
-import { ActionError, type Actor } from './actor';
+import { ActionError, canSeeHabit, type Actor } from './actor';
 import { cardOf } from './analysis';
 import { preparedFor } from './read';
 import { catalogFor } from '../stats';
@@ -572,6 +572,11 @@ const todayShown = (accountId: string, headlines: Record<string, StatCard>) => {
 	return Object.entries(headlines).filter(([h]) => !own[h]);
 };
 
+/** A card about a habit kept from this key (a private one) is left out, as the habit is. */
+const cardSeen = (actor: Actor) => (c: StatCard) => c.filter.habits.every((h) => canSeeHabit(actor, h));
+/** Habits' own things (Stats tabs, Today's numbers), without those kept from this key. */
+const seenHabits = <T,>(actor: Actor, rows: [string, T][]) => rows.filter(([h]) => canSeeHabit(actor, h));
+
 /** A card's name as Stats shows it. */
 const cardTitle = (c: StatCard, measures: CustomMeasure[]) => c.title || `${perLogLabel(c.perLog, measures)} of ${c.what.source}`;
 
@@ -579,10 +584,12 @@ const cardTitle = (c: StatCard, measures: CustomMeasure[]) => c.title || `${perL
  * The account's own things as a person reads them, flat, so a preview shows only the parts a
  * change touched (before and after).
  */
-export function accountOf(accountId: string) {
+export function accountOf(actor: Actor) {
+	const accountId = actor.accountId;
 	const s = settingsNow(accountId);
 	const st = getStats(accountId);
-	const shown = todayShown(accountId, st.headlines);
+	const shown = seenHabits(actor, todayShown(accountId, st.headlines));
+	const seen = cardSeen(actor);
 	const groupings = s.groupings!;
 	const all = listCollections(accountId);
 	return {
@@ -596,8 +603,8 @@ export function accountOf(accountId: string) {
 		groupings,
 		taskTypes: s.taskTypes,
 		measures: st.measures,
-		boards: st.boards.map((b) => ({ name: b.name, range: b.range, cards: b.cards.map((c) => cardTitle(c, st.measures)) })),
-		habitStatsTabs: Object.fromEntries(Object.entries(st.habitCards).map(([h, cards]) => [habitName(h), cards.map((c) => cardTitle(c, st.measures))])),
+		boards: st.boards.map((b) => ({ name: b.name, range: b.range, cards: b.cards.filter(seen).map((c) => cardTitle(c, st.measures)) })),
+		habitStatsTabs: Object.fromEntries(seenHabits(actor, Object.entries(st.habitCards)).map(([h, cards]) => [habitName(h), cards.map((c) => cardTitle(c, st.measures))])),
 		todayNumbers: Object.fromEntries(shown.map(([h, c]) => [habitName(h), cardTitle(c, st.measures)])),
 		areas: listAreas(accountId).map((a) => ({ name: a.name, color: a.color, icon: a.icon })),
 		identities: listIdentities(accountId).map((i) => i.statement),
@@ -605,8 +612,8 @@ export function accountOf(accountId: string) {
 			.map((t) => ({ name: t.name, grouping: groupings.find((g) => g.id === t.grouping)?.name ?? null }))
 			.sort((a, b) => a.name.localeCompare(b.name)),
 		vacations: pausesOf(accountId, null).map((p) => ({ from: p.start, to: p.end, note: p.note })),
-		pauses: pausesAll(accountId),
-		...shortcutsOf(accountId, habitName),
+		pauses: pausesAll(actor),
+		...shortcutsOf(actor, habitName),
 		packs: getPacks(accountId).map((id) => packById(id)?.name ?? id),
 		collections: all.map((c) => ({ name: c.name, inside: all.find((x) => x.id === c.parentId)?.name ?? null, ...(c.filter ? { filter: c.filter } : { tasks: c.taskIds.map((id) => taskName(accountId, id)) }) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => t.template.name)
@@ -617,21 +624,27 @@ export function accountOf(accountId: string) {
  * The app icon's menu as it is: `shortcuts` are the four in it, in order. `shortcutsWaiting` are pinned but off it: past
  * the four until there is room, or archived or deleted until the habit is back.
  */
-function shortcutsOf<T>(accountId: string, said: (id: string) => T) {
-	const p = pinsNow(accountId);
+function shortcutsOf<T>(actor: Actor, said: (id: string) => T) {
+	const p = pinsNow(actor.accountId);
+	const see = (id: string) => canSeeHabit(actor, id);
 	return {
-		shortcuts: p.menu.map(said),
-		shortcutsWaiting: [...p.over.map((id) => ({ habit: said(id), why: 'past the four, until there is room' })), ...p.waiting.map((w) => ({ habit: said(w.id), why: w.deleted ? 'deleted' : 'archived' }))]
+		shortcuts: p.menu.filter(see).map(said),
+		shortcutsWaiting: [
+			...p.over.filter(see).map((id) => ({ habit: said(id), why: 'past the four, until there is room' })),
+			...p.waiting.filter((w) => see(w.id)).map((w) => ({ habit: said(w.id), why: w.deleted ? 'deleted' : 'archived' }))
+		]
 	};
 }
 
-function pausesAll(accountId: string) {
+function pausesAll(actor: Actor) {
 	return db
-		.select({ habit: habit.name, from: pause.start, to: pause.end, note: pause.note })
+		.select({ habitId: habit.id, habit: habit.name, from: pause.start, to: pause.end, note: pause.note })
 		.from(pause)
 		.innerJoin(habit, eq(pause.habitId, habit.id))
-		.where(eq(pause.accountId, accountId))
+		.where(eq(pause.accountId, actor.accountId))
 		.all()
+		.filter((p) => canSeeHabit(actor, p.habitId))
+		.map(({ habitId: _h, ...p }) => (void _h, p))
 		.sort((a, b) => (a.from < b.from ? -1 : 1));
 }
 
@@ -643,7 +656,8 @@ export function accountDiff(before: ReturnType<typeof accountOf>, after: ReturnT
 }
 
 /** Settings as setup's settings change takes them, with what the other changes act on and their ids. */
-export function readAccount(accountId: string) {
+export function readAccount(actor: Actor) {
+	const accountId = actor.accountId;
 	const s = settingsNow(accountId);
 	const groupings = s.groupings!;
 	return {
@@ -652,8 +666,8 @@ export function readAccount(accountId: string) {
 		identities: listIdentities(accountId),
 		tags: listTags(accountId).map((t) => ({ id: t.id, name: t.name, grouping: groupings.find((g) => g.id === t.grouping)?.name ?? null })),
 		vacations: pausesOf(accountId, null).map((p) => ({ from: p.start, to: p.end, note: p.note })),
-		pauses: pausesAll(accountId),
-		...shortcutsOf(accountId, (id) => ({ id, name: habitName(id) })),
+		pauses: pausesAll(actor),
+		...shortcutsOf(actor, (id) => ({ id, name: habitName(id) })),
 		packs: PACKS.map((p) => ({ id: p.id, name: p.name, brings: p.brings, in: getPacks(accountId).includes(p.id) })),
 		collections: listCollections(accountId).map((c) => ({ id: c.id, name: c.name, parent: c.parentId, filter: c.filter, tasks: c.taskIds.map((id) => taskName(accountId, id)) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => ({ id: t.id, name: t.template.name })),
@@ -669,9 +683,9 @@ export function readStats(actor: Actor) {
 	const named = (c: StatCard) => ({ ...c, title: c.title || autoTitle(c, catalog, st.measures) });
 	return {
 		measures: st.measures,
-		boards: st.boards.map((b) => ({ ...b, cards: b.cards.map(named) })),
-		habitStatsTabs: Object.fromEntries(Object.entries(st.habitCards).map(([h, cards]) => [habitName(h), { habitId: h, cards: cards.map(named) }])),
-		todayNumbers: Object.fromEntries(todayShown(actor.accountId, st.headlines).map(([h, c]) => [habitName(h), named(c)])),
+		boards: st.boards.map((b) => ({ ...b, cards: b.cards.filter(cardSeen(actor)).map(named) })),
+		habitStatsTabs: Object.fromEntries(seenHabits(actor, Object.entries(st.habitCards)).map(([h, cards]) => [habitName(h), { habitId: h, cards: cards.map(named) }])),
+		todayNumbers: Object.fromEntries(seenHabits(actor, todayShown(actor.accountId, st.headlines)).map(([h, c]) => [habitName(h), named(c)])),
 		boardTemplates: boardSeeds(getPacks(actor.accountId)).map((b) => ({ id: b.id, name: b.name, blurb: b.blurb })),
 		next: 'Change it with setup (op stats, change: one Stats change; op measure for measures). setup_guide topic "stats" has the shapes; analysis_options lists sources, measures, splits and buckets.'
 	};

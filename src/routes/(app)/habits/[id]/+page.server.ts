@@ -94,6 +94,7 @@ const blank = (today: string): HabitForm => ({
 	minimumCounts: true,
 	levels: defaultLevels(),
 	logButton: null,
+	private: false,
 	remind: false,
 	reminder: null,
 	identityIds: [],

@@ -637,6 +637,7 @@
 		reframe: { label: 'Reframe', fields: ['reframe'] },
 		notes: { label: 'Notes', fields: ['notes'] },
 		area: { label: 'Area', fields: ['areaId'] },
+		private: { label: 'Private', fields: ['private'] },
 		inside: { label: 'Inside', fields: ['parentId', 'schedule'], held: true, effect: 'From today on. The days before keep where it was.' },
 		kind: { label: 'Kind', fields: ['direction', 'scoring'], held: true, effect: 'What only the other kind has goes. What you logged stays.' }
 	});
@@ -1001,6 +1002,7 @@
 		notes: W.noteWords(f.notes),
 		area: [...data.areas, ...madeAreas].find((a) => a.id === f.areaId)?.name ?? 'None.',
 		inside: (f.direction === 'build' && data.groups.find((g) => g.id === f.parentId)?.name) || 'Nothing: it stands on its own.',
+		private: f.private ? 'Kept from apps and AI assistants whose key has no private access.' : 'Apps and AI assistants with a key can see it.',
 		kind: f.direction === 'break' ? 'Break: something to stop.' : f.scoring === 'track' ? 'Track: something to keep a log of.' : 'Build: something to do.'
 	});
 	const now = $derived(say(full));
@@ -1090,7 +1092,8 @@
 		prep: { on: h.prep.length > 0, can: build && !off('prep'), clear: () => ((h.prep = []), (prepProblem = '')), word: 'The day before' },
 		reframe: { on: !!h.reframe, can: !off('reframe'), clear: () => (h.reframe = ''), word: 'Reframe' },
 		notes: { on: !!h.notes, can: true, clear: () => (h.notes = ''), word: 'Notes' },
-		inside: { on: !!h.parentId || !!base.parentId, can: scored && data.groups.length > 0, clear: () => (h.parentId = null), word: 'Inside a group or routine' }
+		inside: { on: !!h.parentId || !!base.parentId, can: scored && data.groups.length > 0, clear: () => (h.parentId = null), word: 'Inside a group or routine' },
+		private: { on: h.private || base.private, can: true, clear: () => (h.private = false), word: 'Private' }
 	});
 	const shows = (id: string) => optional[id].on || (added[id] && (optional[id].can || optional[id].on)) || (data.isNew && !!data.newLines[pageKind]?.includes(id) && optional[id].can);
 	// The sections under the first card, in the order this kind of habit has them. That order is yours, so their headings
@@ -2348,6 +2351,7 @@
 	<div class="card su-lines">
 		{#if shows('notes')}{@render line('notes', notesPart)}{/if}
 		{@render line('area', areaPart)}
+		{#if shows('private')}{@render line('private', privatePart)}{/if}
 		{#if shows('inside')}{@render line('inside', insidePart, { question: moveQuestion, effect: movedIn && moveApplies === 'past' ? `Its past days count in ${parent?.name} too.` : undefined })}{/if}
 		{@render line('started', startField, { question: appliesQuestion })}
 		{#if !data.isNew}{@render line('kind', typePart)}{/if}
@@ -2416,6 +2420,14 @@
 				<p class="field-hint meta" id="log-button-{w.value ?? 'usual'}">{w.says}</p>
 			</div>
 		{/each}
+	</div>
+{/snippet}
+{#snippet privatePart()}
+	<div class="option-row">
+		<label class="check"><input type="checkbox" class="pick" bind:checked={h.private} aria-describedby="private-hint" /> Keep it private</label>
+		<p class="field-hint meta" id="private-hint">
+			Its logs and notes{kind === 'group' ? ', and the habits inside it,' : ''} stay out of sight too. A key gets private access when you make it, in Settings → Other apps → Keys.
+		</p>
 	</div>
 {/snippet}
 {#snippet notesPart()}

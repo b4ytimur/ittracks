@@ -7,6 +7,7 @@ import { habit, occurrence, tag, task, taskTag } from '../db/schema';
 import { listAreas } from '../repo/areas';
 import { ActionError, type Actor } from '../core/actor';
 import { findHabit, visibleHabits, type HabitRow } from '../core/day';
+import { hiddenTasks } from '../core/private';
 import { isRealDate } from '#lib/engine/backfill.ts';
 import type { BulkInput, TargetKind } from '#lib/bulk/catalog.ts';
 
@@ -78,15 +79,19 @@ function habits(actor: Actor, sel: Selection): HabitRow[] {
 	return visibleHabits(actor, { archived: f.archived }).filter((h) => (!area || h.areaId === area) && (!f.direction || h.direction === f.direction));
 }
 
-/** Library Tasks only: a Task's own steps change with it. A key limited to some habits can't change Tasks others share. */
+/**
+ * Library Tasks only: a Task's own steps change with it. A key limited to some habits can't change Tasks others share;
+ * one without private access doesn't see the Tasks only private habits use.
+ */
 function tasks(actor: Actor, sel: Selection): TaskRow[] {
 	if (actor.habitIds) throw new ActionError('forbidden', 'This key is limited to some habits, so it can’t change Tasks other habits may use.');
+	const kept = hiddenTasks(actor);
 	const all = db
 		.select()
 		.from(task)
 		.where(eq(task.accountId, actor.accountId))
 		.all()
-		.filter((t) => !t.parentTaskId);
+		.filter((t) => !t.parentTaskId && !kept.has(t.id));
 	if (sel.ids) {
 		const out = new Map<string, TaskRow>();
 		for (const ref of sel.ids) {

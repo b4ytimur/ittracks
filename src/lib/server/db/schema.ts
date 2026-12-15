@@ -344,7 +344,9 @@ export const habit = sqliteTable('habit', {
 	 */
 	earlierAreas: text('earlier_areas', { mode: 'json' }).$type<EarlierArea[]>(),
 	/** What the Share page last sent (its name, description and questions), so the next version starts from it. */
-	shared: text('shared', { mode: 'json' }).$type<ShareForm>()
+	shared: text('shared', { mode: 'json' }).$type<ShareForm>(),
+	/** Kept from keys without private access (core/private.ts): to them it, what is inside it and its logs aren't there. */
+	private: integer('private', { mode: 'boolean' }).notNull().default(false)
 });
 
 /** A pause for one Habit, or for all of them when habitId is null. Dates are inclusive. */

@@ -43,6 +43,7 @@ import { brief } from './brief';
 import { dryRun } from './dry-run';
 import { findHabit } from './day';
 import { describe } from './read';
+import { hiddenTasks } from './private';
 import { emit } from './events';
 import { saveHabitChecked, saveTaskChecked, type Refused, type Saved } from './save';
 import { ACCOUNT_CHANGES, ACCOUNT_OPS, accountDiff, accountOf, readAccount, readStats, undoAccount, type AccountOp, type AccountUndo } from './setup-account';
@@ -152,6 +153,12 @@ class Run {
 		return this.made.habits.get(r.trim()) ?? findHabit(this.actor, r).id;
 	}
 
+	#kept: Set<string> | undefined;
+	/** Tasks only private habits use, for a key without private access: as if they weren't there. */
+	get kept(): Set<string> {
+		return (this.#kept ??= hiddenTasks(this.actor));
+	}
+
 	/** A Library Task by key (made earlier in this request), id, or name (any case). */
 	task(r: string): string {
 		const k = r.trim();
@@ -161,7 +168,8 @@ class Run {
 			.select({ id: task.id, name: task.name, archived: task.archived })
 			.from(task)
 			.where(and(eq(task.accountId, this.accountId), isNull(task.parentTaskId)))
-			.all();
+			.all()
+			.filter((t) => !this.kept.has(t.id));
 		const byId = rows.find((t) => t.id === k);
 		if (byId) return byId.id;
 		const named = rows.filter((t) => low(t.name) === low(k));
@@ -221,6 +229,8 @@ function resolveHabit(run: Run, raw: Obj, id: string | null): Obj {
 		: [];
 	const vKeys = new Keys(new Set(ownVariants.map((v) => v.id)));
 	const sKeys = new Keys(new Set(ownSlots));
+	/** Another habit it points at: one it already points at stays, even one this key can't see (a private one). */
+	const habitRef = (r: string, was: string | null | undefined) => (r === was ? r : run.habit(r));
 	/** Each Variant ref the schedule may use: its key or id, and its name. */
 	const variantRef = new Map<string, string>();
 	if (Array.isArray(f.variants)) {
@@ -258,7 +268,7 @@ function resolveHabit(run: Run, raw: Obj, id: string | null): Obj {
 		if (hit) return hit;
 		throw invalid(`The schedule names a Variant “${r}” this habit doesn't have. Its Variants: ${variants.map((v) => v.name).join(', ') || 'none'}.`);
 	};
-	if (f.parentId !== undefined) f.parentId = typeof f.parentId === 'string' && f.parentId ? run.habit(f.parentId) : null;
+	if (f.parentId !== undefined) f.parentId = typeof f.parentId === 'string' && f.parentId ? habitRef(f.parentId, before?.parentId) : null;
 	if (isObj(f.schedule)) {
 		const s: Obj = { ...f.schedule };
 		// With one Variant, the schedule may leave it out.
@@ -295,8 +305,8 @@ function resolveHabit(run: Run, raw: Obj, id: string | null): Obj {
 	}
 	f.startDate = day(f.startDate, run.today);
 	if (f.areaId !== undefined) f.areaId = run.area(f.areaId);
-	if (isObj(f.cue) && typeof f.cue.afterHabitId === 'string' && f.cue.afterHabitId) f.cue = { ...f.cue, afterHabitId: run.habit(f.cue.afterHabitId) };
-	if (isObj(f.ifThen) && typeof f.ifThen.habitId === 'string' && f.ifThen.habitId) f.ifThen = { ...f.ifThen, habitId: run.habit(f.ifThen.habitId) };
+	if (isObj(f.cue) && typeof f.cue.afterHabitId === 'string' && f.cue.afterHabitId) f.cue = { ...f.cue, afterHabitId: habitRef(f.cue.afterHabitId, before?.cue.afterHabitId) };
+	if (isObj(f.ifThen) && typeof f.ifThen.habitId === 'string' && f.ifThen.habitId) f.ifThen = { ...f.ifThen, habitId: habitRef(f.ifThen.habitId, before?.ifThen.habitId) };
 	if (isObj(f.limit)) f.limit = { taper: null, ...f.limit, start: day(f.limit.start, run.today) };
 	// Identity statements by id or by their words (a new statement is added).
 	if (Array.isArray(f.identityIds)) {
@@ -695,6 +705,7 @@ const blankHabit = (today: string): HabitForm => ({
 	minimumCounts: true,
 	levels: defaultLevels(),
 	logButton: null,
+	private: false,
 	remind: false,
 	reminder: null,
 	identityIds: [],
@@ -961,10 +972,13 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 type Described = ReturnType<typeof describe>;
 
 /** What describe leaves out of a habit but a person checks before saying yes: only what is set. */
-function settingsOf(accountId: string, id: string, notes = false) {
+function settingsOf(actor: Actor, id: string) {
+	const accountId = actor.accountId;
+	const notes = actor.scopes.has('notes');
 	const f = getHabitForm(accountId, id);
 	if (!f) return {};
-	const habitName = (x: string | null) => (x ? (db.select({ name: habit.name }).from(habit).where(eq(habit.id, x)).get()?.name ?? null) : null);
+	const habitName = (x: string | null) =>
+		x ? (canSeeHabit(actor, x) ? (db.select({ name: habit.name }).from(habit).where(eq(habit.id, x)).get()?.name ?? null) : 'a private habit') : null;
 	const cue = [f.cue.time, f.cue.range, f.cue.place && `at ${f.cue.place}`, (habitName(f.cue.afterHabitId) ?? f.cue.afterText) && `after ${habitName(f.cue.afterHabitId) ?? f.cue.afterText}`].filter(Boolean).join(' · ');
 	const identities = listIdentities(accountId).filter((i) => f.identityIds.includes(i.id)).map((i) => i.statement);
 	return Object.fromEntries(
@@ -973,6 +987,7 @@ function settingsOf(accountId: string, id: string, notes = false) {
 			levels: f.levels.enabled ? { minimum: f.levels.minimum, target: f.levels.target, stretch: f.levels.stretch } : null,
 			reminder: f.remind ? (f.reminder?.time ?? 'on') : null,
 			logButton: f.logButton,
+			private: f.private || null,
 			unlogged: f.unlogged === 'ignore' ? 'ignored (not counted as missed)' : null,
 			identities: identities.length ? identities : null,
 			ifThen: f.direction === 'break' && (f.ifThen.when || f.ifThen.then) ? `When ${f.ifThen.when}, then ${f.ifThen.then || habitName(f.ifThen.habitId)}` : null,
@@ -996,7 +1011,7 @@ function readHabits(actor: Actor, fields: string[] | undefined) {
 	const forms = habits.map((h) => ({ h, f: getHabitForm(actor.accountId, h.id)! }));
 	if (!fields?.length)
 		return {
-			habits: forms.map(({ h, f }) => ({ id: h.id, name: h.name, streakRule: f.streakRule.kind, ...settingsOf(actor.accountId, h.id, notes) })),
+			habits: forms.map(({ h, f }) => ({ id: h.id, name: h.name, streakRule: f.streakRule.kind, ...settingsOf(actor, h.id) })),
 			next: 'Send fields (paths into the habit form, such as "unlogged", "cue.time" or "levels.enabled") to read exactly those; setup_guide topic "habit" has the form.'
 		};
 	const keys = new Set(Object.keys(habitForm.shape));
@@ -1035,7 +1050,7 @@ export function viewsOf(v: ViewSettings) {
 /** The touched habits and Tasks as describe shows them (without the running totals), with their settings. */
 function slice(d: Described, touched: Run['touched'], actor: Actor) {
 	return {
-		habits: d.habits.filter((h) => touched.habits.has(h.id)).map(({ totals: _t, ...h }) => (void _t, { ...h, settings: settingsOf(actor.accountId, h.id, actor.scopes.has('notes')) })),
+		habits: d.habits.filter((h) => touched.habits.has(h.id)).map(({ totals: _t, ...h }) => (void _t, { ...h, settings: settingsOf(actor, h.id) })),
 		tasks: d.tasks.filter((t) => touched.tasks.has(t.id))
 	};
 }
@@ -1054,10 +1069,10 @@ export function runSetup(actor: Actor, input: SetupInput) {
 	const exec = () => {
 		const start = describe(actor);
 		const viewsBefore = getViews(actor.accountId);
-		const accountBefore = accountOf(actor.accountId);
+		const accountBefore = accountOf(actor);
 		const run = new Run(actor, today);
 		/** As things are before: read now, cut to what the changes touch once they are known. */
-		const settingsBefore = new Map(listHabits(actor.accountId, { archived: true }).map((h) => [h.id, settingsOf(actor.accountId, h.id, actor.scopes.has('notes'))]));
+		const settingsBefore = new Map(listHabits(actor.accountId, { archived: true }).map((h) => [h.id, settingsOf(actor, h.id)]));
 		const changes: ChangeResult[] = [];
 		input.changes.forEach((c, i) => {
 			try {
@@ -1068,7 +1083,7 @@ export function runSetup(actor: Actor, input: SetupInput) {
 			}
 		});
 		// The account's own things (settings, measures, Stats, Areas…): only the parts that changed.
-		const account = accountDiff(accountBefore, accountOf(actor.accountId));
+		const account = accountDiff(accountBefore, accountOf(actor));
 		const before = {
 			habits: start.habits.filter((h) => run.touched.habits.has(h.id)).map(({ totals: _t, ...h }) => (void _t, { ...h, settings: settingsBefore.get(h.id) ?? {} })),
 			tasks: start.tasks.filter((t) => run.touched.tasks.has(t.id)),
@@ -1196,7 +1211,7 @@ export function readSetup(actor: Actor, input: { ref: string; as?: 'form' | 'tem
 		case 'habits':
 			return readHabits(actor, input.fields);
 		case 'settings':
-			return readAccount(accountId);
+			return readAccount(actor);
 		case 'stats':
 			return readStats(actor);
 		case 'views':
@@ -1259,7 +1274,9 @@ export function readSetup(actor: Actor, input: { ref: string; as?: 'form' | 'tem
 				form,
 				names: {
 					...namesFor(accountId, taskIds),
-					habits: Object.fromEntries(all.filter((h) => h.id === form.parentId || h.id === form.cue.afterHabitId || h.id === form.ifThen.habitId).map((h) => [h.id, h.name])),
+					habits: Object.fromEntries(
+						all.filter((h) => h.id === form.parentId || h.id === form.cue.afterHabitId || h.id === form.ifThen.habitId).map((h) => [h.id, canSeeHabit(actor, h.id) ? h.name : 'a private habit'])
+					),
 					areas: Object.fromEntries(listAreas(accountId).filter((a) => a.id === form.areaId).map((a) => [a.id, a.name])),
 					identities: Object.fromEntries(listIdentities(accountId).filter((i) => form.identityIds.includes(i.id)).map((i) => [i.id, i.statement]))
 				},

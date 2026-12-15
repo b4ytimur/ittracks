@@ -15,14 +15,14 @@
 		problem = $bindable('')
 	}: {
 		keys: { id: string; name: string; hint: string; scopes: string[]; habitIds: string[] | null; createdAt: Date; lastUsedAt: Date | null }[];
-		habits: { id: string; name: string }[];
+		habits: { id: string; name: string; private?: boolean }[];
 		scopes: Record<string, string>;
 		/** The key that was just made. Gone once it has been copied, or the page is left. */
 		created?: { name: string; secret: string } | null;
 		problem?: string;
 	} = $props();
 
-	const scopeNames: Record<string, string> = { read: 'Read', log: 'Log', notes: 'Notes', export: 'Export', edit: 'Edit' };
+	const scopeNames: Record<string, string> = { read: 'Read', log: 'Log', notes: 'Notes', export: 'Export', edit: 'Edit', private: 'Private habits' };
 	const when = (d: Date | null) => (d ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) : 'never');
 	const habitName = (id: string) => habits.find((h) => h.id === id)?.name ?? 'an archived or deleted habit';
 	let adding = $state(false);
@@ -99,11 +99,11 @@
 			<label class="check"><input type="radio" class="choice" name="limit" value="some" bind:group={limit} /> Only some habits</label>
 			{#if limit === 'some'}
 				<div class="option-more l-stack" style="--gap: var(--space-tight)">
-					{#each habits as h (h.id)}<label class="check"><input type="checkbox" class="pick" name="habit" value={h.id} /> {h.name}</label>{/each}
+					{#each habits as h (h.id)}<label class="check"><input type="checkbox" class="pick" name="habit" value={h.id} /> {h.name}{h.private ? ' (private)' : ''}</label>{/each}
 				</div>
 			{/if}
 		</fieldset>
-		<p class="field-hint meta">For a Shortcut, Read and Log are enough. For an AI assistant, Read lets it analyse; add Log if it may log for you, and Notes only if it may read your notes and journal. A key limited to some habits can't download an export.</p>
+		<p class="field-hint meta">For a Shortcut, Read and Log are enough. For an AI assistant, Read lets it analyse; add Log if it may log for you, and Notes only if it may read your notes and journal. Habits you marked private stay out of sight unless you tick Private habits. A key limited to some habits, or without private access while some habits are private, can't download an export.</p>
 		<div class="l-cluster"><button aria-disabled={busy}>Make the key</button><button type="button" class="quiet" onclick={() => ((adding = false), (problem = ''))}>Cancel</button></div>
 	</form>
 {:else}

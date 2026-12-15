@@ -104,7 +104,7 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 	const { dayStart, ranges, pastDays, nudgeYesterday, dayNote, guidedSetup, hints } = all;
 	const views = getViews(accountId);
 	const s = getStats(accountId);
-	const habits = listHabits(accountId).map((h) => ({ id: h.id, name: h.name, direction: h.direction, range: h.cue?.range ?? null, quick: quickLogs(h) }));
+	const habits = listHabits(accountId).map((h) => ({ id: h.id, name: h.name, direction: h.direction, range: h.cue?.range ?? null, quick: quickLogs(h), private: h.private }));
 	return {
 		username: locals.account!.username,
 		today: userToday(accountId, cookies.get('tz')),

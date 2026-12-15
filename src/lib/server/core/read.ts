@@ -24,7 +24,8 @@ import { addDays, weekday } from '#lib/engine/dates.ts';
 import { excerpt } from '#lib/markdown.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
 import { isGroup, isPhases, phaseSpans, rollupRuleOf, variantsIn, type Phases, type Schedule } from '#lib/engine/schedule.ts';
-import { ActionError, canSeeHabit, requireScope, type Actor } from './actor';
+import { accessOf, ActionError, canSeeHabit, requireScope, type Actor } from './actor';
+import { hiddenTasks } from './private';
 import { dayOf, findHabit, visibleHabits } from './day';
 import { listEvents } from './events';
 import { activeOptions, optionName, scoresOn } from '#lib/options.ts';
@@ -130,9 +131,11 @@ export function describe(actor: Actor, opts: DescribeOptions = { archived: true 
 		.orderBy(asc(taskPart.sortOrder))
 		.all()
 		.map((r) => r.p);
-	// A key limited to some habits sees only the Tasks those habits use, and what is inside them.
+	// A key limited to some habits sees only the Tasks those habits use, and what is inside them;
+	// one without private access, every Task but those only private habits use.
 	const used = insideOf(slotRows, allParts);
-	const visible = actor.habitIds ? allTasks.filter((t) => used.has(t.id) || (t.parentTaskId && used.has(t.parentTaskId))) : allTasks;
+	const kept = hiddenTasks(actor);
+	const visible = actor.habitIds ? allTasks.filter((t) => used.has(t.id) || (t.parentTaskId && used.has(t.parentTaskId))) : allTasks.filter((t) => !kept.has(t.id));
 	// Without archived: an archived Task stays only while a listed habit uses it (or a Task it uses holds it).
 	const usedByShown = opts.archived ? used : insideOf(slotRows.filter((x) => shown.some((h) => variants.some((v) => v.id === x.variantId && v.habitId === h.id))), allParts);
 	const tasks = opts.archived ? visible : visible.filter((t) => !t.archived || usedByShown.has(t.id) || (t.parentTaskId && usedByShown.has(t.parentTaskId)));
@@ -162,7 +165,7 @@ export function describe(actor: Actor, opts: DescribeOptions = { archived: true 
 		dayStart: s.dayStart ?? '00:00',
 		weightUnit: getUnits(actor.accountId).shown('weight'),
 		data: { firstDay: dates[0] ?? null, lastDay: dates.at(-1) ?? null },
-		access: { scopes: [...actor.scopes], allHabits: !actor.habitIds },
+		access: accessOf(actor),
 		privacy: actor.scopes.has('notes') ? 'Notes, journal entries and text fields are included.' : 'Notes, journal entries and text field values are left out (this key has no notes access).',
 		...(habits.length > shown.length || visible.length > tasks.length
 			? { leftOut: { archivedHabits: habits.length - shown.length, archivedTasks: visible.length - tasks.length, note: 'Archived and not listed: send archived: true to see them.' } }

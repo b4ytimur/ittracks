@@ -7,7 +7,7 @@
 // so faces read the catalog instead of hard-coding it, and nothing here is documented as a
 // public API yet.
 import { z } from 'zod';
-import { ActionError, requireScope, type Actor, type Scope } from './actor';
+import { accessOf, ActionError, requireScope, type Actor, type Scope } from './actor';
 import { addSlip, logDone, logSkip, logTask, logUndo, logValue, removeSlip, resistCraving, writeDayNote, writeLogNote } from './log';
 import { logPlan } from './plan';
 import { logMany, logManyInput } from './log-batch';
@@ -532,7 +532,7 @@ export function catalog(actor: Actor) {
 		apiVersion: API_VERSION,
 		stable: false,
 		note: 'Internal and still changing: read this list rather than hard-coding it.',
-		access: { scopes: [...actor.scopes], allHabits: !actor.habitIds },
+		access: accessOf(actor),
 		actions: ACTIONS.filter((a) => actor.scopes.has(a.scope)).map((a) => ({
 			name: a.name,
 			version: a.version,
