@@ -5,7 +5,7 @@ Settings is one page. Every setting is a line: its name, and in words how it sta
 - A change is saved as you leave the control, and the band at the bottom has its **Undo**. There is no Save button. A few things, such as a new password, a new key or a restore from a backup, have a button of their own, and no Undo.
 - A value that can't be saved stays in the box, and the line says why. Nothing is changed until it can. When ittracks can't be reached, the band says so instead, with **Retry**, so the reason is said once.
 - A setting that changed on another device since you opened the page is never overwritten: the line says so and shows what it is now.
-- The page shows one group at a time, every line in it open. On a wide screen the groups stand beside it; on a phone the page lists the groups, each with how its lines stand, and a group opens as a page of its own.
+- The page shows one group at a time, its lines closed: each says how it stands, and opens where it stands when pressed. On a wide screen the groups stand beside it; on a phone the page lists the groups, each with how its lines stand, and a group opens as a page of its own.
 - **Find a setting** searches names, words and what a setting does, in every group at once.
 - **Set where they act** names the place for what is changed elsewhere, such as what a page shows (the sentence under its title), Stats boards and Identities.
 - The first visit has a short tour: how lines save, finding one, and where the building blocks are. After it, each group shows one hint at a time beside the line it is about. **Settings → Hints** brings them back or turns them off.

@@ -67,9 +67,9 @@ export const SETTINGS_TOURS = {
 		steps: [
 			{
 				lines: [
-					'Change a line and leave it; most save by themselves, with Undo in the band below.',
-					'Leave a box to save most lines; Undo in the band puts them back.',
-					'Leave a box to save it; only a few lines, such as a new password, have a button of their own.'
+					'Press a line to open it, change it and leave it; most save by themselves, with Undo in the band below.',
+					'Open a line where it stands and leave its box to save it; Undo in the band puts it back.',
+					'Press a line to open it; leaving a box saves it, and only a few, such as a new password, have a button of their own.'
 				]
 			},
 			{

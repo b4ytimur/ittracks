@@ -9,7 +9,6 @@
 		label,
 		words,
 		open = $bindable(false),
-		always = false,
 		lead = false,
 		held = false,
 		was = '',
@@ -27,8 +26,6 @@
 		label: string;
 		words: string;
 		open?: boolean;
-		/** Always open, with no fold: a page that shows every control at once (Settings, TS.15). */
-		always?: boolean;
 		lead?: boolean;
 		/** Changed, and waiting for its Save. */
 		held?: boolean;
@@ -62,15 +59,15 @@
 	const named = $derived(held ? `${id}-l ${id}-p ${id}-w` : `${id}-l ${id}-w`);
 </script>
 
-<div class="su-value" class:su-lead={lead} class:su-always={always} class:open={open || always} id="line-{id}" bind:this={line}>
+<div class="su-value" class:su-lead={lead} class:open id="line-{id}" bind:this={line}>
 	<div class="su-said">
-		{#if !always}<button type="button" class="fold" aria-expanded={open} aria-labelledby={named} onclick={() => (open = !open)}><span class="chev" aria-hidden="true">›</span></button>{/if}
+		<button type="button" class="fold" aria-expanded={open} aria-labelledby={named} onclick={() => (open = !open)}><span class="chev" aria-hidden="true">›</span></button>
 		<div class="su-text">
 			<span class="su-lab"><span class="su-label meta" id="{id}-l">{label}</span>{#if held}<span class="tag pending" id="{id}-p"><span aria-hidden="true">→ </span>not saved</span>{/if}</span>
 			<span class="su-words" id="{id}-w">{words}</span>
 		</div>
 	</div>
-	{#if open || always}
+	{#if open}
 		<div class="su-body" role="group" aria-labelledby={held ? `${id}-l ${id}-p` : `${id}-l`} aria-describedby="{id}-w">
 			{@render children()}
 			{#if problem}<p class="error meta" role="alert">{problem}</p>{/if}
