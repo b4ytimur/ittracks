@@ -14,8 +14,9 @@ import { isGroup } from '#lib/engine/schedule.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { lastValue } from '#lib/server/last-value.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { lockable, lockActions } from '#lib/server/withhold.ts';
 
-export const load: PageServerLoad = ({ locals, url, cookies }) => {
+export const load: PageServerLoad = lockable(({ locals, url, cookies }) => {
 	const accountId = locals.account!.id;
 	const today = userToday(accountId, cookies.get('tz'));
 	const idents = identitiesByHabit(accountId);
@@ -90,10 +91,10 @@ export const load: PageServerLoad = ({ locals, url, cookies }) => {
 			return t && t.id !== views.template ? { id: t.id, name: t.name, summary: t.summary } : null;
 		})()
 	};
-};
+});
 
 /** Changes the list makes in place: a habit's ⋯ (Rename, Archive) and its grip. The order is a view setting (/api/views). */
-export const actions: Actions = {
+export const actions: Actions = lockActions({
 	rename: async ({ request, locals }) => {
 		const f = await request.formData();
 		const r = renameHabit(locals.account!.id, String(f.get('id') ?? ''), String(f.get('name') ?? ''));
@@ -119,4 +120,4 @@ export const actions: Actions = {
 		if (!unarchiveHabit(locals.account!.id, id, userToday(locals.account!.id, cookies.get('tz')))) return fail(404, { error: 'No such habit' });
 		return { unarchived: id };
 	}
-};
+});

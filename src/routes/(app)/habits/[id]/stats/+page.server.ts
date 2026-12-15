@@ -4,8 +4,9 @@ import { catalogFor, getStats, itemsFor, statsContext } from '#lib/server/stats.
 import { getViews } from '#lib/server/settings.ts';
 import { galleryCards, habitCards, headlineOptions, suggestedCards, taskCards, habitTasks } from '#lib/stats/auto.ts';
 import type { PageServerLoad } from './$types';
+import { lockable } from '#lib/server/withhold.ts';
 
-export const load: PageServerLoad = ({ locals, params, cookies }) => {
+export const load: PageServerLoad = lockable(({ locals, params, cookies }) => {
 	const accountId = locals.account!.id;
 	const owned = ownedHabit(accountId, params.id);
 	if (!owned) error(404, 'Habit not found');
@@ -38,4 +39,4 @@ export const load: PageServerLoad = ({ locals, params, cookies }) => {
 		],
 		gallery: galleryCards(P, h).map((g) => ({ ...g, cards: g.cards.map((c) => ({ ...c, filter: { ...c.filter, ...only } })) }))
 	};
-};
+});

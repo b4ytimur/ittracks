@@ -21,6 +21,7 @@
 	import Keys from '#lib/settings/Keys.svelte';
 	import { ELSEWHERE, FEATURE_HIDES, featureName, matches, menuNames, settingGroups, type Line } from '#lib/settings/lines.ts';
 	import LogOut from '#lib/settings/LogOut.svelte';
+	import Private from '#lib/settings/Private.svelte';
 	import Measures from '#lib/settings/Measures.svelte';
 	import Packs from '#lib/settings/Packs.svelte';
 	import Parts from '#lib/settings/Parts.svelte';
@@ -87,6 +88,7 @@
 			backup: data.backup,
 			waiting: outbox.items.length,
 			local: data.client.auth === 'local',
+			private: { passcode: data.privacy.passcode, canPassword: data.privacy.canPassword },
 			updateCheck: data.updateCheck,
 			still: isStill(data.still),
 			lessMotion
@@ -468,9 +470,11 @@
 		<form class="l-stack" onsubmit={password}>
 			<input class="vh" name="username" value={data.username} autocomplete="username" tabindex="-1" aria-hidden="true" readonly />
 			<div class="field"><label class="label" for="pw-now">Current password</label><input id="pw-now" name="current" type="password" autocomplete="current-password" required /></div>
-			<div class="field"><label class="label" for="pw-new">New password</label><p class="field-hint meta" id="pw-h">{groups.at(-1)!.lines[0].says}</p><input id="pw-new" name="next" type="password" autocomplete="new-password" minlength="8" required aria-describedby="pw-h" /></div>
+			<div class="field"><label class="label" for="pw-new">New password</label><p class="field-hint meta" id="pw-h">{groups.flatMap((g) => g.lines).find((l) => l.id === 'password')?.says}</p><input id="pw-new" name="next" type="password" autocomplete="new-password" minlength="8" required aria-describedby="pw-h" /></div>
 			<div><button aria-disabled={busy}>Change password</button></div>
 		</form>
+	{:else if id === 'private'}
+		<Private passcode={data.privacy.passcode} canPassword={data.privacy.canPassword} />
 	{:else if id === 'logout'}
 		<LogOut />
 	{/if}

@@ -40,6 +40,7 @@ import { nextVariantName } from '#lib/ui/schedule.ts';
 import { descendants } from '#lib/engine/tree.ts';
 import { fitsIn, kindOf } from '#lib/detail/sections.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { lockable, lockActions } from '#lib/server/withhold.ts';
 
 /** Numeric Metrics per Task, so Slots can set targets for each level. */
 function numericMetrics(accountId: string, taskIds: string[]) {
@@ -112,7 +113,7 @@ const blank = (today: string): HabitForm => ({
 	unlogged: 'missed'
 });
 
-export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
+export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) => {
 	const accountId = locals.account!.id;
 	const isNew = params.id === 'new';
 	const settings = getSettings(accountId);
@@ -278,10 +279,10 @@ export const load: PageServerLoad = ({ locals, params, url, cookies }) => {
 		pastDays: isNew ? [] : history(params.id, userToday(accountId, cookies.get('tz'))),
 		types: getTaskTypes(accountId).map(({ key, name, description }) => ({ key, name, description }))
 	};
-};
+});
 
 
-export const actions: Actions = {
+export const actions: Actions = lockActions({
 	save: async ({ request, locals, params, cookies }) => {
 		let json: unknown;
 		try {
@@ -394,4 +395,4 @@ export const actions: Actions = {
 		const deleted = trash(locals.account!.id, 'habit', params.id, userToday(locals.account!.id, cookies.get('tz')));
 		return deleted ? { deleted } : fail(404, { error: 'No such habit' });
 	}
-};
+});

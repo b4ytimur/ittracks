@@ -104,6 +104,13 @@ html.pinned {
 	margin-block: min(0px, (1.25rem - var(--target-min)) / 2); margin-inline-start: var(--space-inline);
 }
 
+/* Private habits' part of the line (C): "2 private habits hidden. Show them", or "Private habits shown. Hide them", after
+   the page's own words. Its button is a quiet 24px box on the 20px line, as the way in's. The passcode opens under the
+   line in Ask's box (PrivateAsk), the line's one gap above what follows kept. */
+.hint-line .hint-private > button { margin-block: min(0px, (1.25rem - var(--target-min)) / 2); }
+.hint-ask { margin: calc(-1 * var(--space-inline)) 0 var(--space-inline); }
+.hint-ask > .ask { margin-block-start: 0; }
+
 /* ---------- Touch ---------- */
 @media (pointer: coarse) {
 	/* The back link is a link, so Button's touch area doesn't reach it: the same centred 44px, its 24px box as it is. */

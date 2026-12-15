@@ -33,6 +33,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { byName } from '#lib/server/db/order.ts';
 import { scriptPath } from '#lib/server/mcp-bundle.ts';
 import { homedir } from 'node:os';
+import { lockable, lockActions } from '#lib/server/withhold.ts';
 
 /** The number fields each habit can take a value for, so the link builder can offer them. */
 function numberFields(habitIds: string[]): Record<string, string[]> {
@@ -98,7 +99,7 @@ function tagsWithUses(accountId: string) {
 		.map((t) => ({ ...t, levels: uses.filter((x) => x.tagId === t.id).map((x) => x.level) }));
 }
 
-export const load: PageServerLoad = ({ locals, cookies, url }) => {
+export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	const accountId = locals.account!.id;
 	const all = getSettings(accountId);
 	const { dayStart, ranges, pastDays, nudgeYesterday, dayNote, guidedSetup, hints } = all;
@@ -153,7 +154,7 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 		/** The AI assistant script's whole path for the by-hand config; null where this server can't know it. */
 		mcpScript: scriptPath(url.hostname, inContainer(), homedir())
 	};
-};
+});
 
 
 /** Plenty for years of logs; the server's BODY_SIZE_LIMIT has to allow it too. */
@@ -176,7 +177,7 @@ async function fileFrom(request: Request): Promise<{ raw: unknown; form: FormDat
 	}
 }
 
-export const actions: Actions = {
+export const actions: Actions = lockActions({
 	/** A vacation pauses every habit for a date range. */
 	vacation: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
@@ -350,4 +351,4 @@ export const actions: Actions = {
 		db.update(account).set({ passwordHash: await hash(next) }).where(eq(account.id, row.id)).run();
 		return { changed: true };
 	}
-};
+});

@@ -111,11 +111,28 @@ Also on the page:
 - **+ Identity**: who this habit makes you ("I am a learner"). The **Identities** page lists them: tap a sentence to change it, drag its ⠿ (or tap it for **Move up** and **Move down**) to put them in your order, **Delete** one, or add one in the slot at the end. Each change has Undo, and deleting one keeps its habits. Each row says in words what stands for it, and lists its habits: **+ Habit** gives it another from there, and **×** takes one off. Nothing about identities is said when you log; an identity's line on Today is off for new accounts (a row opened with **›** on Today has **Show** for it).
 - **Notes**: Markdown. See [Notes and journal](notes-and-journal.md).
 - **+ Today’s button**: what the button on Today does for this habit, for habits with Tasks. See [Today's button](#todays-button).
-- **+ Private**: **Keep it private** keeps the habit, its logs and notes (and, for a group or routine, the habits inside it) from apps and AI assistants whose key has no private access. See [Private habits](integrations.md#private-habits).
+- **+ Private**: **Keep it private** keeps the habit, its logs and notes (and, for a group or routine, the habits inside it) from apps and AI assistants whose key has no private access. See [Private habits](integrations.md#private-habits). With a passcode it is hidden in the app too: see [Hide private habits on screen](#hide-private-habits-on-screen).
 - **In the app icon's menu**: the habit appears when you long-press the app icon. Tapping it opens its quick log for today; for a habit to break it logs one slip, with Undo on Today. The menu holds four.
 - The habit's **quick-log link**: `?go=1` logs "same as last time"; for a habit to break, `?value=1` logs a slip and `?craving=1` a craving you resisted. See [Integrations](integrations.md#quick-log-links).
 
 Features you never use can be hidden app-wide in **Settings → Features**. See [Views](views-and-edit-mode.md#switch-features-off).
+
+### Hide private habits on screen
+
+A passcode hides private habits on every page until it is given. The first time you tick **Keep it private**, the habit's page offers to make one; **Settings → Account → Private habits** makes or changes it later. It is a passcode of its own, at least 4 characters, not your sign-in password.
+
+While they are hidden:
+
+- Today keeps a row for each that is due, with a lock and a made-up name in grey pixels, its time and **Private**. **Done** still logs it. The made-up name is the same every day and says nothing about the habit.
+- Every other page leaves them out: lists, History, Stats, the Journal, search and exports. A link to one of their pages asks for the passcode first.
+- The line under each page's title says how many are hidden, with **Show them**. The passcode shows every private habit on every page, on this device's sign-in only, and their rows say **Private**.
+- Reminders say "A private habit is due at 21:00.", never the name.
+
+They hide again with **Hide them** on that line, after 10 minutes with nothing done, or when the browser or the app closes. The band forgets what it said about them meanwhile. After 5 wrong passcodes in a row, the next try waits a minute.
+
+Making the passcode shows a recovery phrase of eight words, once: write it down. If you forget the passcode, **Forgot it?** under **Settings → Account → Private habits** sets a new one with the phrase, or on your own server with your sign-in password (the desktop app has none, so only the phrase works there). Either way you get a new phrase, and private habits hide on every other device.
+
+The server holds what is hidden: while a habit is hidden, the page never gets its name, notes or figures, so the page's source or a copy of it can't give it away. Some totals, such as how many of today's habits are done, still count it.
 
 ### Today's button
 

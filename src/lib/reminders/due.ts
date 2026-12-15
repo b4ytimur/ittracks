@@ -26,6 +26,8 @@ export interface DueHabit {
 	reminder: Reminder | null;
 	levels: { enabled: boolean; minimum: string } | null;
 	scoring?: string | null;
+	/** Private behind a passcode: its reminder never names it, or says its own words or where (src/lib/server/private-lock.ts). */
+	private?: boolean;
 }
 
 export interface DueSource<H extends DueHabit = DueHabit> {
@@ -83,7 +85,7 @@ export function dueBetween<H extends DueHabit>(src: DueSource<H>, from: Date, to
 			// Snoozed today: back once its time comes.
 			const snoozed = src.sent(h.id, today);
 			if (snoozed?.againAt && dayOrder(snoozed.againAt, a.dayStart) <= dayOrder(now, a.dayStart)) {
-				if (open(src, h.id, today)) out.push(due(a.id, h, today, true, `${h.id}@${today}+${snoozed.againAt}`, snoozed));
+				if (open(src, h.id, today)) out.push(due(a.id, h, today, true, `${h.id}@${today}+${snoozed.againAt}`, snoozed, snoozed.againAt));
 				continue;
 			}
 			// Its time, if it falls in the window: then the day is the one that moment belongs to.
@@ -94,7 +96,7 @@ export function dueBetween<H extends DueHabit>(src: DueSource<H>, from: Date, to
 			const sent = src.sent(h.id, date);
 			const moved = !!sent && sentBefore(sent, moment);
 			if ((sent && !moved) || !open(src, h.id, date)) continue;
-			out.push(due(a.id, h, date, false, moved ? `${h.id}@${date}@${time}` : `${h.id}@${date}`, sent));
+			out.push(due(a.id, h, date, false, moved ? `${h.id}@${date}@${time}` : `${h.id}@${date}`, sent, time));
 		}
 	}
 	return out;
@@ -108,12 +110,14 @@ const open = (src: DueSource<DueHabit>, habitId: string, date: string) => {
 	return s === null || s === 'due';
 };
 
-const due = <H extends DueHabit>(accountId: string, h: H, date: string, again: boolean, key: string, prev: Sent | null): Due<H> => ({
+const due = <H extends DueHabit>(accountId: string, h: H, date: string, again: boolean, key: string, prev: Sent | null, time: string): Due<H> => ({
 	accountId,
 	habit: h,
 	date,
 	again,
 	key,
 	prev,
-	msg: { title: h.name, body: reminderBody(h), url: '/', tag: `habit-${h.id}`, actions: reminderActions(h) }
+	msg: h.private
+		? { title: 'ittracks', body: `A private habit is due at ${time}.`, url: '/', tag: `habit-${h.id}`, actions: reminderActions({ ...h, levels: null }) }
+		: { title: h.name, body: reminderBody(h), url: '/', tag: `habit-${h.id}`, actions: reminderActions(h) }
 });

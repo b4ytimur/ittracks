@@ -8,6 +8,7 @@
 	import Ground from '#lib/ui/Ground.svelte';
 	import { keepBand, showToast } from '#lib/toast.svelte.ts';
 	import { discard, outbox, retry, startOutbox } from '#lib/outbox.svelte.ts';
+	import { bandFollows, sayHidden, setPrivacy, watchIdle } from '#lib/private/client.svelte.ts';
 	import { online as reachable, subscribe } from '#lib/reachability.ts';
 
 	let { data, children } = $props();
@@ -48,6 +49,15 @@
 			await refreshAll();
 		}
 	}
+
+	// Private habits shown: the band keeps nothing said meanwhile, and ten minutes with nothing done hide them again.
+	setPrivacy(() => data.privacy);
+	const shown = $derived(data.privacy.shown);
+	$effect(() => {
+		bandFollows(shown);
+		if (shown) return watchIdle();
+	});
+	$effect(sayHidden);
 
 	const account = $derived(data.account!.id);
 	// The band's Undos that are steps survive a reload, for this account.
@@ -97,6 +107,9 @@
 			.join(' ')
 	);
 </script>
+
+<!-- A page with a hidden private habit draws its scramble in pixel type (app.css): fetched with the page, not after it. -->
+<svelte:head>{#if data.privacy.hidden}<link rel="preload" href="/fonts/ittracks-pixels.woff2" as="font" type="font/woff2" crossorigin="anonymous" />{/if}</svelte:head>
 
 <div class="app">
 	<Ground stillAtLoad={data.still} clock={data.dust} />

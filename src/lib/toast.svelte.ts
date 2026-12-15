@@ -6,8 +6,15 @@ import { BAND_COOKIE, dropEntry, faceOf, keepable, oneStop, pushEntry, readKept,
 
 let next = 1;
 
-/** An entry, with what had focus when it was posted: its Undo goes with it, and focus goes back there (Band). */
-export type Posted = Entry & { from?: Element | null };
+/**
+ * An entry, with what had focus when it was posted: its Undo goes with it, and focus goes back there (Band). `hush`: posted
+ * while private habits were shown, so it may name one: never kept (not in this browser's storage, not in the cookie) and
+ * gone from the band once they hide (hushBand).
+ */
+export type Posted = Entry & { from?: Element | null; hush?: boolean };
+
+/** Private habits are shown on this sign-in (the app's layout says so): what the band says now is hushed. */
+export const privateNow = { shown: false };
 
 /**
  * `select` is what a page's select mode shows in the band instead. `note` is said without a line of its own. `hidden`:
@@ -36,10 +43,13 @@ let storeKey: string | null = null;
 /** The account signed in, once keepBand knows it. */
 let storeAccount: string | null = null;
 
+/** The entries that may be kept: none posted while private habits were shown. */
+const kept = () => band.entries.filter((e) => !e.hush);
+
 function store() {
 	if (!storeKey) return;
 	try {
-		localStorage.setItem(storeKey, JSON.stringify(keepable(band.entries)));
+		localStorage.setItem(storeKey, JSON.stringify(keepable(kept())));
 	} catch {
 		// Private mode or a full store: the band still works, it just isn't kept.
 	}
@@ -49,7 +59,7 @@ function store() {
 /** The band's face in a cookie, so the server draws the band a reload brings back (echo.ts BandFace). */
 function storeFace() {
 	if (!storeAccount || !globalThis.document) return;
-	const face = faceOf(storeAccount, band.entries, band.hidden);
+	const face = faceOf(storeAccount, kept(), band.hidden);
 	document.cookie = face ? `${BAND_COOKIE}=${encodeURIComponent(JSON.stringify(face))}; path=/; max-age=86400; samesite=lax` : `${BAND_COOKIE}=; path=/; max-age=0; samesite=lax`;
 }
 
@@ -89,7 +99,7 @@ const post = (e: Omit<Entry, 'id'>) => {
 	const doc = globalThis.document;
 	const replay = e.replay ?? (e.undo as Partial<Replayable> | undefined)?.replay;
 	const also = e.also && !e.also.replay && (e.also.run as Partial<Replayable>).replay ? { ...e.also, replay: (e.also.run as Replayable).replay } : e.also;
-	const entry: Posted = { id, ...e, also, replay, at: Date.now(), text: oneStop(e.text), from: doc?.activeElement === doc?.body ? null : doc.activeElement };
+	const entry: Posted = { id, ...e, also, replay, at: Date.now(), text: oneStop(e.text), from: doc?.activeElement === doc?.body ? null : doc.activeElement, ...(privateNow.shown ? { hush: true } : {}) };
 	set(pushEntry(band.entries, entry));
 	return id;
 };
@@ -99,6 +109,8 @@ export const showToast = (text: string, undo?: Entry['undo'], subject?: string, 
 /** A save that failed, and how to send it again. */
 export const showError = (text: string, retry?: Entry['retry']) => post({ text, error: true, retry });
 /** What these are about was taken back elsewhere, such as on its row. */
+/** Private habits hid again: what the band said while they showed goes too. */
+export const hushBand = () => band.entries.some((e) => e.hush) && set(kept());
 export const dismissAbout = (subject: string) => set(band.entries.filter((e) => e.subject !== subject));
 export const dismiss = (id: number) => set(dropEntry(band.entries, id));
 /** The row shows its own way back for now, so the band doesn't. */

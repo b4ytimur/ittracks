@@ -6,8 +6,11 @@ import { error } from '@sveltejs/kit';
 import { accountCount } from '#lib/server/auth.ts';
 import { copyPath } from '#lib/server/backups.ts';
 import type { RequestHandler } from './$types';
+import { gateDownload } from '#lib/server/withhold.ts';
 
 export const GET: RequestHandler = ({ params, locals }) => {
+	// It holds private habits too: while they are locked, it waits until they are shown.
+	gateDownload(locals);
 	// A quick-log link's key signs in for its own page only.
 	if (!locals.account || locals.actor) error(401);
 	// A copy is the whole database: with more than one account it would hand over the others'.

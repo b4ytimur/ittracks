@@ -4,8 +4,9 @@ import { saveTemplate } from '#lib/server/repo/saved-templates.ts';
 import { describeSchedule } from '#lib/describe.ts';
 import { userToday } from '#lib/server/today.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { lockable, lockActions } from '#lib/server/withhold.ts';
 
-export const load: PageServerLoad = ({ locals, params, cookies }) => {
+export const load: PageServerLoad = lockable(({ locals, params, cookies }) => {
 	const sc = shareContext(locals.account!.id, params.id);
 	if (!sc) error(404, 'Not found');
 	return {
@@ -22,9 +23,9 @@ export const load: PageServerLoad = ({ locals, params, cookies }) => {
 		/** What the page starts with: what was sent last, else the habit's own start. */
 		start: shareStartFor(locals.account!.id, params.id, sc)
 	};
-};
+});
 
-export const actions: Actions = {
+export const actions: Actions = lockActions({
 	/** The file as it would go out. */
 	preview: async ({ locals, params, request }) => {
 		const r = sharedFile(locals.account!.id, params.id, shareField(await request.formData()));
@@ -50,4 +51,4 @@ export const actions: Actions = {
 		if ('error' in r) return fail(r.status, { error: r.error });
 		redirect(303, `/gallery/${saveTemplate(accountId, r.file)}?saved=1`);
 	}
-};
+});

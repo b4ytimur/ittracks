@@ -11,8 +11,9 @@ import { collectionTasks, listCollections } from '#lib/server/repo/collections.t
 import { getViews } from '#lib/server/settings.ts';
 import { initialState } from '#lib/views.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { lockable, lockActions } from '#lib/server/withhold.ts';
 
-export const load: PageServerLoad = ({ locals, url, cookies }) => {
+export const load: PageServerLoad = lockable(({ locals, url, cookies }) => {
 	const accountId = locals.account!.id;
 	// Every Task, the archived and the deleted ones still to be put back too: the view's "and the archived" shows them.
 	const tasks = listTasks(accountId, { archived: true, deleted: true });
@@ -59,10 +60,10 @@ export const load: PageServerLoad = ({ locals, url, cookies }) => {
 			.where(and(eq(task.accountId, accountId), eq(taskPart.archived, false), ne(taskPart.id, taskPart.childTaskId)))
 			.all()
 	};
-};
+});
 
 /** A Task's ⋯ on the list: rename, archive, duplicate and delete in place, the same as the Task editor does. */
-export const actions: Actions = {
+export const actions: Actions = lockActions({
 	rename: async ({ request, locals }) => {
 		const f = await request.formData();
 		const r = renameTask(locals.account!.id, String(f.get('id') ?? ''), String(f.get('name') ?? ''));
@@ -92,4 +93,4 @@ export const actions: Actions = {
 		const deleted = trash(accountId, 'task', String((await request.formData()).get('id') ?? ''), userToday(accountId, cookies.get('tz')));
 		return deleted ? { deleted } : fail(404, { error: 'That Task is gone' });
 	}
-};
+});

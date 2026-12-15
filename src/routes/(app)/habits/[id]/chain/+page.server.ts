@@ -15,10 +15,11 @@ import { withinOn } from '#lib/engine/limit.ts';
 import { describeStreak, streak, type StreakRule } from '#lib/engine/streak.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import type { PageServerLoad } from './$types';
+import { lockable } from '#lib/server/withhold.ts';
 
 const WEEKS = 12;
 
-export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
+export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) => {
 	const h = ownedHabit(locals.account!.id, params.id);
 	if (!h) error(404, 'Habit not found');
 	const today = userToday(locals.account!.id, cookies.get('tz'));
@@ -81,4 +82,4 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 		startDate: h.startDate,
 		canBackfill
 	};
-};
+});

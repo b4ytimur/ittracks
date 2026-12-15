@@ -45,6 +45,8 @@ export interface Now {
 	waiting: number;
 	/** The desktop app: one account, signed in by the app itself, its data on this computer. */
 	local: boolean;
+	/** Private habits: whether the account has a passcode, and whether the sign-in password can set a new one. */
+	private: { passcode: boolean; canPassword: boolean };
 	/** Whether the desktop app checks GitHub for updates; null without the desktop app. */
 	updateCheck: boolean | null;
 	/** The ground's dust is stilled on this device (EL.13). */
@@ -200,12 +202,19 @@ export function settingGroups(s: Now): Group[] {
 			title: 'Account',
 			lines: [
 				{ id: 'password', label: 'Password', words: `Signed in as ${s.username}.`, says: 'At least 8 characters.', also: 'login account username' },
+				{
+					id: 'private',
+					label: 'Private habits',
+					words: s.private.passcode ? 'A passcode hides them on every page.' : 'No passcode: they show on every page.',
+					says: `A passcode of their own, not your sign-in password, hides private habits on every page until it is given. Forgot it? The recovery phrase you were shown when you made it sets a new one${s.private.canPassword ? ', and so does your sign-in password' : ''}.`,
+					also: 'passcode lock hide private secret recovery phrase pin'
+				},
 				{ id: 'logout', label: 'Log out', words: s.waiting ? `${count(s.waiting, 'change')} on this device ${s.waiting === 1 ? 'is' : 'are'} not saved yet.` : 'On this device.', says: 'You stay signed in everywhere else.', also: 'sign out' }
 			]
 		}
 	];
-	// The desktop app signs itself in: there is no password to change and nowhere to log out to.
-	return s.local ? groups.filter((g) => g.id !== 'account') : groups;
+	// The desktop app signs itself in: there is no password to change and nowhere to log out to. Its passcode stays.
+	return s.local ? groups.map((g) => (g.id === 'account' ? { ...g, lines: g.lines.filter((l) => l.id === 'private') } : g)) : groups;
 }
 
 /** What is set where it acts: the place, and the way there. */

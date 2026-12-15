@@ -1,4 +1,4 @@
-import { error, json } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { z } from 'zod';
 import { catalogFor, ctxFor, getStats, statsContext } from '#lib/server/stats.ts';
 import { getViews } from '#lib/server/settings.ts';
@@ -11,6 +11,7 @@ import { changeStats, statsChange } from '#lib/server/stats-change.ts';
 import { ActionError } from '#lib/server/core/actor.ts';
 import { statsProblem } from '#lib/stats/problem.ts';
 import type { RequestHandler } from './$types';
+import { lockedJson } from '#lib/server/withhold.ts';
 
 // The change itself is src/lib/server/stats-change.ts, shared with setup. Reads stay here.
 const ctxIn = z.object({ range: rangeValue.default('30d'), filter: boardFilter.prefault({}) }).prefault({});
@@ -46,14 +47,14 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 		if (b.op === 'drill') {
 			// Each row is one log, so show it in the unit of one log, not of the card's total.
 			const u = unitOf({ ...card, overTime: SHARE_MEASURES.includes(card.perLog) ? 'avg' : 'sum' }, P, ctx);
-			return json({ rows: drill(card, P, ctx, { from: b.from, to: b.to }, b.series), unit: u.unit, kind: u.kind });
+			return lockedJson(locals, { rows: drill(card, P, ctx, { from: b.from, to: b.to }, b.series), unit: u.unit, kind: u.kind });
 		}
-		return json({ result: computeCard(card, P, ctx), issues: checkCard(card, sc), card });
+		return lockedJson(locals, { result: computeCard(card, P, ctx), issues: checkCard(card, sc), card });
 	}
 
 	try {
 		const r = changeStats(accountId, b, tz);
-		return json({ ok: true, id: r.id, used: r.used, warnings: r.warnings, gone: r.gone });
+		return lockedJson(locals, { ok: true, id: r.id, used: r.used, warnings: r.warnings, gone: r.gone });
 	} catch (e) {
 		if (e instanceof ActionError) error(e.code === 'not_found' ? 404 : 400, e.message);
 		throw e;

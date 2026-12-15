@@ -6,8 +6,9 @@ import { preparedFor } from '#lib/server/core/read.ts';
 import { pairFor, readAsk, type Answer } from '#lib/stats/insights.ts';
 import { answer, measuresOf, preferFor } from './answer';
 import type { PageServerLoad } from './$types';
+import { lockable } from '#lib/server/withhold.ts';
 
-export const load: PageServerLoad = ({ locals, cookies, url }) => {
+export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	const actor = appActor(locals.account!.id, cookies.get('tz'));
 	const P = preparedFor(actor);
 	const today = P.ds.today;
@@ -33,4 +34,4 @@ export const load: PageServerLoad = ({ locals, cookies, url }) => {
 		answer: said,
 		problem
 	};
-};
+});

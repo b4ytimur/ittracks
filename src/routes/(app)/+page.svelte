@@ -747,9 +747,16 @@
 	type Item = (typeof data.build)[number];
 	const cueLine = (c: Item['cue']) =>
 		[c.after ? `after ${c.after}` : null, c.time ?? c.range, c.place].filter(Boolean).join(' · ');
+	/** A private habit while they are hidden (src/lib/server/withhold.ts lockedRow): its scramble, its time and Done. */
+	const isLocked = (item: Item) => 'locked' in item && item.locked === true;
+	/** Private habits shown on this sign-in: their rows say Private. */
+	const privateShown = $derived(new Set(data.privacy?.ids));
+	/** What a control or a screen reader calls a row: a hidden private habit is "Private habit", never its scramble. */
+	const calledAs = (item: Item) => (isLocked(item) ? 'Private habit' : item.name);
 	const meta = (item: Item, r = rankOf(item.habitId)) => {
 		const o = item.occurrence!;
 		const st = item.group ? groupNow(item).status : statusOf(o);
+		if (isLocked(item)) return [doneWhen(item, st), 'Private', item.cue.time ?? item.cue.range].filter(Boolean).join(' · ');
 		const g = item.group ? groupNow(item) : null;
 		const progress = shownProgress(item);
 		const open = r >= 2;
@@ -764,7 +771,8 @@
 			g?.total ? rollupText(g, item.group!.target) : null,
 			says && progress && st !== 'skipped' && (st === 'due' || isPartial(progress)) ? progressText(progress) : null,
 			shows(item.habitId, 'cue', r) && !cueListed(item) ? cueLine(item.cue) : says ? (item.cue.time ?? item.cue.range) : null,
-			headlineOf(item, false, r)
+			headlineOf(item, false, r),
+			privateShown.has(item.habitId) ? 'Private' : null
 		]
 			.filter(Boolean)
 			.join(' · ');
@@ -1186,7 +1194,7 @@
 		{#snippet row(item)}{#if continued(item)}<a class="name" href="/habits/{item.habitId}/chain">{item.name}</a><p class="meta-line">continued</p>{:else}{@render habitRow(item)}{/if}{/snippet}
 		{#snippet actions(item)}{#if !continued(item)}{@render verb(item)}{/if}{/snippet}
 		{#snippet lines(item)}{#if !continued(item)}{@render habitLines(item)}{/if}{/snippet}
-		{#snippet children(item)}{@render habitList(kidsIn(s, item.habitId), `Inside ${item.name}`, undefined, landed)}{/snippet}
+		{#snippet children(item)}{@render habitList(kidsIn(s, item.habitId), `Inside ${calledAs(item)}`, undefined, landed)}{/snippet}
 	</EditableList>
 {/snippet}
 
@@ -1194,7 +1202,15 @@
 	{@const o = item.occurrence!}
 	{@const st = item.group ? groupNow(item).status : statusOf(o)}
 	{@const done = ended(item)}
-	<a class="name" href="/habits/{item.habitId}/chain">{item.name}</a>
+	{#if isLocked(item)}
+		<!-- Hidden: the lock, then its scramble in pixel type (app.css); its page asks for the passcode first. -->
+		<a class="name" href="/habits/{item.habitId}/chain" aria-label="Private habit"
+			><svg class="lock-mark" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg
+			>{item.name}</a
+		>
+	{:else}
+		<a class="name" href="/habits/{item.habitId}/chain">{item.name}</a>
+	{/if}
 	{#if opens(item, st)}{@render fold1(item.habitId, item.name, true)}{/if}
 	{#if item.habitId === upNext || (item.progression && featureOn('progression') && !view.hide.includes('progression') && !shows(item.habitId, 'progression') && st === 'due')}
 		<span class="tags">{#if item.habitId === upNext}<StatusTag status="upNext" />{/if}{#if item.progression && featureOn('progression') && !view.hide.includes('progression') && !shows(item.habitId, 'progression') && st === 'due'}<span class="tag">Raise?</span>{/if}</span>
@@ -1275,10 +1291,10 @@
 		<!-- A group is done through the habits inside it. -->
 	{:else if locked && isOpen(st)}
 		<!-- A day only looked at: what it came to, in the control's place, as a logged row says Done. -->
-		<LogControl name={item.name} done={{ word: 'Missed', said: 'Missed', skipped: true, mark: '–' }} />
+		<LogControl name={calledAs(item)} done={{ word: 'Missed', said: 'Missed', skipped: true, mark: '–' }} />
 	{:else if isOpen(st)}
 		{@const w = waysOf(item)}
-		<LogControl name={item.name} act={w.act} ways={w.ways} primary={item.habitId === upNext} />
+		<LogControl name={calledAs(item)} act={w.act} ways={w.ways} primary={item.habitId === upNext} />
 	{:else}
 		<!-- Logged: the control says what it came to, its ⋯ holds Open the log (Add a note… for a habit with nothing to fill in),
 		     Undo, and on a log of today with values, Clear the log; for the hold, Undo stands in for ⋯. One Undo at a time:
@@ -1296,7 +1312,7 @@
 						: []),
 					...(!locked && !data.past && !item.group && o.slotCount > 0 && st === 'done' ? [{ label: 'Clear the log', action: '?/clear', fields: { occurrence: o.id }, submit: clearSubmit(item) }] : [])
 				]}
-		<LogControl name={item.name} done={{ word: doneWord(item, st), said: ended(item) ?? doneWord(item, st), skipped: st === 'skipped' }} undo={pending[o.id] ? undefined : just.get(item.habitId)?.undo} {ways} />
+		<LogControl name={calledAs(item)} done={{ word: doneWord(item, st), said: ended(item) ?? doneWord(item, st), skipped: st === 'skipped' }} undo={pending[o.id] ? undefined : just.get(item.habitId)?.undo} {ways} />
 	{/if}
 {/snippet}
 
@@ -1594,6 +1610,13 @@
 {#if form?.error && !form?.habit}<p class="error">{form.error}</p>{/if}
 
 <style>
+	/* A hidden private habit's lock, before its scramble: muted, as the meta line is. */
+	.lock-mark {
+		display: inline-block;
+		margin-inline-end: var(--space-tight);
+		vertical-align: -1px;
+		color: var(--ink-muted);
+	}
 	.nudge {
 		margin-bottom: var(--space-group);
 	}

@@ -28,7 +28,9 @@ export const GET: RequestHandler = ({ locals }) => {
 			const h = rows.find((r) => r.id === id);
 			if (!h) continue;
 			const slip = h.direction === 'break';
-			shortcuts.push({ name: slip ? `Log a slip: ${h.name}` : `Log ${h.name}`, short_name: h.name.slice(0, 12), url: `/q/${h.id}${slip ? '?value=1' : ''}`, icons: icon });
+			// The phone keeps this menu and shows it to anyone holding it: a private habit is in it without its name.
+			const name = locals.privacy?.passcode && locals.privacy.all.has(h.id) ? 'a private habit' : h.name;
+			shortcuts.push({ name: slip ? `Log a slip: ${name}` : `Log ${name}`, short_name: name.slice(0, 12), url: `/q/${h.id}${slip ? '?value=1' : ''}`, icons: icon });
 		}
 	}
 	return json(
