@@ -2445,7 +2445,7 @@
 			<li class="card">
 				<strong>Copy one of my habits</strong>
 				<div class="chips">
-					{#each copyable as x (x.id)}<a class="toggle" href="?from={x.id}{parent ? `&parent=${parent.id}` : ''}">{x.name}</a>{/each}
+					{#each copyable as x (x.id)}<a class="button" href="?from={x.id}{parent ? `&parent=${parent.id}` : ''}">{x.name}</a>{/each}
 				</div>
 			</li>
 		{/if}
@@ -2456,8 +2456,8 @@
 				{#if parent?.routine}{parent.name} is a routine, so a group can't go inside it for now.{/if}
 			</div>
 			<div class="chips">
-				{#if !parent?.routine}<a class="toggle" href="?make=group{carried}">A group</a>{/if}
-				<a class="toggle" href="?make=routine{carried}">A routine</a>
+				{#if !parent?.routine}<a class="button" href="?make=group{carried}">A group</a>{/if}
+				<a class="button" href="?make=routine{carried}">A routine</a>
 			</div>
 		</li>
 		<li><a class="card" href="?mode=full{carried}"><strong>Start blank in the full editor</strong><div class="muted meta">Every option on one page.</div></a></li>

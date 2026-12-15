@@ -495,7 +495,7 @@
 						<p class="field-hint meta" id="{uid}-formula-h">Field names go in square brackets, with + - * / and numbers.{mFields.length ? ' Press a field to put it in:' : ' This Task has no number fields yet.'}</p>
 					</div>
 					{#if mFields.length}
-						<div class="chips">{#each mFields as f (f)}<button type="button" class="toggle" onclick={() => putField(f)}>[{f}]</button>{/each}</div>
+						<div class="chips">{#each mFields as f (f)}<button type="button" onclick={() => putField(f)}>[{f}]</button>{/each}</div>
 					{/if}
 					{#if mProblem}<p class="error meta" role="alert">{mProblem}</p>{/if}
 					<div><button type="button" onclick={makeMeasure}>Make it and count by it</button></div>

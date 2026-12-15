@@ -40,14 +40,14 @@
 <section class="ob-sec" aria-label="Add one as it comes">
 	<p class="meta muted">Or add one as it comes</p>
 	<div class="chips">
-		{#each picks as p (p.slug)}<button type="button" class="toggle" aria-disabled={!!busy} aria-label="Add {p.name} as it comes" onclick={() => add(p.slug)}>{busy === p.slug ? 'Adding…' : `+ ${p.name}`}</button>{/each}
+		{#each picks as p (p.slug)}<button type="button" aria-disabled={!!busy} aria-label="Add {p.name} as it comes" onclick={() => add(p.slug)}>{busy === p.slug ? 'Adding…' : `+ ${p.name}`}</button>{/each}
 	</div>
 	{#if problem}<p class="error meta" role="alert">{problem}</p>{/if}
 </section>
 <section class="ob-sec" aria-label="Or start from">
 	<p class="meta muted">Or start from</p>
 	<div class="chips">
-		{#each packs as p (p.id)}<a class="toggle" href="/gallery?pack={p.id}" aria-label="{p.name}: {p.count === 1 ? 'one habit' : `${p.count} habits`} in the Gallery">{p.name}</a>{/each}
+		{#each packs as p (p.id)}<a class="button" href="/gallery?pack={p.id}" aria-label="{p.name}: {p.count === 1 ? 'one habit' : `${p.count} habits`} in the Gallery">{p.name}</a>{/each}
 	</div>
 	<div class="l-cluster"><a class="button" href="/gallery">Gallery</a><a class="button" href="/habits/import">Add a template file</a><a class="quiet" href="/habits/new?mode=guided">Step by step</a></div>
 </section>

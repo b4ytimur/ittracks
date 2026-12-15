@@ -135,7 +135,7 @@
 				<div class="field">
 					<span class="label" id="mfs-{m.id}">Your fields</span>
 					<div class="chips" role="group" aria-labelledby="mfs-{m.id}">
-						{#each fields as f (f.name)}<button type="button" class="toggle" title={f.tasks.join(', ')} aria-label="Put [{f.name}] in the formula" onmousedown={(e) => e.preventDefault()} onclick={() => insert(m, f.name)}>[{f.name}]</button>{/each}
+						{#each fields as f (f.name)}<button type="button" title={f.tasks.join(', ')} aria-label="Put [{f.name}] in the formula" onmousedown={(e) => e.preventDefault()} onclick={() => insert(m, f.name)}>[{f.name}]</button>{/each}
 					</div>
 					<p class="field-hint meta">Press one to put it where the cursor is. Join them with + − * / and numbers.</p>
 				</div>
@@ -146,7 +146,7 @@
 				<div class="field">
 					<span class="label" id="mst-{m.id}">Start from</span>
 					<div class="chips" role="group" aria-labelledby="mst-{m.id}">
-						{#each starts as x (x.name)}<button type="button" class="toggle" aria-label="Start from {x.name}: {x.formula}" onclick={() => change(m, { ...x })}>{x.name}</button>{/each}
+						{#each starts as x (x.name)}<button type="button" aria-label="Start from {x.name}: {x.formula}" onclick={() => change(m, { ...x })}>{x.name}</button>{/each}
 					</div>
 				</div>
 			{/if}

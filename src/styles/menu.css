@@ -2,7 +2,7 @@
    placement rule (D2.4, R2.6). Moved out of LogControl. Consumers: LogControl's ⋯, DragHandle's Move menu
    (.menu.move-menu, or .menu.start in a bare row), Card's ⋯ panel (a role-less .menu in a details, R2.12), Combobox's
    panel (.menu.combo-panel). Owns .menu, .menu[hidden], .menu[data-side='up'], the items (.menu > [role^='menuitem'], and a
-   role-less panel's button and a), .menu-label, .menu-note, .menu-check, .menu > hr, the open row's rise.
+   role-less panel's button and a), .menu-label, .menu-note, .menu-check, .menu-head, .menu > hr, the open row's rise.
    Markup:
      <div class="menu" role="menu" id="m-gym" aria-label="More ways to log Gym" [data-side="up"] hidden>
        <button role="menuitem" tabindex="-1"><span class="menu-label">Minimum</span><span class="menu-note meta">10 min</span></button>
@@ -80,6 +80,12 @@
 	margin: calc(var(--space-tight) - 1px) calc(-1 * var(--space-tight)) var(--space-tight);
 	border: 0; border-top: 1px solid var(--line);
 }
+
+/* A group's name over its items (Stats' range: Calendar, Rolling, Other): meta words, muted, lined up with the items'
+   labels past the ✓ column. Not an item: the keys pass it and it is aria-hidden. 4 + 16 + 4: 24, and 4 more above a
+   name that follows items, so a group starts clear of the last. */
+.menu-head { padding: var(--space-tight) var(--space-inline) var(--space-tight) calc(var(--space-inline) + 1rem + var(--space-tight)); font-size: var(--font-size-meta); line-height: 1rem; color: var(--ink-muted); }
+.menu > [role^='menuitem'] + .menu-head { margin-block-start: var(--space-tight); }
 
 /* ---------- Coarse pointers: 44px items ---------- */
 @media (pointer: coarse) {

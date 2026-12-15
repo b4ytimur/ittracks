@@ -46,7 +46,7 @@
 		<div class="questions">
 			<p class="meta muted">Or start from a question, and pick what it is about next:</p>
 			<div class="chips">
-				{#each QUESTIONS as q (q.label)}<button type="button" class="toggle" onclick={() => onbuild(q.card())}>{q.label}</button>{/each}
+				{#each QUESTIONS as q (q.label)}<button type="button" onclick={() => onbuild(q.card())}>{q.label}</button>{/each}
 			</div>
 		</div>
 	</div>

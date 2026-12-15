@@ -1,65 +1,64 @@
-/* Chip: two shapes for two jobs. A pill you can press (.toggle) and a square tag that only states a fact (.tag).
-   Owns .chips, .toggle, .tags, .tag, .tag.strong, .tag.pending, .tag.count.
-   Both use the chip type style (0.8rem / 1rem); weight is set here so a tag inside a 700 heading stays 400. */
+/* Chip: two shapes for two jobs. A choice you can press (.toggle), which sits in a track, and a square tag that only
+   states a fact (.tag). Owns .chips, .toggle, .tags, .tag, .tag.strong, .tag.pending, .tag.count.
+   Both use the chip type style (0.8rem / 1rem); weight is set here so a tag inside a 700 heading stays 400.
+   A press that does something (insert a field, add a preset, take a word off) is a button, not a toggle (Button).
+   Segmented is this track with radios in it: there is one choice look in the app. */
 
-/* ---------- Toggle pill: pressable. Rest, hover, on and focus never look alike (F.7, F.28) ---------- */
+/* ---------- The track: a group of choices is one sunken control ---------- */
+/* <div class="chips" role="group" aria-label="Days it is on"> <button class="toggle" aria-pressed="true">Mon</button> … </div>
+   A .chips that holds toggles is a track: as wide as its choices, sunken, 2px round each choice, its edge drawn inside
+   those 2px, so with a 28px choice it is control-md (32px) tall, level with a button or a field beside it. It wraps
+   inside itself where the line is short. The chosen choice is a raised tile in it; the rest are muted words on it.
+   The radio form, for a choice that is a setting (Segmented, Settings' backups, Insights):
+   <div class="chips" role="radiogroup" aria-label="Note: view">
+     <label class="toggle"><input class="vh" type="radio" name="…" value="write" checked><span data-reserve="Write">Write</span></label> …
+   </div>   data-reserve (base) holds the words' 600 width, so a choice never widens when it is chosen. */
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
+.chips:has(> .toggle) {
+	gap: calc(var(--space-tight) / 2); padding: calc(var(--space-tight) / 2);
+	inline-size: fit-content; max-inline-size: 100%; box-sizing: border-box;
+	background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--radius-control);
+}
+/* On a shelf or the band the track is near the colour of the surface it stands on, and line is 1.05:1 on it. */
+:is(.shelf, .band) .chips:has(> .toggle) { box-shadow: inset 0 0 0 1px var(--line-inset); }
+/* A choice's place in the track is the track's gap: a form's stacked-label margin (fieldset label + label) stays out. */
+.chips > .toggle { margin: 0; }
+
+/* ---------- The choice: rest, hover, on and focus never look alike (F.7, F.28) ---------- */
+/* Rest: muted words on the track, no edge. Hover: the words go to ink and a line edge shows. On: the one chosen look
+   (R1.1), a raised tile: lifted surface, its edge, the tile shadow, ink words at 600. A pill that keeps `small` keeps
+   the chip type and padding: button.toggle (0,1,1) beats Button's :where(button, .button).small (0,1,0). */
 .toggle {
-	--toggle-pad-block: calc(var(--space-tight) - 1px); /* 1px edge + 3px + 16px line + 3px + 1px = 24px (target-min) */
-	--toggle-pad-inline: calc(3 * var(--pitch));
+	--toggle-pad-block: calc(var(--space-tight) + 1px); /* 1px edge + 5px + 16px line + 5px + 1px = 28px */
+	--toggle-pad-inline: calc(2.5 * var(--pitch));
 }
-/* button.toggle (0,1,1) beats Button's :where(button, .button).small and its hover (0,1,0): a pill that keeps `small`
-   keeps the chip type and padding, and Button's hover edge never reaches a pill. */
 .toggle, button.toggle {
-	display: inline-block; vertical-align: middle; /* inline, not flex: the ✓ and × flow with the words, a long label wraps */
+	display: inline-flex; align-items: center; justify-content: center; /* a label's radio is hidden, its words centred */
 	min-height: var(--target-min); padding: var(--toggle-pad-block) var(--toggle-pad-inline);
-	font-size: var(--font-size-chip); line-height: 1rem; font-weight: 400; text-align: start; text-decoration: none;
-	color: var(--ink); /* a live pill's words are ink; muted is the blocked look (D3.26) */
-	background: none; /* no fill, ever: a fill means a fact (tag) */
-	border: 1px solid var(--line-control); border-radius: var(--radius-pill); cursor: pointer;
+	font-size: var(--font-size-chip); line-height: 1rem; font-weight: 400; text-align: center; text-decoration: none;
+	color: var(--ink-muted); background: none; /* muted on sunken: 5.71 / 7.38:1 */
+	border: 1px solid transparent; border-radius: var(--radius-inset); cursor: pointer;
 }
-/* Hover: the edge goes to ink, 1px; the words already are. Never a fill. Only where the pointer hovers, so on touch a pill
-   just tapped off doesn't keep the hover look. A blocked toggle takes no hover; the :where keeps it at (0,2,0), so
-   the forced-colours on rule below still wins on a hovered on pill. */
 @media (hover: hover) {
-	.toggle:where(:not([aria-disabled='true'], :has(> input:disabled))):hover { border-color: var(--ink); }
+	.toggle:where(:not(:disabled, [aria-disabled='true'], :has(> input:disabled))):hover { color: var(--ink); border-color: var(--line); }
 }
-/* On: the one chosen look (R1.1). A 1px ink border plus a 1px inset ink ring = 2px (chosen-width), weight 600 and a
-   leading ✓ on the same ink words. Twice the hover edge, so hover never reads as on.
-   Three forms: aria-pressed buttons, .on, and a label wrapping a checked radio (choice). A current Stats board is a Tab, not a toggle. */
 .toggle:is(.on, [aria-pressed='true'], :has(> input:checked)) {
-	font-weight: 600; border-color: var(--line-chosen);
-	box-shadow: inset 0 0 0 calc(var(--chosen-width) - 1px) var(--line-chosen);
+	color: var(--ink); font-weight: 600;
+	background: var(--surface-lifted); border-color: var(--line); box-shadow: var(--shadow-tile);
 }
-/* Blocked (States, BlockedReason): aria-disabled on the toggle, a choice whose radio is disabled, or a pill in a region
-   that is inert while it saves (States rule 5: SelectionBar's Applying). The words step back to ink-muted (D3.26), the
-   line-control edge stays, no hover; an on toggle keeps its ✓, 600 and ink edge. Never faded (C.6). The reason is
-   BlockedReason's line under the .chips group. */
-.toggle:is([aria-disabled='true'], :has(> input:disabled), [inert], [inert] *) { color: var(--ink-muted); cursor: not-allowed; }
-/* The ✓ is always there, 0 wide when off, so the state stays in aria-pressed and screen readers skip the glyph. */
-.toggle::before {
-	content: '✓'; content: '✓' / '';
-	display: inline-block; vertical-align: top; overflow: hidden; max-width: 0; opacity: 0;
-}
-.toggle:is(.on, [aria-pressed='true'], :has(> input:checked))::before { max-width: 1em; opacity: 1; margin-inline-end: var(--space-tight); }
-/* Choice: the radio is visually hidden, so the pill draws its focus ring. */
+/* Blocked (States, BlockedReason): a disabled toggle, a choice whose radio is disabled, or a track that is inert while it
+   saves (SelectionBar's Applying). It takes no hover, and the chosen tile lands: still filled, no longer raised. Never
+   faded (C.6). The reason is BlockedReason's line under the track. */
+.toggle:is(:disabled, [aria-disabled='true'], :has(> input:disabled), [inert], [inert] *) { cursor: not-allowed; }
+.toggle:is(:disabled, [aria-disabled='true'], :has(> input:disabled), [inert], [inert] *):is(.on, [aria-pressed='true'], :has(> input:checked)) { box-shadow: none; }
+/* Choice: the radio is visually hidden, so the toggle draws its focus ring. */
 .toggle:has(> input:focus-visible) { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-width); }
 
-/* ---------- In a form a choice pill keeps its width, so a choice never moves its neighbours (D4.21) ---------- */
-/* <label class="toggle"><input class="vh" type="radio" …><span data-reserve="Morning">Morning</span></label>
-   The words stand in a span that reserves their 600 width (base's data-reserve: on the span, because a pill's ::after is
-   its coarse hit area). The ✓'s place (0.9em, the glyph's own width, and its 4px) is split between the two sides while
-   the pill is off, so the words are centred, and stands before them while it is on. 8px of padding and not 12: the ✓'s
-   place is padding already. */
-.toggle:has(> [data-reserve]) {
-	--toggle-pad-inline: var(--space-inline); --check: 0.9em;
-	display: inline-flex; justify-content: center; align-items: flex-start; gap: 0; text-align: center; /* a long label wraps beside its ✓ */
-}
-.toggle:has(> [data-reserve]):not(.on, [aria-pressed='true'], :has(> input:checked)) {
-	padding-inline: calc(var(--toggle-pad-inline) + (var(--check) + var(--space-tight)) / 2);
-}
-.toggle:has(> [data-reserve])::before { flex: none; min-width: 0; } /* a length, so it eases with the padding */
-.toggle:has(> [data-reserve]):is(.on, [aria-pressed='true'], :has(> input:checked))::before { min-width: var(--check); max-width: var(--check); }
+/* ---------- A toggle on its own (Select in a title line, Notes only): its own track of one ---------- */
+/* Out of a .chips it carries the track itself: sunken, its line edge, the control's radius, a track's 32px. On, it is
+   the tile. */
+:not(.chips) > .toggle { min-height: var(--control-md); background: var(--surface-sunken); border-color: var(--line); border-radius: var(--radius-control); }
+:not(.chips) > .toggle:is(.on, [aria-pressed='true']) { background: var(--surface-lifted); }
 
 /* ---------- Status tag: a fact, square, never pressable ---------- */
 /* Tags carry only the record's state (Archived, Hidden, Paused, Unused) plus the one strong daily item (F.25). */
@@ -79,50 +78,34 @@
 /* Count: done of total, or a plain total, on a group heading. Figures keep their width as the count changes. */
 .tag.count { font-variant-numeric: tabular-nums; }
 
-/* ---------- Coarse pointers: 32px pills, 44px hit areas that meet but never overlap ---------- */
+/* ---------- Coarse pointers: each choice is its own 44px target ---------- */
+/* In a track the choices are 2px apart, so a hit area can't reach past its box without covering its neighbour's: the
+   box itself is 44px, and the track 48. */
 @media (pointer: coarse) {
-	.chips { row-gap: calc(3 * var(--pitch)); } /* 32 + 12: two 6px hit-area overhangs meet in the gap */
-	.toggle, button.toggle {
-		--toggle-pad-block: calc(var(--space-inline) - 1px);
-		position: relative; min-height: var(--control-md);
-	}
-	/* ::after, not Button's touch area (Button leaves .toggle out): a pill's ::before is the ✓. inset counts from the padding edge, so the edge (1px, 2px
-	   when on under forced colours) is taken off too: the area is 44px tall and reaches 6px over and under the pill and
-	   4px to each side. */
-	.toggle::after {
-		content: ''; position: absolute;
-		inset: calc((var(--control-md) - var(--target-touch)) / 2 - var(--toggle-edge, 1px))
-			calc(-0.5 * var(--space-inline) - var(--toggle-edge, 1px));
-	}
+	.toggle { --toggle-pad-block: calc((var(--target-touch) - 1lh) / 2 - 1px); }
 }
 
-/* ---------- Motion: the ✓ slides in only when motion is welcome; otherwise it appears ---------- */
+/* ---------- Motion: the tile rises and the words turn only when motion is welcome; otherwise they change at once ---------- */
 @media (prefers-reduced-motion: no-preference) {
 	.toggle {
-		transition: border-color var(--duration-quick) var(--ease-standard), color var(--duration-quick) var(--ease-standard),
-			box-shadow var(--duration-quick) var(--ease-standard);
+		transition: color var(--duration-quick) var(--ease-standard), background-color var(--duration-quick) var(--ease-standard),
+			border-color var(--duration-quick) var(--ease-standard), box-shadow var(--duration-quick) var(--ease-standard);
 	}
-	.toggle::before {
-		transition: max-width var(--duration-quick) var(--ease-standard), margin var(--duration-quick) var(--ease-standard),
-			opacity var(--duration-quick) var(--ease-standard);
-	}
-	/* A reserved pill's padding gives up what the ✓ takes, on one clock, so its width holds all the way. */
-	.toggle:has(> [data-reserve]) { transition-property: border-color, color, box-shadow, padding; }
-	.toggle:has(> [data-reserve])::before { transition-property: max-width, min-width, margin, opacity; }
 }
 
 /* ---------- Forced colours: fills and box-shadow are dropped, so edges carry every state ---------- */
 @media (forced-colors: active) {
-	.toggle, button.toggle, .tag { border-color: CanvasText; }
-	/* On: a 2px Highlight border, padding 1px less so the box keeps its size. Focus stays the outset outline. */
+	.chips:has(> .toggle) { border: 1px solid CanvasText; } /* its inset edge is a shadow, which forced colours drop */
+	:not(.chips) > .toggle, .tag { border-color: CanvasText; }
+	/* On: a 2px Highlight edge, padding 1px less so the box keeps its size. Focus stays the outset outline. */
 	.toggle:is(.on, [aria-pressed='true'], :has(> input:checked)) {
-		--toggle-edge: var(--chosen-width);
 		border: var(--chosen-width) solid Highlight;
 		padding: calc(var(--toggle-pad-block) - 1px) calc(var(--toggle-pad-inline) - 1px);
 	}
 	.toggle:has(> input:focus-visible) { outline-color: Highlight; }
-	/* Blocked: words and edge GrayText; after the on rule, so an on toggle keeps its 2px edge, in GrayText. */
-	.toggle:is([aria-disabled='true'], :has(> input:disabled), [inert], [inert] *) { color: GrayText; border-color: GrayText; }
+	/* Blocked: words GrayText; after the on rule, so an on toggle keeps its 2px edge, in GrayText. */
+	.toggle:is(:disabled, [aria-disabled='true'], :has(> input:disabled), [inert], [inert] *) { color: GrayText; }
+	.toggle:is(:disabled, [aria-disabled='true'], :has(> input:disabled), [inert], [inert] *):is(.on, [aria-pressed='true'], :has(> input:checked)) { border-color: GrayText; }
 	/* Strong: no fill here, so it can't outshout the primary verb (which loses its fill too). A 2px edge and 600,
 	   padding 1px less so it stays 20px: one step above a neutral tag's 1px edge at 400. */
 	.tag.strong { border-width: var(--chosen-width); padding: 0 calc(1.5 * var(--pitch) - 1px); font-weight: 600; }

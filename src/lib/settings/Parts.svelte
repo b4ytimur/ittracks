@@ -134,7 +134,7 @@
 {/each}
 {#if presets.length && ranges.length < 4}
 	<div class="chips" role="group" aria-label="Ready parts of the day">
-		{#each presets as p (p.name)}<button type="button" class="toggle" aria-label="Add {p.name}, {p.start} to {p.end}" onclick={() => ((addedReady = p.name), onsave(withPart(ranges, p, dayStart), `Added ${p.name}, ${p.start} to ${p.end}. Rename it or change its times here.`, {}))}>+ {p.name} <span class="num">{hhmm(p)}</span></button>{/each}
+		{#each presets as p (p.name)}<button type="button" aria-label="Add {p.name}, {p.start} to {p.end}" onclick={() => ((addedReady = p.name), onsave(withPart(ranges, p, dayStart), `Added ${p.name}, ${p.start} to ${p.end}. Rename it or change its times here.`, {}))}>+ {p.name} <span class="num">{hhmm(p)}</span></button>{/each}
 	</div>
 {/if}
 <div><button type="button" onclick={add}>+ Part</button></div>

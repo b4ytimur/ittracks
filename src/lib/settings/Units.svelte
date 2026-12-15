@@ -185,7 +185,7 @@
 							<div class="field">
 								<span class="label" id="aw-{x.id}">{x.name} is also written as</span>
 								<div class="chips" role="group" aria-labelledby="aw-{x.id}">
-									{#each x.also as w (w)}<button type="button" class="toggle" aria-label="Take “{w}” off {x.name}" onclick={() => dropWord(k, x, w)}>{w} <span aria-hidden="true">×</span></button>{/each}
+									{#each x.also as w (w)}<button type="button" aria-label="Take “{w}” off {x.name}" onclick={() => dropWord(k, x, w)}>{w} <span aria-hidden="true">×</span></button>{/each}
 									<form class="l-cluster" onsubmit={(e) => (e.preventDefault(), addWord(k, x, e.currentTarget.querySelector('input')!))}>
 										<input
 											class="w-num"

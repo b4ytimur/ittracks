@@ -85,9 +85,12 @@
 	}
 </script>
 
-<div class="chips" role="group" aria-label={label} bind:this={chips}>
-	<button type="button" class="toggle" aria-pressed={!value} onclick={() => (value = null)}>None</button>
-	{#each all as a (a.id)}<button type="button" class="toggle" aria-pressed={value === a.id} onclick={() => (value = a.id)}>{icons && a.icon ? `${a.icon} ` : ''}{a.name}</button>{/each}
+<!-- The choices are one track; + New Area is a verb, so it stands after the track, not in it. -->
+<div class="l-cluster">
+	<div class="chips" role="group" aria-label={label} bind:this={chips}>
+		<button type="button" class="toggle" aria-pressed={!value} onclick={() => (value = null)}>None</button>
+		{#each all as a (a.id)}<button type="button" class="toggle" aria-pressed={value === a.id} onclick={() => (value = a.id)}>{icons && a.icon ? `${a.icon} ` : ''}{a.name}</button>{/each}
+	</div>
 	{#if !open}<button type="button" class="quiet" bind:this={opener} onclick={start}>+ New Area</button>{/if}
 </div>
 {#if open}
