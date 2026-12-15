@@ -70,8 +70,8 @@
 	{/if}
 	<Copy text={link} label="the link" />
 	<p class="meta">Opening it {what}. It answers with one line, such as “{ex('quickAnswer')}”. Signed in, <code>/q/&lt;habit&gt;</code> opens today's quick log, and <code>?go=1</code> logs “Same as last time” at once.</p>
-	<details>
-		<summary class="meta">iPhone: Shortcuts, Siri and NFC</summary>
+	<details class="disclosure">
+		<summary class="meta"><span class="chev" aria-hidden="true">›</span>iPhone: Shortcuts, Siri and NFC</summary>
 		<ol class="meta">
 			<li>In Shortcuts, make a new shortcut with <em>Get Contents of URL</em> and paste the link.</li>
 			<li>To be asked for the amount each time, add <em>Ask for Input</em> (Number) first, and put its answer in place of the value in the link.</li>
@@ -79,8 +79,8 @@
 			<li>Name it like you would say it (“{ex('linkName')}”) to use it with Siri. For a tag: Automation → NFC → run this shortcut.</li>
 		</ol>
 	</details>
-	<details>
-		<summary class="meta">Android, QR codes and scripts</summary>
+	<details class="disclosure">
+		<summary class="meta"><span class="chev" aria-hidden="true">›</span>Android, QR codes and scripts</summary>
 		<p class="meta">
 			An app such as HTTP Shortcuts or Tasker can call the link from a home screen button or an NFC tag. An NFC tag or QR code that just holds the link opens it in the browser, which logs and shows the result. Programs can also send a POST with the key in an <code>Authorization: Bearer</code> header instead of the link. Opening the same link twice within a few seconds logs once.
 		</p>

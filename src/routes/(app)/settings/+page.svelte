@@ -36,6 +36,7 @@
 	import { forgetRetired, hintsHeld, retireHint, seenHints } from '#lib/hints-client.svelte.ts';
 	import { exFill } from '#lib/turn.svelte.ts';
 	import Hint from '#lib/ui/Hint.svelte';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
 	import { isStill, setStill } from '#lib/ui/still.svelte.ts';
 	import TaskTypes from '#lib/settings/TaskTypes.svelte';
@@ -450,7 +451,7 @@
 		{#if data.habits.length}
 			<ul class="habits">
 				{#each data.habits as h (h.id)}
-					<li class="act-row"><span class="status-text">{h.name}</span><span class="l-cluster"><a class="quiet" href="/habits/{h.id}/template.json" download aria-label="Save {h.name} as a file">Save as a file</a><a class="quiet" href="/habits/{h.id}/share" aria-label="Share {h.name}">Share…</a></span></li>
+					<li class="act-row"><span class="status-text">{h.name}</span><span class="se-more"><MenuButton class="quiet glyph" label="More for {h.name}" menuLabel={h.name} items={[{ label: 'Save as a file', href: `/habits/${h.id}/template.json`, download: true }, { label: 'Share…', href: `/habits/${h.id}/share` }]} /></span></li>
 				{/each}
 			</ul>
 		{/if}

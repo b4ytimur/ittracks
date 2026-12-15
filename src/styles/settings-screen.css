@@ -33,4 +33,18 @@
 .se-unit .se-to { inline-size: 5.5rem; min-inline-size: 0; flex: none; }
 .se-eq { flex: 0 1 auto; min-inline-size: 0; }
 .se-del { justify-self: start; color: var(--ink-muted); }
+/* The end of a list (G.5, TS.10): EmptyState's ghost slot, shaped like the field rows it ends: 32 high on a field's corner,
+   the + on a field's text inset and its words 8 after. It adds a row or opens a form, so it points; one that takes a name in
+   place (AddSlot with onadd) shows the text cursor, as a list's slot does. Under a coarse pointer Button's rule gives it 44. */
+.ghost-slot.se-add {
+	min-height: var(--control-md); padding: 0 calc(var(--space-inline) - var(--edge));
+	border-radius: var(--radius-control); gap: var(--space-inline); cursor: pointer;
+}
+.ghost-slot.se-add > :first-child { width: auto; align-self: center; line-height: inherit; }
+:is(button.se-add.names, div.se-add) { cursor: text; }
+/* A row's acts: one quiet ⋯ at its end (G.5); its menu hangs from this box, at the row's end. Empty, it keeps the column. */
+.se-more { position: relative; display: inline-flex; flex: none; min-inline-size: var(--target-min); }
+/* In a StatusRow (a template, a copy, a member, a shortcut waiting off the menu) the row's tops align: the sentence's
+   first line sits 6 down in a 32 box, so the 24px ⋯ stands as far down, on that line. */
+.act-row > .se-more { margin-block-start: calc((var(--control-md) - 1.25rem) / 2); }
 .se-sec .su-body > button { justify-self: start; }

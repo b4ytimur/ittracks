@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Your Areas, kept where they stand whatever the lists are grouped by: press a name to rename it, its grip moves it,
-	// Colour and icon opens its swatches under it, Delete is the row's verb and the slot at the end adds one. Each change
+	// its ⋯ holds Colour and icon, which opens its swatches under it, and Delete; the slot at the end adds one. Each change
 	// is said in the band with Undo; what can't be saved stays as it was, and says why once: in the band with Retry when
 	// sending it again may work, else on the line.
 	import { tick } from 'svelte';
@@ -11,6 +11,8 @@
 	import { ex } from '#lib/turn.svelte.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import { keepFocus } from '#lib/ui/row-more.ts';
 	import { AREA_ICON_MAX, AREA_NAME_MAX, areaNameProblem, areaOp, areaRetry, areaUndo } from './areas';
 	import { iconFit } from './starts';
 
@@ -66,6 +68,8 @@
 		if (await send({ op: 'move', order: ids })) showToast(said, areaUndo({ op: 'move', order: before }));
 		order = null;
 	}
+	/** The row's ⋯, by its Area: Esc in the colours gives it the focus back. */
+	const moreOf = (id: string) => document.querySelector<HTMLElement>(`li[data-key="${CSS.escape(id)}"] > .card > .verb button[aria-haspopup="menu"]`);
 	/** Colour and icon open under the row, on the colour it has; again, they close. */
 	async function pick(a: Area) {
 		picking = picking === a.id ? null : a.id;
@@ -81,7 +85,7 @@
 		e.preventDefault();
 		const id = picking;
 		picking = null;
-		void tick().then(() => document.getElementById(`area-pick-${id}`)?.focus());
+		void tick().then(() => moreOf(id)?.focus());
 	}}
 />
 
@@ -92,8 +96,6 @@
 	rowCard
 	ariaLabel="Areas"
 	onmove={(_, ids, text) => (void move(ids, text), true)}
-	onremove={remove}
-	removeLabel="Delete"
 	onadd={add}
 	addLabel="New Area"
 	addPlaceholder={ex('area')}
@@ -103,8 +105,10 @@
 		<span class="name area-name"><span class="swatch" style:--c={a.color}></span>{#if a.icon}<span aria-hidden="true">{a.icon}</span>{/if}<InlineText value={a.name} editing label="Name of {a.name}" maxlength={AREA_NAME_MAX} onsave={(v) => change(a, { name: v })} /></span>
 		<p class="meta-line meta">{holds(a)}</p>
 	{/snippet}
+	{#snippet actions(a)}
+		<MenuButton class="quiet glyph" label="More for {a.name}" menuLabel={a.name} items={[{ label: 'Colour and icon', onselect: () => void pick(a) }, { label: 'Delete', onselect: () => void keepFocus(() => remove(a)) }]} />
+	{/snippet}
 	{#snippet lines(a)}
-		<div><button type="button" class="quiet" id="area-pick-{a.id}" aria-expanded={picking === a.id} onclick={() => pick(a)}>Colour and icon</button></div>
 		{#if picking === a.id}
 			<div class="l-stack colors-of" id="area-colors-{a.id}" role="group" aria-label="Colour and icon of {a.name}">
 				<div class="l-cluster">

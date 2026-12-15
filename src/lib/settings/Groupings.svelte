@@ -3,13 +3,18 @@
 	// A level's grip moves it, since its place is its strength; one that is off the list, kept for the Tasks that have
 	// it, can be put back. A grouping's grip moves it too: the first is where a member typed on a Task's page goes unless
 	// another is picked, so members that are in it only for being first are put in it by name as another takes its place.
+	// A member's ⋯ moves it to another grouping or removes it, a level's removes it, and the slots at the ends add a
+	// member, a level and a grouping.
 	import { ex, exList } from '#lib/turn.svelte.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import AddSlot from './AddSlot.svelte';
+	import { keepRowFocus } from './row-acts';
 	import { groupingsProblem, type Grouping, type GroupingLevel } from '#lib/groupings.ts';
 	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
 
@@ -39,7 +44,6 @@
 		});
 	});
 	let open = $state<Record<string, boolean>>({});
-	let adding = $state<Record<string, string>>({});
 
 	const membersOf = (g: Grouping) => tags.filter((t) => (groupings.some((x) => x.id === t.grouping) ? t.grouping : groupings[0].id) === g.id);
 	const tasks = (n: number) => `${n} ${n === 1 ? 'Task' : 'Tasks'}`;
@@ -77,7 +81,7 @@
 
 	function renameLevel(g: Grouping, l: GroupingLevel, name: string) {
 		const was = groupings.find((x) => x.id === g.id)?.levels.find((x) => x.id === l.id)?.name;
-		if (!name && was) return void (problem = `Not saved. ${was} needs a name; × takes it off the list.`);
+		if (!name && was) return void (problem = `Not saved. ${was} needs a name; Remove in its ⋯ takes it off the list.`);
 		save(editLevel(g.id, l.id, { name }), was ? `Renamed ${was} to ${name}.` : `Added the level ${name}.`);
 	}
 	function weigh(g: Grouping, l: GroupingLevel, box: HTMLInputElement) {
@@ -128,22 +132,33 @@
 		const newFirst = next[0].id !== groupings[0].id;
 		save(next, newFirst ? `${said} A member typed on a Task’s page goes to ${next[0].name} now, unless you pick another.` : said);
 	}
-	const addLevel = (g: Grouping) => (rows = edit(g.id, (x) => ({ ...x, levels: [...x.levels, { id: Math.max(0, ...x.levels.map((l) => l.id)) + 1, name: '', weight: 0 }] })));
-	function addGrouping() {
+	/** A new level, its name box focused. */
+	async function addLevel(g: Grouping) {
+		const id = Math.max(0, ...g.levels.map((l) => l.id)) + 1;
+		rows = edit(g.id, (x) => ({ ...x, levels: [...x.levels, { id, name: '', weight: 0 }] }));
+		await tick();
+		document.querySelector<HTMLInputElement>(`input[data-level="${g.id}-${id}"]`)?.focus();
+	}
+	async function addGrouping() {
 		const id = crypto.randomUUID();
 		rows = [...rows, { id, name: '', one: '', levels: [{ id: 1, name: 'main', weight: 1 }] }];
 		open[id] = true;
+		await tick();
+		document.getElementById(`gn-${id}`)?.focus();
 	}
+	/** A member's acts, in its ⋯: to another grouping, and away while no Task has it. */
+	const memberActs = (g: Grouping, t: (typeof tags)[number]) => [
+		...groupings.filter((x) => x.id !== g.id).map((x) => ({ label: `Move to ${x.name}`, onselect: () => void keepRowFocus(() => moveMember(t, x.id)) })),
+		...(t.levels.length ? [] : [{ label: 'Remove', onselect: () => void keepRowFocus(() => removeMember(g, t)) }])
+	];
 
 	/** What a member action says when it gets no answer. */
 	const UNREACHED = 'ittracks can’t be reached, so nothing changed. Try again.';
-	async function addMember(g: Grouping) {
-		const name = (adding[g.id] ?? '').trim();
-		if (!name) return;
+	async function addMember(g: Grouping, name: string) {
 		const r = await runAction<{ id: string }>('/settings?/addTag', { name, grouping: g.id });
-		if (!r.ok) return void (problem = r.error ?? `Not added: ${UNREACHED}`);
+		if (!r.ok) return ((problem = r.error ?? `Not added: ${UNREACHED}`), false);
 		retireHint('settings-groupings-start');
-		problem = adding[g.id] = '';
+		problem = '';
 		showToast(`Added ${name} to ${g.name}.`, undoWith('/settings?/removeTag', { id: r.data!.id }));
 		await refreshAll();
 	}
@@ -184,7 +199,14 @@
 			<div class="g-row">
 				{#if !isNew(g)}{@render gctx.grip?.()}{/if}
 				<div class="g-line">
-					<SaidLine id="grouping-{g.id}" label={g.name || 'New grouping'} words={words(g)} bind:open={() => !!open[g.id], (v) => (open[g.id] = v)}>
+					<SaidLine
+						id="grouping-{g.id}"
+						label={g.name || 'New grouping'}
+						words={words(g)}
+						bind:open={() => !!open[g.id], (v) => (open[g.id] = v)}
+						onremove={rows.length > 1 && !used(g) ? () => save(rows.filter((x) => x.id !== g.id).map((x) => $state.snapshot(x) as Grouping), `Deleted ${g.name || 'a grouping'}.`, g.id) : undefined}
+						removeLabel="Delete {g.name || 'it'}"
+					>
 						<div class="se-dates">
 							<div class="field"><label class="label" for="gn-{g.id}">Name</label><input id="gn-{g.id}" value={g.name} maxlength="40" placeholder="{exList('grouping')}…" onchange={(e) => save(edit(g.id, (x) => ({ ...x, name: e.currentTarget.value.trim() })), isNew(g) ? `Added ${e.currentTarget.value.trim()}.` : `Renamed ${g.name} to ${e.currentTarget.value.trim()}.`)} /></div>
 							<div class="field"><label class="label" for="go-{g.id}">One is called</label><input id="go-{g.id}" value={g.one} maxlength="40" placeholder={ex('groupingOne')} aria-describedby="goh-{g.id}" onchange={(e) => save(edit(g.id, (x) => ({ ...x, one: e.currentTarget.value.trim() })), `One of ${g.name} is called ${e.currentTarget.value.trim()}.`)} /></div>
@@ -195,19 +217,13 @@
 							<div class="field">
 								<span class="label">Members</span>
 								{#each membersOf(g) as t (t.id)}
+									{@const acts = memberActs(g, t)}
 									<div class="act-row">
 										<span class="status-text"><InlineText editing value={t.name} label="Name of {g.one || 'the member'}" maxlength={40} onsave={(v) => renameMember(t, v)} /> <span class="muted meta">· {t.levels.length ? tasks(t.levels.length) : 'no Task yet'}</span></span>
-										{#if groupings.length > 1}
-											<label class="vh" for="gm-{t.id}">Grouping of {t.name}</label>
-											<select id="gm-{t.id}" class="move" value={g.id} onchange={(e) => moveMember(t, e.currentTarget.value)}>{#each groupings as x (x.id)}<option value={x.id}>{x.name}</option>{/each}</select>
-										{/if}
-										{#if !t.levels.length}<button type="button" class="quiet glyph" aria-label="Remove {t.name}" onclick={() => removeMember(g, t)}>×</button>{/if}
+										{#if acts.length}<span class="se-more"><MenuButton class="quiet glyph" label="More for {t.name}" menuLabel={t.name} items={acts} /></span>{/if}
 									</div>
 								{/each}
-								<form class="se-unit" onsubmit={(e) => (e.preventDefault(), addMember(g))}>
-									<input bind:value={adding[g.id]} maxlength="40" placeholder="New {g.one || 'member'}, such as {ex('member', g.id)}" aria-label="New member of {g.name}" />
-									<button>+ Add</button>
-								</form>
+								<AddSlot label="Add {g.one ? `${/^[aeiou]/i.test(g.one) ? 'an' : 'a'} ${g.one}` : 'a member'}" placeholder="Such as {ex('member', g.id)}" maxlength={40} onadd={(name) => addMember(g, name)} />
 								<p class="field-hint meta">A Task gets members, each at a level, on its own page in the <a href="/library">Library</a>.</p>
 							</div>
 						{/if}
@@ -218,19 +234,16 @@
 								{#snippet row(l, ctx)}
 									<div class="se-unit level">
 										{@render ctx.grip?.()}
-										<input class="level-name" value={l.name} maxlength="30" placeholder={ex('levelName', `${g.id}-${l.id}`)} aria-label="Name of {l.name ? `the level ${l.name}` : 'the new level'}" onchange={(e) => renameLevel(g, l, e.currentTarget.value.trim())} />
+										<input class="level-name" data-level="{g.id}-{l.id}" value={l.name} maxlength="30" placeholder={ex('levelName', `${g.id}-${l.id}`)} aria-label="Name of {l.name ? `the level ${l.name}` : 'the new level'}" onchange={(e) => renameLevel(g, l, e.currentTarget.value.trim())} />
 										<span class="meta muted se-eq">counts</span><input class="num se-to" inputmode="decimal" value={l.weight} aria-label="{l.name || 'The new level'} counts" onchange={(e) => weigh(g, l, e.currentTarget)} />
-										{#if shown(g).length > 1 || !l.name}<button type="button" class="quiet glyph" aria-label="Remove {l.name || 'the new level'}" onclick={() => removeLevel(g, l)}>×</button>{/if}
+										{#if shown(g).length > 1 || !l.name}<span class="se-more"><MenuButton class="quiet glyph" label="More for {l.name || 'the new level'}" menuLabel={l.name || 'The new level'} items={[{ label: 'Remove', onselect: () => void keepRowFocus(() => removeLevel(g, l)) }]} /></span>{/if}
 									</div>
 								{/snippet}
 							</EditableList>
+							<AddSlot label="Add a level" onclick={() => addLevel(g)} />
 							{#if offLevels(g).length}
 								<p class="meta muted">Off, kept for the Tasks that have {offLevels(g).length === 1 ? 'it' : 'them'}: {#each offLevels(g) as l, i (l.id)}{i ? ', ' : ''}{l.name} <button type="button" class="link" aria-label="Put {l.name} back on the list" onclick={() => putBack(g, l)}>Put back</button>{/each}</p>
 							{/if}
-						</div>
-						<div class="l-cluster">
-							<button type="button" onclick={() => addLevel(g)}>+ Level</button>
-							{#if rows.length > 1 && !used(g)}<button type="button" class="quiet se-del" onclick={() => save(rows.filter((x) => x.id !== g.id).map((x) => $state.snapshot(x) as Grouping), `Deleted ${g.name || 'a grouping'}.`, g.id)}>Delete {g.name || 'it'}</button>{/if}
 						</div>
 						{#if rows.length > 1 && used(g)}<p class="meta muted">Tasks have its members, so it can't be deleted. Move them to another grouping first.</p>{/if}
 					</SaidLine>
@@ -240,7 +253,7 @@
 	</EditableList>
 </div>
 {#if groupings.length > 1}<p class="field-hint meta">Drag or tap a grouping’s ⠿ to reorder; a member typed on a Task’s page goes to the first, {groupings[0].name}.</p>{/if}
-<div><button type="button" onclick={addGrouping}>+ Grouping</button></div>
+<AddSlot label="Add a grouping" onclick={addGrouping} />
 
 <style>
 	/* A member's name and its count share a line: the rule is as wide as the name. */
@@ -255,10 +268,6 @@
 	}
 	p {
 		margin: 0;
-	}
-	.move {
-		width: auto;
-		max-width: 10rem;
 	}
 	/* A grouping's grip beside its line, on the line's first row. */
 	.g-row {

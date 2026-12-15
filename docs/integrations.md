@@ -6,7 +6,7 @@ Everything here lives in [Settings](settings.md), under **Other apps** and **Dat
 
 A key lets something other than the app use your account: a Shortcut, a quick-log link, an AI assistant or a backup script.
 
-1. Under **Settings → Keys**, press **+ Key** and give it a **Name** ("iPhone Shortcuts", "Claude").
+1. Under **Settings → Keys**, press **Add a key** and give it a **Name** ("iPhone Shortcuts", "Claude").
 2. Under **It may**, tick only the access it needs:
 
    | Access | Allows |

@@ -1,9 +1,10 @@
 <script lang="ts">
 	// Backups: how often, where and how many automatic copies, each saved as it is left, with Undo;
-	// then every copy in the folder, to download or (in the desktop app) to put back.
+	// then every copy in the folder, its ⋯ downloading it or (in the desktop app) putting it back.
 	import { refreshAll } from '$app/navigation';
 	import { BACKUP_EVERY, copyWords, KEEP_MAX, KEEP_MIN, localDay, nextBackup, type BackupPlan, type BackupState, type Copy } from '#lib/backups.ts';
 	import { runAction, showToast } from '#lib/toast.svelte.ts';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
 
 	let {
 		plan,
@@ -112,10 +113,7 @@
 	{#each copies as c (c.file)}
 		<div class="act-row">
 			<span class="status-text meta">{copyWords(c, today)}</span>
-			<span class="l-cluster">
-				<a class="quiet" href="/settings/copies/{c.file}" download aria-label="Download {c.file}">Download</a>
-				{#if shell}<button type="button" class="quiet" aria-label="Restore {c.file}" onclick={() => restore(c)}>Restore</button>{/if}
-			</span>
+			<span class="se-more"><MenuButton class="quiet glyph" label="More for {c.file}" menuLabel={c.file} items={[{ label: 'Download', href: `/settings/copies/${c.file}`, download: true }, ...(shell ? [{ label: 'Restore', onselect: () => void restore(c) }] : [])]} /></span>
 		</div>
 	{:else}
 		<p class="meta muted">No copies yet.</p>

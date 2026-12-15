@@ -1,10 +1,13 @@
 <script lang="ts">
 	// Your measures, each a line inside the line. A formula that doesn't read is not saved, and says
 	// why; one that names a field nobody has is, and says that it counts nothing until one does. Your fields are a press
-	// away under the formula, a new one can start from a ready one, and one off the list can be put back.
+	// away under the formula, a new one can start from a ready one, and one off the list can be put back. The slot at the
+	// end opens a new one.
 	import { ex } from '#lib/turn.svelte.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import { measureStarts } from './starts';
+	import AddSlot from './AddSlot.svelte';
+	import { tick } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { online } from '#lib/reachability.ts';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
@@ -91,9 +94,12 @@
 		if (kept === null) return void (problem[m.id] = 'Not deleted: ittracks can’t be reached, so it is still on your list. Try again.');
 		showToast(kept ? `${before.name} is off your list. ${kept === 1 ? '1 card that counts by it keeps it' : `${kept} cards that count by it keep it`}.` : `Deleted ${before.name}.`, () => put(before));
 	}
-	function add() {
+	/** A new measure, open on its name. */
+	async function add() {
 		fresh ??= { id: newId(), name: '', formula: '', per: 'set', combine: 'sum', unit: '', read: 'shown' };
 		open[fresh.id] = true;
+		await tick();
+		document.getElementById(`mn-${fresh?.id}`)?.focus();
 	}
 	/** Ready measures a new one can start from. */
 	const starts = $derived(measureStarts(measures, fields.map((f) => f.name)).slice(0, 6));
@@ -167,8 +173,8 @@
 					</div>
 				{/if}
 			</div>
-			<details>
-				<summary class="meta">How it reads fields, and where it shows</summary>
+			<details class="disclosure">
+				<summary class="meta"><span class="chev" aria-hidden="true">›</span>How it reads fields, and where it shows</summary>
 				<div class="l-stack more">
 					<div class="option-row">
 						<label class="check"><input type="checkbox" class="pick" checked={m.read === 'shown'} aria-describedby="mr-{m.id}" onchange={(e) => change(m, { read: e.currentTarget.checked ? 'shown' : 'logged' })} /> Convert first</label>
@@ -210,8 +216,8 @@
 					{/if}
 				</div>
 			</details>
-			<details>
-				<summary class="meta">Functions, and fields in the unit</summary>
+			<details class="disclosure">
+				<summary class="meta"><span class="chev" aria-hidden="true">›</span>Functions, and fields in the unit</summary>
 				<p class="meta">
 					Numbers, <code>+ - * / ^</code>, parentheses, and {#each Object.entries(FUNCTIONS) as [k, v], i (k)}{i ? ', ' : ''}<code>{k}()</code> ({v.charAt(0).toLowerCase() + v.slice(1)}){/each}. A missing value or a division by zero gives no number for that log, never a made-up 0.
 				</p>
@@ -220,7 +226,7 @@
 		</SaidLine>
 	{/each}
 </div>
-{#if !fresh}<div><button type="button" onclick={add}>+ Measure</button></div>{/if}
+{#if !fresh}<AddSlot label="Add a measure" onclick={add} />{/if}
 {#if offList.length}
 	<p class="meta muted">Off, kept for the cards that count by {offList.length === 1 ? 'it' : 'them'}: {#each offList as m, i (m.id)}{i ? ', ' : ''}{m.name} <button type="button" class="link" aria-label="Put {m.name} back on the list" onclick={async () => (await put({ ...$state.snapshot(m), off: undefined } as CustomMeasure)) && showToast(`${m.name} is on your list again.`, () => put($state.snapshot(m) as CustomMeasure))}>Put back</button>{/each}</p>
 	{#each offList as m (m.id)}{#if problem[m.id]}<p class="error meta" role="alert">{m.name} is still off the list. {problem[m.id]}</p>{/if}{/each}

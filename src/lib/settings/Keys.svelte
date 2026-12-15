@@ -1,10 +1,13 @@
 <script lang="ts">
-	// Keys: each a row, revoking asks (it can't be undone), and a new one is shown once, here.
+	// Keys: each a row, revoking asks (it can't be undone), and a new one is shown once, here. The slot at the end opens
+	// the new key's form in its place; Cancel closes it back to the slot.
 	import { exList } from '#lib/turn.svelte.ts';
 	import { refreshAll } from '$app/navigation';
 	import { deserialize } from '$app/forms';
 	import Ask from '#lib/ui/Ask.svelte';
 	import { runAction, showToast } from '#lib/toast.svelte.ts';
+	import { tick } from 'svelte';
+	import AddSlot from './AddSlot.svelte';
 	import Copy from './Copy.svelte';
 
 	let {
@@ -48,6 +51,13 @@
 		}
 		busy = false;
 	}
+	/** The form opens on its name; closed, the focus goes back to the slot. */
+	async function form(on: boolean) {
+		adding = on;
+		if (!on) problem = '';
+		await tick();
+		document.getElementById(on ? 'key-name' : 'key-add')?.focus();
+	}
 	async function revoke(k: { id: string; name: string }) {
 		const r = await runAction('/settings?/revokeKey', { id: k.id });
 		problem = r.ok ? '' : (r.error ?? 'Not revoked: ittracks can’t be reached, so the key still works. Try again.');
@@ -82,7 +92,8 @@
 	</ul>
 {/if}
 {#if adding}
-	<form class="se-form l-stack" onsubmit={make}>
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Esc from any of its controls closes it back to the slot) -->
+	<form class="se-form l-stack" aria-label="A new key" onsubmit={make} onkeydown={(e) => e.key === 'Escape' && (e.preventDefault(), form(false))}>
 		<div class="field"><label class="label" for="key-name">Name</label><input id="key-name" name="name" maxlength="60" placeholder="{exList('keyName')}…" required /></div>
 		<fieldset class="field-group l-stack" style="--gap: var(--space-inline)">
 			<legend class="label">It may</legend>
@@ -104,10 +115,10 @@
 			{/if}
 		</fieldset>
 		<p class="field-hint meta">For a Shortcut, Read and Log are enough. For an AI assistant, Read lets it analyse; add Log if it may log for you, and Notes only if it may read your notes and journal. Habits you marked private stay out of sight unless you tick Private habits. A key limited to some habits, or without private access while some habits are private, can't download an export.</p>
-		<div class="l-cluster"><button aria-disabled={busy}>Make the key</button><button type="button" class="quiet" onclick={() => ((adding = false), (problem = ''))}>Cancel</button></div>
+		<div class="l-cluster"><button aria-disabled={busy}>Make the key</button><button type="button" class="quiet" onclick={() => form(false)}>Cancel</button></div>
 	</form>
 {:else}
-	<div><button type="button" onclick={() => (adding = true)}>+ Key</button></div>
+	<AddSlot id="key-add" label="Add a key" onclick={() => form(true)} />
 {/if}
 
 <style>
