@@ -25,6 +25,7 @@
 	import Tour from '#lib/ui/Tour.svelte';
 	import { hintNow, type HintId } from '#lib/hints.ts';
 	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
+	import { ask } from '#lib/private/client.svelte.ts';
 	import { ex, exFill, turnNow } from '#lib/turn.svelte.ts';
 	import { pick } from '#lib/examples.ts';
 	import { EMPTY_TODAY_LINES } from '#lib/hints/start.ts';
@@ -747,12 +748,14 @@
 	type Item = (typeof data.build)[number];
 	const cueLine = (c: Item['cue']) =>
 		[c.after ? `after ${c.after}` : null, c.time ?? c.range, c.place].filter(Boolean).join(' · ');
-	/** A private habit while they are hidden (src/lib/server/withhold.ts lockedRow): its scramble, its time and Done. */
-	const isLocked = (item: Item) => 'locked' in item && item.locked === true;
+	/** A private habit while they are hidden, in any of Today's lists (src/lib/server/withhold.ts lockToday): its scramble and its one-press log. */
+	const isLocked = (item: object) => 'locked' in item && item.locked === true;
 	/** Private habits shown on this sign-in: their rows say Private. */
 	const privateShown = $derived(new Set(data.privacy?.ids));
 	/** What a control or a screen reader calls a row: a hidden private habit is "Private habit", never its scramble. */
-	const calledAs = (item: Item) => (isLocked(item) ? 'Private habit' : item.name);
+	const calledAs = (item: { name: string }) => (isLocked(item) ? 'Private habit' : item.name);
+	/** A hidden habit to break: whether it keeps a limit, so its ⋯ says Log one… (lockedBreakRow keeps only that). */
+	const limitedOf = (b: Breaking) => ('limited' in b ? b.limited : !!b.limit);
 	const meta = (item: Item, r = rankOf(item.habitId)) => {
 		const o = item.occurrence!;
 		const st = item.group ? groupNow(item).status : statusOf(o);
@@ -1198,16 +1201,28 @@
 	</EditableList>
 {/snippet}
 
+<!-- A private habit while they are hidden, in any of Today's lists: the lock, then its scramble in pixel type (app.css).
+     Where its row's name opens its page, so does this, which asks for the passcode first. -->
+{#snippet lockedName(item: { habitId: string; name: string }, link: boolean)}
+	{#if link}
+		<a class="name" href="/habits/{item.habitId}/chain" aria-label="Private habit"
+			><svg class="lock-mark" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg
+			>{item.name}</a
+		>
+	{:else}
+		<span class="name" role="img" aria-label="Private habit"
+			><svg class="lock-mark" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg
+			>{item.name}</span
+		>
+	{/if}
+{/snippet}
+
 {#snippet habitRow(item: Item)}
 	{@const o = item.occurrence!}
 	{@const st = item.group ? groupNow(item).status : statusOf(o)}
 	{@const done = ended(item)}
 	{#if isLocked(item)}
-		<!-- Hidden: the lock, then its scramble in pixel type (app.css); its page asks for the passcode first. -->
-		<a class="name" href="/habits/{item.habitId}/chain" aria-label="Private habit"
-			><svg class="lock-mark" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg
-			>{item.name}</a
-		>
+		{@render lockedName(item, true)}
 	{:else}
 		<a class="name" href="/habits/{item.habitId}/chain">{item.name}</a>
 	{/if}
@@ -1330,165 +1345,174 @@
 
 {#snippet breakingSection()}
 	<Hint id="log-resisted" when={sideHint === 'log-resisted'} />
-	<EditableList items={breakingShown} key={(b) => b.habitId} label={(b) => b.name} rowCard ariaLabel={limiting ? 'Limits' : 'Breaking'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
+	<EditableList items={breakingShown} key={(b) => b.habitId} label={calledAs} rowCard ariaLabel={limiting ? 'Limits' : 'Breaking'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(b)}
-			<a class="name" href="/habits/{b.habitId}/chain">{b.name}</a>
-			{@render fold1(b.habitId, b.name, breakLines(b).some((l) => view.hide.includes(l.k)))}
-			<p class="meta-line">
-				{[
-					b.limit ? `${b.limit.used} of ${b.limit.max} ${b.limit.period === 'week' ? (data.past ? 'that week' : 'this week') : data.past ? 'that day' : 'today'}` : null,
-					`${plural(b.days, b.limit?.period === 'week' ? 'week' : 'day')}${b.limit ? ' within limit' : ''}`,
-					b.limit || rankOf(b.habitId) < 3 ? null : `longest ${plural(b.longest, 'day')}`,
-					b.slippedToday && !b.limit ? `${b.slippedToday} ${data.past ? 'that day' : 'today'}` : null,
-					b.resistedThisWeek ? `resisted ${b.resistedThisWeek}× ${data.past ? 'that week' : 'this week'}` : null
-				]
-					.filter(Boolean)
-					.join(' · ')}
-			</p>
+			{#if isLocked(b)}
+				<!-- Hidden: its scramble and Resisted, nothing of its days, slips or limit (withhold.ts lockedBreakRow). -->
+				{@render lockedName(b, true)}
+				<p class="meta-line">Private</p>
+			{:else}
+				<a class="name" href="/habits/{b.habitId}/chain">{b.name}</a>
+				{@render fold1(b.habitId, b.name, breakLines(b).some((l) => view.hide.includes(l.k)))}
+				<p class="meta-line">
+					{[
+						b.limit ? `${b.limit.used} of ${b.limit.max} ${b.limit.period === 'week' ? (data.past ? 'that week' : 'this week') : data.past ? 'that day' : 'today'}` : null,
+						`${plural(b.days, b.limit?.period === 'week' ? 'week' : 'day')}${b.limit ? ' within limit' : ''}`,
+						b.limit || rankOf(b.habitId) < 3 ? null : `longest ${plural(b.longest, 'day')}`,
+						b.slippedToday && !b.limit ? `${b.slippedToday} ${data.past ? 'that day' : 'today'}` : null,
+						b.resistedThisWeek ? `resisted ${b.resistedThisWeek}× ${data.past ? 'that week' : 'this week'}` : null
+					]
+						.filter(Boolean)
+						.join(' · ')}
+				</p>
+			{/if}
 		{/snippet}
 		{#snippet lines(b)}
-			{@const kinds = breakLines(b)}
-			{@const open = opened.has(b.habitId)}
-			{#if b.limit && b.limit.used > b.limit.max}<p class="row-line warn meta">Over the limit.</p>{/if}
-			{#if b.limit?.next && rankOf(b.habitId) >= 2}<p class="row-line meta">{b.limit.next.max} from {shortDate(b.limit.next.date)}</p>{/if}
-			{#if open && kinds.length}
-				<!-- Open: its plan, reframe line and identities, each with Hide or Show (a hidden one struck), as a habit's open row. -->
-				<div class="row-line open-lines">
-					{#each kinds as l (l.k)}
-						{@const off = view.hide.includes(l.k)}
-						<p class="meta" class:line-off={off}>
-							<span>{l.text}</span><button type="button" class="quiet" aria-label="{off ? 'Show' : 'Hide'} {LINE_SAID[l.k]} in this view" onclick={() => flipLine(l.k)}>{off ? 'Show' : 'Hide'}</button>
-						</p>
-					{/each}
-				</div>
-			{:else}
-				{#each kinds.filter((l) => l.k !== 'identities' && l.k !== 'reward' && shows(b.habitId, l.k)) as l (l.k)}<p class="row-line meta">{l.text}</p>{/each}
-				<!-- What slips cost goes with the Cost feature, not Rewards: only the view's jars and savings hide it. -->
-				{#if costLine(b) && !view.hide.includes('reward') && rankOf(b.habitId) >= 3}<p class="row-line meta">{costLine(b)}</p>{/if}
-			{/if}
-			{#if form?.habit === b.habitId && form?.error}<p class="row-line error meta">{form.error}</p>{/if}
-			{#if b.top.length && rankOf(b.habitId) >= 3}<p class="row-line meta">Most slips: {b.top.slice(0, 2).map(triggerLine).join(' · ')}</p>{/if}
-			{#if !open && b.identities.length && shows(b.habitId, 'identities')}<p class="row-line meta">{b.identities.join(' · ')}</p>{/if}
-			{#if listOpen === b.habitId}
-				{@const day = breakDay(b.habitId)}
-				<!-- The day's slips and resisted cravings, from ⋯: each changed or removed where it stands, with Undo. -->
-				<div class="row-line open-lines" role="group" aria-label="{b.name}, {data.past ? 'that day' : 'today'}">
-					{#each day.slips as sl (sl.id)}
-						<p class="meta">
-							<span>{b.limit ? 'Logged' : 'Slip'}: {slipText(sl)}</span>
-							<span class="l-cluster"
-								><button type="button" class="quiet" aria-label="Change the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => openSlip(b, sl)}>Change</button
-								><button type="button" class="quiet" aria-label="Remove the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => dropSlip(b, sl)}>Remove</button></span
-							>
-						</p>
-					{/each}
-					{#each day.cravings as c (c.id)}
-						<p class="meta">
-							<span>Resisted{c.time ? ` at ${c.time}` : ''}</span>
-							<button type="button" class="quiet" aria-label="Remove the craving resisted{c.time ? ` at ${c.time}` : ''} for {b.name}" onclick={() => dropCraving(b, c)}>Remove</button>
-						</p>
-					{/each}
-					{#if !day.slips.length && !day.cravings.length}<p class="meta"><span>Nothing logged {data.past ? 'that day' : 'today'} any more.</span></p>{/if}
-				</div>
-			{/if}
-			{#if earlierOpen === b.habitId}
-				<!-- An urge let pass a while ago: when it was, on the day shown or another. -->
-				<div class="row-line">
-					<form method="POST" action="?/craving" class="stack slip" use:enhance={resisted(b.name, b.habitId)}>
-						<input type="hidden" name="habit" value={b.habitId} />
-						<div class="row">
-							<label class="grow">Date <input name="date" type="date" value={data.today} min={b.startDate} max={data.now} required /></label>
-							<label>Time <input class="w-time" name="time" type="time" /></label>
-						</div>
-						<div class="l-cluster">
-							<button>Count it as resisted</button>
-							<button type="button" class="quiet" onclick={() => closeEarlier(b.habitId)}>Close</button>
-						</div>
-					</form>
-				</div>
-			{/if}
-			{#if slipOpen === b.habitId}
-				{@const day = breakDay(b.habitId)}
-				<div class="row-line">
-					{#key slipEdit?.id}
-						<form
-							method="POST"
-							action="?/slip"
-							class="stack slip"
-							use:enhance={({ formData }) => {
-								// Something past Count, Date and Time filled in: the hint about them has done its work.
-								const told = ['place', 'withWhom', 'feeling', 'notes'].some((k) => String(formData.get(k) ?? '').trim());
-								return async ({ result, update }) => {
-									if (result.type === 'success') closeSlip();
-									await update({ reset: false });
-									// After the update, which puts focus on the page: it waits on the row's name.
-									if (result.type === 'success') await keepFocus(nameOf(b.habitId));
-									if (result.type !== 'success' || !result.data?.slipped) return;
-									retireHint('log-resisted');
-									if (told) retireHint('log-slip-details');
-									const sl = result.data.slipped as { id: string; habit: string };
-									const was = result.data.replaced as Record<string, unknown> | undefined;
-									if (was) showToast(`Changed a ${b.limit ? 'log' : 'slip'} of ${sl.habit}.`, undoWith('/?/reslip', { slip: JSON.stringify(was), drop: sl.id }));
-									else showToast(b.limit ? `Logged one for ${sl.habit}.` : `Slip logged for ${sl.habit}.`, undoWith('/?/unslip', { id: sl.id }));
-								};
-							}}
-						>
-							<Hint id="log-slip-details" when={sideHint === 'log-slip-details'} />
-							{#if b.slipMeans}<p class="meta muted">Counts as {b.limit ? 'one' : 'a slip'}: {b.slipMeans}</p>{/if}
+			{#if !isLocked(b)}
+				{@const kinds = breakLines(b)}
+				{@const open = opened.has(b.habitId)}
+				{#if b.limit && b.limit.used > b.limit.max}<p class="row-line warn meta">Over the limit.</p>{/if}
+				{#if b.limit?.next && rankOf(b.habitId) >= 2}<p class="row-line meta">{b.limit.next.max} from {shortDate(b.limit.next.date)}</p>{/if}
+				{#if open && kinds.length}
+					<!-- Open: its plan, reframe line and identities, each with Hide or Show (a hidden one struck), as a habit's open row. -->
+					<div class="row-line open-lines">
+						{#each kinds as l (l.k)}
+							{@const off = view.hide.includes(l.k)}
+							<p class="meta" class:line-off={off}>
+								<span>{l.text}</span><button type="button" class="quiet" aria-label="{off ? 'Show' : 'Hide'} {LINE_SAID[l.k]} in this view" onclick={() => flipLine(l.k)}>{off ? 'Show' : 'Hide'}</button>
+							</p>
+						{/each}
+					</div>
+				{:else}
+					{#each kinds.filter((l) => l.k !== 'identities' && l.k !== 'reward' && shows(b.habitId, l.k)) as l (l.k)}<p class="row-line meta">{l.text}</p>{/each}
+					<!-- What slips cost goes with the Cost feature, not Rewards: only the view's jars and savings hide it. -->
+					{#if costLine(b) && !view.hide.includes('reward') && rankOf(b.habitId) >= 3}<p class="row-line meta">{costLine(b)}</p>{/if}
+				{/if}
+				{#if form?.habit === b.habitId && form?.error}<p class="row-line error meta">{form.error}</p>{/if}
+				{#if b.top.length && rankOf(b.habitId) >= 3}<p class="row-line meta">Most slips: {b.top.slice(0, 2).map(triggerLine).join(' · ')}</p>{/if}
+				{#if !open && b.identities.length && shows(b.habitId, 'identities')}<p class="row-line meta">{b.identities.join(' · ')}</p>{/if}
+				{#if listOpen === b.habitId}
+					{@const day = breakDay(b.habitId)}
+					<!-- The day's slips and resisted cravings, from ⋯: each changed or removed where it stands, with Undo. -->
+					<div class="row-line open-lines" role="group" aria-label="{b.name}, {data.past ? 'that day' : 'today'}">
+						{#each day.slips as sl (sl.id)}
+							<p class="meta">
+								<span>{b.limit ? 'Logged' : 'Slip'}: {slipText(sl)}</span>
+								<span class="l-cluster"
+									><button type="button" class="quiet" aria-label="Change the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => openSlip(b, sl)}>Change</button
+									><button type="button" class="quiet" aria-label="Remove the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => dropSlip(b, sl)}>Remove</button></span
+								>
+							</p>
+						{/each}
+						{#each day.cravings as c (c.id)}
+							<p class="meta">
+								<span>Resisted{c.time ? ` at ${c.time}` : ''}</span>
+								<button type="button" class="quiet" aria-label="Remove the craving resisted{c.time ? ` at ${c.time}` : ''} for {b.name}" onclick={() => dropCraving(b, c)}>Remove</button>
+							</p>
+						{/each}
+						{#if !day.slips.length && !day.cravings.length}<p class="meta"><span>Nothing logged {data.past ? 'that day' : 'today'} any more.</span></p>{/if}
+					</div>
+				{/if}
+				{#if earlierOpen === b.habitId}
+					<!-- An urge let pass a while ago: when it was, on the day shown or another. -->
+					<div class="row-line">
+						<form method="POST" action="?/craving" class="stack slip" use:enhance={resisted(b.name, b.habitId)}>
 							<input type="hidden" name="habit" value={b.habitId} />
-							{#if slipEdit}<input type="hidden" name="replaces" value={slipEdit.id} />{/if}
 							<div class="row">
-								<label>Count <input class="w-num" name="count" type="number" min="1" max="1000" step="1" value={slipEdit?.count ?? 1} required /></label>
-								<label class="grow">Date <input name="date" type="date" bind:value={slipDate} min={b.startDate} max={data.now} required /></label>
-								<label>Time <input class="w-time" name="time" type="time" value={slipEdit ? (slipEdit.time ?? '') : data.past ? '' : nowTime()} /></label>
+								<label class="grow">Date <input name="date" type="date" value={data.today} min={b.startDate} max={data.now} required /></label>
+								<label>Time <input class="w-time" name="time" type="time" /></label>
 							</div>
-							<!-- The two days a slip is most often logged for, one press each. -->
-							<div class="chips" role="group" aria-label="Date of the {b.limit ? 'log' : 'slip'}">
-								{#each [[data.now, 'Today'], [addDays(data.now, -1), 'Yesterday']] as [d, word] (d)}
-									{#if d >= b.startDate}<button type="button" class="toggle" aria-pressed={slipDate === d} onclick={() => (slipDate = d)}>{word}</button>{/if}
-								{/each}
-							</div>
-							<div>
-								<input type="hidden" name="feeling" value={feeling} />
-								{#if b.triggers.length}
-									<span class="muted meta">How were you feeling? (optional)</span>
-									<div class="chips">
-										{#each b.triggers as t (t.id)}
-											<button type="button" class="toggle" aria-pressed={feeling === t.id} onclick={() => (feeling = feeling === t.id ? '' : t.id)}>{t.name}</button>
-										{/each}
-									</div>
-								{:else}
-									<p class="muted meta">No feelings to pick yet. <a href="/habits/{b.habitId}#line-feelings">Add feelings to {b.name}</a> to see which ones come up most.</p>
-								{/if}
-							</div>
-							<div class="row">
-								<label class="grow">Where <input name="place" list="places-{b.habitId}" value={slipEdit?.place ?? ''} placeholder="Such as {ex('slipPlace', b.habitId).toLowerCase()}" /></label>
-								<label class="grow">With <input name="withWhom" list="with-{b.habitId}" value={slipEdit?.withWhom ?? ''} placeholder="Such as {ex('slipWith', b.habitId)}" /></label>
-							</div>
-							<datalist id="places-{b.habitId}">
-								{#each b.places as p (p)}<option value={p}></option>{/each}
-							</datalist>
-							<datalist id="with-{b.habitId}">
-								{#each day.with as w (w)}<option value={w}></option>{/each}
-							</datalist>
-							{#if slipNote}
-								<NoteBox name="notes" label="Note" rows={2} value={slipEdit?.notes ?? ''} placeholder="{ex('slipNote', b.habitId)} Markdown works." />
-							{/if}
 							<div class="l-cluster">
-								<button>{slipEdit ? 'Save the change' : b.limit ? 'Log' : 'Log slip'}</button>
-								{#if !slipNote}<button type="button" class="quiet" onclick={() => (slipNote = true)}>Add a note</button>{/if}
-								<button type="button" class="quiet" onclick={() => closeSlip(b.habitId)}>Close</button>
+								<button>Count it as resisted</button>
+								<button type="button" class="quiet" onclick={() => closeEarlier(b.habitId)}>Close</button>
 							</div>
 						</form>
-					{/key}
-				</div>
+					</div>
+				{/if}
+				{#if slipOpen === b.habitId}
+					{@const day = breakDay(b.habitId)}
+					<div class="row-line">
+						{#key slipEdit?.id}
+							<form
+								method="POST"
+								action="?/slip"
+								class="stack slip"
+								use:enhance={({ formData }) => {
+									// Something past Count, Date and Time filled in: the hint about them has done its work.
+									const told = ['place', 'withWhom', 'feeling', 'notes'].some((k) => String(formData.get(k) ?? '').trim());
+									return async ({ result, update }) => {
+										if (result.type === 'success') closeSlip();
+										await update({ reset: false });
+										// After the update, which puts focus on the page: it waits on the row's name.
+										if (result.type === 'success') await keepFocus(nameOf(b.habitId));
+										if (result.type !== 'success' || !result.data?.slipped) return;
+										retireHint('log-resisted');
+										if (told) retireHint('log-slip-details');
+										const sl = result.data.slipped as { id: string; habit: string };
+										const was = result.data.replaced as Record<string, unknown> | undefined;
+										if (was) showToast(`Changed a ${b.limit ? 'log' : 'slip'} of ${sl.habit}.`, undoWith('/?/reslip', { slip: JSON.stringify(was), drop: sl.id }));
+										else showToast(b.limit ? `Logged one for ${sl.habit}.` : `Slip logged for ${sl.habit}.`, undoWith('/?/unslip', { id: sl.id }));
+									};
+								}}
+							>
+								<Hint id="log-slip-details" when={sideHint === 'log-slip-details'} />
+								{#if b.slipMeans}<p class="meta muted">Counts as {b.limit ? 'one' : 'a slip'}: {b.slipMeans}</p>{/if}
+								<input type="hidden" name="habit" value={b.habitId} />
+								{#if slipEdit}<input type="hidden" name="replaces" value={slipEdit.id} />{/if}
+								<div class="row">
+									<label>Count <input class="w-num" name="count" type="number" min="1" max="1000" step="1" value={slipEdit?.count ?? 1} required /></label>
+									<label class="grow">Date <input name="date" type="date" bind:value={slipDate} min={b.startDate} max={data.now} required /></label>
+									<label>Time <input class="w-time" name="time" type="time" value={slipEdit ? (slipEdit.time ?? '') : data.past ? '' : nowTime()} /></label>
+								</div>
+								<!-- The two days a slip is most often logged for, one press each. -->
+								<div class="chips" role="group" aria-label="Date of the {b.limit ? 'log' : 'slip'}">
+									{#each [[data.now, 'Today'], [addDays(data.now, -1), 'Yesterday']] as [d, word] (d)}
+										{#if d >= b.startDate}<button type="button" class="toggle" aria-pressed={slipDate === d} onclick={() => (slipDate = d)}>{word}</button>{/if}
+									{/each}
+								</div>
+								<div>
+									<input type="hidden" name="feeling" value={feeling} />
+									{#if b.triggers.length}
+										<span class="muted meta">How were you feeling? (optional)</span>
+										<div class="chips">
+											{#each b.triggers as t (t.id)}
+												<button type="button" class="toggle" aria-pressed={feeling === t.id} onclick={() => (feeling = feeling === t.id ? '' : t.id)}>{t.name}</button>
+											{/each}
+										</div>
+									{:else}
+										<p class="muted meta">No feelings to pick yet. <a href="/habits/{b.habitId}#line-feelings">Add feelings to {b.name}</a> to see which ones come up most.</p>
+									{/if}
+								</div>
+								<div class="row">
+									<label class="grow">Where <input name="place" list="places-{b.habitId}" value={slipEdit?.place ?? ''} placeholder="Such as {ex('slipPlace', b.habitId).toLowerCase()}" /></label>
+									<label class="grow">With <input name="withWhom" list="with-{b.habitId}" value={slipEdit?.withWhom ?? ''} placeholder="Such as {ex('slipWith', b.habitId)}" /></label>
+								</div>
+								<datalist id="places-{b.habitId}">
+									{#each b.places as p (p)}<option value={p}></option>{/each}
+								</datalist>
+								<datalist id="with-{b.habitId}">
+									{#each day.with as w (w)}<option value={w}></option>{/each}
+								</datalist>
+								{#if slipNote}
+									<NoteBox name="notes" label="Note" rows={2} value={slipEdit?.notes ?? ''} placeholder="{ex('slipNote', b.habitId)} Markdown works." />
+								{/if}
+								<div class="l-cluster">
+									<button>{slipEdit ? 'Save the change' : b.limit ? 'Log' : 'Log slip'}</button>
+									{#if !slipNote}<button type="button" class="quiet" onclick={() => (slipNote = true)}>Add a note</button>{/if}
+									<button type="button" class="quiet" onclick={() => closeSlip(b.habitId)}>Close</button>
+								</div>
+							</form>
+						{/key}
+					</div>
+				{/if}
 			{/if}
 		{/snippet}
 		{#snippet actions(b)}
+			<!-- Hidden: Resisted counts at once; a slip asks for the passcode under the title first, then logs as usual. -->
 			<LogControl
-				name={b.name}
+				name={calledAs(b)}
 				act={{ label: 'Resisted', action: '?/craving', fields: { habit: b.habitId, ...(data.past ? { date: data.today } : {}) }, submit: resisted(b.name, b.habitId) }}
-				ways={breakWays(b)}
+				ways={isLocked(b) ? [{ label: limitedOf(b) ? 'Log one…' : 'Log a slip…', onselect: () => void (ask.open = true) }] : breakWays(b)}
 			/>
 		{/snippet}
 	</EditableList>
@@ -1518,28 +1542,38 @@
 {/snippet}
 
 {#snippet pausedSection()}
-	<EditableList class="floats-low" items={pausedShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Paused" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
+	<EditableList class="floats-low" items={pausedShown} key={(x) => x.habitId} label={calledAs} rowCard ariaLabel="Paused" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
-			<span class="name">{item.name}</span>
-			<p class="meta-line">Paused until {shortDate(item.pausedUntil!)}. Streak is safe.</p>
+			{#if isLocked(item)}
+				{@render lockedName(item, false)}
+				<p class="meta-line">Paused until {shortDate(item.pausedUntil!)} · Private</p>
+			{:else}
+				<span class="name">{item.name}</span>
+				<p class="meta-line">Paused until {shortDate(item.pausedUntil!)}. Streak is safe.</p>
+			{/if}
 		{/snippet}
 		{#snippet actions(item)}
 			{#if data.past && !locked && !item.group}{@render openOn(item, 'log-extra')}{/if}
-			<a class="quiet" href="/habits/{item.habitId}#pause" aria-label="Change the pause of {item.name}">Change</a>
+			<a class="quiet" href="/habits/{item.habitId}#pause" aria-label="Change the pause of {calledAs(item)}">Change</a>
 		{/snippet}
 	</EditableList>
 {/snippet}
 
 {#snippet trackingSection()}
 	<Hint id="log-tracker" when={sideHint === 'log-tracker'} />
-	<EditableList items={trackingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Tracking" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
+	<EditableList items={trackingShown} key={(x) => x.habitId} label={calledAs} rowCard ariaLabel="Tracking" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
-			<span class="name">{item.name}</span>
-			{@render fold1(item.habitId, item.name, true)}
-			{#if headlineOf(item, true)}<p class="meta-line">{headlineOf(item, true)}</p>{/if}
+			{#if isLocked(item)}
+				{@render lockedName(item, false)}
+				<p class="meta-line">Private</p>
+			{:else}
+				<span class="name">{item.name}</span>
+				{@render fold1(item.habitId, item.name, true)}
+				{#if headlineOf(item, true)}<p class="meta-line">{headlineOf(item, true)}</p>{/if}
+			{/if}
 		{/snippet}
 		{#snippet lines(item)}
-			{#if opened.has(item.habitId)}<div class="row-line open-lines">{@render numberWord(item, true)}</div>{/if}
+			{#if opened.has(item.habitId) && !isLocked(item)}<div class="row-line open-lines">{@render numberWord(item, true)}</div>{/if}
 		{/snippet}
 		{#snippet actions(item)}
 			{#if !locked}{@render openOn(item, 'log-tracker')}{/if}
@@ -1549,10 +1583,15 @@
 
 {#snippet restingSection()}
 	<Hint id="log-extra" when={sideHint === 'log-extra'} />
-	<EditableList class="floats-low" items={restingShown} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel={data.past ? 'Not logged that day' : 'Not due today'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
+	<EditableList class="floats-low" items={restingShown} key={(x) => x.habitId} label={calledAs} rowCard ariaLabel={data.past ? 'Not logged that day' : 'Not due today'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
-			<span class="name">{item.name}</span>
-			{#if item.nextDue || item.ended || item.streak}<p class="meta-line">{[item.nextDue ? `Due ${dueWhen(item.nextDue)}${item.nextVariant ? `: ${item.nextVariant}` : ''}` : item.ended ? `Ended ${dueWhen(item.ended)}` : '', item.streak].filter(Boolean).join(' · ')}</p>{/if}
+			{#if isLocked(item)}
+				{@render lockedName(item, false)}
+				<p class="meta-line">Private</p>
+			{:else}
+				<span class="name">{item.name}</span>
+				{#if item.nextDue || item.ended || item.streak}<p class="meta-line">{[item.nextDue ? `Due ${dueWhen(item.nextDue)}${item.nextVariant ? `: ${item.nextVariant}` : ''}` : item.ended ? `Ended ${dueWhen(item.ended)}` : '', item.streak].filter(Boolean).join(' · ')}</p>{/if}
+			{/if}
 		{/snippet}
 		{#snippet actions(item)}
 			{#if !data.past && item.earlyVariant}
@@ -1570,31 +1609,32 @@
 
 <!-- A habit's log on a day it has none (a tracker's, or a day it wasn't due): Done when there is nothing to fill in, else
      Log, which opens the full log; its Variants behind ⋯ when it has several, each with Done or Log by what it holds. -->
-{#snippet openOn(item: { habitId: string; name: string }, hint: 'log-extra' | 'log-tracker')}
+{#snippet openOn(item: { habitId: string; name: string; locked?: boolean; plain?: boolean }, hint: 'log-extra' | 'log-tracker')}
 	{@const vs = data.variants?.[item.habitId] ?? []}
-	{@const plain = !!data.plain?.includes(item.habitId)}
+	<!-- A hidden one says what its own row keeps (withhold.ts lockToday): its Variants and what it holds aren't sent. -->
+	{@const plain = isLocked(item) ? !!item.plain : !!data.plain?.includes(item.habitId)}
 	{@const fields = { habit: item.habitId, date: data.today }}
 	<!-- A day it isn't due says so on the button, so a stray tap on a weekly shot doesn't read as the usual Done. -->
 	{@const verb = plain ? (hint === 'log-extra' ? 'Done anyway' : 'Done') : 'Log'}
 	<LogControl
-		name="{item.name}{data.past ? `, ${dayName(data.today, { weekday: 'long', day: 'numeric', month: 'short' })}` : ''}"
+		name="{calledAs(item)}{data.past ? `, ${dayName(data.today, { weekday: 'long', day: 'numeric', month: 'short' })}` : ''}"
 		act={{ label: verb, action: '?/open', fields: plain ? { ...fields, done: '1' } : fields, submit: openSubmit(item.name, plain, hint) }}
 		ways={vs.map((v) => ({ label: `${v.slotted ? 'Log' : 'Done'}: ${v.name}`, action: '?/open', fields: { ...fields, variant: v.id, ...(v.slotted ? {} : { done: '1' }) }, submit: openSubmit(item.name, !v.slotted, hint) }))}
 	/>
 {/snippet}
 
 {#snippet laterSection()}
-	<EditableList class="floats-low" items={data.later} key={(x) => x.habitId} label={(x) => x.name} rowCard ariaLabel="Started later">
+	<EditableList class="floats-low" items={data.later} key={(x) => x.habitId} label={calledAs} rowCard ariaLabel="Started later">
 		{#snippet row(item)}
-			<span class="name">{item.name}</span>
-			<p class="meta-line">Set up after this day</p>
+			{#if isLocked(item)}{@render lockedName(item, false)}{:else}<span class="name">{item.name}</span>{/if}
+			<p class="meta-line">Set up after this day{isLocked(item) ? ' · Private' : ''}</p>
 		{/snippet}
 		{#snippet actions(item)}
 			{#if !locked}
 				<form method="POST" action="?/startFrom" use:enhance>
 					<input type="hidden" name="habit" value={item.habitId} />
 					<input type="hidden" name="date" value={data.today} />
-					<button class="quiet" aria-label="Start {item.name} from {title}">Start from this day</button>
+					<button class="quiet" aria-label="Start {calledAs(item)} from {title}">Start from this day</button>
 				</form>
 			{/if}
 		{/snippet}

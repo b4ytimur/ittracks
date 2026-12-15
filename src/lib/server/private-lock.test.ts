@@ -1,5 +1,5 @@
 // Private habits behind a passcode (option C): one switch for the whole app. While locked, no page gets a private habit's
-// name, notes or figures, only its scramble; Today keeps a row for each that is due, to log with one press. The passcode
+// name, notes or figures, only its scramble; Today keeps a row for each, in its own list, to log with one press. The passcode
 // shows them on one sign-in until they hide, and the recovery phrase (or a server's sign-in password) sets a new one.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
@@ -24,7 +24,7 @@ import {
 	tidyPhrase
 } from './private-lock';
 import { WORDS } from './private-words';
-import { lockedRow, planOf, scrub, withhold } from './withhold';
+import { lockToday, planOf, scrub, withhold } from './withhold';
 import { fromPixels, hasPixels, PIXEL_BASE, scrambleOf, scrambleWords } from '#lib/private/scramble.ts';
 import { loadToday } from './today';
 import { dueBetween, type DueHabit, type DueSource } from '#lib/reminders/due.ts';
@@ -34,7 +34,7 @@ let app: Actor;
 let token: string;
 const ids: Record<string, string> = {};
 /** Words only the private habits and their logs hold. */
-const SECRET = ['Therapy homework', 'Worry list', 'Secret vice', 'felt better after'];
+const SECRET = ['Therapy homework', 'Worry list', 'Secret vice', 'Mood diary', 'felt better after'];
 const leaks = (v: unknown) => SECRET.filter((w) => JSON.stringify(v).includes(w));
 
 const session = () => {
@@ -56,6 +56,7 @@ beforeAll(async () => {
 			{ op: 'add_task', key: 'w', task: { name: 'Worry list' } },
 			{ op: 'add_habit', key: 'th', habit: { name: 'Therapy homework', direction: 'build', private: true, cue: { time: '21:00' }, schedule: every, variants: [{ name: 'Default', slots: [{ taskId: 'w' }] }] } },
 			{ op: 'add_habit', key: 'sv', habit: { name: 'Secret vice', direction: 'break', private: true } },
+			{ op: 'add_habit', habit: { name: 'Mood diary', direction: 'build', scoring: 'track', private: true, schedule: every } },
 			{ op: 'add_habit', habit: { name: 'Walk', direction: 'build', schedule: every } }
 		]
 	});
@@ -101,7 +102,7 @@ describe('the passcode', () => {
 		expect(await makePasscode(me, '9999')).toBeNull();
 		const p = privacyOf(me, token, undefined);
 		expect(p.passcode).toBe(true);
-		expect([...p.locked].sort()).toEqual([ids['Therapy homework'], ids['Secret vice']].sort());
+		expect([...p.locked].sort()).toEqual([ids['Therapy homework'], ids['Secret vice'], ids['Mood diary']].sort());
 	});
 	it('shows them on this sign-in only, given the right passcode, until hidden', async () => {
 		expect(await showPrivate(me, token, '1111')).toEqual({ ok: false, wait: null });
@@ -151,20 +152,22 @@ describe('the passcode', () => {
 });
 
 describe('a page while they are locked', () => {
-	it('gets no name, note or figure of theirs: Today keeps a row for one that is due, with its scramble', () => {
+	it('gets no name, note or figure of theirs: Today keeps a row for each, with its scramble, in its own list', () => {
 		const l = locals();
 		const plan = planOf(l)!;
 		expect(plan.ids.has(ids['Therapy homework'])).toBe(true);
 		const today = new Date().toISOString().slice(0, 10);
-		const loaded = loadToday(me, today, today);
-		const rows = { ...loaded, build: loaded.build.map((b) => (plan.ids.has(b.habitId) ? lockedRow(b) : b)) };
-		const page = withhold({ ...plan, keep: l.privacy!.locked }, rows);
+		const page = withhold({ ...plan, keep: l.privacy!.locked }, lockToday(l, loadToday(me, today, today), new Set([ids['Mood diary']])));
 		expect(leaks(page)).toEqual([]);
 		const row = page.build.find((b) => b.habitId === ids['Therapy homework'])!;
 		expect(row).toMatchObject({ locked: true, name: scrambleOf(ids['Therapy homework']), cue: { time: '21:00', place: null } });
 		expect(page.build.find((b) => b.habitId === ids['Walk'])!.name).toBe('Walk');
-		// A break habit has no row while locked.
-		expect(page.breaking.some((b) => b.habitId === ids['Secret vice'])).toBe(false);
+		// A habit to break keeps its row too, for Resisted: its scramble and nothing of its days or slips.
+		const vice = page.breaking.find((b) => b.habitId === ids['Secret vice'])!;
+		expect(vice).toMatchObject({ locked: true, limited: false, name: scrambleOf(ids['Secret vice']), days: 0, triggers: [], limit: null, identities: [] });
+		// So does a tracker, with whether it logs without a log to fill in (Done), as it would shown.
+		const mood = page.tracking.find((b) => b.habitId === ids['Mood diary'])!;
+		expect(mood).toMatchObject({ locked: true, plain: true, name: scrambleOf(ids['Mood diary']), streak: '' });
 	});
 	it('drops anything about them elsewhere, and scrambles a name left in a sentence', () => {
 		const plan = planOf(locals())!;

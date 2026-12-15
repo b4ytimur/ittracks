@@ -123,7 +123,7 @@ A passcode hides private habits on every page until it is given. The first time 
 
 While they are hidden:
 
-- Today keeps a row for each that is due, with a lock and a made-up name in grey pixels, its time and **Private**. **Done** still logs it. The made-up name is the same every day and says nothing about the habit.
+- Today keeps a row for each, in the list it stands in, with a lock and a made-up name in grey pixels and **Private**. Its one-press log still works: **Done** on a habit that is due (with its time), **Resisted** on a habit to break, and **Done** or **Log** on a tracker or a habit not due today. Logging a slip, or anything that opens a log, asks for the passcode first. The made-up name is the same every day and says nothing about the habit.
 - Every other page leaves them out: lists, History, Stats, the Journal, search and exports. A link to one of their pages asks for the passcode first.
 - The line under each page's title says how many are hidden, with **Show them**. The passcode shows every private habit on every page, on this device's sign-in only, and their rows say **Private**.
 - Reminders say "A private habit is due at 21:00.", never the name.
