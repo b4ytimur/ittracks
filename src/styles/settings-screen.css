@@ -12,6 +12,14 @@
 .se-group-says { color: var(--ink-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .se-group > .chev { color: var(--ink-muted); }
 .se-sec > .group-heading { margin-block: 0 var(--space-inline); }
+/* A group's lines, closed until one is opened where it stands (SE.1). The card is their container, so from 28rem a name
+   stands beside its words; 10rem keeps each name on one line (Restore from a backup is the longest). An open line's body starts
+   under the name, not the words: Parts, Units and Task types need the card's width for their rows. */
+.se-sec > .su-lines { container-type: inline-size; }
+@container (min-width: 28rem) {
+	.se-sec .su-text { grid-template-columns: 10rem minmax(0, 1fr); }
+	.se-sec .su-lines > .su-value > .su-body { margin-inline-start: 0; }
+}
 .se-key + .se-key { margin-block-start: var(--space-inline); }
 .se-part { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-inline); align-items: center; }
 .se-part input { min-inline-size: 0; }

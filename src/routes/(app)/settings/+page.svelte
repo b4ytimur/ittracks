@@ -105,11 +105,11 @@
 		packs: data.packs.length ? undefined : 'settings-packs-first',
 		shortcuts: s.pinned.length || !quick.length ? undefined : 'settings-shortcuts'
 	});
-	/** One hint at a time in a group, once the tour is done with: the first of its lines' that isn't. */
+	/** One hint at a time in a group, once the tour is done with: the first open line's that isn't. */
 	function hinted(ls: Line[]): string | undefined {
 		const seen = seenHints();
 		if (!seen.includes('settings-tour')) return undefined;
-		return ls.find((l) => lineHint[l.id] && hintNow(seen, [lineHint[l.id]!]))?.id;
+		return ls.find((l) => opened[l.id] && lineHint[l.id] && hintNow(seen, [lineHint[l.id]!]))?.id;
 	}
 	/** A line used is a hint done with. */
 	const RETIRES: Record<string, HintId> = { daystart: 'settings-daystart', parts: 'settings-parts-first', units: 'settings-units-step' };
@@ -122,7 +122,7 @@
 	const found = $derived(shown.reduce((n, g) => n + g.lines.length, 0) + elsewhere.length);
 
 	// ----- Which group shows (TS.15) -----
-	// One group at a time, every line open. ?g= names it; a link to a line (#past) shows the line's group. On a wide
+	// One group at a time, each line closed until it is opened where it stands (SE.1). ?g= names it; a link to a line (#past) shows the line's group. On a wide
 	// screen the first group shows until another is pressed; on a phone the list of groups shows instead.
 	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
 	// svelte-ignore state_referenced_locally
@@ -137,8 +137,11 @@
 	const searching = $derived(!!q.trim());
 
 	let problem = $state<Record<string, string>>({});
-	/** A line in view, and focus on its first control. */
+	/** The lines opened, by id. They stay open across groups and searches, as they were left. */
+	let opened = $state<Record<string, boolean>>({});
+	/** A line open and in view, and focus on its first control. */
 	async function show(id: string) {
+		opened[id] = true;
 		await tick();
 		document.getElementById(`line-${id}`)?.scrollIntoView({ block: 'center' });
 		document.querySelector<HTMLElement>(`#line-${id} > .su-body :is(input, select, button, a)`)?.focus({ preventScroll: true });
@@ -165,6 +168,8 @@
 	function sayWhy(line: string, why: string, retry?: () => unknown) {
 		if (why && retry) showError(why, retry);
 		problem[line] = retry ? '' : why;
+		// The reason is said inside the line, so a line closed meanwhile opens to say it.
+		if (why && !retry) opened[line] = true;
 	}
 	/** It wasn't saved: say why, and show the line's controls as they are saved. */
 	async function failed(line: string, why: string, retry?: () => unknown) {
@@ -282,7 +287,7 @@
 <div class="page-cols">
 	<div class="page-main">
 		{#if searching}
-			<!-- A search lists the matching lines from every group, open. -->
+			<!-- A search lists the matching lines from every group, each closed until it is opened. -->
 			{#each shown as g (g.id)}{@render groupLines(g.title, g.lines, true)}{/each}
 			{#if elsewhere.length}{@render places(elsewhere, true)}{/if}
 			{#if !found}<EmptyState kind="filtered" text="No setting matches “{q.trim()}”." clearLabel="Clear search" onclear={() => (q = '')} />{/if}
@@ -318,7 +323,7 @@
 		{#if head}<GroupHeading {title} count={String(ls.length)} />{/if}
 		<div class="card su-lines">
 			{#each ls as l (l.id)}
-				<SaidLine id={l.id} label={l.label} words={exFill(l.words, l.id)} always problem={problem[l.id]}>
+				<SaidLine id={l.id} label={l.label} words={exFill(l.words, l.id)} bind:open={() => !!opened[l.id], (v) => (opened[l.id] = v)} problem={problem[l.id]}>
 					{#if l.id !== 'password'}<p class="field-hint meta">{exFill(l.says, l.id)}</p>{/if}
 					{#if hintAt === l.id && lineHint[l.id]}<Hint id={lineHint[l.id]!} />{/if}
 					{#key drawn[l.id]}{@render body(l.id)}{/key}
@@ -339,7 +344,7 @@
 
 {#snippet body(id: string)}
 	{#if id === 'daystart'}
-		<div class="field"><label class="label" for="daystart-t">Day starts at</label><input id="daystart-t" type="time" class="w-time" value={s.dayStart ?? '00:00'} onblur={(e) => e.currentTarget.value && e.currentTarget.value !== (s.dayStart ?? '00:00') && save('daystart', { dayStart: e.currentTarget.value }, `The day starts at ${e.currentTarget.value} now.`)} /></div>
+		<div><input id="daystart-t" type="time" class="w-time" aria-label="Day starts at" value={s.dayStart ?? '00:00'} onblur={(e) => e.currentTarget.value && e.currentTarget.value !== (s.dayStart ?? '00:00') && save('daystart', { dayStart: e.currentTarget.value }, `The day starts at ${e.currentTarget.value} now.`)} /></div>
 	{:else if id === 'parts'}
 		<Parts ranges={s.ranges} dayStart={s.dayStart} used={data.usedRanges} habits={data.habits} bind:problem={() => problem.parts ?? '', (v) => (problem.parts = v)} onsave={(ranges, said, renames) => save('parts', { ranges }, said, renames)} />
 	{:else if id === 'vacation'}
