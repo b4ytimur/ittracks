@@ -40,6 +40,8 @@ export const EXAMPLES = {
 	identity: ['I am a reader', 'I move every day', 'I keep my word to myself', 'I am a learner', 'I take care of my home', 'I make things', 'I look after my money'],
 	/** How the habit feels, for a build habit. */
 	reframeBuild: ['I get to do this today', 'This is time for me', 'Future me says thanks', 'Five minutes is enough to start'],
+	/** What counts as a slip, for a break habit. */
+	slipMeans: ['Opening the app outside my 20 minutes', 'Anything sweet after dinner', 'Buying something I didn’t plan', 'Snoozing the alarm more than once', 'Checking email before 9'],
 	/** How the habit feels, for a break habit. */
 	reframeBreak: ['I am free of this', 'I choose what I do next', 'This urge will pass', 'I don’t need it right now'],
 	/** A field a Task logs. */

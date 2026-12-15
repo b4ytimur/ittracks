@@ -1,0 +1,1 @@
+ALTER TABLE `habit` ADD `slip_means` text;

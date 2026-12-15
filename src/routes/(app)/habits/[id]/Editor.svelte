@@ -628,6 +628,7 @@
 		streak: { label: 'Streak', fields: ['streakRule', 'minimumCounts', 'unlogged'], held: true, effect: JUDGED },
 		quick: { label: 'Today’s button', fields: ['logButton'] },
 		raise: { label: 'Raise targets', fields: ['progression'] },
+		means: { label: 'What counts as a slip', fields: ['slipMeans'] },
 		feelings: { label: 'Feelings', fields: ['triggers'] },
 		cost: { label: 'Cost', fields: ['cost'] },
 		identity: { label: 'Identity', fields: ['identityIds'] },
@@ -991,6 +992,7 @@
 		streak: W.streakWords(f, { group: f.schedule?.kind === 'group', build: f.direction === 'build' }),
 		quick: buttonWords(f),
 		raise: W.raiseWords(f.progression),
+		means: f.slipMeans || 'Not said yet.',
 		feelings: W.listWords(f.triggers.map((x) => x.name), 'None.'),
 		cost: W.costWords(f.cost),
 		identity: W.listWords(f.identityIds.map((id) => identities.find((x) => x.id === id)?.statement ?? '')),
@@ -1017,6 +1019,7 @@
 		reminder: 'remind',
 		limit: 'limit',
 		ifThen: 'instead',
+		slipMeans: 'means',
 		levels: 'levels',
 		streakRule: 'streak',
 		minimumCounts: 'streak',
@@ -2002,6 +2005,13 @@
 	{/if}
 {/snippet}
 
+{#snippet meansPart()}
+	<label
+		>What counts as a slip
+		<input bind:value={h.slipMeans} maxlength="200" placeholder="Such as {ex('slipMeans').toLowerCase()}" aria-describedby="means-hint" />
+	</label>
+	<p class="field-hint meta" id="means-hint">In your words, so a slip is the same thing every time. The slip form shows it, and so does an assistant’s read.</p>
+{/snippet}
 {#snippet feelingsPart()}
 	<p class="meta">Feelings you can pick when you log a slip. Over time Today shows which ones come up most.</p>
 	<OptionList
@@ -2334,6 +2344,7 @@
 {/snippet}
 {#snippet slipSection()}
 	<div class="card su-lines">
+		{@render line('means', meansPart)}
 		{@render line('feelings', feelingsPart)}
 		{#if shows('cost')}{@render line('cost', costPart)}{/if}
 	</div>
@@ -2551,6 +2562,8 @@
 			{@render issueLines('days')}
 		{:else if step === 1}
 			<Hint id="habit-guided-instead" />
+			<h2>What counts as a slip</h2>
+			{@render meansPart()}
 			<h2>When the urge comes</h2>
 			{@render insteadPart()}
 			<h2>Feelings</h2>

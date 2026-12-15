@@ -136,6 +136,7 @@ Switching a habit to Track keeps everything you logged, takes away its misses, a
 A break habit shows the days since your last slip. Log a slip whenever it happens and the counter goes back to 0.
 
 - **Counting from**: the day the counter starts.
+- **What counts as a slip**: your own words for it ("Opening the app outside my 20 minutes"), so a slip is the same thing every time. The slip form shows it, and an AI assistant reads it before it logs one for you.
 - **+ Instead**: "If I reach for my phone, then I will take three slow breaths", or pick one of your build habits to do instead.
 - **Feelings**: feelings you can pick when you log a slip. Today shows which ones come up most. Renaming a feeling renames it in past slips too; removing one that past slips used archives it.
 - **+ Cost**: set the **Cost per slip**, a **Unit** (it starts in the currency of your browser's language; any word works, such as min or points) and, optionally, **Slips a day before you started**, so Today can show what staying clear saves. Money saved uses today's price for every day, so a new price changes past savings.

@@ -220,6 +220,7 @@ export const habitRules = defineRules<HabitForm, HabitCtx>({
 	'ifThen.when': [onlyWhen(brk, BREAK_ONLY, '')],
 	'ifThen.then': [onlyWhen(brk, BREAK_ONLY, '')],
 	'ifThen.habitId': [onlyWhen(brk, BREAK_ONLY, null)],
+	slipMeans: [onlyWhen(brk, BREAK_ONLY, '')],
 	triggers: [onlyWhen(brk, BREAK_ONLY, DEFAULT_TRIGGERS)],
 	cost: [onlyWhen(brk, BREAK_ONLY, null)],
 	// L5: the taper can't go below its own floor.
@@ -329,6 +330,7 @@ export const habitPast = definePolicies<HabitForm>({
 	parentId: recompute("A group's or routine's past days are counted again from the habits inside it now"),
 	identityIds: recompute('Identity votes are counted again from the days done'),
 	reframe: display(),
+	slipMeans: display('Past slips stay as they were logged'),
 	variants: versioned('Past days keep the Variant they were logged on: one with logs is archived, not removed'),
 	schedule: versioned('Earlier days keep the schedule they had, unless the change applies to past days too'),
 	'cue.time': display(),

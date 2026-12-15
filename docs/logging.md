@@ -112,7 +112,7 @@ To skip a run of days at once (a sick week), see [Bulk editing](bulk-editing.md)
 A break habit on Today shows its counter: days since the last slip, or days within the limit.
 
 - **Resisted** counts an urge you didn't give in to, now. Offline it waits on the device with the time you tapped it, and each tap counts once it syncs.
-- **⋯ → Log a slip…** (or **Log one…**, for a habit with a limit) opens a form: **Count**, **Date** (with **Today** and **Yesterday** a press away), **Time**, how you were feeling (the habit's feelings; with none yet, a link adds them in the habit's editor), **Where** and **With** (each offers what you typed before), and **Add a note** for a note in Markdown. All but the count and date are optional. **Close** puts it away.
+- **⋯ → Log a slip…** (or **Log one…**, for a habit with a limit) opens a form: what counts as a slip (when the habit says), **Count**, **Date** (with **Today** and **Yesterday** a press away), **Time**, how you were feeling (the habit's feelings; with none yet, a link adds them in the habit's editor), **Where** and **With** (each offers what you typed before), and **Add a note** for a note in Markdown. All but the count and date are optional. **Close** puts it away.
 - **⋯ → Resisted earlier…** counts an urge from a while ago: its date and time.
 - **⋯ → Slips today…** (or **Resisted cravings today…**, or **Logged today…** for a habit with a limit, as the day has them) lists the day's slips and resisted cravings. **Change** opens a slip in the form as it was; saving it replaces it. **Remove** takes one away. Each says so in the band, with **Undo**.
 

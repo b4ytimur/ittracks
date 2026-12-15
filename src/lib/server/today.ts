@@ -917,6 +917,8 @@ export interface BreakItem {
 	longest: number;
 	slippedToday: number;
 	ifThen: { when: string; then: string; habit: string | null } | null;
+	/** What counts as a slip, in the person's words: the slip form says it. */
+	slipMeans: string | null;
 	/** Feelings a slip can be logged with: the form sends the id. */
 	triggers: { id: string; name: string }[];
 	places: string[];
@@ -1043,6 +1045,7 @@ export function loadToday(accountId: string, today: string, now = today) {
 					.filter((c) => c.date >= monday && c.date <= today).length,
 				identities: idents.get(h.id) ?? [],
 				reframe: h.reframe,
+				slipMeans: h.slipMeans || null,
 				cost: h.cost
 					? {
 							unit: h.cost.unit,
