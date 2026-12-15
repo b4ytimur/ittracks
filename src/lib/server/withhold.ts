@@ -5,8 +5,8 @@
 // - A habit's own pages (its page, Stats, chain, share, log, quick log) and a Task only they use go to /private, which
 //   asks for the passcode and comes back.
 // - Anything else about one of them is left out of what is sent: an object that names it (habitId, taskId, habit, id),
-//   an id of it in a list, an entry keyed by its id. Today keeps a row for each that is due (lockedRow), with the
-//   scramble in place of its name, its time, and Done.
+//   an id of it in a list, an entry keyed by its id. Today keeps a row for each, in whichever list it stands
+//   (lockedRow, lockedBreakRow), with the scramble in place of its name, its time, and its one-press log.
 // - Any name still left in a sentence (a note, a band message, an insight) becomes its scramble.
 //
 // With nothing locked, all of this does nothing at all.
@@ -17,7 +17,7 @@ import { habit, task } from './db/schema';
 import { hiddenTasks } from './core/private';
 import { appActor } from './core/actor';
 import { scrambleOf } from '#lib/private/scramble.ts';
-import type { TodayItem } from './today';
+import type { BreakItem, TodayItem, loadToday } from './today';
 
 /** What is kept from one page: the locked habits and the Tasks only they use, by id, and their names' scrambles. */
 export interface Plan {
@@ -204,6 +204,33 @@ export function gateDownload(locals: App.Locals) {
 
 
 /**
+ * Today's row for a locked habit to break: kept so a craving resisted can be counted with one press, with its scramble for
+ * a name and nothing else (no days, slips, limit, cost, plan, feelings, places or identities). `limited`: a limit's ⋯ says
+ * Log one…, a slip's Log a slip….
+ */
+export function lockedBreakRow(item: BreakItem): BreakItem & { locked: true; limited: boolean } {
+	return {
+		...item,
+		locked: true,
+		limited: !!item.limit,
+		name: scrambleOf(item.habitId),
+		days: 0,
+		longest: 0,
+		slippedToday: 0,
+		ifThen: null,
+		slipMeans: null,
+		triggers: [],
+		places: [],
+		top: [],
+		resistedThisWeek: 0,
+		identities: [],
+		reframe: null,
+		cost: null,
+		limit: null
+	};
+}
+
+/**
  * Today's row for a locked habit: kept so it can be logged with one press, with its scramble for a name, its time, its
  * button (Done or Log) and nothing else (no plan, streak, progress, note, Variant, level or identity). The page marks it Private (`locked`).
  */
@@ -237,5 +264,25 @@ export function lockedRow(item: TodayItem): TodayItem & { locked: true } {
 		stats: { consistency: null, days: 0, week: 0, total: 0, lastDone: null },
 		last: null,
 		progress: null
+	};
+}
+
+/**
+ * Today with each locked private habit as a row of its own, in the list it stands in (lockedRow and lockedBreakRow,
+ * above): due, to break, tracked, not due, paused or started later. A row logged without a log to fill in keeps
+ * that (`plain`), so its button says Done as it would shown; a paused one keeps until when.
+ */
+export function lockToday(locals: App.Locals, loaded: ReturnType<typeof loadToday>, plain: ReadonlySet<string>) {
+	if (!planOf(locals)) return loaded;
+	const locked = locals.privacy!.locked;
+	const row = <T extends TodayItem>(b: T) => (locked.has(b.habitId) ? { ...lockedRow(b), plain: plain.has(b.habitId), pausedUntil: b.pausedUntil } : b);
+	return {
+		...loaded,
+		build: loaded.build.map((b) => (locked.has(b.habitId) ? lockedRow(b) : b)),
+		tracking: loaded.tracking.map(row),
+		resting: loaded.resting.map(row),
+		paused: loaded.paused.map(row),
+		breaking: loaded.breaking.map((b) => (locked.has(b.habitId) ? lockedBreakRow(b) : b)),
+		later: loaded.later.map((l) => (locked.has(l.habitId) ? { ...l, name: scrambleOf(l.habitId), locked: true as const } : l))
 	};
 }

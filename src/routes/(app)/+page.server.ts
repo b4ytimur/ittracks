@@ -32,7 +32,7 @@ import { scheduleOn } from '#lib/engine/unlogged.ts';
 import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
 import { findOption, optionName } from '#lib/options.ts';
 import type { Actions, PageServerLoad } from './$types';
-import { lockable, lockActions, lockedRow, planOf } from '#lib/server/withhold.ts';
+import { lockable, lockActions, lockToday } from '#lib/server/withhold.ts';
 
 /** The signed-in person, as the core's actions and the event log see them. */
 const actorOf = (locals: App.Locals, cookies: { get: (k: string) => string | undefined }) => appActor(locals.account!.id, cookies.get('tz'));
@@ -63,10 +63,11 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request })
 	const today = asked ?? now;
 	const past = today < now;
 	const yesterday = addDays(now, -1);
-	const loaded = lockRows(locals, loadToday(accountId, today, now));
+	const day = loadToday(accountId, today, now);
 	const canBackfill = logWindow(yesterday, now, settings.pastDays) === 'ok';
 	// Logged on a day with no log yet (an extra, a past day): every habit that can be, and the past day's rows.
-	const extra = extraWays([...loaded.resting, ...loaded.paused, ...loaded.tracking, ...loaded.build.filter((b) => b.multiVariant)].map((b) => b.habitId), today);
+	const extra = extraWays([...day.resting, ...day.paused, ...day.tracking, ...day.build.filter((b) => b.multiVariant)].map((b) => b.habitId), today);
+	const loaded = lockToday(locals, day, new Set(extra.plain));
 	return {
 		/** The day shown: today, or a past day. */
 		today,
@@ -117,15 +118,9 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request })
 		/** On a past day, each log's note by its id, to add to or change from its row (the log's ?/note keeps it, its status as it is). */
 		notes: past ? notesOf(loaded.build.flatMap((b) => (b.occurrence && !('locked' in b) ? [b.occurrence.id] : []))) : {}
 	};
-	// A locked private habit keeps its row (lockRows), and nothing else of it is sent.
+	// A locked private habit keeps its row (withhold.ts lockToday), and nothing else of it is sent.
 }, { keep: ({ locals }) => locals.privacy?.locked ?? new Set() });
 
-/** Today with each locked private habit that is due as a row of its own (withhold.ts lockedRow); the rest of them go. */
-function lockRows(locals: App.Locals, loaded: ReturnType<typeof loadToday>) {
-	if (!planOf(locals)) return loaded;
-	const locked = locals.privacy!.locked;
-	return { ...loaded, build: loaded.build.map((b) => (locked.has(b.habitId) ? lockedRow(b) : b)) };
-}
 
 /** The notes these logs hold, by log; a log with none is left out. */
 function notesOf(ids: string[]): Record<string, string> {
