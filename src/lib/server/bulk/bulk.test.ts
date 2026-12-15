@@ -445,7 +445,7 @@ describe('set: Levels and the cue', () => {
 		db.update(slot).set({ minTargets: { [field]: 1 } }).where(eq(slot.id, s.id)).run();
 		const off = bulk({ action: { name: 'set', set: { 'levels.enabled': false } }, ids: [ids.read, ids.water] });
 		expect(off.changes.map((c) => c.label)).toEqual(['Drink water']);
-		expect(reasons(off)["Its Slots have Minimum or Stretch numbers: turn Levels off in the habit's editor, which takes them away"]).toEqual(['Read']);
+		expect(reasons(off)["Its Slots have Minimum or Stretch numbers, or say which levels they are part of: turn Levels off in the habit's editor, which takes them away"]).toEqual(['Read']);
 		db.update(slot).set({ minTargets: null }).where(eq(slot.id, s.id)).run();
 		undo(on.batch!);
 		expect(row(ids.water).levels).toMatchObject({ enabled: false });

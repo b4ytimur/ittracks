@@ -430,6 +430,11 @@ export const slot = sqliteTable('slot', {
 	/** Sets at the Minimum and Stretch levels; null asks for the Target's `sets`. */
 	minSets: integer('min_sets'),
 	stretchSets: integer('stretch_sets'),
+	/**
+	 * The lowest level this Slot is part of (engine/levels.ts): 'minimum' (every level), 'target' (not a Minimum day)
+	 * or 'stretch' (only a Stretch day). Null goes by its numbers: in the Minimum when it has a Minimum of its own.
+	 */
+	fromLevel: text('from_level', { enum: ['minimum', 'target', 'stretch'] }),
 	sortOrder: integer('sort_order').notNull().default(0)
 });
 
@@ -508,6 +513,8 @@ export interface SlotGoals {
 	/** Absent in rows kept before levels had their own sets: the Target's then. */
 	minSets?: number | null;
 	stretchSets?: number | null;
+	/** Absent in rows kept before a Slot named its lowest level: it went by its numbers then. */
+	fromLevel?: 'minimum' | 'target' | 'stretch' | null;
 }
 
 /** One row of Metric values for one Task, e.g. one gym set. */

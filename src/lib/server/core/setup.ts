@@ -555,7 +555,7 @@ function editHabit(
 	};
 }
 
-const SLOT_NUMBERS = ['targets', 'minTargets', 'stretchTargets', 'minSets', 'stretchSets'] as const;
+const SLOT_NUMBERS = ['targets', 'minTargets', 'stretchTargets', 'minSets', 'stretchSets', 'fromLevel'] as const;
 
 /**
  * Slot numbers the save left out: the rules clear what can't apply (a Minimum with Levels off,
@@ -579,7 +579,9 @@ function leftOut(raw: Obj, after: HabitForm | null): string[] {
 						? 'a tracker has no targets'
 						: !after.levels.enabled
 							? `Levels are off on “${after.name}” (turn them on first in the same request: edit_habit set: { levels: { enabled: true } })`
-							: "a level's own sets need a Task that logs something per set"
+							: (k === 'minTargets' || k === 'minSets') && (now?.fromLevel === 'target' || now?.fromLevel === 'stretch')
+								? `a Slot from the ${now?.fromLevel === 'target' ? 'Target' : 'Stretch'} up isn't part of a Minimum day, so it has no Minimum numbers`
+								: "a level's own sets need a Task that logs something per set"
 				);
 		});
 	}

@@ -8,6 +8,7 @@
 // same Task apart, which order alone can't once one Task can sit at several depths.
 import { childrenOf, descendants, type Node } from './tree';
 import { slotGroups } from './groups';
+import type { Level } from './streak';
 
 /** How deep parts can go below a Slot: a Slot's Task is depth 0. */
 export const MAX_DEPTH = 4;
@@ -21,6 +22,8 @@ export interface Goals {
 	/** A Slot's sets at the Minimum and Stretch (see engine/levels.ts); a part has none of its own. */
 	minSets?: number | null;
 	stretchSets?: number | null;
+	/** A Slot's lowest level (see engine/levels.ts); a part goes with the Task it is inside. */
+	fromLevel?: Level | null;
 }
 
 /** A Task in a Task. */
@@ -96,7 +99,7 @@ export interface ExpandOptions {
 	keep?: (partId: string) => boolean;
 }
 
-const goalsOf = (g: Goals): Goals => ({ targets: g.targets, minTargets: g.minTargets, stretchTargets: g.stretchTargets, minSets: g.minSets ?? null, stretchSets: g.stretchSets ?? null });
+const goalsOf = (g: Goals): Goals => ({ targets: g.targets, minTargets: g.minTargets, stretchTargets: g.stretchTargets, minSets: g.minSets ?? null, stretchSets: g.stretchSets ?? null, fromLevel: g.fromLevel ?? null });
 
 /**
  * Every place in a log, top down: each Slot's Task followed by its parts, round by round.

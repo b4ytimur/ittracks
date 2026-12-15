@@ -321,7 +321,7 @@ export function keepSlots(tx: Tx, gone: (typeof slot.$inferSelect)[]) {
 		const paths = tx.select({ path: entry.path }).from(entry).where(eq(entry.occurrenceId, o.id)).all();
 		const mine = gone.filter((s) => paths.some((e) => e.path && slotOfPath(e.path) === s.id));
 		if (!mine.length) continue;
-		const kept = { ...o.kept, ...Object.fromEntries(mine.map((s) => [s.id, { sortOrder: s.sortOrder, taskId: s.taskId ?? o.picks?.[s.id] ?? null, sets: null, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null }])) };
+		const kept = { ...o.kept, ...Object.fromEntries(mine.map((s) => [s.id, { sortOrder: s.sortOrder, taskId: s.taskId ?? o.picks?.[s.id] ?? null, sets: null, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null, fromLevel: null }])) };
 		tx.update(occurrence).set({ kept }).where(eq(occurrence.id, o.id)).run();
 	}
 }
@@ -355,7 +355,7 @@ export function followPlan(tx: Tx, variantIds: string[], which: Exclude<LogsFoll
 		const kept = {
 			...o.kept,
 			...Object.fromEntries(
-				gone.map(([id, g]) => [id, { sortOrder: g.sortOrder, taskId: o.picks?.[id] ?? g.taskId, sets: null, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null }])
+				gone.map(([id, g]) => [id, { sortOrder: g.sortOrder, taskId: o.picks?.[id] ?? g.taskId, sets: null, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null, fromLevel: null }])
 			)
 		};
 		tx.update(occurrence)
@@ -376,7 +376,7 @@ export function keepGoals(tx: Tx, variantIds: string[]) {
 	for (const variantId of variantIds) {
 		const slots = tx.select().from(slot).where(eq(slot.variantId, variantId)).orderBy(asc(slot.sortOrder)).all();
 		const goals: Record<string, SlotGoals> = Object.fromEntries(
-			slots.map((s, i) => [s.id, { sortOrder: i, taskId: s.taskId, sets: s.sets, targets: s.targets, minTargets: s.minTargets, stretchTargets: s.stretchTargets, minSets: s.minSets, stretchSets: s.stretchSets }])
+			slots.map((s, i) => [s.id, { sortOrder: i, taskId: s.taskId, sets: s.sets, targets: s.targets, minTargets: s.minTargets, stretchTargets: s.stretchTargets, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel }])
 		);
 		tx.update(occurrence)
 			.set({ goals })

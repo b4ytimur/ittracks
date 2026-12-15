@@ -79,6 +79,17 @@ Tick **Use levels** to give the habit a two-minute **Minimum**, your **Target**,
 
 Each level is a plan of its own. The **Minimum** is the Tasks you give a Minimum to, a number or sets: a short day of a ten-exercise routine can be three of them, one set each. A field without a Minimum number in such a Task is left for you to fill in. With no Minimum anywhere, the Minimum is the whole plan under another name. **Target** and **Stretch** hold every Task; Stretch can ask for more sets or bigger numbers.
 
+With Levels on, each Task also says which days it is part of:
+
+| Pick | The Task is |
+| --- | --- |
+| **By its numbers** (the usual) | On a Minimum day when it has a Minimum number or sets (or when no Task has one); always on Target and Stretch days |
+| **Every day** | Part of the Minimum too, at its Minimum numbers or else its Target's: a short day of three whole exercises, without typing a Minimum for each |
+| **Target and Stretch** | Left out of a Minimum day, even when no Task has a Minimum number. Its Minimum column is empty |
+| **Stretch only** | An extra only a Stretch day has: a Target day is done without it |
+
+Past logs keep the plan they had.
+
 On Today, the habit's **⋯** offers **Minimum**, **Target** and **Stretch** next to its button: each logs that level's plan in one tap. On the log, the level buttons at the top show that plan to log set by set (see [Logging](logging.md#the-log-screen)). Whether a Minimum day keeps the streak alive is a [streak setting](streaks.md#a-day-that-falls-short).
 
 ## Streak settings

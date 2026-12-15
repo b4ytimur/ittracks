@@ -225,6 +225,13 @@
       "when": 1797294030559,
       "tag": "0031_slip_means",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797294644575,
+      "tag": "0032_slot_from_level",
+      "breakpoints": true
     }
   ]
 }

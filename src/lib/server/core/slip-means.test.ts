@@ -8,6 +8,7 @@ import { saveSettings } from '../settings';
 import { getHabitForm } from '../repo/habits';
 import { appActor, type Actor } from './actor';
 import { catalog, runAction } from './actions';
+import { TEMPLATE_VERSION } from '#lib/template.ts';
 
 let app: Actor;
 type Row = Record<string, unknown>;
@@ -58,7 +59,7 @@ describe('what counts as a slip', () => {
 
 	it('travels in a template', () => {
 		const file = (run('setup_read', { ref: 'habit:No smoking', as: 'template' }) as { template: { version: number; habit: Row } }).template;
-		expect(file.version).toBe(16);
+		expect(file.version).toBe(TEMPLATE_VERSION);
 		expect(file.habit.slipMeans).toBe(MEANS);
 		run('setup', { changes: [{ op: 'add_template', template: { ...file, habit: { ...file.habit, name: 'No smoking again' } } }], apply: true });
 		expect(habitNamed(run('describe'), 'No smoking again').slipMeans).toBe(MEANS);

@@ -178,7 +178,8 @@ const slotGoals = z.record(
 		minTargets: numbers,
 		stretchTargets: numbers,
 		minSets: z.number().int().nullable().optional(),
-		stretchSets: z.number().int().nullable().optional()
+		stretchSets: z.number().int().nullable().optional(),
+		fromLevel: z.enum(['minimum', 'target', 'stretch']).nullable().optional()
 	})
 );
 const daySchema = z.object({

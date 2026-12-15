@@ -46,8 +46,8 @@ function rangeOf(accountId: string, ref: string): string {
  */
 const GUARD: Partial<Record<HabitBulkField, (form: HabitForm, value: unknown) => string | null>> = {
 	'levels.enabled': (f, v) =>
-		v === false && f.variants.some((x) => x.slots.some((s) => ownsMinimum(s) || s.stretchSets != null || Object.keys(s.stretchTargets ?? {}).length))
-			? "Its Slots have Minimum or Stretch numbers: turn Levels off in the habit's editor, which takes them away"
+		v === false && f.variants.some((x) => x.slots.some((s) => ownsMinimum(s) || s.stretchSets != null || Object.keys(s.stretchTargets ?? {}).length || s.fromLevel != null))
+			? "Its Slots have Minimum or Stretch numbers, or say which levels they are part of: turn Levels off in the habit's editor, which takes them away"
 			: null
 };
 

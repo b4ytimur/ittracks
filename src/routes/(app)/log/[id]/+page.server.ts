@@ -24,6 +24,7 @@ import { doneOcc, leftOpen, reopenOcc, skipOcc, undoClears, writeLogNote } from 
 import { routineDay, routineSteps, undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { contentOf, staleSave } from '#lib/server/stale.ts';
 import { revOf } from '#lib/logrev.ts';
+import type { Level } from '#lib/engine/streak.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** One place in the log (see engine/parts.ts): a Slot's Task, or a Task inside it. */
@@ -49,6 +50,8 @@ export interface LogTask {
 	/** Sets at the Minimum and Stretch; null asks for `sets` (see engine/levels.ts). */
 	minSets: number | null;
 	stretchSets: number | null;
+	/** A Slot's lowest level (see engine/levels.ts); null goes by its numbers. */
+	fromLevel: Level | null;
 	task: {
 		id: string;
 		name: string;
@@ -214,6 +217,7 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 			stretchTargets: p.stretchTargets ?? {},
 			minSets: p.minSets ?? null,
 			stretchSets: p.stretchSets ?? null,
+			fromLevel: p.fromLevel ?? null,
 			task: t,
 			saved: (placed.at.get(p.path) ?? []).map((e) => e.values).filter((v) => !(v._summary === true && Object.keys(v).length === 1)),
 			previous: lastEntries(p.taskId, o.occ.id, p.path)
@@ -225,7 +229,7 @@ export const load: PageServerLoad = ({ locals, params, cookies, url }) => {
 	for (const s of plan)
 		if (!s.taskId) {
 			const at = items.findIndex((it) => plan.findIndex((x) => x.slotId === it.slotId) > plan.indexOf(s));
-			const empty: LogTask = { path: s.slotId, slotId: s.slotId, depth: 0, kids: 0, roundHead: null, open: !!slots.find((x) => x.id === s.slotId)?.fillRule, own: null, used: [], sets: s.sets, targets: {}, minTargets: {}, stretchTargets: {}, minSets: s.minSets, stretchSets: s.stretchSets, task: null, saved: [], previous: [] };
+			const empty: LogTask = { path: s.slotId, slotId: s.slotId, depth: 0, kids: 0, roundHead: null, open: !!slots.find((x) => x.id === s.slotId)?.fillRule, own: null, used: [], sets: s.sets, targets: {}, minTargets: {}, stretchTargets: {}, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel, task: null, saved: [], previous: [] };
 			if (at < 0) items.push(empty);
 			else items.splice(at, 0, empty);
 		}
