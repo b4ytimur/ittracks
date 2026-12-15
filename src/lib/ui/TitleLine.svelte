@@ -24,11 +24,12 @@
 	// step back in place (so nothing moves), and the line under the title says what a tap does now. Esc or a second
 	// press leaves, and focus left in what the state showed (Select's bulk bar) comes back to its button. Its look is
 	// title-line.css. A state that changes one line of the page (the Log's Change the plan) has its way in at the end of
-	// the hint line instead, and while it is on the title line holds one primary, Done, in the actions' place.
+	// the hint line instead, and while it is on the title line holds one primary, Done, in the actions' place. While
+	// private habits show, an open padlock after the ⋯ hides them.
 	import { tick, type Snippet } from 'svelte';
 	import MenuButton, { type Way } from './MenuButton.svelte';
 	import PrivateLock from './PrivateLock.svelte';
-	import { ask, hidePrivate, readPrivacy } from '#lib/private/client.svelte.ts';
+	import { ask, askedBy, hidePrivate, privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
 
 	let {
 		title,
@@ -49,7 +50,7 @@
 		addHidden?: boolean;
 		/** Everything else the page offers, in the ⋯ after the add. */
 		more?: (Way | '-')[];
-		/** Today's own frame and a day's Back to today; every other page uses add and more. */
+		/** Today's own frame and a day's Back to today; every other page uses add and more. Its own ⋯ holds privateWays. */
 		actions?: Snippet;
 		/** The line under the title: words, or more than words (a day's date and count). */
 		hint?: string | Snippet;
@@ -62,22 +63,27 @@
 			/** 'hint': a quiet button with the label ends the hint line, no pressed button; while on, Done is the line's one primary. */
 			way?: 'hint';
 		};
-		/** Whether the line says how many private habits are hidden (Show them); /private asks on its own. */
+		/** Whether the ⋯ can show private habits and the padlock hide them; /private asks on its own. */
 		privateLine?: boolean;
 	} = $props();
 
 	const on = $derived(!!second?.pressed);
-	// Private habits (C): while locked, the line says how many are hidden, with Show them, which asks for the passcode on
-	// a layer over the page (PrivateLock), so nothing moves; while shown, Hide them. On every page, one switch for the whole
-	// app. /private asks on its own.
+	// Private habits: the line says nothing of them. While hidden, a hidden row's name asks for the passcode, and so does
+	// Show private habits in the ⋯ (the page's own ⋯ on Today), on a layer over the page (PrivateLock), so nothing moves.
+	// While shown, an open padlock after the ⋯ hides them. One switch for the whole app; /private asks on its own.
 	const privacyOf = readPrivacy();
 	const privacy = $derived(privateLine ? privacyOf?.() : undefined);
 	const hiddenNow = $derived(privacy?.hidden ?? 0);
 	const shownNow = $derived(!!privacy?.shown);
-	let opener = $state<HTMLButtonElement>();
+	const moreAll = $derived.by((): (Way | '-')[] => {
+		const ways = actions ? [] : privateWays(privacy);
+		return ways.length && more.length ? [...more, '-', ...ways] : [...more, ...ways];
+	});
+	let hider = $state<HTMLButtonElement>();
+	// Shown: focus goes to the padlock that hides them again; left unanswered, back to what asked.
 	const closeAsk = () => {
 		ask.open = false;
-		void tick().then(() => opener?.focus());
+		void tick().then(() => (shownNow ? hider : askedBy())?.focus());
 	};
 	// The page loads afresh once they hide; only a refusal stays here.
 	const hide = () => void hidePrivate();
@@ -125,24 +131,25 @@
 	<h1 class="page-title">{title}</h1>
 	{#if fromHint && on}
 		<div class="title-actions" data-done><button type="button" class="primary" aria-describedby="{uid}-state" bind:this={done} onclick={() => go('press')}>Done</button></div>
-	{:else if actions || add || more.length}
+	{:else if actions || add || moreAll.length || shownNow}
 		<div class="title-actions" inert={on}>
 			{@render actions?.()}
 			{#if add?.href}<a class="button primary" data-add href={add.href}>{add.label}</a>
 			{:else if add}<button type="button" class="primary" data-add onclick={add.onclick}>{add.label}</button>{/if}
-			{#if more.length}<MenuButton class="button" label="More on {title}" items={more} />{/if}
+			{#if moreAll.length}<MenuButton class="button" label="More on {title}" items={moreAll} />{/if}
+			{#if shownNow}<button type="button" class="title-hide" aria-label="Hide private habits" bind:this={hider} onclick={hide}
+					><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+						><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" transform="rotate(-28 5.5 7) translate(0 -1)" /></svg
+					></button
+				>{/if}
 		</div>
 	{/if}
 	{#if second && !fromHint}<button type="button" class="toggle" aria-pressed={on} bind:this={toggle} onclick={() => go('press')}><span data-reserve={second.label}>{second.label}</span></button>{/if}
 </header>
-{#if hint !== undefined || second || hiddenNow || shownNow}
+{#if hint !== undefined || second}
 	<p class="hint-line meta" data-mode={on ? 'state' : 'use'}>
 		<span data-hint="use" inert={on}
-			>{#if typeof hint === 'function'}{@render hint()}{:else}{hint ?? ''}{/if}{#if hiddenNow || shownNow}<span class="hint-private"
-					>{typeof hint === 'string' && hint ? ' · ' : ''}{#if hiddenNow}{hiddenNow} private {hiddenNow === 1 ? 'habit' : 'habits'} hidden.
-						<button type="button" class="quiet" bind:this={opener} aria-haspopup="dialog" onclick={() => (ask.open = true)}>{hiddenNow === 1 ? 'Show it' : 'Show them'}</button
-						>{:else}Private habits shown. <button type="button" class="quiet" bind:this={opener} onclick={hide}>Hide them</button>{/if}</span
-				>{/if}{#if second && fromHint}<span class="hint-tools"><button type="button" class="quiet" bind:this={wayIn} onclick={() => go('press')}>{second.label}</button></span>{/if}</span
+			>{#if typeof hint === 'function'}{@render hint()}{:else}{hint ?? ''}{/if}{#if second && fromHint}<span class="hint-tools"><button type="button" class="quiet" bind:this={wayIn} onclick={() => go('press')}>{second.label}</button></span>{/if}</span
 		>
 		{#if second}<span data-hint="state" id={fromHint ? `${uid}-state` : undefined} inert={!on}>{second.hint}</span>{/if}
 	</p>

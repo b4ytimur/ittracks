@@ -2,6 +2,7 @@
 // hidden again after ten minutes with nothing done (the app's layout). The server holds what is shown, so this only asks
 // and reloads; see src/lib/server/private-lock.ts.
 import { getContext, setContext } from 'svelte';
+import type { Way } from '#lib/ui/MenuButton.svelte';
 import { deserialize } from '$app/forms';
 import { invalidateAll } from '$app/navigation';
 import { hushBand, privateNow, showToast } from '#lib/toast.svelte.ts';
@@ -22,8 +23,20 @@ const KEY = Symbol('privacy');
 export const setPrivacy = (read: () => PagePrivacy) => setContext(KEY, read);
 export const readPrivacy = () => getContext(KEY) as (() => PagePrivacy) | undefined;
 
-/** The passcode asked over the page shown (PrivateLock): open from Show them, the band after they hid, or a hidden row's ⋯. */
+/** The passcode asked over the page shown (PrivateLock): open from a hidden row's name or ⋯, a page's ⋯, or the band after
+ * they hid (askPasscode). */
 export const ask = $state({ open: false });
+let askedFrom: HTMLElement | null = null;
+/** Ask for the passcode, keeping what asked, so focus goes back there if it is left unanswered (askedBy). */
+export function askPasscode() {
+	askedFrom = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+	ask.open = true;
+}
+/** What asked for the passcode last, while it is still on the page. */
+export const askedBy = () => (askedFrom?.isConnected ? askedFrom : null);
+
+/** What a page's ⋯ holds for private habits while any are hidden (option C: the line says nothing of them). */
+export const privateWays = (privacy: PagePrivacy | undefined): Way[] => (privacy?.hidden ? [{ label: 'Show private habits', onselect: askPasscode }] : []);
 
 export type Sent = { ok: true; data: Record<string, unknown> } | { ok: false; problem: string };
 
@@ -76,7 +89,7 @@ export function sayHidden() {
 	} catch {
 		return;
 	}
-	showToast('Private habits hidden again.', undefined, 'private', { label: 'Show them', run: () => void (ask.open = true) });
+	showToast('Private habits hidden again.', undefined, 'private', { label: 'Show them', run: askPasscode });
 }
 
 /** Show them, given the passcode: every page reloads its data, now with them. `right` hears as soon as the server

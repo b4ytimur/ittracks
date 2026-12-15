@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The passcode form: on the lock screen over the page (PrivateLock, from Show them; `lock`: no box, centred, its label
+	// The passcode form: on the lock screen over the page (PrivateLock; `lock`: no box, centred, its label
 	// read but not shown, since the screen's title says it) or on /private, in Ask's box, where a link to a locked habit's
 	// page lands. Right, every page reloads with the private habits shown; wrong, it says so here. Without script the form
 	// goes to /private and back to this page. `onright` hears the server take it, `onshown` the page load them in, `onwrong`

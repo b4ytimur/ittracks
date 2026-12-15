@@ -1,6 +1,6 @@
 // Private habits in the app: a passcode keeps them hidden on every page until it is given (src/lib/server/withhold.ts
-// says what a page gets meanwhile). Shown, they stay shown on that sign-in until Hide them, ten minutes with nothing done,
-// or the browser closing: the cookie holding the token lasts only while it is open, and the server forgets the token
+// says what a page gets meanwhile). Shown, they stay shown on that sign-in until hidden again (the title line's open
+// padlock), ten minutes with nothing done, or the browser closing: the cookie holding the token lasts only while it is open, and the server forgets the token
 // once it is idle. Keys are not touched: a key without private access never sees them at all (core/private.ts).
 //
 // The passcode is the account's own, not its sign-in password: the desktop app's account has none. A recovery phrase,

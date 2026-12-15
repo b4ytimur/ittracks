@@ -25,7 +25,7 @@
 	import Tour from '#lib/ui/Tour.svelte';
 	import { hintNow, type HintId } from '#lib/hints.ts';
 	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
-	import { ask } from '#lib/private/client.svelte.ts';
+	import { askPasscode, privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
 	import { ex, exFill, turnNow } from '#lib/turn.svelte.ts';
 	import { pick } from '#lib/examples.ts';
 	import { EMPTY_TODAY_LINES } from '#lib/hints/start.ts';
@@ -635,6 +635,14 @@
 		return list;
 	});
 	const identityNames = $derived([...new Set([...data.build, ...data.breaking].flatMap((b) => b.identities))].sort());
+	// Today's own ⋯: a past day, Identities, then Show private habits while any are hidden (TitleLine adds it on every
+	// other page).
+	const privacyOf = readPrivacy();
+	const todayMore = $derived.by(() => {
+		const own = [...(data.canBackfill ? [{ label: 'Log a past day', href: dayHref(addDays(data.now, -1)) }] : []), ...(!hidden('identities') ? [{ label: 'Identities', href: '/identities' }] : [])];
+		const ways = privateWays(privacyOf?.());
+		return ways.length && own.length ? [...own, '-' as const, ...ways] : [...own, ...ways];
+	});
 	const wordsCtx = $derived({ areas: data.areas, identities: hidden('identities') ? [] : identityNames, parts: data.ranges.length > 0, breaking: data.breaking.length > 0, identitiesOn: !hidden('identities') });
 	const words = $derived(todayWords(view, wordsCtx));
 	// Counted as the days block and History count a day.
@@ -1005,13 +1013,7 @@
 {/snippet}
 <TitleLine {title} hint={dayLine}>
 	{#snippet actions()}
-		{#if data.canBackfill || !hidden('identities')}
-			<MenuButton
-				class="button"
-				label="More on Today"
-				items={[...(data.canBackfill ? [{ label: 'Log a past day', href: dayHref(addDays(data.now, -1)) }] : []), ...(!hidden('identities') ? [{ label: 'Identities', href: '/identities' }] : [])]}
-			/>
-		{/if}
+		{#if todayMore.length}<MenuButton class="button" label="More on Today" items={todayMore} />{/if}
 	{/snippet}
 </TitleLine>
 
@@ -1204,19 +1206,12 @@
 {/snippet}
 
 <!-- A private habit while they are hidden, in any of Today's lists: the lock, then its scramble in pixel type (app.css).
-     Where its row's name opens its page, so does this, which asks for the passcode first. -->
-{#snippet lockedName(item: { habitId: string; name: string }, link: boolean)}
-	{#if link}
-		<a class="name" href="/habits/{item.habitId}/chain" aria-label="Private habit"
-			><svg class="lock-mark" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg
-			>{item.name}</a
-		>
-	{:else}
-		<span class="name" role="img" aria-label="Private habit"
-			><svg class="lock-mark" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg
-			>{item.name}</span
-		>
-	{/if}
+     It is the way in: a tap asks for the passcode over the page (PrivateLock), which shows them all. -->
+{#snippet lockedName(item: { name: string })}
+	<button type="button" class="name private-name" aria-haspopup="dialog" aria-label="Private habit: show it" onclick={askPasscode}
+		><svg class="lock-mark" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" /></svg
+		>{item.name}</button
+	>
 {/snippet}
 
 {#snippet habitRow(item: Item)}
@@ -1224,7 +1219,7 @@
 	{@const st = item.group ? groupNow(item).status : statusOf(o)}
 	{@const done = ended(item)}
 	{#if isLocked(item)}
-		{@render lockedName(item, true)}
+		{@render lockedName(item)}
 	{:else}
 		<a class="name" href="/habits/{item.habitId}/chain" data-private={decodes(item.habitId)}>{item.name}</a>
 	{/if}
@@ -1351,7 +1346,7 @@
 		{#snippet row(b)}
 			{#if isLocked(b)}
 				<!-- Hidden: its scramble and Resisted, nothing of its days, slips or limit (withhold.ts lockedBreakRow). -->
-				{@render lockedName(b, true)}
+				{@render lockedName(b)}
 				<p class="meta-line">Private</p>
 			{:else}
 				<a class="name" href="/habits/{b.habitId}/chain" data-private={decodes(b.habitId)}>{b.name}</a>
@@ -1514,7 +1509,7 @@
 			<LogControl
 				name={calledAs(b)}
 				act={{ label: 'Resisted', action: '?/craving', fields: { habit: b.habitId, ...(data.past ? { date: data.today } : {}) }, submit: resisted(b.name, b.habitId) }}
-				ways={isLocked(b) ? [{ label: limitedOf(b) ? 'Log one…' : 'Log a slip…', onselect: () => void (ask.open = true) }] : breakWays(b)}
+				ways={isLocked(b) ? [{ label: limitedOf(b) ? 'Log one…' : 'Log a slip…', onselect: askPasscode }] : breakWays(b)}
 			/>
 		{/snippet}
 	</EditableList>
@@ -1547,7 +1542,7 @@
 	<EditableList class="floats-low" items={pausedShown} key={(x) => x.habitId} label={calledAs} rowCard ariaLabel="Paused" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
 			{#if isLocked(item)}
-				{@render lockedName(item, false)}
+				{@render lockedName(item)}
 				<p class="meta-line">Paused until {shortDate(item.pausedUntil!)} · Private</p>
 			{:else}
 				<span class="name" data-private={decodes(item.habitId)}>{item.name}</span>
@@ -1566,7 +1561,7 @@
 	<EditableList items={trackingShown} key={(x) => x.habitId} label={calledAs} rowCard ariaLabel="Tracking" onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
 			{#if isLocked(item)}
-				{@render lockedName(item, false)}
+				{@render lockedName(item)}
 				<p class="meta-line">Private</p>
 			{:else}
 				<span class="name" data-private={decodes(item.habitId)}>{item.name}</span>
@@ -1588,7 +1583,7 @@
 	<EditableList class="floats-low" items={restingShown} key={(x) => x.habitId} label={calledAs} rowCard ariaLabel={data.past ? 'Not logged that day' : 'Not due today'} onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}>
 		{#snippet row(item)}
 			{#if isLocked(item)}
-				{@render lockedName(item, false)}
+				{@render lockedName(item)}
 				<p class="meta-line">Private</p>
 			{:else}
 				<span class="name" data-private={decodes(item.habitId)}>{item.name}</span>
@@ -1628,7 +1623,7 @@
 {#snippet laterSection()}
 	<EditableList class="floats-low" items={data.later} key={(x) => x.habitId} label={calledAs} rowCard ariaLabel="Started later">
 		{#snippet row(item)}
-			{#if isLocked(item)}{@render lockedName(item, false)}{:else}<span class="name" data-private={decodes(item.habitId)}>{item.name}</span>{/if}
+			{#if isLocked(item)}{@render lockedName(item)}{:else}<span class="name" data-private={decodes(item.habitId)}>{item.name}</span>{/if}
 			<p class="meta-line">Set up after this day{isLocked(item) ? ' · Private' : ''}</p>
 		{/snippet}
 		{#snippet actions(item)}
@@ -1652,6 +1647,21 @@
 {#if form?.error && !form?.habit}<p class="error">{form.error}</p>{/if}
 
 <style>
+	/* A hidden private habit's name, the way in: a button drawn as the name it stands for, with a name link's hover. */
+	.private-name {
+		display: block;
+		padding: 0;
+		border: none;
+		background: none;
+		color: inherit;
+		text-align: start;
+	}
+	@media (hover: hover) {
+		.private-name:hover {
+			text-decoration: underline;
+			text-underline-offset: 3px;
+		}
+	}
 	/* A hidden private habit's lock, before its scramble: muted, as the meta line is. */
 	.lock-mark {
 		display: inline-block;

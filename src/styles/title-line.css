@@ -8,7 +8,11 @@
                                 aria-label="Back to Habits"><span aria-hidden="true">‹</span> Habits</a>
      div.title-actions          add and more, in this order on every page (TS.15): the page's one a.button.primary[data-add]
                                 (New habit), then its ⋯ MenuButton with everything else; or the page's own actions snippet
-                                (Today's frame, a day's Back to today). inert while the state is on
+                                (Today's frame, a day's Back to today). inert while the state is on. While private
+                                habits are hidden the ⋯ ends with Show private habits (privateWays, after a divider), which
+                                opens PrivateLock; the line says nothing of them. While they show, an open padlock after
+                                the ⋯ hides them: <button type="button" class="title-hide" aria-label="Hide private
+                                habits"><svg 16px aria-hidden="true">…</svg></button>, the ⋯'s box
      [data-add-hidden]          addHidden: the add steps back in place while another add is open (Stats' card builder)
      button.toggle              the state: <button type="button" class="toggle" aria-pressed="true|false"><span
                                 data-reserve="Select">Select</span></button>, outside div.title-actions. Pressed, the line's
@@ -49,6 +53,8 @@
 /* Buttons in one group, 8 apart; the group is 16 from the h1 and the state. A Button is control-md (32px), the h1's line. */
 /* position: a ⋯ menu in the title line hangs from these buttons, never from the page's far end (Menu). */
 .titlebar > .title-actions { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
+/* The padlock that hides private habits: no line of words to give it the ⋯'s height, so it takes control-md itself. */
+.titlebar > .title-actions > .title-hide { min-height: var(--control-md); }
 /* The state: Chip's toggle at control-md, the line's button size (Chip's coarse padding on every pointer), so it never
    changes the line's 40px; trailing. data-reserve keeps its width when it is pressed. */
 .titlebar > .toggle { --toggle-pad-block: calc(var(--space-inline) - 1px); min-height: var(--control-md); margin-inline-start: auto; }
@@ -103,11 +109,6 @@ html.pinned {
 	float: inline-end; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 var(--space-inline);
 	margin-block: min(0px, (1.25rem - var(--target-min)) / 2); margin-inline-start: var(--space-inline);
 }
-
-/* Private habits' part of the line (C): "2 private habits hidden. Show them", or "Private habits shown. Hide them", after
-   the page's own words. Its button is a quiet 24px box on the 20px line, as the way in's. The passcode opens on a layer
-   over the whole page (PrivateLock), so nothing under the line moves. */
-.hint-line .hint-private > button { margin-block: min(0px, (1.25rem - var(--target-min)) / 2); }
 
 /* ---------- Touch ---------- */
 @media (pointer: coarse) {
