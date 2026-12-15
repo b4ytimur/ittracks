@@ -122,6 +122,7 @@ export function getHabitForm(accountId: string, id: string): HabitForm | null {
 			.all()
 			.map((r) => r.id),
 		ifThen,
+		slipMeans: h.slipMeans ?? '',
 		// Archived feelings stay with past slips; the editor offers the rest.
 		triggers: activeOptions(h.triggers ?? DEFAULT_TRIGGERS).map(({ id, name }) => ({ id, name })),
 		reframe: h.reframe ?? '',
@@ -488,6 +489,7 @@ export function saveHabit(
 			remind: f.remind,
 			reminder: isBreak ? null : f.reminder,
 			ifThen: isBreak && (f.ifThen.when || f.ifThen.then || f.ifThen.habitId) ? f.ifThen : null,
+			slipMeans: isBreak && f.slipMeans ? f.slipMeans : null,
 			triggers: isBreak ? f.triggers : null,
 			reframe: f.reframe || null,
 			bundle: f.bundle.reward ? f.bundle : null,

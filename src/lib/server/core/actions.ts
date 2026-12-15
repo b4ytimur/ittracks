@@ -367,7 +367,7 @@ export const ACTIONS: ActionDef[] = [
 		kind: 'write',
 		scope: 'log',
 		title: 'Log a slip',
-		description: 'Log a slip of a break habit (it resets the run). Optional count, time (HH:MM), place, feeling, with whom; notes need notes access.',
+		description: 'Log a slip of a break habit (it resets the run). What counts as one is the habit\'s slipMeans (describe, today), in the person\'s words: when it is set and what happened doesn\'t fit it, ask before logging. Optional count, time (HH:MM), place, feeling, with whom; notes need notes access.',
 		input: z.object({
 			habit: habitRef,
 			date,

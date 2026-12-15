@@ -313,6 +313,8 @@ export const habitForm = z
 		reminder: reminderForm.nullable().default(null),
 		identityIds: z.array(id).default([]),
 		ifThen: ifThenForm.default({ when: '', then: '', habitId: null }),
+		/** Break habit: what counts as a slip, in your words, so logging one (or an assistant) knows. */
+		slipMeans: z.string().trim().max(200).default(''),
 		/** Feelings a slip can be logged with. A slip stores the feeling's id, so a rename keeps past slips. */
 		triggers: z.array(optionForm).max(20).default(defaultTriggers),
 		reframe: shortText.default(''),
@@ -371,6 +373,7 @@ const FIELD_WORDS: Record<string, string> = {
 	identities: 'Identities',
 	reframe: 'The reframe line',
 	ifThen: 'The if-then plan',
+	slipMeans: 'What counts as a slip',
 	when: 'The “If I” part',
 	then: 'The “then I will” part',
 	cost: 'The cost',

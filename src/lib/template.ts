@@ -48,9 +48,10 @@ export const TEMPLATE_FORMAT = 'ittracks-template';
  * Version 13 adds the Variants a starting number leaves as they are (a number question's `leave`).
  * Version 14 adds a Slot's own sets at the Minimum and Stretch (`minSets`, `stretchSets`).
  * Version 15 adds the habit's button on Today (`logButton`), in place of `quickDone` (true reads as 'target').
+ * Version 16 adds what counts as a slip on a habit to break (`slipMeans`).
  * Older files still import; the new fields take their defaults.
  */
-export const TEMPLATE_VERSION = 15;
+export const TEMPLATE_VERSION = 16;
 
 const key = z.string().min(1).max(64);
 
@@ -213,6 +214,8 @@ const templateHabit = z.object({
 	/** Identity statements, matched to the importer's identities by text. */
 	identities: z.array(z.string().min(1).max(120)).default([]),
 	ifThen: z.object({ when: z.string().max(120), then: z.string().max(120) }).nullable().default(null),
+	/** Version 16: a habit to break's own words for what counts as a slip. */
+	slipMeans: z.string().max(200).default(''),
 	triggers: z.array(z.string().min(1).max(40)).max(20).nullable().default(null),
 	// Added later in version 2; older files simply leave them out.
 	reframe: z.string().max(120).default(''),
@@ -245,7 +248,7 @@ export type TemplateChild = z.infer<typeof templateChild>;
 
 export const templateFile = z.object({
 	format: z.literal(TEMPLATE_FORMAT),
-	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15)]),
+	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16)]),
 	name: z.string().min(1).max(120),
 	/** Version 4: a view template this habit works well with (e.g. "gym"). Only ever offered, never applied by itself. */
 	view: z.string().max(32).nullable().default(null),
@@ -402,6 +405,7 @@ export function toTemplate(
 			h.direction === 'break' && (h.ifThen.when || h.ifThen.then || h.ifThen.habitId)
 				? { when: h.ifThen.when, then: h.ifThen.then || (h.ifThen.habitId ? (names.habits?.get(h.ifThen.habitId) ?? '') : '') }
 				: null,
+		slipMeans: h.direction === 'break' ? h.slipMeans : '',
 		// Words only: ids belong to one account's logs.
 		triggers: h.direction === 'break' ? h.triggers.map((o) => o.name) : null,
 		reframe: h.reframe,
@@ -661,6 +665,7 @@ export function fromTemplate(
 			parentId: null,
 			identityIds: [],
 			ifThen: { when: th.ifThen?.when ?? '', then: th.ifThen?.then ?? '', habitId: null },
+			slipMeans: th.slipMeans,
 			triggers: th.triggers ? th.triggers.map((name) => ({ id: newId(), name })) : defaultTriggers(),
 			reframe: th.reframe,
 			bundle: th.bundle ?? { reward: '', strict: false },

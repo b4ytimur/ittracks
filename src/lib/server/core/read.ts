@@ -197,8 +197,8 @@ export function describe(actor: Actor, opts: DescribeOptions = { archived: true 
 							}))
 						}
 					: {}),
-				// The feelings a slip can be logged with (log_slip takes one by name or id).
-				...(h.direction === 'break' ? { feelings: activeOptions(h.triggers).map((o) => ({ id: o.id, name: o.name })) } : {}),
+				// What counts as a slip, in the person's words, and the feelings a slip can be logged with (log_slip takes one by name or id).
+				...(h.direction === 'break' ? { ...(h.slipMeans ? { slipMeans: h.slipMeans } : {}), feelings: activeOptions(h.triggers).map((o) => ({ id: o.id, name: o.name })) } : {}),
 				// A group's days are worked out from the habits inside it; it can't be logged itself.
 				...(isGroup(h.schedule as Schedule | null) ? { group: { inside: shown.filter((x) => x.parentId === h.id).map((x) => x.name) } } : {}),
 				// A routine has days of its own; on them it is judged from the habits inside, and log_done
@@ -328,6 +328,7 @@ export function compactOf(d: Described) {
 			...(h.area ? { area: h.area } : {}),
 			...(h.archived ? { archived: true } : {}),
 			schedule: h.schedule,
+			...('slipMeans' in h && h.slipMeans ? { slipMeans: h.slipMeans } : {}),
 			...('feelings' in h && h.feelings ? { feelings: h.feelings.map((f) => f.name) } : {}),
 			...('group' in h && h.group ? { group: h.group } : {}),
 			...('routine' in h && h.routine ? { routine: h.routine } : {}),
@@ -750,6 +751,11 @@ export function dayView(actor: Actor, date: string) {
 	);
 	const logs = rows.filter((r) => r.kind === 'log' && !empty.has(occId(r)));
 	const breakHabits = P.ds.habits.filter((h) => h.direction === 'break' && !h.archived);
+	const slipMeans = new Map(
+		breakHabits.length
+			? db.select({ id: habit.id, m: habit.slipMeans }).from(habit).where(inArray(habit.id, breakHabits.map((h) => h.id))).all().map((r) => [r.id, r.m])
+			: []
+	);
 	return {
 		date,
 		weekday: WEEKDAYS[weekday(date)],
@@ -761,6 +767,7 @@ export function dayView(actor: Actor, date: string) {
 			return {
 				habitId: h.id,
 				habit: h.name,
+				...(slipMeans.get(h.id) ? { slipMeans: slipMeans.get(h.id) } : {}),
 				slipsToday: slips.filter((s) => s.date === date).reduce((a, s) => a + s.count, 0),
 				lastSlip: last,
 				daysSince: Math.max(0, Math.round((Date.parse(date) - Date.parse(since)) / 86_400_000))

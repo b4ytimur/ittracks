@@ -1418,6 +1418,7 @@
 							}}
 						>
 							<Hint id="log-slip-details" when={sideHint === 'log-slip-details'} />
+							{#if b.slipMeans}<p class="meta muted">Counts as {b.limit ? 'one' : 'a slip'}: {b.slipMeans}</p>{/if}
 							<input type="hidden" name="habit" value={b.habitId} />
 							{#if slipEdit}<input type="hidden" name="replaces" value={slipEdit.id} />{/if}
 							<div class="row">

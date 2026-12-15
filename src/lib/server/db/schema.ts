@@ -304,6 +304,8 @@ export const habit = sqliteTable('habit', {
 	/** Its own time, words and buttons (src/lib/reminder.ts); null follows the cue. */
 	reminder: text('reminder', { mode: 'json' }).$type<Reminder>(),
 	ifThen: text('if_then', { mode: 'json' }).$type<IfThen>(),
+	/** Break habit: what counts as a slip, in the person's words ("Opening the app outside my 20 minutes"). */
+	slipMeans: text('slip_means'),
 	/** Break habit: feelings a slip can be logged with, user-editable. A slip stores the feeling's id. */
 	triggers: text('triggers', { mode: 'json' }).$type<ChoiceOption[]>(),
 	/** "I get to train today": shown on the card. */

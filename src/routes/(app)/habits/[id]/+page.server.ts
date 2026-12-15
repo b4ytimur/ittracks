@@ -99,6 +99,7 @@ const blank = (today: string): HabitForm => ({
 	reminder: null,
 	identityIds: [],
 	ifThen: { when: '', then: '', habitId: null },
+	slipMeans: '',
 	triggers: defaultTriggers(),
 	reframe: '',
 	bundle: { reward: '', strict: false },
