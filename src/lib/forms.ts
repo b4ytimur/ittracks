@@ -295,7 +295,9 @@ export const habitForm = z
 						stretchTargets: z.record(z.string(), z.number()).default({}),
 						/** Sets at the Minimum and Stretch; none asks for the Target's. */
 						minSets: z.number().int().min(1).max(50).nullish(),
-						stretchSets: z.number().int().min(1).max(50).nullish()
+						stretchSets: z.number().int().min(1).max(50).nullish(),
+						/** The lowest level it is part of (src/lib/engine/levels.ts); none goes by its numbers. */
+						fromLevel: z.enum(['minimum', 'target', 'stretch']).nullish()
 					})
 				)
 			})

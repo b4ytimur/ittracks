@@ -37,6 +37,9 @@ const notTracker = (h: HabitForm) => !isTracker(h);
 const BUILD_ONLY = 'Only build habits use this';
 const TRACKER = 'A tracker only keeps what you log, so nothing is done or missed and it doesn’t use this';
 const BREAK_ONLY = 'Only break habits use this';
+/** A Slot a Minimum day leaves out has no Minimum of its own. */
+const inMinimumDay = (s: SlotForm) => s.fromLevel !== 'target' && s.fromLevel !== 'stretch';
+const NOT_IN_MINIMUM = 'It isn’t part of a Minimum day, so it has no Minimum numbers';
 const LEVEL_SETS = 'A level’s own sets need a Task that logs something per set';
 const NOT_GROUP = "A group's days come from the habits inside it, so it doesn't use this";
 
@@ -267,11 +270,17 @@ export const slotRules = defineRules<SlotForm, SlotCtx>({
 	],
 	// T2: a tracker has no goal to aim for.
 	targets: [onlyWhen((_s, c) => notTracker(c.habit), TRACKER, {})],
-	minTargets: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', {})],
+	minTargets: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', {}), onlyWhen(inMinimumDay, NOT_IN_MINIMUM, {})],
 	stretchTargets: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', {})],
 	// A level's own sets: rows to log, so not a Task whose sets are rounds of the Tasks inside it.
-	minSets: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', null), onlyWhen((s, c) => !s.taskId || c.taskRepeats?.(s.taskId) !== false, LEVEL_SETS, null)],
-	stretchSets: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', null), onlyWhen((s, c) => !s.taskId || c.taskRepeats?.(s.taskId) !== false, LEVEL_SETS, null)]
+	minSets: [
+		onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', null),
+		onlyWhen((s, c) => !s.taskId || c.taskRepeats?.(s.taskId) !== false, LEVEL_SETS, null),
+		onlyWhen(inMinimumDay, NOT_IN_MINIMUM, null)
+	],
+	stretchSets: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', null), onlyWhen((s, c) => !s.taskId || c.taskRepeats?.(s.taskId) !== false, LEVEL_SETS, null)],
+	// Which levels it is part of (engine/levels.ts): only a habit with levels has them.
+	fromLevel: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', null)]
 });
 
 export interface HabitCheck {
@@ -369,6 +378,7 @@ export const slotPast = definePolicies<SlotForm>({
 	taskId: versioned('Past logs keep the Task and targets they had'),
 	fillRule: versioned('Past days keep the Tasks picked for them'),
 	sets: versioned('Past logs keep the sets they aimed for'),
+	fromLevel: versioned('Past logs keep the levels each Task was part of'),
 	targets: versioned('Past logs keep the targets they aimed for'),
 	minTargets: versioned('Past logs keep the targets they aimed for'),
 	stretchTargets: versioned('Past logs keep the targets they aimed for'),

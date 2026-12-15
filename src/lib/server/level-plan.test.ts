@@ -15,6 +15,8 @@ import { habitForm, taskForm } from '#lib/forms.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
+import { progressForIds } from './progress';
+import { isPartial } from '#lib/engine/progress.ts';
 
 let me: string;
 let app: Actor;
@@ -105,5 +107,63 @@ describe('a level is a plan of its own', () => {
 		expect(form.variants[0].slots.map((s) => [s.minSets, s.stretchSets])).toEqual([[1, null], [1, 3], [1, null], [null, null]]);
 		const off = checkHabitForm({ ...form, levels: { ...form.levels, enabled: false } }).form;
 		expect(off.variants[0].slots.every((s) => s.minSets == null && s.stretchSets == null)).toBe(true);
+	});
+});
+
+describe('a Task says which days it is part of', () => {
+	/** Cat-cow on every day (no Minimum numbers), Bridge and Plank from the Target, a Stretch-only Bird dog. */
+	function marked(name: string) {
+		const r = backRoutine(name);
+		const form = getHabitForm(me, r.id)!;
+		const mark = ['minimum', 'target', 'stretch', 'target'] as const;
+		const slots = form.variants[0].slots.map((s, i) => ({ ...s, minSets: null, minTargets: {}, fromLevel: mark[i] }));
+		saveHabit(me, r.id, habitForm.parse({ ...form, variants: [{ ...form.variants[0], slots }] }), today);
+		return r;
+	}
+
+	it('the Minimum holds the Tasks marked for every day, at their Target numbers', () => {
+		const r = marked('Back marked min');
+		settleAll(me, today);
+		run('log_done', { habit: r.id, date: d(-1), how: 'targets', level: 'minimum' });
+		const occ = rowOn(r.id, d(-1));
+		expect([r.cat, r.bridge, r.dog, r.plank].map((t) => repsOf(occ.id, t))).toEqual([[10], [], [], []]);
+	});
+
+	it('Target leaves the Stretch-only Task out, and the day is done without it', () => {
+		const r = marked('Back marked target');
+		settleAll(me, today);
+		run('log_done', { habit: r.id, date: d(-1), how: 'targets', level: 'target' });
+		const occ = rowOn(r.id, d(-1));
+		expect([r.cat, r.bridge, r.dog, r.plank].map((t) => repsOf(occ.id, t).length)).toEqual([1, 2, 0, 2]);
+		expect(occ.status).toBe('done');
+		// Every step of the Target's plan is there: nothing is short for want of the Stretch-only Task.
+		expect(isPartial(progressForIds([occ.id]).get(occ.id))).toBe(false);
+	});
+
+	it('a Stretch day adds the Stretch-only Task', () => {
+		const r = marked('Back marked stretch');
+		settleAll(me, today);
+		run('log_done', { habit: r.id, date: d(-1), how: 'targets', level: 'stretch' });
+		expect(repsOf(rowOn(r.id, d(-1)).id, r.dog)).toEqual([8, 8]);
+	});
+
+	it('the form keeps the marks; a Task off the Minimum has no Minimum numbers, and Levels off clears the marks', () => {
+		const r = marked('Back marked form');
+		const form = getHabitForm(me, r.id)!;
+		expect(form.variants[0].slots.map((s) => s.fromLevel)).toEqual(['minimum', 'target', 'stretch', 'target']);
+		const withMin = { ...form, variants: [{ ...form.variants[0], slots: form.variants[0].slots.map((s) => ({ ...s, minSets: 1 })) }] };
+		expect(checkHabitForm(withMin).form.variants[0].slots.map((s) => s.minSets ?? null)).toEqual([1, null, null, null]);
+		const off = checkHabitForm({ ...form, levels: { ...form.levels, enabled: false } }).form;
+		expect(off.variants[0].slots.every((s) => s.fromLevel == null)).toBe(true);
+	});
+
+	it('setup sets it on one Slot, and describe and templates carry it', () => {
+		const r = marked('Back marked setup');
+		run('setup', { changes: [{ op: 'slot', habit: r.id, slot: 4, set: { fromLevel: 'stretch' } }], apply: true });
+		const h = (run('describe') as { habits: { id: string; variants: { tasks: { fromLevel?: string }[] }[] }[] }).habits.find((x) => x.id === r.id)!;
+		expect(h.variants[0].tasks.map((t) => t.fromLevel)).toEqual(['minimum', 'target', 'stretch', 'stretch']);
+		const file = (run('setup_read', { ref: `habit:${r.id}`, as: 'template' }) as { template: { version: number; habit: { variants: { slots: { fromLevel?: string }[] }[] } } }).template;
+		expect(file.version).toBe(17);
+		expect(file.habit.variants[0].slots.map((s) => s.fromLevel)).toEqual(['minimum', 'target', 'stretch', 'stretch']);
 	});
 });

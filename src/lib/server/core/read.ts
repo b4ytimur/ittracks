@@ -223,6 +223,8 @@ export function describe(actor: Actor, opts: DescribeOptions = { archived: true 
 								taskId: x.taskId,
 								task: x.taskId ? (taskName.get(x.taskId) ?? null) : null,
 								autoFilled: !!x.fillRule,
+								// The lowest level it is part of, when said (engine/levels.ts).
+								...(x.fromLevel ? { fromLevel: x.fromLevel } : {}),
 								sets: x.sets,
 								targets: Object.fromEntries(
 									Object.entries((x.targets as Record<string, number> | null) ?? {}).map(([k, v]) => [metrics.find((m) => m.id === k)?.name ?? k, v])

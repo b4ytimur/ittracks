@@ -61,3 +61,33 @@ describe('the places a level holds', () => {
 		expect([...placesAt(circuit, 'minimum', (p) => p.path === 'row/step')]).toEqual(['c', 'c#1/a', 'c#2/a']);
 	});
 });
+
+describe('a Slot that says which levels it is part of', () => {
+	const at = (plan: ReturnType<typeof place>[], level: Parameters<typeof placesAt>[1]) => [...placesAt(plan, level, noTicks)];
+
+	it('from the Minimum: on a Minimum day at its Target numbers, without numbers of its own', () => {
+		const plan = [place('cat', { fromLevel: 'minimum' }), place('bridge'), place('plank')];
+		expect(at(plan, 'minimum')).toEqual(['cat']);
+		expect(numbersAt(plan[0], 'minimum')).toEqual({ reps: 10, kg: 60 });
+		expect(at(plan, 'target')).toEqual(['cat', 'bridge', 'plank']);
+	});
+
+	it('marks and Minimum numbers name the Minimum together', () => {
+		const plan = [place('cat', { fromLevel: 'minimum' }), place('bridge', { minSets: 1 }), place('plank')];
+		expect(at(plan, 'minimum')).toEqual(['cat', 'bridge']);
+	});
+
+	it('from the Target: never on a Minimum day, even when no Task names the Minimum', () => {
+		const plan = [place('cat'), place('bridge', { fromLevel: 'target' }), place('plank')];
+		expect(at(plan, 'minimum')).toEqual(['cat', 'plank']);
+		expect(at(plan, null)).toEqual(['cat', 'bridge', 'plank']);
+	});
+
+	it('from Stretch: an extra only a Stretch day holds, with what is inside it', () => {
+		const plan = [place('cat'), place('extra', { fromLevel: 'stretch' }), { path: 'extra/a', ...goals() }, place('plank', { minSets: 1 })];
+		expect(at(plan, 'stretch')).toEqual(['cat', 'extra', 'extra/a', 'plank']);
+		expect(at(plan, 'target')).toEqual(['cat', 'plank']);
+		expect(at(plan, null)).toEqual(['cat', 'plank']);
+		expect(at(plan, 'minimum')).toEqual(['plank']);
+	});
+});

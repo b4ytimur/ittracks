@@ -5,6 +5,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from './db';
 import { metric, slot, taskPart, type SlotGoals } from './db/schema';
 import { expand, partsOfPath, type PartRow, type Position } from '#lib/engine/parts.ts';
+import type { Level } from '#lib/engine/streak.ts';
 
 type Q = Pick<typeof db, 'select'>;
 
@@ -60,6 +61,7 @@ export interface PlannedSlot {
 	stretchTargets: Record<string, number> | null;
 	minSets: number | null;
 	stretchSets: number | null;
+	fromLevel: Level | null;
 }
 
 /**
@@ -71,7 +73,7 @@ export function plannedSlots(o: OccLike, current: (typeof slot.$inferSelect)[]):
 	const kept = Object.entries(o.kept ?? {})
 		.filter(([id]) => !out.some((s) => s.slotId === id))
 		.sort(([, a], [, b]) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-	for (const [slotId, g] of kept) out.splice(Math.min(g.sortOrder ?? out.length, out.length), 0, { slotId, taskId: o.picks?.[slotId] ?? g.taskId, sets: g.sets, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null });
+	for (const [slotId, g] of kept) out.splice(Math.min(g.sortOrder ?? out.length, out.length), 0, { slotId, taskId: o.picks?.[slotId] ?? g.taskId, sets: g.sets, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null, fromLevel: null });
 	return out;
 }
 
@@ -88,11 +90,12 @@ function plannedNow(o: OccLike, current: (typeof slot.$inferSelect)[]): PlannedS
 				minTargets: g.minTargets,
 				stretchTargets: g.stretchTargets,
 				minSets: g.minSets ?? null,
-				stretchSets: g.stretchSets ?? null
+				stretchSets: g.stretchSets ?? null,
+				fromLevel: g.fromLevel ?? null
 			}));
 	return current
 		.filter((s) => s.variantId === o.variantId)
-		.map((s) => ({ slotId: s.id, taskId: o.picks?.[s.id] ?? s.taskId, sets: s.sets, targets: s.targets, minTargets: s.minTargets, stretchTargets: s.stretchTargets, minSets: s.minSets, stretchSets: s.stretchSets }));
+		.map((s) => ({ slotId: s.id, taskId: o.picks?.[s.id] ?? s.taskId, sets: s.sets, targets: s.targets, minTargets: s.minTargets, stretchTargets: s.stretchTargets, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel }));
 }
 
 /**

@@ -174,7 +174,8 @@ export function variantForms(habitId: string, archived = false): HabitForm['vari
 				minTargets: s.minTargets ?? {},
 				stretchTargets: s.stretchTargets ?? {},
 				minSets: s.minSets,
-				stretchSets: s.stretchSets
+				stretchSets: s.stretchSets,
+				fromLevel: s.fromLevel
 			}))
 	}));
 }
@@ -575,8 +576,8 @@ export function saveHabit(
 			const slotIds = v.slots.map((s) => s.id);
 			// Logs made against targets that change keep the ones they aimed for.
 			const was = tx.select().from(slot).where(eq(slot.variantId, v.id)).all();
-			const goal = (x: { taskId: string | null; sets: number | null; targets: unknown; minTargets: unknown; stretchTargets: unknown; minSets?: number | null; stretchSets?: number | null }) =>
-				JSON.stringify([x.taskId, x.sets, x.targets ?? {}, x.minTargets ?? {}, x.stretchTargets ?? {}, x.minSets ?? null, x.stretchSets ?? null]);
+			const goal = (x: { taskId: string | null; sets: number | null; targets: unknown; minTargets: unknown; stretchTargets: unknown; minSets?: number | null; stretchSets?: number | null; fromLevel?: string | null }) =>
+				JSON.stringify([x.taskId, x.sets, x.targets ?? {}, x.minTargets ?? {}, x.stretchTargets ?? {}, x.minSets ?? null, x.stretchSets ?? null, x.fromLevel ?? null]);
 			// A Slot added or taken away changes the plan too: past logs keep the one they had.
 			const changed =
 				v.slots.some((x) => !was.some((old) => old.id === x.id)) ||
@@ -613,6 +614,7 @@ export function saveHabit(
 					stretchTargets: Object.keys(stretchTargets).length ? stretchTargets : null,
 					minSets: s.minSets ?? null,
 					stretchSets: s.stretchSets ?? null,
+					fromLevel: s.fromLevel ?? null,
 					sortOrder: j
 				};
 				tx.insert(slot)

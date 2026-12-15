@@ -46,6 +46,7 @@
 	import NoteBox from '#lib/NoteBox.svelte';
 	import { limitOn, nextDrop } from '#lib/engine/limit.ts';
 	import { sameSchedule, scheduleStartBy, startMovedBack } from '#lib/engine/unlogged.ts';
+	import type { Level } from '#lib/engine/streak.ts';
 	import { tidyPhases, variantsIn, type Schedule } from '#lib/engine/schedule.ts';
 	import { fitFollow, pairByName } from '#lib/engine/follow.ts';
 	import ScheduleFields from '#lib/ui/ScheduleFields.svelte';
@@ -556,12 +557,26 @@
 	const slotWords = (x: Slot) =>
 		[
 			x.sets ? `${x.sets} ${x.taskId && !repeating.has(x.taskId) ? 'rounds' : 'sets'}` : '',
-			...((x.taskId && metricsByTask[x.taskId]) || []).filter((m) => x.targets[m.id] !== undefined).map((m) => `${x.targets[m.id]} ${m.unit || m.name.toLowerCase()}`)
+			...((x.taskId && metricsByTask[x.taskId]) || []).filter((m) => x.targets[m.id] !== undefined).map((m) => `${x.targets[m.id]} ${m.unit || m.name.toLowerCase()}`),
+			h.levels.enabled && x.fromLevel ? (FROM_LEVELS.find((f) => f.value === x.fromLevel)?.label ?? '') : ''
 		]
 			.filter(Boolean)
 			.join(' · ');
 
 	/** With Levels, a Slot's sets go in its table, a number per level: only for a Task that logs something per set. */
+	/** The days a Task is part of, lowest level first (engine/levels.ts): none goes by its Minimum numbers. */
+	const FROM_LEVELS: { value: Level | null; label: string; says: string }[] = [
+		{ value: null, label: 'By its numbers', says: 'On a Minimum day when it has a Minimum number or sets, or when no Task has one. Always on Target and Stretch days.' },
+		{ value: 'minimum', label: 'Every day', says: 'Part of the Minimum too: at its Minimum numbers, or else its Target’s.' },
+		{ value: 'target', label: 'Target and Stretch', says: 'A Minimum day leaves it out.' },
+		{ value: 'stretch', label: 'Stretch only', says: 'An extra: only a Stretch day has it.' }
+	];
+	/** A Minimum day holds it, as far as its own mark says: one marked from Target or Stretch has no Minimum numbers. */
+	const onMinimumDay = (x: Slot) => x.fromLevel !== 'target' && x.fromLevel !== 'stretch';
+	function fromLevel(x: Slot, v: Level | null) {
+		x.fromLevel = v;
+		if (!onMinimumDay(x)) (x.minTargets = {}), (x.minSets = null);
+	}
 	const levelSets = (x: Slot) => h.levels.enabled && scored && !x.fillRule && !!x.taskId && repeating.has(x.taskId) && !!metricsByTask[x.taskId]?.length;
 
 	/** From this many Tasks in the Library, a Slot's picker has a box to find one by name. */
@@ -597,7 +612,8 @@
 			minTargets: {},
 			stretchTargets: {},
 			minSets: null,
-			stretchSets: null
+			stretchSets: null,
+			fromLevel: null
 		});
 	}
 
@@ -1510,6 +1526,15 @@
 							/>
 						</label>
 					{/if}
+					<!-- With Levels, which days the Task is part of (engine/levels.ts): a short day leaves some out, a Stretch day adds extras. -->
+					{#if h.levels.enabled && scored}
+						<div class="chips" role="group" aria-label="Days it is part of" aria-describedby="from-{s.id}">
+							{#each FROM_LEVELS as w (w.value ?? 'auto')}
+								<button type="button" class="toggle" aria-pressed={(s.fromLevel ?? null) === w.value} onclick={() => fromLevel(s, w.value)}>{w.label}</button>
+							{/each}
+						</div>
+						<p class="field-hint meta" id="from-{s.id}">{FROM_LEVELS.find((w) => w.value === (s.fromLevel ?? null))?.says}</p>
+					{/if}
 					<!-- A tracker has no goal to aim for (rule T2). -->
 					{#if scored && !s.fillRule && s.taskId && metricsByTask[s.taskId]?.length}
 						<!-- One hint in What you do at a time: this one waits while the Variants' hint stands at its top. -->
@@ -1528,7 +1553,7 @@
 								{#if levelSets(s)}
 									<tr>
 										<td>Sets</td>
-										<td>{@render setsBox(s, 'minSets', 'Minimum')}</td>
+										<td>{#if onMinimumDay(s)}{@render setsBox(s, 'minSets', 'Minimum')}{:else}<span class="muted" aria-label="Not on a Minimum day">–</span>{/if}</td>
 										<td>{@render setsBox(s, 'sets', 'Target')}</td>
 										<td>{@render setsBox(s, 'stretchSets', 'Stretch')}</td>
 									</tr>
@@ -1536,7 +1561,7 @@
 								{#each metricsByTask[s.taskId] as m (m.id)}
 									<tr>
 										<td>{m.name}{m.unit ? ` (${m.unit})` : ''}{m.less ? ', at most' : ''}</td>
-										{#if h.levels.enabled}<td>{@render targetBox(s.minTargets, m, 'minimum', s.id)}</td>{/if}
+										{#if h.levels.enabled}<td>{#if onMinimumDay(s)}{@render targetBox(s.minTargets, m, 'minimum', s.id)}{:else}<span class="muted" aria-label="Not on a Minimum day">–</span>{/if}</td>{/if}
 										<td>{@render targetBox(s.targets, m, 'target', s.id)}</td>
 										{#if h.levels.enabled}<td>{@render targetBox(s.stretchTargets, m, 'stretch', s.id)}</td>{/if}
 									</tr>
