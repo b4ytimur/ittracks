@@ -261,7 +261,7 @@ it('no backdrop-filter, filter or fixed background', () => {
 
 // (b) Hover changes an edge or a colour, never a size, a place or a height. On :hover: no transform, zoom or animation,
 // nothing that sizes or places the box, no --elev and no --shadow-* token, no outer box-shadow (an inset ring is an edge
-// drawn inside: Segmented's track), and no custom property that feeds a transform, zoom or outer shadow (Checkbox's
+// drawn inside: Chip's track), and no custom property that feeds a transform, zoom or outer shadow (Checkbox's
 // --box-edge feeds a border, so it passes). .card:not(:hover) counts as hover too, on purpose: it is the same change
 // stated from the other side. A file that listens for the pointer coming over moves nothing either (moves, below):
 // Calendar, YearStrip and DaysBlock only show what's under it.

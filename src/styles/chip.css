@@ -1,18 +1,28 @@
 /* Chip: two shapes for two jobs. A choice you can press (.toggle), which sits in a track, and a square tag that only
    states a fact (.tag). Owns .chips, .toggle, .tags, .tag, .tag.strong, .tag.pending, .tag.count.
    Both use the chip type style (0.8rem / 1rem); weight is set here so a tag inside a 700 heading stays 400.
-   A press that does something (insert a field, add a preset, take a word off) is a button, not a toggle (Button). */
+   A press that does something (insert a field, add a preset, take a word off) is a button, not a toggle (Button).
+   Segmented is this track with radios in it: there is one choice look in the app. */
 
 /* ---------- The track: a group of choices is one sunken control ---------- */
 /* <div class="chips" role="group" aria-label="Days it is on"> <button class="toggle" aria-pressed="true">Mon</button> … </div>
-   A .chips that holds toggles is a track: as wide as its choices, sunken, 2px round each choice. It wraps inside itself
-   where the line is short. The chosen choice is a raised tile in it; the rest are muted words on the track. */
+   A .chips that holds toggles is a track: as wide as its choices, sunken, 2px round each choice, its edge drawn inside
+   those 2px, so with a 28px choice it is control-md (32px) tall, level with a button or a field beside it. It wraps
+   inside itself where the line is short. The chosen choice is a raised tile in it; the rest are muted words on it.
+   The radio form, for a choice that is a setting (Segmented, Settings' backups, Insights):
+   <div class="chips" role="radiogroup" aria-label="Note: view">
+     <label class="toggle"><input class="vh" type="radio" name="…" value="write" checked><span data-reserve="Write">Write</span></label> …
+   </div>   data-reserve (base) holds the words' 600 width, so a choice never widens when it is chosen. */
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
 .chips:has(> .toggle) {
 	gap: calc(var(--space-tight) / 2); padding: calc(var(--space-tight) / 2);
 	inline-size: fit-content; max-inline-size: 100%; box-sizing: border-box;
-	background: var(--surface-sunken); border: 1px solid var(--line); border-radius: var(--radius-control);
+	background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--radius-control);
 }
+/* On a shelf or the band the track is near the colour of the surface it stands on, and line is 1.05:1 on it. */
+:is(.shelf, .band) .chips:has(> .toggle) { box-shadow: inset 0 0 0 1px var(--line-inset); }
+/* A choice's place in the track is the track's gap: a form's stacked-label margin (fieldset label + label) stays out. */
+.chips > .toggle { margin: 0; }
 
 /* ---------- The choice: rest, hover, on and focus never look alike (F.7, F.28) ---------- */
 /* Rest: muted words on the track, no edge. Hover: the words go to ink and a line edge shows. On: the one chosen look
@@ -45,8 +55,9 @@
 .toggle:has(> input:focus-visible) { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-width); }
 
 /* ---------- A toggle on its own (Select in a title line, Notes only): its own track of one ---------- */
-/* Out of a .chips it carries the track itself: sunken, its line edge, the control's radius. On, it is the tile. */
-:not(.chips) > .toggle { background: var(--surface-sunken); border-color: var(--line); border-radius: var(--radius-control); }
+/* Out of a .chips it carries the track itself: sunken, its line edge, the control's radius, a track's 32px. On, it is
+   the tile. */
+:not(.chips) > .toggle { min-height: var(--control-md); background: var(--surface-sunken); border-color: var(--line); border-radius: var(--radius-control); }
 :not(.chips) > .toggle:is(.on, [aria-pressed='true']) { background: var(--surface-lifted); }
 
 /* ---------- Status tag: a fact, square, never pressable ---------- */
@@ -69,7 +80,7 @@
 
 /* ---------- Coarse pointers: each choice is its own 44px target ---------- */
 /* In a track the choices are 2px apart, so a hit area can't reach past its box without covering its neighbour's: the
-   box itself is 44px, and the track 50. */
+   box itself is 44px, and the track 48. */
 @media (pointer: coarse) {
 	.toggle { --toggle-pad-block: calc((var(--target-touch) - 1lh) / 2 - 1px); }
 }
@@ -84,7 +95,8 @@
 
 /* ---------- Forced colours: fills and box-shadow are dropped, so edges carry every state ---------- */
 @media (forced-colors: active) {
-	.chips:has(> .toggle), :not(.chips) > .toggle, .tag { border-color: CanvasText; }
+	.chips:has(> .toggle) { border: 1px solid CanvasText; } /* its inset edge is a shadow, which forced colours drop */
+	:not(.chips) > .toggle, .tag { border-color: CanvasText; }
 	/* On: a 2px Highlight edge, padding 1px less so the box keeps its size. Focus stays the outset outline. */
 	.toggle:is(.on, [aria-pressed='true'], :has(> input:checked)) {
 		border: var(--chosen-width) solid Highlight;

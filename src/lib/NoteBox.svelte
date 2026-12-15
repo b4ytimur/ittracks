@@ -112,7 +112,7 @@
 		display: flex;
 		gap: var(--space-inline);
 	}
-	/* Square M buttons with one glyph each, as the stepper's − and +; the Write / Preview switch is Segmented's. */
+	/* Square M buttons with one glyph each, as the stepper's − and +; the Write / Preview switch is Segmented's, Chip's track. */
 	.tools > button {
 		inline-size: var(--control-md);
 		padding-inline: 0;
