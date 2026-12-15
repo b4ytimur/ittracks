@@ -14,6 +14,10 @@
      details.disclosure.side-fold              a phone: the side blocks folded into one line under the sentence */
 .page-cols { display: grid; grid-template-columns: minmax(0, 1fr); }
 .page-wide + .page-cols, .view-sentence + .page-cols { margin-block-start: var(--space-inline); }
+/* A float after the columns (Today's day note) covers their shadows, as a later float in a column covers an earlier
+   one's. The columns are grid items, and a grid item paints after the plain blocks around it, so the last module's
+   shadow would fall on the note's face; positioned, the note paints after them. Menus and lifts stand above it still. */
+.page-cols ~ .card { position: relative; }
 /* A search across the top, the same on every page: the hint line above it owns the gap between them (TitleLine). */
 [role='search'].page-wide { margin-block: 0 var(--space-inline); }
 /* Both columns start on one line: the side's first heading drops its top margin, as a list's first heading does. */
