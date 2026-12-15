@@ -1,12 +1,15 @@
 <script lang="ts">
 	// Vacations: each a line inside the line, its dates and note changed where they stand. One under way can end today,
-	// which keeps the days already away paused; Remove counts all its days again. Each change has Undo.
+	// which keeps the days already away paused; Remove counts all its days again. Each change has Undo. A new one is planned
+	// from the slot at the end, which opens its dates in its place.
 	import { refreshAll } from '$app/navigation';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
 	import { addDays } from '#lib/engine/dates.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { ex } from '#lib/turn.svelte.ts';
+	import { tick } from 'svelte';
+	import AddSlot from './AddSlot.svelte';
 
 	type Vacation = { id: string; start: string; end: string; note: string | null };
 	let { vacations, today, problem = $bindable('') }: { vacations: Vacation[]; today: string; problem?: string } = $props();
@@ -20,6 +23,15 @@
 	let end = $state('');
 	let note = $state('');
 	let busy = $state(false);
+	/** The new one's dates are open in the slot's place. */
+	let planning = $state(false);
+
+	async function plan(on: boolean) {
+		planning = on;
+		if (!on) problem = '';
+		await tick();
+		document.getElementById(on ? 'vac-from' : 'vac-add')?.focus();
+	}
 
 	async function add() {
 		if (busy) return;
@@ -31,6 +43,7 @@
 		busy = false;
 		if (!r.ok) return void (problem = r.error ?? NOT_REACHED);
 		start = end = note = '';
+		void plan(false);
 		retireHint('settings-vacation-past');
 		showToast(`Planned a vacation, ${said({ ...v, note: v.note || null })}.`, undoWith('/settings?/unvacation', { id: r.data!.id }));
 		await refreshAll();
@@ -79,14 +92,19 @@
 		{/each}
 	</div>
 {/if}
-<form class="l-stack" onsubmit={(e) => (e.preventDefault(), add())}>
-	<div class="se-dates">
-		<div class="field"><label class="label" for="vac-from">From</label><input id="vac-from" type="date" bind:value={start} onchange={() => !end && (end = start)} /></div>
-		<div class="field"><label class="label" for="vac-to">To</label><input id="vac-to" type="date" bind:value={end} min={start || undefined} /></div>
-	</div>
-	<div class="field"><label class="label" for="vac-note">Note</label><input id="vac-note" bind:value={note} maxlength="120" placeholder="Optional, such as {ex('vacation')}" /></div>
-	<div><button aria-disabled={busy}>+ Vacation</button></div>
-</form>
+{#if planning}
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Esc from any of its controls closes it back to the slot) -->
+	<form class="se-form l-stack" aria-label="A new vacation" onsubmit={(e) => (e.preventDefault(), add())} onkeydown={(e) => e.key === 'Escape' && (e.preventDefault(), plan(false))}>
+		<div class="se-dates">
+			<div class="field"><label class="label" for="vac-from">From</label><input id="vac-from" type="date" bind:value={start} onchange={() => !end && (end = start)} /></div>
+			<div class="field"><label class="label" for="vac-to">To</label><input id="vac-to" type="date" bind:value={end} min={start || undefined} /></div>
+		</div>
+		<div class="field"><label class="label" for="vac-note">Note</label><input id="vac-note" bind:value={note} maxlength="120" placeholder="Optional, such as {ex('vacation')}" /></div>
+		<div class="l-cluster"><button aria-disabled={busy}>Plan it</button><button type="button" class="quiet" onclick={() => plan(false)}>Cancel</button></div>
+	</form>
+{:else}
+	<AddSlot id="vac-add" label="Plan a vacation" onclick={() => plan(true)} />
+{/if}
 
 <style>
 	p {

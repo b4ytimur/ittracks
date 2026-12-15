@@ -34,8 +34,8 @@ To reuse a set of fields, use **⋯ → Save fields as a type…** (or **Save th
 
 **Settings → Task types** lists your types, each as a line that opens where it stands. Change its name (two types never share one), what it says under the types, its fields, its countdown and its row words (**One row**, **Several rows**, **The pause between rows**). Each change saves by itself, with **Undo** in the band.
 
-- **+ Type** makes a new one: give it a name, and **Start with** no fields or the fields of any type you have.
-- **Its fields**: change a field's name, kind and unit, tick **For each** row, drag ⠿ to reorder, and **Remove**. A Choice takes its options typed with commas between. Add a field with its name and kind, then **+ Field**. Fields that can't be saved yet (a field with no name, two with one name, a Choice short of two options) wait, and the line says what they need. Option numbers, prompts and the rest of a field's settings are set on a Task; save its fields as the type again to keep them.
+- **Add a type**, under the types, makes a new one: give it a name, and **Start with** no fields or the fields of any type you have.
+- **Its fields**: change a field's name, kind and unit, tick **For each** row, drag ⠿ to reorder, and **Remove** one in its **⋯**. A Choice takes its options typed with commas between. **Add a field** opens a new field's name and kind in its place; **Add** adds it and leaves them open for the next, and **Cancel** or Esc closes them. Fields that can't be saved yet (a field with no name, two with one name, a Choice short of two options) wait, and the line says what they need. Option numbers, prompts and the rest of a field's settings are set on a Task; save its fields as the type again to keep them.
 - A type a pack brought keeps the fields the pack gave it, since taking the pack out takes its types away. **Copy to change** makes one of your own from it, named "(copy)", to change as you like.
 - **Delete** takes a type away; Tasks made from it stay as they are.
 

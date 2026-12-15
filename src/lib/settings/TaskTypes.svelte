@@ -1,11 +1,15 @@
 <script lang="ts">
 	// What a new Task can start from: each type's name, what it says, its fields, whether a clock runs between rows and
-	// the words for its rows, changed where they stand. + Type makes one, empty or with another's fields. A pack's type
+	// the words for its rows, changed where they stand. The Add a type slot makes one, empty or with another's fields; a
+	// field's ⋯ removes it, and the Add a field slot opens a new field's name and kind in its place. A pack's type
 	// keeps the fields the pack gave it, so taking the pack out takes the same type away; Copy to change makes one of
 	// your own from it.
 	import { tick } from 'svelte';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
 	import EditableList from '#lib/ui/EditableList.svelte';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import AddSlot from './AddSlot.svelte';
+	import { keepRowFocus } from './row-acts';
 	import { rowWords } from '#lib/forms.ts';
 	import { metricTypes } from '#lib/metric-types.ts';
 	import { PACKS } from '#lib/packs.ts';
@@ -133,12 +137,20 @@
 		if (order.length !== ks.length || !order.every((k) => ks.includes(k))) return;
 		setFields(t, order.map((k) => ms[ks.indexOf(k)]), 'Moved the fields', order);
 	}
-	/** The field being added to each type: its name, its kind and, for a Choice, its options. */
+	/** The field being added to each type: its name, its kind and, for a Choice, its options. A type with one is open in
+	 *  its slot's place. */
 	type Adding = { name: string; type: TaskTypeMetric['type']; options: string; problem: string };
 	let adding = $state<Record<string, Adding>>({});
 	const NONE: Adding = { name: '', type: 'number', options: '', problem: '' };
 	const addingOf = (t: TaskType) => adding[t.key] ?? NONE;
 	const setAdding = (t: TaskType, v: Partial<Adding>) => (adding[t.key] = { ...addingOf(t), ...v });
+	/** The new field's name and kind open in the slot's place, on its name; closed, the focus goes back to the slot. */
+	async function fieldForm(t: TaskType, on: boolean) {
+		if (on) adding[t.key] = { ...NONE };
+		else delete adding[t.key];
+		await tick();
+		document.getElementById(on ? `tf-new-${t.key}` : `tf-add-${t.key}`)?.focus();
+	}
 	function addField(t: TaskType) {
 		const a = addingOf(t);
 		const m = newTypeField(a.name, a.type);
@@ -181,6 +193,7 @@
 		};
 		problem = '';
 		open[key] = true;
+		if (!metrics.length) adding[key] = { ...NONE };
 		save([...current(), t], said);
 		void tick().then(() => document.getElementById(metrics.length ? `tn-${key}` : `tf-new-${key}`)?.focus());
 		return true;
@@ -196,6 +209,7 @@
 		making = false;
 		newName = '';
 		newProblem = '';
+		void tick().then(() => document.getElementById('type-add')?.focus());
 	}
 	function copyToChange(t: TaskType) {
 		const name = copyName(t.name, everyType);
@@ -258,8 +272,10 @@
 					{@const m = x.m}
 					{@const nth = `field ${x.i + 1}`}
 					<!-- Each row's controls are told apart: the name box by its place ("Name of field 2"), the rest by the name in it, or by the place while it has none. -->
-					<div class="se-unit type-field">
+					<!-- The grip and the ⋯ keep the row's first line; what lies between wraps under itself. -->
+					<div class="type-field">
 						<span class="slot">{@render ctx.grip?.()}</span>
+						<span class="se-unit parts">
 						<input value={m.name} maxlength="120" aria-label="Name of {nth}" placeholder={ex('field', `${t.key}${x.i}`)} onchange={(e) => setField(t, x.k, { name: e.currentTarget.value.trim() })} />
 						<select class="w-text" value={m.type} aria-label="Kind of {m.name || nth}" onchange={(e) => setField(t, x.k, { type: e.currentTarget.value as TaskTypeMetric['type'] })}>
 							{#each metricTypes as k (k)}<option value={k}>{KIND[k]}</option>{/each}
@@ -270,8 +286,8 @@
 						{#if !(m.type === 'text' && m.long)}
 							<label class="check"><input type="checkbox" class="pick" checked={m.repeats} aria-label="For each {words(t).rowOne}: {m.name || nth}" onchange={(e) => setField(t, x.k, { repeats: e.currentTarget.checked })} /> For each {words(t).rowOne}</label>
 						{/if}
-						<!-- The second click of a double click would land on the next field's Remove, which takes this one's place. -->
-						<button type="button" class="quiet se-del" aria-label="Remove {m.name || nth}" onclick={(e) => e.detail < 2 && removeField(t, x.k)}>Remove</button>
+						</span>
+						<span class="se-more"><MenuButton class="quiet glyph" label="More for {m.name || nth}" menuLabel={m.name || nth} items={[{ label: 'Remove', onselect: () => void keepRowFocus(() => removeField(t, x.k)) }]} /></span>
 					</div>
 					{#if m.type === 'choice'}
 						<div class="field type-options">
@@ -285,20 +301,28 @@
 			<p class="meta muted">No fields: a Task from it is just ticked off. Add one for each value to fill in.</p>
 		{/if}
 		{#if waiting(t)}<p class="meta" role="status">Not saved yet: {waiting(t)}</p>{/if}
-		<div class="se-unit">
-			<input id="tf-new-{t.key}" value={a.name} maxlength="120" aria-label="The new field’s name" placeholder="Such as {ex('field', t.key)}" oninput={(e) => setAdding(t, { name: e.currentTarget.value, problem: '' })} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), addField(t))} />
-			<select class="w-text" value={a.type} aria-label="The new field’s kind" onchange={(e) => setAdding(t, { type: e.currentTarget.value as TaskTypeMetric['type'] })}>
-				{#each metricTypes as k (k)}<option value={k}>{KIND[k]}</option>{/each}
-			</select>
-			<button type="button" onclick={() => addField(t)}>+ Field</button>
-		</div>
-		{#if a.type === 'choice'}
-			<div class="field">
-				<label class="label" for="tf-opts-{t.key}">Its options, with commas between</label>
-				<input id="tf-opts-{t.key}" value={a.options} oninput={(e) => setAdding(t, { options: e.currentTarget.value, problem: '' })} placeholder={ex('optionSet', t.key).replaceAll(' · ', ', ')} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), addField(t))} />
+		{#if adding[t.key]}
+			<!-- svelte-ignore a11y_no_noninteractive_element_interactions (Esc from any of its controls closes it back to the slot) -->
+			<div class="l-stack new-field" style="--gap: var(--space-inline)" role="group" aria-label="A new field of {t.name}" onkeydown={(e) => e.key === 'Escape' && (e.preventDefault(), fieldForm(t, false))}>
+				<div class="se-unit">
+					<input id="tf-new-{t.key}" value={a.name} maxlength="120" aria-label="The new field’s name" placeholder="Such as {ex('field', t.key)}" oninput={(e) => setAdding(t, { name: e.currentTarget.value, problem: '' })} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), addField(t))} />
+					<select class="w-text" value={a.type} aria-label="The new field’s kind" onchange={(e) => setAdding(t, { type: e.currentTarget.value as TaskTypeMetric['type'] })}>
+						{#each metricTypes as k (k)}<option value={k}>{KIND[k]}</option>{/each}
+					</select>
+					<button type="button" onclick={() => addField(t)}>Add</button>
+					<button type="button" class="quiet" onclick={() => fieldForm(t, false)}>Cancel</button>
+				</div>
+				{#if a.type === 'choice'}
+					<div class="field">
+						<label class="label" for="tf-opts-{t.key}">Its options, with commas between</label>
+						<input id="tf-opts-{t.key}" value={a.options} oninput={(e) => setAdding(t, { options: e.currentTarget.value, problem: '' })} placeholder={ex('optionSet', t.key).replaceAll(' · ', ', ')} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), addField(t))} />
+					</div>
+				{/if}
+				{#if a.problem}<p class="error meta" role="alert">{a.problem}</p>{/if}
 			</div>
+		{:else}
+			<AddSlot id="tf-add-{t.key}" label="Add a field" onclick={() => fieldForm(t, true)} />
 		{/if}
-		{#if a.problem}<p class="error meta" role="alert">{a.problem}</p>{/if}
 		<p class="field-hint meta">Options’ numbers, prompts and the rest are set on a Task; save its fields as a type again to keep them here.</p>
 	</fieldset>
 {/snippet}
@@ -335,7 +359,7 @@
 		</div>
 	</div>
 {:else}
-	<div><button type="button" onclick={() => void startNew()}>+ Type</button></div>
+	<AddSlot id="type-add" label="Add a type" onclick={() => void startNew()} />
 {/if}
 <p class="meta">Always there: {plain.map((t) => t.name).join(', ')}. A Task’s ⋯ › Save fields as a type adds one too, from its page in the <a href="/library">Library</a>.</p>
 
@@ -346,11 +370,24 @@
 	.three {
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}
-	.type-field .slot {
+	.type-field {
 		display: flex;
+		align-items: flex-start;
+		gap: var(--space-inline);
+	}
+	.type-field > .parts {
+		flex: 1;
+	}
+	.type-field .slot,
+	.type-field > .se-more {
+		display: flex;
+		align-items: center;
+		min-block-size: var(--control-md);
+	}
+	.type-field .slot {
 		width: var(--handle-slot);
 	}
-	.type-field > input:not(.w-num) {
+	.parts > input:not(.w-num) {
 		flex: 1 1 8rem;
 		min-inline-size: 0;
 	}

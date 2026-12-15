@@ -11,7 +11,7 @@ export const SETTINGS_HINTS = {
 	'settings-parts-first': [
 		'Add a part such as {part}; a habit set for it reminds you when it starts.',
 		'Name a stretch of your day, such as {part}, and set habits for it instead of a clock time.',
-		'Press one of the parts below, or + Part for one like {part}; habits can follow it instead of a clock.'
+		'Press one of the parts below, or Add a part for one like {part}; habits can follow it instead of a clock.'
 	],
 	'settings-vacation-past': [
 		'Pick past dates too: a vacation over days already gone takes their misses back.',
@@ -19,15 +19,15 @@ export const SETTINGS_HINTS = {
 		'Cover the days you were off, past or coming; every habit rests and no streak breaks.'
 	],
 	'settings-areas': [
-		'Press an Area’s name to rename it, and its ⠿ to move it; Colour and icon opens its swatches.',
+		'Press an Area’s name to rename it, and its ⠿ to move it; its ⋯ opens Colour and icon.',
 		'Drag an Area’s ⠿ or tap it for its moves, press its name to rename it, or add one such as {area} at the end.',
-		'Change an Area where it stands: its name, its colour and icon, its place, or Delete with Undo.'
+		'Change an Area where it stands: its name, its place, or from its ⋯ its colour and icon, or Delete with Undo.'
 	],
 	/** Units: a kind of your own. Each kind's own line already says what = and ± are, so this says what it doesn't. */
 	'settings-units-step': [
-		'Press + Kind for units of your own, such as {unitKind}: name the kind and its first unit, then add more with + Unit.',
-		'Make a kind such as {unitKind} with + Kind, then add its units with + Unit.',
-		'Start a kind of your own with + Kind when none of these fits what you count, such as {unitKind}.'
+		'Press Add a kind for units of your own, such as {unitKind}: name the kind and its first unit, then Add a unit for more.',
+		'Make a kind such as {unitKind} with Add a kind, then its units with Add a unit.',
+		'Start a kind of your own with Add a kind when none of these fits what you count, such as {unitKind}.'
 	],
 	'settings-groupings-start': [
 		'Make a grouping such as {grouping}, add members such as {member}, then tag a Task with one.',
@@ -42,7 +42,7 @@ export const SETTINGS_HINTS = {
 	'settings-measure-first': [
 		'Write field names in square brackets, such as {formula}; a Stats card can count by it then.',
 		'Use your fields in square brackets with + − * /, as in {formula}.',
-		'Press + Measure and combine the fields your Tasks log; {formula} is one way.'
+		'Press Add a measure and combine the fields your Tasks log; {formula} is one way.'
 	],
 	'settings-packs-first': [
 		'Tick a pack to copy in its units, groupings, measures and Task types; they are yours after.',

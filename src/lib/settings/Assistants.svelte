@@ -167,8 +167,8 @@
 		</ol>
 		{#if client !== 'desktop'}<p class="meta">This needs Node.js 18 or newer. If <code>node --version</code> fails in Terminal, install it from nodejs.org.{discovery ? ' The assistant reaches ittracks while the app runs.' : ''}</p>
 		{:else}
-			<details>
-				<summary class="meta">Set it up by hand instead</summary>
+			<details class="disclosure">
+				<summary class="meta"><span class="chev" aria-hidden="true">›</span>Set it up by hand instead</summary>
 				<ol class="meta steps">
 					<li>This needs Node.js 18 or newer. In Terminal, this puts the script in <code>~/.ittracks/</code>{script ? '' : ' and prints its whole path'}: <Copy text={download} label="the download command" /></li>
 					<li>In Claude Desktop: Settings → Developer → Edit Config. Add this{#if !script}, with the path the command printed in place of <code>{PLACEHOLDER}</code>{/if}: <Copy lines text={config} label="the Claude Desktop config" /></li>
@@ -191,7 +191,7 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-inline);
 	}
-	details > :not(summary) {
+	details > :not(summary) + :not(summary) {
 		margin-block-start: var(--space-inline);
 	}
 </style>

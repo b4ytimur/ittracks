@@ -24,7 +24,7 @@ A routine or a group shares as a whole program: the habits inside it come along,
 
 To keep a habit as it is, with no questions and nothing to download, press **⋯ → Keep as a template** on its page. It is kept at once with what the Share page starts with (its name, its Area, the Tasks its auto-filled slots pick from and their How to notes) and opens in the Gallery; the band says so, with **Undo**, which takes it out of your templates again. Open **Share as a template** instead when it should ask questions.
 
-For a plain export with no questions, use **Settings → Templates → Save as a file**.
+For a plain export with no questions, use **Save as a file** in a habit's **⋯** under **Settings → Templates**.
 
 ## Add a template file
 

@@ -1,16 +1,19 @@
 <script lang="ts">
-	// The habits in the app icon's menu, in its order: the grip moves one, Take out removes it, and Add a habit opens the
-	// others while there is room; one is added only when it is pressed or picked with Enter, never as the arrows pass it.
+	// The habits in the app icon's menu, in its order: the grip moves one, Take out in its ⋯ removes it, and the Add a habit
+	// slot at the end opens the others while there is room; one is added only when it is pressed or picked with Enter,
+	// never as the arrows pass it.
 	// Each change is said in the band with Undo. Only habits a quick link logs are offered: one to build that isn't a
 	// group, and one to break, whose shortcut logs a slip. The page passes those, and every habit pinned already, so a
 	// change here never drops one it doesn't offer (a habit's page or the assistant may have pinned it).
 	// A pinned habit that is archived or deleted waits under the list, off the menu and holding no place: it comes back
-	// with the habit, or Take out lets it go.
+	// with the habit, or Take out in its ⋯ lets it go.
 	import { refreshAll } from '$app/navigation';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import { keepFocus } from '#lib/ui/row-more.ts';
+	import { keepRowFocus } from './row-acts';
 	import { MAX_PINS } from './lines';
 
 	type Habit = { id: string; name: string; direction?: string };
@@ -66,29 +69,26 @@
 		density="compact"
 		ariaLabel="App icon shortcuts"
 		onmove={(_, ids, text) => (void move(ids, text), true)}
-		onremove={(h) => set(list.filter((x) => x.id !== h.id).map((x) => x.id), `${h.name} left the app icon’s menu.`)}
-		removeLabel="Take out"
 	>
+		{#snippet actions(h)}<MenuButton class="quiet glyph" label="More for {h.name}" menuLabel={h.name} items={[{ label: 'Take out', onselect: () => void keepFocus(() => set(list.filter((x) => x.id !== h.id).map((x) => x.id), `${h.name} left the app icon’s menu.`)) }]} />{/snippet}
 		{#snippet row(h)}<a class="name" href="/habits/{h.id}">{h.name}</a>{#if h.direction === 'break'}<p class="meta-line meta">A tap logs a slip.</p>{/if}{#if over.has(h.id)}<p class="meta-line meta">Not in the menu yet: it holds {MAX_PINS}. Take one out to make room.</p>{/if}{/snippet}
 	</EditableList>
 {/if}
 {#each waiting as w (w.id)}
 	<div class="act-row">
 		<span class="status-text">{w.name} <span class="meta muted">· {w.deleted ? 'Deleted' : 'Archived'}, so it is off the menu and holds no place. It comes back when the habit does.</span></span>
-		<button type="button" class="quiet" aria-label="Take out {w.name}" onclick={() => set(list.map((x) => x.id), `${w.name} left the app icon’s menu.`, w.id)}>Take out</button>
+		<span class="se-more"><MenuButton class="quiet glyph" label="More for {w.name}" menuLabel={w.name} items={[{ label: 'Take out', onselect: () => void keepRowFocus(() => set(list.map((x) => x.id), `${w.name} left the app icon’s menu.`, w.id)) }]} /></span>
 	</div>
 {/each}
 {#if full}
 	<p class="meta">The menu holds {MAX_PINS}. Take one out to add another.</p>
 {:else if others.length}
-	<div class="l-cluster">
-		<span class="pin-add"
-			><MenuButton align="start" label="Add a habit to the app icon’s menu" menuLabel="Habits to add" items={others.map((h) => ({ label: h.name, onselect: () => void add(h.id) }))}
-				>{#snippet trigger()}Add a habit{/snippet}</MenuButton
-			></span
+	<div class="pin-add">
+		<MenuButton class="ghost-slot se-add" align="start" label="Add a habit to the app icon’s menu" menuLabel="Habits to add" items={others.map((h) => ({ label: h.name, onselect: () => void add(h.id) }))}
+			>{#snippet trigger()}<span aria-hidden="true">+</span><span>Add a habit</span>{/snippet}</MenuButton
 		>
-		<span class="meta">{MAX_PINS - list.length} of {MAX_PINS} places left.</span>
 	</div>
+	<p class="meta">{MAX_PINS - list.length} of {MAX_PINS} places left.</p>
 {:else if !habits.length}
 	<p class="meta">Add a habit first; then it can be put here. A group can’t: it has nothing of its own to log.</p>
 {/if}

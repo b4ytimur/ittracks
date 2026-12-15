@@ -41,8 +41,8 @@
 			<label class="check"><input type="checkbox" class="pick" checked={packs.includes(p.id)} aria-describedby="pack-{p.id}" onclick={(e) => (e.preventDefault(), toggle(p.id, p.name))} /> {p.name}</label>
 			<p class="field-hint meta" id="pack-{p.id}">{p.brings}</p>
 		</div>
-		<details class="option-more">
-			<summary class="meta">What {p.name} brings</summary>
+		<details class="disclosure option-more">
+			<summary class="meta"><span class="chev" aria-hidden="true">›</span>What {p.name} brings</summary>
 			<dl class="meta brings">
 				{#each packContents(p, have) as part (part.label)}
 					<dt>{part.label}</dt>

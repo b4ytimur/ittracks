@@ -18,13 +18,15 @@ describe('Settings › Areas', () => {
 		{ id: 'a1', name: 'Home', color: '#16a34a', icon: '', habits: 2, tasks: 1 },
 		{ id: 'a2', name: 'Work', color: '#dc2626', icon: 'W', habits: 0, tasks: 0 }
 	];
-	it('gives each Area its grip, its name to tap, Colour and icon, and Delete, with New Area at the end', () => {
+	it('gives each Area its grip, its name to tap, and a ⋯ with Colour and icon and Delete, with New Area at the end', () => {
 		const b = html(Areas, { areas });
 		for (const n of ['Home', 'Work']) {
 			expect(b).toContain(`aria-label="Move ${n}"`);
-			expect(b).toContain(`aria-label="Delete ${n}"`);
+			const menu = b.match(new RegExp(`aria-label="More for ${n}"[^>]*>.*?</button> <div class="menu" role="menu"[^>]*>(.*?)</div>`))?.[1];
+			expect(menu?.match(/<span class="menu-label">([^<]+)<\/span>/g)).toEqual(['<span class="menu-label">Colour and icon</span>', '<span class="menu-label">Delete</span>']);
 		}
-		expect(b).toContain('Colour and icon');
+		// The row has no verbs of its own: its acts are in the ⋯.
+		expect(b).not.toContain('class="quiet verb"');
 		expect(b).toContain('2 habits and 1 Task');
 		expect(b).toContain('Nothing in it yet');
 		expect(b).toContain('<span>New Area</span>');
@@ -39,11 +41,12 @@ describe('Settings › App icon shortcuts', () => {
 	it('lists the pinned in order, each with Take out, and adds from the rest while there is room', () => {
 		const b = html(Shortcuts, { pinned: ['h1', 'h0'], habits });
 		expect(b.indexOf('>Walk<')).toBeLessThan(b.indexOf('>Read<'));
-		expect(b).toContain('aria-label="Take out Walk"');
+		expect(b).toMatch(/aria-label="More for Walk"[^>]*>.*?<\/button> <div class="menu" role="menu"[^>]*><button[^>]*><span class="menu-label">Take out<\/span>/);
 		expect(b).toContain('2 of 4 places left.');
-		// A menu that adds one when it is pressed, never a select that adds one as the arrows pass it.
+		// A menu that adds one when it is pressed, never a select that adds one as the arrows pass it; its button is the
+		// ghost slot ending the list.
 		expect(b).not.toContain('<select');
-		const menu = b.match(/aria-haspopup="menu"[^>]*>Add a habit<\/button> <div class="menu start" role="menu"[^>]*>(.*?)<\/div>/)?.[1];
+		const menu = b.match(/<button type="button" class="ghost-slot se-add"[^>]*aria-haspopup="menu"[^>]*><span aria-hidden="true">\+<\/span><span>Add a habit<\/span><\/button> <div class="menu start" role="menu"[^>]*>(.*?)<\/div>/)?.[1];
 		expect(menu).toContain('<span class="menu-label">Stretch</span>');
 		expect(menu).not.toContain('<span class="menu-label">Walk</span>');
 	});
@@ -56,7 +59,7 @@ describe('Settings › App icon shortcuts', () => {
 		const b = html(Shortcuts, { pinned: ['h0', 'gym', 'h1'], habits, waiting: [{ id: 'gym', name: 'Gym', deleted: false }] });
 		expect(b).toContain('2 of 4 places left.');
 		expect(b).toContain('Archived, so it is off the menu and holds no place.');
-		expect(b).toContain('aria-label="Take out Gym"');
+		expect(b).toMatch(/aria-label="More for Gym"[^>]*>.*?<\/button> <div class="menu" role="menu"[^>]*><button[^>]*><span class="menu-label">Take out<\/span>/);
 	});
 	it('with no habit a quick link logs, says which ones can be put here', () => {
 		const b = html(Shortcuts, { pinned: [], habits: [] });
@@ -72,12 +75,14 @@ describe('Settings › App icon shortcuts', () => {
 
 describe('Settings › Vacation', () => {
 	const today = '2026-12-05';
-	it('makes each vacation a line of its own; one under way can end today', () => {
+	it('makes each vacation a line of its own, and ends them with the Plan a vacation slot', () => {
 		const b = html(Vacations, { today, vacations: [{ id: 'v1', start: '2026-12-01', end: '2026-12-10', note: 'Trip' }, { id: 'v2', start: '2026-11-01', end: '2026-11-03', note: null }] });
 		expect(b).toContain('id="line-vac-v1"');
 		expect(b).toContain('Under way.');
 		expect(b).toContain('Over.');
-		expect(b).toMatch(/placeholder="Optional, such as [^"]+"/);
+		// The new one's dates open in the slot's place when it is pressed.
+		expect(b).toMatch(/<button type="button" class="ghost-slot se-add" id="vac-add"><span aria-hidden="true">\+<\/span><span>Plan a vacation<\/span><\/button>$/);
+		expect(b).not.toContain('id="vac-from"');
 	});
 });
 

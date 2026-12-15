@@ -5,6 +5,9 @@
 	// after it went can be put back under its name.
 	import { ex } from '#lib/turn.svelte.ts';
 	import { tick, untrack } from 'svelte';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import AddSlot from './AddSlot.svelte';
+	import { keepRowFocus } from './row-acts';
 	import type { DayRange } from '#lib/engine/day.ts';
 	import { overlappingRanges } from '#lib/rules/settings.ts';
 	import { inDayOrder, partBack, partPresets, partRows, withPart, type PartRow } from './starts';
@@ -90,7 +93,7 @@
 		const n = r.was ? setFor(r.was) : 0;
 		leave(`Removed ${r.was || r.name || 'a part'}.${n ? ` ${n} ${n === 1 ? 'habit is' : 'habits are'} set for it, with no time until you pick another.` : ''}`);
 	}
-	/** Focus into a row's name box once it is drawn: a new one from + Part, or a ready part as it comes back saved. */
+	/** Focus into a row's name box once it is drawn: a new one from the add slot, or a ready part as it comes back saved. */
 	async function focusRow(find: (r: PartRow) => boolean) {
 		await tick();
 		const r = rows.find(find);
@@ -129,15 +132,15 @@
 			<input type="time" bind:value={r.start} aria-label="{name} starts" onblur={() => r.name.trim() && leave(`Changed ${name}.`)} />
 			<input type="time" bind:value={r.end} aria-label="{name} ends" onblur={() => r.name.trim() && leave(`Changed ${name}.`)} />
 		</span>
-		<button type="button" class="quiet glyph" aria-label="Remove {name}" onclick={() => remove(i)}>×</button>
+		<span class="se-more"><MenuButton class="quiet glyph" label="More for {name}" menuLabel={name} items={[{ label: 'Remove', onselect: () => void keepRowFocus(() => remove(i)) }]} /></span>
 	</div>
 {/each}
+<AddSlot label="Add a part" onclick={add} />
 {#if presets.length && ranges.length < 4}
 	<div class="chips" role="group" aria-label="Ready parts of the day">
 		{#each presets as p (p.name)}<button type="button" aria-label="Add {p.name}, {p.start} to {p.end}" onclick={() => ((addedReady = p.name), onsave(withPart(ranges, p, dayStart), `Added ${p.name}, ${p.start} to ${p.end}. Rename it or change its times here.`, {}))}>+ {p.name} <span class="num">{hhmm(p)}</span></button>{/each}
 	</div>
 {/if}
-<div><button type="button" onclick={add}>+ Part</button></div>
 {#if ranges.length > 1}<p class="field-hint meta">The parts stay in the order of the day, from {dayStart ?? '00:00'}: change a start and it moves to its place.</p>{/if}
 {#each missing as n (n)}
 	{@const on = habits.filter((h) => h.range === n)}
@@ -163,7 +166,7 @@
 	.times input {
 		width: var(--field-time);
 	}
-	/* The name, both times and × need about 26rem of row; below that the times take a line of their own. */
+	/* The name, both times and ⋯ need about 26rem of row; below that the times take a line of their own. */
 	@media (max-width: 30rem) {
 		.se-part {
 			grid-template-columns: minmax(0, 1fr) auto;
