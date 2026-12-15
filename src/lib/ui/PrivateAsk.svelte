@@ -1,12 +1,13 @@
 <script lang="ts">
-	// The passcode, asked in place: under a page's title (TitleLine, from Show them) or on /private, where a link to a
-	// locked habit's page lands. Right, every page reloads with the private habits shown; wrong, it says so here. Without
-	// script the form goes to /private and back to this page.
+	// The passcode form: on the layer over the page (PrivateLock, from Show them) or on /private, where a link to a locked
+	// habit's page lands. Right, every page reloads with the private habits shown; wrong, it says so here. Without script
+	// the form goes to /private and back to this page. `onright` hears the server take it, `onshown` the page load them in,
+	// `onwrong` a refusal.
 	import { page } from '$app/state';
 	import { tick } from 'svelte';
 	import { showPrivate } from '#lib/private/client.svelte.ts';
 
-	let { cancel, to, onshown }: { cancel?: () => void; to?: string; onshown?: () => void } = $props();
+	let { cancel, to, onshown, onright, onwrong }: { cancel?: () => void; to?: string; onshown?: () => void; onright?: () => void; onwrong?: () => void } = $props();
 	const uid = $props.id();
 	let passcode = $state('');
 	let problem = $state('');
@@ -18,7 +19,7 @@
 		e.preventDefault();
 		if (busy) return;
 		busy = true;
-		const sent = await showPrivate(passcode);
+		const sent = await showPrivate(passcode, onright);
 		busy = false;
 		if (sent.ok) {
 			passcode = '';
@@ -28,6 +29,7 @@
 		}
 		problem = sent.problem;
 		field?.select();
+		onwrong?.();
 	}
 </script>
 

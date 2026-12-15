@@ -27,7 +27,7 @@
 	// the hint line instead, and while it is on the title line holds one primary, Done, in the actions' place.
 	import { tick, type Snippet } from 'svelte';
 	import MenuButton, { type Way } from './MenuButton.svelte';
-	import PrivateAsk from './PrivateAsk.svelte';
+	import PrivateLock from './PrivateLock.svelte';
 	import { ask, hidePrivate, readPrivacy } from '#lib/private/client.svelte.ts';
 
 	let {
@@ -67,8 +67,9 @@
 	} = $props();
 
 	const on = $derived(!!second?.pressed);
-	// Private habits (C): while locked, the line says how many are hidden, with Show them, which asks for the passcode
-	// under it; while shown, Hide them. On every page, one switch for the whole app. /private asks on its own.
+	// Private habits (C): while locked, the line says how many are hidden, with Show them, which asks for the passcode on
+	// a layer over the page (PrivateLock), so nothing moves; while shown, Hide them. On every page, one switch for the whole
+	// app. /private asks on its own.
 	const privacyOf = readPrivacy();
 	const privacy = $derived(privateLine ? privacyOf?.() : undefined);
 	const hiddenNow = $derived(privacy?.hidden ?? 0);
@@ -139,11 +140,12 @@
 		<span data-hint="use" inert={on}
 			>{#if typeof hint === 'function'}{@render hint()}{:else}{hint ?? ''}{/if}{#if hiddenNow || shownNow}<span class="hint-private"
 					>{typeof hint === 'string' && hint ? ' · ' : ''}{#if hiddenNow}{hiddenNow} private {hiddenNow === 1 ? 'habit' : 'habits'} hidden.
-						<button type="button" class="quiet" bind:this={opener} aria-expanded={ask.open} aria-controls="ask-private" onclick={() => (ask.open = !ask.open)}>{hiddenNow === 1 ? 'Show it' : 'Show them'}</button
+						<button type="button" class="quiet" bind:this={opener} aria-haspopup="dialog" onclick={() => (ask.open = true)}>{hiddenNow === 1 ? 'Show it' : 'Show them'}</button
 						>{:else}Private habits shown. <button type="button" class="quiet" bind:this={opener} onclick={hide}>Hide them</button>{/if}</span
 				>{/if}{#if second && fromHint}<span class="hint-tools"><button type="button" class="quiet" bind:this={wayIn} onclick={() => go('press')}>{second.label}</button></span>{/if}</span
 		>
 		{#if second}<span data-hint="state" id={fromHint ? `${uid}-state` : undefined} inert={!on}>{second.hint}</span>{/if}
 	</p>
 {/if}
-{#if hiddenNow && ask.open && !on}<div id="ask-private" class="hint-ask"><PrivateAsk cancel={closeAsk} /></div>{/if}
+<!-- The passcode, on a layer over the whole page; it stays through the moment they show, to open and fade. -->
+{#if (hiddenNow || shownNow) && ask.open && !on}<PrivateLock id="ask-private" onclose={closeAsk} />{/if}

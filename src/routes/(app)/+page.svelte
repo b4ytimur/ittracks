@@ -752,6 +752,8 @@
 	const isLocked = (item: object) => 'locked' in item && item.locked === true;
 	/** Private habits shown on this sign-in: their rows say Private. */
 	const privateShown = $derived(new Set(data.privacy?.ids));
+	/** A shown private habit's name: the moment they show, it decodes from its scramble (#lib/private/decode.ts). */
+	const decodes = (habitId: string) => (privateShown.has(habitId) ? '' : undefined);
 	/** What a control or a screen reader calls a row: a hidden private habit is "Private habit", never its scramble. */
 	const calledAs = (item: { name: string }) => (isLocked(item) ? 'Private habit' : item.name);
 	/** A hidden habit to break: whether it keeps a limit, so its ⋯ says Log one… (lockedBreakRow keeps only that). */
@@ -1194,7 +1196,7 @@
 		canDrop={(m) => sameSide(sunk, m)}
 		onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}
 	>
-		{#snippet row(item)}{#if continued(item)}<a class="name" href="/habits/{item.habitId}/chain">{item.name}</a><p class="meta-line">continued</p>{:else}{@render habitRow(item)}{/if}{/snippet}
+		{#snippet row(item)}{#if continued(item)}<a class="name" href="/habits/{item.habitId}/chain" data-private={decodes(item.habitId)}>{item.name}</a><p class="meta-line">continued</p>{:else}{@render habitRow(item)}{/if}{/snippet}
 		{#snippet actions(item)}{#if !continued(item)}{@render verb(item)}{/if}{/snippet}
 		{#snippet lines(item)}{#if !continued(item)}{@render habitLines(item)}{/if}{/snippet}
 		{#snippet children(item)}{@render habitList(kidsIn(s, item.habitId), `Inside ${calledAs(item)}`, undefined, landed)}{/snippet}
@@ -1224,7 +1226,7 @@
 	{#if isLocked(item)}
 		{@render lockedName(item, true)}
 	{:else}
-		<a class="name" href="/habits/{item.habitId}/chain">{item.name}</a>
+		<a class="name" href="/habits/{item.habitId}/chain" data-private={decodes(item.habitId)}>{item.name}</a>
 	{/if}
 	{#if opens(item, st)}{@render fold1(item.habitId, item.name, true)}{/if}
 	{#if item.habitId === upNext || (item.progression && featureOn('progression') && !view.hide.includes('progression') && !shows(item.habitId, 'progression') && st === 'due')}
@@ -1352,7 +1354,7 @@
 				{@render lockedName(b, true)}
 				<p class="meta-line">Private</p>
 			{:else}
-				<a class="name" href="/habits/{b.habitId}/chain">{b.name}</a>
+				<a class="name" href="/habits/{b.habitId}/chain" data-private={decodes(b.habitId)}>{b.name}</a>
 				{@render fold1(b.habitId, b.name, breakLines(b).some((l) => view.hide.includes(l.k)))}
 				<p class="meta-line">
 					{[
@@ -1548,7 +1550,7 @@
 				{@render lockedName(item, false)}
 				<p class="meta-line">Paused until {shortDate(item.pausedUntil!)} · Private</p>
 			{:else}
-				<span class="name">{item.name}</span>
+				<span class="name" data-private={decodes(item.habitId)}>{item.name}</span>
 				<p class="meta-line">Paused until {shortDate(item.pausedUntil!)}. Streak is safe.</p>
 			{/if}
 		{/snippet}
@@ -1567,7 +1569,7 @@
 				{@render lockedName(item, false)}
 				<p class="meta-line">Private</p>
 			{:else}
-				<span class="name">{item.name}</span>
+				<span class="name" data-private={decodes(item.habitId)}>{item.name}</span>
 				{@render fold1(item.habitId, item.name, true)}
 				{#if headlineOf(item, true)}<p class="meta-line">{headlineOf(item, true)}</p>{/if}
 			{/if}
@@ -1589,7 +1591,7 @@
 				{@render lockedName(item, false)}
 				<p class="meta-line">Private</p>
 			{:else}
-				<span class="name">{item.name}</span>
+				<span class="name" data-private={decodes(item.habitId)}>{item.name}</span>
 				{#if item.nextDue || item.ended || item.streak}<p class="meta-line">{[item.nextDue ? `Due ${dueWhen(item.nextDue)}${item.nextVariant ? `: ${item.nextVariant}` : ''}` : item.ended ? `Ended ${dueWhen(item.ended)}` : '', item.streak].filter(Boolean).join(' · ')}</p>{/if}
 			{/if}
 		{/snippet}
@@ -1626,7 +1628,7 @@
 {#snippet laterSection()}
 	<EditableList class="floats-low" items={data.later} key={(x) => x.habitId} label={calledAs} rowCard ariaLabel="Started later">
 		{#snippet row(item)}
-			{#if isLocked(item)}{@render lockedName(item, false)}{:else}<span class="name">{item.name}</span>{/if}
+			{#if isLocked(item)}{@render lockedName(item, false)}{:else}<span class="name" data-private={decodes(item.habitId)}>{item.name}</span>{/if}
 			<p class="meta-line">Set up after this day{isLocked(item) ? ' · Private' : ''}</p>
 		{/snippet}
 		{#snippet actions(item)}

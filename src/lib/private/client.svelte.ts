@@ -1,4 +1,4 @@
-// Private habits in the browser: the passcode asked under a page's title (TitleLine), sent to /private's actions, and
+// Private habits in the browser: the passcode asked over the page (PrivateLock, from TitleLine), sent to /private's actions, and
 // hidden again after ten minutes with nothing done (the app's layout). The server holds what is shown, so this only asks
 // and reloads; see src/lib/server/private-lock.ts.
 import { getContext, setContext } from 'svelte';
@@ -22,7 +22,7 @@ const KEY = Symbol('privacy');
 export const setPrivacy = (read: () => PagePrivacy) => setContext(KEY, read);
 export const readPrivacy = () => getContext(KEY) as (() => PagePrivacy) | undefined;
 
-/** The passcode asked under the title of the page shown: open from Show them, or from the band after they hid. */
+/** The passcode asked over the page shown (PrivateLock): open from Show them, the band after they hid, or a hidden row's ⋯. */
 export const ask = $state({ open: false });
 
 export type Sent = { ok: true; data: Record<string, unknown> } | { ok: false; problem: string };
@@ -79,11 +79,12 @@ export function sayHidden() {
 	showToast('Private habits hidden again.', undefined, 'private', { label: 'Show them', run: () => void (ask.open = true) });
 }
 
-/** Show them, given the passcode: every page reloads its data, now with them. */
-export async function showPrivate(passcode: string): Promise<Sent> {
+/** Show them, given the passcode: every page reloads its data, now with them. `right` hears as soon as the server
+ * takes it, before the page loads them in. */
+export async function showPrivate(passcode: string, right?: () => void): Promise<Sent> {
 	const sent = await sendPrivate('show', { passcode });
 	if (sent.ok) {
-		ask.open = false;
+		right?.();
 		await invalidateAll();
 	}
 	return sent;

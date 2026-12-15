@@ -359,7 +359,7 @@ it('a module on hover changes only its border colour', () => {
 // ground.css's prefers-reduced-motion: no-preference block, and never in a string in code, iterations: Infinity, and SVG's repeatCount="indefinite" all count. A string in code is one in the
 // script or in markup's {expressions}: attribute text and copy are words (title="Infinite streak"), and an inline style
 // is read as CSS. A frame loop (requestAnimationFrame anywhere in a file's code, or svelte/motion's Spring, Tween,
-// spring() and tweened()) runs only where a gesture or a measurement needs one, each listed with its reason.
+// spring() and tweened()) runs only where a gesture, a measurement or a one-off reveal needs one, each listed with its reason.
 // prefersReducedMotion, from svelte/motion too, is no loop.
 const ENDLESS_HOME = 'styles/ground.css'; // where the dust drifts (EL.7): the rule itself, not an exception, so no stale check
 // Inside its motion block: a gate that names the preference, with no top-level comma, that lets no reduce user in (h).
@@ -369,7 +369,8 @@ const stringsOf = (f: string) => [script.get(f) ?? '', ...((markup.get(f) ?? '')
 const LOOP = /\brequestAnimationFrame\b|\bnew\s+(?:Spring|Tween)\b|\b(?:Spring|Tween)\.of\b|\b(?:spring|tweened)\s*[(<]/;
 const FRAMES: Record<string, string> = {
 	'lib/ui/EditableList.svelte': 'auto-scroll while a held row nears the top or bottom edge, one frame per step, stopped on drop',
-	'lib/ui/GroupHeading.svelte': 'one frame to read the stuck top and the pitch before the two IntersectionObservers are set up'
+	'lib/ui/GroupHeading.svelte': 'one frame to read the stuck top and the pitch before the two IntersectionObservers are set up',
+	'lib/private/decode.ts': 'private names decode once, right after the passcode, then stop; none under reduced motion (PrivateLock)'
 };
 
 it('only the ground animates forever; frame loops only where listed', () => {
@@ -608,6 +609,7 @@ const PAGE_ALLOWED: Record<string, string> = {
 	'.md code { background: var(--surface-page) }': 'a code well in Markdown: its edge and fill set code apart from the words around it',
 	'.md pre { background: var(--surface-page) }': 'a code block in Markdown, a well like code',
 	'.card-settings { background: var(--surface-page) }': "a Stats card's dialog (a new card, all settings), in the top layer over its scrim (CardGrid)",
+	'.private-lock { background-color: var(--surface-page) }': "the passcode's lock screen, the ground over the whole page in the top layer (PrivateLock)",
 	':root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.done:not(.holder, .dragging, .just-done) > .card:not(.shelf .card), :root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card) { background: var(--surface-page) }':
 		'finished rows fill only while a row glides, so no row shows through one as it passes or settles (ListRow, EditableList)',
 	'@keyframes row-lift { from { background-color: var(--surface-page) } }':
