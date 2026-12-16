@@ -1353,7 +1353,10 @@
 				{@render fold1(b.habitId, b.name, breakLines(b).some((l) => view.hide.includes(l.k)))}
 				<p class="meta-line">
 					{[
-						b.limit ? `${b.limit.used} of ${b.limit.max} ${b.limit.period === 'week' ? (data.past ? 'that week' : 'this week') : data.past ? 'that day' : 'today'}` : null,
+						// A limit down to 0 allows none, so "0 of 0" counts nothing: only a slip is said.
+						b.limit && (b.limit.max > 0 || b.limit.used > 0)
+							? `${b.limit.max > 0 ? `${b.limit.used} of ${b.limit.max}` : b.limit.used} ${b.limit.period === 'week' ? (data.past ? 'that week' : 'this week') : data.past ? 'that day' : 'today'}`
+							: null,
 						`${plural(b.days, b.limit?.period === 'week' ? 'week' : 'day')}${b.limit ? ' within limit' : ''}`,
 						b.limit || rankOf(b.habitId) < 3 ? null : `longest ${plural(b.longest, 'day')}`,
 						b.slippedToday && !b.limit ? `${b.slippedToday} ${data.past ? 'that day' : 'today'}` : null,
