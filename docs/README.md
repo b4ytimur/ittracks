@@ -43,7 +43,7 @@ With one or two habits, Today keeps a smaller box at the end, **What else do you
 | [Templates and the Gallery](templates.md) | Sharing a habit as a file, importing one, the built-in Gallery |
 | [Notes and journal](notes-and-journal.md) | Markdown notes, journal habits, prompts, the day note, Obsidian export |
 | [Stats](stats.md) | Boards and cards, card types, Insights (questions about your logs in plain words), your own measures, a habit's Stats tab |
-| [Settings](settings.md) | One page of lines: how they open and save, finding one, backups and automatic backups, logging out with changes waiting |
+| [Settings](settings.md) | One page of lines: how they open and save, finding one, themes and the theme editor, backups and automatic backups, logging out with changes waiting |
 | [Integrations](integrations.md) | Keys, quick-log links and Shortcuts, AI assistants over MCP, export and import |
 | [Desktop app](desktop.md) | The technical preview for macOS, Windows and Linux: install, reminders, updates, where the data is, removing it |
 | [Privacy](privacy.md) | What ittracks collects (nothing) and everything that connects to the internet |

@@ -31,7 +31,8 @@ export function saveSetting(set: SettingsSet, was: () => SettingsSet, said: stri
 			return a.r.error ?? 'Not saved.';
 		}
 		const { was: before, now, renames: moved, unitRenames: units } = a.r as Answer;
-		if (Object.keys(now).length)
+		// No words: a change saved as it is made (a theme's colour), which the band doesn't follow.
+		if (said && Object.keys(now).length)
 			showToast(said, async () => {
 				const r = await send({ set: before, was: now, renames: back(moved), unitRenames: back(units) });
 				if (r) await refreshAll();

@@ -30,6 +30,29 @@ Addresses from before, such as `/settings/past-days`, open the line.
 
 A row that is half made, such as a kind with no unit yet or a grouping with no name, stays where it is, and the line says what it still needs.
 
+## Theme
+
+**Look → Theme** sets the colours of the whole app, in light and in dark. They are saved with your account, so every device you sign in on gets them, and each page is painted in them from its first frame, with no flash of other colours as it loads.
+
+- **Light or dark**: **As this device** follows the device's own setting; **Light** and **Dark** keep the app one way whatever the device says.
+- **Theme**: thirteen themes, each a tile showing it light on the left and dark on the right: Stone (the app's own colours), Graphite, Mono, Paper, Sepia, Sage, Forest, Tide, Night, Dusk, Rose, Neon and High contrast. Press one and the whole app takes it, with Undo in the band. These never change. In High contrast, words read at 7 to 1 or more, on a plain ground with no dots or grain.
+- **Yours**: themes of your own, up to 30, each with **Edit**. **New theme**, at the end, starts one from the theme in use and opens it in the editor; it isn't in use until you press **Use this theme**.
+
+A device's **forced colours** still win over any theme, and its **More contrast** and **Reduce transparency** still take the dots, grain and corners off the ground, as they do in Stone.
+
+### The theme editor
+
+The editor shows the theme on **Today**, **Stats** or **A sheet** (a held card, the pointer, the focus ring, a warning and delete), light, dark or **Both** side by side on a wide screen; on a phone the preview stays at the top as the colours scroll under it. The page around the preview stays in the theme in use until this one is.
+
+- **Name**: up to 40 characters.
+- **Colours for** Light or Dark: which mode the rows below change.
+- **Page**, **Card**, **Text** and **Accent**: every other colour is worked out from these four. Press a swatch to open its picker: any colour, its **Hex**, nine shades lighter and darker, and the same colour in each of the other themes, with how well it reads on what it sits on. **Back to {theme}'s** puts a colour back as the theme it started from had it. Change one of the four and the colours that follow it follow it again, even ones the first theme set itself; the ones you set stay.
+- Under the four, a line says that every word reads, and the lowest; or, for each colour that doesn't, how far off it is, with **Make it readable**, which moves it the least it can toward black or white. Words need 4.5 to 1 (7 from High contrast), a control's edge 3, read at the ground's worst pixel. A theme that doesn't read is still saved and can still be used: nothing is blocked.
+- **Work out dark from light** (or light from dark) makes the other mode from this one's four: the same hues, the lightness turned over. Done and the words on it stay as they are.
+- **The other colours** opens the other 34, in groups (the ground, cards, words, lines, acts, what things say, charts, depth). Each follows the four until you set it, and says what it follows.
+
+Changes save as you make them. While the theme is in use, the whole app takes each one as you make it. The title's **⋯** has **Duplicate** and **Delete**, each with Undo; deleting the theme in use puts the theme it started from in use.
+
 ## App icon shortcuts
 
 **Settings → App icon shortcuts** lists the habits in the installed app's icon menu (long-press the icon), up to four, in the menu's order. Drag one's ⠿ (or tap it for **Move up** and **Move down**) to change the order, **Take out** in its **⋯** removes one, and **Add a habit**, the slot at the end, opens the others and adds the one you press while there is room. A habit to build can be put there, and so can one to break: a tap on it logs a slip. A group can't, since it has nothing of its own to log; one pinned already stays until you take it out. The line's words name every habit in the menu, in its order, a group pinned before included. When the menu is full, take one out first. Each change has Undo. On a habit's page, ticking a fifth takes the oldest out.

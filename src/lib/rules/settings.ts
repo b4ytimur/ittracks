@@ -6,6 +6,7 @@ import { check, defineRules, evaluate, independent, normalize, onlyWhen, type Is
 import { groupingsProblem } from '../groupings';
 import { kindsProblem } from '../units';
 import { readViews } from '../views';
+import { presetOf } from '../themes/presets';
 
 /** Is the Journal feature switched off in Features? */
 export const journalOff = (s: Pick<Settings, 'views'>) => readViews(s.views).hidden.includes('journal');
@@ -78,6 +79,10 @@ export const settingsRules = defineRules<Settings, SettingsCtx>({
 	detail: [],
 	logLayouts: [],
 	newLines: [],
+	/** The theme painted is one there is: a preset, or one of yours (src/lib/themes). */
+	theme: [check((s) => !!s.theme && !presetOf(s.theme) && !(s.themes ?? []).some((t) => t.id === s.theme), 'That theme isn’t here any more. Pick another')],
+	scheme: independent,
+	themes: [check((s) => new Set((s.themes ?? []).map((t) => t.id)).size !== (s.themes ?? []).length, 'Two themes of yours have one id')],
 	dayNote: [check((s) => s.dayNote && journalOff(s), 'The Journal feature is switched off, so the day note stays hidden until you switch it back on', 'warn')]
 });
 

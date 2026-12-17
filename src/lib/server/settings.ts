@@ -10,6 +10,8 @@ import { PLAIN_TASK_TYPES, type TaskType } from '#lib/task-types.ts';
 import { DEFAULT_WEIGHTS, groupTable, readGroupings, starterGroupings, type Grouping, type GroupTable, type Weights } from '#lib/groupings.ts';
 import { readKinds, STARTER_KINDS, TIME, unitTable, type UnitKind, type UnitTable } from '#lib/units.ts';
 import { readViews, type ViewSettings } from '#lib/views.ts';
+import type { Scheme } from '#lib/themes/model.ts';
+import { wellFormed, type CustomTheme } from '#lib/themes/custom.ts';
 
 export interface Settings {
 	/** Before units were stored: the weight unit. Now only says what Weight is shown in until they are. */
@@ -56,6 +58,12 @@ export interface Settings {
 	nudgeYesterday: boolean;
 	/** A free Markdown note per day on Today and the Day page. Off unless chosen. Part of the Journal feature. */
 	dayNote: boolean;
+	/** The theme the app is painted in, by id: a preset's or one of yours (src/lib/themes). Unset is Stone. */
+	theme?: string | null;
+	/** Light or dark: as the device is, or always one. Unset is as the device. */
+	scheme?: Scheme | null;
+	/** Themes of your own, in the order they were made. */
+	themes?: CustomTheme[] | null;
 }
 
 const defaults: Settings = {
@@ -84,7 +92,10 @@ export const getNewLines = (s: Settings): Partial<Record<Kind, string[]>> => s.n
 
 export function getSettings(accountId: string): Settings {
 	const row = db.select().from(settings).where(eq(settings.accountId, accountId)).get();
-	return { ...defaults, ...((row?.data as Partial<Settings>) ?? {}) };
+	const s: Settings = { ...defaults, ...((row?.data as Partial<Settings>) ?? {}) };
+	// Themes of your own that every part can read: one in another shape (an export written by hand) is left out.
+	if (s.themes != null) s.themes = Array.isArray(s.themes) ? s.themes.filter(wellFormed) : [];
+	return s;
 }
 
 export function saveSettings(accountId: string, next: Partial<Settings>) {

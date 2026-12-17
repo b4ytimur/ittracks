@@ -125,7 +125,13 @@ const colourOf = (name: string, dark: boolean): RGB => {
 // A grain tile's feColorMatrix: its colour (the constant column, in sRGB) and its alpha row. A filter without
 // color-interpolation-filters='sRGB' works in linear RGB, so its colour is converted for the page.
 const grainOf = (name: string, dark: boolean) => {
-	const svg = decodeURIComponent(/^url\("data:image\/svg\+xml,([\s\S]*)"\)$/.exec(tokenOf(name, dark))?.[1] ?? '');
+	// A grain token names its tile (--ground-grain: var(--ground-grain-light)), so a theme can take either one.
+	const at = (n: string): string => {
+		const v = tokenOf(n, dark);
+		const ref = /^var\((--[\w-]+)\)$/.exec(v);
+		return ref ? at(ref[1]) : v;
+	};
+	const svg = decodeURIComponent(/^url\("data:image\/svg\+xml,([\s\S]*)"\)$/.exec(at(name))?.[1] ?? '');
 	const values = /<feColorMatrix[^>]*\bvalues='([^']*)'/.exec(svg)?.[1].trim().split(/\s+/).map(Number);
 	if (!values || values.length !== 20) throw new Error(`${name} has no 20-value feColorMatrix`);
 	const linear = !/color-interpolation-filters='sRGB'/.test(svg);

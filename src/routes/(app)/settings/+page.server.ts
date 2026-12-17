@@ -28,6 +28,7 @@ import { userToday } from '#lib/server/today.ts';
 import { ownTypes } from '#lib/server/settings-patch.ts';
 import { quickLogs } from '#lib/settings/lines.ts';
 import { PLAIN_TASK_TYPES } from '#lib/task-types.ts';
+import { STONE } from '#lib/themes/presets.ts';
 import { unitWord } from '#lib/units.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { byName } from '#lib/server/db/order.ts';
@@ -109,7 +110,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	return {
 		username: locals.account!.username,
 		today: userToday(accountId, cookies.get('tz')),
-		settings: { dayStart: dayStart ?? null, ranges, pastDays, nudgeYesterday, dayNote, guidedSetup, hints: hints ?? [], units: getKinds(accountId), groupings: getGroupings(accountId), taskTypes: ownTypes(accountId), pinned: all.pinned, newLines: getNewLines(all) },
+		settings: { dayStart: dayStart ?? null, ranges, pastDays, nudgeYesterday, dayNote, guidedSetup, hints: hints ?? [], units: getKinds(accountId), groupings: getGroupings(accountId), taskTypes: ownTypes(accountId), pinned: all.pinned, newLines: getNewLines(all), theme: all.theme ?? STONE, scheme: all.scheme ?? 'device', themes: all.themes ?? [] },
 		areas: areasWithUses(accountId),
 		packs: getPacks(accountId),
 		plainTypes: PLAIN_TASK_TYPES,

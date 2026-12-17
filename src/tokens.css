@@ -14,10 +14,21 @@
 	   filter in sRGB, so their rows paint ink (#1c1917); the dark ones keep SVG's default, linear RGB. */
 	--ground-pitch: var(--space-section); /* the dots' pitch, so the grid follows the text size */
 	--ground-dots: radial-gradient(circle, rgba(28, 25, 23, 0.1) 1px, transparent 1.5px); /* one ink dot per pitch, at 10% */
-	--ground-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='grain' color-interpolation-filters='sRGB' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.11  0 0 0 0 0.098  0 0 0 0 0.09  0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23grain)'/%3E%3C/svg%3E"); /* a static dark grain, at most 3% */
-	--surface-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='matte' color-interpolation-filters='sRGB' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.11  0 0 0 0 0.098  0 0 0 0 0.09  0 0 0 0.025 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23matte)'/%3E%3C/svg%3E"); /* a resting module's matte, at most 2.5% */
+	--ground-grain: var(--ground-grain-light);
+	--surface-grain: var(--surface-grain-light);
+	/* The tiles themselves, a pair per theme, so a theme that is always light or always dark (src/lib/themes/css.ts) takes
+	   its own whatever the device is. */
+	--ground-grain-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='grain' color-interpolation-filters='sRGB' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.11  0 0 0 0 0.098  0 0 0 0 0.09  0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23grain)'/%3E%3C/svg%3E"); /* a static dark grain, at most 3% */
+	--surface-grain-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='matte' color-interpolation-filters='sRGB' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.11  0 0 0 0 0.098  0 0 0 0 0.09  0 0 0 0.025 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23matte)'/%3E%3C/svg%3E"); /* a resting module's matte, at most 2.5% */
+	--ground-grain-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='grain' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.96  0 0 0 0 0.93  0 0 0 0 0.89  0 0 0 0.08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23grain)'/%3E%3C/svg%3E");
+	--surface-grain-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='matte' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1  0 0 0 0 0.97  0 0 0 0 0.94  0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23matte)'/%3E%3C/svg%3E");
 	--ground-vignette: radial-gradient(ellipse 75% 65% at 50% 38%, rgba(68, 64, 60, 0) 50%, rgba(68, 64, 60, 0.07) 100%); /* the fixed layer that darkens the corners */
 	--ground-speck: #57534e; /* the dust's colour */
+	/* A speck's brightness, its place between low and high (ground.css): small and soft specks, each theme its own. */
+	--dust-low: 0.12;
+	--dust-high: 0.35;
+	--dust-soft-low: 0.06;
+	--dust-soft-high: 0.18;
 
 	--ink: #1c1917;
 	--ink-muted: #5f5954;
@@ -49,6 +60,7 @@
 	--seq-3: #5598e7;
 	--seq-4: #256abf;
 	--seq-5: #104281;
+	--on-seq-3: var(--ink-inverse); /* words on the scale's middle step (Pattern): the page's colour in light, ink in dark */
 	--chart-grid: #ecebe9;
 
 	--font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -150,10 +162,14 @@
 		--surface-tint: #2e2a27;
 		--surface-sunken: #141210;
 		--ground-dots: radial-gradient(circle, rgba(245, 245, 244, 0.16) 1px, transparent 1.5px);
-		--ground-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='grain' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.96  0 0 0 0 0.93  0 0 0 0 0.89  0 0 0 0.08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23grain)'/%3E%3C/svg%3E");
-		--surface-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='matte' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1  0 0 0 0 0.97  0 0 0 0 0.94  0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23matte)'/%3E%3C/svg%3E");
+		--ground-grain: var(--ground-grain-dark);
+		--surface-grain: var(--surface-grain-dark);
 		--ground-vignette: radial-gradient(ellipse 75% 65% at 50% 38%, transparent 40%, rgba(0, 0, 0, 0.8) 100%);
 		--ground-speck: #f3ebe1;
+		--dust-low: 0.2;
+		--dust-high: 0.7;
+		--dust-soft-low: 0.05;
+		--dust-soft-high: 0.12;
 		--ink: #f5f5f4;
 		--ink-muted: #a8a29e;
 		--line: #3a3532;
@@ -178,6 +194,7 @@
 		--seq-3: #2a78d6;
 		--seq-4: #5598e7;
 		--seq-5: #9ec5f4;
+		--on-seq-3: var(--ink);
 		--chart-grid: #2e2a27;
 		/* The light lift does not show on the dark page, so dark takes its own; shadow-popover follows it. */
 		--shadow-lifted: var(--shadow-lifted-dark);
