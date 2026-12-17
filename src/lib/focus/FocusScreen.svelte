@@ -108,7 +108,8 @@
 	const sub = $derived.by(() => {
 		if (!rounds && !resting) return status === 'idle' ? 'Counts up until you stop' : status === 'paused' ? 'Paused' : part ? `Counting up · ${part}` : aim ? `Stop adds the minutes to ${name}` : 'Stop says how long it was';
 		if (status === 'ready') return `Break over · round ${n} is ready${part ? ` · ${part}` : ''}`;
-		if (resting) return `${phase === 'long' ? 'Long break' : 'Break'}${status === 'paused' ? ' paused' : ''} · round ${clock?.done ?? 0} ${clock?.kept ? 'logged' : 'not logged'}`;
+		// A break taken before any round says nothing of rounds.
+		if (resting) return `${phase === 'long' ? 'Long break' : 'Break'}${status === 'paused' ? ' paused' : ''}${clock?.done ? ` · round ${clock.done} ${clock.kept ? 'logged' : 'not logged'}` : ''}`;
 		if (status === 'paused') return `Paused · round ${n} of ${lengths.rounds}${part ? ` · ${part}` : ''}`;
 		const reached = aim?.target !== null && aim !== null && aim.value < aim.target && aim.value + minutesOf(live) * (PER_MIN[aim.unit] ?? 1) >= aim.target;
 		if (status === 'idle') return `Round ${n} of ${lengths.rounds} · press Start${parts ? ', or the part you begin with' : ''}`;

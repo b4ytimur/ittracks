@@ -85,6 +85,11 @@ label > input, label > select, label > textarea { margin-top: var(--space-tight)
 .l-stack { --gap: var(--space-group); display: flex; flex-direction: column; gap: var(--gap); }
 .l-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Text selection: the app's words are pressed, not read, so a drag across a screen paints nothing, and a press that
+   wanders a little on a chip's words stays a press (Safari starts a selection on a label's words instead). What you
+   write, and what you might copy, still selects: fields, notes, codes and the recovery phrase. */
+body { -webkit-user-select: none; user-select: none; }
+:where(input, textarea, [contenteditable]:not([contenteditable='false']), .md, pre, code, kbd, samp) { -webkit-user-select: text; user-select: text; }
 
 :focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-width); }
 @media (forced-colors: active) {
