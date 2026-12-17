@@ -12,6 +12,7 @@
 	import { online as reachable, subscribe } from '#lib/reachability.ts';
 	import FocusTab from '#lib/focus/FocusTab.svelte';
 	import FocusScreen from '#lib/focus/FocusScreen.svelte';
+	import FocusAsk from '#lib/focus/FocusAsk.svelte';
 	import { closeFocus, focus, keepFocus, offerFocus } from '#lib/focus/focus.svelte.ts';
 	import { untrack } from 'svelte';
 
@@ -149,7 +150,7 @@
 			</nav>
 		{/if}
 	</div>
-	{#if !page.data.linkOnly}<FocusScreen shown={data.privacy.shown} privateIds={data.privacy.ids} />{/if}
+	{#if !page.data.linkOnly}<FocusScreen shown={data.privacy.shown} privateIds={data.privacy.ids} /><FocusAsk shown={data.privacy.shown} privateIds={data.privacy.ids} />{/if}
 </div>
 
 <style>

@@ -1,5 +1,5 @@
 // The focus timer's clock: rounds of focus with breaks between them, or one count up, for one habit's log or for
-// nothing (Just time). It keeps when its phase started and when it was paused, never a ticking count, so it reads
+// no habit (Focus time). It keeps when its phase started and when it was paused, never a ticking count, so it reads
 // right after a reload, a locked phone or another page. Each change is a step from one clock to the next, with the
 // minutes it logs: a round logs itself as it ends, and Stop, a skip to the break, another habit or a switch to counting
 // up log the time so far. Nothing here posts or draws; focus.svelte.ts does (and FocusTab, FocusScreen).
@@ -48,7 +48,7 @@ export interface Lengths {
 export const USUAL: Lengths = { focus: 25, break: 5, long: 15, rounds: 4 };
 
 export interface Clock {
-	/** Null is Just time: the clock runs and nothing logs. */
+	/** Null is Focus time: the clock runs for no habit, and what it times is kept as focus time (History, not Today). */
 	aim: Aim | null;
 	mode: Mode;
 	phase: Phase;
@@ -225,8 +225,8 @@ export function switchMode(c: Clock, now: number): Step {
 }
 
 /**
- * Another habit (or Just time): the time so far logs to the one it was for, and the round goes on for the new one. From
- * Just time the whole round goes to the habit picked: it was for nothing yet. The same habit again changes nothing but
+ * Another habit (or Focus time): the time so far logs to the one it was for, and the round goes on for the new one. From
+ * Focus time the whole round goes to the habit picked: it was for no habit yet. The same habit again changes nothing but
  * what is known of its log.
  */
 export function pick(c: Clock, aim: Aim | null, now: number, id: () => string): Step {
@@ -435,3 +435,9 @@ export function readHeld(raw: unknown): Held | null {
 export const deviceWords = (kind: Kind, mine: Kind) => `your ${kind === mine ? 'other ' : ''}${kind}`;
 /** Whether a clock is under way somewhere: running or paused (a break counts). Only then is it said where. */
 export const busy = (c: Clock | null) => !!c && (c.status === 'running' || c.status === 'paused');
+
+/** "25 min", "1 h 03 min": a span of whole minutes, as focus time says it. */
+export const spanSaid = (minutes: number) => (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`);
+
+/** How a stretch of focus time ended, as History says it beside its times. */
+export const WHY_SAID: Record<Log['why'], string> = { round: 'a round', stop: 'stopped', break: 'cut short', mode: 'cut short', switch: 'switched' };

@@ -58,6 +58,7 @@ const TABLES = {
 	slip: s.slip,
 	craving: s.craving,
 	dayNote: s.dayNote,
+	focusTime: s.focusTime,
 	event: s.event,
 	savedTemplate: s.savedTemplate
 } as const;
@@ -117,6 +118,7 @@ function accountRows(accountId: string): Rows {
 		slip: by(s.slip, db.select({ r: s.slip }).from(s.slip).innerJoin(s.habit, eq(s.slip.habitId, s.habit.id)).where(habitOf).all()),
 		craving: by(s.craving, db.select({ r: s.craving }).from(s.craving).innerJoin(s.habit, eq(s.craving.habitId, s.habit.id)).where(habitOf).all()),
 		dayNote: db.select().from(s.dayNote).where(eq(s.dayNote.accountId, accountId)).all(),
+		focusTime: db.select().from(s.focusTime).where(eq(s.focusTime.accountId, accountId)).all(),
 		event: db.select().from(s.event).where(eq(s.event.accountId, accountId)).all(),
 		savedTemplate: db.select().from(s.savedTemplate).where(eq(s.savedTemplate.accountId, accountId)).all()
 	};
@@ -344,7 +346,7 @@ export function readExport(raw: unknown): { file: z.infer<typeof exportFile>; pr
 }
 
 /** Tables whose rows have their own id, which an import may need to renumber. */
-const WITH_ID: TableName[] = ['area', 'tag', 'task', 'metric', 'taskPart', 'collection', 'identity', 'habit', 'variant', 'slot', 'pause', 'occurrence', 'entry', 'slip', 'craving', 'savedTemplate'];
+const WITH_ID: TableName[] = ['area', 'tag', 'task', 'metric', 'taskPart', 'collection', 'identity', 'habit', 'variant', 'slot', 'pause', 'occurrence', 'entry', 'slip', 'craving', 'focusTime', 'savedTemplate'];
 
 /**
  * Columns that point at another row, and the table that row is in. An import may only point
@@ -493,7 +495,7 @@ export function importReplace(actor: Actor, raw: unknown): { counts: Record<stri
 		// Habits and Tasks take their logs, Variants, Slots, Metrics and links with them.
 		tx.delete(s.habit).where(eq(s.habit.accountId, accountId)).run();
 		tx.delete(s.task).where(eq(s.task.accountId, accountId)).run();
-		for (const t of [s.tag, s.area, s.collection, s.identity, s.pause, s.dayNote, s.event, s.settings, s.bulkBatch, s.undoSnapshot, s.savedTemplate] as const)
+		for (const t of [s.tag, s.area, s.collection, s.identity, s.pause, s.dayNote, s.focusTime, s.event, s.settings, s.bulkBatch, s.undoSnapshot, s.savedTemplate] as const)
 			tx.delete(t).where(eq(t.accountId, accountId)).run();
 
 		// Ids another account here already has would clash: then every id gets a new one.

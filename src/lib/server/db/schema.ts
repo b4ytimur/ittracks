@@ -800,3 +800,25 @@ export const focusClock = sqliteTable('focus_clock', {
 	kind: text('kind').notNull(),
 	at: integer('at').notNull()
 });
+
+/**
+ * Focus time: a stretch of the focus timer that went to no habit (src/lib/focus/clock.ts, an aim of null). It shows in
+ * History under its day, never on Today, and can be given to a habit there or deleted. Its id is the round's (Clock.op),
+ * so a round sent twice keeps one. `date` is the user's day it ended on, `end` when (ms), `minutes` what it counted
+ * (pauses left out); `why` how it ended: a round that ran out, Stop, Skip to break, a picked phase, or a switch.
+ */
+export const focusTime = sqliteTable(
+	'focus_time',
+	{
+		id: id(),
+		accountId: text('account_id')
+			.notNull()
+			.references(() => account.id, { onDelete: 'cascade' }),
+		date: text('date').notNull(),
+		end: integer('end').notNull(),
+		minutes: integer('minutes').notNull(),
+		why: text('why', { enum: ['round', 'stop', 'break', 'mode', 'switch'] }).notNull(),
+		createdAt: createdAt()
+	},
+	(t) => [index('focus_time_account_date_idx').on(t.accountId, t.date)]
+);
