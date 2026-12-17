@@ -23,6 +23,7 @@ import {
 	roundNo,
 	settle,
 	skipBreak,
+	spanSaid,
 	start,
 	STILL,
 	stillHere,
@@ -33,6 +34,7 @@ import {
 	throwAway,
 	toBreak,
 	unthrow,
+	WHY_SAID,
 	type Aim,
 	type Clock
 } from './clock';
@@ -146,7 +148,7 @@ describe('another habit mid-round', () => {
 		expect(end.logs[0].op).not.toBe(c.op);
 	});
 
-	it('takes the whole round from Just time, and logs nothing in a break', () => {
+	it('takes the whole round from Focus time, and logs nothing in a break', () => {
 		const just = start(fresh(), T0, id).clock;
 		expect(pick(just, aim('Reading'), T0 + 7 * MIN, id).logs).toEqual([]);
 		const brk = settle(running(), T0 + 26 * MIN).clock;
@@ -155,9 +157,30 @@ describe('another habit mid-round', () => {
 		expect(s.clock.aim?.name).toBe('Reading');
 	});
 
-	it('Just time logs for nothing: the round ends with minutes and no habit', () => {
+	it('Focus time logs for no habit: the round ends with minutes and no habit, kept as focus time', () => {
 		const s = settle(start(fresh(), T0, id).clock, T0 + 25 * MIN);
-		expect(s.logs).toMatchObject([{ aim: null, minutes: 25 }]);
+		expect(s.logs).toMatchObject([{ aim: null, minutes: 25, why: 'round' }]);
+	});
+
+	it('Stop on Focus time: what Stop would log, and what Throw away leaves for an Undo that puts it back paused', () => {
+		const c = start(fresh(), T0, id).clock;
+		const at = T0 + 7 * MIN;
+		const stopped = stop(c, at);
+		expect(stopped.logs).toMatchObject([{ aim: null, minutes: 7, why: 'stop', op: c.op }]);
+		// Don't keep them: the clock as Stop leaves it, and the round back, paused at 7 min, as it was.
+		const t = throwAway(c, at).thrown!;
+		const back = unthrow(stopped.clock, t, at + MIN);
+		expect(back.logs).toEqual([]);
+		expect(back.clock).toMatchObject({ status: 'paused', op: c.op, aim: null });
+		expect(elapsed(back.clock, at + 5 * MIN)).toBe(7 * 60);
+		// The clock busy again by then: the minutes go to focus time instead.
+		const busy = start(stopped.clock, at + MIN, id).clock;
+		expect(unthrow(busy, t, at + 2 * MIN).logs).toMatchObject([{ aim: null, minutes: 7, op: c.op }]);
+	});
+
+	it('says a span of focus time, and how a stretch ended', () => {
+		expect([spanSaid(5), spanSaid(59), spanSaid(60), spanSaid(63), spanSaid(125)]).toEqual(['5 min', '59 min', '1 h 00 min', '1 h 03 min', '2 h 05 min']);
+		expect(WHY_SAID).toEqual({ round: 'a round', stop: 'stopped', break: 'cut short', mode: 'cut short', switch: 'switched' });
 	});
 });
 

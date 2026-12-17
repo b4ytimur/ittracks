@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The focus timer's full screen: a view of the clock (focus.svelte.ts), not the clock, so closing it changes nothing.
 	// Over the page and under the band, which says what each round added, with Undo; the tab pill steps aside while it is
-	// open. The habit it is for is picked at the top (or Just time); the track picks Focus, Break or Long break; the big
+	// open. The habit it is for is picked at the top (or Focus time, for no habit); the track picks Focus, Break or Long break; the big
 	// button starts, pauses and resumes; the ones under it end a round early or a break. Its ⋯ counts up instead, throws
 	// a round away, or sets the lengths. On a keyboard: Space pauses and resumes, 1 to 9 pick a part, B skips to a break,
 	// Esc closes. While a round runs on a phone or a tablet, the screen stays awake. While the clock runs on another
@@ -9,9 +9,9 @@
 	import { tick } from 'svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
-	import { deviceWords, elapsed, face, GRACE, lengthOf, minutesOf, notSplit, partMinutes, partName, roundNo, STILL, stillThere, underway, unlogged, USUAL, type Aim, type Lengths } from './clock';
+	import { deviceWords, elapsed, face, GRACE, lengthOf, minutesOf, notSplit, partMinutes, partName, roundNo, spanSaid, STILL, stillThere, underway, unlogged, USUAL, type Aim, type Lengths } from './clock';
 	import {
-		aimsToday,
+		aimsOn,
 		awayKind,
 		breakNow,
 		closeFocus,
@@ -106,10 +106,10 @@
 	}
 
 	const sub = $derived.by(() => {
-		if (!rounds && !resting) return status === 'idle' ? 'Counts up until you stop' : status === 'paused' ? 'Paused' : part ? `Counting up · ${part}` : aim ? `Stop adds the minutes to ${name}` : 'Stop says how long it was';
+		if (!rounds && !resting) return status === 'idle' ? 'Counts up until you stop' : status === 'paused' ? 'Paused' : part ? `Counting up · ${part}` : aim ? `Stop adds the minutes to ${name}` : 'Stop asks where the minutes go';
 		if (status === 'ready') return `Break over · round ${n} is ready${part ? ` · ${part}` : ''}`;
 		// A break taken before any round says nothing of rounds.
-		if (resting) return `${phase === 'long' ? 'Long break' : 'Break'}${status === 'paused' ? ' paused' : ''}${clock?.done ? ` · round ${clock.done} ${clock.kept ? 'logged' : 'not logged'}` : ''}`;
+		if (resting) return `${phase === 'long' ? 'Long break' : 'Break'}${status === 'paused' ? ' paused' : ''}${clock?.done ? ` · round ${clock.done} ${clock.kept ? (aim ? 'logged' : 'kept as focus time') : aim ? 'not logged' : 'not kept'}` : ''}`;
 		if (status === 'paused') return `Paused · round ${n} of ${lengths.rounds}${part ? ` · ${part}` : ''}`;
 		const reached = aim?.target !== null && aim !== null && aim.value < aim.target && aim.value + minutesOf(live) * (PER_MIN[aim.unit] ?? 1) >= aim.target;
 		if (status === 'idle') return `Round ${n} of ${lengths.rounds} · press Start${parts ? ', or the part you begin with' : ''}`;
@@ -149,16 +149,18 @@
 	];
 	const toPhase = (p: 'focus' | 'break' | 'long') => (p === phase ? undefined : p === 'focus' ? skipBreak() : breakNow(p));
 
-	// ----- The picker: today's habits that log time, then Just time -----
+	// ----- The picker: today's habits that log time, then Focus time -----
 	let picking = $state(false);
 	let aims = $state<(Aim & { done: boolean })[] | null>(null);
+	/** Today's focus time so far, in minutes, as the server has it. */
+	let focusToday = $state(0);
 	let failed = $state(false);
 	let opener = $state<HTMLElement>();
 	async function openPicker() {
 		picking = true;
 		failed = false;
-		const got = await aimsToday(privateIds);
-		if (got) aims = got;
+		const got = await aimsOn(privateIds);
+		if (got) [aims, focusToday] = [got.aims, got.focus];
 		else failed = true;
 		await tick();
 		document.querySelector<HTMLElement>('.focus-sheet [aria-pressed="true"], .focus-sheet .focus-option')?.focus();
@@ -174,9 +176,11 @@
 	const meta = (a: Aim & { done: boolean }) =>
 		`${amount(a.value)}${a.target !== null ? ` of ${amount(a.target)}` : ''} ${a.unit} today${a.done ? ' · done' : ''}`;
 	const note = $derived(
-		!resting && going && minutesOf(live) >= 1 && aim
-			? `Picking another habit logs the ${minutesOf(live)} min so far to ${name}; the round goes on for the new one.`
-			: 'Today’s habits that log time.'
+		!resting && going && minutesOf(live) >= 1
+			? aim
+				? `Picking another habit logs the ${minutesOf(live)} min so far to ${name}; the round goes on for the new one.`
+				: `Picking a habit gives it the ${minutesOf(live)} min so far; the round goes on for it.`
+			: 'Today’s habits that log time; Focus time is for no habit, kept in History.'
 	);
 
 	// ----- Lengths -----
@@ -353,8 +357,11 @@
 					{/each}
 					{#if !aims.length}<p class="meta">None of today’s habits logs time yet. A habit with a time field (in minutes) shows here.</p>{/if}
 				{/if}
+				<div class="focus-sep" aria-hidden="true"></div>
 				<button type="button" class="focus-option" aria-pressed={!aim} onclick={() => choose(null)}
-					><span class="focus-radio" aria-hidden="true"></span><span class="focus-option-words"><b>Just time</b><span class="meta">Logged to nothing</span></span></button
+					><span class="focus-radio" aria-hidden="true"></span><span class="focus-option-words"
+						><b>Focus time</b><span class="meta">No habit · {spanSaid(focusToday + (aim ? 0 : minutesOf(live)))} today · not on Today</span></span
+					></button
 				>
 				<p class="meta">{note}</p>
 			</div>
@@ -683,5 +690,12 @@
 	}
 	.focus-option-words > b {
 		font-weight: 600;
+	}
+	/* Today's habits above, Focus time (no habit) under. */
+	.focus-sep {
+		flex: none;
+		block-size: 1px;
+		margin-block: var(--space-tight);
+		background: var(--line);
 	}
 </style>

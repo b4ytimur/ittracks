@@ -37,6 +37,7 @@ import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
 import { findOption, optionName } from '#lib/options.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { lockable, lockActions, lockToday } from '#lib/server/withhold.ts';
+import { dropFocus, keepFocus, readStretch } from '#lib/server/focus-time.ts';
 
 /** The signed-in person, as the core's actions and the event log see them. */
 const actorOf = (locals: App.Locals, cookies: { get: (k: string) => string | undefined }) => appActor(locals.account!.id, cookies.get('tz'));
@@ -216,6 +217,9 @@ const LATE = '05:00';
 
 const field = (f: FormData, k: string) => String(f.get(k) ?? '');
 /** The focus timer's parts of `minutes` ({ optionId: minutes }), each the same way round and together no more than them. */
+/** A stretch of focus time as a form sends it (focus-time.ts readStretch). */
+const stretchOf = (f: FormData) => readStretch({ id: field(f, 'id'), end: field(f, 'end'), minutes: field(f, 'minutes'), why: field(f, 'why') });
+
 function readSplit(raw: string, minutes: number): Parts | undefined {
 	if (!raw) return undefined;
 	try {
@@ -356,6 +360,66 @@ export const actions: Actions = lockActions({
 			// The log's version now, so a log page open on it grows its next save from this one (logrev.ts).
 			return { focus: { occurrence: o.occ.id, habit: o.habit.name, minutes, ...r, rev: revOf(contentOf(o.occ)) } };
 		});
+	},
+	/**
+	 * Focus time: a stretch of the timer that went to no habit, kept for History under the day it ended (never Today).
+	 * Its id is the round's, so the outbox sending it twice keeps one. Also an Undo of deleting one, under its own id.
+	 */
+	focusKeep: async ({ request, locals, cookies }) => {
+		const f = await request.formData();
+		const s = stretchOf(f);
+		if (typeof s === 'string') return fail(400, { error: s });
+		const k = keepFocus(locals.account!.id, s, cookies.get('tz'));
+		if (!k) return fail(409, { error: 'That focus time can’t be kept.' });
+		return { kept: k.line };
+	},
+	/** Delete a stretch of focus time (History's ⋯, the band's Undo of keeping it). Gone already is no error. */
+	focusDrop: async ({ request, locals }) => {
+		const f = await request.formData();
+		return { dropped: dropFocus(locals.account!.id, field(f, 'id')) };
+	},
+	/**
+	 * Give a stretch of focus time to a habit, whole: it leaves focus time and its minutes go to the log's time field, as
+	 * the timer's would (the focus action). Both or neither.
+	 */
+	focusGive: async ({ request, locals, cookies }) => {
+		const f = await request.formData();
+		const accountId = locals.account!.id;
+		const o = ownedOccurrence(accountId, field(f, 'occurrence'));
+		if (!o) error(404);
+		const actor = actorOf(locals, cookies);
+		return answer(() =>
+			once(accountId, field(f, 'op'), () =>
+				db.transaction(() => {
+					const line = dropFocus(accountId, field(f, 'line'));
+					if (!line) throw new ActionError('not_found', 'That focus time is gone: given or deleted already.');
+					const r = onDay(actor, o.occ, () => focusOcc(actor, o.occ, line.minutes));
+					if (!r) throw new ActionError('invalid', `${o.habit.name} has no time field to add minutes to.`);
+					return { gave: { line, occurrence: o.occ.id, habit: o.habit.name, minutes: line.minutes, ...r, rev: revOf(contentOf(o.occ)) } };
+				})
+			)
+		);
+	},
+	/** Give's Undo: the stretch is focus time again, under its own id, and its minutes come off the habit's log. */
+	focusUngive: async ({ request, locals, cookies }) => {
+		const f = await request.formData();
+		const accountId = locals.account!.id;
+		const o = ownedOccurrence(accountId, field(f, 'occurrence'));
+		if (!o) error(404);
+		const s = stretchOf(f);
+		if (typeof s === 'string') return fail(400, { error: s });
+		const actor = actorOf(locals, cookies);
+		return answer(() =>
+			once(accountId, field(f, 'op'), () =>
+				db.transaction(() => {
+					const k = keepFocus(accountId, s, actor.tz);
+					if (!k) throw new ActionError('conflict', 'That focus time can’t be put back.');
+					// Back already (sent twice): its minutes came off then.
+					const r = k.fresh ? onDay(actor, o.occ, () => focusOcc(actor, o.occ, -s.minutes)) : null;
+					return { ungave: { line: k.line, occurrence: o.occ.id, habit: o.habit.name, minutes: k.fresh ? -s.minutes : 0, ...r, rev: revOf(contentOf(o.occ)) } };
+				})
+			)
+		);
 	},
 	/**
 	 * The focus timer's "Split the time by": the log's Choice of one option picks several from now on, and the timer

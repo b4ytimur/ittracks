@@ -5,14 +5,15 @@
 // over; another device says where it runs, and logs a round only once that device has been away for a while (AWAY_MS).
 // The minutes a step logs are sent to Today's ?/focus action from whatever page is open, and the band says what was
 // added, with Undo. Offline they wait in the outbox like a +1: each log has its own id, so it counts once however often
-// it is sent.
+// it is sent. Minutes for no habit are focus time (?/focusKeep): kept for History, with Give it to… and Undo in the band.
+// Stop and log on focus time asks where the minutes go first (FocusAsk.svelte); nothing else asks.
 import { browser } from '$app/env';
 import { invalidateAll } from '$app/navigation';
 import { untrack } from 'svelte';
 import { enqueue } from '#lib/outbox.svelte.ts';
 import { online } from '#lib/reachability.ts';
 import { scrambleOf } from '#lib/private/scramble.ts';
-import { privateNow, runAction, showError, showToast, type Replayable } from '#lib/toast.svelte.ts';
+import { keptAs, privateNow, runAction, showError, showToast, undoWith, type Replayable } from '#lib/toast.svelte.ts';
 import * as C from './clock';
 import { halves } from '#lib/parts.ts';
 
@@ -50,6 +51,22 @@ export interface Logged {
 /** Said to the page when minutes reach a log or come off it, so a log page open on it keeps up (Log.svelte). */
 export const LOGGED_EVENT = 'focus:logged';
 
+/** A stretch of focus time as the server keeps it (server/focus-time.ts): its id is its round's. */
+export interface FocusLine {
+	id: string;
+	/** The day it ended on ('' until the server has said). */
+	date: string;
+	end: number;
+	minutes: number;
+	why: C.Log['why'];
+}
+/**
+ * What the sheet asks (FocusAsk.svelte): where a stopped round of focus time goes ("stop": a habit, focus time, or not
+ * kept), or which habit a stretch of it goes to ("give"; `back`: what closing it without an answer puts back).
+ */
+export type Asked = { kind: 'stop'; log: C.Log & { end: number }; thrown: C.Thrown | null } | { kind: 'give'; line: FocusLine; back?: () => void };
+export const asked = $state<{ now: Asked | null }>({ now: null });
+
 const SHARED = 'ittracks-focus';
 let KEY = SHARED;
 let ACCOUNT = '';
@@ -79,7 +96,7 @@ const here = () => !focus.on.device || focus.on.device === DEVICE;
 export const awayKind = (): C.Kind | null => (!here() && C.busy(focus.clock) ? focus.on.kind : null);
 
 /** A habit's name as the timer shows it: a private one's scramble while private habits are hidden. */
-export const nameOf = (aim: C.Aim | null, shown = privateNow.shown) => (!aim ? 'Just time' : aim.private && (!shown || !aim.name) ? scrambleOf(aim.habitId) : aim.name);
+export const nameOf = (aim: C.Aim | null, shown = privateNow.shown) => (!aim ? 'Focus time' : aim.private && (!shown || !aim.name) ? scrambleOf(aim.habitId) : aim.name);
 
 /**
  * A change to the clock, kept here and sent to every device. `own`: a press here, so the clock runs here from now on;
@@ -344,7 +361,7 @@ const said = (l: C.Log, name: string) => `${away(l)}Added ${l.minutes} min to ${
 
 /** Send minutes to their log and say so in the band, with Undo (or say why not, with Try again). */
 async function deliver(l: C.Log): Promise<void> {
-	if (!l.aim) return void showToast(`${away(l)}Timed ${l.minutes} min.`);
+	if (!l.aim) return keepTime(l);
 	const aim = l.aim;
 	const name = nameOf(aim);
 	const split = partsOfLog(l);
@@ -390,11 +407,130 @@ function undoOf(l: C.Log, f: Logged): Replayable {
 	return Object.assign(run, { replay: [{ action: '/?/focus' as const, fields }] });
 }
 
+// ----- Focus time: minutes for no habit, kept for History, given to a habit or deleted there -----
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A log for no habit as a stretch: under its round's id, so sending it twice keeps one. */
+const stretchOf = (l: C.Log): FocusLine => ({ id: ID.test(l.op) ? l.op : newId(), date: '', end: l.end ?? Date.now(), minutes: l.minutes, why: l.why });
+const lineFields = (s: FocusLine) => ({ id: s.id, end: String(s.end), minutes: String(s.minutes), why: s.why });
+
+/** Keep minutes for no habit as focus time; the band says so, with Give it to… and Undo (or why not, with Try again). */
+async function keepTime(l: C.Log): Promise<void> {
+	const s = stretchOf(l);
+	const fields = lineFields(s);
+	const later = () => {
+		enqueue('/?/focusKeep', Object.entries(fields), `${l.minutes} min of focus time`);
+		showToast(`${away(l)}Kept ${l.minutes} min of focus time. It will sync when you're back online.`);
+	};
+	if (!online()) return later();
+	const r = await runAction<{ kept?: FocusLine }>('/?/focusKeep', fields);
+	if (!r.ok) return r.error ? void showError(`Focus time not kept: ${r.error}`, () => keepTime(l)) : later();
+	keptSaid(r.data?.kept ?? s, away(l));
+	if (location.pathname === '/history') void invalidateAll();
+}
+
+/**
+ * "Kept 25 min of focus time.", with Give it to… (FocusAsk; closed without an answer, this comes back) and Undo, which
+ * deletes it: the break its round started then says "not kept".
+ */
+function keptSaid(line: FocusLine, first = '') {
+	const drop = { action: '/?/focusDrop' as const, fields: { id: line.id } };
+	const undo = keptAs(async () => {
+		const r = await undoWith(drop.action, drop.fields)();
+		const c = focus.clock;
+		if (r === true && c && c.op === line.id && c.phase !== 'focus') write({ ...c, kept: false }, false);
+		return r;
+	}, drop);
+	showToast(`${first}Kept ${line.minutes} min of focus time.`, undo, `focus-time:${line.id}`, { label: 'Give it to…', run: () => void giveAsk(line, () => keptSaid(line)) });
+}
+
+/** Ask which habit a stretch of focus time goes to (FocusAsk.svelte). */
+export const giveAsk = (line: FocusLine, back?: () => void) => void (asked.now = { kind: 'give', line, back });
+
+/**
+ * The answer to "Where do these N minutes go?" (Stop and log on focus time): a habit of the day, as a round's minutes
+ * go; focus time; or none, with an Undo that puts them back on the timer, paused (kept as focus time if it is busy).
+ */
+export function answerStop(a: Extract<Asked, { kind: 'stop' }>, to: C.Aim | 'focus' | 'none') {
+	asked.now = null;
+	if (to === 'focus') return void keepTime(a.log);
+	if (to !== 'none') return void deliver({ ...a.log, aim: to });
+	const t = a.thrown;
+	showToast(
+		`${a.log.minutes} min not kept.`,
+		t
+			? () => {
+					step((c, now) => {
+						const s = C.unthrow(c, t, now);
+						return { clock: s.clock, logs: s.logs.map((l) => ({ ...l, end: a.log.end })) };
+					});
+					return true;
+				}
+			: undefined
+	);
+}
+
+/**
+ * Give a stretch of focus time to a habit, whole (Today's ?/focusGive): the band says so, and its Undo makes it focus
+ * time again under its own id, with the minutes off the habit's log.
+ */
+export async function giveTo(line: FocusLine, aim: C.Aim): Promise<boolean> {
+	asked.now = null;
+	const name = nameOf(aim);
+	const r = await runAction<{ gave?: Logged }>('/?/focusGive', { op: newId(), line: line.id, occurrence: aim.occurrence });
+	if (!r.ok) {
+		showError(`Not given to ${name}: ${r.error ?? 'no connection'}`, () => giveTo(line, aim));
+		return false;
+	}
+	const f = r.data?.gave;
+	// Today learns of it through known(); History's line goes, wherever it was given from.
+	if (f) known(f);
+	if (!f || location.pathname !== '/') void invalidateAll();
+	const finished = !!f?.done && aim.target !== null && aim.value < aim.target;
+	const back = { action: '/?/focusUngive' as const, fields: { occurrence: aim.occurrence, ...lineFields(line) } };
+	const undo = keptAs(async () => {
+		const u = await runAction<{ ungave?: Partial<Logged> }>(back.action, back.fields);
+		if (!u.ok) return u.error ?? false;
+		const g = u.data?.ungave;
+		if (g?.metricId) known(g as Logged);
+		return true;
+	}, back);
+	showToast(`Gave ${line.minutes} min of focus time to ${name}.${finished ? ` ${name} done.` : ''}`, undo, `focus:${aim.occurrence}`);
+	return true;
+}
+
+/** Delete a stretch of focus time (History's ⋯): the band says so, and its Undo keeps it again under its own id. */
+export async function dropLine(line: FocusLine): Promise<boolean> {
+	const r = await runAction('/?/focusDrop', { id: line.id });
+	if (!r.ok) {
+		showError(`Not deleted: ${r.error ?? 'no connection'}`, () => dropLine(line));
+		return false;
+	}
+	showToast(`Deleted ${line.minutes} min of focus time.`, undoWith('/?/focusKeep', lineFields(line)), `focus-time:${line.id}`);
+	void invalidateAll();
+	return true;
+}
+
 // ----- What the full screen, the tab and Today's rows do -----
 
 export const startFocus = () => step((c, now) => C.start(c, now, newId));
 export const pauseFocus = () => step((c, now) => C.pause(c, now));
-export const stopFocus = () => step((c, now) => C.stop(c, now));
+/**
+ * Stop: what the round timed logs to its habit. On focus time it asks first where the minutes go (FocusAsk.svelte); the
+ * clock has stopped meanwhile, and what Throw away would leave behind is kept for "Don't keep them"'s Undo.
+ */
+export function stopFocus() {
+	let ask: Asked | null = null;
+	step((c, now) => {
+		const s = C.stop(c, now);
+		const l = s.logs[0];
+		if (c.aim || !l) return s;
+		ask = { kind: 'stop', log: { ...l, end: now }, thrown: C.throwAway(c, now).thrown };
+		return { clock: s.clock, logs: [] };
+	});
+	const a = ask as Asked | null;
+	if (a) asked.now = a;
+}
 export const breakNow = (kind?: 'break' | 'long') => step((c, now) => C.toBreak(c, now, kind));
 export const skipBreak = () => step((c, now) => C.skipBreak(c, now, newId));
 export const switchMode = () => step((c, now) => C.switchMode(c, now));
@@ -476,13 +612,16 @@ export const closeFocus = () => void (focus.open = false);
 /** The lengths of a focus round, a break and a long break, and the rounds before a long one; kept with the clock. */
 export const setLengths = (lengths: C.Lengths) => write({ ...(focus.clock ?? C.fresh()), lengths }, false);
 
-/** Today's habits that take minutes, for the picker (/api/focus). Private ones are known by `privateIds` while shown. */
-export async function aimsToday(privateIds: string[]): Promise<(C.Aim & { done: boolean })[] | null> {
+/**
+ * A day's habits that take minutes (/api/focus), today's unless `date` says, for the picker and Give it to…, with the
+ * day's focus time in minutes. Private ones are known by `privateIds` while shown.
+ */
+export async function aimsOn(privateIds: string[], date = ''): Promise<{ date: string; aims: (C.Aim & { done: boolean })[]; focus: number } | null> {
 	try {
-		const r = await fetch('/api/focus');
+		const r = await fetch(`/api/focus${date ? `?date=${encodeURIComponent(date)}` : ''}`);
 		if (!r.ok) return null;
-		const { habits } = (await r.json()) as { habits: (Omit<C.Aim, 'private'> & { done: boolean })[] };
-		return habits.map((h) => ({ ...h, private: privateIds.includes(h.habitId) }));
+		const got = (await r.json()) as { date: string; habits: (Omit<C.Aim, 'private'> & { done: boolean })[]; focus: number };
+		return { date: got.date, aims: got.habits.map((h) => ({ ...h, private: privateIds.includes(h.habitId) })), focus: got.focus };
 	} catch {
 		return null;
 	}

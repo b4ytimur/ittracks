@@ -26,6 +26,9 @@
 	import { counts } from '#lib/engine/scoring.ts';
 	import { dayExcerpt } from '#lib/journal.ts';
 	import { saveLayout } from '#lib/viewclient.ts';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import { spanSaid, WHY_SAID } from '#lib/focus/clock.ts';
+	import { dropLine, giveAsk } from '#lib/focus/focus.svelte.ts';
 
 	let { data } = $props();
 
@@ -62,9 +65,11 @@
 				// A note belongs to its habit; the day's own note shows while nothing is filtered.
 				const shows = (i: { habitId: string | null }) => [...occurrences, ...slips].some((x) => x.habitId === i.habitId);
 				const items = (w?.items ?? []).filter((i) => (view.habit ? i.habitId === view.habit : view.areas.length || status !== 'all' ? shows(i) : true));
-				return { date, occurrences, slips, items, notes: placeNotes(items, occurrences, slips), moods: data.notesOnly ? (w?.moods ?? []) : [], count: dayCount(countedOn(date, day.occurrences)) };
+				// Focus time is no habit's: it shows while nothing filters, searches or keeps to notes.
+				const focus = filtering || data.notesOnly || data.q || data.mood ? [] : (data.focus[date] ?? []);
+				return { date, occurrences, slips, focus, items, notes: placeNotes(items, occurrences, slips), moods: data.notesOnly ? (w?.moods ?? []) : [], count: dayCount(countedOn(date, day.occurrences)) };
 			})
-			.filter((d) => d.occurrences.length || d.slips.length || d.items.length || d.moods.length);
+			.filter((d) => d.occurrences.length || d.slips.length || d.focus.length || d.items.length || d.moods.length);
 		return view.sort === 'oldest' ? out.reverse() : out;
 	});
 	/** A day's logs as its count sees them: today's also holds what is still to do. */
@@ -263,6 +268,34 @@
 							{/each}
 						</ul>
 					{/if}
+					{#if day.focus.length}
+						<!-- Focus time: the timer's minutes for no habit, one card for the day, each stretch a line with its ⋯. -->
+						<ul class="elist focus-time" data-density="compact" aria-label="Focus time on {title(day.date)}">
+							<li>
+								<div class="card">
+									<span class="slot"></span>
+									<div class="content"><span class="name"><span class="ft-dot" aria-hidden="true"></span>Focus time</span><p class="meta-line num">{spanSaid(day.focus.reduce((n, l) => n + l.minutes, 0))} · no habit</p></div>
+									<div class="lines">
+										{#each day.focus as l (l.id)}
+											<div class="ft-line">
+												<p class="row-line num">{l.from}–{l.to} · {WHY_SAID[l.why]}</p>
+												<span class="meta num">{l.minutes} min</span>
+												<MenuButton
+													class="quiet glyph"
+													label="More for {l.from}–{l.to}, {l.minutes} min of focus time"
+													menuLabel="{l.from}–{l.to}"
+													items={[
+														{ label: 'Give it to a habit…', onselect: () => giveAsk(l) },
+														{ label: `Delete these ${l.minutes} min`, onselect: () => void dropLine(l) }
+													]}
+												/>
+											</div>
+										{/each}
+									</div>
+								</div>
+							</li>
+						</ul>
+					{/if}
 					{#each day.notes.rest as it, i (i)}{@render note(it, `${day.date}:${i}`, day.date, it.title)}{/each}
 				</section>
 			{/each}
@@ -292,8 +325,33 @@
 		align-items: center;
 	}
 	/* After the day's rows the slips keep the rows' gap, 16 while they float; under the heading, a list's. */
-	:global(.elist) + .slips {
+	:global(.elist) + .slips,
+	:global(.elist) + .focus-time {
 		margin-block-start: var(--gap);
+	}
+	/* Focus time's mark: the accent dot the timer's ask gives it, before its name. */
+	.ft-dot {
+		display: inline-block;
+		inline-size: 0.5rem;
+		block-size: 0.5rem;
+		margin-inline-end: var(--space-inline);
+		border-radius: 50%;
+		background: var(--accent);
+		vertical-align: 0.1em;
+	}
+	/* A stretch: when and how it ended, its minutes, its ⋯ at the card's edge. */
+	.ft-line {
+		display: flex;
+		align-items: center;
+		gap: var(--space-inline);
+		border-block-start: 1px solid var(--line);
+	}
+	.ft-line > .row-line {
+		flex: 1;
+		min-inline-size: 0;
+	}
+	.ft-line > :global(:last-child) {
+		margin-inline-end: calc(-1 * var(--space-tight));
 	}
 	.moods {
 		margin-block-end: var(--space-inline);

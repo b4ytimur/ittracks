@@ -23,6 +23,8 @@ import { dayCounts, daysData } from '#lib/server/days.ts';
 import { yearStart } from '#lib/days/days.ts';
 import type { PageServerLoad } from './$types';
 import { lockable } from '#lib/server/withhold.ts';
+import { focusDays } from '#lib/server/focus-time.ts';
+import { timeIn } from '#lib/engine/day.ts';
 
 const DAYS = 90;
 
@@ -103,6 +105,9 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	occ.forEach((o) => day(o.date).occurrences.push(o));
 	slips.forEach((s) => day(s.date).slips.push(s));
 	for (const d of written) if (d.items.length || d.moods.length) day(d.date);
+	// Focus time (the timer's, for no habit) is a day's too.
+	const focus = focusDays(accountId, from, today);
+	for (const d of focus.keys()) day(d);
 
 	// A search keeps the days whose writing or habits hold every word.
 	const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -196,6 +201,15 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 		block: daysData(accountId, today, views.today.days),
 		year: { open: views.history.year, counts: dayCounts(accountId, yearStart(today), today) },
 		history: shown,
+		/** Each shown day's focus time, earliest first, with when it ran ("09:10", "09:35") in the user's time zone. */
+		focus: Object.fromEntries(
+			shown
+				.filter(([d]) => focus.has(d))
+				.map(([d]) => {
+					const zone = cookies.get('tz') || settings.timeZone;
+					return [d, focus.get(d)!.map((l) => ({ ...l, from: timeIn(zone, new Date(l.end - l.minutes * 60_000)), to: timeIn(zone, new Date(l.end)) }))];
+				})
+		),
 		openToday
 	};
 });
