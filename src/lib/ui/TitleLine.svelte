@@ -23,10 +23,11 @@
 </script>
 
 <script lang="ts">
-	// The top of a page: the trail's ‹ and › (back to where you came from, forward again: #lib/trail), its title, the
-	// focus timer (FocusTab, quiet), its one add and its ⋯, with the line under it. ‹ goes to the page you came from,
-	// passing over repeats and pages you finished; with nothing behind it is the page's link to its parent (back), and
-	// on a page without one it can't act. A page with a second
+	// The top of a page: the trail's ‹ and › on a line of their own (back to where you came from, forward again:
+	// #lib/trail), then the title line: its title, the focus timer (FocusTab, quiet), its one add and its ⋯, with the line
+	// under it. ‹ goes to the page you came from, passing over repeats and pages you finished; with nothing behind it is
+	// the page's link to its parent (back), and on a page without one it can't act. The arrows stand above the title, not
+	// beside it, so they never read as a day's previous and next (P.53). A page with a second
 	// state (Select, Change the plan) shows it as one pressed button here. While it is on, the line pins, the other actions
 	// step back in place (so nothing moves), and the line under the title says what a tap does now. Esc or a second
 	// press leaves, and focus left in what the state showed (Select's bulk bar) comes back to its button. Its look is
@@ -149,14 +150,14 @@
 
 <svelte:window onscroll={measure} onkeydown={(e) => (go(e), measure())} onkeyup={measure} />
 
+<nav class="title-steps" aria-label="Back and forward">
+	{#if backTo}<button type="button" class="title-step" aria-label="Back to {backTo.title}" title="Back to {backTo.title}" onclick={() => step(-1)}>{@render chevron(BACK)}</button>
+	{:else if back}<a class="title-step" href={back.href} aria-label="Back to {back.label}" title="Back to {back.label}">{@render chevron(BACK)}</a>
+	{:else}<button type="button" class="title-step" aria-label="Back" disabled>{@render chevron(BACK)}</button>{/if}
+	{#if ahead}<button type="button" class="title-step" aria-label="Forward to {ahead.title}" title="Forward to {ahead.title}" onclick={() => step(1)}>{@render chevron(FORWARD)}</button>
+	{:else}<button type="button" class="title-step" aria-label="Forward" disabled>{@render chevron(FORWARD)}</button>{/if}
+</nav>
 <header class="titlebar" class:stuck data-mode={on ? 'state' : 'use'} data-add-hidden={addHidden ? '' : null} onfocusin={measure} onfocusout={measure} bind:this={bar}>
-	<span class="title-steps">
-		{#if backTo}<button type="button" class="title-step" aria-label="Back to {backTo.title}" title="Back to {backTo.title}" onclick={() => step(-1)}>{@render chevron(BACK)}</button>
-		{:else if back}<a class="title-step" href={back.href} aria-label="Back to {back.label}" title="Back to {back.label}">{@render chevron(BACK)}</a>
-		{:else}<button type="button" class="title-step" aria-label="Back" disabled>{@render chevron(BACK)}</button>{/if}
-		{#if ahead}<button type="button" class="title-step" aria-label="Forward to {ahead.title}" title="Forward to {ahead.title}" onclick={() => step(1)}>{@render chevron(FORWARD)}</button>
-		{:else}<button type="button" class="title-step" aria-label="Forward" disabled>{@render chevron(FORWARD)}</button>{/if}
-	</span>
 	<h1 class="page-title">{title}</h1>
 	{#if timer}<FocusTab initial={timer.initial} shown={timer.shown} />{/if}
 	{#if fromHint && on}
