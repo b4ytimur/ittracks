@@ -101,6 +101,10 @@ History has no Edit. Its one other state is **Select days**, in the title line: 
 
 Stats has no Edit. Every card shows its ⠿, a board's tab drags to move the board (or press Alt and the left or right arrow on a focused tab), and the ⋯ beside the tabs holds **Copy this board** (its copy, with every card, right after it, with Undo), **Rename this board**, **Move…** and **Delete board**. A board's range row ends with **Since a date…**, which opens a date box in place. What a card shows is changed in its own words. See [Stats](stats.md).
 
+## Back and forward
+
+Every title line starts with **‹** and **›**. **‹** goes back to the page you came from, wherever that was, with the page scrolled where you left it; its tooltip names it ("Back to Habits"). **›** goes forward again after it. Both skip what would be no step: the same page again, a page you finished that sent you back (a log after **Finish**), and anything before you opened the app in this browser tab. With nothing behind, **‹** goes up to the page's parent (Habits from a habit's page) or, on a tab's own page, is grey, and so is **›** with nothing ahead. Reloading keeps both.
+
 ## Switch features off
 
 **Settings → Features** hides whole features app-wide: Identities, Levels, Rewards and paired treats, Cost and money saved, Prepare the day before, If-then plans, Reframe lines, Raise targets suggestions, and the Journal. Data is kept: only buttons and sections go away, and switching a feature back on brings everything back.

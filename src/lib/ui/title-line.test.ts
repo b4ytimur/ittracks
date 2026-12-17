@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import TitleLine, { next, refocus } from './TitleLine.svelte';
+import { TIMER, type Timer } from '#lib/focus/focus.svelte.ts';
 
 // A key pressed inside `within` (a part of next's selector: textarea, dialog, [popover]), or on the page.
 const key = (k: string, { prevented = false, within = '' } = {}) => ({
@@ -52,7 +53,9 @@ describe('TitleLine', () => {
 		hint: '12 habits'
 	};
 	const state = (pressed: boolean) => ({ label: 'Select', pressed, onchange: () => {}, hint: 'Tap a habit to tick it.' });
-	const html = (p: Record<string, unknown>) => render(TitleLine, { props: { ...props, ...p } }).body.replace(/<!--.*?-->/g, ''); // without hydration marks
+	// The timer as the app's layout hands it over (null on a page opened from a link only; none on a page drawn on its own).
+	const html = (p: Record<string, unknown>, timer: Timer | null = { initial: null, shown: false }) =>
+		render(TitleLine, { props: { ...props, ...p }, context: new Map([[TIMER, () => timer]]) }).body.replace(/<!--.*?-->/g, ''); // without hydration marks
 
 	it('in Use: live actions, the Use hint, the state off', () => {
 		const b = html({ state: state(false) });
@@ -80,8 +83,20 @@ describe('TitleLine', () => {
 		expect(b).not.toContain('aria-pressed');
 		expect(b).not.toContain('hint-line');
 	});
-	it('the back link is named Back to its page, with the ‹ hidden', () => {
-		expect(html({})).toContain('<a class="title-back" href="/" aria-label="Back to Today"><span aria-hidden="true">‹</span> Today</a>');
+	it('with nothing behind (as the server draws it), ‹ is the link to the page’s parent, named for it; › can’t act', () => {
+		const b = html({});
+		expect(b).toMatch(/<span class="title-steps"><a class="title-step" href="\/" aria-label="Back to Today" title="Back to Today"><svg [^>]*aria-hidden="true"/);
+		expect(b).toMatch(/<button type="button" class="title-step" aria-label="Forward" disabled=""><svg/);
+	});
+	it('a page with no parent: ‹ can’t act either, and the arrows still lead the line', () => {
+		const b = html({ back: undefined });
+		expect(b).toMatch(/<header [^>]*><span class="title-steps"><button type="button" class="title-step" aria-label="Back" disabled="">/);
+		expect(b).not.toContain('<a class="title-step"');
+	});
+	it('the focus timer follows the title, before the actions; a page from a link only has none', () => {
+		expect(html({})).toMatch(/<h1 class="page-title">Habits<\/h1>\s*<button type="button" class="focus-tab"[^>]*aria-label="Focus timer"[^]*?<\/button>\s*<div class="title-actions">/);
+		expect(html({}, null)).not.toContain('focus-tab');
+		expect(render(TitleLine, { props }).body).not.toContain('focus-tab');
 	});
 	it('addHidden marks the line for the add to step back', () => {
 		expect(html({ addHidden: true })).toMatch(/<header [^>]*data-add-hidden=""/);

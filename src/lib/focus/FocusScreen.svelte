@@ -203,7 +203,7 @@
 			setting = false;
 			picking = false;
 			asking = null;
-			(from?.isConnected ? from : document.querySelector<HTMLElement>('.focus-tab'))?.focus();
+			(from?.isConnected ? from : (document.querySelector<HTMLElement>('.focus-pin > .focus-tab') ?? document.querySelector<HTMLElement>('.titlebar > .focus-tab')))?.focus();
 		};
 	});
 	// ----- While a round runs on a phone or a tablet with this open, the screen stays awake -----

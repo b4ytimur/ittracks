@@ -10,13 +10,17 @@
 	import { discard, outbox, retry, startOutbox } from '#lib/outbox.svelte.ts';
 	import { bandFollows, sayHidden, setPrivacy, watchIdle } from '#lib/private/client.svelte.ts';
 	import { online as reachable, subscribe } from '#lib/reachability.ts';
-	import FocusTab from '#lib/focus/FocusTab.svelte';
+	import FocusPin from '#lib/focus/FocusPin.svelte';
 	import FocusScreen from '#lib/focus/FocusScreen.svelte';
 	import FocusAsk from '#lib/focus/FocusAsk.svelte';
-	import { closeFocus, focus, keepFocus, offerFocus } from '#lib/focus/focus.svelte.ts';
+	import { closeFocus, focus, keepFocus, offerFocus, setTimer } from '#lib/focus/focus.svelte.ts';
+	import { followTrail } from '#lib/trail.svelte.ts';
 	import { untrack } from 'svelte';
 
 	let { data, children } = $props();
+
+	// The trail: each page reached is a step the title line's ‹ and › move along (#lib/trail).
+	followTrail();
 
 	// Each page moved to shows the next examples and hint wordings (src/lib/turn.svelte.ts).
 	onNavigate((n) => {
@@ -59,6 +63,7 @@
 
 	// Private habits shown: the band keeps nothing said meanwhile, and ten minutes with nothing done hide them again.
 	setPrivacy(() => data.privacy);
+	setTimer(() => (page.data.linkOnly ? null : { initial: data.focus, shown: data.privacy.shown }));
 	const shown = $derived(data.privacy.shown);
 	$effect(() => {
 		bandFollows(shown);
@@ -145,12 +150,11 @@
 				{#each tabs as tab (tab.href)}
 					<a class="tab" href={tab.href} data-reserve={tab.label} aria-current={active(tab.href) ? 'page' : undefined}>{tab.label}</a>
 				{/each}
-				<!-- The focus timer's tab, out of the pill's right end: it never moves the pill (echo-shelf.css). -->
-				<FocusTab initial={data.focus} shown={data.privacy.shown} />
 			</nav>
 		{/if}
 	</div>
-	{#if !page.data.linkOnly}<FocusScreen shown={data.privacy.shown} privateIds={data.privacy.ids} /><FocusAsk shown={data.privacy.shown} privateIds={data.privacy.ids} />{/if}
+	<!-- The focus timer lives in each page's title line; while it runs and the line has scrolled away, its pin stays. -->
+	{#if !page.data.linkOnly}<FocusPin initial={data.focus} shown={data.privacy.shown} /><FocusScreen shown={data.privacy.shown} privateIds={data.privacy.ids} /><FocusAsk shown={data.privacy.shown} privateIds={data.privacy.ids} />{/if}
 </div>
 
 <style>

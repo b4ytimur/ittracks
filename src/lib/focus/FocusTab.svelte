@@ -1,10 +1,11 @@
 <script lang="ts">
-	// The focus timer's tab, out of the tab pill's right end (echo-shelf.css .focus-tab): a timer mark while nothing runs,
-	// the minutes left in a ring that fills as the round goes (grey while paused, green in a break), Play once a break is
-	// over, and on a wide screen the clock and the habit (and the part on now) beside it. It opens the full screen
-	// (FocusScreen). Until this tab has read the clock kept in this browser it draws the one the server read (its cookie,
-	// or the one kept for every device), so a reload draws the same tab from the first paint. While the clock runs on
-	// another device, the words say so: "On your phone".
+	// The focus timer in the title line, after the page's title (TitleLine), and in the pin that stays at the top while it
+	// runs and the line has scrolled away (FocusPin; both focus-tab.css). A quiet button: a timer mark while nothing runs;
+	// the minutes left in a ring that fills as the round goes (grey while paused, green in a break) and the clock beside
+	// it; Play and "Start round 2" once a break is over; on a wide screen the habit (and the part on now) after the clock.
+	// It opens the full screen (FocusScreen). Until it has read the clock kept in this browser it draws the one the server
+	// read (its cookie, or the one kept for every device), so a reload draws the same timer from the first paint. While the
+	// clock runs on another device, the words say so: "On your phone".
 	import { deviceWords, elapsed, faceWords, lengthOf, roundNo, stillThere, type Held, type Kind } from './clock';
 	import { aimWords, awayKind, focus, myKind, openFocus } from './focus.svelte';
 
@@ -43,7 +44,7 @@
 	});
 </script>
 
-<button type="button" class="focus-tab" class:ready class:rest class:paused aria-label={label} aria-haspopup="dialog" aria-expanded={focus.open} onclick={openFocus}>
+<button type="button" class="focus-tab" class:ready class:rest class:paused aria-label={label} title={on || ready ? undefined : label} aria-haspopup="dialog" aria-expanded={focus.open} onclick={openFocus}>
 	{#if on}
 		<span class="focus-ring" aria-hidden="true"
 			><svg viewBox="0 0 24 24"
@@ -58,6 +59,5 @@
 		<svg class="focus-mark" viewBox="0 0 16 16" aria-hidden="true"
 			><circle cx="8" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M8 6.5V9l1.75 1.25M6.5 2h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg
 		>
-		<span class="focus-words" aria-hidden="true">Focus</span>
 	{/if}
 </button>

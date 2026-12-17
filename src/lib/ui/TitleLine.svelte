@@ -14,12 +14,19 @@
 	export const refocus = (on: boolean, fromHint: boolean, fell: boolean): 'done' | 'wayIn' | 'toggle' | null =>
 		fromHint ? (on ? 'done' : 'wayIn') : !on && fell ? 'toggle' : null;
 
+	/** The arrows' glyphs: a chevron each way, drawn on a 20px square. */
+	const BACK = 'M12.5 4.5 7 10l5.5 5.5';
+	const FORWARD = 'M7.5 4.5 13 10l-5.5 5.5';
+
 	/** On while the state pins the line (html.pinned), which moves the stuck top of every heading under it (GroupHeading). */
 	export const pin = $state({ on: false });
 </script>
 
 <script lang="ts">
-	// The top of a page: its back link, its title, its one add and its ⋯, with the line under it. A page with a second
+	// The top of a page: the trail's ‹ and › (back to where you came from, forward again: #lib/trail), its title, the
+	// focus timer (FocusTab, quiet), its one add and its ⋯, with the line under it. ‹ goes to the page you came from,
+	// passing over repeats and pages you finished; with nothing behind it is the page's link to its parent (back), and
+	// on a page without one it can't act. A page with a second
 	// state (Select, Change the plan) shows it as one pressed button here. While it is on, the line pins, the other actions
 	// step back in place (so nothing moves), and the line under the title says what a tap does now. Esc or a second
 	// press leaves, and focus left in what the state showed (Select's bulk bar) comes back to its button. Its look is
@@ -28,6 +35,9 @@
 	// private habits show, an open padlock after the ⋯ hides them.
 	import { tick, type Snippet } from 'svelte';
 	import MenuButton, { type Way } from './MenuButton.svelte';
+	import FocusTab from '#lib/focus/FocusTab.svelte';
+	import { readTimer } from '#lib/focus/focus.svelte.ts';
+	import { nameStep, step, stepTo } from '#lib/trail.svelte.ts';
 	import PrivateLock from './PrivateLock.svelte';
 	import { ask, askedBy, hidePrivate, privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
 
@@ -42,7 +52,9 @@
 		state: second, // `state` would shadow the $state rune here
 		privateLine = true
 	}: {
+		/** The page's name: the h1, and the name ‹ and › say for this page on the way back to it. */
 		title: string;
+		/** The page's parent: where ‹ goes while the trail has nothing behind (a page opened afresh or from a link). */
 		back?: { href: string; label: string };
 		/** The one thing the page makes, first after the title (New habit). */
 		add?: { label: string; href?: string; onclick?: () => void };
@@ -68,6 +80,13 @@
 	} = $props();
 
 	const on = $derived(!!second?.pressed);
+	// The trail: this page names its step, and the arrows read where they go (none before the browser has said).
+	$effect(() => nameStep(title));
+	const backTo = $derived(stepTo(-1));
+	const ahead = $derived(stepTo(1));
+	// The focus timer, on every page with tabs (a page opened from a link only has none, as it has no tab pill).
+	const timerOf = readTimer();
+	const timer = $derived(timerOf?.());
 	// Private habits: the line says nothing of them. While hidden, a hidden row's name asks for the passcode, and so does
 	// Show private habits in the ⋯ (the page's own ⋯ on Today), on a layer over the page (PrivateLock), so nothing moves.
 	// While shown, an open padlock after the ⋯ hides them. One switch for the whole app; /private asks on its own.
@@ -124,11 +143,22 @@
 	});
 </script>
 
+{#snippet chevron(d: string)}<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+		><path {d} fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></svg
+	>{/snippet}
+
 <svelte:window onscroll={measure} onkeydown={(e) => (go(e), measure())} onkeyup={measure} />
 
 <header class="titlebar" class:stuck data-mode={on ? 'state' : 'use'} data-add-hidden={addHidden ? '' : null} onfocusin={measure} onfocusout={measure} bind:this={bar}>
-	{#if back}<a class="title-back" href={back.href} aria-label="Back to {back.label}"><span aria-hidden="true">‹</span> {back.label}</a>{/if}
+	<span class="title-steps">
+		{#if backTo}<button type="button" class="title-step" aria-label="Back to {backTo.title}" title="Back to {backTo.title}" onclick={() => step(-1)}>{@render chevron(BACK)}</button>
+		{:else if back}<a class="title-step" href={back.href} aria-label="Back to {back.label}" title="Back to {back.label}">{@render chevron(BACK)}</a>
+		{:else}<button type="button" class="title-step" aria-label="Back" disabled>{@render chevron(BACK)}</button>{/if}
+		{#if ahead}<button type="button" class="title-step" aria-label="Forward to {ahead.title}" title="Forward to {ahead.title}" onclick={() => step(1)}>{@render chevron(FORWARD)}</button>
+		{:else}<button type="button" class="title-step" aria-label="Forward" disabled>{@render chevron(FORWARD)}</button>{/if}
+	</span>
 	<h1 class="page-title">{title}</h1>
+	{#if timer}<FocusTab initial={timer.initial} shown={timer.shown} />{/if}
 	{#if fromHint && on}
 		<div class="title-actions" data-done><button type="button" class="primary" aria-describedby="{uid}-state" bind:this={done} onclick={() => go('press')}>Done</button></div>
 	{:else if actions || add || moreAll.length || shownNow}

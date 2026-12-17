@@ -27,7 +27,7 @@ function privacyFor(locals: App.Locals) {
 }
 
 /**
- * The focus timer as it is now, so the tab on the bar is drawn right from the first paint (FocusTab) and the browser
+ * The focus timer as it is now, so the title line's timer is drawn right from the first paint (FocusTab) and the browser
  * starts from it (focus.svelte.ts keepFocus): the newer of the clock this browser keeps in its cookie and the one kept
  * for every device (server/focus-clock.ts). `away`: the kind of device it runs on, when that isn't this one.
  */
