@@ -43,6 +43,8 @@ export const metricRules = defineRules<MetricForm>({
 		onlyWhen((m) => m.type === 'text', 'Only a Text field can have several lines', false),
 		exclusive('repeats', "Several lines can't be logged per set", { fixed: 'kept "Log per set" and turned off several lines' })
 	],
+	// A Choice that picks several keeps each option's minutes once per log, not per set.
+	several: [onlyWhen((m) => m.type === 'choice' && !m.repeats, 'Only a Choice logged once per day can pick several', false)],
 	starter: [onlyWhen((m) => isLongText(m), 'Only a field with several lines starts with text', '')],
 	// J4: prompts only on long text fields.
 	prompts: [onlyWhen((m) => isLongText(m), 'Prompts only work on a field with several lines', [])],
@@ -154,6 +156,7 @@ export const metricPast = definePolicies<MetricForm>({
 	sameDay: display('Past days keep what was logged; it applies to the next log'),
 	quick: display(),
 	long: display('Past text stays as it was written'),
+	several: display('Past logs keep what they picked'),
 	starter: display(),
 	prompts: display('Each answer keeps the prompt it was written to'),
 	promptOrder: display()

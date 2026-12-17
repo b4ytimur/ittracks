@@ -94,6 +94,19 @@ The name at the top picks what the time is for: one of today's habits whose log 
 
 A private habit shows as its scramble on the timer while private habits are hidden, and its minutes still count.
 
+#### Parts
+
+A habit whose time goes to several things, such as a study session on Anki, vocabulary and listening, keeps them in a Choice that [can pick several](tasks.md#fields-metrics) (**What**, say). The timer shows its options as tiles under the clock, each with its own play:
+
+- A tile starts the round on its part. Another tile while it runs moves the time to that part from then on; the clock keeps going and the first part keeps what it had. The tile of the part on now pauses the round, and pressed again goes on.
+- A round started with no part: the first part picked within its first minute takes that minute too. After that, the time before it stays **not split**, shown under the tiles.
+- In a break, a tile is the next part (dashed, in the break's green): the next round starts on it.
+- Each tile shows its part's minutes today, the round's included. Picking another habit goes on with no part.
+
+Each round's minutes are shared out by the time each part had, in half minutes, and the line above the tabs names them: "Added 25 min to Spanish: Anki 10½, Vocabulary 14½." **Undo** takes off the minutes and the parts. The Choice keeps the part with the most time as its one value, so History and Stats read it as before, and the log page has a row of minutes for each part it picked, with what is **Not split** last: a part's minutes can change there, and the time field never goes below their sum. On a wide screen the tab names the part beside the habit.
+
+A habit whose Choice picks one option has **⋯ → Split the time by What…** on the timer, which asks once before the field picks several from then on, for every habit with that Task. A Choice with a number for each option is a rating, so it is never offered. Turn **Can pick several** off on the Task's page to go back to one.
+
 ### Quick logs
 
 `/q/<habit id>` opens a short log with only the fields marked **Show on quick logs**, and every tick box of a Yes-or-no Task or a step, so a checklist can be ticked there too; **Open the full log** has the rest (levels, swaps, the note). Logs made from Today open in full. Add `?go=1` to log "same as last time" at once, or `?value=250` to add a number. The link is at the bottom of the habit editor. See [Integrations](integrations.md#quick-log-links) to use it from Shortcuts, Siri, NFC tags or QR codes.

@@ -781,7 +781,7 @@
 		const o = item.occurrence;
 		if (!o || !item.timed || data.past || locked || isLocked(item) || item.group) return [];
 		const t = item.timed;
-		const aim = { habitId: item.habitId, occurrence: o.id, date: data.today, name: item.name, private: privateShown.has(item.habitId), value: t.value, target: t.target, unit: t.unit };
+		const aim = { habitId: item.habitId, occurrence: o.id, date: data.today, name: item.name, private: privateShown.has(item.habitId), value: t.value, target: t.target, unit: t.unit, parts: t.parts, splitBy: t.splitBy };
 		return [{ label: timerOn(o.id) ? 'Open the timer' : 'Focus on this', onselect: () => focusTimerOn(aim) }];
 	};
 	const withTimer = (item: Item, ways: (Way | '-')[]): (Way | '-')[] => {

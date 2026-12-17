@@ -26,6 +26,8 @@ import { undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { notYet, raiseTargets, startEarly, tickPrep, unstartEarly } from '#lib/server/day-plan.ts';
 import { contentOf } from '#lib/server/stale.ts';
 import { revOf } from '#lib/logrev.ts';
+import type { Parts } from '#lib/parts.ts';
+import { letSeveral } from '#lib/server/progress.ts';
 import { addSlip, doneOcc, focusOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
 import { buildDay, change, occurrenceFor } from '#lib/server/core/day.ts';
 import { emit, startedEarlyOn } from '#lib/server/core/events.ts';
@@ -213,6 +215,20 @@ function dropEmptyExtra(occId: string) {
 const LATE = '05:00';
 
 const field = (f: FormData, k: string) => String(f.get(k) ?? '');
+/** The focus timer's parts of `minutes` ({ optionId: minutes }), each the same way round and together no more than them. */
+function readSplit(raw: string, minutes: number): Parts | undefined {
+	if (!raw) return undefined;
+	try {
+		const v = JSON.parse(raw) as unknown;
+		if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+		const p = Object.entries(v as Record<string, unknown>);
+		if (p.length > 50 || !p.every(([k, n]) => k.length <= 64 && typeof n === 'number' && Number.isFinite(n) && Math.sign(n) === Math.sign(minutes))) return undefined;
+		const sum = p.reduce((a, [, n]) => a + Math.abs(n as number), 0);
+		return sum <= Math.abs(minutes) + 0.01 ? (Object.fromEntries(p) as Parts) : undefined;
+	} catch {
+		return undefined;
+	}
+}
 const levelOf = (f: FormData): Level | null => {
 	const v = field(f, 'level');
 	return v === 'minimum' || v === 'stretch' || v === 'target' ? v : null;
@@ -330,14 +346,28 @@ export const actions: Actions = lockActions({
 		if (!o) error(404);
 		const minutes = Number(field(f, 'minutes'));
 		if (!Number.isFinite(minutes) || minutes === 0 || Math.abs(minutes) > 24 * 60) return fail(400, { error: 'Minutes: a number other than 0, at most a day.' });
+		// Each part's share of them, by option id (lib/parts.ts); one that can't be read leaves them all not split.
+		const split = readSplit(field(f, 'split'), minutes);
 		const actor = actorOf(locals, cookies);
 		return answer(() => {
 			// Sent again by the outbox when no answer came: the same round counts once.
-			const r = once(locals.account!.id, field(f, 'op'), () => onDay(actor, o.occ, () => focusOcc(actor, o.occ, minutes)));
+			const r = once(locals.account!.id, field(f, 'op'), () => onDay(actor, o.occ, () => focusOcc(actor, o.occ, minutes, split)));
 			if (!r) return fail(400, { error: `${o.habit.name} has no time field to add minutes to.` });
 			// The log's version now, so a log page open on it grows its next save from this one (logrev.ts).
 			return { focus: { occurrence: o.occ.id, habit: o.habit.name, minutes, ...r, rev: revOf(contentOf(o.occ)) } };
 		});
+	},
+	/**
+	 * The focus timer's "Split the time by": the log's Choice of one option picks several from now on, and the timer
+	 * shows its options as parts (progress.ts letSeveral).
+	 */
+	parts: async ({ request, locals }) => {
+		const f = await request.formData();
+		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		if (!o) error(404);
+		const timed = letSeveral(o.occ, locals.account!.id, field(f, 'metric'));
+		if (!timed) return fail(400, { error: `${o.habit.name} has no field to split its time by.` });
+		return { parts: { occurrence: o.occ.id, ...timed } };
 	},
 	/** Tick or untick a prep step for tomorrow's Occurrence. */
 	prep: async ({ request, locals, cookies }) => {

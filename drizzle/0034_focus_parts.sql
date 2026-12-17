@@ -1,0 +1,1 @@
+ALTER TABLE `metric` ADD `several` integer DEFAULT false NOT NULL;

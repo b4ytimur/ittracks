@@ -7,8 +7,9 @@
 	import { tick } from 'svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
-	import { elapsed, face, lengthOf, minutesOf, roundNo, underway, unlogged, USUAL, type Aim, type Lengths } from './clock';
-	import { aimsToday, breakNow, closeFocus, focus, nameOf, pauseFocus, pickAim, skipBreak, startFocus, stopFocus, switchMode, throwAway, setLengths } from './focus.svelte';
+	import { elapsed, face, GRACE, lengthOf, minutesOf, notSplit, partMinutes, partName, roundNo, underway, unlogged, USUAL, type Aim, type Lengths } from './clock';
+	import { aimsToday, breakNow, closeFocus, focus, nameOf, pauseFocus, pickAim, pickPart, skipBreak, splitTime, startFocus, stopFocus, switchMode, throwAway, setLengths } from './focus.svelte';
+	import { scrambleOf } from '#lib/private/scramble.ts';
 
 	let { shown = false, privateIds = [] }: { shown?: boolean; privateIds?: string[] } = $props();
 
@@ -39,13 +40,56 @@
 	const clockText = $derived(status === 'ready' ? face(lengths.focus * 60) : rounds || resting ? face(len - gone) : face(gone));
 	const clockSay = $derived(`${clockText} ${resting ? 'of the break left' : rounds ? `left in round ${n}` : 'so far'}`);
 	const share = $derived(status === 'ready' || !Number.isFinite(len) ? 0 : Math.min(1, gone / len));
+	// ----- The parts of the habit's time (lib/parts.ts), each a tile with its own play -----
+	const parts = $derived(aim?.parts ?? null);
+	/** A private habit's parts are named by their scramble while private habits are hidden. */
+	const hidden = $derived(!!aim?.private && !shown);
+	const partLabel = (o: { id: string; name: string }) => (hidden || !o.name ? scrambleOf(o.id) : o.name);
+	const part = $derived(clock && partName(clock) ? (hidden ? scrambleOf(clock.part!) : partName(clock)) : null);
+	const perMin = $derived(PER_MIN[aim?.unit ?? 'min'] ?? 1);
+	const partTimes = $derived(clock ? partMinutes(clock, now, perMin) : {});
+	const tiles = $derived(
+		(parts?.options ?? []).map((o) => {
+			const on = clock?.part === o.id;
+			const run = on && !resting && status === 'running';
+			const held = on && !resting && status === 'paused';
+			const next = on && (resting || status === 'idle' || status === 'ready');
+			const mins = partTimes[o.id] ?? 0;
+			const time = mins > 0 ? face(mins * 60) : '–';
+			return {
+				id: o.id,
+				name: partLabel(o),
+				time: next && resting ? `next · ${time}` : time,
+				state: run ? 'run' : held ? 'held' : next ? 'next' : mins > 0 ? 'had' : '',
+				run,
+				on,
+				say: `${partLabel(o)}, ${Math.round(mins)} min today${run ? ', on now: press to pause' : held ? ', paused: press to go on' : next ? ', next' : ''}`
+			};
+		})
+	);
+	/** Time today that no part had: what the field holds less the parts, and the round's own. */
+	const unsplit = $derived.by(() => {
+		if (!parts || !clock) return 0;
+		const logged = aim!.value / perMin - Object.values(parts.split).reduce((a, b) => a + b, 0) / perMin;
+		return Math.max(0, logged * 60) + notSplit(clock, now);
+	});
+	const unsplitHint = $derived(
+		!resting && status === 'running' && !clock?.part ? (gone <= GRACE && !clock?.logged ? ' · tap a part now and it takes this time' : ' · tap what you are on') : ' · give it a part on the log'
+	);
+	// "Split the time by What…": asked once, here, before the Choice picks several.
+	let asking = $state<{ metricId: string; name: string } | null>(null);
+	async function letSplit() {
+		if (asking && (await splitTime(asking.metricId))) asking = null;
+	}
+
 	const sub = $derived.by(() => {
-		if (!rounds && !resting) return status === 'idle' ? 'Counts up until you stop' : status === 'paused' ? 'Paused' : aim ? `Stop adds the minutes to ${name}` : 'Stop says how long it was';
-		if (status === 'ready') return `Break over · round ${n} is ready`;
+		if (!rounds && !resting) return status === 'idle' ? 'Counts up until you stop' : status === 'paused' ? 'Paused' : part ? `Counting up · ${part}` : aim ? `Stop adds the minutes to ${name}` : 'Stop says how long it was';
+		if (status === 'ready') return `Break over · round ${n} is ready${part ? ` · ${part}` : ''}`;
 		if (resting) return `${phase === 'long' ? 'Long break' : 'Break'}${status === 'paused' ? ' paused' : ''} · round ${clock?.done ?? 0} ${clock?.kept ? 'logged' : 'not logged'}`;
-		if (status === 'paused') return `Paused · round ${n} of ${lengths.rounds}`;
+		if (status === 'paused') return `Paused · round ${n} of ${lengths.rounds}${part ? ` · ${part}` : ''}`;
 		const reached = aim?.target !== null && aim !== null && aim.value < aim.target && aim.value + minutesOf(live) * (PER_MIN[aim.unit] ?? 1) >= aim.target;
-		return `Round ${n} of ${lengths.rounds}${status === 'idle' ? ' · press Start' : reached ? ' · target reached' : ''}`;
+		if (status === 'idle') return `Round ${n} of ${lengths.rounds} · press Start${parts ? ', or the part you begin with' : ''}`;
+		return `Round ${n} of ${lengths.rounds}${part ? ` · ${part}` : parts ? ' · not split yet' : ''}${reached ? ' · target reached' : ''}`;
 	});
 	const bigLabel = $derived(status === 'running' ? 'Pause' : status === 'paused' ? 'Resume' : status === 'ready' ? `Start round ${n}` : resting ? 'Start round' : 'Start');
 	const big = () => (status === 'running' ? pauseFocus() : startFocus());
@@ -62,7 +106,8 @@
 	const ways = $derived.by((): Way[] => [
 		{ label: `${rounds ? 'Count up instead' : 'Count down in rounds'}${!resting && minutesOf(live) >= 1 ? ` (logs the ${minutesOf(live)} min so far)` : ''}`, onselect: switchMode },
 		...(going ? [{ label: 'Throw away this round', onselect: throwAway }] : []),
-		{ label: `Lengths: ${lengths.focus}, ${lengths.break} and ${lengths.long} min…`, onselect: () => void (setting = true) }
+		{ label: `Lengths: ${lengths.focus}, ${lengths.break} and ${lengths.long} min…`, onselect: () => void (setting = true) },
+		...(!parts && !hidden ? (aim?.splitBy ?? []).map((by) => ({ label: `Split the time by ${by.name}…`, onselect: () => void (asking = by) })) : [])
 	]);
 
 	const phases = [
@@ -91,7 +136,7 @@
 		opener?.focus();
 	}
 	function choose(a: (Aim & { done?: boolean }) | null) {
-		pickAim(a && { habitId: a.habitId, occurrence: a.occurrence, date: a.date, name: a.name, private: a.private, value: a.value, target: a.target, unit: a.unit });
+		pickAim(a && { habitId: a.habitId, occurrence: a.occurrence, date: a.date, name: a.name, private: a.private, value: a.value, target: a.target, unit: a.unit, parts: a.parts, splitBy: a.splitBy });
 		closePicker();
 	}
 	const meta = (a: Aim & { done: boolean }) =>
@@ -121,6 +166,7 @@
 			main?.removeAttribute('inert');
 			setting = false;
 			picking = false;
+			asking = null;
 			(from?.isConnected ? from : document.querySelector<HTMLElement>('.focus-tab'))?.focus();
 		};
 	});
@@ -129,6 +175,7 @@
 		e.preventDefault();
 		if (picking) closePicker();
 		else if (setting) setting = false;
+		else if (asking) asking = null;
 		else closeFocus();
 	}
 </script>
@@ -161,6 +208,29 @@
 			<div class="focus-acts">
 				{#each acts as a (a.label)}<button type="button" onclick={a.run}>{a.label}</button>{/each}
 			</div>
+			{#if tiles.length}
+				<div class="focus-parts" role="group" aria-label="What you are on">
+					{#each tiles as t (t.id)}
+						<button type="button" class="focus-part {t.state}" aria-pressed={t.on} aria-label={t.say} onclick={() => pickPart(t.id)}
+							><span class="focus-part-go" aria-hidden="true"
+								>{#if t.run}<svg width="12" height="12" viewBox="0 0 16 16"><rect x="3.5" y="3" width="3" height="10" rx="1" fill="currentColor" /><rect x="9.5" y="3" width="3" height="10" rx="1" fill="currentColor" /></svg
+									>{:else}<svg width="12" height="12" viewBox="0 0 16 16"><path d="M5 3v10l8-5z" fill="currentColor" /></svg>{/if}</span
+							><span class="focus-part-words" aria-hidden="true"><b>{t.name}</b><span class="num">{t.time}</span></span></button
+						>
+					{/each}
+				</div>
+				{#if unsplit >= 1}<p class="focus-unsplit"><b class="num">{face(unsplit)}</b> not split{unsplitHint}</p>{/if}
+			{/if}
+			{#if asking && !parts}
+				<div class="focus-ask-split" role="group" aria-labelledby="focus-split-q">
+					<p id="focus-split-q"><b>Let {asking.name} take several parts?</b></p>
+					<p class="meta">Its options show here, each with a play of its own, and the minutes of each one are kept with the log. It changes the field for every habit with this Task; its page turns it off again.</p>
+					<div class="focus-ask-acts">
+						<button type="button" class="quiet" onclick={() => (asking = null)}>Not now</button>
+						<button type="button" class="primary" onclick={letSplit}>Take several parts</button>
+					</div>
+				</div>
+			{/if}
 			{#if setting}
 				<fieldset class="focus-lengths">
 					<legend>Lengths, in minutes</legend>
@@ -315,6 +385,121 @@
 	.focus-lengths > button {
 		grid-column: 1 / -1;
 		justify-self: end;
+	}
+
+	/* The parts: two columns on a phone, a centred row of tiles on a wide screen. */
+	.focus-parts {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--space-inline);
+		align-self: stretch;
+	}
+	@media (min-width: 40rem) {
+		.focus-parts {
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: center;
+			align-self: center;
+			max-inline-size: 56rem;
+		}
+		.focus-part {
+			inline-size: 10.625rem;
+		}
+	}
+	.focus-part {
+		justify-content: flex-start;
+		gap: var(--space-inline);
+		min-block-size: var(--target-act);
+		padding: var(--space-tight) var(--space-inline);
+		text-align: start;
+		background: var(--surface-sunken);
+		border: 1px solid var(--line);
+	}
+	.focus-part:hover {
+		border-color: var(--line-control);
+	}
+	.focus-part-go {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		inline-size: 1.75rem;
+		block-size: 1.75rem;
+		box-sizing: border-box;
+		border: 1px solid var(--line-control);
+		border-radius: 50%;
+	}
+	.focus-part-words {
+		display: flex;
+		flex-direction: column;
+		min-inline-size: 0;
+	}
+	.focus-part-words > b {
+		overflow: hidden;
+		font-weight: 600;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.focus-part-words > span {
+		color: var(--ink-muted);
+		font-size: var(--font-size-meta);
+	}
+	/* On now: the accent play, an ink edge, lifted. Paused: the ink edge. Next (a break): dashed, in the break's green. */
+	.focus-part.run {
+		background: var(--surface-lifted);
+		border-color: var(--line-chosen);
+		box-shadow:
+			var(--chosen-shadow),
+			var(--shadow-tile);
+	}
+	.focus-part.run > .focus-part-go {
+		color: var(--on-accent);
+		background: var(--accent);
+		border-color: var(--accent);
+	}
+	.focus-part.held {
+		border-color: var(--line-chosen);
+	}
+	.focus-part.next {
+		border-style: dashed;
+		border-color: var(--good);
+	}
+	.focus-part.next > .focus-part-go {
+		color: var(--good);
+		border-color: var(--good);
+	}
+	.focus-part:is(.run, .held, .had) .focus-part-words > span {
+		color: var(--ink);
+	}
+	.focus-unsplit {
+		margin: 0;
+		color: var(--ink-muted);
+		font-size: var(--font-size-meta);
+		text-align: center;
+	}
+	.focus-unsplit > b {
+		color: var(--ink);
+		font-weight: 600;
+	}
+	.focus-ask-split {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-tight);
+		max-inline-size: 28rem;
+		margin: 0;
+		padding: var(--space-group);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-card);
+		background: var(--surface-raised);
+	}
+	.focus-ask-split > p {
+		margin: 0;
+	}
+	.focus-ask-acts {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: var(--space-inline);
 	}
 
 	/* The picker: a sheet from the bottom on a phone, a panel in the middle on a wide screen. */

@@ -12,6 +12,7 @@ import { getSettings } from '../settings';
 import { clockOf } from '../stats';
 import { getDayNote, saveDayNote } from '../journal';
 import { addMinutes, finishAs, plusOne, progressForIds, targetsAt } from '../progress';
+import type { Parts } from '#lib/parts.ts';
 import { positionsOf } from '../positions';
 import { place } from '#lib/engine/parts.ts';
 import { isTick } from '#lib/engine/groups.ts';
@@ -295,9 +296,9 @@ export function plusOcc(actor: Actor, occ: OccRow, by: 1 | -1) {
  * The focus timer's minutes, added to the log's time field (or taken off, for an Undo, with a negative number). Reaching
  * the field's target finishes the log; minutes taken off below it reopen it.
  */
-export function focusOcc(actor: Actor, occ: OccRow, minutes: number) {
+export function focusOcc(actor: Actor, occ: OccRow, minutes: number, split?: Parts) {
 	const today = userToday(actor.accountId, actor.tz);
-	const r = addMinutes(occ.id, minutes, today);
+	const r = addMinutes(occ.id, minutes, today, split);
 	if (!r) return null;
 	const ended = occ.date < today;
 	emit(actor, 'value.logged', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, value: r.added, total: r.value, how: 'focus' } });

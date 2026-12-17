@@ -37,6 +37,7 @@
 	import { starterFor, untouched } from '#lib/journal.ts';
 	import { saveSetting } from '#lib/settings/save.ts';
 	import { hasLog, isSuggestion, keepsSuggestions, onlySuggested, setByHand, type PlaceStart } from '#lib/prefill.ts';
+	import { addParts, mostTime, partsTotal, splitOf, SPLIT, type Parts } from '#lib/parts.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
 	import { hintNow, type HintId } from '#lib/hints.ts';
@@ -544,6 +545,55 @@
 			if (isOpen) base = { ...base, [key]: startOf(it) };
 		}
 	}
+	// ----- A Choice that picks several (lib/parts.ts): each option picked, with the minutes spent on it -----
+	/** A Task's one time field logged once per log, which the parts of a Choice that picks several share out. */
+	function timeOf(it: Item): Metric | null {
+		const ts = it.task?.metrics.filter((m) => m.type === 'duration' && !m.repeats) ?? [];
+		return ts.length === 1 ? ts[0] : null;
+	}
+	/** The parts picked at a place: those it holds, and its one value unless that is only a suggestion. */
+	function partsHere(i: number, m: Metric): Parts {
+		const s = log[i].summary;
+		const p = { ...(splitOf(s)[m.id] ?? {}) };
+		const one = s[m.id];
+		if (typeof one === 'string' && one && !(one in p) && !isPrefill(i, m.id)) p[one] = 0;
+		return p;
+	}
+	/**
+	 * The parts as they are now: the Choice keeps the one with the most time as its value, and the time field holds at
+	 * least them all (what it holds beyond them is not split).
+	 */
+	function setParts(i: number, m: Metric, p: Parts) {
+		const s = log[i].summary;
+		setOnce(i, SPLIT, { ...splitOf(s), [m.id]: p });
+		setOnce(i, m.id, mostTime(p, s[m.id], (m.choices ?? []).map((c) => c.id)));
+		const t = timeOf(items[i]);
+		const sum = partsTotal(p);
+		if (t && sum > 0 && (typeof s[t.id] !== 'number' || isPrefill(i, t.id) || (s[t.id] as number) < sum)) setOnce(i, t.id, sum);
+	}
+	function togglePart(i: number, m: Metric, id: string) {
+		const p = partsHere(i, m);
+		if (id in p) delete p[id];
+		else p[id] = 0;
+		setParts(i, m, p);
+	}
+	const setPart = (i: number, m: Metric, id: string, v: number | null) => setParts(i, m, { ...partsHere(i, m), [id]: Math.max(0, v ?? 0) });
+	/** The least a time field takes: the parts beside it of each Choice that picks several. */
+	function partsFloor(i: number, m: Metric): number {
+		const it = items[i];
+		if (timeOf(it)?.id !== m.id) return 0;
+		return Math.max(0, ...(it.task?.metrics ?? []).filter((x) => x.type === 'choice' && x.several).map((x) => partsTotal(partsHere(i, x))));
+	}
+	function setTime(i: number, m: Metric, v: number | null) {
+		const least = partsFloor(i, m);
+		if (least > 0 && (v === null || v < least)) said = `${m.name} can't go below its parts: ${least} ${m.unit || 'min'}.`;
+		setOnce(i, m.id, least > 0 && (v === null || v < least) ? least : v);
+	}
+	const notSplitHere = (i: number, m: Metric, t: Metric) => {
+		const v = log[i].summary[t.id];
+		return Math.max(0, Math.round(((typeof v === 'number' ? v : 0) - partsTotal(partsHere(i, m))) * 1000) / 1000);
+	};
+
 	/** A chip that only shows a suggestion is picked by a tap; one picked by hand is unpicked. */
 	const pickChip = (i: number, id: string, choice: string) =>
 		setOnce(i, id, log[i].summary[id] === choice && !isSuggestion(log[i], starts[i], id) ? null : choice);
@@ -1324,7 +1374,18 @@
 		retireHint('log-timer');
 		const t = data.timed!;
 		const value = typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id) ? (log[i].summary[m.id] as number) : t.value;
-		focusTimerOn({ habitId: data.habitId, occurrence: data.occurrence.id, date: data.occurrence.date, name: data.habitName, private: !!page.data.privacy?.ids?.includes(data.habitId), value, target: t.target, unit: t.unit });
+		focusTimerOn({
+			habitId: data.habitId,
+			occurrence: data.occurrence.id,
+			date: data.occurrence.date,
+			name: data.habitName,
+			private: !!page.data.privacy?.ids?.includes(data.habitId),
+			value,
+			target: t.target,
+			unit: t.unit,
+			parts: t.parts,
+			splitBy: t.splitBy
+		});
 	}
 	/**
 	 * Minutes the focus timer added to this log (or an Undo took off): the field shows them. Empty or still a suggestion
@@ -1343,9 +1404,12 @@
 			const now = log[i].summary[f.metricId];
 			const quiet = correcting && saveTimer === undefined && onTheWay === undefined;
 			const next = typeof now === 'number' && !isPrefill(i, f.metricId) && !quiet ? Math.max(0, Math.round((now + f.added) * 1000) / 1000) : f.value;
-			if (next === now) return;
+			// Each part's minutes come the same way: onto the parts picked here, or as the server has them.
+			const field = f.parts && Object.keys(f.addedParts ?? {}).length ? items[i].task?.metrics.find((x) => x.id === f.parts!.metricId) : undefined;
+			if (next === now && !field) return;
 			mirrored = quiet;
-			setOnce(i, f.metricId, next);
+			if (field) setParts(i, field, quiet ? f.parts!.split : addParts(partsHere(i, field), f.addedParts!));
+			if (next !== now) setOnce(i, f.metricId, next);
 		};
 		addEventListener(LOGGED_EVENT, heard);
 		return () => removeEventListener(LOGGED_EVENT, heard);
@@ -1425,6 +1489,34 @@
 		<div class="field" data-field={m.id}>
 			{#if m.type === 'checkbox'}
 				<label class="check"><input type="checkbox" class="tick" disabled={stage === 'read'} checked={!!log[i].summary[m.id]} onchange={(e) => setOnce(i, m.id, e.currentTarget.checked)} /> {m.name}{m.required ? ', required' : ''}</label>
+			{:else if m.type === 'choice' && m.several}
+				{@const p = partsHere(i, m)}
+				{@const t = timeOf(it)}
+				<span class="label">{m.name} · several{m.required ? ', required' : ''}</span>
+				<div class="chips" role="group" aria-label="{m.name}, as many as you like">
+					{#each m.choices ?? [] as c (c.id)}
+						<button type="button" class="toggle" disabled={stage === 'read'} aria-pressed={c.id in p} onclick={() => togglePart(i, m, c.id)}>{c.name}</button>
+					{/each}
+				</div>
+				{#if t && Object.keys(p).length}
+					{@const tu = t.unit || 'min'}
+					<div class="lg-parts" role="group" aria-label="{t.name} of each part">
+						{#each (m.choices ?? []).filter((c) => c.id in p) as c (c.id)}
+							<span class="lg-part-name">{c.name}</span>
+							<NumberField
+								value={p[c.id]}
+								step={stepOf(t)}
+								unit={tu}
+								label="{c.name}: {t.name} for {it.task?.name}"
+								disabled={stage === 'read'}
+								min={0}
+								read={readerFor(tu, units())}
+								onchange={(v) => setPart(i, m, c.id, v)}
+							/>
+						{/each}
+						<span class="lg-part-name">Not split</span><span class="meta num lg-part-rest">{notSplitHere(i, m, t)} {tu}</span>
+					</div>
+				{/if}
 			{:else if m.type === 'choice' && (m.choices?.length ?? 0) <= 7}
 				<span class="label">{m.name}{m.required ? ', required' : ''}</span>
 				{#if isPrefill(i, m.id)}<span class="meta">{log[i].summary[m.id] === prev ? 'As last time' : 'Target'}. Tap it to keep it.</span>{/if}
@@ -1462,7 +1554,7 @@
 					caption={[targetAt(it, m.id) !== undefined ? `${data.levels ? levelNames[level] : 'Target'} ${m.better === 'less' ? 'at most ' : ''}${targetAt(it, m.id)}` : '', prev !== undefined && isOpen ? `last time ${prev}` : ''].filter(Boolean).join(' · ')}
 					min={m.type === 'number' ? -Infinity : 0}
 					read={readerFor(unit, units())}
-					onchange={(v) => setOnce(i, m.id, v)}
+					onchange={(v) => (m.type === 'duration' ? setTime(i, m, v) : setOnce(i, m.id, v))}
 				/>
 				<!-- A field that adds up through the day: a number typed here goes onto what it holds, so nobody does the sum. -->
 				<!-- Only once something was logged in it earlier that day: a first log just types its number. -->
@@ -1878,6 +1970,20 @@
 	}
 	.lg-focus > svg {
 		flex: none;
+	}
+	/* Each part of a Choice that picks several, its minutes beside its name; Not split last, as words. */
+	.lg-parts {
+		display: grid;
+		grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+		align-items: center;
+		gap: var(--space-tight) var(--space-group);
+		margin-top: var(--space-inline);
+	}
+	.lg-part-name {
+		overflow-wrap: anywhere;
+	}
+	.lg-part-rest {
+		padding-inline: var(--space-inline);
 	}
 	/* One column: the blocks stack by their margins, as before PageFrame's grid. */
 	.lg-cols {

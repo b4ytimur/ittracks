@@ -1,18 +1,19 @@
 <script lang="ts">
 	// The focus timer's tab, out of the tab pill's right end (echo-shelf.css .focus-tab): a timer mark while nothing runs,
 	// the minutes left in a ring that fills as the round goes (grey while paused, green in a break), Play once a break is
-	// over, and on a wide screen the clock and the habit beside it. It opens the full screen (FocusScreen). Until this tab
-	// has read the clock kept in this browser it draws the one the server read from the cookie, so a reload draws the
-	// same tab from the first paint.
+	// over, and on a wide screen the clock and the habit (and the part on now) beside it. It opens the full screen
+	// (FocusScreen). Until this tab has read the clock kept in this browser it draws the one the server read from the
+	// cookie, so a reload draws the same tab from the first paint.
 	import { elapsed, face, lengthOf, roundNo, type Clock } from './clock';
-	import { focus, nameOf, openFocus } from './focus.svelte';
+	import { aimWords, focus, openFocus } from './focus.svelte';
 
 	type Face = { clock: Clock; name: string | null; now: number } | null;
 	let { initial = null, shown = false }: { initial?: Face; shown?: boolean } = $props();
 
 	const clock = $derived(focus.read ? focus.clock : (initial?.clock ?? null));
 	const now = $derived(focus.read ? focus.now : (initial?.now ?? 0));
-	const name = $derived(focus.read ? (clock?.aim ? nameOf(clock.aim, shown) : 'Just time') : (initial?.name ?? 'Just time'));
+	// The habit, and the part on now: "Spanish · Anki".
+	const name = $derived(focus.read ? aimWords(clock, shown) : (initial?.name ?? 'Just time'));
 	const on = $derived(!!clock && (clock.status === 'running' || clock.status === 'paused'));
 	const ready = $derived(clock?.status === 'ready');
 	const up = $derived(!!clock && clock.mode === 'up' && clock.phase === 'focus');

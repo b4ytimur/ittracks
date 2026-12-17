@@ -5,7 +5,7 @@ import { BAND_COOKIE, readFace } from '#lib/echo.ts';
 import type { LayoutServerLoad } from './$types';
 import { lockable } from '#lib/server/withhold.ts';
 import { hasPasscode, passwordCanReset } from '#lib/server/private-lock.ts';
-import { FOCUS_COOKIE, readFocusCookie } from '#lib/focus/clock.ts';
+import { FOCUS_COOKIE, partName, readFocusCookie } from '#lib/focus/clock.ts';
 import { scrambleOf } from '#lib/private/scramble.ts';
 
 /**
@@ -32,7 +32,8 @@ function privacyFor(locals: App.Locals) {
 function focusFace(raw: string | undefined, account: string) {
 	const c = readFocusCookie(raw, account);
 	if (!c) return null;
-	const name = c.aim ? (c.aim.private || !c.aim.name ? scrambleOf(c.aim.habitId) : c.aim.name) : null;
+	const part = c.aim?.private ? null : partName(c);
+	const name = c.aim ? `${c.aim.private || !c.aim.name ? scrambleOf(c.aim.habitId) : c.aim.name}${part ? ` · ${part}` : ''}` : null;
 	return { clock: { ...c, aim: null }, name, now: Date.now() };
 }
 

@@ -64,6 +64,8 @@ export const taskForm = z.object({
 			quick: z.boolean().default(true),
 			/** Text field: several lines of Markdown, shown as a note box on the log screen. */
 			long: z.boolean().default(false),
+			/** Choice field: a log picks several options, each with its minutes (the focus timer's parts). */
+			several: z.boolean().default(false),
 			/** Long text field: what a new log starts with, e.g. "## Wins" and "## Lessons". */
 			starter: z.string().max(2000).default(''),
 			/** Long text field: one prompt shows each day and is saved with the answer. */
@@ -100,11 +102,12 @@ export const sameDayFor = (m: { name: string; unit: string }): 'add' | 'replace'
 /** What a new Task's words are. */
 export const rowWords = () => ({ rowOne: 'entry', rowMany: 'entries', betweenName: 'Pause' });
 /** What a new field has besides its name, type and unit. */
-export const noteDefaults = (): Pick<MetricForm, 'long' | 'starter' | 'prompts' | 'promptOrder' | 'scores' | 'times' | 'better' | 'sameDay'> => ({
+export const noteDefaults = (): Pick<MetricForm, 'long' | 'several' | 'starter' | 'prompts' | 'promptOrder' | 'scores' | 'times' | 'better' | 'sameDay'> => ({
 	times: false,
 	better: null,
 	sameDay: 'add',
 	long: false,
+	several: false,
 	starter: '',
 	prompts: [],
 	promptOrder: 'order',

@@ -117,7 +117,7 @@
 		if (v.type) {
 			if (!numeric(m)) Object.assign(m, { unit: '', step: null, times: undefined, better: undefined, sameDay: undefined });
 			if (m.type === 'duration' && !m.unit) m.unit = 'min';
-			if (m.type !== 'choice') delete m.choices;
+			if (m.type !== 'choice') Object.assign(m, { choices: undefined, several: undefined });
 			if (m.type !== 'text') Object.assign(m, { long: undefined, starter: undefined, prompts: undefined, promptOrder: undefined });
 		}
 		ms[i] = Object.fromEntries(Object.entries(m).filter(([, x]) => x !== undefined)) as TaskTypeMetric;

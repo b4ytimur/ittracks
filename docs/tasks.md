@@ -53,7 +53,7 @@ Each field has a **Name** and a **Type**:
 | **Count** | Whole numbers: pages, glasses, laps |
 | **Duration** | Minutes, hours or seconds (the log screen has a timer for it) |
 | **Checkbox** | A yes or no tick |
-| **Choice** | Pick one of your **Options** ("Great", "OK", "Bad") |
+| **Choice** | Pick one of your **Options** ("Great", "OK", "Bad"), or several |
 | **Text** | A word, or several lines of Markdown |
 
 Options per field:
@@ -62,6 +62,7 @@ Options per field:
 - **Once per log** or **For each** row (named by the Task's [own words](#a-tasks-own-words)), right under the name: one value for the whole log (total minutes), or a value in every row of it (every set, lap or round).
 - **Options** (choices): a new Choice starts with two to name, and a set of options that go together fills them in one press. Enter in an option moves to the next, adding one after the last.
 - **Give each option a number, so Stats can chart it** (choices), such as a scale from 5 down to 1. With numbers on, **Less is better** makes the lower number the better day in Stats, for something like effort or pain.
+- **Can pick several, each with its own minutes** (choices logged once per log): a log picks as many options as it took, such as what a study session went on, and keeps the minutes spent on each. The [focus timer](logging.md#parts) shows them as parts to time.
 - **Several lines (Markdown), for a journal entry or a reflection** (text), with optional **Starter text** and **Prompts**. See [Notes and journal](notes-and-journal.md#writing-fields).
 - **When logging**, which says what it holds while closed: **Start with** last time's value, the target (numbers only) or blank; and the **+/− step** for the buttons on the log screen.
 - **A second quick log the same day** (numbers logged once per log): **Adds to it**, for what adds up over a day, or **Replaces it**, for a reading taken again. It applies to [quick-log links](integrations.md#quick-log-links) and to an AI assistant logging a value; the log screen always shows the day's value to change.
