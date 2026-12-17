@@ -281,7 +281,7 @@
 												<p class="row-line num">{l.from}–{l.to} · {WHY_SAID[l.why]}</p>
 												<span class="meta num">{l.minutes} min</span>
 												<MenuButton
-													class="quiet glyph"
+													class="quiet glyph lg-more"
 													label="More for {l.from}–{l.to}, {l.minutes} min of focus time"
 													menuLabel="{l.from}–{l.to}"
 													items={[
@@ -339,7 +339,7 @@
 		background: var(--accent);
 		vertical-align: 0.1em;
 	}
-	/* A stretch: when and how it ended, its minutes, its ⋯ at the card's edge. */
+	/* A stretch: when and how it ended, its minutes, its ⋯ at the card's edge (.lg-more ends its glyph on the padding edge). */
 	.ft-line {
 		display: flex;
 		align-items: center;
@@ -349,9 +349,6 @@
 	.ft-line > .row-line {
 		flex: 1;
 		min-inline-size: 0;
-	}
-	.ft-line > :global(:last-child) {
-		margin-inline-end: calc(-1 * var(--space-tight));
 	}
 	.moods {
 		margin-block-end: var(--space-inline);
