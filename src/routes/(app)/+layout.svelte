@@ -12,7 +12,8 @@
 	import { online as reachable, subscribe } from '#lib/reachability.ts';
 	import FocusTab from '#lib/focus/FocusTab.svelte';
 	import FocusScreen from '#lib/focus/FocusScreen.svelte';
-	import { closeFocus, focus, keepFocus } from '#lib/focus/focus.svelte.ts';
+	import { closeFocus, focus, keepFocus, offerFocus } from '#lib/focus/focus.svelte.ts';
+	import { untrack } from 'svelte';
 
 	let { data, children } = $props();
 
@@ -67,8 +68,13 @@
 	const account = $derived(data.account!.id);
 	// The band's Undos that are steps survive a reload, for this account.
 	$effect(() => keepBand(account));
-	// The focus timer: one clock for this account, in step across its tabs, logging each round as it ends on any page.
-	$effect(() => (data.linkOnly ? undefined : keepFocus(account)));
+	// The focus timer: one clock for this account, in step across its tabs and devices, logging each round as it ends on
+	// any page. It starts from the one the layout read on the server, and takes it again when the layout loads again.
+	$effect(() => (data.linkOnly ? undefined : keepFocus(account, untrack(() => data.focus?.held ?? null))));
+	$effect(() => {
+		const held = data.focus?.held ?? null;
+		untrack(() => offerFocus(held));
+	});
 	let online = $state(true);
 	$effect(() => {
 		online = reachable();

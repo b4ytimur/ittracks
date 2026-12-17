@@ -2,18 +2,26 @@
 	// The focus timer's tab, out of the tab pill's right end (echo-shelf.css .focus-tab): a timer mark while nothing runs,
 	// the minutes left in a ring that fills as the round goes (grey while paused, green in a break), Play once a break is
 	// over, and on a wide screen the clock and the habit (and the part on now) beside it. It opens the full screen
-	// (FocusScreen). Until this tab has read the clock kept in this browser it draws the one the server read from the
-	// cookie, so a reload draws the same tab from the first paint.
-	import { elapsed, face, lengthOf, roundNo, type Clock } from './clock';
-	import { aimWords, focus, openFocus } from './focus.svelte';
+	// (FocusScreen). Until this tab has read the clock kept in this browser it draws the one the server read (its cookie,
+	// or the one kept for every device), so a reload draws the same tab from the first paint. While the clock runs on
+	// another device, the words say so: "On your phone".
+	import { deviceWords, elapsed, faceWords, lengthOf, roundNo, stillThere, type Held, type Kind } from './clock';
+	import { aimWords, awayKind, focus, myKind, openFocus } from './focus.svelte';
 
-	type Face = { clock: Clock; name: string | null; now: number } | null;
+	type Face = { held: Held | null; away: Kind | null; now: number } | null;
 	let { initial = null, shown = false }: { initial?: Face; shown?: boolean } = $props();
 
-	const clock = $derived(focus.read ? focus.clock : (initial?.clock ?? null));
+	const clock = $derived(focus.read ? focus.clock : (initial?.held?.clock ?? null));
 	const now = $derived(focus.read ? focus.now : (initial?.now ?? 0));
 	// The habit, and the part on now: "Spanish · Anki".
-	const name = $derived(focus.read ? aimWords(clock, shown) : (initial?.name ?? 'Just time'));
+	const name = $derived(aimWords(clock, shown));
+	/** Where it runs, when that is another device: "your phone". Before this tab knows its own kind, as the server said. */
+	const away = $derived.by(() => {
+		const kind = focus.read ? awayKind() : (initial?.away ?? null);
+		return kind && (focus.read ? deviceWords(kind, myKind()) : `your ${kind}`);
+	});
+	/** Counting up for three hours or more: it asks whether you are still there. */
+	const asking = $derived(stillThere(clock, now));
 	const on = $derived(!!clock && (clock.status === 'running' || clock.status === 'paused'));
 	const ready = $derived(clock?.status === 'ready');
 	const up = $derived(!!clock && clock.mode === 'up' && clock.phase === 'focus');
@@ -25,16 +33,13 @@
 	const share = $derived(up ? 1 : len ? Math.min(1, gone / len) : 0);
 	const RING = 2 * Math.PI * 10.5;
 	const number = $derived(up ? Math.floor(gone / 60) : Math.ceil((len - gone) / 60 - 1e-9));
-	const words = $derived.by(() => {
-		if (!clock || !on) return '';
-		const time = face(up ? gone : len - gone);
-		return `${paused ? 'Paused ' : ''}${clock.phase === 'long' ? 'Long break ' : clock.phase === 'break' ? 'Break ' : ''}${time}`;
-	});
+	const words = $derived(`${asking ? 'Still there? ' : ''}${faceWords(clock, now)}`);
 	const label = $derived.by(() => {
 		if (!clock || clock.status === 'idle') return 'Focus timer';
 		if (ready) return `Focus timer: break over, start round ${roundNo(clock)}, ${name}`;
+		if (asking) return `Focus timer: still there? Counting up for ${Math.floor(gone / 3600)} hours, ${name}`;
 		const what = up ? `${number} min so far` : `${number} min left ${rest ? `of the ${clock.phase === 'long' ? 'long break' : 'break'}` : `in round ${roundNo(clock)}`}`;
-		return `Focus timer: ${paused ? 'paused, ' : ''}${what}, ${name}`;
+		return `Focus timer${away ? ` on ${away}` : ''}: ${paused ? 'paused, ' : ''}${what}, ${name}`;
 	});
 </script>
 
@@ -43,9 +48,9 @@
 		<span class="focus-ring" aria-hidden="true"
 			><svg viewBox="0 0 24 24"
 				><circle class="ring-line" cx="12" cy="12" r="10.5" /><circle class="ring-fill" cx="12" cy="12" r="10.5" stroke-dasharray="{(RING * share).toFixed(1)} {RING.toFixed(1)}" transform="rotate(-90 12 12)" /></svg
-			><span class="ring-num">{number}</span></span
+			><span class="ring-num">{asking ? '?' : number}</span></span
 		>
-		<span class="focus-words" aria-hidden="true">{words} <span>{name}</span></span>
+		<span class="focus-words" aria-hidden="true">{words} <span>{away ? `On ${away}` : name}</span></span>
 	{:else if ready}
 		<svg class="focus-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>
 		<span class="focus-words" aria-hidden="true">Start round {clock ? roundNo(clock) : 1} <span>{name}</span></span>

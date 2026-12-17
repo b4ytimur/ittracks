@@ -71,6 +71,8 @@ export interface Clock {
 	split: Record<string, number>;
 	/** Seconds into the round when the part on now started. */
 	partFrom: number;
+	/** Counting up: seconds into it when the person last said they were still there (stillThere). */
+	still: number;
 }
 
 /** Minutes for a habit's log (`aim`), or timed for nothing (null). `why` is what logged them. */
@@ -81,6 +83,8 @@ export interface Log {
 	why: 'round' | 'stop' | 'switch' | 'break' | 'mode';
 	/** Each part's share of the minutes, in halves of a minute ("_": not split); none when the habit has no parts. */
 	split?: Record<string, number>;
+	/** A round that ran out: when it ended (ms), so one that ended while no page was open says so. */
+	end?: number;
 }
 export interface Step {
 	clock: Clock;
@@ -101,7 +105,8 @@ export const fresh = (lengths: Lengths = USUAL, aim: Aim | null = null): Clock =
 	lengths,
 	part: null,
 	split: {},
-	partFrom: 0
+	partFrom: 0,
+	still: 0
 });
 
 /** Seconds into the phase. */
@@ -135,7 +140,9 @@ const soFar = (c: Clock, now: number, why: Log['why']) => logOf(c, unlogged(c, n
 /** Nothing of the round left to share out: the part on now goes on from `at`. */
 const shared = (at: number) => ({ split: {}, partFrom: at });
 /** A round that starts: from now, with an id of its own. */
-const round = (c: Clock, now: number, id: () => string): Clock => ({ ...c, phase: 'focus', status: 'running', start: now, pausedAt: null, logged: 0, op: id(), ...shared(0) });
+const round = (c: Clock, now: number, id: () => string): Clock => ({ ...c, phase: 'focus', status: 'running', start: now, pausedAt: null, logged: 0, op: id(), still: 0, ...shared(0) });
+/** When the phase on now runs out (ms), if it is running and has a length. */
+export const endOf = (c: Clock) => (c.status === 'running' ? c.start + lengthOf(c) * 1000 : Infinity);
 
 /**
  * The clock at `now`: a round that ran out logs itself and its break starts from the moment it ended; a break that ran
@@ -148,7 +155,7 @@ export function settle(c: Clock, now: number): Step {
 	if (elapsed(c, now) < len) return { clock: c, logs: [] };
 	const end = c.start + len * 1000;
 	if (c.phase === 'focus') {
-		const logs = logOf(c, len - c.logged, 'round', partSeconds(c, len));
+		const logs = logOf(c, len - c.logged, 'round', partSeconds(c, len)).map((l) => ({ ...l, end }));
 		const done = c.done + 1;
 		const next: Clock = { ...c, phase: done % c.lengths.rounds === 0 ? 'long' : 'break', start: end, done, logged: 0, kept: logs.length > 0, ...shared(0) };
 		const after = settle(next, now);
@@ -232,6 +239,18 @@ export function pick(c: Clock, aim: Aim | null, now: number, id: () => string): 
 	return { clock: { ...c, aim, logged: at, op: logs.length ? id() : c.op, part: null, ...shared(at) }, logs };
 }
 
+/** A count up asks whether you are still there after this many seconds, and again as long after each yes. */
+export const STILL = 3 * 3600;
+/** Counting up, and as long as STILL since the start or the last yes: the timer asks whether you are still there. */
+export const stillThere = (c: Clock | null, now: number) => !!c && c.mode === 'up' && c.phase === 'focus' && c.status === 'running' && elapsed(c, now) - c.still >= STILL;
+/** Yes, still here: it counts on and asks again in as long. */
+export const stillHere = (c: Clock, now: number): Step => ({ clock: stillThere(c, now) ? { ...c, still: elapsed(c, now) } : c, logs: [] });
+/** No: the count stops where the question came and logs up to there (the time since is nobody's). */
+export function stopAtAsk(c: Clock, now: number): Step {
+	if (!stillThere(c, now)) return { clock: c, logs: [] };
+	return stop(c, c.start + (c.still + STILL) * 1000);
+}
+
 /** Within this many seconds of a round's start, the part picked takes the time no part had. */
 export const GRACE = 60;
 
@@ -282,6 +301,17 @@ export function face(seconds: number): string {
 	return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s).padStart(2, '0')}`;
 }
 
+/**
+ * The clock in words, as the tab on a wide screen and the page's title say it: "18:42", "Paused 18:42", "Break 4:30",
+ * "Long break 12:00"; counting up, the time so far. Empty while nothing runs or is paused.
+ */
+export function faceWords(c: Clock | null, now: number): string {
+	if (!c || (c.status !== 'running' && c.status !== 'paused')) return '';
+	const up = c.mode === 'up' && c.phase === 'focus';
+	const time = face(up ? elapsed(c, now) : lengthOf(c) - elapsed(c, now));
+	return `${c.status === 'paused' ? 'Paused ' : ''}${c.phase === 'long' ? 'Long break ' : c.phase === 'break' ? 'Break ' : ''}${time}`;
+}
+
 /** A clock as kept (localStorage, the cookie), or null when it isn't one. */
 export function readClock(raw: unknown): Clock | null {
 	if (!raw || typeof raw !== 'object') return null;
@@ -323,7 +353,8 @@ export function readClock(raw: unknown): Clock | null {
 		lengths,
 		part,
 		split,
-		partFrom: num(c.partFrom) ? c.partFrom! : 0
+		partFrom: num(c.partFrom) ? c.partFrom! : 0,
+		still: num(c.still) ? c.still! : 0
 	};
 }
 
@@ -339,6 +370,8 @@ function readParts(raw: unknown): { parts?: AimParts } {
 
 /** The cookie that brings the clock to the server, so a reload draws the tab as it was from the first paint. */
 export const FOCUS_COOKIE = 'focus';
+/** The cookie that names this browser to the server, so it can tell whether the clock runs here or on another device. */
+export const DEVICE_COOKIE = 'focus_device';
 
 /** A clock as it may leave this tab (storage, the cookie): a private habit's name, and its parts' names, stay behind. */
 export const kept = (c: Clock): Clock =>
@@ -355,12 +388,50 @@ export const partName = (c: Pick<Clock, 'aim' | 'part'> | null) => (c?.part && c
 export const worthKeeping = (c: Clock | null): c is Clock =>
 	!!c && (c.status !== 'idle' || !!c.aim || c.mode !== 'rounds' || (Object.keys(USUAL) as (keyof Lengths)[]).some((k) => c.lengths[k] !== USUAL[k]));
 
-/** The clock the cookie holds for this account, else none. */
-export function readFocusCookie(raw: string | undefined, account: string): Clock | null {
+/** The clock the cookie holds for this account, and when it last changed on this device; else none. */
+export function readFocusCookie(raw: string | undefined, account: string): { clock: Clock | null; at: number } | null {
 	try {
-		const v = JSON.parse(raw ?? '') as { u?: unknown; c?: unknown };
-		return v?.u === account ? readClock(v.c) : null;
+		const v = JSON.parse(raw ?? '') as { u?: unknown; c?: unknown; t?: unknown };
+		if (v?.u !== account) return null;
+		const clock = readClock(v.c);
+		return clock || v.c === null ? { clock, at: typeof v.t === 'number' && Number.isFinite(v.t) ? v.t : 0 } : null;
 	} catch {
 		return null;
 	}
 }
+
+// ----- One clock for every device (server/focus-clock.ts) -----
+
+/** What a device is, as another one names it: "On your phone". */
+export type Kind = 'phone' | 'tablet' | 'computer';
+export const KINDS: readonly Kind[] = ['phone', 'tablet', 'computer'];
+/**
+ * The clock as kept for the account (in this browser, and on the server for every device): the device it runs on, which
+ * logs its rounds and keeps its screen awake, and when it last changed (ms; a newer change wins). Null: nothing on it.
+ */
+export interface Held {
+	clock: Clock | null;
+	device: string;
+	kind: Kind;
+	at: number;
+}
+/** The device that runs the clock is away this long after a round ran out before another one logs it. */
+export const AWAY_MS = 2 * 60_000;
+/** A round that ran out this long before it logged was over while no page was open: the band says so. */
+export const AWAY_SAID = 30_000;
+
+/** A clock as kept for the account, or null when it isn't one. */
+export function readHeld(raw: unknown): Held | null {
+	if (!raw || typeof raw !== 'object') return null;
+	const h = raw as Partial<Record<keyof Held, unknown>>;
+	if (typeof h.device !== 'string' || !h.device || h.device.length > 64 || !KINDS.includes(h.kind as Kind)) return null;
+	if (typeof h.at !== 'number' || !Number.isFinite(h.at) || h.at < 0) return null;
+	const clock = h.clock === null ? null : readClock(h.clock);
+	if (!clock && h.clock !== null) return null;
+	return { clock, device: h.device, kind: h.kind as Kind, at: h.at };
+}
+
+/** How another device is named: "your phone", or "your other phone" when this one is a phone too. */
+export const deviceWords = (kind: Kind, mine: Kind) => `your ${kind === mine ? 'other ' : ''}${kind}`;
+/** Whether a clock is under way somewhere: running or paused (a break counts). Only then is it said where. */
+export const busy = (c: Clock | null) => !!c && (c.status === 'running' || c.status === 'paused');
