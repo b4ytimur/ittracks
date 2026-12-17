@@ -7,6 +7,7 @@
 	import { online } from 'svelte/reactivity/window';
 	import { isLoopback, online as reachable } from '#lib/reachability.ts';
 	import Timer from './Timer.svelte';
+	import { focus as timer, focusOn as focusTimerOn, LOGGED_EVENT, type Logged as FocusLogged } from '#lib/focus/focus.svelte.ts';
 	import Place from '#lib/log/Place.svelte';
 	import EditPlaces, { type EditPlace } from '#lib/log/EditPlaces.svelte';
 	import { clockText, inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '#lib/log/plan.ts';
@@ -318,6 +319,8 @@
 		}
 		untrack(() => {
 			if (!isOpen && !correcting) return;
+			// A finished log the focus timer added to: the field shows what the server holds already, so nothing is sent.
+			if (mirrored) return void (mirrored = false);
 			// A finished log saves as it is corrected; there is nothing to finish, so no draft of it.
 			if (isOpen) writeDraft(false);
 			// A past day is saved on Finish only, so leaving it half done doesn't leave a partial log.
@@ -1309,8 +1312,44 @@
 	// ----- Hints: a tour on a first log with rows, then one hint at a time under the title (src/lib/hints/log.ts) -----
 	const tourHere = $derived(stage === 'run' && !quickMode && !editing && runPlaces.length > 0);
 	const touring = $derived(tourHere && hintNow(seenHints(), ['log-first']) === 'log-first');
-	/** A time field with its timer on this log. */
-	const timed = $derived(stage === 'run' && !quickMode && !data.past && items.some((it) => it.task?.metrics.some((m) => m.type === 'duration' && !m.repeats)));
+	/**
+	 * The time field the focus timer adds to: Focus on this under it. Only the log's own field (one top-level Slot with
+	 * one time field, progress.ts timeField); a time field in a log of several parts keeps its own timer for now.
+	 */
+	const focusable = $derived(stage === 'run' && !quickMode && !data.past && !!data.timed);
+	const focusField = (it: (typeof items)[number], m: { id: string }) => focusable && it.depth === 0 && it.task?.id === data.timed?.taskId && m.id === data.timed?.metricId;
+	const timed = $derived(focusable && items.some((it) => it.task?.metrics.some((m) => focusField(it, m))));
+	const timerHere = $derived(!!timer.clock && timer.clock.status !== 'idle' && timer.clock.aim?.occurrence === data.occurrence.id);
+	function focusHere(i: number, m: { id: string }) {
+		retireHint('log-timer');
+		const t = data.timed!;
+		const value = typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id) ? (log[i].summary[m.id] as number) : t.value;
+		focusTimerOn({ habitId: data.habitId, occurrence: data.occurrence.id, date: data.occurrence.date, name: data.habitName, private: !!page.data.privacy?.ids?.includes(data.habitId), value, target: t.target, unit: t.unit });
+	}
+	/**
+	 * Minutes the focus timer added to this log (or an Undo took off): the field shows them. Empty or still a suggestion
+	 * it takes the server's total; typed in, it gets the minutes on top. The log's version they made is one a save from
+	 * here may grow from, so the next autosave isn't taken for another device's change. A finished log with no change of
+	 * its own on the way only shows the server's total: saving that would be a correction nobody made.
+	 */
+	let mirrored = false;
+	$effect(() => {
+		const heard = (e: Event) => {
+			const f = (e as CustomEvent<FocusLogged>).detail;
+			if (f.occurrence !== data.occurrence.id) return;
+			bases = withBase(bases, f.rev);
+			const i = items.findIndex((it) => it.depth === 0 && it.task?.id === f.taskId);
+			if (i < 0 || !log[i]) return;
+			const now = log[i].summary[f.metricId];
+			const quiet = correcting && saveTimer === undefined && onTheWay === undefined;
+			const next = typeof now === 'number' && !isPrefill(i, f.metricId) && !quiet ? Math.max(0, Math.round((now + f.added) * 1000) / 1000) : f.value;
+			if (next === now) return;
+			mirrored = quiet;
+			setOnce(i, f.metricId, next);
+		};
+		addEventListener(LOGGED_EVENT, heard);
+		return () => removeEventListener(LOGGED_EVENT, heard);
+	});
 	const logHints = $derived.by((): HintId[] => [
 		...(stage === 'run' && runPlaces.length > 0 && !setsDone ? (['log-rows'] as const) : []),
 		...(isOpen && items.some((it, i) => it.previous.length > 0 || Object.keys(starts[i]?.prefill ?? {}).length > 0) ? (['log-suggestions'] as const) : []),
@@ -1434,7 +1473,13 @@
 						<button type="submit" class="quiet" aria-label="Add to {m.name} for {it.task?.name}">Add</button>
 					</form>
 				{/if}
-				{#if m.type === 'duration' && !quickMode && !data.past && stage === 'run'}
+				{#if focusField(it, m)}
+					<button type="button" class="lg-focus" aria-label="{timerHere ? 'Open the timer' : 'Focus on this'}: {m.name} for {it.task?.name}" onclick={() => focusHere(i, m)}
+						><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
+							><circle cx="8" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M8 6.5V9l1.5 1.5M6.5 2h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg
+						>{timerHere ? 'Open the timer' : 'Focus on this'}</button
+					>
+				{:else if m.type === 'duration' && !quickMode && !data.past && stage === 'run'}
 					<Timer
 						bind:value={() => log[i].summary[m.id] as number | null, (v) => setOnce(i, m.id, v)}
 						replace={isPrefill(i, m.id)}
@@ -1820,6 +1865,19 @@
 	p,
 	h2 {
 		margin: 0;
+	}
+	/* Focus on this, under the log's time field: a button as wide as its words, its timer mark beside them. */
+	.lg-focus {
+		justify-self: start;
+		align-self: flex-start;
+		inline-size: auto;
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-tight);
+		margin-top: var(--space-inline);
+	}
+	.lg-focus > svg {
+		flex: none;
 	}
 	/* One column: the blocks stack by their margins, as before PageFrame's grid. */
 	.lg-cols {

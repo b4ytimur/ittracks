@@ -5,6 +5,8 @@ import { BAND_COOKIE, readFace } from '#lib/echo.ts';
 import type { LayoutServerLoad } from './$types';
 import { lockable } from '#lib/server/withhold.ts';
 import { hasPasscode, passwordCanReset } from '#lib/server/private-lock.ts';
+import { FOCUS_COOKIE, readFocusCookie } from '#lib/focus/clock.ts';
+import { scrambleOf } from '#lib/private/scramble.ts';
 
 /**
  * What every page says of private habits (the hint line under its title, TitleLine): whether the account has a passcode,
@@ -23,6 +25,17 @@ function privacyFor(locals: App.Locals) {
 	};
 }
 
+/**
+ * The focus timer as the cookie keeps it, so the tab on the bar is drawn as it is from the first paint (FocusTab): its
+ * clock without the habit, the habit's name (a private one's scramble) and the time it was read at.
+ */
+function focusFace(raw: string | undefined, account: string) {
+	const c = readFocusCookie(raw, account);
+	if (!c) return null;
+	const name = c.aim ? (c.aim.private || !c.aim.name ? scrambleOf(c.aim.habitId) : c.aim.name) : null;
+	return { clock: { ...c, aim: null }, name, now: Date.now() };
+}
+
 export const load: LayoutServerLoad = lockable(({ locals, cookies }) => {
 	if (!locals.account) redirect(303, accountCount() === 0 ? '/setup' : '/login');
 	// A quick-log link opened with a key shows its answer without the app around it.
@@ -39,6 +52,7 @@ export const load: LayoutServerLoad = lockable(({ locals, cookies }) => {
 		turn: locals.turn ?? 0,
 		quiet: locals.quiet ?? false,
 		band: readFace(cookies.get(BAND_COOKIE), id, Date.now()),
-		privacy: privacyFor(locals)
+		privacy: privacyFor(locals),
+		focus: locals.actor?.source === 'link' ? null : focusFace(cookies.get(FOCUS_COOKIE), id)
 	};
 });

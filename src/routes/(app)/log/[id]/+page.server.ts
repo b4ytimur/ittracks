@@ -9,7 +9,7 @@ import { isRoutine } from '#lib/server/rollup.ts';
 import { currentOccurrenceId, formerOccurrenceIds } from '#lib/server/rekey.ts';
 import { currentForm } from '#lib/server/habit-patch.ts';
 import { ensurePicks, lastEntries, recount, syncTree, userToday } from '#lib/server/today.ts';
-import { finishAs, levelReached } from '#lib/server/progress.ts';
+import { finishAs, levelReached, timedFor } from '#lib/server/progress.ts';
 import { PATH_RE, place, startsRound } from '#lib/engine/parts.ts';
 import { aimFor, aimText, goneFrom } from '#lib/log/places.ts';
 import { partIdsIn, plannedSlots, positionsOf } from '#lib/server/positions.ts';
@@ -285,6 +285,8 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 		habitId: o.habit.id,
 		/** A past day: no autosave or timer, and Back goes to that day. */
 		past,
+		/** Today's log with a time field the focus timer adds to (progress.ts timedFor): its Focus on this. */
+		timed: past ? null : (timedFor([o.occ], accountId).get(o.occ.id) ?? null),
 		/** False for a past day outside the window in Settings: only a finished log can be changed. */
 		canLog,
 		back,

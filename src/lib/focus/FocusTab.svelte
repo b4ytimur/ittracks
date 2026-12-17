@@ -1,0 +1,57 @@
+<script lang="ts">
+	// The focus timer's tab, out of the tab pill's right end (echo-shelf.css .focus-tab): a timer mark while nothing runs,
+	// the minutes left in a ring that fills as the round goes (grey while paused, green in a break), Play once a break is
+	// over, and on a wide screen the clock and the habit beside it. It opens the full screen (FocusScreen). Until this tab
+	// has read the clock kept in this browser it draws the one the server read from the cookie, so a reload draws the
+	// same tab from the first paint.
+	import { elapsed, face, lengthOf, roundNo, type Clock } from './clock';
+	import { focus, nameOf, openFocus } from './focus.svelte';
+
+	type Face = { clock: Clock; name: string | null; now: number } | null;
+	let { initial = null, shown = false }: { initial?: Face; shown?: boolean } = $props();
+
+	const clock = $derived(focus.read ? focus.clock : (initial?.clock ?? null));
+	const now = $derived(focus.read ? focus.now : (initial?.now ?? 0));
+	const name = $derived(focus.read ? (clock?.aim ? nameOf(clock.aim, shown) : 'Just time') : (initial?.name ?? 'Just time'));
+	const on = $derived(!!clock && (clock.status === 'running' || clock.status === 'paused'));
+	const ready = $derived(clock?.status === 'ready');
+	const up = $derived(!!clock && clock.mode === 'up' && clock.phase === 'focus');
+	const len = $derived(clock ? lengthOf(clock) : 0);
+	const gone = $derived(clock && on ? elapsed(clock, now) : 0);
+	const rest = $derived(!!clock && clock.phase !== 'focus');
+	const paused = $derived(clock?.status === 'paused');
+	/** The ring's share: full while counting up, else the part of the phase that has gone. */
+	const share = $derived(up ? 1 : len ? Math.min(1, gone / len) : 0);
+	const RING = 2 * Math.PI * 10.5;
+	const number = $derived(up ? Math.floor(gone / 60) : Math.ceil((len - gone) / 60 - 1e-9));
+	const words = $derived.by(() => {
+		if (!clock || !on) return '';
+		const time = face(up ? gone : len - gone);
+		return `${paused ? 'Paused ' : ''}${clock.phase === 'long' ? 'Long break ' : clock.phase === 'break' ? 'Break ' : ''}${time}`;
+	});
+	const label = $derived.by(() => {
+		if (!clock || clock.status === 'idle') return 'Focus timer';
+		if (ready) return `Focus timer: break over, start round ${roundNo(clock)}, ${name}`;
+		const what = up ? `${number} min so far` : `${number} min left ${rest ? `of the ${clock.phase === 'long' ? 'long break' : 'break'}` : `in round ${roundNo(clock)}`}`;
+		return `Focus timer: ${paused ? 'paused, ' : ''}${what}, ${name}`;
+	});
+</script>
+
+<button type="button" class="focus-tab" class:ready class:rest class:paused aria-label={label} aria-haspopup="dialog" aria-expanded={focus.open} onclick={openFocus}>
+	{#if on}
+		<span class="focus-ring" aria-hidden="true"
+			><svg viewBox="0 0 24 24"
+				><circle class="ring-line" cx="12" cy="12" r="10.5" /><circle class="ring-fill" cx="12" cy="12" r="10.5" stroke-dasharray="{(RING * share).toFixed(1)} {RING.toFixed(1)}" transform="rotate(-90 12 12)" /></svg
+			><span class="ring-num">{number}</span></span
+		>
+		<span class="focus-words" aria-hidden="true">{words} <span>{name}</span></span>
+	{:else if ready}
+		<svg class="focus-mark" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor" /></svg>
+		<span class="focus-words" aria-hidden="true">Start round {clock ? roundNo(clock) : 1} <span>{name}</span></span>
+	{:else}
+		<svg class="focus-mark" viewBox="0 0 16 16" aria-hidden="true"
+			><circle cx="8" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M8 6.5V9l1.75 1.25M6.5 2h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg
+		>
+		<span class="focus-words" aria-hidden="true">Focus</span>
+	{/if}
+</button>

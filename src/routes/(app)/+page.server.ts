@@ -24,7 +24,9 @@ import { isRealDate, logWindow } from '#lib/engine/backfill.ts';
 import { ActionError, appActor, type Actor } from '#lib/server/core/actor.ts';
 import { undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { notYet, raiseTargets, startEarly, tickPrep, unstartEarly } from '#lib/server/day-plan.ts';
-import { addSlip, doneOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
+import { contentOf } from '#lib/server/stale.ts';
+import { revOf } from '#lib/logrev.ts';
+import { addSlip, doneOcc, focusOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
 import { buildDay, change, occurrenceFor } from '#lib/server/core/day.ts';
 import { emit, startedEarlyOn } from '#lib/server/core/events.ts';
 import { isGroup, planOn, variantsIn, type Schedule } from '#lib/engine/schedule.ts';
@@ -315,6 +317,26 @@ export const actions: Actions = lockActions({
 				plus: { occurrence: o.occ.id, habit: o.habit.name, by, ...r },
 				...(r.done && by > 0 && o.occ.status !== 'done' ? { finished: o.habit.id } : {})
 			};
+		});
+	},
+	/**
+	 * The focus timer's minutes (a round that ended, Stop and log, a switch to another habit), added to the log's time
+	 * field; a negative number takes them off again (Undo). Reaching the field's target finishes the log. Posted from any
+	 * page, so the round logs wherever it ends.
+	 */
+	focus: async ({ request, locals, cookies }) => {
+		const f = await request.formData();
+		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		if (!o) error(404);
+		const minutes = Number(field(f, 'minutes'));
+		if (!Number.isFinite(minutes) || minutes === 0 || Math.abs(minutes) > 24 * 60) return fail(400, { error: 'Minutes: a number other than 0, at most a day.' });
+		const actor = actorOf(locals, cookies);
+		return answer(() => {
+			// Sent again by the outbox when no answer came: the same round counts once.
+			const r = once(locals.account!.id, field(f, 'op'), () => onDay(actor, o.occ, () => focusOcc(actor, o.occ, minutes)));
+			if (!r) return fail(400, { error: `${o.habit.name} has no time field to add minutes to.` });
+			// The log's version now, so a log page open on it grows its next save from this one (logrev.ts).
+			return { focus: { occurrence: o.occ.id, habit: o.habit.name, minutes, ...r, rev: revOf(contentOf(o.occ)) } };
 		});
 	},
 	/** Tick or untick a prep step for tomorrow's Occurrence. */

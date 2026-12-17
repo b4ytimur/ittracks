@@ -11,7 +11,7 @@ import { clearDay, kidsDueOn } from '../backfill';
 import { getSettings } from '../settings';
 import { clockOf } from '../stats';
 import { getDayNote, saveDayNote } from '../journal';
-import { finishAs, plusOne, progressForIds, targetsAt } from '../progress';
+import { addMinutes, finishAs, plusOne, progressForIds, targetsAt } from '../progress';
 import { positionsOf } from '../positions';
 import { place } from '#lib/engine/parts.ts';
 import { isTick } from '#lib/engine/groups.ts';
@@ -287,6 +287,23 @@ export function plusOcc(actor: Actor, occ: OccRow, by: 1 | -1) {
 	if (r.done && (by > 0 || ended) && occ.status !== 'done')
 		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: occ.level ?? null, how: 'plus' } });
 	if (!r.done && (by < 0 || r.less || ended) && occ.status === 'done')
+		emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: false } });
+	return r;
+}
+
+/**
+ * The focus timer's minutes, added to the log's time field (or taken off, for an Undo, with a negative number). Reaching
+ * the field's target finishes the log; minutes taken off below it reopen it.
+ */
+export function focusOcc(actor: Actor, occ: OccRow, minutes: number) {
+	const today = userToday(actor.accountId, actor.tz);
+	const r = addMinutes(occ.id, minutes, today);
+	if (!r) return null;
+	const ended = occ.date < today;
+	emit(actor, 'value.logged', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, value: r.added, total: r.value, how: 'focus' } });
+	if (r.done && (minutes > 0 || ended) && occ.status !== 'done')
+		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: occ.level ?? null, how: 'focus' } });
+	if (!r.done && (minutes < 0 || r.less || ended) && occ.status === 'done')
 		emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: false } });
 	return r;
 }

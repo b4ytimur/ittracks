@@ -610,6 +610,7 @@ const PAGE_ALLOWED: Record<string, string> = {
 	'.md pre { background: var(--surface-page) }': 'a code block in Markdown, a well like code',
 	'.card-settings { background: var(--surface-page) }': "a Stats card's dialog (a new card, all settings), in the top layer over its scrim (CardGrid)",
 	'.private-lock { background-color: var(--surface-page) }': "the passcode's lock screen, the ground over the whole page in the top layer (PrivateLock)",
+	'.focus-screen { background-color: var(--surface-page) }': "the focus timer's full screen, the ground over the whole page under the band (FocusScreen)",
 	':root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.done:not(.holder, .dragging, .just-done) > .card:not(.shelf .card), :root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card) { background: var(--surface-page) }':
 		'finished rows fill only while a row glides, so no row shows through one as it passes or settles (ListRow, EditableList)',
 	'@keyframes row-lift { from { background-color: var(--surface-page) } }':

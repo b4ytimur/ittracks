@@ -30,11 +30,11 @@ export const LOG_HINTS = {
 		'Use Add set and Remove set for this log only; Change the plan, under the title, changes the next logs too.',
 		'Turn on Change the plan, under the title, to rename, reorder or retarget for next time.'
 	],
-	/** The log screen: a time field's timer. */
+	/** The log screen: Focus on this, under the time field the focus timer adds to. */
 	'log-timer': [
-		'Start the timer under a time field; Stop puts the minutes in.',
-		'Leave the page while the timer runs if you like: it keeps going, and Stop fills in the time.',
-		'Pick Stopwatch, a countdown or a focus block, then Start. Stop logs the minutes.'
+		'Press Focus on this under the time field: each round of the focus timer adds its minutes here.',
+		'Leave the page while the focus timer runs if you like: its tab on the bar keeps count, and each round still adds here.',
+		'Time this in rounds with breaks: Focus on this opens the timer, and its minutes land in this field.'
 	],
 	/** Today: a break habit's Resisted and its ⋯. */
 	'log-resisted': [

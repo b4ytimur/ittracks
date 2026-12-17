@@ -34,7 +34,7 @@ With one or two habits, Today keeps a smaller box at the end, **What else do you
 | [Schedules](schedules.md) | Weekdays, N times a week, every N days, rotations, changing a schedule, pause and vacation |
 | [Tasks and the Library](tasks.md) | Tasks, fields (Metrics), Task types, tags, auto-filled slots, Tasks inside Tasks, rest timer |
 | [Groups and routines](groups-and-routines.md) | Habits inside habits: groups judged from their habits, routines with their own days |
-| [Logging](logging.md) | Today, the log screen, timers, one-tap logging, past days, slips and cravings, History and the chain |
+| [Logging](logging.md) | Today, the log screen, timers and the focus timer, one-tap logging, past days, slips and cravings, History and the chain |
 | [Streaks and missed days](streaks.md) | Streak rules, what counts as missed, the Minimum rule, skips, break-habit counters |
 | [Units](units.md) | Your kinds and units, which convert, changing a unit |
 | [Starter packs](packs.md) | What a pack brings, taking one in and out, Task types |

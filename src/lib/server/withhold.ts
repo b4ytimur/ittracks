@@ -263,7 +263,8 @@ export function lockedRow(item: TodayItem): TodayItem & { locked: true } {
 		pausedUntil: null,
 		stats: { consistency: null, days: 0, week: 0, total: 0, lastDone: null },
 		last: null,
-		progress: null
+		progress: null,
+		timed: null
 	};
 }
 

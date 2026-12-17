@@ -52,7 +52,7 @@ import { habitStats, type HabitStats } from '#lib/engine/stats.ts';
 import { counts } from '#lib/engine/scoring.ts';
 import { lastValue } from './last-value';
 import type { Progress } from '#lib/engine/progress.ts';
-import { finishAs, progressFor, stepsOf, verdictsFor } from './progress';
+import { finishAs, progressFor, stepsOf, timedFor, verdictsFor, type Timed } from './progress';
 import { isTick } from '#lib/engine/groups.ts';
 import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
@@ -881,6 +881,8 @@ export interface TodayItem {
 	last: string | null;
 	/** How far along today's log is: "3 of 6 glasses" (with +1 on Today) or "2 of 4 steps". */
 	progress: Progress | null;
+	/** Today's time field, which the focus timer adds its minutes to (progress.ts timedFor), or null when it has none. */
+	timed: Timed | null;
 	/** The group this habit sits in, when that group is active. */
 	parentId: string | null;
 	/**
@@ -1178,6 +1180,7 @@ export function loadToday(accountId: string, today: string, now = today) {
 			stats: counted ? habitStats(marks, today) : { ...habitStats(marks, today), consistency: null },
 			last: group ? null : (lastValue(h.id, today)?.text ?? null),
 			progress: null,
+			timed: null,
 			parentId: isParent(h.parentId) ? h.parentId : null,
 			group: group
 				? {
@@ -1220,6 +1223,8 @@ export function loadToday(accountId: string, today: string, now = today) {
 	};
 	const progress = progressFor(todayRows);
 	for (const b of build) b.progress = (b.occurrence && progress.get(b.occurrence.id)) || null;
+	const timed = timedFor(todayRows, accountId);
+	for (const b of build) b.timed = (b.occurrence && timed.get(b.occurrence.id)) || null;
 	build = orderByCue(build.map((b) => ({ ...b, id: b.habitId, time: sortKey(b), afterId: b.afterHabitId })));
 	const onToday = new Set(build.map((b) => b.habitId));
 	for (const b of build) if (b.afterHabitId && !onToday.has(b.afterHabitId)) b.afterHabitId = null;
