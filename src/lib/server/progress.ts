@@ -8,9 +8,9 @@ import { getUnits } from './settings';
 import { positionsFor } from './positions';
 import { slotOfPath } from '#lib/engine/parts.ts';
 import { placesAt } from '#lib/engine/levels.ts';
-import { amountTarget, easierThan, isPartial, loggedValue, meets, progressOf, verdict, type Progress, type ProgressMetric, type ProgressSlot, type Verdict } from '#lib/engine/progress.ts';
+import { amountTarget, easierThan, timeField, isPartial, loggedValue, meets, progressOf, verdict, type Progress, type ProgressMetric, type ProgressSlot, type Verdict } from '#lib/engine/progress.ts';
 import { defaultStep } from '#lib/task-types.ts';
-import { STARTER, type UnitTable } from '#lib/units.ts';
+import { STARTER, TIME_BASE, effectiveUnit, type UnitTable } from '#lib/units.ts';
 import type { Level } from '#lib/engine/streak.ts';
 
 interface OccRow {
@@ -248,13 +248,52 @@ export function stepsOf(metricIds: string[], q: Pick<typeof db, 'select'> = db):
 }
 
 /**
+ * Put `value` in a log's once-per-log field (`at`, the log's one Task) and judge the log by it, for +1 and the focus
+ * timer. With a `target` (the one number the log counts toward), reaching it finishes the log, and dropping below it on
+ * a log that was finished puts it back to due when `reopen` (a step taken back). Where less is better the day stays open
+ * (it is judged when it ends), and going over the most puts a finished log back to due. With no target the value only
+ * adds up. On a day that is over (before `today`) there is nothing left to wait for: the log is judged by the habit's
+ * rule at once, done when it counts and missed when it falls short, as Finish does. Other saved values are kept.
+ */
+function putLogged(
+	o: typeof occurrence.$inferSelect,
+	at: { taskId: string; path: string },
+	m: ProgressMetric,
+	value: number,
+	target: number | null,
+	mine: (typeof entry.$inferSelect)[],
+	reopen: boolean,
+	today?: string
+): boolean {
+	const less = m.better === 'less';
+	const ended = !!today && o.date < today;
+	const met = target !== null && meets(value, target, less);
+	const done = target === null ? o.status === 'done' : less ? o.status === 'done' && met : met;
+	db.transaction((tx) => {
+		const summary = mine.find((e) => e.taskId === at.taskId && e.values._summary);
+		if (summary) tx.update(entry).set({ values: { ...summary.values, [m.id]: value }, path: at.path }).where(eq(entry.id, summary.id)).run();
+		else
+			tx.insert(entry)
+				.values({ id: randomUUID(), occurrenceId: o.id, taskId: at.taskId, path: at.path, values: { [m.id]: value, _summary: true }, sortOrder: mine.length })
+				.run();
+		if (ended || target === null) return;
+		if (done && o.status !== 'done') tx.update(occurrence).set({ status: 'done', finishedAt: new Date() }).where(eq(occurrence.id, o.id)).run();
+		if (!done && o.status === 'done' && (reopen || less)) tx.update(occurrence).set({ status: 'due', finishedAt: null }).where(eq(occurrence.id, o.id)).run();
+	});
+	if (!ended) return done;
+	// Skipped days (a pause) stay skipped unless the log now counts.
+	const counts = verdictsFor([o.id]).get(o.id) !== 'short';
+	if (counts && o.status !== 'done') db.update(occurrence).set({ status: 'done', finishedAt: o.finishedAt ?? new Date() }).where(eq(occurrence.id, o.id)).run();
+	if (!counts && (o.status === 'done' || o.status === 'due')) db.update(occurrence).set({ status: 'missed', finishedAt: null }).where(eq(occurrence.id, o.id)).run();
+	return counts;
+}
+
+const entriesOf = (occurrenceId: string) => db.select().from(entry).where(eq(entry.occurrenceId, occurrenceId)).orderBy(asc(entry.sortOrder)).all();
+const accountOf = (o: { habitId: string }) => db.select({ a: habit.accountId }).from(habit).where(eq(habit.id, o.habitId)).get()!.a;
+
+/**
  * +1 from Today, for a habit with one number to reach: add one step to the value logged so
- * far (or take one away with `by: -1`). Reaching the target finishes the log; dropping
- * below it on a log that +1 finished puts it back to due. Where less is better the day stays
- * open (it is judged when it ends), and going over the most puts a finished log back to due.
- * On a day that is over (before `today`) there is nothing left to wait for: the log is judged
- * by the habit's rule at once, done when it counts and missed when it falls short, as Finish
- * does. Other saved values are kept.
+ * far (or take one away with `by: -1`), and judge the log by it (putLogged).
  */
 export function plusOne(
 	occurrenceId: string,
@@ -266,42 +305,75 @@ export function plusOne(
 	const slots = slotsFor([o]).get(o.id) ?? [];
 	const amount = amountTarget(slots);
 	if (!amount) return null;
-	const taskId = amount.slot.taskId;
-	const path = amount.slot.path;
 	const m = amount.metric;
-	const mine = db
-		.select()
+	const mine = entriesOf(o.id);
+	const before = loggedValue(mine, amount.slot.taskId, m.id);
+	const step = plusStep(m, getUnits(accountOf(o)));
+	const value = Math.max(0, Math.round((before + by * step) * 1000) / 1000);
+	const done = putLogged(o, amount.slot, m, value, amount.target, mine, by < 0, today);
+	const unit = m.unit || (m.type === 'duration' ? 'min' : m.name.toLowerCase());
+	return { value, target: amount.target, unit, done, less: m.better === 'less' };
+}
+
+/** What a log's time field holds and counts toward, for the focus timer (engine/progress.ts timeField). */
+export interface Timed {
+	/** In the field's own unit. */
+	value: number;
+	target: number | null;
+	unit: string;
+	done: boolean;
+	/** The field, and the Task of the top-level Slot that holds it: where a log page shows the timer (Log.svelte). */
+	metricId: string;
+	taskId: string;
+}
+
+/** The time field of a log whose unit is a time, or null: minutes convert into it. */
+function timedField(o: OccRow & { habitId: string }, units: UnitTable) {
+	const t = timeField(slotsFor([o]).get(o.id) ?? []);
+	if (!t) return null;
+	const unit = effectiveUnit(t.metric);
+	return units.convertible(TIME_BASE, unit) ? { ...t, unit } : null;
+}
+
+/**
+ * The focus timer's minutes, added to a log's time field (or taken off again, for an Undo, with a negative number), and
+ * the log judged by them (putLogged): reaching the field's target finishes it, and minutes taken off below it reopen it.
+ * Null when the log has no time field to add to.
+ */
+export function addMinutes(occurrenceId: string, minutes: number, today?: string): (Timed & { added: number; less: boolean }) | null {
+	const o = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
+	if (!o || !Number.isFinite(minutes)) return null;
+	const units = getUnits(accountOf(o));
+	const t = timedField(o, units);
+	if (!t) return null;
+	const mine = entriesOf(o.id);
+	const before = loggedValue(mine, t.slot.taskId, t.metric.id);
+	const value = Math.max(0, Math.round((before + units.convert(minutes, TIME_BASE, t.unit)) * 1000) / 1000);
+	const done = putLogged(o, t.slot, t.metric, value, t.target, mine, minutes < 0, today);
+	return { value, target: t.target, unit: t.unit, done, less: t.metric.better === 'less', added: Math.round((value - before) * 1000) / 1000, metricId: t.metric.id, taskId: t.slot.taskId };
+}
+
+/** The time field of each log that has one (addMinutes), by Occurrence id, with what is logged in it so far. */
+export function timedFor(occs: OccRow[], accountId: string): Map<string, Timed> {
+	const out = new Map<string, Timed>();
+	if (!occs.length) return out;
+	const units = getUnits(accountId);
+	const slots = slotsFor(occs);
+	const entries = db
+		.select({ occurrenceId: entry.occurrenceId, taskId: entry.taskId, values: entry.values })
 		.from(entry)
-		.where(eq(entry.occurrenceId, o.id))
+		.where(inArray(entry.occurrenceId, occs.map((o) => o.id)))
 		.orderBy(asc(entry.sortOrder))
 		.all();
-	const before = loggedValue(mine, taskId, m.id);
-	const step = plusStep(m, getUnits(db.select({ a: habit.accountId }).from(habit).where(eq(habit.id, o.habitId)).get()!.a));
-	const value = Math.max(0, Math.round((before + by * step) * 1000) / 1000);
-	const less = m.better === 'less';
-	const ended = !!today && o.date < today;
-	const met = meets(value, amount.target, less);
-	const done = less ? o.status === 'done' && met : met;
-	db.transaction((tx) => {
-		const summary = mine.find((e) => e.taskId === taskId && e.values._summary);
-		if (summary) tx.update(entry).set({ values: { ...summary.values, [m.id]: value }, path }).where(eq(entry.id, summary.id)).run();
-		else
-			tx.insert(entry)
-				.values({ id: randomUUID(), occurrenceId: o.id, taskId, path, values: { [m.id]: value, _summary: true }, sortOrder: mine.length })
-				.run();
-		if (ended) return;
-		if (done && o.status !== 'done') tx.update(occurrence).set({ status: 'done', finishedAt: new Date() }).where(eq(occurrence.id, o.id)).run();
-		if (!done && o.status === 'done' && (by < 0 || less)) tx.update(occurrence).set({ status: 'due', finishedAt: null }).where(eq(occurrence.id, o.id)).run();
-	});
-	const unit = m.unit || (m.type === 'duration' ? 'min' : m.name.toLowerCase());
-	if (ended) {
-		// Skipped days (a pause) stay skipped unless the log now counts.
-		const counts = verdictsFor([o.id]).get(o.id) !== 'short';
-		if (counts && o.status !== 'done') db.update(occurrence).set({ status: 'done', finishedAt: o.finishedAt ?? new Date() }).where(eq(occurrence.id, o.id)).run();
-		if (!counts && (o.status === 'done' || o.status === 'due')) db.update(occurrence).set({ status: 'missed', finishedAt: null }).where(eq(occurrence.id, o.id)).run();
-		return { value, target: amount.target, unit, done: counts, less };
+	for (const o of occs) {
+		const t = timeField(slots.get(o.id) ?? []);
+		if (!t) continue;
+		const unit = effectiveUnit(t.metric);
+		if (!units.convertible(TIME_BASE, unit)) continue;
+		const value = loggedValue(entries.filter((e) => e.occurrenceId === o.id), t.slot.taskId, t.metric.id);
+		out.set(o.id, { value, target: t.target, unit, done: o.status === 'done', metricId: t.metric.id, taskId: t.slot.taskId });
 	}
-	return { value, target: amount.target, unit, done, less };
+	return out;
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];

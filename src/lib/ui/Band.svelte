@@ -26,7 +26,8 @@
 		const bar = dock.querySelector<HTMLElement>(':scope > .tabbar');
 		const box = dock.getBoundingClientRect();
 		if (band?.offsetHeight && !band.matches(TUCKED)) return box.top + band.offsetTop;
-		return bar ? bar.getBoundingClientRect().top : box.bottom;
+		// The tab pill steps aside under the focus timer's full screen (echo-shelf.css): then the dock's own foot.
+		return bar?.offsetHeight ? bar.getBoundingClientRect().top : box.bottom;
 	}
 
 	/** Tells open menus that the floor moved: the band tucked or came back, or the dock resized. */

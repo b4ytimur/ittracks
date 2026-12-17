@@ -1,7 +1,7 @@
 // How far along a log is: "3 of 6 glasses" for a habit with one number to reach, or
 // "2 of 4 steps" for one made of several Tasks, steps inside them and Yes or no ticks.
 // Shown on Today, the past-day page and History, so a partial day doesn't read as plain "Done".
-import { isStep, place } from './parts';
+import { isStep, parentPath, place } from './parts';
 
 export interface ProgressMetric {
 	id: string;
@@ -52,6 +52,20 @@ export function amountTarget(slots: ProgressSlot[]): { slot: ProgressSlot; metri
 	const withTarget = s.metrics.filter((m) => numeric(m.type) && isNum(s.targets[m.id]) && s.targets[m.id] > 0);
 	if (withTarget.length !== 1) return null;
 	return { slot: s, metric: withTarget[0], target: s.targets[withTarget[0].id] };
+}
+
+/**
+ * The field a focus timer adds its minutes to: a log of one Task (steps inside it are fine) with one time field of its
+ * own, logged once. `target` is there when that field is the one number the log counts toward (amountTarget), so the
+ * minutes can finish it; otherwise they only add up.
+ */
+export function timeField(slots: ProgressSlot[]): { slot: ProgressSlot; metric: ProgressMetric; target: number | null } | null {
+	const top = slots.filter((s) => parentPath(s.path) === null);
+	if (top.length !== 1) return null;
+	const times = top[0].metrics.filter((m) => m.type === 'duration' && !m.repeats);
+	if (times.length !== 1) return null;
+	const amount = amountTarget(slots);
+	return { slot: top[0], metric: times[0], target: amount && amount.metric.id === times[0].id ? amount.target : null };
 }
 
 /** The value logged so far for one once-per-log Metric of a Task. */

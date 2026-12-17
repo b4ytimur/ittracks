@@ -46,6 +46,7 @@
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { wideQuery } from '#lib/wide.ts';
 	import { focusOn, keepFocus, rowOf } from '#lib/ui/focus.ts';
+	import { focus as timer, focusOn as focusTimerOn } from '#lib/focus/focus.svelte.ts';
 	import { mergeOrder } from '#lib/ui/list.ts';
 	import { cueClock } from '#lib/engine/day.ts';
 	import { timeline, type Slot } from '#lib/engine/stack.ts';
@@ -766,6 +767,27 @@
 	const calledAs = (item: { name: string }) => (isLocked(item) ? 'Private habit' : item.name);
 	/** A hidden habit to break: whether it keeps a limit, so its ⋯ says Log one… (lockedBreakRow keeps only that). */
 	const limitedOf = (b: Breaking) => ('limited' in b ? b.limited : !!b.limit);
+	/** The focus timer on this log (#lib/focus): what its clock is doing, while a session is under way on it. */
+	const timerOn = (occurrence: string) => {
+		const c = timer.clock;
+		if (!c || c.aim?.occurrence !== occurrence || c.status === 'idle') return null;
+		return c.status === 'paused' ? 'Focus paused' : c.status === 'ready' ? 'Round ready' : c.phase === 'focus' ? 'Focusing' : 'On a break';
+	};
+	/**
+	 * A habit whose log takes minutes, today: its ⋯ starts the focus timer on it (Open the timer while it is already
+	 * on it). A past day, a day only looked at and a hidden private habit have none.
+	 */
+	const timerWays = (item: Item): Way[] => {
+		const o = item.occurrence;
+		if (!o || !item.timed || data.past || locked || isLocked(item) || item.group) return [];
+		const t = item.timed;
+		const aim = { habitId: item.habitId, occurrence: o.id, date: data.today, name: item.name, private: privateShown.has(item.habitId), value: t.value, target: t.target, unit: t.unit };
+		return [{ label: timerOn(o.id) ? 'Open the timer' : 'Focus on this', onselect: () => focusTimerOn(aim) }];
+	};
+	const withTimer = (item: Item, ways: (Way | '-')[]): (Way | '-')[] => {
+		const t = timerWays(item);
+		return t.length && ways.length ? [...t, '-', ...ways] : [...t, ...ways];
+	};
 	const meta = (item: Item, r = rankOf(item.habitId)) => {
 		const o = item.occurrence!;
 		const st = item.group ? groupNow(item).status : statusOf(o);
@@ -775,6 +797,7 @@
 		const open = r >= 2;
 		const says = r >= 1;
 		return [
+			timerOn(o.id),
 			says ? doneWhen(item, st) : null,
 			// Tapped offline: it shows as done (or counted) at once, and says it still waits to reach the server.
 			waiting.finished.has(o.id) || (waiting.taps.get(o.id) ?? 0) !== 0 ? 'Waits to sync' : null,
@@ -1306,7 +1329,7 @@
 		<LogControl name={calledAs(item)} done={{ word: 'Missed', said: 'Missed', skipped: true, mark: '–' }} />
 	{:else if isOpen(st)}
 		{@const w = waysOf(item)}
-		<LogControl name={calledAs(item)} act={w.act} ways={w.ways} primary={item.habitId === upNext} />
+		<LogControl name={calledAs(item)} act={w.act} ways={withTimer(item, w.ways)} primary={item.habitId === upNext} />
 	{:else}
 		<!-- Logged: the control says what it came to, its ⋯ holds Open the log (Add a note… for a habit with nothing to fill in),
 		     Undo, and on a log of today with values, Clear the log; for the hold, Undo stands in for ⋯. One Undo at a time:
@@ -1324,7 +1347,7 @@
 						: []),
 					...(!locked && !data.past && !item.group && o.slotCount > 0 && st === 'done' ? [{ label: 'Clear the log', action: '?/clear', fields: { occurrence: o.id }, submit: clearSubmit(item) }] : [])
 				]}
-		<LogControl name={calledAs(item)} done={{ word: doneWord(item, st), said: ended(item) ?? doneWord(item, st), skipped: st === 'skipped' }} undo={pending[o.id] ? undefined : just.get(item.habitId)?.undo} {ways} />
+		<LogControl name={calledAs(item)} done={{ word: doneWord(item, st), said: ended(item) ?? doneWord(item, st), skipped: st === 'skipped' }} undo={pending[o.id] ? undefined : just.get(item.habitId)?.undo} ways={st === 'done' ? withTimer(item, ways) : ways} />
 	{/if}
 {/snippet}
 

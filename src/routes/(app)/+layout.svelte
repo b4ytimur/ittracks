@@ -10,12 +10,17 @@
 	import { discard, outbox, retry, startOutbox } from '#lib/outbox.svelte.ts';
 	import { bandFollows, sayHidden, setPrivacy, watchIdle } from '#lib/private/client.svelte.ts';
 	import { online as reachable, subscribe } from '#lib/reachability.ts';
+	import FocusTab from '#lib/focus/FocusTab.svelte';
+	import FocusScreen from '#lib/focus/FocusScreen.svelte';
+	import { closeFocus, focus, keepFocus } from '#lib/focus/focus.svelte.ts';
 
 	let { data, children } = $props();
 
 	// Each page moved to shows the next examples and hint wordings (src/lib/turn.svelte.ts).
 	onNavigate((n) => {
 		if (n.from?.url.pathname !== n.to?.url.pathname) nextTurn();
+		// The focus timer's full screen is a view over the page: going to another one (Back) closes it; the timer runs on.
+		if (focus.open) closeFocus();
 	});
 	// As the page is left, say where it was, its turn and whether its hints were quiet: a reload of it is the same visit,
 	// with the same words and no hint that wasn't there (#lib/turn-cookie.ts). Before a reload's request goes out.
@@ -62,6 +67,8 @@
 	const account = $derived(data.account!.id);
 	// The band's Undos that are steps survive a reload, for this account.
 	$effect(() => keepBand(account));
+	// The focus timer: one clock for this account, in step across its tabs, logging each round as it ends on any page.
+	$effect(() => (data.linkOnly ? undefined : keepFocus(account)));
 	let online = $state(true);
 	$effect(() => {
 		online = reachable();
@@ -131,9 +138,12 @@
 				{#each tabs as tab (tab.href)}
 					<a class="tab" href={tab.href} data-reserve={tab.label} aria-current={active(tab.href) ? 'page' : undefined}>{tab.label}</a>
 				{/each}
+				<!-- The focus timer's tab, out of the pill's right end: it never moves the pill (echo-shelf.css). -->
+				<FocusTab initial={data.focus} shown={data.privacy.shown} />
 			</nav>
 		{/if}
 	</div>
+	{#if !page.data.linkOnly}<FocusScreen shown={data.privacy.shown} privateIds={data.privacy.ids} />{/if}
 </div>
 
 <style>
