@@ -67,7 +67,7 @@ The number picked last is the one Today shows. When the habit's row on Today pic
 
 ## Insights
 
-**Insights** asks one question of your logs at a time and answers it in plain words. Open it from the **⋯** in Stats' title line, or from a habit's Stats tab (it then starts on that habit, and its back link goes to the tab). It only reads: nothing there changes a log, a board or a setting.
+**Insights** asks one question of your logs at a time and answers it in plain words. Open it from the **⋯** in Stats' title line, or from a habit's Stats tab (it then starts on that habit, and **‹** goes back to the tab). It only reads: nothing there changes a log, a board or a setting.
 
 Pick a question:
 

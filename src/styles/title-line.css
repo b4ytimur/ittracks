@@ -1,11 +1,18 @@
 /* TitleLine: the title line with the back link, the page's actions and its one pressed state, and the hint line under it.
    Markup:
      <header class="titlebar" data-mode="use|state" [data-add-hidden]>
-       a.title-back, h1.page-title, div.title-actions, then button.toggle
+       span.title-steps, h1.page-title, button.focus-tab (focus-tab.css), div.title-actions, then button.toggle
      </header>
-     a.title-back               a page with a parent only (D3.31), the back prop. Its name says where it goes; the ‹ is
-                                hidden from screen readers: <a class="title-back" href="/habits"
-                                aria-label="Back to Habits"><span aria-hidden="true">‹</span> Habits</a>
+     span.title-steps           the trail's ‹ and › (#lib/trail), on every page: ‹ back to the page you came from,
+                                › forward again, each named for where it goes. With nothing behind, ‹ is the page's
+                                link to its parent (the back prop), and on a page without one it can't act:
+                                <span class="title-steps">
+                                  <button type="button" class="title-step" aria-label="Back to Habits" title="…">svg</button>
+                                    or <a class="title-step" href="/habits" aria-label="Back to Habits" title="…">svg</a>
+                                    or <button type="button" class="title-step" aria-label="Back" disabled>svg</button>
+                                  <button type="button" class="title-step" aria-label="Forward to Spanish" title="…">svg</button>
+                                    or <button type="button" class="title-step" aria-label="Forward" disabled>svg</button>
+                                </span>
      div.title-actions          add and more, in this order on every page (TS.15): the page's one a.button.primary[data-add]
                                 (New habit), then its ⋯ MenuButton with everything else; or the page's own actions snippet
                                 (Today's frame, a day's Back to today). inert while the state is on. While private
@@ -41,15 +48,21 @@
 	container-type: inline-size; /* the state's own-line rule asks how wide the line is */
 }
 .titlebar > h1 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; } /* wraps, never truncates */
-/* Back link: leads the line in every state (D3.31, C.2), 24px, the body line, beside the h1 while both
-   fit; else the h1 wraps to the next line. It stands alone, so it underlines only on hover and :active (D3.29). */
-.titlebar > .title-back {
-	position: relative; /* its touch area, below */
-	min-width: 0; padding-block: max(0px, calc((var(--target-min) - 1lh) / 2));
-	color: var(--accent-ink); text-decoration: none; overflow-wrap: anywhere;
+/* The trail's arrows: lead the line in every state (as the back link they took over did, D3.31). Glyphs alone, 32
+   square (control-md, the line's buttons), accent-ink, since each is an act; ink-muted while one can't act. No fill and
+   no edge at rest; the edge shows under the pointer and while pressed, as a button's does. The ‹'s point stands on the
+   page's edge, where the title's first letter would, and the title is 4 from the ›'s box. Two classes: Button's
+   states come later in the bundle at one. */
+.titlebar > .title-steps { display: flex; flex: none; margin-inline: calc(-1 * (var(--space-inline) + var(--space-tight))) calc(var(--space-tight) - var(--space-group)); }
+.titlebar .title-step {
+	display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+	inline-size: var(--control-md); min-height: var(--control-md); padding: 0;
+	border: 1px solid transparent; border-radius: var(--radius-control); background: none; color: var(--accent-ink);
 }
-.titlebar > .title-back:active { text-decoration: underline; text-underline-offset: 3px; }
-@media (hover: hover) { .titlebar > .title-back:hover { text-decoration: underline; text-underline-offset: 3px; } }
+.titlebar .title-step:disabled { border-color: transparent; color: var(--ink-muted); }
+.titlebar .title-step:not(:disabled):active { border-color: var(--ink); }
+@media (hover: hover) { .titlebar .title-step:not(:disabled):hover { border-color: var(--line-control); } }
+.titlebar .title-step > svg { flex: none; }
 /* Buttons in one group, 8 apart; the group is 16 from the h1 and the state. A Button is control-md (32px), the h1's line. */
 /* position: a ⋯ menu in the title line hangs from these buttons, never from the page's far end (Menu). */
 .titlebar > .title-actions { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
@@ -112,8 +125,9 @@ html.pinned {
 
 /* ---------- Touch ---------- */
 @media (pointer: coarse) {
-	/* The back link is a link, so Button's touch area doesn't reach it: the same centred 44px, its 24px box as it is. */
-	.titlebar > .title-back::before {
+	/* ‹ as the link to the parent is a link, so Button's touch area doesn't reach it: the same centred 44px. */
+	.titlebar a.title-step { position: relative; }
+	.titlebar a.title-step::before {
 		content: ''; position: absolute;
 		inset-block: min(0px, calc((100% - var(--target-touch)) / 2));
 		inset-inline: min(0px, calc((100% - var(--target-touch)) / 2));
@@ -137,6 +151,10 @@ html.pinned {
 /* The use text comes back visible at once and only fades in, so the way in can take focus back as Done goes;
    leaving, visibility still waits out the fade. */
 .hint-line[data-mode='use'] > [data-hint='use'] { transition-property: opacity; }
-/* Forced colours: the back link is LinkText by itself and takes the underline, as Button's edgeless words do. The state
-   is Chip's toggle, the buttons Button's; the title line's transparent bottom border becomes a visible line by itself. */
-@media (forced-colors: active) { .titlebar > .title-back { text-decoration: underline; } }
+/* Forced colours: the arrows have no words to underline, so they take an edge, as the buttons do; one that can't act
+   is GrayText. The state is Chip's toggle, the buttons Button's; the title line's transparent bottom border becomes a
+   visible line by itself. */
+@media (forced-colors: active) {
+	.titlebar .title-step { border-color: ButtonText; color: ButtonText; }
+	.titlebar .title-step:disabled { border-color: GrayText; color: GrayText; }
+}

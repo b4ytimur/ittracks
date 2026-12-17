@@ -1,8 +1,8 @@
 /* EchoShelf: the dock (EL.12, shape B): the tab pill, and the band pill above it that names every change; UndoToast is retired (N.5).
    Owns .dock (the fixed column that holds both and draws nothing), .tabbar (the tab pill, the row its Tab links sit in),
    .band (the band pill, and its .tucked and .folded states), .echo (the band's line and its parts .echo-*), .history,
-   .band-peek (the tab left over the tab pill's middle while the band is hidden), and .focus-tab (the focus timer's tab out
-   of the tab pill's right end, FocusTab) with its .focus-mark, .focus-ring, .ring-line, .ring-fill, .ring-num and .focus-words.
+   and .band-peek (the tab left over the tab pill's middle while the band is hidden). The focus timer lives in the title
+   line, with a pin at the top while it runs (focus-tab.css, P.53); the dock holds no part of it.
    Markup: <div class="dock">                                         ← no landmark: the band is no part of the navigation (L2)
              <div class="band" data-mode="use|select">              ← always rendered: it holds the one live region
                <p class="vh" role="status" id="echo-status">newest text</p>   ← never re-keyed; empty while idle
@@ -17,7 +17,6 @@
              {#if hidden} <button class="band-peek focus-inset" aria-label="Show 4 changes"> svg + span.num "4" </button> {/if}
              <nav class="tabbar" aria-label="Main">                ← not on link-only pages, which have no tabs
                <a class="tab label" href="/" data-reserve="Today" aria-current="page">Today</a> …
-               <button class="focus-tab" aria-haspopup="dialog">  ring or mark, then .focus-words  </button>   ← positioned out of the pill
              </nav>
            </div>
    In select mode SelectionBar's .selbar takes the place of .echo; the status <p> stays, so changes are still announced.
@@ -55,8 +54,7 @@ html:has(.dock) {
 	--tabs-height: 0px; /* the tab pill's (the flush bar's) height, from the same observer; 0 on a link-only page */
 	--peek-width: 4.5rem; /* the hidden band's tab: 72 by 28, as wide as Undo and its gaps, a target-min and a pitch tall */
 	--peek-height: 1.75rem;
-	--band-rise: 0px; /* more room under the band pill where the focus tab rides the tab pill's top line (below) */
-	--tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--band-height) + var(--dock-gap) + var(--band-rise) + var(--dock-bottom)), calc(var(--tabbar-height) + var(--dock-bottom) + var(--space-section)));
+	--tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--band-height) + var(--dock-gap) + var(--dock-bottom)), calc(var(--tabbar-height) + var(--dock-bottom) + var(--space-section)));
 	scroll-padding-bottom: var(--tabbar-clear);
 }
 
@@ -83,7 +81,7 @@ html:has(.dock > .band.folded) {
 	   whole slide rather than sweeping in from 100vw in its last (or first) frames */
 	--band-reach: calc(-1 * (var(--space-section) + var(--space-group)));
 	position: fixed; inset: auto var(--space-group) var(--dock-bottom); z-index: var(--z-band);
-	display: flex; flex-direction: column; align-items: center; gap: calc(var(--dock-gap) + var(--band-rise));
+	display: flex; flex-direction: column; align-items: center; gap: var(--dock-gap);
 	pointer-events: none;
 }
 .dock > * { pointer-events: auto; }
@@ -115,7 +113,7 @@ html:has(.dock > .band.folded) {
 	   it reaches past the shadow; up it stops at the pill's own top edge, which nothing crosses (the shadow falls down,
 	   focus rings are drawn inside, and an open history drops the clip). Rounded as the pill is, so while the band
 	   folds into its tab or grows back out of it, the shape's top corners stay round all the way. */
-	clip-path: inset(0 var(--band-reach) calc(-1 * (var(--dock-gap) + var(--band-rise))) round var(--radius-card));
+	clip-path: inset(0 var(--band-reach) calc(-1 * var(--dock-gap)) round var(--radius-card));
 }
 /* Select: the selection bar takes the line's place and the pill widens to its cap (the bar sizes to its column, not to
    its words). 1 + 7, then the bar (-8 margin, 4 + 24 + 4, -8 margin), then 7 + 1 = 32 with nothing ticked,
@@ -135,7 +133,7 @@ html:has(.dock > .band.folded) {
    were. Never in select mode, with the history open, or with keyboard focus anywhere in the dock (Tab never lands on
    a hidden Undo). Visual only: the live region and the controls stay in the accessibility tree. */
 .dock:not(:has(:focus-visible)) > .band.tucked:not([data-mode='select'], :has(> .history:not([hidden]))) {
-	transform: translateY(calc(100% + var(--dock-gap) + var(--band-rise))); clip-path: inset(0 var(--band-reach) 100% round var(--radius-card));
+	transform: translateY(calc(100% + var(--dock-gap))); clip-path: inset(0 var(--band-reach) 100% round var(--radius-card));
 }
 
 /* The line: one entry, no timer. Text wraps, never truncates; the pill grows and --tabbar-clear follows.
@@ -168,7 +166,7 @@ html:has(.dock > .band.folded) {
    pill has mostly opened; the history stays shut. On a link-only page there is no tab pill, so the pill comes down
    only its height less the tab's. */
 .dock > .band.folded {
-	transform: translateY(calc(100% + var(--dock-gap) + var(--band-rise) - var(--peek-height)));
+	transform: translateY(calc(100% + var(--dock-gap) - var(--peek-height)));
 	clip-path: inset(0 calc(50% - var(--peek-width) / 2) calc(100% - var(--peek-height)) round var(--radius-card) var(--radius-card) 0 0);
 }
 .dock:not(:has(> .tabbar)) > .band.folded { transform: translateY(calc(100% - var(--peek-height))); }
@@ -189,55 +187,6 @@ html:has(.dock > .band.folded) {
 @media (hover: hover) { .band-peek:hover { border-color: var(--ink); } }
 .band-peek > svg { flex: none; }
 
-/* ---------- The focus timer's tab: out of the tab pill's right end (FocusTab) ---------- */
-/* Beside the pill where 36px or more is free on its right: tucked 12px under the pill's end, which paints over it
-   (z -1 in the dock), centred on its height and as sunken as the band, with the minutes left in a ring. A wide screen
-   adds the clock and the habit. Where there is less room (the tight pill under 25.6rem, the roomy pill under 33rem, the
-   flush bar) it rides the pill's top line at its right end instead, as the band's own tab rides the middle. Either way
-   it never moves the pill, and its target is 44px on touch. */
-.tabbar > .focus-tab {
-	position: absolute; z-index: -1; inset-inline-start: 100%; inset-block-start: 50%; translate: 0 -50%;
-	margin-inline-start: calc(-1 * var(--dock-gap));
-	min-height: 0; block-size: 2.125rem; gap: var(--space-inline);
-	padding: 0 var(--space-tight) 0 calc(var(--dock-gap) + var(--space-tight) - 1px);
-	background: var(--surface-sunken); color: var(--ink);
-	border: 1px solid var(--line); border-radius: 0 var(--radius-card) var(--radius-card) 0;
-	box-shadow: var(--shadow-float-mid);
-	font-size: var(--font-size-meta); line-height: 1.25rem; font-weight: 600; white-space: nowrap;
-}
-.focus-tab:active { border-color: var(--ink); }
-@media (hover: hover) { .focus-tab:hover { border-color: var(--ink); } }
-.focus-tab > .focus-mark { flex: none; inline-size: 1.125rem; block-size: 1.125rem; }
-.focus-tab.ready { color: var(--accent-ink); }
-.focus-tab > .focus-words { display: none; font-variant-numeric: tabular-nums; }
-.focus-words > span { font-weight: 400; color: var(--ink-muted); }
-.focus-ring { position: relative; flex: none; display: inline-grid; place-items: center; inline-size: 1.25rem; block-size: 1.25rem; }
-.focus-ring > svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
-.ring-line, .ring-fill { fill: none; stroke-width: 2; }
-.ring-line { stroke: var(--line); }
-.ring-fill { stroke: var(--accent); stroke-linecap: round; }
-.focus-tab.rest .ring-fill { stroke: var(--good); }
-.focus-tab.paused .ring-fill { stroke: var(--ink-muted); }
-.ring-num { position: relative; font-size: 0.625rem; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-.focus-tab.paused .ring-num { color: var(--ink-muted); }
-/* A wide screen: room for the clock and the habit beside the ring. */
-@media (min-width: 56rem) {
-	.tabbar > .focus-tab { block-size: 2.5rem; padding-inline-end: calc(var(--space-inline) + var(--space-tight)); }
-	.focus-tab > .focus-words { display: inline; }
-	.focus-ring { inline-size: 1.5rem; block-size: 1.5rem; }
-	.ring-num { font-size: 0.6875rem; }
-}
-/* No room beside the pill: on its top line at the right end, a tab's height over it, the pill painting over its foot.
-   The band pill rises by that height, so it stands 3 pitches over the tab rather than on it. */
-@media (max-width: 25.59rem), (min-width: 30.5rem) and (max-width: 32.99rem) {
-	html:has(.dock > .tabbar > .focus-tab) { --band-rise: var(--peek-height); }
-	.tabbar > .focus-tab {
-		inset: auto var(--space-inline) 100% auto; translate: none; margin: 0;
-		block-size: var(--peek-height); padding-inline: var(--space-tight);
-		border-block-end: 0; border-radius: var(--radius-card) var(--radius-card) 0 0;
-	}
-	.focus-ring { inline-size: 1.125rem; block-size: 1.125rem; }
-}
 /* The full screen is open: it stands under the band, and the tab pill steps aside. */
 html:has(.focus-screen) .dock > .tabbar { display: none; }
 
@@ -288,17 +237,12 @@ html:has(.focus-screen) .dock > .tabbar { display: none; }
 
 /* ---------- Touch: the band is 44px, so Undo, Retry and the count get 44px hit areas ---------- */
 @media (pointer: coarse) {
-	html:has(.dock) { --tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--target-touch) + var(--dock-gap) + var(--band-rise) + var(--dock-bottom)), calc(var(--tabbar-height) + var(--dock-bottom) + var(--space-section))); }
+	html:has(.dock) { --tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--target-touch) + var(--dock-gap) + var(--dock-bottom)), calc(var(--tabbar-height) + var(--dock-bottom) + var(--space-section))); }
 	.dock .band, .dock .history > li { min-height: var(--target-touch); }
 	.echo { min-height: calc(var(--target-touch) - 2 * var(--space-tight)); }
 	.echo-act::before, .echo-more::before, .echo-hide::before { inset-block: calc((var(--target-min) - var(--target-touch)) / 2); }
 	/* The tab's area grows up only: under it is the tab pill. */
 	.band-peek::before { content: ''; position: absolute; inset: calc(var(--peek-height) - var(--target-touch)) 0 0; }
-	/* The focus tab's area: 44px tall beside the pill, and up only on its top line (under it are the tabs). */
-	.focus-tab::before { content: ''; position: absolute; inset: calc((100% - var(--target-touch)) / 2) 0; }
-}
-@media (pointer: coarse) and (max-width: 25.59rem), (pointer: coarse) and (min-width: 30.5rem) and (max-width: 32.99rem) {
-	.focus-tab::before { inset: calc(var(--peek-height) - var(--target-touch)) 0 0; }
 }
 
 /* ---------- Motion (F.12): nothing times out ---------- */
@@ -316,5 +260,5 @@ html:has(.focus-screen) .dock > .tabbar { display: none; }
 
 /* ---------- Forced colours: the fills and shadows vanish, so each pill is drawn by its edge ---------- */
 @media (forced-colors: active) {
-	.tabbar, .band, .history, .band-peek, .focus-tab { border-color: CanvasText; }
+	.tabbar, .band, .history, .band-peek { border-color: CanvasText; }
 }

@@ -1,5 +1,5 @@
 // The focus timer in the browser: one clock per person (clock.ts), kept in this browser for the account and shared by its
-// tabs, with a cookie so the server draws the tab on the bar as it is (FocusTab), and kept on the server for every device
+// tabs, with a cookie so the server draws the title line's timer as it is (FocusTab), and kept on the server for every device
 // (server/focus-clock.ts): each change here goes there, and an open page follows the changes made on another device. The
 // device that changed it last runs it: it logs each round as it ends, keeps its screen awake and chimes when a break is
 // over; another device says where it runs, and logs a round only once that device has been away for a while (AWAY_MS).
@@ -9,7 +9,7 @@
 // Stop and log on focus time asks where the minutes go first (FocusAsk.svelte); nothing else asks.
 import { browser } from '$app/env';
 import { invalidateAll } from '$app/navigation';
-import { untrack } from 'svelte';
+import { getContext, setContext, untrack } from 'svelte';
 import { enqueue } from '#lib/outbox.svelte.ts';
 import { online } from '#lib/reachability.ts';
 import { scrambleOf } from '#lib/private/scramble.ts';
@@ -18,8 +18,8 @@ import * as C from './clock';
 import { halves } from '#lib/parts.ts';
 
 /**
- * `clock`: this tab's copy, null until it has read the kept one (`read`); until then the tab on the bar draws what the
- * server read. `open`: the full screen. `now`: the time it was last drawn at, moving while a clock runs. `at`: when the
+ * `clock`: this tab's copy, null until it has read the kept one (`read`); until then the title line's timer draws what
+ * the server read. `open`: the full screen. `now`: the time it was last drawn at, moving while a clock runs. `at`: when the
  * clock last changed, here or on another device (a newer change wins). `on`: the device it runs on.
  */
 export const focus = $state<{ clock: C.Clock | null; read: boolean; open: boolean; now: number; at: number; on: { device: string; kind: C.Kind } }>({
@@ -30,6 +30,17 @@ export const focus = $state<{ clock: C.Clock | null; read: boolean; open: boolea
 	at: 0,
 	on: { device: '', kind: 'computer' }
 });
+
+/** What the title line's timer starts from (FocusTab): the clock as the server read it, and whether private habits show. */
+export interface Timer {
+	initial: { held: C.Held | null; away: C.Kind | null; now: number } | null;
+	shown: boolean;
+}
+export const TIMER = Symbol('focus timer');
+/** The app's layout hands each page's title line its timer; a page opened from a link only, or drawn on its own (a test), has
+ * none. */
+export const setTimer = (read: () => Timer | null) => setContext(TIMER, read);
+export const readTimer = () => getContext(TIMER) as (() => Timer | null) | undefined;
 
 /** What Today's ?/focus answers: the log's time field as it is now, and its version (logrev.ts) for a log page open on it. */
 export interface Logged {
