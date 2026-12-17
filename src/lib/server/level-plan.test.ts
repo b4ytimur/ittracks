@@ -17,6 +17,7 @@ import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 import { progressForIds } from './progress';
 import { isPartial } from '#lib/engine/progress.ts';
+import { TEMPLATE_VERSION } from '#lib/template.ts';
 
 let me: string;
 let app: Actor;
@@ -163,7 +164,7 @@ describe('a Task says which days it is part of', () => {
 		const h = (run('describe') as { habits: { id: string; variants: { tasks: { fromLevel?: string }[] }[] }[] }).habits.find((x) => x.id === r.id)!;
 		expect(h.variants[0].tasks.map((t) => t.fromLevel)).toEqual(['minimum', 'target', 'stretch', 'stretch']);
 		const file = (run('setup_read', { ref: `habit:${r.id}`, as: 'template' }) as { template: { version: number; habit: { variants: { slots: { fromLevel?: string }[] }[] } } }).template;
-		expect(file.version).toBe(17);
+		expect(file.version).toBe(TEMPLATE_VERSION);
 		expect(file.habit.variants[0].slots.map((s) => s.fromLevel)).toEqual(['minimum', 'target', 'stretch', 'stretch']);
 	});
 });

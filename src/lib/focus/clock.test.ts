@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { elapsed, face, fresh, left, minutesOf, pause, pick, readClock, roundNo, settle, skipBreak, start, stop, switchMode, throwAway, toBreak, unthrow, type Aim, type Clock } from './clock';
+import { cookieClock, elapsed, face, fresh, kept, left, minutesOf, notSplit, partMinutes, partName, pause, pick, pickPart, readClock, roundNo, settle, skipBreak, start, stop, switchMode, throwAway, toBreak, unthrow, type Aim, type Clock } from './clock';
 
 const MIN = 60_000;
 const aim = (name: string, occurrence = name): Aim => ({ habitId: `h-${name}`, occurrence, date: '2026-12-17', name, private: false, value: 0, target: 30, unit: 'min' });
@@ -138,5 +138,91 @@ describe('kept and read back', () => {
 		expect(face(59.2)).toBe('1:00');
 		expect(face(3723)).toBe('1:02:03');
 		expect(face(-3)).toBe('0:00');
+	});
+});
+
+describe('parts', () => {
+	const study = (): Aim => ({
+		...aim('Spanish'),
+		parts: { metricId: 'what', name: 'What', options: [{ id: 'anki', name: 'Anki' }, { id: 'vocab', name: 'Vocabulary' }, { id: 'listen', name: 'Listening' }], split: { anki: 5 } }
+	});
+	const idle = () => fresh(undefined, study());
+
+	it('a part’s tile starts the round on it, and another part takes the time from then while the clock goes on', () => {
+		let c = pickPart(idle(), 'anki', T0, id).clock;
+		expect(c).toMatchObject({ status: 'running', part: 'anki', start: T0 });
+		c = pickPart(c, 'vocab', T0 + 10.5 * MIN, id).clock;
+		expect(c).toMatchObject({ status: 'running', part: 'vocab', partFrom: 630, split: { anki: 630 } });
+		const s = settle(c, T0 + 25 * MIN);
+		expect(s.logs).toEqual([{ aim: c.aim, minutes: 25, op: c.op, why: 'round', split: { anki: 10.5, vocab: 14.5 } }]);
+		// The break goes on with the part as the next one, and the round after starts on it, with nothing carried over.
+		expect(s.clock).toMatchObject({ phase: 'break', part: 'vocab', split: {}, partFrom: 0 });
+		expect(skipBreak(s.clock, T0 + 27 * MIN, id).clock).toMatchObject({ phase: 'focus', status: 'running', part: 'vocab', split: {}, partFrom: 0 });
+	});
+
+	it('the part on now pauses the round, and resumes it; another one resumes it on that part', () => {
+		const c = pickPart(idle(), 'anki', T0, id).clock;
+		const p = pickPart(c, 'anki', T0 + 5 * MIN, id).clock;
+		expect(p).toMatchObject({ status: 'paused', part: 'anki' });
+		expect(pickPart(p, 'anki', T0 + 9 * MIN, id).clock).toMatchObject({ status: 'running', part: 'anki', start: T0 + 4 * MIN });
+		const v = pickPart(p, 'vocab', T0 + 9 * MIN, id).clock;
+		expect(v).toMatchObject({ status: 'running', part: 'vocab', split: { anki: 300 }, partFrom: 300 });
+		expect(stop(v, T0 + 14 * MIN).logs[0].split).toEqual({ anki: 5, vocab: 5 });
+	});
+
+	it('the first minute with no part goes to the part picked then; after it, it stays not split', () => {
+		const c = start(idle(), T0, id).clock;
+		expect(pickPart(c, 'anki', T0 + 50_000, id).clock).toMatchObject({ part: 'anki', split: { anki: 50 } });
+		const late = pickPart(c, 'anki', T0 + 3 * MIN, id).clock;
+		expect(late).toMatchObject({ part: 'anki', split: { _: 180 } });
+		expect(notSplit(late, T0 + 10 * MIN)).toBe(180);
+		expect(stop(late, T0 + 10 * MIN).logs[0].split).toEqual({ _: 3, anki: 7 });
+	});
+
+	it('in a break a part is the next one, and pressed again is none', () => {
+		const b = toBreak(pickPart(idle(), 'anki', T0, id).clock, T0 + 25 * MIN).clock;
+		const next = pickPart(b, 'vocab', T0 + 26 * MIN, id).clock;
+		expect(next).toMatchObject({ phase: 'break', status: 'running', part: 'vocab' });
+		expect(pickPart(next, 'vocab', T0 + 27 * MIN, id).clock.part).toBeNull();
+	});
+
+	it('another habit goes on with no part, and a part of none of its options does nothing', () => {
+		const c = pickPart(idle(), 'anki', T0, id).clock;
+		expect(pickPart(c, 'nope', T0 + MIN, id).clock).toBe(c);
+		const s = pick(c, aim('Reading'), T0 + 10 * MIN, id);
+		expect(s.logs[0]).toMatchObject({ minutes: 10, split: { anki: 10 } });
+		expect(s.clock).toMatchObject({ part: null, split: {}, partFrom: 600, logged: 600 });
+		expect(pickPart(s.clock, 'anki', T0 + 11 * MIN, id).clock).toBe(s.clock);
+	});
+
+	it('a habit with no parts logs no split', () => {
+		expect(stop(running(), T0 + 10 * MIN).logs[0].split).toBeUndefined();
+		// Nor when all the time was not split.
+		expect(stop(start(idle(), T0, id).clock, T0 + 10 * MIN).logs[0].split).toBeUndefined();
+	});
+
+	it('each tile shows its part’s time today, the round’s not logged yet included', () => {
+		const c = pickPart(pickPart(idle(), 'anki', T0, id).clock, 'vocab', T0 + 4 * MIN, id).clock;
+		expect(partMinutes(c, T0 + 6 * MIN, 1)).toEqual({ anki: 9, vocab: 2 });
+		// A field in hours keeps its parts in hours.
+		expect(partMinutes({ ...c, aim: { ...c.aim!, parts: { ...c.aim!.parts!, split: { anki: 0.5 } } } }, T0 + 6 * MIN, 1 / 60)).toEqual({ anki: 34, vocab: 2 });
+		expect(partName(c)).toBe('Vocabulary');
+	});
+
+	it('a throw away and its Undo keep who had the time', () => {
+		const c = pickPart(pickPart(idle(), 'anki', T0, id).clock, 'vocab', T0 + 4 * MIN, id).clock;
+		const t = throwAway(c, T0 + 10 * MIN);
+		expect(unthrow(t.clock, t.thrown!, T0 + 11 * MIN).clock).toMatchObject({ status: 'paused', part: 'vocab', split: { anki: 240 }, partFrom: 240 });
+		expect(unthrow(fresh(), t.thrown!, T0 + 11 * MIN).logs[0].split).toEqual({ anki: 4, vocab: 6 });
+	});
+
+	it('keeps parts across a reload, leaves a private habit’s names behind, and the cookie keeps only the part on now', () => {
+		const c = pickPart(idle(), 'vocab', T0, id).clock;
+		expect(readClock(JSON.parse(JSON.stringify(c)))).toEqual(c);
+		const priv = kept({ ...c, aim: { ...c.aim!, private: true } });
+		expect(priv.aim?.parts?.options.map((o) => o.name)).toEqual(['', '', '']);
+		const small = cookieClock(c);
+		expect(small.aim?.parts).toMatchObject({ options: [{ id: 'vocab', name: 'Vocabulary' }], split: {} });
+		expect(readClock({ ...c, part: 'gone' })?.part).toBeNull();
 	});
 });

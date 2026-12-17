@@ -209,6 +209,8 @@ export const metric = sqliteTable('metric', {
 	quick: integer('quick', { mode: 'boolean' }).notNull().default(true),
 	/** Text field with several lines of Markdown: a note box on the log screen. */
 	long: integer('long', { mode: 'boolean' }).notNull().default(false),
+	/** Choice field: a log can pick several options, each with the minutes spent on it (the focus timer's parts). */
+	several: integer('several', { mode: 'boolean' }).notNull().default(false),
 	/** What a new log of a long text field starts with. */
 	starter: text('starter'),
 	/** Long text field: one prompt shows each day and is saved with the answer. */

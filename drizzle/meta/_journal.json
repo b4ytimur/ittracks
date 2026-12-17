@@ -239,6 +239,13 @@
       "when": 1797328128956,
       "tag": "0033_private_lock",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1797474209365,
+      "tag": "0034_focus_parts",
+      "breakpoints": true
     }
   ]
 }

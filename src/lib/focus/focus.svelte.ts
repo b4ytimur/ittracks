@@ -10,6 +10,7 @@ import { online } from '#lib/reachability.ts';
 import { scrambleOf } from '#lib/private/scramble.ts';
 import { privateNow, runAction, showError, showToast, type Replayable } from '#lib/toast.svelte.ts';
 import * as C from './clock';
+import { halves } from '#lib/parts.ts';
 
 /**
  * `clock`: this tab's copy, null until it has read the kept one (`read`); until then the tab on the bar draws what the
@@ -29,6 +30,10 @@ export interface Logged {
 	metricId: string;
 	taskId: string;
 	rev: string;
+	/** Its parts as they are now (clock.ts AimParts), and what this log added to each, in the field's unit. */
+	parts: C.AimParts | null;
+	addedParts?: Record<string, number>;
+	splitBy: { metricId: string; name: string }[];
 }
 /** Said to the page when minutes reach a log or come off it, so a log page open on it keeps up (Log.svelte). */
 export const LOGGED_EVENT = 'focus:logged';
@@ -51,14 +56,17 @@ function write(c: C.Clock | null) {
 		/* storage blocked: it runs until the page closes */
 	}
 	document.cookie = keep
-		? `${C.FOCUS_COOKIE}=${encodeURIComponent(JSON.stringify({ u: ACCOUNT, c: keep }))}; path=/; max-age=2592000; samesite=lax`
+		? `${C.FOCUS_COOKIE}=${encodeURIComponent(JSON.stringify({ u: ACCOUNT, c: C.cookieClock(keep) }))}; path=/; max-age=2592000; samesite=lax`
 		: `${C.FOCUS_COOKIE}=; path=/; max-age=0; samesite=lax`;
 }
 
-/** A clock another tab kept: a private habit's name, which never leaves a tab, stays if it is the same habit. */
+/** A clock another tab kept: a private habit's name and its parts' names, which never leave a tab, stay if it is the same habit. */
 function adopt(c: C.Clock | null) {
 	const mine = focus.clock?.aim;
-	focus.clock = c?.aim?.private && !c.aim.name && mine?.habitId === c.aim.habitId ? { ...c, aim: { ...c.aim, name: mine.name } } : c;
+	if (!c?.aim?.private || c.aim.name || mine?.habitId !== c.aim.habitId) return void (focus.clock = c);
+	const named = (id: string) => mine.parts?.options.find((o) => o.id === id)?.name ?? '';
+	const parts = c.aim.parts && { ...c.aim.parts, name: mine.parts?.name ?? '', options: c.aim.parts.options.map((o) => ({ id: o.id, name: named(o.id) })) };
+	focus.clock = { ...c, aim: { ...c.aim, name: mine.name, ...(parts ? { parts } : {}) } };
 }
 
 function readKept(): C.Clock | null {
@@ -120,14 +128,27 @@ function step(change: (c: C.Clock, now: number) => C.Step) {
 	apply({ clock: next.clock, logs: [...first.logs, ...next.logs] });
 }
 
-const said = (l: C.Log, name: string) => `Added ${l.minutes} min to ${name}.`;
+/** Each part's share of a log, by option id, without the time no part had. */
+const partsOfLog = (l: C.Log) => Object.fromEntries(Object.entries(l.split ?? {}).filter(([k]) => k !== '_'));
+/** "Anki 10½, Vocabulary 14½": each part a log went to, unless the habit is private and hidden. */
+function partsSaid(l: C.Log): string {
+	const p = l.aim?.parts;
+	if (!p || (l.aim?.private && !privateNow.shown)) return '';
+	const named = Object.entries(partsOfLog(l)).flatMap(([id, n]) => {
+		const o = p.options.find((x) => x.id === id);
+		return o?.name ? [`${o.name} ${halves(n)}`] : [];
+	});
+	return named.length ? `: ${named.join(', ')}` : '';
+}
+const said = (l: C.Log, name: string) => `Added ${l.minutes} min to ${name}${partsSaid(l)}.`;
 
 /** Send minutes to their log and say so in the band, with Undo (or say why not, with Try again). */
 async function deliver(l: C.Log): Promise<void> {
 	if (!l.aim) return void showToast(`Timed ${l.minutes} min.`);
 	const aim = l.aim;
 	const name = nameOf(aim);
-	const fields = { occurrence: aim.occurrence, minutes: String(l.minutes), op: l.op };
+	const split = partsOfLog(l);
+	const fields = { occurrence: aim.occurrence, minutes: String(l.minutes), op: l.op, ...(Object.keys(split).length ? { split: JSON.stringify(split) } : {}) };
 	const later = () => {
 		enqueue('/?/focus', Object.entries(fields), `${l.minutes} min of ${name}`);
 		showToast(`${said(l, name)} It will sync when you're back online.`);
@@ -146,7 +167,7 @@ async function deliver(l: C.Log): Promise<void> {
 
 /** What the server holds now: the clock knows the habit's total, and a page open on the log is told. */
 function known(f: Logged) {
-	if (focus.clock) write(C.known(focus.clock, f.occurrence, f.value));
+	if (focus.clock) write(C.known(focus.clock, f.occurrence, f.value, f.parts ? named(f.parts) : f.parts));
 	window.dispatchEvent(new CustomEvent<Logged>(LOGGED_EVENT, { detail: f }));
 	if (location.pathname === '/') void invalidateAll();
 }
@@ -156,7 +177,8 @@ function known(f: Logged) {
  * started says "not logged". Kept across a reload as the step alone.
  */
 function undoOf(l: C.Log, f: Logged): Replayable {
-	const fields = { occurrence: f.occurrence, minutes: String(-l.minutes) };
+	const split = Object.fromEntries(Object.entries(partsOfLog(l)).map(([k, n]) => [k, -n]));
+	const fields = { occurrence: f.occurrence, minutes: String(-l.minutes), ...(Object.keys(split).length ? { split: JSON.stringify(split) } : {}) };
 	const run = async () => {
 		const r = await runAction<{ focus?: Logged }>('/?/focus', fields);
 		if (!r.ok) return r.error ?? false;
@@ -177,6 +199,45 @@ export const breakNow = (kind?: 'break' | 'long') => step((c, now) => C.toBreak(
 export const skipBreak = () => step((c, now) => C.skipBreak(c, now, newId));
 export const switchMode = () => step((c, now) => C.switchMode(c, now));
 export const pickAim = (aim: C.Aim | null) => step((c, now) => C.pick(c, aim, now, newId));
+/** A part's tile (clock.ts pickPart). */
+export const pickPart = (id: string) => step((c, now) => C.pickPart(c, id, now, newId));
+
+/**
+ * Parts a server answer names: a private habit's answer comes without names while private habits are hidden (withheld
+ * before it gets here, so this keeps the ones this tab knows).
+ */
+function named(p: C.AimParts): C.AimParts {
+	const mine = focus.clock?.aim?.parts;
+	return mine ? { ...p, options: p.options.map((o) => ({ ...o, name: o.name || mine.options.find((x) => x.id === o.id)?.name || '' })) } : p;
+}
+
+/**
+ * Split the time by a Choice of one option (one of the aim's splitBy): it picks several from now on (Today's ?/parts),
+ * and its options show as parts to time. Said in the band; the Task's page turns it off again.
+ */
+export async function splitTime(metricId: string): Promise<boolean> {
+	const aim = focus.clock?.aim;
+	const by = aim?.splitBy?.find((x) => x.metricId === metricId);
+	if (!aim || !by) return false;
+	const r = await runAction<{ parts?: Omit<Logged, 'rev' | 'minutes' | 'added' | 'occurrence'> & { occurrence: string } }>('/?/parts', { occurrence: aim.occurrence, metric: by.metricId });
+	if (!r.ok) {
+		showError(`${by.name} can’t take several parts: ${r.error ?? 'no connection'}`);
+		return false;
+	}
+	const p = r.data?.parts;
+	const c = focus.clock;
+	if (!p || !c?.aim || c.aim.occurrence !== p.occurrence) return false;
+	write({ ...c, aim: { ...c.aim, parts: p.parts, splitBy: p.splitBy } });
+	showToast(`${by.name} can take several parts now. Tap the one you are on.`);
+	return true;
+}
+
+/** The tab's words for what the time is for: the habit, and the part on now ("Spanish · Anki"). */
+export function aimWords(c: C.Clock | null, shown = privateNow.shown): string {
+	const name = nameOf(c?.aim ?? null, shown);
+	const part = c?.aim?.private && !shown ? null : C.partName(c);
+	return part ? `${name} · ${part}` : name;
+}
 
 /** Throw away this round: nothing logs. The band's Undo puts the time back (clock.ts unthrow). */
 export function throwAway() {

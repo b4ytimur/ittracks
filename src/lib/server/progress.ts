@@ -11,6 +11,8 @@ import { placesAt } from '#lib/engine/levels.ts';
 import { amountTarget, easierThan, timeField, isPartial, loggedValue, meets, progressOf, verdict, type Progress, type ProgressMetric, type ProgressSlot, type Verdict } from '#lib/engine/progress.ts';
 import { defaultStep } from '#lib/task-types.ts';
 import { STARTER, TIME_BASE, effectiveUnit, type UnitTable } from '#lib/units.ts';
+import { activeOptions, type ChoiceOption } from '#lib/options.ts';
+import { partsOf, withParts, type Parts } from '#lib/parts.ts';
 import type { Level } from '#lib/engine/streak.ts';
 
 interface OccRow {
@@ -263,7 +265,8 @@ function putLogged(
 	target: number | null,
 	mine: (typeof entry.$inferSelect)[],
 	reopen: boolean,
-	today?: string
+	today?: string,
+	more?: (values: Record<string, unknown>) => Record<string, unknown>
 ): boolean {
 	const less = m.better === 'less';
 	const ended = !!today && o.date < today;
@@ -271,11 +274,10 @@ function putLogged(
 	const done = target === null ? o.status === 'done' : less ? o.status === 'done' && met : met;
 	db.transaction((tx) => {
 		const summary = mine.find((e) => e.taskId === at.taskId && e.values._summary);
-		if (summary) tx.update(entry).set({ values: { ...summary.values, [m.id]: value }, path: at.path }).where(eq(entry.id, summary.id)).run();
-		else
-			tx.insert(entry)
-				.values({ id: randomUUID(), occurrenceId: o.id, taskId: at.taskId, path: at.path, values: { [m.id]: value, _summary: true }, sortOrder: mine.length })
-				.run();
+		const values = { ...(summary?.values ?? { _summary: true }), [m.id]: value };
+		const next = more ? more(values) : values;
+		if (summary) tx.update(entry).set({ values: next, path: at.path }).where(eq(entry.id, summary.id)).run();
+		else tx.insert(entry).values({ id: randomUUID(), occurrenceId: o.id, taskId: at.taskId, path: at.path, values: next, sortOrder: mine.length }).run();
 		if (ended || target === null) return;
 		if (done && o.status !== 'done') tx.update(occurrence).set({ status: 'done', finishedAt: new Date() }).where(eq(occurrence.id, o.id)).run();
 		if (!done && o.status === 'done' && (reopen || less)) tx.update(occurrence).set({ status: 'due', finishedAt: null }).where(eq(occurrence.id, o.id)).run();
@@ -325,6 +327,47 @@ export interface Timed {
 	/** The field, and the Task of the top-level Slot that holds it: where a log page shows the timer (Log.svelte). */
 	metricId: string;
 	taskId: string;
+	/** The Task's Choice that picks several, whose options the timer shows as parts, with each one's time so far (lib/parts.ts). */
+	parts: { metricId: string; name: string; options: { id: string; name: string }[]; split: Parts } | null;
+	/** Else the Choices of one option the time could be split by, once one picks several (the timer offers each). */
+	splitBy: { metricId: string; name: string }[];
+}
+
+interface ChoiceRow {
+	id: string;
+	taskId: string;
+	name: string;
+	choices: ChoiceOption[] | null;
+	several: boolean;
+	repeats: boolean;
+	scores: Record<string, number> | null;
+}
+
+/** The Choices of these Tasks, in order, as the timer's parts read them. */
+function choicesOf(taskIds: string[]): ChoiceRow[] {
+	if (!taskIds.length) return [];
+	return db
+		.select({ id: metric.id, taskId: metric.taskId, name: metric.name, choices: metric.choices, several: metric.several, repeats: metric.repeats, scores: metric.scores })
+		.from(metric)
+		.where(and(inArray(metric.taskId, [...new Set(taskIds)]), eq(metric.type, 'choice'), eq(metric.archived, false)))
+		.orderBy(asc(metric.sortOrder))
+		.all();
+}
+
+/**
+ * The parts of a log's time (lib/parts.ts): the first Choice of its Task that picks several, with what the log holds in
+ * it. Without one, the Choices of one option that could (logged once, two options or more, and no numbers: a scored
+ * rating isn't something time is spent on).
+ */
+function partsAt(choices: ChoiceRow[], taskId: string, summary: Record<string, unknown> | undefined): Pick<Timed, 'parts' | 'splitBy'> {
+	const mine = choices.filter((c) => c.taskId === taskId && !c.repeats && activeOptions(c.choices).length >= 2);
+	const several = mine.find((c) => c.several);
+	if (several)
+		return {
+			parts: { metricId: several.id, name: several.name, options: activeOptions(several.choices).map(({ id, name }) => ({ id, name })), split: partsOf(summary, several.id) },
+			splitBy: []
+		};
+	return { parts: null, splitBy: mine.filter((c) => !Object.keys(c.scores ?? {}).length).map((c) => ({ metricId: c.id, name: c.name })) };
 }
 
 /** The time field of a log whose unit is a time, or null: minutes convert into it. */
@@ -340,7 +383,7 @@ function timedField(o: OccRow & { habitId: string }, units: UnitTable) {
  * the log judged by them (putLogged): reaching the field's target finishes it, and minutes taken off below it reopen it.
  * Null when the log has no time field to add to.
  */
-export function addMinutes(occurrenceId: string, minutes: number, today?: string): (Timed & { added: number; less: boolean }) | null {
+export function addMinutes(occurrenceId: string, minutes: number, today?: string, split?: Parts): (Timed & { added: number; less: boolean; addedParts: Parts }) | null {
 	const o = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!o || !Number.isFinite(minutes)) return null;
 	const units = getUnits(accountOf(o));
@@ -349,8 +392,27 @@ export function addMinutes(occurrenceId: string, minutes: number, today?: string
 	const mine = entriesOf(o.id);
 	const before = loggedValue(mine, t.slot.taskId, t.metric.id);
 	const value = Math.max(0, Math.round((before + units.convert(minutes, TIME_BASE, t.unit)) * 1000) / 1000);
-	const done = putLogged(o, t.slot, t.metric, value, t.target, mine, minutes < 0, today);
-	return { value, target: t.target, unit: t.unit, done, less: t.metric.better === 'less', added: Math.round((value - before) * 1000) / 1000, metricId: t.metric.id, taskId: t.slot.taskId };
+	// Each part's minutes go with them, in the field's unit; a part the Choice doesn't offer (or no part, "_") stays not split.
+	const choices = choicesOf([t.slot.taskId]);
+	const at = partsAt(choices, t.slot.taskId, undefined).parts;
+	const field = at && choices.find((c) => c.id === at.metricId)!;
+	const add = field && split ? Object.fromEntries(Object.entries(split).filter(([id, n]) => at.options.some((x) => x.id === id) && Number.isFinite(n)).map(([id, n]) => [id, units.convert(n, TIME_BASE, t.unit)])) : {};
+	const order = field ? (field.choices ?? []).map((c) => c.id) : [];
+	const more = field && Object.keys(add).length ? (v: Record<string, unknown>) => withParts(v, field.id, add, order) : undefined;
+	const done = putLogged(o, t.slot, t.metric, value, t.target, mine, minutes < 0, today, more);
+	const summary = entriesOf(o.id).find((e) => e.taskId === t.slot.taskId && e.values._summary)?.values;
+	return {
+		value,
+		target: t.target,
+		unit: t.unit,
+		done,
+		less: t.metric.better === 'less',
+		added: Math.round((value - before) * 1000) / 1000,
+		metricId: t.metric.id,
+		taskId: t.slot.taskId,
+		...partsAt(choices, t.slot.taskId, summary),
+		addedParts: more ? add : {}
+	};
 }
 
 /** The time field of each log that has one (addMinutes), by Occurrence id, with what is logged in it so far. */
@@ -365,15 +427,32 @@ export function timedFor(occs: OccRow[], accountId: string): Map<string, Timed> 
 		.where(inArray(entry.occurrenceId, occs.map((o) => o.id)))
 		.orderBy(asc(entry.sortOrder))
 		.all();
+	const fields = new Map<string, NonNullable<ReturnType<typeof timeField>>>();
 	for (const o of occs) {
 		const t = timeField(slots.get(o.id) ?? []);
+		if (t && units.convertible(TIME_BASE, effectiveUnit(t.metric))) fields.set(o.id, t);
+	}
+	const choices = choicesOf([...fields.values()].map((t) => t.slot.taskId));
+	for (const o of occs) {
+		const t = fields.get(o.id);
 		if (!t) continue;
-		const unit = effectiveUnit(t.metric);
-		if (!units.convertible(TIME_BASE, unit)) continue;
-		const value = loggedValue(entries.filter((e) => e.occurrenceId === o.id), t.slot.taskId, t.metric.id);
-		out.set(o.id, { value, target: t.target, unit, done: o.status === 'done', metricId: t.metric.id, taskId: t.slot.taskId });
+		const mine = entries.filter((e) => e.occurrenceId === o.id);
+		const value = loggedValue(mine, t.slot.taskId, t.metric.id);
+		const summary = mine.find((e) => e.taskId === t.slot.taskId && e.values._summary)?.values;
+		out.set(o.id, { value, target: t.target, unit: effectiveUnit(t.metric), done: o.status === 'done', metricId: t.metric.id, taskId: t.slot.taskId, ...partsAt(choices, t.slot.taskId, summary) });
 	}
 	return out;
+}
+
+/**
+ * Let a log's Choice of one option pick several (the timer's "Split the time by"), when it is one the timer offers
+ * (Timed.splitBy). Its Task's field changes, for every habit with that Task. Gives back what the timer now reads.
+ */
+export function letSeveral(o: OccRow & { habitId: string }, accountId: string, metricId: string): Timed | null {
+	const t = timedFor([o], accountId).get(o.id);
+	if (!t?.splitBy.some((c) => c.metricId === metricId)) return null;
+	db.update(metric).set({ several: true }).where(eq(metric.id, metricId)).run();
+	return timedFor([o], accountId).get(o.id) ?? null;
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];

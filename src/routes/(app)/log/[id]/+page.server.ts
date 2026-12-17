@@ -23,6 +23,7 @@ import { emit } from '#lib/server/core/events.ts';
 import { doneOcc, leftOpen, reopenOcc, skipOcc, undoClears, writeLogNote } from '#lib/server/core/log.ts';
 import { routineDay, routineSteps, undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { contentOf, staleSave } from '#lib/server/stale.ts';
+import { splitOf } from '#lib/parts.ts';
 import { revOf } from '#lib/logrev.ts';
 import type { Level } from '#lib/engine/streak.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -80,6 +81,8 @@ export interface LogTask {
 			/** Which way is better: 'less' makes the target a most ("at most 5") and starts a lower target from it. */
 			better: 'more' | 'less' | null;
 			long: boolean;
+			/** A Choice that picks several, each with its minutes (lib/parts.ts). */
+			several: boolean;
 			starter: string;
 			prompts: string[];
 			promptOrder: 'order' | 'random';
@@ -114,13 +117,14 @@ function loadTask(id: string, kept: Set<string>) {
 			.orderBy(asc(metric.sortOrder))
 			.all()
 			.filter((m) => !m.archived || kept.has(m.id))
-			.map(({ id, name, type, unit, repeats, times, choices, prefill, step, required, quick, sameDay, better, long, starter, prompts, promptOrder }) => ({
+			.map(({ id, name, type, unit, repeats, times, choices, prefill, step, required, quick, sameDay, better, long, several, starter, prompts, promptOrder }) => ({
 				id,
 				name,
 				type,
 				unit,
 				repeats,
 				times,
+				several,
 				// Options a new log offers, and archived ones this log picked, so it reads and saves as is.
 				choices: choices ? choices.filter((o) => !o.archived || kept.has(o.id)).map((o) => ({ id: o.id, name: o.name })) : null,
 				prefill,
@@ -195,7 +199,15 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 		.all();
 
 	// Ids this log holds: Tasks, fields, and the options its Choice values are; shown even when archived since.
-	const kept = new Set(entries.flatMap((e) => [e.taskId, ...Object.keys(e.values ?? {}), ...Object.values(e.values ?? {}).filter((v): v is string => typeof v === 'string')]));
+	const kept = new Set(
+		entries.flatMap((e) => [
+			e.taskId,
+			...Object.keys(e.values ?? {}),
+			...Object.values(e.values ?? {}).filter((v): v is string => typeof v === 'string'),
+			// Each part a Choice that picks several had (lib/parts.ts).
+			...Object.values(splitOf(e.values)).flatMap((p) => Object.keys(p))
+		])
+	);
 	const positions = positionsOf({ ...o.occ, picks }, { keep: partIdsIn(entries) });
 	const placed = place(positions, entries);
 	const tasks = new Map<string, ReturnType<typeof loadTask>>();

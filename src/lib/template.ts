@@ -50,9 +50,10 @@ export const TEMPLATE_FORMAT = 'ittracks-template';
  * Version 15 adds the habit's button on Today (`logButton`), in place of `quickDone` (true reads as 'target').
  * Version 16 adds what counts as a slip on a habit to break (`slipMeans`).
  * Version 17 adds the lowest level a Slot is part of (`fromLevel`: minimum, target or stretch).
+ * Version 18 adds a Choice that picks several options in one log (`several`).
  * Older files still import; the new fields take their defaults.
  */
-export const TEMPLATE_VERSION = 17;
+export const TEMPLATE_VERSION = 18;
 
 const key = z.string().min(1).max(64);
 
@@ -90,6 +91,8 @@ const templateTask = z.object({
 				quick: z.boolean().default(true),
 				// Version 5
 				long: z.boolean().default(false),
+				// Version 18
+				several: z.boolean().default(false),
 				starter: z.string().max(2000).default(''),
 				prompts: z.array(z.string().trim().min(1).max(200)).max(100).default([]),
 				promptOrder: z.enum(['order', 'random']).default('order'),
@@ -251,7 +254,7 @@ export type TemplateChild = z.infer<typeof templateChild>;
 
 export const templateFile = z.object({
 	format: z.literal(TEMPLATE_FORMAT),
-	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17)]),
+	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18)]),
 	name: z.string().min(1).max(120),
 	/** Version 4: a view template this habit works well with (e.g. "gym"). Only ever offered, never applied by itself. */
 	view: z.string().max(32).nullable().default(null),
@@ -465,6 +468,7 @@ export function toTemplate(
 				required: m.required,
 				quick: m.quick,
 				long: m.long,
+				several: m.several,
 				starter: m.starter,
 				prompts: m.prompts,
 				promptOrder: m.promptOrder,
@@ -556,6 +560,7 @@ export function fromTemplate(
 				required: m.required,
 				quick: m.quick,
 				long: m.long,
+				several: m.several,
 				starter: m.starter,
 				prompts: m.prompts,
 				promptOrder: m.promptOrder,

@@ -491,7 +491,7 @@
 	}
 
 	const metricWords = (m: MetricForm) =>
-		`${m.name || 'A field'}: ${typeLabels[m.type].replace(/ \(.*/, '').toLowerCase()}${m.unit ? ` in ${m.unit}` : ''}${m.repeats ? `, each ${t.rowOne}` : ''}`;
+		`${m.name || 'A field'}: ${typeLabels[m.type].replace(/ \(.*/, '').toLowerCase()}${m.unit ? ` in ${m.unit}` : ''}${m.type === 'choice' && m.several && !m.repeats ? ' of several' : ''}${m.repeats ? `, each ${t.rowOne}` : ''}`;
 	const say = (f: TaskForm): Record<string, string> => ({
 		name: f.name,
 		fields: f.metrics.length ? W.sentence(f.metrics.map(metricWords).join('. ')) : 'Nothing to fill in: you tick it off.',
@@ -880,6 +880,11 @@
 					{#if scored(m)}
 						<label style="color: var(--ink)"
 							><input type="checkbox" checked={m.better === 'less'} onchange={(e) => (m.better = e.currentTarget.checked ? 'less' : null)} /> Less is better: a lower number is the better day in Stats</label
+						>
+					{/if}
+					{#if !m.repeats}
+						<label style="color: var(--ink)"
+							><input type="checkbox" bind:checked={m.several} /> Can pick several, each with its own minutes: the focus timer shows them as parts to time</label
 						>
 					{/if}
 				{/if}

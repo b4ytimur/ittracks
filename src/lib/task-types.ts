@@ -32,6 +32,8 @@ export const taskTypeSchema = z.object({
 					.optional(),
 				/** A Text field with several lines, what it starts with, and its prompts. */
 				long: z.boolean().optional(),
+				/** A Choice that picks several options in one log. */
+				several: z.boolean().optional(),
 				starter: z.string().max(2000).optional(),
 				prompts: z.array(z.string().trim().min(1).max(200)).max(100).optional(),
 				promptOrder: z.enum(['order', 'random']).optional(),
@@ -82,6 +84,7 @@ export function metricsFromType(t: TaskType, units: UnitTable, newId: () => stri
 			better: m.better ?? null,
 			sameDay: m.sameDay ?? sameDayFor({ name: m.name, unit }),
 			long: m.long ?? false,
+			several: m.several ?? false,
 			starter: m.starter ?? '',
 			prompts: m.prompts ? [...m.prompts] : [],
 			promptOrder: m.promptOrder ?? ('order' as const),
@@ -108,6 +111,7 @@ type FieldsOf = {
 		choices: { id: string; name: string }[];
 		scores: Record<string, number>;
 		long?: boolean;
+		several?: boolean;
 		starter?: string;
 		prompts?: string[];
 		promptOrder?: 'order' | 'random';
@@ -144,6 +148,7 @@ export function typeFromTask(name: string, f: FieldsOf): Omit<TaskType, 'key' | 
 				...(m.sameDay === 'replace' ? { sameDay: 'replace' as const } : {}),
 				...(choices.length ? { choices: choices.map((c) => ({ name: c.name.trim(), ...(typeof m.scores[c.id] === 'number' ? { score: m.scores[c.id] } : {}) })) } : {}),
 				...(text ? { long: true } : {}),
+				...(m.type === 'choice' && m.several ? { several: true } : {}),
 				...(text && m.starter ? { starter: m.starter } : {}),
 				...(text && m.prompts?.length ? { prompts: [...m.prompts], promptOrder: m.promptOrder ?? 'order' } : {}),
 				...(m.prefill && m.prefill !== usual ? { prefill: m.prefill } : {}),
