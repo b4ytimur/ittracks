@@ -5,8 +5,9 @@ import { BAND_COOKIE, readFace } from '#lib/echo.ts';
 import type { LayoutServerLoad } from './$types';
 import { lockable } from '#lib/server/withhold.ts';
 import { hasPasscode, passwordCanReset } from '#lib/server/private-lock.ts';
-import { FOCUS_COOKIE, partName, readFocusCookie } from '#lib/focus/clock.ts';
-import { scrambleOf } from '#lib/private/scramble.ts';
+import { busy, DEVICE_COOKIE, FOCUS_COOKIE, readFocusCookie, type Held, type Kind } from '#lib/focus/clock.ts';
+import { lockedAim, readFocusClock } from '#lib/server/focus-clock.ts';
+import type { Cookies } from '@sveltejs/kit';
 
 /**
  * What every page says of private habits (the hint line under its title, TitleLine): whether the account has a passcode,
@@ -26,18 +27,30 @@ function privacyFor(locals: App.Locals) {
 }
 
 /**
- * The focus timer as the cookie keeps it, so the tab on the bar is drawn as it is from the first paint (FocusTab): its
- * clock without the habit, the habit's name (a private one's scramble) and the time it was read at.
+ * The focus timer as it is now, so the tab on the bar is drawn right from the first paint (FocusTab) and the browser
+ * starts from it (focus.svelte.ts keepFocus): the newer of the clock this browser keeps in its cookie and the one kept
+ * for every device (server/focus-clock.ts). `away`: the kind of device it runs on, when that isn't this one.
  */
-function focusFace(raw: string | undefined, account: string) {
-	const c = readFocusCookie(raw, account);
-	if (!c) return null;
-	const part = c.aim?.private ? null : partName(c);
-	const name = c.aim ? `${c.aim.private || !c.aim.name ? scrambleOf(c.aim.habitId) : c.aim.name}${part ? ` · ${part}` : ''}` : null;
-	return { clock: { ...c, aim: null }, name, now: Date.now() };
+function focusNow(locals: App.Locals, cookies: Cookies): { held: Held | null; away: Kind | null; now: number } {
+	const id = locals.account!.id;
+	const here = cookies.get(DEVICE_COOKIE) ?? '';
+	const mine = readFocusCookie(cookies.get(FOCUS_COOKIE), id);
+	const all = readFocusClock(id, locals.privacy?.all ?? new Set());
+	const now = Date.now();
+	const locked = locals.privacy?.locked ?? new Set<string>();
+	const newer = all && (!mine || all.at > mine.at);
+	// This browser's own, newer than any other device's change: the kind is this device's, which the browser knows.
+	const held = newer ? all : mine && { clock: mine.clock, device: here, kind: 'computer' as const, at: mine.at };
+	const habit = held?.clock?.aim?.habitId;
+	if (habit) KEEP.set(locals, new Set([habit]));
+	return { held: lockedAim(held, locked), away: newer && all.device !== here && busy(all.clock) ? all.kind : null, now };
 }
 
-export const load: LayoutServerLoad = lockable(({ locals, cookies }) => {
+/** The habit the timer is for, by request: its aim stays on the layout's answer while private habits are hidden, marked locked. */
+const KEEP = new WeakMap<App.Locals, ReadonlySet<string>>();
+const focusKeep = ({ locals }: { locals: App.Locals }): ReadonlySet<string> => KEEP.get(locals) ?? new Set();
+
+export const load: LayoutServerLoad = lockable(({ locals, cookies }: Parameters<LayoutServerLoad>[0]) => {
 	if (!locals.account) redirect(303, accountCount() === 0 ? '/setup' : '/login');
 	// A quick-log link opened with a key shows its answer without the app around it.
 	const id = locals.account.id;
@@ -54,6 +67,6 @@ export const load: LayoutServerLoad = lockable(({ locals, cookies }) => {
 		quiet: locals.quiet ?? false,
 		band: readFace(cookies.get(BAND_COOKIE), id, Date.now()),
 		privacy: privacyFor(locals),
-		focus: locals.actor?.source === 'link' ? null : focusFace(cookies.get(FOCUS_COOKIE), id)
+		focus: locals.actor?.source === 'link' ? null : focusNow(locals, cookies)
 	};
-});
+}, { keep: focusKeep });

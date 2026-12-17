@@ -785,3 +785,18 @@ export const savedTemplate = sqliteTable(
 	},
 	(t) => [index('saved_template_account_idx').on(t.accountId, t.createdAt)]
 );
+
+/**
+ * The focus timer's clock, one for each account (src/lib/focus/clock.ts Held), so every device draws the same one from
+ * the first paint: the clock as its device keeps it (a private habit's names left out), the device it runs on and what
+ * kind it is ("On your phone"), and when it last changed there. Null: nothing on it. Never synced.
+ */
+export const focusClock = sqliteTable('focus_clock', {
+	accountId: text('account_id')
+		.primaryKey()
+		.references(() => account.id, { onDelete: 'cascade' }),
+	clock: text('clock', { mode: 'json' }).$type<unknown>(),
+	device: text('device').notNull(),
+	kind: text('kind').notNull(),
+	at: integer('at').notNull()
+});

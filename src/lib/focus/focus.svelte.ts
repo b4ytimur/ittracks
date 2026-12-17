@@ -1,7 +1,11 @@
 // The focus timer in the browser: one clock per person (clock.ts), kept in this browser for the account and shared by its
-// tabs, with a cookie so the server draws the tab on the bar as it is (FocusTab). The minutes a step logs are sent to
-// Today's ?/focus action from whatever page is open, and the band says what was added, with Undo. Offline they wait in
-// the outbox like a +1: each log has its own id, so it counts once however often it is sent.
+// tabs, with a cookie so the server draws the tab on the bar as it is (FocusTab), and kept on the server for every device
+// (server/focus-clock.ts): each change here goes there, and an open page follows the changes made on another device. The
+// device that changed it last runs it: it logs each round as it ends, keeps its screen awake and chimes when a break is
+// over; another device says where it runs, and logs a round only once that device has been away for a while (AWAY_MS).
+// The minutes a step logs are sent to Today's ?/focus action from whatever page is open, and the band says what was
+// added, with Undo. Offline they wait in the outbox like a +1: each log has its own id, so it counts once however often
+// it is sent.
 import { browser } from '$app/env';
 import { invalidateAll } from '$app/navigation';
 import { untrack } from 'svelte';
@@ -14,9 +18,17 @@ import { halves } from '#lib/parts.ts';
 
 /**
  * `clock`: this tab's copy, null until it has read the kept one (`read`); until then the tab on the bar draws what the
- * server read from the cookie. `open`: the full screen. `now`: the time it was last drawn at, moving while a clock runs.
+ * server read. `open`: the full screen. `now`: the time it was last drawn at, moving while a clock runs. `at`: when the
+ * clock last changed, here or on another device (a newer change wins). `on`: the device it runs on.
  */
-export const focus = $state<{ clock: C.Clock | null; read: boolean; open: boolean; now: number }>({ clock: null, read: false, open: false, now: 0 });
+export const focus = $state<{ clock: C.Clock | null; read: boolean; open: boolean; now: number; at: number; on: { device: string; kind: C.Kind } }>({
+	clock: null,
+	read: false,
+	open: false,
+	now: 0,
+	at: 0,
+	on: { device: '', kind: 'computer' }
+});
 
 /** What Today's ?/focus answers: the log's time field as it is now, and its version (logrev.ts) for a log page open on it. */
 export interface Logged {
@@ -42,23 +54,110 @@ const SHARED = 'ittracks-focus';
 let KEY = SHARED;
 let ACCOUNT = '';
 const newId = () => crypto.randomUUID();
+/** This browser, as the server knows it (DEVICE_COOKIE), and what kind of device it is. */
+let DEVICE = '';
+let KIND: C.Kind = 'computer';
+const API = '/api/focus/clock';
+
+/** This browser's id for the timer, made once and kept in the cookie the server reads. */
+function deviceId(): string {
+	const m = document.cookie.match(new RegExp(`(?:^|; )${C.DEVICE_COOKIE}=([\\w-]{8,64})(?:;|$)`));
+	const id = m?.[1] ?? newId();
+	document.cookie = `${C.DEVICE_COOKIE}=${id}; path=/; max-age=34560000; samesite=lax`;
+	return id;
+}
+/** A phone or a tablet by its touch screen's size; anything with a mouse is a computer. */
+function kindOf(): C.Kind {
+	if (!matchMedia('(pointer: coarse)').matches) return 'computer';
+	return Math.min(screen.width, screen.height) < 600 ? 'phone' : 'tablet';
+}
+/** What kind of device this is. */
+export const myKind = () => KIND;
+/** The clock runs on this device (or nothing has run anywhere yet). */
+const here = () => !focus.on.device || focus.on.device === DEVICE;
+/** The kind of device the clock runs on while it is under way there and not here: "On your phone". */
+export const awayKind = (): C.Kind | null => (!here() && C.busy(focus.clock) ? focus.on.kind : null);
 
 /** A habit's name as the timer shows it: a private one's scramble while private habits are hidden. */
 export const nameOf = (aim: C.Aim | null, shown = privateNow.shown) => (!aim ? 'Just time' : aim.private && (!shown || !aim.name) ? scrambleOf(aim.habitId) : aim.name);
 
-function write(c: C.Clock | null) {
+/**
+ * A change to the clock, kept here and sent to every device. `own`: a press here, so the clock runs here from now on;
+ * a round that logs itself or what a log came back with leaves it where it runs.
+ */
+function write(c: C.Clock | null, own = true) {
 	focus.clock = c;
-	const keep = C.worthKeeping(c) ? C.kept(c) : null;
+	// Newer than anything this tab has seen, whatever this device's clock says.
+	focus.at = Math.max(Date.now(), focus.at + 1);
+	if (own) focus.on = { device: DEVICE, kind: KIND };
+	const h = heldNow();
+	store(h);
+	void push(h);
+}
+
+/** The clock as it may leave this tab (a private habit's names stay behind), where it runs and when it changed. */
+const heldNow = (): C.Held => ({ clock: C.worthKeeping(focus.clock) ? C.kept(focus.clock) : null, device: focus.on.device || DEVICE, kind: focus.on.kind, at: focus.at });
+
+/** Kept in this browser for its other tabs, and in the cookie so a reload draws it from the first paint. */
+function store(h: C.Held) {
 	try {
-		if (keep) localStorage.setItem(KEY, JSON.stringify(keep));
-		else localStorage.removeItem(KEY);
+		localStorage.setItem(KEY, JSON.stringify(h));
 	} catch {
 		/* storage blocked: it runs until the page closes */
 	}
-	document.cookie = keep
-		? `${C.FOCUS_COOKIE}=${encodeURIComponent(JSON.stringify({ u: ACCOUNT, c: C.cookieClock(keep) }))}; path=/; max-age=2592000; samesite=lax`
-		: `${C.FOCUS_COOKIE}=; path=/; max-age=0; samesite=lax`;
+	document.cookie = `${C.FOCUS_COOKIE}=${encodeURIComponent(JSON.stringify({ u: ACCOUNT, c: h.clock && C.cookieClock(h.clock), t: h.at }))}; path=/; max-age=2592000; samesite=lax`;
 }
+
+/** Send a change to the server for every device. One older than the server's is turned away with the server's. */
+async function push(h: C.Held) {
+	if (!ACCOUNT) return;
+	try {
+		const r = await fetch(API, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(h), keepalive: true });
+		if (r.status === 409) take(((await r.json()) as { held?: unknown }).held);
+	} catch {
+		/* offline: sent again when this page next looks at the server's (pull) */
+	}
+}
+
+/** Look at the server's clock: a newer one is taken; an older one gets this one (a change made offline). */
+async function pull(): Promise<void> {
+	if (!ACCOUNT) return;
+	try {
+		const r = await fetch(API);
+		if (!r.ok) return;
+		const raw = ((await r.json()) as { held?: unknown }).held;
+		const h = raw ? C.readHeld(raw) : null;
+		if (h && h.at > focus.at) take(h);
+		else if (focus.at > 0 && (!h || h.at < focus.at)) void push(heldNow());
+	} catch {
+		/* offline: as it was */
+	}
+}
+
+/**
+ * A clock another device changed, newer than this tab's: it is the clock now, in every tab of this browser. Minutes
+ * that device logged show on Today.
+ */
+function take(raw: unknown) {
+	const h = C.readHeld(raw);
+	if (!h || h.at <= focus.at) return;
+	const before = focus.clock?.aim;
+	hold(h);
+	store(heldNow());
+	const after = focus.clock?.aim;
+	if (after && (before?.occurrence !== after.occurrence || before.value !== after.value) && location.pathname === '/') void invalidateAll();
+}
+
+/** A kept clock as this tab's: from this browser's store, the layout or the server. */
+function hold(h: C.Held) {
+	adopt(h.clock);
+	focus.at = h.at;
+	const device = h.device || DEVICE;
+	focus.on = { device, kind: device === DEVICE ? KIND : h.kind };
+}
+
+/** The layout's clock (read on the server) once more, after it loads again: taken if it is newer. */
+export const offerFocus = (h: C.Held | null) => void (h && focus.read && take(h));
 
 /** A clock another tab kept: a private habit's name and its parts' names, which never leave a tab, stay if it is the same habit. */
 function adopt(c: C.Clock | null) {
@@ -69,21 +168,89 @@ function adopt(c: C.Clock | null) {
 	focus.clock = { ...c, aim: { ...c.aim, name: mine.name, ...(parts ? { parts } : {}) } };
 }
 
-function readKept(): C.Clock | null {
+/** The clock this browser keeps for the account (one kept before there was a server's reads as changed long ago). */
+function readKept(): C.Held | null {
 	try {
-		return C.readClock(JSON.parse(localStorage.getItem(KEY) ?? 'null'));
+		const raw: unknown = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+		const h = C.readHeld(raw);
+		if (h) return h;
+		const clock = C.readClock(raw);
+		return clock ? { clock, device: DEVICE, kind: KIND, at: 0 } : null;
 	} catch {
 		return null;
 	}
 }
 
-/** Move the clock on to now: a round that ran out logs itself (clock.ts settle). */
+/** Back on the page: nothing logs until it has looked at the server's clock, which another device may have moved on. */
+let waiting = false;
+/** The end of a phase this tab has already looked again at the server for. */
+let lookedFor = 0;
+
+/**
+ * Move the clock on to now: a round that ran out logs itself (clock.ts settle), on the device it runs on. Another device
+ * looks at the server's once the phase has ended, and logs the round itself only once AWAY_MS has gone by.
+ */
 function tick() {
 	const c = focus.clock;
 	focus.now = Date.now();
-	if (c?.status !== 'running') return;
+	title();
+	if (c?.status !== 'running' || waiting) return;
+	const end = C.endOf(c);
+	if (!here()) {
+		if (focus.now >= end + 3000 && lookedFor !== end) {
+			lookedFor = end;
+			void pull();
+		}
+		if (focus.now < end + C.AWAY_MS) return;
+	}
 	const s = C.settle(c, focus.now);
-	if (s.clock !== c) apply(s);
+	if (s.clock === c) return;
+	// A break that ran out just now, on the device the clock runs on, with a page open: a soft chime.
+	const over = c.phase !== 'focus' && s.clock.status === 'ready' && here() && focus.now - end < 90_000;
+	apply(s, false);
+	if (over) chime();
+}
+
+// ----- The page's title while a round or a break runs: "18:42 · ittracks", never a habit's name -----
+
+let ownTitle = '';
+let ourTitle = '';
+function title() {
+	const words = C.faceWords(focus.clock, focus.now);
+	const now = document.title;
+	if (now !== ourTitle) ownTitle = now;
+	ourTitle = words ? `${words} · ittracks` : ownTitle;
+	if (now !== ourTitle) document.title = ourTitle;
+}
+
+// ----- The chime: a soft two notes, once the browser lets the page play sound (after a press) -----
+
+let audio: AudioContext | null = null;
+function hearing() {
+	try {
+		audio ??= new AudioContext();
+		if (audio.state === 'suspended') void audio.resume();
+	} catch {
+		/* no sound here */
+	}
+}
+function chime() {
+	const a = audio;
+	if (!a || a.state !== 'running') return;
+	const t = a.currentTime;
+	[659.25, 880].forEach((f, i) => {
+		const o = a.createOscillator();
+		const g = a.createGain();
+		const from = t + i * 0.22;
+		o.type = 'sine';
+		o.frequency.value = f;
+		g.gain.setValueAtTime(0, from);
+		g.gain.linearRampToValueAtTime(0.1, from + 0.03);
+		g.gain.exponentialRampToValueAtTime(0.0001, from + 1.4);
+		o.connect(g).connect(a.destination);
+		o.start(from);
+		o.stop(from + 1.5);
+	});
 }
 
 /**
@@ -91,41 +258,72 @@ function tick() {
  * account is known (the app's layout); gives back what stops it. Untracked: the effect that calls it depends on the
  * account alone, not on the clock it reads and writes.
  */
-export function keepFocus(account: string) {
+export function keepFocus(account: string, server: C.Held | null = null) {
 	if (!browser) return () => {};
 	KEY = `${SHARED}:${account}`;
 	ACCOUNT = account;
+	DEVICE = deviceId();
+	KIND = kindOf();
 	untrack(() => {
-		adopt(readKept());
+		// The newer of this browser's and the one the layout read on the server.
+		const mine = readKept();
+		const first = server && (!mine || server.at > mine.at) ? server : mine;
+		focus.on = { device: DEVICE, kind: KIND };
+		if (first) hold(first);
+		if (first && first === server) store(heldNow());
 		focus.read = true;
 		tick();
 	});
 	const other = (e: StorageEvent) => {
-		if (e.key === KEY) adopt(readKept());
+		const h = e.key === KEY && readKept();
+		if (h) hold(h);
 	};
-	const back = () => document.visibilityState === 'visible' && tick();
+	const back = async () => {
+		if (document.visibilityState !== 'visible') return;
+		waiting = true;
+		await Promise.race([pull(), new Promise((r) => setTimeout(r, 1500))]);
+		waiting = false;
+		tick();
+	};
+	const look = () => document.visibilityState === 'visible' && void pull();
+	// A press readies the chime while a clock is under way (a browser plays sound only after one).
+	const press = () => C.busy(focus.clock) && hearing();
 	addEventListener('storage', other);
 	document.addEventListener('visibilitychange', back);
+	addEventListener('online', look);
+	addEventListener('pointerdown', press, true);
+	addEventListener('keydown', press, true);
 	const t = setInterval(tick, 250);
+	const p = setInterval(look, 15_000);
 	return () => {
 		removeEventListener('storage', other);
 		document.removeEventListener('visibilitychange', back);
+		removeEventListener('online', look);
+		removeEventListener('pointerdown', press, true);
+		removeEventListener('keydown', press, true);
 		clearInterval(t);
+		clearInterval(p);
+		if (ourTitle && document.title === ourTitle) document.title = ownTitle;
+		ourTitle = '';
 	};
 }
 
-function apply(s: C.Step) {
-	write(s.clock);
+function apply(s: C.Step, own: boolean) {
+	write(s.clock, own);
 	for (const l of s.logs) void deliver(l);
 }
 
-/** A change at this moment, from the clock as it stands now (a round that ran out meanwhile logs first). */
+/**
+ * A press at this moment, from the clock as it stands now (a round that ran out meanwhile logs first). The clock runs
+ * on this device from now on.
+ */
 function step(change: (c: C.Clock, now: number) => C.Step) {
 	const now = Date.now();
 	focus.now = now;
+	hearing();
 	const first = C.settle(focus.clock ?? C.fresh(), now);
 	const next = change(first.clock, now);
-	apply({ clock: next.clock, logs: [...first.logs, ...next.logs] });
+	apply({ clock: next.clock, logs: [...first.logs, ...next.logs] }, true);
 }
 
 /** Each part's share of a log, by option id, without the time no part had. */
@@ -140,11 +338,13 @@ function partsSaid(l: C.Log): string {
 	});
 	return named.length ? `: ${named.join(', ')}` : '';
 }
-const said = (l: C.Log, name: string) => `Added ${l.minutes} min to ${name}${partsSaid(l)}.`;
+/** A round that ran out while no page was open: the band says so first. */
+const away = (l: C.Log) => (l.end !== undefined && Date.now() - l.end > C.AWAY_SAID ? 'A round ended while you were away. ' : '');
+const said = (l: C.Log, name: string) => `${away(l)}Added ${l.minutes} min to ${name}${partsSaid(l)}.`;
 
 /** Send minutes to their log and say so in the band, with Undo (or say why not, with Try again). */
 async function deliver(l: C.Log): Promise<void> {
-	if (!l.aim) return void showToast(`Timed ${l.minutes} min.`);
+	if (!l.aim) return void showToast(`${away(l)}Timed ${l.minutes} min.`);
 	const aim = l.aim;
 	const name = nameOf(aim);
 	const split = partsOfLog(l);
@@ -167,7 +367,7 @@ async function deliver(l: C.Log): Promise<void> {
 
 /** What the server holds now: the clock knows the habit's total, and a page open on the log is told. */
 function known(f: Logged) {
-	if (focus.clock) write(C.known(focus.clock, f.occurrence, f.value, f.parts ? named(f.parts) : f.parts));
+	if (focus.clock) write(C.known(focus.clock, f.occurrence, f.value, f.parts ? named(f.parts) : f.parts), false);
 	window.dispatchEvent(new CustomEvent<Logged>(LOGGED_EVENT, { detail: f }));
 	if (location.pathname === '/') void invalidateAll();
 }
@@ -184,7 +384,7 @@ function undoOf(l: C.Log, f: Logged): Replayable {
 		if (!r.ok) return r.error ?? false;
 		if (r.data?.focus) known(r.data.focus);
 		const c = focus.clock;
-		if (c && c.op === l.op && c.phase !== 'focus') write({ ...c, kept: false });
+		if (c && c.op === l.op && c.phase !== 'focus') write({ ...c, kept: false }, false);
 		return true;
 	};
 	return Object.assign(run, { replay: [{ action: '/?/focus' as const, fields }] });
@@ -201,6 +401,11 @@ export const switchMode = () => step((c, now) => C.switchMode(c, now));
 export const pickAim = (aim: C.Aim | null) => step((c, now) => C.pick(c, aim, now, newId));
 /** A part's tile (clock.ts pickPart). */
 export const pickPart = (id: string) => step((c, now) => C.pickPart(c, id, now, newId));
+/** The count up's question (clock.ts stillThere): yes, still here; or stop where it asked. */
+export const stillHere = () => step((c, now) => C.stillHere(c, now));
+export const stopAtAsk = () => step((c, now) => C.stopAtAsk(c, now));
+/** Run the clock on this device: it logs the rounds here from now on. */
+export const moveHere = () => focus.clock && write(focus.clock, true);
 
 /**
  * Parts a server answer names: a private habit's answer comes without names while private habits are hidden (withheld
@@ -227,7 +432,7 @@ export async function splitTime(metricId: string): Promise<boolean> {
 	const p = r.data?.parts;
 	const c = focus.clock;
 	if (!p || !c?.aim || c.aim.occurrence !== p.occurrence) return false;
-	write({ ...c, aim: { ...c.aim, parts: p.parts, splitBy: p.splitBy } });
+	write({ ...c, aim: { ...c.aim, parts: p.parts, splitBy: p.splitBy } }, false);
 	showToast(`${by.name} can take several parts now. Tap the one you are on.`);
 	return true;
 }
@@ -261,7 +466,7 @@ export function throwAway() {
  */
 export function focusOn(aim: C.Aim) {
 	const c = focus.clock;
-	if (c?.aim?.occurrence === aim.occurrence) write({ ...c, aim: { ...c.aim, ...aim } });
+	if (c?.aim?.occurrence === aim.occurrence) write({ ...c, aim: { ...c.aim, ...aim } }, false);
 	else pickAim(aim);
 	focus.open = true;
 }
@@ -269,7 +474,7 @@ export const openFocus = () => void (focus.open = true);
 export const closeFocus = () => void (focus.open = false);
 
 /** The lengths of a focus round, a break and a long break, and the rounds before a long one; kept with the clock. */
-export const setLengths = (lengths: C.Lengths) => write({ ...(focus.clock ?? C.fresh()), lengths });
+export const setLengths = (lengths: C.Lengths) => write({ ...(focus.clock ?? C.fresh()), lengths }, false);
 
 /** Today's habits that take minutes, for the picker (/api/focus). Private ones are known by `privateIds` while shown. */
 export async function aimsToday(privateIds: string[]): Promise<(C.Aim & { done: boolean })[] | null> {

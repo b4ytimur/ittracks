@@ -1,5 +1,41 @@
 import { describe, expect, it } from 'vitest';
-import { cookieClock, elapsed, face, fresh, kept, left, minutesOf, notSplit, partMinutes, partName, pause, pick, pickPart, readClock, roundNo, settle, skipBreak, start, stop, switchMode, throwAway, toBreak, unthrow, type Aim, type Clock } from './clock';
+import {
+	AWAY_MS,
+	cookieClock,
+	deviceWords,
+	elapsed,
+	endOf,
+	face,
+	faceWords,
+	fresh,
+	kept,
+	left,
+	minutesOf,
+	notSplit,
+	partMinutes,
+	partName,
+	pause,
+	pick,
+	pickPart,
+	readClock,
+	readFocusCookie,
+	readHeld,
+	roundNo,
+	settle,
+	skipBreak,
+	start,
+	STILL,
+	stillHere,
+	stillThere,
+	stop,
+	stopAtAsk,
+	switchMode,
+	throwAway,
+	toBreak,
+	unthrow,
+	type Aim,
+	type Clock
+} from './clock';
 
 const MIN = 60_000;
 const aim = (name: string, occurrence = name): Aim => ({ habitId: `h-${name}`, occurrence, date: '2026-12-17', name, private: false, value: 0, target: 30, unit: 'min' });
@@ -15,7 +51,7 @@ describe('a round', () => {
 		expect(left(c, T0 + 10 * MIN) / 60).toBe(15);
 		expect(settle(c, T0 + 24 * MIN).logs).toEqual([]);
 		const s = settle(c, T0 + 26 * MIN);
-		expect(s.logs).toEqual([{ aim: c.aim, minutes: 25, op: c.op, why: 'round' }]);
+		expect(s.logs).toEqual([{ aim: c.aim, minutes: 25, op: c.op, why: 'round', end: T0 + 25 * MIN }]);
 		expect(s.clock).toMatchObject({ phase: 'break', status: 'running', done: 1, kept: true, start: T0 + 25 * MIN });
 		expect(left(s.clock, T0 + 26 * MIN) / 60).toBe(4);
 	});
@@ -154,7 +190,7 @@ describe('parts', () => {
 		c = pickPart(c, 'vocab', T0 + 10.5 * MIN, id).clock;
 		expect(c).toMatchObject({ status: 'running', part: 'vocab', partFrom: 630, split: { anki: 630 } });
 		const s = settle(c, T0 + 25 * MIN);
-		expect(s.logs).toEqual([{ aim: c.aim, minutes: 25, op: c.op, why: 'round', split: { anki: 10.5, vocab: 14.5 } }]);
+		expect(s.logs).toEqual([{ aim: c.aim, minutes: 25, op: c.op, why: 'round', end: T0 + 25 * MIN, split: { anki: 10.5, vocab: 14.5 } }]);
 		// The break goes on with the part as the next one, and the round after starts on it, with nothing carried over.
 		expect(s.clock).toMatchObject({ phase: 'break', part: 'vocab', split: {}, partFrom: 0 });
 		expect(skipBreak(s.clock, T0 + 27 * MIN, id).clock).toMatchObject({ phase: 'focus', status: 'running', part: 'vocab', split: {}, partFrom: 0 });
@@ -224,5 +260,58 @@ describe('parts', () => {
 		const small = cookieClock(c);
 		expect(small.aim?.parts).toMatchObject({ options: [{ id: 'vocab', name: 'Vocabulary' }], split: {} });
 		expect(readClock({ ...c, part: 'gone' })?.part).toBeNull();
+	});
+});
+
+describe('away and elsewhere', () => {
+	it('marks a round that ran out with when it ended, so one that ended with no page open says so', () => {
+		const c = running();
+		expect(endOf(c)).toBe(T0 + 25 * MIN);
+		const s = settle(c, T0 + 40 * MIN);
+		expect(s.logs).toEqual([expect.objectContaining({ minutes: 25, why: 'round', end: T0 + 25 * MIN })]);
+		// Only one round can: its break ran out too, and waits.
+		expect(s.clock.status).toBe('ready');
+		expect(stop(c, T0 + 10 * MIN).logs[0].end).toBeUndefined();
+		expect(AWAY_MS).toBeGreaterThan(60_000);
+	});
+	it('says the clock in words for the tab and the title, never the habit', () => {
+		const c = running();
+		expect(faceWords(c, T0 + 6 * MIN + 18_000)).toBe('18:42');
+		expect(faceWords(pause(c, T0 + 6 * MIN + 18_000).clock, T0 + 9 * MIN)).toBe('Paused 18:42');
+		expect(faceWords(toBreak(c, T0 + 10 * MIN).clock, T0 + 10 * MIN + 30_000)).toBe('Break 4:30');
+		expect(faceWords(fresh(), T0)).toBe('');
+		expect(faceWords(settle(c, T0 + 31 * MIN).clock, T0 + 31 * MIN)).toBe('');
+	});
+	it('asks a count up after three hours whether you are still there, and again as long after a yes', () => {
+		const up = start(switchMode(fresh(undefined, aim('Reading')), T0).clock, T0, id).clock;
+		expect(stillThere(up, T0 + STILL * 1000 - 1000)).toBe(false);
+		expect(stillThere(up, T0 + STILL * 1000)).toBe(true);
+		const yes = stillHere(up, T0 + STILL * 1000 + 60_000).clock;
+		expect(stillThere(yes, T0 + STILL * 1000 + 120_000)).toBe(false);
+		expect(stillThere(yes, T0 + 2 * STILL * 1000 + 60_000)).toBe(true);
+		// No: it stops where it asked, and logs only up to there.
+		const no = stopAtAsk(up, T0 + 5 * 3600_000);
+		expect(no.logs).toEqual([expect.objectContaining({ minutes: 180, why: 'stop' })]);
+		expect(no.clock.status).toBe('idle');
+		expect(stopAtAsk(up, T0 + 60_000).logs).toEqual([]);
+		// Rounds never ask, nor a paused count.
+		expect(stillThere(running(), T0 + STILL * 1000)).toBe(false);
+		expect(stillThere(pause(up, T0 + MIN).clock, T0 + STILL * 2000)).toBe(false);
+	});
+	it('reads a clock kept for every device, and the cookie with when it changed', () => {
+		const c = running();
+		expect(readHeld({ clock: c, device: 'd-1', kind: 'phone', at: 5 })).toMatchObject({ device: 'd-1', kind: 'phone', at: 5, clock: { op: c.op } });
+		expect(readHeld({ clock: null, device: 'd-1', kind: 'tablet', at: 5 })?.clock).toBeNull();
+		expect(readHeld({ clock: c, device: 'd-1', kind: 'toaster', at: 5 })).toBeNull();
+		expect(readHeld({ clock: { nope: 1 }, device: 'd-1', kind: 'phone', at: 5 })).toBeNull();
+		expect(readHeld(c)).toBeNull();
+		const raw = JSON.stringify({ u: 'me', c: cookieClock(c), t: 42 });
+		expect(readFocusCookie(raw, 'me')).toMatchObject({ at: 42, clock: { op: c.op } });
+		expect(readFocusCookie(JSON.stringify({ u: 'me', c: null, t: 7 }), 'me')).toEqual({ clock: null, at: 7 });
+		expect(readFocusCookie(raw, 'someone else')).toBeNull();
+	});
+	it('names the other device', () => {
+		expect(deviceWords('phone', 'computer')).toBe('your phone');
+		expect(deviceWords('computer', 'computer')).toBe('your other computer');
 	});
 });

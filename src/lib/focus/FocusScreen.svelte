@@ -3,12 +3,35 @@
 	// Over the page and under the band, which says what each round added, with Undo; the tab pill steps aside while it is
 	// open. The habit it is for is picked at the top (or Just time); the track picks Focus, Break or Long break; the big
 	// button starts, pauses and resumes; the ones under it end a round early or a break. Its ⋯ counts up instead, throws
-	// a round away, or sets the lengths.
+	// a round away, or sets the lengths. On a keyboard: Space pauses and resumes, 1 to 9 pick a part, B skips to a break,
+	// Esc closes. While a round runs on a phone or a tablet, the screen stays awake. While the clock runs on another
+	// device it says so, and any press here moves it here.
 	import { tick } from 'svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
-	import { elapsed, face, GRACE, lengthOf, minutesOf, notSplit, partMinutes, partName, roundNo, underway, unlogged, USUAL, type Aim, type Lengths } from './clock';
-	import { aimsToday, breakNow, closeFocus, focus, nameOf, pauseFocus, pickAim, pickPart, skipBreak, splitTime, startFocus, stopFocus, switchMode, throwAway, setLengths } from './focus.svelte';
+	import { deviceWords, elapsed, face, GRACE, lengthOf, minutesOf, notSplit, partMinutes, partName, roundNo, STILL, stillThere, underway, unlogged, USUAL, type Aim, type Lengths } from './clock';
+	import {
+		aimsToday,
+		awayKind,
+		breakNow,
+		closeFocus,
+		focus,
+		moveHere,
+		myKind,
+		nameOf,
+		pauseFocus,
+		pickAim,
+		pickPart,
+		skipBreak,
+		splitTime,
+		startFocus,
+		stillHere,
+		stopAtAsk,
+		stopFocus,
+		switchMode,
+		throwAway,
+		setLengths
+	} from './focus.svelte';
 	import { scrambleOf } from '#lib/private/scramble.ts';
 
 	let { shown = false, privateIds = [] }: { shown?: boolean; privateIds?: string[] } = $props();
@@ -92,11 +115,19 @@
 		return `Round ${n} of ${lengths.rounds}${part ? ` · ${part}` : parts ? ' · not split yet' : ''}${reached ? ' · target reached' : ''}`;
 	});
 	const bigLabel = $derived(status === 'running' ? 'Pause' : status === 'paused' ? 'Resume' : status === 'ready' ? `Start round ${n}` : resting ? 'Start round' : 'Start');
+	/** The device it runs on, when that isn't this one: "your phone". */
+	const away = $derived.by(() => {
+		const kind = awayKind();
+		return kind && deviceWords(kind, myKind());
+	});
+	/** Counting up for three hours: still there? No stops it where it asked. */
+	const asked = $derived(stillThere(clock, now));
+	const askedAt = $derived(clock ? face(clock.still + STILL) : '');
 	const big = () => (status === 'running' ? pauseFocus() : startFocus());
 
-	type Act = { label: string; run: () => void };
+	type Act = { label: string; run: () => void; keys?: string };
 	const acts = $derived.by((): Act[] => {
-		if (!resting && going) return [{ label: 'Stop and log', run: stopFocus }, ...(rounds ? [{ label: 'Skip to break', run: () => breakNow() }] : [])];
+		if (!resting && going) return [{ label: 'Stop and log', run: stopFocus }, ...(rounds ? [{ label: 'Skip to break', run: () => breakNow(), keys: 'B' }] : [])];
 		if (resting) return [{ label: 'Skip break', run: skipBreak }, { label: 'End session', run: stopFocus }];
 		if (status === 'ready') return [{ label: 'End session', run: stopFocus }];
 		return [];
@@ -170,14 +201,60 @@
 			(from?.isConnected ? from : document.querySelector<HTMLElement>('.focus-tab'))?.focus();
 		};
 	});
+	// ----- While a round runs on a phone or a tablet with this open, the screen stays awake -----
+	$effect(() => {
+		if (!focus.open || status !== 'running' || phase !== 'focus' || away || myKind() === 'computer' || !('wakeLock' in navigator)) return;
+		let lock: WakeLockSentinel | null = null;
+		let done = false;
+		const ask = async () => {
+			if (done || document.visibilityState !== 'visible' || (lock && !lock.released)) return;
+			try {
+				lock = await navigator.wakeLock.request('screen');
+				if (done) void lock.release();
+			} catch {
+				/* refused (low battery, a setting): the screen sleeps as usual */
+			}
+		};
+		void ask();
+		// The browser lets it go while the page is hidden: asked again when it shows.
+		const again = () => void ask();
+		document.addEventListener('visibilitychange', again);
+		return () => {
+			done = true;
+			document.removeEventListener('visibilitychange', again);
+			void lock?.release().catch(() => {});
+		};
+	});
+
+	// ----- Keys: Space pauses and resumes, 1 to 9 pick a part, B skips to a break, Esc closes -----
 	function keys(e: KeyboardEvent) {
-		if (e.key !== 'Escape' || e.defaultPrevented) return;
-		e.preventDefault();
-		if (picking) closePicker();
-		else if (setting) setting = false;
-		else if (asking) asking = null;
-		else closeFocus();
+		if (e.defaultPrevented) return;
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			if (picking) closePicker();
+			else if (setting) setting = false;
+			else if (asking) asking = null;
+			else closeFocus();
+			return;
+		}
+		if (e.altKey || e.ctrlKey || e.metaKey || picking) return;
+		const at = e.target instanceof Element ? e.target : null;
+		if (at?.closest('input, textarea, select, [contenteditable], [role="menu"]')) return;
+		if (e.key === ' ') {
+			// On a button, Space presses that button.
+			if (at?.closest('button, a')) return;
+			e.preventDefault();
+			big();
+		} else if (/^[1-9]$/.test(e.key) && tiles[Number(e.key) - 1]) {
+			e.preventDefault();
+			pickPart(tiles[Number(e.key) - 1].id);
+		} else if ((e.key === 'b' || e.key === 'B') && rounds && !resting && going) {
+			e.preventDefault();
+			breakNow();
+		}
 	}
+	/** The keys, said under it where there is a keyboard. */
+	const keysSaid = $derived(['Space pauses', ...(tiles.length ? [`1–${Math.min(9, tiles.length)} pick a part`] : []), ...(rounds ? ['B skips to a break'] : []), 'Esc closes'].join(' · '));
 </script>
 
 {#if focus.open}
@@ -196,6 +273,9 @@
 		</div>
 
 		<div class="focus-body">
+			{#if away}
+				<p class="focus-away">On {away}: its rounds log there. <button type="button" class="link" onclick={moveHere}>Run it here</button></p>
+			{/if}
 			{#if rounds}
 				<Segmented label="Phase" options={phases} value={phase} onchange={toPhase} />
 			{:else}
@@ -204,14 +284,24 @@
 			<p class="focus-clock num" class:rest={resting} class:held={status === 'paused' || status === 'ready'} role="timer" aria-label={clockSay}>{clockText}</p>
 			<progress class="focus-bar" class:rest={resting} max="1000" value={Math.round(share * 1000)} aria-hidden="true"></progress>
 			<p class="focus-sub" aria-live="polite">{sub}</p>
-			<button type="button" class="primary focus-go" onclick={big}>{bigLabel}</button>
+			{#if asked}
+				<div class="focus-ask-split" role="group" aria-labelledby="focus-still-q">
+					<p id="focus-still-q"><b>Still there?</b></p>
+					<p class="meta">It has counted up for {Math.floor(((clock?.still ?? 0) + STILL) / 3600)} hours. If you left, stop it where it asked and only that time logs.</p>
+					<div class="focus-ask-acts">
+						<button type="button" class="quiet" onclick={stopAtAsk}>Stop at {askedAt}</button>
+						<button type="button" class="primary" onclick={stillHere}>Still here</button>
+					</div>
+				</div>
+			{/if}
+			<button type="button" class="primary focus-go" aria-keyshortcuts="Space" onclick={big}>{bigLabel}</button>
 			<div class="focus-acts">
-				{#each acts as a (a.label)}<button type="button" onclick={a.run}>{a.label}</button>{/each}
+				{#each acts as a (a.label)}<button type="button" aria-keyshortcuts={a.keys} onclick={a.run}>{a.label}</button>{/each}
 			</div>
 			{#if tiles.length}
 				<div class="focus-parts" role="group" aria-label="What you are on">
-					{#each tiles as t (t.id)}
-						<button type="button" class="focus-part {t.state}" aria-pressed={t.on} aria-label={t.say} onclick={() => pickPart(t.id)}
+					{#each tiles as t, i (t.id)}
+						<button type="button" class="focus-part {t.state}" aria-pressed={t.on} aria-label={t.say} aria-keyshortcuts={i < 9 ? String(i + 1) : undefined} onclick={() => pickPart(t.id)}
 							><span class="focus-part-go" aria-hidden="true"
 								>{#if t.run}<svg width="12" height="12" viewBox="0 0 16 16"><rect x="3.5" y="3" width="3" height="10" rx="1" fill="currentColor" /><rect x="9.5" y="3" width="3" height="10" rx="1" fill="currentColor" /></svg
 									>{:else}<svg width="12" height="12" viewBox="0 0 16 16"><path d="M5 3v10l8-5z" fill="currentColor" /></svg>{/if}</span
@@ -243,6 +333,7 @@
 					<button type="button" class="quiet" onclick={() => (setting = false)}>Done</button>
 				</fieldset>
 			{/if}
+			<p class="meta focus-keys" aria-hidden="true">{keysSaid}</p>
 		</div>
 
 		{#if picking}
@@ -480,6 +571,23 @@
 	.focus-unsplit > b {
 		color: var(--ink);
 		font-weight: 600;
+	}
+	/* Where the clock runs, when that is another device: a line over the track, its button in the line. */
+	.focus-away {
+		margin: 0;
+		color: var(--ink-muted);
+		font-size: var(--font-size-meta);
+		text-align: center;
+	}
+	/* The keys, only where there is a keyboard and a pointer that hovers. */
+	.focus-keys {
+		margin: 0;
+		text-align: center;
+	}
+	@media (hover: none), (pointer: coarse) {
+		.focus-keys {
+			display: none;
+		}
 	}
 	.focus-ask-split {
 		display: flex;
