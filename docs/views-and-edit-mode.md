@@ -103,7 +103,7 @@ Stats has no Edit. Every card shows its ⠿, a board's tab drags to move the boa
 
 ## Back and forward
 
-Every title line starts with **‹** and **›**. **‹** goes back to the page you came from, wherever that was, with the page scrolled where you left it; its tooltip names it ("Back to Habits"). **›** goes forward again after it. Both skip what would be no step: the same page again, a page you finished that sent you back (a log after **Finish**), and anything before you opened the app in this browser tab. With nothing behind, **‹** goes up to the page's parent (Habits from a habit's page) or, on a tab's own page, is grey, and so is **›** with nothing ahead. Reloading keeps both.
+**‹** and **›** stand on a small line above every page's title, so they never look like they change the day. **‹** goes back to the page you came from, wherever that was, with the page scrolled where you left it; its tooltip names it ("Back to Habits"). **›** goes forward again after it. Both skip what would be no step: the same page again, a page you finished that sent you back (a log after **Finish**), and anything before you opened the app in this browser tab. With nothing behind, **‹** goes up to the page's parent (Habits from a habit's page) or, on a tab's own page, is grey, and so is **›** with nothing ahead. Reloading keeps both.
 
 ## Switch features off
 

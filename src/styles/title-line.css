@@ -1,18 +1,19 @@
-/* TitleLine: the title line with the back link, the page's actions and its one pressed state, and the hint line under it.
+/* TitleLine: the trail's arrows over the title line, the title line with the page's actions and its one pressed state, and
+   the hint line under it.
    Markup:
+     <nav class="title-steps" aria-label="Back and forward">   the trail's ‹ and › (#lib/trail), on a line of their own
+                                over the title, on every page: ‹ back to the page you came from, › forward again, each
+                                named for where it goes. With nothing behind, ‹ is the page's link to its parent (the
+                                back prop), and on a page without one it can't act:
+       <button type="button" class="title-step" aria-label="Back to Habits" title="…">svg</button>
+         or <a class="title-step" href="/habits" aria-label="Back to Habits" title="…">svg</a>
+         or <button type="button" class="title-step" aria-label="Back" disabled>svg</button>
+       <button type="button" class="title-step" aria-label="Forward to Spanish" title="…">svg</button>
+         or <button type="button" class="title-step" aria-label="Forward" disabled>svg</button>
+     </nav>
      <header class="titlebar" data-mode="use|state" [data-add-hidden]>
-       span.title-steps, h1.page-title, button.focus-tab (focus-tab.css), div.title-actions, then button.toggle
+       h1.page-title, button.focus-tab (focus-tab.css), div.title-actions, then button.toggle
      </header>
-     span.title-steps           the trail's ‹ and › (#lib/trail), on every page: ‹ back to the page you came from,
-                                › forward again, each named for where it goes. With nothing behind, ‹ is the page's
-                                link to its parent (the back prop), and on a page without one it can't act:
-                                <span class="title-steps">
-                                  <button type="button" class="title-step" aria-label="Back to Habits" title="…">svg</button>
-                                    or <a class="title-step" href="/habits" aria-label="Back to Habits" title="…">svg</a>
-                                    or <button type="button" class="title-step" aria-label="Back" disabled>svg</button>
-                                  <button type="button" class="title-step" aria-label="Forward to Spanish" title="…">svg</button>
-                                    or <button type="button" class="title-step" aria-label="Forward" disabled>svg</button>
-                                </span>
      div.title-actions          add and more, in this order on every page (TS.15): the page's one a.button.primary[data-add]
                                 (New habit), then its ⋯ MenuButton with everything else; or the page's own actions snippet
                                 (Today's frame, a day's Back to today). inert while the state is on. While private
@@ -48,21 +49,24 @@
 	container-type: inline-size; /* the state's own-line rule asks how wide the line is */
 }
 .titlebar > h1 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; } /* wraps, never truncates */
-/* The trail's arrows: lead the line in every state (as the back link they took over did, D3.31). Glyphs alone, 32
-   square (control-md, the line's buttons), accent-ink, since each is an act; ink-muted while one can't act. No fill and
-   no edge at rest; the edge shows under the pointer and while pressed, as a button's does. The ‹'s point stands on the
-   page's edge, where the title's first letter would, and the title is 4 from the ›'s box. Two classes: Button's
-   states come later in the bundle at one. */
-.titlebar > .title-steps { display: flex; flex: none; margin-inline: calc(-1 * (var(--space-inline) + var(--space-tight))) calc(var(--space-tight) - var(--space-group)); }
-.titlebar .title-step {
+
+/* ---------- The trail's arrows: a line of their own over the title, on every page (P.53) ---------- */
+/* Over the title, not beside it: beside "Today" and its date they read as the previous and next day, and the week
+   card's ‹ › step weeks. The same line on every page, both arrows always drawn, so the title sits in one place on
+   every visit. 24 tall (control-sm); each arrow 32 wide and 24 tall, its glyph alone, accent-ink, since each is an act;
+   ink-muted while one can't act. No fill and no edge at rest; the edge shows under the pointer and while pressed, as a
+   button's does. The ‹'s point stands on the page's edge, where the title's first letter does. It scrolls away with
+   the page and never pins with the title line. Two classes: Button's states come later in the bundle at one. */
+.title-steps { display: flex; block-size: var(--control-sm); margin-inline-start: calc(-1 * (var(--space-inline) + var(--space-tight))); }
+.title-steps > .title-step {
 	display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
-	inline-size: var(--control-md); min-height: var(--control-md); padding: 0;
+	inline-size: var(--control-md); block-size: var(--control-sm); min-height: 0; padding: 0;
 	border: 1px solid transparent; border-radius: var(--radius-control); background: none; color: var(--accent-ink);
 }
-.titlebar .title-step:disabled { border-color: transparent; color: var(--ink-muted); }
-.titlebar .title-step:not(:disabled):active { border-color: var(--ink); }
-@media (hover: hover) { .titlebar .title-step:not(:disabled):hover { border-color: var(--line-control); } }
-.titlebar .title-step > svg { flex: none; }
+.title-steps > .title-step:disabled { border-color: transparent; color: var(--ink-muted); }
+.title-steps > .title-step:not(:disabled):active { border-color: var(--ink); }
+@media (hover: hover) { .title-steps > .title-step:not(:disabled):hover { border-color: var(--line-control); } }
+.title-steps > .title-step > svg { flex: none; }
 /* Buttons in one group, 8 apart; the group is 16 from the h1 and the state. A Button is control-md (32px), the h1's line. */
 /* position: a ⋯ menu in the title line hangs from these buttons, never from the page's far end (Menu). */
 .titlebar > .title-actions { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
@@ -125,13 +129,16 @@ html.pinned {
 
 /* ---------- Touch ---------- */
 @media (pointer: coarse) {
-	/* ‹ as the link to the parent is a link, so Button's touch area doesn't reach it: the same centred 44px. */
-	.titlebar a.title-step { position: relative; }
-	.titlebar a.title-step::before {
+	/* The arrows' 44px hit areas, grown up and down, and outward at the pair's two ends only, so they meet between the
+	   arrows and never cover each other. Set here for both, since ‹ as the link to the parent is a link, which Button's
+	   touch area doesn't reach. Below, they reach 10 into the title line's top, where only the title is. */
+	.title-steps > .title-step { position: relative; }
+	.title-steps > .title-step::before {
 		content: ''; position: absolute;
-		inset-block: min(0px, calc((100% - var(--target-touch)) / 2));
-		inset-inline: min(0px, calc((100% - var(--target-touch)) / 2));
+		inset-block: min(0px, calc((100% - var(--target-touch)) / 2)); inset-inline: 0;
 	}
+	.title-steps > .title-step:first-child::before { inset-inline-start: min(0px, calc((100% - var(--target-touch)) / 2)); }
+	.title-steps > .title-step:last-child::before { inset-inline-end: min(0px, calc((100% - var(--target-touch)) / 2)); }
 	/* The way in's 44px hit area grows up into the 24px gap above, never down onto the first row's verb, so this ::before
 	   takes the place of Button's centred one. */
 	.hint-line .hint-tools button:not([role])::before { content: ''; position: absolute; inset: calc(var(--target-min) - var(--target-touch)) 0 0; }
@@ -155,6 +162,6 @@ html.pinned {
    is GrayText. The state is Chip's toggle, the buttons Button's; the title line's transparent bottom border becomes a
    visible line by itself. */
 @media (forced-colors: active) {
-	.titlebar .title-step { border-color: ButtonText; color: ButtonText; }
-	.titlebar .title-step:disabled { border-color: GrayText; color: GrayText; }
+	.title-steps > .title-step { border-color: ButtonText; color: ButtonText; }
+	.title-steps > .title-step:disabled { border-color: GrayText; color: GrayText; }
 }

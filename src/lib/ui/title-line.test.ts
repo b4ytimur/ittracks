@@ -85,12 +85,12 @@ describe('TitleLine', () => {
 	});
 	it('with nothing behind (as the server draws it), ‹ is the link to the page’s parent, named for it; › can’t act', () => {
 		const b = html({});
-		expect(b).toMatch(/<span class="title-steps"><a class="title-step" href="\/" aria-label="Back to Today" title="Back to Today"><svg [^>]*aria-hidden="true"/);
+		expect(b).toMatch(/<nav class="title-steps" aria-label="Back and forward"><a class="title-step" href="\/" aria-label="Back to Today" title="Back to Today"><svg [^>]*aria-hidden="true"/);
 		expect(b).toMatch(/<button type="button" class="title-step" aria-label="Forward" disabled=""><svg/);
 	});
-	it('a page with no parent: ‹ can’t act either, and the arrows still lead the line', () => {
+	it('a page with no parent: ‹ can’t act either, and the arrows still stand over the title, on a line of their own', () => {
 		const b = html({ back: undefined });
-		expect(b).toMatch(/<header [^>]*><span class="title-steps"><button type="button" class="title-step" aria-label="Back" disabled="">/);
+		expect(b).toMatch(/<nav class="title-steps" aria-label="Back and forward"><button type="button" class="title-step" aria-label="Back" disabled="">[^]*?<\/nav>\s*<header [^>]*>\s*<h1 class="page-title">/);
 		expect(b).not.toContain('<a class="title-step"');
 	});
 	it('the focus timer follows the title, before the actions; a page from a link only has none', () => {
