@@ -35,7 +35,9 @@ const now: Now = {
 	private: { passcode: false, canPassword: true },
 	updateCheck: null,
 	still: false,
-	lessMotion: false
+	lessMotion: false,
+	theme: 'Stone',
+	scheme: 'device'
 };
 const words = (id: string, o: Partial<Now> = {}) => settingGroups({ ...now, ...o }).flatMap((g) => g.lines).find((l) => l.id === id)!.words;
 
@@ -55,6 +57,8 @@ describe('the words of a setting', () => {
 		expect(words('dust')).toBe('Drifting.');
 		expect(words('dust', { still: true })).toBe('Still.');
 		expect(words('dust', { lessMotion: true })).toBe('Still: this device asks for less motion.');
+		expect(words('theme')).toBe('Stone, light or dark as this device is.');
+		expect(words('theme', { theme: 'Tide', scheme: 'dark' })).toBe('Tide, always dark.');
 	});
 	it('a vacation that is over is not planned', () => {
 		const v = (start: string, end: string) => ({ start, end, note: null });

@@ -5,6 +5,8 @@
 	import { provideNotices } from '#lib/hints-client.svelte.ts';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { WIDE, WIDE_COOKIE } from '#lib/wide.ts';
+	import { themeCss } from '#lib/themes/css.ts';
+	import { live } from '#lib/themes/live.svelte.ts';
 
 	let { data, children } = $props();
 
@@ -29,6 +31,12 @@
 		document.cookie = `${WIDE_COOKIE}=${wide.current ? 1 : 0}; path=/; max-age=31536000; samesite=lax`;
 	});
 
+	// The account's theme, painted from the first frame: the server writes it into the head with the page. A theme or a
+	// light or dark just picked, or the theme being edited while in use, paints at once, before the server has it.
+	const themeStyle = $derived(
+		data.look ? themeCss({ id: live.id ?? data.look.id, def: live.def ?? data.look.def, scheme: live.scheme ?? data.look.scheme }) : ''
+	);
+
 	// Tell the server the browser's time zone, so "today" matches the user's calendar.
 	$effect(() => {
 		const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -49,6 +57,8 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
+	<!-- Colours only: #rrggbb from a checked theme, never words (themeCss). -->
+	{@html themeStyle ? `<style id="theme">${themeStyle}</style>` : ''}
 </svelte:head>
 
 {@render children()}

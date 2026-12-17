@@ -21,21 +21,17 @@
 	position: absolute; left: calc(var(--mote-x) * 100%); top: calc(var(--mote-y) * 200svh);
 	width: calc(var(--mote-size) * var(--ground-pitch)); aspect-ratio: 1;
 }
-/* Each speck's brightness is its place in its theme's range: small .12–.35 and soft .06–.18 in light, small .20–.70
+/* Each speck's brightness is its place in its theme's range (--dust-*, tokens.css): small .12–.35 and soft .06–.18 in light, small .20–.70
    and soft .05–.12 in dark (Q3). A soft speck is a radial gradient, never a filter, and its middle reaches its peak. */
 .mote > i {
-	--speck-low: 0.12; --speck-high: 0.35;
+	--speck-low: var(--dust-low); --speck-high: var(--dust-high);
 	display: block; height: 100%; border-radius: 50%; background: var(--ground-speck);
 	opacity: calc(var(--speck-low) + var(--mote-bright) * (var(--speck-high) - var(--speck-low)));
 }
 .mote[data-soft] > i {
-	--speck-low: 0.06; --speck-high: 0.18;
+	--speck-low: var(--dust-soft-low); --speck-high: var(--dust-soft-high);
 	background: radial-gradient(closest-side, var(--ground-speck), transparent);
 	opacity: calc((var(--speck-low) + var(--mote-bright) * (var(--speck-high) - var(--speck-low))) * var(--mote-peak));
-}
-@media (prefers-color-scheme: dark) {
-	.mote > i { --speck-low: 0.2; --speck-high: 0.7; }
-	.mote[data-soft] > i { --speck-low: 0.05; --speck-high: 0.12; }
 }
 /* Motion is opt-in: the dust shows only here, so reduced motion hides it rather than freezing it. It waits while a
    modal is open or the window isn't focused (Ground puts .away on <html>). */

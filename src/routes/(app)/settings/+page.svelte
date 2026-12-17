@@ -41,6 +41,8 @@
 	import Tour from '#lib/ui/Tour.svelte';
 	import { isStill, setStill } from '#lib/ui/still.svelte.ts';
 	import TaskTypes from '#lib/settings/TaskTypes.svelte';
+	import Theme from '#lib/settings/Theme.svelte';
+	import { shownName, themeById } from '#lib/themes/custom.ts';
 	import Units from '#lib/settings/Units.svelte';
 	import Vacations from '#lib/settings/Vacations.svelte';
 	import { showError, showToast } from '#lib/toast.svelte.ts';
@@ -91,7 +93,9 @@
 			private: { passcode: data.privacy.passcode, canPassword: data.privacy.canPassword },
 			updateCheck: data.updateCheck,
 			still: isStill(data.still),
-			lessMotion
+			lessMotion,
+			theme: shownName(themeById(s.theme, s.themes)),
+			scheme: s.scheme
 		})
 	);
 
@@ -405,6 +409,8 @@
 		<TaskTypes types={s.taskTypes} plain={data.plainTypes} bind:problem={() => problem.types ?? '', (v) => (problem.types = v)} onsave={(taskTypes, said) => save('types', { taskTypes }, said)} />
 	{:else if id === 'packs'}
 		<Packs packs={data.packs} have={{ units: s.units, groupings: s.groupings, measures: data.stats.measures, taskTypes: s.taskTypes }} bind:problem={() => problem.packs ?? '', (v) => (problem.packs = v)} />
+	{:else if id === 'theme'}
+		<Theme theme={s.theme} scheme={s.scheme} themes={s.themes} bind:problem={() => problem.theme ?? '', (v) => (problem.theme = v)} />
 	{:else if id === 'startpage'}
 		<div class="chips" role="radiogroup" aria-label="Start page">
 			{#each PAGES as p (p)}<label class="toggle"><input type="radio" class="vh" name="startpage" checked={views.startPage === p} onchange={() => view('startpage', { startPage: p }, { startPage: views.startPage as Page }, `The app opens on ${PAGE_LABEL[p]}.`)} /><span data-reserve={PAGE_LABEL[p]}>{PAGE_LABEL[p]}</span></label>{/each}

@@ -613,6 +613,10 @@ const PAGE_ALLOWED: Record<string, string> = {
 	'.focus-screen { background-color: var(--surface-page) }': "the focus timer's full screen, the ground over the whole page under the band (FocusScreen)",
 	':root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.done:not(.holder, .dragging, .just-done) > .card:not(.shelf .card), :root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card) { background: var(--surface-page) }':
 		'finished rows fill only while a row glides, so no row shows through one as it passes or settles (ListRow, EditableList)',
+	'.pv-screen { background: var(--ground-vignette), var(--ground-dots) center top / var(--ground-pitch) var(--ground-pitch), var(--ground-grain) 0 0 / 256px 256px, var(--surface-page) }':
+		"the theme editor's preview: a screen's ground, in the theme being edited (Preview)",
+	'@media (max-width: 63.999rem) { .te-preview { background: var(--surface-page) } }':
+		"the theme editor's preview on a phone, pinned at the top over the colours scrolling under it",
 	'@keyframes row-lift { from { background-color: var(--surface-page) } }':
 		"a finished row's lift fades in from the page, so the rows under it never show through (ListRow, DragHandle)"
 };
@@ -704,10 +708,22 @@ it('words on the ground stand at z 1, over the floats', () => {
 });
 
 // (p) A float's height is set in a few places, so a module can't float by a rule of its own: a --shadow-float-* is named
-// only in the files listed (tokens.css defines them; focus-tab.css for the timer's pin, at the dock's height), in a declaration or in code. No card, holder, days card, year card or side card sets
+// only in the files listed (tokens.css defines them, and a theme's css.ts writes them again in its colour; focus-tab.css for the timer's pin, at the dock's height;
+// the theme editor's Preview draws a screen's floats), in a declaration or in code. No card, holder, days card, year card or side card sets
 // isolation, by those names or by a class written beside card or holder in markup (.su-lines, .elsewhere, .variant): a stacking context on a
 // module would trap its menus under the next module (menu.css lifts the open row).
-const FLOAT_FILES = ['tokens.css', 'styles/list-row.css', 'styles/nested-row.css', 'styles/days.css', 'styles/page-frame.css', 'styles/echo-shelf.css', 'styles/focus-tab.css', 'app.css'];
+const FLOAT_FILES = [
+	'tokens.css',
+	'styles/list-row.css',
+	'styles/nested-row.css',
+	'styles/days.css',
+	'styles/page-frame.css',
+	'styles/echo-shelf.css',
+	'styles/focus-tab.css',
+	'app.css',
+	'lib/themes/css.ts',
+	'lib/themes/Preview.svelte'
+];
 const FLOAT = /(?<![\w-])--shadow-float-[\w-]*/;
 
 it('only the listed files name a float height, and no module sets isolation', () => {

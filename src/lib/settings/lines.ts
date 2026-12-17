@@ -9,6 +9,7 @@ import { hintCount } from '#lib/hints.ts';
 import { PACKS } from '#lib/packs.ts';
 import { TIME, type UnitKind } from '#lib/units.ts';
 import { FEATURES, type FeatureKey } from '#lib/views.ts';
+import type { Scheme } from '#lib/themes/model.ts';
 
 export interface Now {
 	today: string;
@@ -53,6 +54,9 @@ export interface Now {
 	still: boolean;
 	/** This device asks for less motion, which stills the dust whatever the line says. */
 	lessMotion: boolean;
+	/** The theme in use, by name, and whether it is light or dark as the device is, or always one. */
+	theme: string;
+	scheme: Scheme;
 }
 export interface Line {
 	id: string;
@@ -110,6 +114,9 @@ export const FEATURE_HIDES: Record<FeatureKey, string> = {
 	journal: 'The Journal, the day note and their export leave.'
 };
 
+/** How light or dark the app is, after its theme's name. */
+export const SCHEME_WORDS: Record<Scheme, string> = { device: 'light or dark as this device is.', light: 'always light.', dark: 'always dark.' };
+
 /** "On. 3 of 12 are done with." */
 function hintWords(seen: string[]): string {
 	const c = hintCount(seen);
@@ -150,6 +157,7 @@ export function settingGroups(s: Now): Group[] {
 			id: 'look',
 			title: 'Look',
 			lines: [
+				{ id: 'theme', label: 'Theme', words: `${s.theme}, ${SCHEME_WORDS[s.scheme]}`, says: 'Colours for the whole app, in light and in dark. Saved with your account, so every device you sign in on gets them.', also: 'colour color colours colors dark light mode night appearance palette accent custom contrast' },
 				{ id: 'startpage', label: 'Start page', words: `${s.startPage}.`, says: 'What opens when you start the app from its icon, a bookmark or the address bar.', also: 'open home' },
 				{ id: 'shortcuts', label: 'App icon shortcuts', words: s.pinned.length ? `${names(s.pinned)}.` : 'None yet.', says: `Up to ${MAX_PINS} habits show when you long-press the installed app’s icon. A habit to build opens its quick log; one to break logs a slip.`, also: 'home screen pinned pin long-press manifest quick log' },
 				{ id: 'dust', label: 'Dust on the ground', words: s.lessMotion ? 'Still: this device asks for less motion.' : s.still ? 'Still.' : 'Drifting.', says: 'A few specks drift slowly up behind the page, on this device. Still takes them away at once; the dots stay.', also: 'specks particles motion animation moving movement calm reduce stop distracting' },

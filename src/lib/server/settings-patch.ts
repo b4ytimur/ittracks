@@ -9,12 +9,35 @@ import { firstError } from '#lib/forms.ts';
 import { groupingList, groupingsProblem } from '#lib/groupings.ts';
 import { PLAIN_TASK_TYPES, taskTypeSchema } from '#lib/task-types.ts';
 import { kindsProblem, unitKinds, unitTable, unitWord } from '#lib/units.ts';
+import { COLOURS, HEX, type Colour } from '#lib/themes/model.ts';
+import { MAX_THEMES, MINE, NAME_MAX } from '#lib/themes/custom.ts';
+import { PRESETS, STONE } from '#lib/themes/presets.ts';
 import { db } from './db';
 import { metric, task } from './db/schema';
 import { renameRanges } from './repo/ranges';
 import { getGroupings, getKinds, getNewLines, getPacks, getSettings, getTaskTypes, keepInFirst, saveSettings, type Settings } from './settings';
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Pick a time as HH:MM, from 00:00 to 23:59.');
+
+// A theme of your own, as custom.ts makes it: every colour a #rrggbb, every name one the model has.
+const hex = z.string().regex(HEX, 'A colour is written #rrggbb.');
+const picked = z.partialRecord(z.enum(COLOURS as [Colour, ...Colour[]]), hex);
+const keys = z.object({ page: hex, card: hex, text: hex, accent: hex }).strict();
+const themeMode = z.object({ keys, set: picked, inh: picked }).strict();
+const baseMode = z.object({ keys, set: picked }).strict();
+const customTheme = z
+	.object({
+		id: z.string().regex(MINE),
+		name: z.string().max(NAME_MAX, `A theme’s name is ${NAME_MAX} characters at most.`),
+		fromId: z.enum(PRESETS.map((p) => p.id) as [string, ...string[]]),
+		fromName: z.string().max(NAME_MAX),
+		min: z.number().min(4.5).max(7).optional(),
+		plain: z.boolean().optional(),
+		base: z.object({ light: baseMode, dark: baseMode }).strict(),
+		light: themeMode,
+		dark: themeMode
+	})
+	.strict();
 
 export const settingsFields = z
 	.object({
@@ -31,7 +54,11 @@ export const settingsFields = z
 		hints: z.array(z.string().max(40)).max(200),
 		detail: z.partialRecord(z.enum(Object.keys(KINDS) as [Kind, ...Kind[]]), z.array(z.string().max(20)).max(20)),
 		newLines: z.partialRecord(z.enum(Object.keys(KINDS) as [Kind, ...Kind[]]), z.array(z.string().max(20)).max(20)),
-		logLayouts: z.record(z.uuid(), z.literal('all')).refine((x) => Object.keys(x).length <= 1000, 'Too many layouts')
+		logLayouts: z.record(z.uuid(), z.literal('all')).refine((x) => Object.keys(x).length <= 1000, 'Too many layouts'),
+		/** Null goes back to Stone, as the device is, and none of your own. */
+		theme: z.string().max(20).nullable(),
+		scheme: z.enum(['device', 'light', 'dark']).nullable(),
+		themes: z.array(customTheme).max(MAX_THEMES, `At most ${MAX_THEMES} themes of your own.`).nullable()
 	})
 	.partial()
 	.strict();
@@ -70,6 +97,10 @@ export function settingsNow(accountId: string): Settings {
 	cur.detail ??= {};
 	cur.logLayouts ??= {};
 	cur.newLines = getNewLines(cur);
+	// Unset reads as Stone, as the device is, and none of your own, as the page that sends `was` reads it.
+	cur.theme ??= STONE;
+	cur.scheme ??= 'device';
+	cur.themes ??= [];
 	return cur;
 }
 

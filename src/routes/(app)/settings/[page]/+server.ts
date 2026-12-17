@@ -16,6 +16,8 @@ const LINE: Record<string, string> = {
 	reminders: '#reminders',
 	shortcuts: '#shortcuts',
 	stats: '#measures',
+	theme: '#theme',
+	themes: '#theme',
 	vacation: '#vacation',
 	views: '?g=elsewhere'
 };
