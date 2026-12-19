@@ -2,10 +2,10 @@
 // one always light or always dark, is a <style> the root layout writes into the head, so the page is painted in it from
 // its first frame. Its rules are :root:root, so they hold over tokens.css's own wherever the browser puts that, and the
 // device's forced colours, More contrast and Reduced transparency take the ground away after them as tokens.css does.
-import { coloursOf, CORNERS, DOTS, rgba, type Colours, type Mode, type Scheme, type ThemeDef } from './model.ts';
+import { coloursOf, CORNERS, DOTS, GRID, GROUND, groundOf, rgba, toneOf, type Colours, type Ground, type Mode, type Scheme, type ThemeDef } from './model.ts';
 import { STONE } from './presets.ts';
 
-/** tokens.css's shadows, each with its colour taken out: a theme gives it (shadow). */
+/** tokens.css's shadows, each with its colour taken out (a theme gives it: shadow): soft as light's, deep as dark's. */
 const SHADOWS: Record<Mode, Record<string, [string, number][]>> = {
 	light: {
 		'--shadow-lifted': [['0 0 0 1px', 0.06], ['0 1px 2px', 0.07], ['0 12px 24px', 0.09], ['0 36px 72px', 0.27]],
@@ -24,17 +24,37 @@ const SHADOWS: Record<Mode, Record<string, [string, number][]>> = {
 		'--shadow-land': [['0 12px 30px', 0.75]]
 	}
 };
-/** The dust's brightness, each mode's own (ground.css reads it). */
+/** The dust's brightness over a light and a dark page (ground.css reads it). */
 const DUST: Record<Mode, Record<string, string>> = {
 	light: { '--dust-low': '0.12', '--dust-high': '0.35', '--dust-soft-low': '0.06', '--dust-soft-high': '0.18' },
 	dark: { '--dust-low': '0.2', '--dust-high': '0.7', '--dust-soft-low': '0.05', '--dust-soft-high': '0.12' }
 };
 const VIGNETTE = 'radial-gradient(ellipse 75% 65% at 50% 38%, ';
+/** The corners of cards, controls and wells, as square, round (tokens.css) or rounder. */
+const ROUNDING: Record<Ground['round'], [string, string, string]> = { square: ['4px', '4px', '3px'], round: ['10px', '8px', '6px'], rounder: ['16px', '12px', '9px'] };
 
-/** One mode's tokens, by name, as tokens.css writes them. `plain`: no dots, grain or vignette. */
-export function tokensOf(c: Colours, mode: Mode, plain = false): Record<string, string> {
-	const L = mode === 'light';
-	const shadows = Object.fromEntries(Object.entries(SHADOWS[mode]).map(([name, layers]) => [name, layers.map(([at, a]) => `${at} ${rgba(c.shadow, a)}`).join(', ')]));
+/** The shadows as deep as the ground says: soft or deep in the shadow's colour, or flat, each a line round its edge. */
+function shadowsOf(c: Colours, g: Ground, tone: Mode): Record<string, string> {
+	const depth = g.shadows === 'page' ? (tone === 'light' ? 'soft' : 'deep') : g.shadows;
+	if (depth === 'flat') return Object.fromEntries(Object.keys(SHADOWS.light).map((name) => [name, name === '--shadow-land' ? 'none' : `0 0 0 1px ${c.line}`]));
+	return Object.fromEntries(Object.entries(SHADOWS[depth === 'soft' ? 'light' : 'dark']).map(([name, layers]) => [name, layers.map(([at, a]) => `${at} ${rgba(c.shadow, a)}`).join(', ')]));
+}
+
+/** The pattern behind everything, in the dots' colour: a dot or the grid's corner at each pitch. */
+function patternOf(c: Colours, g: Ground, tone: Mode): string {
+	if (g.pattern === 'none') return 'none';
+	if (g.pattern === 'grid') return `conic-gradient(from 90deg at 1px 1px, transparent 90deg, ${rgba(c.dots, GRID[tone])} 0)`;
+	return `radial-gradient(circle, ${rgba(c.dots, DOTS[tone])} 1px, transparent 1.5px)`;
+}
+
+/**
+ * One mode's tokens, by name, as tokens.css writes them, with the theme's ground (GROUND unless it says otherwise).
+ * The ground's strengths and the shadows go as the page does, light or dark (toneOf), not as the mode's name.
+ */
+export function tokensOf(c: Colours, mode: Mode, g: Ground = GROUND): Record<string, string> {
+	const tone = toneOf(c.page);
+	const TL = tone === 'light';
+	const [card, control, inset] = ROUNDING[g.round];
 	return {
 		'color-scheme': mode,
 		'--surface-page': c.page,
@@ -43,12 +63,13 @@ export function tokensOf(c: Colours, mode: Mode, plain = false): Record<string, 
 		'--surface-hover': c.hover,
 		'--surface-tint': c.hover,
 		'--surface-sunken': c.sunken,
-		'--ground-dots': plain ? 'none' : `radial-gradient(circle, ${rgba(c.dots, DOTS[mode])} 1px, transparent 1.5px)`,
-		'--ground-grain': plain ? 'none' : `var(--ground-grain-${mode})`,
-		'--surface-grain': plain ? 'none' : `var(--surface-grain-${mode})`,
-		'--ground-vignette': plain ? 'none' : L ? `${VIGNETTE}${rgba(c.corners, 0)} 50%, ${rgba(c.corners, CORNERS.light)} 100%)` : `${VIGNETTE}transparent 40%, ${rgba(c.corners, CORNERS.dark)} 100%)`,
+		'--ground-dots': patternOf(c, g, tone),
+		'--ground-grain': g.grain ? `var(--ground-grain-${tone})` : 'none',
+		'--surface-grain': g.grain ? `var(--surface-grain-${tone})` : 'none',
+		'--ground-vignette': !g.corners ? 'none' : TL ? `${VIGNETTE}${rgba(c.corners, 0)} 50%, ${rgba(c.corners, CORNERS.light)} 100%)` : `${VIGNETTE}transparent 40%, ${rgba(c.corners, CORNERS.dark)} 100%)`,
 		'--ground-speck': c.dust,
-		...DUST[mode],
+		'--ground-dust': g.dust ? 'block' : 'none',
+		...DUST[tone],
 		'--ink': c.text,
 		'--ink-muted': c.quiet,
 		'--line': c.line,
@@ -66,9 +87,12 @@ export function tokensOf(c: Colours, mode: Mode, plain = false): Record<string, 
 		'--scrim': rgba(c.scrim, 0.35),
 		...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`--series-${n}`, c[`s${n}` as keyof Colours]])),
 		...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`--seq-${n}`, c[`q${n}` as keyof Colours]])),
-		'--on-seq-3': L ? 'var(--ink-inverse)' : 'var(--ink)',
+		'--on-seq-3': mode === 'light' ? 'var(--ink-inverse)' : 'var(--ink)',
 		'--chart-grid': c.grid,
-		...shadows
+		...shadowsOf(c, g, tone),
+		'--radius-card': card,
+		'--radius-control': control,
+		'--radius-inset': inset
 	};
 }
 
@@ -83,7 +107,7 @@ const PREFERENCES =
 /** The page's CSS for a theme and how light or dark it is: '' for Stone as the device has it. */
 export function themeCss(look: { id: string; scheme: Scheme; def: ThemeDef }): string {
 	if (look.id === STONE && look.scheme === 'device') return '';
-	const of = (mode: Mode) => tokensOf(coloursOf(look.def, mode), mode, look.def.plain);
+	const of = (mode: Mode) => tokensOf(coloursOf(look.def, mode), mode, groundOf(look.def));
 	// Always light or always dark: one mode, and the pixel type's greys with it (app.css follows the device otherwise).
 	const css =
 		look.scheme === 'device'
@@ -102,4 +126,4 @@ const MADE_OF = {
 	'--chosen-shadow': 'inset 0 0 0 var(--chosen-width) var(--line-chosen)'
 };
 /** One mode of a theme on one element and what is in it: the editor's preview. */
-export const previewCss = (selector: string, def: ThemeDef, mode: Mode) => block(selector, { ...tokensOf(coloursOf(def, mode), mode, def.plain), ...MADE_OF });
+export const previewCss = (selector: string, def: ThemeDef, mode: Mode) => block(selector, { ...tokensOf(coloursOf(def, mode), mode, groundOf(def)), ...MADE_OF });

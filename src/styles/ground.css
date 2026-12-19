@@ -33,10 +33,10 @@
 	background: radial-gradient(closest-side, var(--ground-speck), transparent);
 	opacity: calc((var(--speck-low) + var(--mote-bright) * (var(--speck-high) - var(--speck-low))) * var(--mote-peak));
 }
-/* Motion is opt-in: the dust shows only here, so reduced motion hides it rather than freezing it. It waits while a
-   modal is open or the window isn't focused (Ground puts .away on <html>). */
+/* Motion is opt-in: the dust shows only here, so reduced motion hides it rather than freezing it, and only where the
+   theme has dust (--ground-dust). It waits while a modal is open or the window isn't focused (Ground puts .away on <html>). */
 @media (prefers-reduced-motion: no-preference) {
-	.dust { display: block; }
+	.dust { display: var(--ground-dust); }
 	.mote {
 		animation-duration: calc(var(--mote-drift) * 1s), calc(var(--mote-sway) * 1s);
 		/* Each speck's own start, moved on by the dust's clock (Ground): a reload carries on where the dust was. */

@@ -18,6 +18,8 @@
 	const DAYS = [0, 2, 3, 1, 4, 5, 3, 2, 4, 5, 0, 3, 4, 1, 5, 4, 3, 2, 5, 4, 0, 3, 5, 4, 2, 1, 4, 5];
 	const BARS: [string, number][] = [['Spanish', 82], ['Reading', 66], ['Run', 54], ['Piano', 47], ['Floss', 39], ['Stretch', 30], ['Journal', 22], ['Walk', 14]];
 	const DOCK = ['Today', 'Habits', 'History', 'Stats', 'Settings'];
+	/** The dust, held still: where each speck is (across, down, in %), its size and whether it is soft. */
+	const SPECKS: [number, number, number, boolean][] = [[8, 22, 3, false], [86, 14, 2, false], [64, 41, 6, true], [18, 63, 2, false], [92, 58, 3, false], [41, 86, 7, true], [74, 79, 2, false], [5, 92, 3, false], [55, 8, 2, false]];
 	/** The scale's steps by number, none first. */
 	const SEQ = ['var(--surface-sunken)', 'var(--seq-1)', 'var(--seq-2)', 'var(--seq-3)', 'var(--seq-4)', 'var(--seq-5)'];
 </script>
@@ -25,6 +27,7 @@
 <svelte:head>{@html `<style data-preview-of="${uid}">${css}</style>`}</svelte:head>
 
 <div class="pv-screen" data-preview={uid} role="img" aria-label="{name}, {mode}: {SAY[screen]}">
+	<span class="pv-dust">{#each SPECKS as [x, y, size, soft], i (i)}<i class:pv-soft={soft} style:inset-inline-start="{x}%" style:inset-block-start="{y}%" style:inline-size="{size}px"></i>{/each}</span>
 	{#if screen === 'stats'}
 		{@render title('Stats', 'December · 8 habits')}
 		<span class="pv-track"><span>Week</span><span class="pv-on">Month</span><span>Year</span></span>
@@ -106,6 +109,27 @@
 	.pv-screen span {
 		display: block;
 		min-inline-size: 0;
+	}
+	/* The dust, still, under everything on the screen, where the theme has it. */
+	.pv-screen {
+		isolation: isolate;
+	}
+	.pv-screen > .pv-dust {
+		display: var(--ground-dust);
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+	}
+	.pv-dust > i {
+		position: absolute;
+		aspect-ratio: 1;
+		border-radius: 50%;
+		background: var(--ground-speck);
+		opacity: var(--dust-high);
+	}
+	.pv-dust > i.pv-soft {
+		background: radial-gradient(closest-side, var(--ground-speck), transparent);
+		opacity: var(--dust-soft-high);
 	}
 	.pv-title {
 		font-size: var(--font-size-page-title);

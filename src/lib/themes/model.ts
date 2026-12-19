@@ -34,13 +34,38 @@ export interface ModeDef {
 	keys: Keys;
 	set?: Picked;
 }
-/** What a theme paints: its two modes, how much words must read (4.5, or 7 for High contrast), and a plain ground. */
+/**
+ * What a theme's ground has beside its colours: a pattern behind everything, the grain, darker corners, the dust, how
+ * deep the shadows are and how round the corners of cards and controls. The same in light and dark.
+ */
+export interface Ground {
+	pattern: 'none' | 'dots' | 'grid';
+	grain: boolean;
+	corners: boolean;
+	dust: boolean;
+	/** As the page: soft on a light page, deep on a dark one, whichever mode it is. */
+	shadows: 'page' | 'flat' | 'soft' | 'deep';
+	round: 'square' | 'round' | 'rounder';
+}
+export const PATTERNS = ['none', 'dots', 'grid'] as const;
+export const SHADOW_DEPTHS = ['page', 'flat', 'soft', 'deep'] as const;
+export const ROUNDS = ['square', 'round', 'rounder'] as const;
+/** Every theme's ground, unless it says otherwise. */
+export const GROUND: Ground = { pattern: 'dots', grain: true, corners: true, dust: true, shadows: 'page', round: 'round' };
+/** A plain ground's (High contrast's): the page alone. The dust stays the device's to keep or stop. */
+const PLAIN_GROUND: Ground = { ...GROUND, pattern: 'none', grain: false, corners: false };
+
+/** What a theme paints: its two modes, how much words must read (4.5, or 7 for High contrast), and its ground. */
 export interface ThemeDef {
 	min?: number;
+	/** A plain ground, unless `ground` says otherwise. */
 	plain?: boolean;
+	ground?: Partial<Ground>;
 	light: ModeDef;
 	dark: ModeDef;
 }
+/** A theme's ground, every part of it. */
+export const groundOf = (def: Pick<ThemeDef, 'plain' | 'ground'>): Ground => ({ ...(def.plain ? PLAIN_GROUND : GROUND), ...def.ground });
 
 /** What a colour follows while nobody has set it: the words beside it in the editor. */
 export const FOLLOWS: Partial<Record<Colour, string>> = {
@@ -170,32 +195,49 @@ export function otherKeys(keys: Keys, to: Mode, min = 4.5): Keys {
 	return { page, card, text, accent: readable(fromHsl(a[0], Math.min(a[1], 0.85), Math.min(a[2], 0.42)), [page, card], min) };
 }
 
-/** The grain's colour and strength over the page in each mode (tokens.css): the same in every theme. */
+/** A light page: words in black read better on it than words in white. */
+export const isLight = (h: string) => contrast(h, '#000000') >= contrast(h, '#ffffff');
+/**
+ * How the ground is painted (its strengths, its grain, its corners and the shadows over it): as light's on a light
+ * page and as dark's on a dark one, whichever mode it is, so a light page in dark mode doesn't take dark's heavy
+ * shadows. Every preset's light page is light and its dark page dark.
+ */
+export const toneOf = (page: string): Mode => (isLight(page) ? 'light' : 'dark');
+
+/** The grain's colour and strength over a light and a dark page (tokens.css): the same in every theme. */
 export const GRAIN: Record<Mode, { colour: string; alpha: number }> = { light: { colour: '#1c1917', alpha: 0.03 }, dark: { colour: '#faf7f2', alpha: 0.08 } };
-/** The dots' strength over the page, and the corners' at the edge of the window, in each mode. */
+/** The dots' strength over a light and a dark page, the grid's lines', and the corners' at the edge of the window. */
 export const DOTS: Record<Mode, number> = { light: 0.1, dark: 0.16 };
+export const GRID: Record<Mode, number> = { light: 0.06, dark: 0.09 };
 export const CORNERS: Record<Mode, number> = { light: 0.07, dark: 0.8 };
 
 /**
- * The ground's worst pixel for words: a dot's middle over the grain at its strongest, and in light the vignette's
- * corner over that too (in dark it only darkens, away from the words). A plain ground is the page alone.
+ * The ground's worst pixel for words: a dot's middle (or a grid line) over the grain at its strongest, and on a light
+ * page the vignette's corner over that too (on a dark one it only darkens, away from the words). With none of them,
+ * the page alone.
  */
-export function worstGround(page: string, dots: string, corners: string, mode: Mode, plain = false): string {
-	if (plain) return page;
-	const dotted = mix(mix(page, dots, DOTS[mode]), GRAIN[mode].colour, GRAIN[mode].alpha);
-	return mode === 'light' ? mix(dotted, corners, CORNERS.light) : dotted;
+export function worstGround(page: string, dots: string, corners: string, g: Ground = GROUND): string {
+	const tone = toneOf(page);
+	let x = page;
+	if (g.pattern !== 'none') x = mix(x, dots, (g.pattern === 'dots' ? DOTS : GRID)[tone]);
+	if (g.grain) x = mix(x, GRAIN[tone].colour, GRAIN[tone].alpha);
+	return tone === 'light' && g.corners ? mix(x, corners, CORNERS.light) : x;
 }
 
 /** Every colour of one mode from its keys; what `set` holds wins. */
-export function derive(keys: Keys, mode: Mode, set: Picked = {}, min = 4.5, plain = false): Colours {
+export function derive(keys: Keys, mode: Mode, set: Picked = {}, min = 4.5, g: Ground = GROUND): Colours {
 	const L = mode === 'light';
 	const k = { page: set.page ?? keys.page, card: set.card ?? keys.card, text: set.text ?? keys.text, accent: set.accent ?? keys.accent };
 	const t = { ...k } as Colours;
 	const put = (n: Colour, v: string) => (t[n] = set[n] ?? v);
-	put('dots', k.text);
-	put('corners', L ? mix(k.text, k.page, 0.2) : '#000000');
+	// The ground's own colours go as the page does, light or dark, and are made of the text, unless the text is as light
+	// as a light page (or as dark as a dark one): then of black (or white).
+	const TL = toneOf(k.page) === 'light';
+	const ink = isLight(k.text) === TL ? (TL ? '#000000' : '#ffffff') : k.text;
+	put('dots', ink);
+	put('corners', TL ? mix(ink, k.page, 0.2) : '#000000');
 	// Words must read at the ground's worst pixel, not only on the plain page.
-	const corner = worstGround(k.page, t.dots, t.corners, mode, plain);
+	const corner = worstGround(k.page, t.dots, t.corners, g);
 	put('lifted', L ? k.card : mix(k.card, k.text, 0.07));
 	put('hover', L ? mix(k.page, k.text, 0.065) : mix(k.card, k.text, 0.08));
 	put('sunken', L ? mix(k.page, k.text, 0.065) : mix(k.page, k.card, 0.7));
@@ -211,20 +253,20 @@ export function derive(keys: Keys, mode: Mode, set: Picked = {}, min = 4.5, plai
 	put('onGood', '#0c0a09');
 	put('warn', readable(L ? '#b45309' : '#fbbf24', [k.page, k.card, corner], min));
 	put('danger', readable(L ? '#c81e1e' : '#fb8a8a', [k.page, k.card, corner], min));
-	put('dust', L ? mix(k.text, k.page, 0.27) : mix(k.text, k.page, 0.02));
+	put('dust', TL ? mix(ink, k.page, 0.27) : mix(ink, k.page, 0.02));
 	SERIES[mode].forEach((c, i) => put(`s${i + 1}` as Colour, c));
 	const scale = L
 		? [mix(k.accent, '#ffffff', 0.78), mix(k.accent, '#ffffff', 0.55), mix(k.accent, '#ffffff', 0.25), mix(k.accent, '#000000', 0.15), mix(k.accent, '#000000', 0.45)]
 		: [mix(k.accent, '#000000', 0.6), mix(k.accent, '#000000', 0.45), mix(k.accent, '#000000', 0.2), k.accent, mix(k.accent, '#ffffff', 0.45)];
 	scale.forEach((c, i) => put(`q${i + 1}` as Colour, c));
 	put('grid', t.hover);
-	put('shadow', L ? k.text : '#000000');
+	put('shadow', TL ? ink : '#000000');
 	put('scrim', '#000000');
 	return t;
 }
 
 /** A theme's colours in one mode. */
-export const coloursOf = (def: ThemeDef, mode: Mode): Colours => derive(def[mode].keys, mode, def[mode].set, def.min, def.plain);
+export const coloursOf = (def: ThemeDef, mode: Mode): Colours => derive(def[mode].keys, mode, def[mode].set, def.min, groundOf(def));
 
 export interface Check {
 	fg: Colour;
@@ -248,18 +290,87 @@ const PAIRS: [Colour, Colour, 'words' | 'edge'][] = [
 	['onGood', 'good', 'words'],
 	['control', 'card', 'edge']
 ];
-export function checks(t: Colours, mode: Mode, min = 4.5, plain = false): Check[] {
-	const ground = worstGround(t.page, t.dots, t.corners, mode, plain);
+export function checks(t: Colours, min = 4.5, g: Ground = GROUND): Check[] {
+	const ground = worstGround(t.page, t.dots, t.corners, g);
 	return PAIRS.map(([fg, bg, kind]) => {
 		const on = bg === 'page' ? ground : t[bg];
 		return { fg, bg, on, ratio: Math.floor(contrast(t[fg], on) * 100) / 100, min: kind === 'edge' ? 3 : min };
 	});
 }
 /** A theme's checks in one mode. */
-export const checksOf = (def: ThemeDef, mode: Mode): Check[] => checks(coloursOf(def, mode), mode, def.min, def.plain);
+export const checksOf = (def: ThemeDef, mode: Mode): Check[] => checks(coloursOf(def, mode), def.min, groundOf(def));
 
 /** "rgba(28, 25, 23, 0.1)", as tokens.css writes them. */
 export function rgba(hex: string, a: number): string {
 	const [r, g, b] = hexRgb(hex);
 	return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
+/** Five ways for the four to go together: where the accent sits on the wheel from the page, what the card is, and
+ * what the text is tinted with. */
+export interface Harmony {
+	name: string;
+	/** What it does, after its name: "Same hue: one hue throughout…". */
+	say: string;
+	off: number;
+	card: 'lift' | 'white' | 'accent' | 'grey';
+	text: 'page' | 'accent' | 'neutral';
+	quiet?: boolean;
+}
+export const HARMONIES: Harmony[] = [
+	{ name: 'Same hue', say: 'one hue throughout, the card a step off the page', off: 0, card: 'lift', text: 'page' },
+	{ name: 'Next door', say: 'the accent a little way round the wheel, the card nearly white', off: 0.09, card: 'white', text: 'page' },
+	{ name: 'Opposite', say: 'the accent across the wheel, the card touched with it', off: 0.5, card: 'accent', text: 'neutral' },
+	{ name: 'A third round', say: 'the accent a third of the way round, the text tinted with it', off: 0.33, card: 'lift', text: 'accent' },
+	{ name: 'Quiet', say: 'greys with a hint of the page, and a soft accent', off: 0, card: 'grey', text: 'neutral', quiet: true }
+];
+/** The n-th way round, again from the first after the fifth. */
+export const harmonyOf = (n: number) => HARMONIES[((n % HARMONIES.length) + HARMONIES.length) % HARMONIES.length];
+
+/**
+ * The four, with the kept ones as they are and the others picked to go with them, the n-th way round: words 7 to 1
+ * where they can be (at least `min`), the accent `min` on the page and the card. It starts from the hue of what is
+ * kept (the page's first, then the accent's, the card's, the text's) and whether the page is light or dark; with
+ * nothing kept, from a hue of its own for each n.
+ */
+export function suggest(keys: Keys, keep: Partial<Record<Key, boolean>>, mode: Mode, n: number, min = 4.5): { keys: Keys; harmony: Harmony } {
+	const h = harmonyOf(n);
+	const k: Partial<Keys> = {};
+	for (const x of KEYS) if (keep[x]) k[x] = keys[x];
+	const anchor = (['page', 'accent', 'card', 'text'] as const).find((x) => k[x] && hsl(k[x]!)[1] > 0.12);
+	const A = anchor ? hsl(k[anchor]!) : [(n * 0.137 + 0.71) % 1, 0.5, 0.5];
+	const light = k.page ? isLight(k.page) : k.card ? isLight(k.card) : k.text ? !isLight(k.text) : mode === 'light';
+	const base = anchor === 'accent' ? (A[0] - h.off + 1) % 1 : A[0];
+	if (!k.page && k.card) {
+		const C = hsl(k.card);
+		k.page = fromHsl(C[0], h.quiet ? 0.06 : C[1], Math.max(C[2] - (light ? 0.07 : 0.06), 0.02));
+	} else if (!k.page) k.page = fromHsl(base, h.quiet ? 0.06 : Math.min(A[1], 0.32), light ? 0.955 : 0.065);
+	if (!keep.page && k.text) k.page = readable(k.page, [k.text], Math.max(min, 7));
+	const P = hsl(k.page);
+	const hue = P[1] > 0.12 ? P[0] : base;
+	if (!k.accent) k.accent = readable(fromHsl((hue + h.off) % 1, h.quiet ? 0.35 : 0.68, light ? 0.42 : 0.68), [k.page], min);
+	if (!k.card) {
+		const cl = Math.min(P[2] + (light ? (P[2] < 0.9 ? 0.1 : 0.035) : 0.06), 0.995);
+		const lift = fromHsl(P[0], P[1] * 0.8, cl);
+		k.card =
+			h.card === 'white' ? fromHsl(P[0], Math.min(P[1], 0.3), light ? 0.988 : Math.min(P[2] + 0.1, 0.3)) : h.card === 'accent' ? mix(lift, k.accent, light ? 0.07 : 0.1) : h.card === 'grey' ? fromHsl(P[0], 0.04, cl) : lift;
+	}
+	if (!k.text) {
+		const th = h.text === 'accent' ? hsl(k.accent)[0] : P[0];
+		const ts = h.text === 'neutral' ? 0.04 : h.text === 'accent' ? 0.3 : Math.min(P[1], 0.35);
+		const want = Math.max(min, 7);
+		let x: string | null = null;
+		for (let i = 0; i <= 24 && !x; i++) {
+			const c = fromHsl(th, ts, light ? 0.24 - i * 0.01 : 0.82 + i * 0.0075);
+			if (contrast(c, k.page) >= want && contrast(c, k.card) >= want) x = c;
+		}
+		k.text = x ?? readable(fromHsl(th, ts, light ? 0.1 : 0.93), [k.page, k.card], min);
+	}
+	if (!keep.accent) {
+		k.accent = readable(k.accent, [k.page, k.card], min);
+		// The words on it (onAccent: white or near black) must read too: past 4.5 that can take the accent further out.
+		const on = contrast('#ffffff', k.accent) >= contrast('#0c0a09', k.accent) ? '#ffffff' : '#0c0a09';
+		if (contrast(on, k.accent) < min) k.accent = readable(k.accent, [k.page, k.card, on], min);
+	}
+	return { keys: k as Keys, harmony: h };
 }

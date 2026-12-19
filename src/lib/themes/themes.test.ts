@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checksOf, coloursOf, contrast, COLOURS, DEPS, KEYS, MODES, otherKeys, type Mode, type ThemeDef } from './model.ts';
+import { checksOf, coloursOf, contrast, COLOURS, DEPS, GROUND, groundOf, HARMONIES, KEYS, MODES, otherKeys, suggest, toneOf, worstGround, type Key, type Mode, type ThemeDef } from './model.ts';
 import { PRESETS, STONE, presetOf } from './presets.ts';
 import { tokensOf, themeCss } from './css.ts';
-import { copyOf, defOf, lookOf, merged, readableColour, themeById, unique, wellFormed, withBack, withColour, withWorkedOut, type CustomTheme } from './custom.ts';
+import { copyOf, defOf, isKept, keptOf, lookOf, merged, readableColour, themeById, unique, wellFormed, withBack, withColour, withGround, withLock, withSuggestion, withWorkedOut, type CustomTheme } from './custom.ts';
 
 // tokens.css's light :root and its dark block, as name → value.
 function blocks(): Record<Mode, Record<string, string>> {
@@ -64,8 +64,114 @@ describe('a theme always light or always dark', () => {
 		expect(css).toMatch(/forced-colors: active\)\{:root:root\{--ground-dots:none/);
 	});
 	it('High contrast has a plain ground', () => {
-		const t = tokensOf(coloursOf(presetOf('contrast')!, 'light'), 'light', true);
+		const t = tokensOf(coloursOf(presetOf('contrast')!, 'light'), 'light', groundOf(presetOf('contrast')!));
 		expect([t['--ground-dots'], t['--ground-grain'], t['--ground-vignette']]).toEqual(['none', 'none', 'none']);
+	});
+});
+
+describe('the ground', () => {
+	const stone = presetOf(STONE)!;
+	// A light lilac page in dark mode, with Dusk's dark card and pale text still on it.
+	const lilac: ThemeDef = { ...stone, dark: { keys: { page: '#c89bcb', card: '#1c1526', text: '#f1ebf8', accent: '#7a3f8a' } } };
+	const dark = (def: ThemeDef) => tokensOf(coloursOf(def, 'dark'), 'dark', groundOf(def));
+	it('goes as every preset’s page does: light’s on its light page, dark’s on its dark one', () => {
+		for (const p of PRESETS) for (const mode of MODES) expect(toneOf(coloursOf(p, mode).page), `${p.id} ${mode}`).toBe(mode);
+	});
+	it('is dots, grain, corners and dust, shadows as the page, round, unless a theme says otherwise; plain is the page alone', () => {
+		expect(groundOf(stone)).toEqual(GROUND);
+		expect(groundOf(presetOf('contrast')!)).toEqual({ ...GROUND, pattern: 'none', grain: false, corners: false });
+		expect(groundOf({ plain: true, ground: { pattern: 'grid' } }).pattern).toBe('grid');
+	});
+	it('a light page in dark mode takes light’s soft shadows and strengths, not dark’s heavy ones', () => {
+		const t = dark(lilac);
+		const light = tokensOf(coloursOf(stone, 'light'), 'light');
+		expect(t['--shadow-float-mid']).toMatch(/^0 0 0 1px rgba\([\d, ]+0\.04\)/);
+		expect(t['--ground-grain']).toBe('var(--ground-grain-light)');
+		expect(t['--dust-high']).toBe(light['--dust-high']);
+		expect(t['--ground-vignette']).toContain('0.07) 100%');
+		// Its shadow, dots and corners are dark on it, though the text is pale.
+		const c = coloursOf(lilac, 'dark');
+		expect([c.shadow, c.dots]).toEqual(['#000000', '#000000']);
+		expect(toneOf(c.corners)).toBe('dark');
+	});
+	it('shadows: flat is a line round each edge, soft and deep whatever the page', () => {
+		const at = (shadows: 'flat' | 'soft' | 'deep') => tokensOf(coloursOf(stone, 'light'), 'light', { ...GROUND, shadows });
+		const flat = at('flat');
+		expect(flat['--shadow-float-mid']).toBe(`0 0 0 1px ${coloursOf(stone, 'light').line}`);
+		expect(flat['--shadow-land']).toBe('none');
+		expect(at('soft')['--shadow-float-mid']).toBe(tokensOf(coloursOf(stone, 'light'), 'light')['--shadow-float-mid']);
+		expect(at('deep')['--shadow-float-mid']).toMatch(/0\.65\)/);
+	});
+	it('pattern, grain, corners, dust and rounding each paint as chosen', () => {
+		const t = tokensOf(coloursOf(stone, 'light'), 'light', { pattern: 'grid', grain: false, corners: false, dust: false, shadows: 'page', round: 'rounder' });
+		expect(t['--ground-dots']).toMatch(/^conic-gradient\(/);
+		expect([t['--ground-grain'], t['--surface-grain'], t['--ground-vignette'], t['--ground-dust']]).toEqual(['none', 'none', 'none', 'none']);
+		expect([t['--radius-card'], t['--radius-control'], t['--radius-inset']]).toEqual(['16px', '12px', '9px']);
+		expect(tokensOf(coloursOf(stone, 'light'), 'light', { ...GROUND, round: 'square' })['--radius-card']).toBe('4px');
+	});
+	it('words are read at the worst pixel of the ground there is: the page alone when it has nothing on it', () => {
+		const c = coloursOf(stone, 'light');
+		expect(worstGround(c.page, c.dots, c.corners, { ...GROUND, pattern: 'none', grain: false, corners: false })).toBe(c.page);
+		expect(worstGround(c.page, c.dots, c.corners, { ...GROUND, pattern: 'grid' })).not.toBe(worstGround(c.page, c.dots, c.corners));
+	});
+});
+
+describe('Suggest the rest', () => {
+	const keepOf = (ks: Key[]) => Object.fromEntries(ks.map((k) => [k, true])) as Partial<Record<Key, boolean>>;
+	const SETS: Key[][] = [[], ['page'], ['accent'], ['card'], ['text'], ['page', 'accent'], ['page', 'card'], ['card', 'accent'], ['page', 'card', 'text']];
+	it.each(PRESETS.map((p) => [p.name, p] as const))('from a copy of %s, keeps what is locked and every suggestion reads, all five ways round', (_, p) => {
+		const bad: string[] = [];
+		for (const mode of MODES)
+			for (const ks of SETS)
+				for (let n = 0; n < HARMONIES.length; n++) {
+					let c = copyOf(p, 'Mine');
+					for (const k of KEYS) c = withLock(c, mode, k, ks.includes(k));
+					const out = withSuggestion(c, mode, n);
+					for (const k of ks) expect(out.theme[mode].keys[k]).toBe(p[mode].keys[k]);
+					const fails = checksOf(defOf(out.theme), mode).filter((x) => x.ratio < x.min);
+					if (fails.length) bad.push(`${mode} keep ${ks.join('+') || 'none'} n${n}: ${fails.map((x) => `${x.fg}/${x.bg} ${x.ratio}`).join(', ')}`);
+				}
+		expect(bad).toEqual([]);
+	});
+	it('keeps what is kept, as it is', () => {
+		const tide = presetOf('tide')!;
+		for (const ks of SETS) {
+			const out = suggest(tide.dark.keys, keepOf(ks), 'dark', 3);
+			for (const k of ks) expect(out.keys[k]).toBe(tide.dark.keys[k]);
+		}
+	});
+	it('each way round is its own', () => {
+		const tide = presetOf('tide')!;
+		const all = HARMONIES.map((_, n) => JSON.stringify(suggest(tide.light.keys, keepOf(['page', 'accent']), 'light', n).keys));
+		expect(new Set(all).size).toBe(HARMONIES.length);
+	});
+	it('mends a light page in dark mode: Card and Text picked to go with your Page and Accent', () => {
+		let c = copyOf(presetOf('dusk')!, 'Orchid');
+		c = withColour(withColour(c, 'dark', 'page', '#c89bcb'), 'dark', 'accent', '#7a3f8a');
+		expect(checksOf(defOf(c), 'dark').some((k) => k.ratio < k.min)).toBe(true);
+		expect(keptOf(c, 'dark')).toEqual({ page: true, card: false, text: false, accent: true });
+		const out = withSuggestion(c, 'dark', 0);
+		expect([out.open, out.kept]).toEqual([['card', 'text'], ['page', 'accent']]);
+		expect(out.theme.dark.keys.page).toBe('#c89bcb');
+		expect(out.theme.dark.sug).toEqual({ card: true, text: true });
+		expect(checksOf(defOf(out.theme), 'dark').filter((k) => k.ratio < k.min)).toEqual([]);
+		// Suggested ones stay open, so the next way round changes them again; light is as it was.
+		expect(keptOf(out.theme, 'dark')).toEqual({ page: true, card: false, text: false, accent: true });
+		expect(out.theme.light).toEqual(c.light);
+	});
+	it('a lock keeps or opens a colour; picking one by hand, or putting it back, takes its lock and suggestion off', () => {
+		let c = withLock(copyOf(presetOf('tide')!, 'Mine'), 'light', 'card', true);
+		expect(isKept(c, 'light', 'card')).toBe(true);
+		c = withSuggestion(c, 'light', 1).theme;
+		expect(c.light.keys.card).toBe(presetOf('tide')!.light.keys.card);
+		c = withLock(withColour(c, 'light', 'page', '#eeeeff'), 'light', 'page', false);
+		expect(isKept(c, 'light', 'page')).toBe(false);
+		c = withSuggestion(c, 'light', 0).theme;
+		expect(c.light.sug?.page).toBe(true);
+		c = withColour(c, 'light', 'page', '#f0f0f0');
+		expect([c.light.sug?.page, c.light.lock?.page, isKept(c, 'light', 'page')]).toEqual([undefined, undefined, true]);
+		c = withBack(withSuggestion(c, 'light', 2).theme, 'light', 'text');
+		expect(c.light.sug?.text).toBeUndefined();
 	});
 });
 
@@ -125,6 +231,13 @@ describe('a theme of your own', () => {
 		expect(broken((x) => (x.dark.set.sparkle = '#ffffff'))).toBe(false);
 		expect(broken((x) => (x.id = 'tide'))).toBe(false);
 		expect(broken((x) => delete x.base.light)).toBe(false);
+		expect(broken((x) => (x.ground.pattern = 'stripes'))).toBe(false);
+		expect(broken((x) => (x.ground.sparkle = true))).toBe(false);
+		expect(broken((x) => (x.light.lock = { page: 'yes' }))).toBe(false);
+		expect(broken((x) => (x.light.sug = { glow: true }))).toBe(false);
+		// One stored before there was a ground has its first theme's.
+		expect(broken((x) => delete x.ground)).toBe(true);
+		expect(wellFormed(withSuggestion(withLock(c, 'light', 'page', true), 'light', 0).theme)).toBe(true);
 		expect([null, 'x', [], 3].map(wellFormed)).toEqual([false, false, false, false]);
 	});
 	it('makes a colour readable where its ground moves with it: a pale text, whose dots follow it', () => {
@@ -138,6 +251,13 @@ describe('a theme of your own', () => {
 		}
 		// Already readable: as it is.
 		expect(readableColour(copyOf(stone, 'Same'), 'light', 'text')).toBe('#1c1917');
+	});
+	it('keeps its ground: copied with the one it came from, each part changed on its own', () => {
+		expect(copyOf(presetOf('contrast')!, 'Plain').ground).toEqual(groundOf(presetOf('contrast')!));
+		const c = withGround(copyOf(tide, 'Mine'), 'shadows', 'flat');
+		expect(groundOf(defOf(c))).toEqual({ ...GROUND, shadows: 'flat' });
+		expect(copyOf(c, 'Again').ground).toEqual(c.ground);
+		expect(themeCss({ id: c.id, scheme: 'light', def: defOf(c) })).toContain(`--shadow-float-mid:0 0 0 1px ${coloursOf(defOf(c), 'light').line}`);
 	});
 	it('copied from one of yours, falls back to its preset and goes back to its colours', () => {
 		const lagoon = withColour(copyOf(tide, 'Lagoon'), 'light', 'accent', '#5b4fd6');

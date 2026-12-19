@@ -1,7 +1,7 @@
 // Themes of your own: each starts as a copy of another and keeps that copy (`base`), so any colour can go back to it.
 // Colours the person sets are `set`; colours the copy had set itself are `inh`, and a key's change lets the colours that
 // follow it follow again (DEPS), so a new accent moves the links and the scale even where the first theme had set them.
-import { checksOf, COLOURS, coloursOf, DEPS, HEX, KEYS, MODES, isKey, otherKeys, readable, type Colour, type Keys, type Mode, type Picked, type Scheme, type ThemeDef } from './model.ts';
+import { checksOf, COLOURS, coloursOf, DEPS, groundOf, HEX, KEYS, MODES, PATTERNS, ROUNDS, SHADOW_DEPTHS, isKey, otherKeys, readable, suggest, type Colour, type Ground, type Harmony, type Key, type Keys, type Mode, type Picked, type Scheme, type ThemeDef } from './model.ts';
 import { PRESETS, STONE, presetOf } from './presets.ts';
 
 export interface CustomMode {
@@ -10,6 +10,10 @@ export interface CustomMode {
 	set: Picked;
 	/** What the theme it started from had set, while it still holds. */
 	inh: Picked;
+	/** Which of the four the person locked (true) or opened (false) for Suggest the rest, over what isKept says. */
+	lock?: Partial<Record<Key, boolean>>;
+	/** Which of the four Suggest the rest picked, until the person picks them. */
+	sug?: Partial<Record<Key, true>>;
 }
 export interface CustomTheme {
 	id: string;
@@ -20,6 +24,9 @@ export interface CustomTheme {
 	fromName: string;
 	min?: number;
 	plain?: boolean;
+	/** Its ground: the pattern, grain, corners, dust, shadows and rounding. Missing in one stored before there was any,
+	 * which has the ground of the theme it came from. */
+	ground?: Ground;
 	/** That theme's colours when it was copied. */
 	base: Record<Mode, { keys: Keys; set: Picked }>;
 	light: CustomMode;
@@ -35,13 +42,22 @@ export function wellFormed(x: unknown): x is CustomTheme {
 	const picked = (v: unknown) => o(v) && Object.entries(v).every(([k, h]) => (COLOURS as string[]).includes(k) && typeof h === 'string' && HEX.test(h));
 	if (!o(x) || typeof x.id !== 'string' || !MINE.test(x.id) || typeof x.name !== 'string' || typeof x.fromId !== 'string' || typeof x.fromName !== 'string') return false;
 	if (x.min !== undefined && typeof x.min !== 'number') return false;
+	if (x.ground !== undefined && !groundShaped(x.ground)) return false;
 	if (!o(x.base)) return false;
 	const base = x.base;
+	const flags = (v: unknown, only?: true) => v === undefined || (o(v) && Object.entries(v).every(([k, f]) => isKey(k) && (only ? f === true : typeof f === 'boolean')));
 	return MODES.every((m) => {
 		const b = base[m];
 		const c = x[m];
-		return o(b) && keys(b.keys) && picked(b.set) && o(c) && keys(c.keys) && picked(c.set) && picked(c.inh);
+		return o(b) && keys(b.keys) && picked(b.set) && o(c) && keys(c.keys) && picked(c.set) && picked(c.inh) && flags(c.lock) && flags(c.sug, true);
 	});
+}
+/** Whether a stored ground has every part, each one there can be. */
+function groundShaped(g: unknown): g is Ground {
+	if (typeof g !== 'object' || g === null || Array.isArray(g)) return false;
+	const x = g as Record<string, unknown>;
+	const one = (v: unknown, of: readonly string[]) => typeof v === 'string' && of.includes(v);
+	return Object.keys(x).length === 6 && one(x.pattern, PATTERNS) && typeof x.grain === 'boolean' && typeof x.corners === 'boolean' && typeof x.dust === 'boolean' && one(x.shadows, SHADOW_DEPTHS) && one(x.round, ROUNDS);
 }
 
 /** A theme of either kind, as the Theme line and the editor show it. */
@@ -63,7 +79,7 @@ export const merged = (m: CustomMode): Picked => ({ ...m.inh, ...m.set });
 /** What a theme paints. */
 export function defOf(t: AnyTheme): ThemeDef {
 	if (!isCustom(t)) return t;
-	return { min: t.min, plain: t.plain, light: { keys: t.light.keys, set: merged(t.light) }, dark: { keys: t.dark.keys, set: merged(t.dark) } };
+	return { min: t.min, plain: t.plain, ground: t.ground, light: { keys: t.light.keys, set: merged(t.light) }, dark: { keys: t.dark.keys, set: merged(t.dark) } };
 }
 
 /** The theme an id names: a preset, one of yours, or Stone when it is neither (deleted on another device). */
@@ -105,6 +121,7 @@ export function copyOf(t: AnyTheme, name: string): CustomTheme {
 		fromName: shownName(t),
 		...(def.min ? { min: def.min } : {}),
 		...(def.plain ? { plain: true } : {}),
+		ground: groundOf(def),
 		base: { light: { keys: clone(def.light.keys), set: clone(def.light.set ?? {}) }, dark: { keys: clone(def.dark.keys), set: clone(def.dark.set ?? {}) } },
 		light: mode('light'),
 		dark: mode('dark')
@@ -123,6 +140,9 @@ export function withColour(t: CustomTheme, mode: Mode, c: Colour, hex: string): 
 	if (isKey(c)) {
 		m.keys[c] = hex;
 		for (const d of DEPS[c]) delete m.inh[d];
+		// Picked by hand: the person's, so kept as theirs are.
+		if (m.sug) delete m.sug[c];
+		if (m.lock) delete m.lock[c];
 	} else m.set[c] = hex;
 	return x;
 }
@@ -135,6 +155,8 @@ export function withBack(t: CustomTheme, mode: Mode, c: Colour): CustomTheme {
 	const b = x.base[mode];
 	if (isKey(c)) {
 		m.keys[c] = b.keys[c];
+		if (m.sug) delete m.sug[c];
+		if (m.lock) delete m.lock[c];
 		if (KEYS.every((k) => m.keys[k] === b.keys[k])) for (const d of DEPS[c]) if (b.set[d] !== undefined && m.set[d] === undefined) m.inh[d] = b.set[d];
 	} else {
 		delete m.set[c];
@@ -173,6 +195,47 @@ export function readableColour(t: CustomTheme, mode: Mode, c: Colour): string | 
 		x = withColour(x, mode, c, next);
 	}
 	return null;
+}
+
+/** The theme with one part of its ground changed. */
+export function withGround<K extends keyof Ground>(t: CustomTheme, part: K, value: Ground[K]): CustomTheme {
+	const x = clone(t);
+	x.ground = { ...groundOf(x), [part]: value };
+	return x;
+}
+
+/**
+ * Whether Suggest the rest keeps this one of the four: as its lock says, once the person has locked or opened it;
+ * until then, a colour the person picked is kept, and one the first theme had, or one suggested, isn't.
+ */
+export function isKept(t: CustomTheme, mode: Mode, k: Key): boolean {
+	const m = t[mode];
+	return m.lock?.[k] ?? (isMine(t, mode, k) && !m.sug?.[k]);
+}
+export const keptOf = (t: CustomTheme, mode: Mode) => Object.fromEntries(KEYS.map((k) => [k, isKept(t, mode, k)])) as Record<Key, boolean>;
+/** The theme with one of the four locked or opened for Suggest the rest. */
+export function withLock(t: CustomTheme, mode: Mode, k: Key, kept: boolean): CustomTheme {
+	const x = clone(t);
+	x[mode].lock = { ...x[mode].lock, [k]: kept };
+	return x;
+}
+/**
+ * The theme with the four that aren't kept suggested, the n-th way round (model.ts' suggest), and what was suggested
+ * and kept. As with a key picked by hand, what follows a suggested one follows it again.
+ */
+export function withSuggestion(t: CustomTheme, mode: Mode, n: number): { theme: CustomTheme; harmony: Harmony; open: Key[]; kept: Key[] } {
+	const keep = keptOf(t, mode);
+	const open = KEYS.filter((k) => !keep[k]);
+	const kept = KEYS.filter((k) => keep[k]);
+	const out = suggest(t[mode].keys, keep, mode, n, t.min);
+	const x = clone(t);
+	const m = x[mode];
+	for (const k of open) {
+		m.keys[k] = out.keys[k];
+		for (const d of DEPS[k]) delete m.inh[d];
+		m.sug = { ...m.sug, [k]: true };
+	}
+	return { theme: x, harmony: out.harmony, open, kept };
 }
 
 /** The other mode. */

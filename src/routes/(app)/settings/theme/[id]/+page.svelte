@@ -2,8 +2,10 @@
 	// A theme of your own, in the editor (Settings › Look › Theme › Edit). The preview shows it on Today, Stats or a sheet,
 	// light, dark or both side by side (on a wide screen), and the page around it stays in the theme in use until this one
 	// is. Each colour has a row: its swatch opens a picker under it (any colour, a hex, nine shades of it, the same colour
-	// in the other themes), and Back to the first theme's puts it back. Lines under the four keys say what doesn't read,
-	// each with its fix; nothing is blocked. Colours and the name save as they are made, without the band; Use this theme,
+	// in the other themes), and Back to the first theme's puts it back. Each of the four has a lock: Suggest the rest picks
+	// the ones that aren't locked to go with the ones that are. Lines under the four keys say what doesn't read, each with
+	// its fix; nothing is blocked. Under the colours, the ground: its pattern, grain, corners, dust, shadows and rounding.
+	// Colours, the ground and the name save as they are made, without the band; Use this theme, Suggest the rest,
 	// Duplicate, Delete and Work out say so in it, with Undo. While it is in use, the page takes each change as it is made.
 	import { goto } from '$app/navigation';
 	import { onDestroy, onMount, untrack } from 'svelte';
@@ -15,9 +17,9 @@
 	import type { SettingsSet } from '#lib/server/settings-patch.ts';
 	import { showError } from '#lib/toast.svelte.ts';
 	import Preview, { type Screen } from '#lib/themes/Preview.svelte';
-	import { checks, coloursOf, FOLLOWS, GROUPS, HEX, isKey, KEYS, mix, NAME, type Check, type Colour, type Colours, type Mode } from '#lib/themes/model.ts';
+	import { checks, coloursOf, FOLLOWS, GROUPS, groundOf, harmonyOf, HEX, isKey, KEYS, mix, NAME, toneOf, type Check, type Colour, type Colours, type Ground, type Key, type Mode } from '#lib/themes/model.ts';
 	import { PRESETS } from '#lib/themes/presets.ts';
-	import { copyOf, defOf, inBase, isMine, MAX_THEMES, NAME_MAX, otherMode, readableColour, shownName, themeById, unique, withBack, withColour, withWorkedOut, type CustomTheme } from '#lib/themes/custom.ts';
+	import { copyOf, defOf, inBase, isKept, isMine, keptOf, MAX_THEMES, NAME_MAX, otherMode, readableColour, shownName, themeById, unique, withBack, withColour, withGround, withLock, withSuggestion, withWorkedOut, type CustomTheme } from '#lib/themes/custom.ts';
 	import { live, paintSaved, paintTheme } from '#lib/themes/live.svelte.ts';
 	import { wideQuery } from '#lib/wide.ts';
 
@@ -69,6 +71,7 @@
 	];
 	const SHOWS: { value: Mode | 'both'; label: string }[] = [...FORS, { value: 'both', label: 'Both' }];
 	function showMode(v: Mode | 'both') {
+		sugN = null;
 		if (v === 'both') both = true;
 		else {
 			both = false;
@@ -77,9 +80,11 @@
 		pick = null;
 	}
 	function forMode(v: Mode) {
+		if (v !== edit) sugN = null;
 		edit = v;
 		pick = null;
 	}
+
 
 	// ----- The page in it, while it is in use -----
 	$effect(() => {
@@ -177,8 +182,67 @@
 	// ----- Colours -----
 	const colours = $derived<Record<Mode, Colours> | null>(draft ? { light: coloursOf(defOf(draft), 'light'), dark: coloursOf(defOf(draft), 'dark') } : null);
 	const te = $derived(colours?.[edit] ?? null);
-	const setColour = (c: Colour, hex: string) => draft && change(withColour(draft, edit, c, hex));
-	const back = (c: Colour) => draft && change(withBack(draft, edit, c));
+	const setColour = (c: Colour, hex: string) => {
+		if (!draft) return;
+		if (isKey(c)) sugN = null;
+		change(withColour(draft, edit, c, hex));
+	};
+	const back = (c: Colour) => {
+		if (!draft) return;
+		if (isKey(c)) sugN = null;
+		change(withBack(draft, edit, c));
+	};
+
+	// ----- Suggest the rest -----
+	// Each of the four is kept or open: a colour you picked is kept, one the first theme had or one suggested is open,
+	// until its lock says otherwise. Suggest picks the open ones, the next way round each time (model.ts' HARMONIES).
+	let sugN = $state<number | null>(null);
+	/** "Page", "Page and Accent", "Page, Card and Text". */
+	const names = (ks: Key[]) => (ks.length < 2 ? ks.map((k) => NAME[k]).join('') : `${ks.slice(0, -1).map((k) => NAME[k]).join(', ')} and ${NAME[ks[ks.length - 1]]}`);
+	const keptNow = $derived(draft ? keptOf(draft, edit) : null);
+	const openKeys = $derived(keptNow ? KEYS.filter((k) => !keptNow[k]) : []);
+	const keptKeys = $derived(keptNow ? KEYS.filter((k) => keptNow[k]) : []);
+	const sugNote = $derived(
+		!openKeys.length
+			? 'All four are locked. Open a lock to have that colour suggested.'
+			: sugN !== null
+				? `This one: ${harmonyOf(sugN).name}, ${harmonyOf(sugN).say}.`
+				: keptKeys.length
+					? `Keeps your ${names(keptKeys)} and picks ${names(openKeys)} to go with ${keptKeys.length > 1 ? 'them' : 'it'}.`
+					: 'Picks all four. Lock a colour to keep it.'
+	);
+	function suggestRest() {
+		if (!draft || !openKeys.length) return;
+		const n = sugN === null ? 0 : sugN + 1;
+		const out = withSuggestion(draft, edit, n);
+		sugN = n;
+		pick = null;
+		clearTimeout(timer);
+		timer = undefined;
+		draft = out.theme;
+		void act(() => ({ themes: data.themes.map((t) => (t.id === out.theme.id ? out.theme : t)) }), `Suggested ${names(out.open)}${out.kept.length ? ` to go with your ${names(out.kept)}` : ''}: ${out.harmony.name}.`);
+	}
+	const lock = (k: Key) => draft && change(withLock(draft, edit, k, !isKept(draft, edit, k)));
+
+	// ----- The ground -----
+	const ground = $derived(draft ? groundOf(draft) : null);
+	const setGround = <K extends keyof Ground>(part: K, value: Ground[K]) => draft && change(withGround(draft, part, value));
+	const OFF_ON: { value: 'off' | 'on'; label: string }[] = [
+		{ value: 'off', label: 'Off' },
+		{ value: 'on', label: 'On' }
+	];
+	const MODES_BOTH: Mode[] = ['light', 'dark'];
+	const depthOf = (m: Mode) => (colours && toneOf(colours[m].page) === 'light' ? 'soft' : 'deep');
+	const shadowNote = $derived.by(() => {
+		if (!ground) return '';
+		if (ground.shadows === 'flat') return 'No shadows: each card has a line round its edge.';
+		if (ground.shadows !== 'page') return `${ground.shadows === 'soft' ? 'Soft' : 'Deep'} in light and dark.`;
+		const said = 'Soft on a light page, deep on a dark one.';
+		const odd = MODES_BOTH.filter((m) => depthOf(m) !== (m === 'light' ? 'soft' : 'deep'));
+		if (odd.length === 2) return `${said} Light’s page is dark and dark’s is light, so light’s are deep and dark’s soft.`;
+		if (odd.length === 1) return `${said} ${odd[0] === 'light' ? 'Light’s page is dark, so its shadows are deep' : 'Dark’s page is light, so its shadows are soft'}.`;
+		return said;
+	});
 
 	/** What a check names: "Quiet text on page", or the words on a fill alone. */
 	const pair = (c: Check) => (c.fg === 'onAccent' || c.fg === 'onGood' ? NAME[c.fg] : `${NAME[c.fg]} on ${NAME[c.bg].toLowerCase()}`);
@@ -191,7 +255,7 @@
 	}
 	/** One line for each colour that doesn't read, at its worst, with the fix: a colour that reads on everything it sits on, or else the ground back. */
 	function failsOf(d: CustomTheme, mode: Mode, t: Colours): { all: Check[]; list: Fail[] } {
-		const all = checks(t, mode, d.min, d.plain);
+		const all = checks(t, d.min, groundOf(d));
 		const worst = new Map<Colour, Check>();
 		for (const c of all) {
 			const w = worst.get(c.fg);
@@ -253,6 +317,7 @@
 	}
 	/** What a row says under its name: its hex, then whose it is. */
 	function noteOf(d: CustomTheme, c: Colour): string {
+		if (isKey(c) && d[edit].sug?.[c]) return 'suggested';
 		if (isMine(d, edit, c)) return 'yours';
 		if (isKey(c)) return '';
 		if (d[edit].inh[c] !== undefined) return `${d.fromName}’s`;
@@ -302,6 +367,14 @@
 				<div class="te-rows">
 					{#each KEYS as c (c)}{@render row(draft, c, 'keys')}{/each}
 				</div>
+				<div class="te-suggest">
+					<button type="button" disabled={!openKeys.length} onclick={suggestRest}
+						><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"
+							><path d="M8 1.75v2.5M8 11.75v2.5M1.75 8h2.5M11.75 8h2.5M3.6 3.6l1.75 1.75M10.65 10.65l1.75 1.75M3.6 12.4l1.75-1.75M10.65 5.35l1.75-1.75" /></svg
+						>{sugN === null ? 'Suggest the rest' : 'Another suggestion'}</button
+					>
+					<p class="field-hint meta">{sugNote}</p>
+				</div>
 				{#if fails.list.length}
 					{#each fails.list as f (f.fg)}
 						<div class="notice" data-tone="warn" role="status">
@@ -330,9 +403,31 @@
 					{/each}
 				</details>
 			</div>
+			{#if ground}
+				<section class="card te-card" aria-labelledby="te-ground">
+					<div>
+						<h2 id="te-ground" class="te-h">The ground and shadows</h2>
+						<p class="field-hint meta">The same in light and dark. The preview shows each as you choose it.</p>
+					</div>
+					{@render groundRow('Pattern', [{ value: 'none', label: 'None' }, { value: 'dots', label: 'Dots' }, { value: 'grid', label: 'Grid' }], ground.pattern, (v) => setGround('pattern', v), 'Behind everything, in the Dots colour.')}
+					{@render groundRow('Grain', OFF_ON, ground.grain ? 'on' : 'off', (v) => setGround('grain', v === 'on'), 'A fine texture over the page and the cards, like paper.')}
+					{@render groundRow('Corners', OFF_ON, ground.corners ? 'on' : 'off', (v) => setGround('corners', v === 'on'), 'The page darkens a little toward the window’s corners.')}
+					{@render groundRow('Dust', OFF_ON, ground.dust ? 'on' : 'off', (v) => setGround('dust', v === 'on'), 'Specks drifting slowly up behind the page. Any device can stop them for itself, in Look › Dust on the ground.')}
+					{@render groundRow('Shadows', [{ value: 'page', label: 'As the page' }, { value: 'flat', label: 'Flat' }, { value: 'soft', label: 'Soft' }, { value: 'deep', label: 'Deep' }], ground.shadows, (v) => setGround('shadows', v), shadowNote)}
+					{@render groundRow('Corners of cards', [{ value: 'square', label: 'Square' }, { value: 'round', label: 'Round' }, { value: 'rounder', label: 'Rounder' }], ground.round, (v) => setGround('round', v), 'Cards, sheets and controls: 4, 10 or 16 at the corner.')}
+				</section>
+			{/if}
 		</aside>
 	</div>
 {/if}
+
+{#snippet groundRow<V extends string>(label: string, options: { value: V; label: string }[], value: V, onchange: (v: V) => void, note: string)}
+	<div class="field">
+		<span class="label">{label}</span>
+		<Segmented {options} {value} {label} {onchange} />
+		<p class="field-hint meta">{note}</p>
+	</div>
+{/snippet}
 
 {#snippet row(d: CustomTheme, c: Colour, at: 'keys' | 'every')}
 	{@const hex = te![c]}
@@ -340,8 +435,16 @@
 	{@const picking = pick?.c === c && pick.at === at}
 	<div class="te-row">
 		<button type="button" class="te-swatch" style:background={hex} aria-label="{NAME[c]}, {hex.toUpperCase()}. Change" aria-expanded={picking} onclick={() => open(c, at)}></button>
-		<span class="te-what"><span class="te-name">{NAME[c]}</span><span class="te-hex meta">{hex.toUpperCase()}{note ? ` · ${note}` : ''}</span></span>
+		<span class="te-what"><span class="te-name">{NAME[c]}</span><span class="te-hex meta"><span>{hex.toUpperCase()}</span>{#if note}<span>· {note}</span>{/if}</span></span>
 		{#if isMine(d, edit, c)}<button type="button" class="quiet te-back" onclick={() => back(c)}>{inBase(d, edit, c) ? `Back to ${d.fromName}’s` : 'Put it back'}</button>{/if}
+		{#if at === 'keys' && isKey(c)}
+			{@const kept = isKept(d, edit, c)}
+			<button type="button" class="quiet te-lock" aria-pressed={kept} aria-label="Keep {NAME[c]} when suggesting" title={kept ? `${NAME[c]} is kept when suggesting` : `${NAME[c]} can be suggested`} onclick={() => lock(c)}
+				><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+					><rect x="3" y="7" width="10" height="7" rx="1.5" />{#if kept}<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />{:else}<path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" transform="rotate(-28 5.5 7) translate(0 -1)" />{/if}</svg
+				></button
+			>
+		{/if}
 	</div>
 	{#if picking}
 		<div class="te-pick" role="group" aria-label={NAME[c]}>
@@ -492,17 +595,39 @@
 		min-inline-size: 0;
 	}
 	.te-name,
-	.te-hex {
+	.te-hex > span {
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
 	}
+	/* The hex, then its note: the note goes under the hex when the two don't fit on a line. */
 	.te-hex {
+		display: flex;
+		flex-wrap: wrap;
+		column-gap: 0.3em;
 		color: var(--ink-muted);
 		font-variant-numeric: tabular-nums;
 	}
 	.te-back {
 		flex: none;
+	}
+	/* A key's lock for Suggest the rest: a padlock, shut while the colour is kept. */
+	.te-lock {
+		flex: none;
+		min-inline-size: var(--target-min);
+	}
+	.te-suggest {
+		display: grid;
+		justify-items: start;
+		gap: var(--space-tight);
+	}
+	.te-suggest > p,
+	.te-h + p {
+		margin: 0;
+	}
+	/* An h2 as every section's, without its margins: the card's gap sets the space. */
+	.te-h {
+		margin: 0;
 	}
 
 	/* A colour's picker, under its row: a well, as a sheet's wells are. */
@@ -578,6 +703,11 @@
 	}
 	.te-group {
 		margin-block: var(--space-group) 0;
+	}
+	.te-cols > .page-side {
+		display: grid;
+		align-content: start;
+		gap: var(--space-group);
 	}
 	@media (forced-colors: active) {
 		.te-swatch,
