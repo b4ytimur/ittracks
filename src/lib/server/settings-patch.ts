@@ -9,7 +9,7 @@ import { firstError } from '#lib/forms.ts';
 import { groupingList, groupingsProblem } from '#lib/groupings.ts';
 import { PLAIN_TASK_TYPES, taskTypeSchema } from '#lib/task-types.ts';
 import { kindsProblem, unitKinds, unitTable, unitWord } from '#lib/units.ts';
-import { COLOURS, HEX, type Colour } from '#lib/themes/model.ts';
+import { COLOURS, HEX, PATTERNS, ROUNDS, SHADOW_DEPTHS, type Colour } from '#lib/themes/model.ts';
 import { MAX_THEMES, MINE, NAME_MAX } from '#lib/themes/custom.ts';
 import { PRESETS, STONE } from '#lib/themes/presets.ts';
 import { db } from './db';
@@ -23,7 +23,9 @@ const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Pick a time as HH:MM
 const hex = z.string().regex(HEX, 'A colour is written #rrggbb.');
 const picked = z.partialRecord(z.enum(COLOURS as [Colour, ...Colour[]]), hex);
 const keys = z.object({ page: hex, card: hex, text: hex, accent: hex }).strict();
-const themeMode = z.object({ keys, set: picked, inh: picked }).strict();
+const key = z.enum(['page', 'card', 'text', 'accent']);
+const themeMode = z.object({ keys, set: picked, inh: picked, lock: z.partialRecord(key, z.boolean()).optional(), sug: z.partialRecord(key, z.literal(true)).optional() }).strict();
+const ground = z.object({ pattern: z.enum(PATTERNS), grain: z.boolean(), corners: z.boolean(), dust: z.boolean(), shadows: z.enum(SHADOW_DEPTHS), round: z.enum(ROUNDS) }).strict();
 const baseMode = z.object({ keys, set: picked }).strict();
 const customTheme = z
 	.object({
@@ -33,6 +35,7 @@ const customTheme = z
 		fromName: z.string().max(NAME_MAX),
 		min: z.number().min(4.5).max(7).optional(),
 		plain: z.boolean().optional(),
+		ground: ground.optional(),
 		base: z.object({ light: baseMode, dark: baseMode }).strict(),
 		light: themeMode,
 		dark: themeMode
