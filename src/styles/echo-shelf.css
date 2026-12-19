@@ -80,6 +80,11 @@ html:has(.dock > .band.folded) {
 	   when the band folds into its tab (or comes back out of it) the clip's sides cross the pill's own edges over the
 	   whole slide rather than sweeping in from 100vw in its last (or first) frames */
 	--band-reach: calc(-1 * (var(--space-section) + var(--space-group)));
+	/* and at rest, how far up it reaches (shadow-float-mid's halo over the pill's top edge: its widest blur less its
+	   fall, 20px in dark) and how far past the tab pill's top line it reaches down (the shadow's fall and blur, 60px in
+	   dark, less the 3 pitches between the pills), so the shadow fades out on every side rather than ending on a line */
+	--band-rise: calc(-1 * var(--space-section));
+	--band-fall: calc(2 * var(--space-section));
 	position: fixed; inset: auto var(--space-group) var(--dock-bottom); z-index: var(--z-band);
 	display: flex; flex-direction: column; align-items: center; gap: var(--dock-gap);
 	pointer-events: none;
@@ -99,6 +104,13 @@ html:has(.dock > .band.folded) {
 .tabbar > .tab { flex: none; min-height: var(--target-touch); padding-inline: var(--dock-gap); }
 .tabbar > .tab::before { inset-block: 0 auto; }
 
+/* The band's clip, an edge at a time: registered, so each one slides (a length) rather than jumping. */
+@property --band-clip-top { syntax: '<length-percentage>'; inherits: false; initial-value: 0px; }
+@property --band-clip-side { syntax: '<length-percentage>'; inherits: false; initial-value: 0px; }
+@property --band-clip-bottom { syntax: '<length-percentage>'; inherits: false; initial-value: 0px; }
+@property --band-clip-foot { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --band-clip-fall { syntax: '<length>'; inherits: false; initial-value: 0px; }
+
 /* ---------- The band pill: sunken, floating at mid, as wide as its words ---------- */
 /* Centred over the tab pill, at most the one-column page less space-group each side, its text 16 inside it and Undo
    4 from its edge on three sides (the 1px edge comes out of every padding). Positioned: the history hangs from it. */
@@ -109,11 +121,18 @@ html:has(.dock > .band.folded) {
 	background: var(--surface-sunken); color: var(--ink); /* ink, by S.2 (ink-muted is 5.79:1 on sunken in light) */
 	border: 1px solid var(--line); border-radius: var(--radius-card);
 	box-shadow: var(--shadow-float-mid); /* the tab pill's height, so the two read as one dock (2a #27, confirmed) */
-	/* The tuck's edge: nothing of the band ever draws below the tab pill's top line, 3 pitches under it. Sideways
-	   it reaches past the shadow; up it stops at the pill's own top edge, which nothing crosses (the shadow falls down,
-	   focus rings are drawn inside, and an open history drops the clip). Rounded as the pill is, so while the band
-	   folds into its tab or grows back out of it, the shape's top corners stay round all the way. */
-	clip-path: inset(0 var(--band-reach) calc(-1 * var(--dock-gap)) round var(--radius-card));
+	/* The tuck's edge: while the band moves, nothing of it draws below the tab pill's top line, 3 pitches under it.
+	   At rest the clip reaches past the shadow on every side, so it fades out whole (cut at the pill's top edge and at
+	   the tab pill's top line, a pill wider than the tab pill read as cut out of a strip wherever the shadow is
+	   strong). Tucked and hidden, its top is the pill's own edge, so no shadow is left above the tab pill or the tab,
+	   and its foot is the tab pill's top line. Rounded as the pill is. Each edge is a property of its own, so the top
+	   and the shadow's fall keep clocks of their own (Motion, below). */
+	--band-clip-top: var(--band-rise);
+	--band-clip-side: var(--band-reach);
+	--band-clip-bottom: calc(-1 * var(--dock-gap));
+	--band-clip-foot: var(--radius-card);
+	--band-clip-fall: var(--band-fall);
+	clip-path: inset(var(--band-clip-top) var(--band-clip-side) calc(var(--band-clip-bottom) - var(--band-clip-fall)) round var(--radius-card) var(--radius-card) var(--band-clip-foot) var(--band-clip-foot));
 }
 /* Select: the selection bar takes the line's place and the pill widens to its cap (the bar sizes to its column, not to
    its words). 1 + 7, then the bar (-8 margin, 4 + 24 + 4, -8 margin), then 7 + 1 = 32 with nothing ticked,
@@ -133,7 +152,7 @@ html:has(.dock > .band.folded) {
    were. Never in select mode, with the history open, or with keyboard focus anywhere in the dock (Tab never lands on
    a hidden Undo). Visual only: the live region and the controls stay in the accessibility tree. */
 .dock:not(:has(:focus-visible)) > .band.tucked:not([data-mode='select'], :has(> .history:not([hidden]))) {
-	transform: translateY(calc(100% + var(--dock-gap))); clip-path: inset(0 var(--band-reach) 100% round var(--radius-card));
+	transform: translateY(calc(100% + var(--dock-gap))); --band-clip-top: 0px; --band-clip-bottom: 100%; --band-clip-fall: 0px;
 }
 
 /* The line: one entry, no timer. Text wraps, never truncates; the pill grows and --tabbar-clear follows.
@@ -167,7 +186,8 @@ html:has(.dock > .band.folded) {
    only its height less the tab's. */
 .dock > .band.folded {
 	transform: translateY(calc(100% + var(--dock-gap) - var(--peek-height)));
-	clip-path: inset(0 calc(50% - var(--peek-width) / 2) calc(100% - var(--peek-height)) round var(--radius-card) var(--radius-card) 0 0);
+	--band-clip-top: 0px; --band-clip-side: calc(50% - var(--peek-width) / 2); --band-clip-bottom: calc(100% - var(--peek-height));
+	--band-clip-foot: 0px; --band-clip-fall: 0px;
 }
 .dock:not(:has(> .tabbar)) > .band.folded { transform: translateY(calc(100% - var(--peek-height))); }
 .dock > .band.folded > .echo { opacity: 0; }
@@ -247,8 +267,26 @@ html:has(.focus-screen) .dock > .tabbar { display: none; }
 
 /* ---------- Motion (F.12): nothing times out ---------- */
 @media (prefers-reduced-motion: no-preference) {
-	/* the tuck and its return: one slide on the settle clock (instant under reduced motion); the fold is the same slide */
-	.dock .band { transition: transform var(--duration-settle) var(--ease-settle), clip-path var(--duration-settle) var(--ease-settle); }
+	/* the tuck and its return: one slide on the settle clock (instant under reduced motion), the clip's edges with it; the
+	   fold is the same slide. Two edges keep clocks of their own. The shadow's fall goes the moment the band moves
+	   (tucking or folding) and comes back only once it has settled, so the clip's foot is the tab pill's top line all
+	   the way. The top comes down with a tuck and goes back up with its return; folding, it is at the pill's edge from
+	   the first frame, and growing back out of the tab (the tab still fading over it) it rises over the shadow only
+	   once the slide has settled, so the pill's top corners are its own, round, all the way. In order: transform,
+	   side, bottom, foot, top, fall. */
+	.dock .band {
+		transition-property: transform, --band-clip-side, --band-clip-bottom, --band-clip-foot, --band-clip-top, --band-clip-fall;
+		transition-duration: var(--duration-settle), var(--duration-settle), var(--duration-settle), var(--duration-settle), var(--duration-settle), var(--duration-quick);
+		transition-delay: 0s, 0s, 0s, 0s, 0s, var(--duration-settle);
+		transition-timing-function: var(--ease-settle), var(--ease-settle), var(--ease-settle), var(--ease-settle), var(--ease-settle), var(--ease-standard);
+	}
+	.dock .band.tucked { transition-duration: var(--duration-settle), var(--duration-settle), var(--duration-settle), var(--duration-settle), var(--duration-settle), 0s; transition-delay: 0s; }
+	.dock > .band.folded { transition-duration: var(--duration-settle), var(--duration-settle), var(--duration-settle), var(--duration-settle), 0s, 0s; transition-delay: 0s; }
+	.dock:has(> .band-peek) > .band:not(.folded) {
+		transition-duration: var(--duration-settle), var(--duration-settle), var(--duration-settle), var(--duration-settle), var(--duration-quick), var(--duration-quick);
+		transition-delay: 0s, 0s, 0s, 0s, var(--duration-settle), var(--duration-settle);
+		transition-timing-function: var(--ease-settle), var(--ease-settle), var(--ease-settle), var(--ease-settle), var(--ease-standard), var(--ease-standard);
+	}
 	/* the line fades at once as the band folds, and back from halfway through the rise, when the settle curve has the
 	   band some 90% open; the tab fades in once the fold has settled (and out as the band grows from under it: Band's
 	   outro) */
