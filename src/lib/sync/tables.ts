@@ -1,0 +1,121 @@
+// The manifest, ready to use: for each table that syncs, its columns, cells and parents worked out
+// once, and the children to follow when a row comes or goes.
+import type { Cells, SqlValue } from './types';
+import type { FoldedSpec, Parent, RowsSpec, SyncManifest } from './manifest';
+
+export interface ParentLink extends Parent {
+	/** The cell the column is in; null when it is part of the key or the ident. */
+	cell: string | null;
+}
+
+export interface Table {
+	name: string;
+	spec: RowsSpec;
+	/** Every column that syncs, key first. */
+	cols: string[];
+	/** The columns of each cell, by cell name. A folded table's cell has none. */
+	cells: Map<string, string[]>;
+	/** A table folded into this one. */
+	folded: (FoldedSpec & { name: string }) | null;
+	parents: ParentLink[];
+	/** Tables whose rows point at this one's. */
+	children: { table: Table; link: ParentLink }[];
+	facts: Set<string>;
+}
+export type Tables = Map<string, Table>;
+
+export const q = (name: string) => `"${name}"`;
+
+/** Works out the tables a manifest syncs. Parents that aren't among them are left to the database. */
+export function tablesOf(manifest: SyncManifest): Tables {
+	const out: Tables = new Map();
+	for (const [name, spec] of Object.entries(manifest)) {
+		if (spec.sync !== 'rows') continue;
+		const cells = new Map<string, string[]>([...spec.cells.map((c): [string, string[]] => [c, [c]]), ...Object.entries(spec.groups ?? {})]);
+		const cellOf = (col: string) => [...cells].find(([, cols]) => cols.includes(col))?.[0] ?? null;
+		const folds = Object.entries(manifest).filter((e): e is [string, FoldedSpec] => e[1]?.sync === 'folded' && e[1].into === name);
+		if (folds.length > 1) throw new Error(`${name}: only one table can be folded into another`);
+		const folded = folds.length ? { ...folds[0][1], name: folds[0][0] } : null;
+		if (folded) cells.set(folded.cell, []);
+		out.set(name, {
+			name,
+			spec,
+			cols: [...new Set([...spec.key, ...(spec.ident ?? []), ...[...cells.values()].flat()])],
+			cells,
+			folded,
+			parents: (spec.parents ?? []).filter((p) => manifest[p.table]?.sync === 'rows').map((p) => ({ ...p, cell: cellOf(p.col) })),
+			children: [],
+			facts: new Set(spec.facts ?? [])
+		});
+	}
+	for (const table of out.values()) for (const link of table.parents) out.get(link.table)!.children.push({ table, link });
+	return out;
+}
+
+/** A row's key as text: what names it in the engine's own tables. */
+export const pkOf = (key: SqlValue[]) => JSON.stringify(key);
+/** A row, across tables. */
+export const refOf = (table: string, key: SqlValue[]) => `${table}:${pkOf(key)}`;
+
+/** The columns of a row as its cells. `folded` are the rows of the folded table, as they are stored. */
+export function toCells(t: Table, row: Record<string, SqlValue>, folded: Record<string, SqlValue>[]): Cells {
+	const out: Cells = {};
+	for (const [cell, cols] of t.cells) {
+		if (t.folded?.cell === cell) out[cell] = foldedValue(t.folded, folded);
+		else out[cell] = cell.startsWith('$') ? Object.fromEntries(cols.map((c) => [c, row[c] ?? null])) : (row[cols[0]] ?? null);
+	}
+	return out;
+}
+
+/** The rows as one value: in one order on every device, without their ids. Null when there are none. */
+function foldedValue(f: FoldedSpec, rows: Record<string, SqlValue>[]): Record<string, SqlValue>[] | null {
+	if (!rows.length) return null;
+	const keyed = rows.map((r) => {
+		const value = Object.fromEntries(f.cols.map((c) => [c, r[c] ?? null]));
+		return { value, sort: f.cols.map((c) => value[c]) };
+	});
+	return keyed.sort((a, b) => compare(a.sort, b.sort)).map((k) => k.value);
+}
+
+/** Nulls, then numbers, then text, as SQLite orders them. */
+function compare(a: SqlValue[], b: SqlValue[]): number {
+	const kind = (v: SqlValue) => (v === null ? 0 : typeof v === 'number' ? 1 : 2);
+	for (let i = 0; i < a.length; i++) {
+		const [x, y] = [a[i], b[i]];
+		if (x === y) continue;
+		if (kind(x) !== kind(y)) return kind(x) - kind(y);
+		return (x as string) < (y as string) ? -1 : 1;
+	}
+	return 0;
+}
+
+/** The value of one column inside a cell's value. */
+export const colIn = (cell: string, col: string, value: unknown): SqlValue => ((cell.startsWith('$') ? (value as Record<string, SqlValue> | null)?.[col] : (value as SqlValue)) ?? null);
+
+/**
+ * The engine's own tables. They exist only where sync is on.
+ *
+ * Together, sync_clock and the app's tables hold a register for every cell: its value and when it was
+ * last set. sync_shadow holds the values that can't be in the app's tables right now: those of a deleted
+ * row, of a row whose parent is deleted or hasn't arrived, and of a link to one.
+ */
+export const BOOKKEEPING = `
+CREATE TABLE IF NOT EXISTS sync_ctl (id INTEGER PRIMARY KEY CHECK (id = 1), capture INTEGER NOT NULL DEFAULT 0);
+INSERT OR IGNORE INTO sync_ctl (id) VALUES (1);
+-- What the triggers saw: the row before each change.
+CREATE TABLE IF NOT EXISTS sync_log (n INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, pk TEXT NOT NULL,
+	op TEXT NOT NULL CHECK (op IN ('ins', 'upd', 'del')), before TEXT, gone TEXT, at INTEGER NOT NULL);
+-- Changes with their clocks, waiting to be sealed into a segment.
+CREATE TABLE IF NOT EXISTS sync_ready (n INTEGER PRIMARY KEY AUTOINCREMENT, rec TEXT NOT NULL);
+-- Sealed segments the store hasn't taken yet, kept byte for byte.
+CREATE TABLE IF NOT EXISTS sync_outbox (seq INTEGER PRIMARY KEY, name TEXT NOT NULL, bytes BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS sync_clock (tbl TEXT NOT NULL, pk TEXT NOT NULL, cell TEXT NOT NULL, hlc TEXT NOT NULL,
+	PRIMARY KEY (tbl, pk, cell)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sync_shadow (tbl TEXT NOT NULL, pk TEXT NOT NULL, cell TEXT NOT NULL, value TEXT NOT NULL, ref TEXT,
+	PRIMARY KEY (tbl, pk, cell)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS sync_shadow_ref ON sync_shadow (ref) WHERE ref IS NOT NULL;
+-- Every segment in this database, our own among them.
+CREATE TABLE IF NOT EXISTS sync_applied (device TEXT NOT NULL, seq INTEGER NOT NULL, hash8 TEXT NOT NULL,
+	PRIMARY KEY (device, seq, hash8)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+`;

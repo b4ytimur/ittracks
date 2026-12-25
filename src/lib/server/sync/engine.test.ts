@@ -1,0 +1,96 @@
+// The engine around the merge: what it does with files it can't take, and with more than fits in one.
+import { afterEach, describe, expect, it } from 'vitest';
+import { plainCodec } from '#lib/sync/codec.ts';
+import { formatHlc } from '#lib/sync/hlc.ts';
+import { createSyncLog } from '#lib/sync/log.ts';
+import { memoryStore } from '#lib/sync/memory-store.ts';
+import { parseSegmentName } from '#lib/sync/names.ts';
+import { TUNING, type Change } from '#lib/sync/types.ts';
+import { deviceId, GROUP, HABITS, openReplica, SCHEMA, START, type Replica } from './sim/replica';
+import { registers } from './sim/look';
+
+const open: Replica[] = [];
+const replica = (...args: Parameters<typeof openReplica>) => (open.push(openReplica(...args)), open.at(-1)!);
+afterEach(() => open.splice(0).forEach((r) => r.close()));
+
+const other = deviceId(9);
+const at = (n: number) => formatHlc({ ms: START - 1000, ctr: n }, other);
+const nameOf = (r: Replica, id = HABITS[0]) => (r.sqlite.prepare('SELECT name FROM habit WHERE id = ?').get(id) as { name: string } | undefined)?.name;
+/** A store with these changes in it, one file each, as another device would have sent them. */
+async function from(changes: Omit<Change, 'hlc'>[], schema = SCHEMA) {
+	const store = memoryStore();
+	const log = createSyncLog({ store, codec: plainCodec, group: GROUP, device: other });
+	for (const [i, c] of changes.entries()) {
+		const s = await log.seal(i + 1, schema, [{ hlc: at(i), ...c }]);
+		await log.put(s.name, s.bytes);
+	}
+	return store;
+}
+const rename = (name: unknown, more: Partial<Change> = {}): Omit<Change, 'hlc'> => ({ table: 'habit', op: 'upd', key: [HABITS[0]], cells: { name }, ...more });
+
+describe('a file the engine cannot take', () => {
+	it.each<[string, Omit<Change, 'hlc'>]>([
+		['a table that does not sync', rename('x', { table: 'account' })],
+		['a table there is not', rename('x', { table: 'habit"; DROP TABLE habit; --' })],
+		['a column there is not', rename('x', { cells: { 'name" = 1; --': 'x' } })],
+		['a column of this device', rename('x', { cells: { settled_through: '2030-01-01' } })],
+		['an account', rename('x', { cells: { account_id: 'someone' } })],
+		['a key that is not one', rename('x', { key: [] })],
+		['a value that is not one', rename({ a: 1 })],
+		['a new row without all of it', rename('x', { op: 'ins', key: ['new'] })],
+		['a day without its habit', { table: 'occurrence', op: 'upd', key: ['d'], cells: { notes: 'x' } }],
+		['a day deleted', { table: 'occurrence', op: 'del', key: ['d'] }],
+		['a value the database refuses', rename(null)]
+	])('has %s: nothing of it is applied, and the next one is', async (_, bad) => {
+		const r = replica(0, await from([bad, rename('good')]));
+		const before = r.db.all('SELECT count(*) AS n FROM sync_clock');
+		expect(await r.engine.pull()).toMatchObject({ applied: 1, held: [{ seq: 1, why: 'damaged' }] });
+		expect(nameOf(r)).toBe('good');
+		expect(r.db.all('SELECT count(*) AS n FROM sync_clock')[0].n).toBe((before[0].n as number) + 1);
+	});
+	it('is tried again each time, and applied once it can be', async () => {
+		const store = await from([rename('from a newer app')], SCHEMA + 1);
+		const r = replica(0, store);
+		expect((await r.engine.pull()).held).toMatchObject([{ why: 'newer' }]);
+		expect((await r.engine.pull()).held).toMatchObject([{ why: 'newer' }]);
+		const updated = replica(1, store, START, { schema: SCHEMA + 1 });
+		expect(await updated.engine.pull()).toEqual({ applied: 1, held: [] });
+		expect(nameOf(updated)).toBe('from a newer app');
+	});
+	it('is not one from before a migration: a column it lacks starts as the database says', async () => {
+		const [made] = replica(1, memoryStore()).db.all('SELECT * FROM habit WHERE id = ?', [HABITS[0]]);
+		const { id: _, account_id: __, settled_through: ___, streak_rule: ____, schedule, earlier_schedules, start_date, parent_id, earlier_parents, area_id, earlier_areas, ...cells } = made;
+		const groups = { $schedule: { schedule, earlier_schedules, start_date }, $parent: { parent_id, earlier_parents }, $area: { area_id, earlier_areas } };
+		const r = replica(0, await from([rename('', { op: 'ins', key: ['older'], cells: { ...cells, ...groups, name: 'older', gone_since: 1 } })], SCHEMA - 1));
+		expect(await r.engine.pull()).toEqual({ applied: 1, held: [] });
+		expect(nameOf(r, 'older')).toBe('older');
+	});
+});
+
+describe('more than one file holds', () => {
+	it('goes out as several, numbered without a gap, and arrives whole', async () => {
+		const files = new Map<string, Uint8Array>();
+		const tuning = { ...TUNING, limits: { ...TUNING.limits, write: { changes: 10, plainBytes: 1500 } } };
+		const a = replica(0, memoryStore(files), START, { tuning });
+		const b = replica(1, memoryStore(files));
+		a.sqlite.transaction(() => {
+			for (let i = 0; i < 25; i++) a.sqlite.prepare('INSERT INTO day_note (account_id, date, text, updated_at) VALUES (?, ?, ?, 0)').run('account-1', `2025-01-${String(i + 1).padStart(2, '0')}`, i === 7 ? 'long '.repeat(1000) : 'short');
+		})();
+		expect(await a.engine.publish()).toBe(25);
+		const seqs = [...files.keys()].map((f) => parseSegmentName(f)!.seq).sort((x, y) => x - y);
+		expect(seqs.length).toBeGreaterThan(3);
+		expect(seqs).toEqual(seqs.map((_, i) => i + 1));
+		expect(await b.engine.pull()).toEqual({ applied: seqs.length, held: [] });
+		expect(registers(b)).toEqual(registers(a));
+	});
+});
+
+describe('calls at the same time', () => {
+	it('take turns, and send each change once', async () => {
+		const files = new Map<string, Uint8Array>();
+		const a = replica(0, memoryStore(files));
+		a.sqlite.exec("UPDATE habit SET name = 'once' WHERE id = 'habit-1'");
+		const sent = await Promise.all([a.engine.publish(), a.engine.pull(), a.engine.publish()]);
+		expect([sent[0], sent[2], files.size]).toEqual([1, 0, 1]);
+	});
+});

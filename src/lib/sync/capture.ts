@@ -1,0 +1,76 @@
+// Recording the user's edits, by triggers in the database itself, so no writer in the app has to know
+// about sync and none can be forgotten: a form, a key, the seed script. A trigger writes down the row
+// as it was before the change; what changed, and whether anything did, is worked out later (stamper.ts).
+import type { Capture, SyncDb } from './types';
+import { BOOKKEEPING, q, type Table, type Tables } from './tables';
+
+/** The time a change is recorded with, in ms. */
+export const NOW_SQL = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
+
+const PREFIX = 'sync_on_';
+const ON = '(SELECT capture FROM sync_ctl) = 1';
+
+/**
+ * What the database itself is doing, seen from the row it does it to. A parent that is already gone
+ * when its row is deleted means the row went with it: `gone` is the parent's table. And a link cleared
+ * because the row it pointed at is gone was cleared by the database, not by a person: `gone` is the
+ * link's column.
+ */
+const parentGone = (table: string, col: string) => `NOT EXISTS (SELECT 1 FROM ${q(table)} WHERE id = OLD.${q(col)})`;
+const when = (cases: [string, string][]) => (cases.length ? `CASE ${cases.map(([test, then]) => `WHEN ${test} THEN '${then}'`).join(' ')} END` : 'NULL');
+
+interface Watched {
+	name: string;
+	/** The columns that name the row. A folded row is named by the row it is part of, then its own id. */
+	key: string[];
+	cols: string[];
+	parents: { col: string; table: string; onDelete: string }[];
+}
+
+function triggersOf(w: Watched, now: string): string[] {
+	const pk = (row: 'OLD' | 'NEW') => `json_array(${w.key.map((c) => `${row}.${q(c)}`).join(', ')})`;
+	const before = `json_object(${w.cols.map((c) => `'${c}', OLD.${q(c)}`).join(', ')})`;
+	const log = (row: 'OLD' | 'NEW', op: string, was: string, gone: string) =>
+		`INSERT INTO sync_log (tbl, pk, op, before, gone, at) VALUES ('${w.name}', ${pk(row)}, '${op}', ${was}, ${gone}, ${now});`;
+	const differs = (cols: string[]) => cols.map((c) => `OLD.${q(c)} IS NOT NEW.${q(c)}`).join(' OR ');
+	const deleted = when(w.parents.filter((p) => p.onDelete === 'cascade').map((p) => [`OLD.${q(p.col)} IS NOT NULL AND ${parentGone(p.table, p.col)}`, p.table]));
+	const cleared = when(w.parents.filter((p) => p.onDelete === 'set null').map((p) => [`NEW.${q(p.col)} IS NULL AND OLD.${q(p.col)} IS NOT NULL AND ${parentGone(p.table, p.col)}`, p.col]));
+	const make = (kind: string, event: string, test: string, body: string) =>
+		`CREATE TRIGGER ${PREFIX}${w.name}_${kind} AFTER ${event} ON ${q(w.name)} WHEN ${ON}${test && ` AND (${test})`} BEGIN ${body} END`;
+	const rest = w.cols.filter((c) => !w.key.includes(c));
+	return [
+		make('ins', 'INSERT', '', log('NEW', 'ins', 'NULL', 'NULL')),
+		make('del', 'DELETE', '', log('OLD', 'del', before, deleted)),
+		// A row given another key is another row.
+		...(w.key.length ? [make('key', 'UPDATE', differs(w.key), log('OLD', 'del', before, 'NULL') + log('NEW', 'ins', 'NULL', 'NULL'))] : []),
+		...(rest.length ? [make('upd', 'UPDATE', `${w.key.length ? `NOT (${differs(w.key)}) AND ` : ''}(${differs(rest)})`, log('NEW', 'upd', before, cleared))] : [])
+	];
+}
+
+/** What is watched for a table: its rows, and those of the table folded into it. */
+function watched(t: Table): Watched[] {
+	const all = [{ name: t.name, key: t.spec.key, cols: t.cols, parents: t.spec.parents ?? [] }];
+	const f = t.folded;
+	if (f) all.push({ name: f.name, key: [f.via, f.id], cols: [f.id, f.via, ...f.cols], parents: f.parents ?? [] });
+	return all;
+}
+
+export function createCapture(db: SyncDb, tables: Tables, now = NOW_SQL): Capture {
+	return {
+		install: () =>
+			db.transaction(() => {
+				for (const sql of BOOKKEEPING.split(/;\s*\n/)) if (sql.trim()) db.run(sql);
+				for (const t of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'trigger' AND substr(name, 1, ?) = ?", [PREFIX.length, PREFIX])) db.run(`DROP TRIGGER ${q(t.name)}`);
+				for (const t of tables.values()) for (const w of watched(t)) for (const sql of triggersOf(w, now)) db.run(sql);
+			}),
+		uncaptured: (fn) =>
+			db.transaction(() => {
+				const was = db.all<{ capture: number }>('SELECT capture FROM sync_ctl')[0].capture;
+				db.run('UPDATE sync_ctl SET capture = 0');
+				const out = fn();
+				// When fn throws, undoing the transaction puts this back too.
+				db.run('UPDATE sync_ctl SET capture = ?', [was]);
+				return out;
+			})
+	};
+}

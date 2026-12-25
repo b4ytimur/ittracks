@@ -1,0 +1,111 @@
+// The database and the manifest say the same things. A migration that adds a table or a column fails
+// here until src/lib/sync/manifest.ts says how it syncs, so nothing is left out without anyone knowing.
+import Database from 'better-sqlite3';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { MANIFEST, SETTINGS, type FoldedSpec, type RowsSpec } from '#lib/sync/manifest.ts';
+import type { StatsSettings } from '#lib/stats/model.ts';
+import type { ViewSettings } from '#lib/views.ts';
+import { rekeyOccurrences } from '../rekey';
+import type { Settings } from '../settings';
+
+interface Column {
+	name: string;
+	notnull: number;
+	dflt_value: string | null;
+	pk: number;
+}
+const HOW = 'Say how it syncs in src/lib/sync/manifest.ts (its header explains how to choose).';
+const sqlite = new Database(':memory:');
+const columns = (table: string) => sqlite.pragma(`table_info("${table}")`) as Column[];
+const links = (table: string) => sqlite.pragma(`foreign_key_list("${table}")`) as { from: string; table: string; to: string; on_delete: string }[];
+const tables = () =>
+	(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_\\_drizzle%' ESCAPE '\\'").all() as { name: string }[]).map((t) => t.name);
+
+beforeAll(() => {
+	const db = drizzle(sqlite);
+	migrate(db, { migrationsFolder: './drizzle' });
+	// Boot makes this index, not a migration.
+	db.transaction((tx) => rekeyOccurrences(tx as never));
+});
+
+const rows = Object.entries(MANIFEST).filter((e): e is [string, RowsSpec] => e[1].sync === 'rows');
+const folded = Object.entries(MANIFEST).filter((e): e is [string, FoldedSpec] => e[1].sync === 'folded');
+
+describe('the manifest', () => {
+	it('has every table, and no other', () => {
+		expect(tables().filter((t) => !(t in MANIFEST)), `New tables. ${HOW}`).toEqual([]);
+		expect(Object.keys(MANIFEST).filter((t) => !tables().includes(t)), 'Tables that are gone.').toEqual([]);
+	});
+
+	it.each(rows)('has every column of %s, once', (table, spec) => {
+		const said = [
+			...spec.key,
+			...(spec.account ? ['account_id'] : []),
+			...(spec.ident ?? []),
+			...spec.cells,
+			...Object.values(spec.groups ?? {}).flat(),
+			...Object.keys(spec.derived ?? {}),
+			...Object.keys(spec.local ?? {})
+		];
+		const there = columns(table).map((c) => c.name);
+		expect(there.filter((c) => !said.includes(c)), `New columns in ${table}. ${HOW}`).toEqual([]);
+		expect([...said].sort(), `Columns said twice, or gone from ${table}.`).toEqual([...there].sort());
+	});
+	it.each(folded)('has every column of %s, once', (table, spec) => {
+		expect([spec.id, spec.via, ...spec.cols].sort(), HOW).toEqual(columns(table).map((c) => c.name).sort());
+	});
+
+	it.each(rows)('names the rows of %s as the database does', (table, spec) => {
+		const pk = columns(table)
+			.filter((c) => c.pk)
+			.map((c) => c.name)
+			.sort();
+		// A table with an id of its own is named by it alone; one with the account in its key has that too.
+		expect([[...spec.key].sort(), [...spec.key, 'account_id'].sort()]).toContainEqual(pk);
+	});
+
+	it.each([...rows, ...folded])('has the links of %s, and what happens to it when they go', (table, spec) => {
+		const said = (spec.parents ?? []).map((p) => `${p.col} ${p.table} ${p.onDelete}`).sort();
+		const there = links(table)
+			.filter((l) => l.table !== 'account')
+			.map((l) => `${l.from} ${l.table} ${l.on_delete.toLowerCase()}`)
+			.sort();
+		expect(said).toEqual(there);
+		// The triggers find a parent by its id.
+		expect(links(table).filter((l) => l.to !== 'id' && l.table !== 'account')).toEqual([]);
+	});
+
+	it.each(rows)('can make a row of %s from what travels', (table, spec) => {
+		const travels = new Set([...spec.key, 'account_id', ...(spec.ident ?? []), ...spec.cells, ...Object.values(spec.groups ?? {}).flat()]);
+		const stuck = columns(table).filter((c) => c.notnull && c.dflt_value === null && !travels.has(c.name) && (spec.derived?.[c.name] ?? null) === null);
+		expect(stuck.map((c) => c.name), 'Needs a value to start with (`derived`), or a default in the database.').toEqual([]);
+		// Two devices may each make a row that a rule across rows would refuse to have together.
+		const unique = (sqlite.pragma(`index_list("${table}")`) as { name: string; unique: number; origin: string }[]).filter((i) => i.unique && i.origin !== 'pk');
+		const cols = unique.map((i) => (sqlite.pragma(`index_info("${i.name}")`) as { name: string }[]).map((c) => c.name));
+		expect(cols, 'A table that syncs may be unique only by its key, or by what its id is worked out from.').toEqual(spec.existence === 'derived' ? [spec.ident] : []);
+	});
+
+	it('gives every group of columns and folded table a name of its own', () => {
+		for (const [table, spec] of rows) {
+			const cells = [...spec.cells, ...Object.keys(spec.groups ?? {}), ...folded.filter(([, f]) => f.into === table).map(([, f]) => f.cell)];
+			expect(new Set(cells).size).toBe(cells.length);
+			for (const f of spec.facts ?? []) expect(cells).toContain(f);
+		}
+	});
+});
+
+// Settings are one JSON value, so the database can't tell. These fail the type check instead: a name
+// that shows up in an error here is a setting without a rule, or a rule without a setting.
+type Missing<Has, Rules> = Exclude<keyof Has, keyof Rules> | Exclude<keyof Rules, keyof Has>;
+const none = <T extends never>(..._: T[]) => true;
+
+describe('the rules for settings', () => {
+	it('cover every setting (checked by the type check)', () => {
+		expect(none<Missing<Required<Settings>, typeof SETTINGS>>()).toBe(true);
+		expect(none<Missing<Required<ViewSettings>, typeof SETTINGS.views.parts>>()).toBe(true);
+		expect(none<Missing<Required<ViewSettings['today']>, typeof SETTINGS.views.parts.today.parts>>()).toBe(true);
+		expect(none<Missing<Required<StatsSettings>, typeof SETTINGS.stats.parts>>()).toBe(true);
+	});
+});

@@ -1,0 +1,102 @@
+// The app's own saves with every table that syncs being recorded: a save sends what the user changed,
+// whatever else it wrote, and looking at a page sends nothing.
+import { randomUUID } from 'node:crypto';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { addDays } from '#lib/engine/dates.ts';
+import { habitForm, taskForm } from '#lib/forms.ts';
+import { createCapture } from '#lib/sync/capture.ts';
+import { plainCodec } from '#lib/sync/codec.ts';
+import { begin, createEngine, type Engine } from '#lib/sync/engine.ts';
+import { createSyncLog } from '#lib/sync/log.ts';
+import { MANIFEST } from '#lib/sync/manifest.ts';
+import { memoryStore } from '#lib/sync/memory-store.ts';
+import { tablesOf } from '#lib/sync/tables.ts';
+import type { Change } from '#lib/sync/types.ts';
+import { createAccount } from '../auth';
+import { db, sqlite } from '../db';
+import { renameHabit } from '../habit-actions';
+import { occurrenceIdOf } from '../ids';
+import { saveDayNote } from '../journal';
+import { rekeyOccurrences } from '../rekey';
+import { deleteHabit, getHabitForm, saveHabit } from '../repo/habits';
+import { getTaskForm, saveTask } from '../repo/tasks';
+import { loadToday, quickDone, reopen, settleAll, userToday } from '../today';
+import { syncDb } from './sync-db';
+
+let me: string;
+let today: string;
+let task: string;
+let habit: string;
+let engine: Engine;
+const files = memoryStore();
+const group = 'c'.repeat(32);
+const log = (device: string) => createSyncLog({ store: files, codec: plainCodec, group, device: device.repeat(32) });
+const read = new Set<string>();
+
+/** What goes out for what `edit` does. */
+async function sent(edit: () => unknown): Promise<Omit<Change, 'hlc'>[]> {
+	await edit();
+	await engine.publish();
+	const out: Omit<Change, 'hlc'>[] = [];
+	for await (const s of log('b').pull(1, (_, seq) => read.has(String(seq)))) {
+		if (s.kind === 'held') throw new Error(s.why);
+		read.add(String(s.seq));
+		out.push(...s.changes.map(({ hlc: _, ...c }) => c));
+	}
+	return out;
+}
+const look = () => {
+	settleAll(me, today);
+	loadToday(me, today);
+};
+
+beforeAll(async () => {
+	migrate(db, { migrationsFolder: './drizzle' });
+	db.transaction((tx) => rekeyOccurrences(tx));
+	me = await createAccount('sync-writers', 'correct horse battery');
+	today = userToday(me);
+	const start = addDays(today, -3);
+	task = saveTask(me, null, taskForm.parse({ name: 'Push-up', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [], parts: [] }))!;
+	const v = randomUUID();
+	const slots = [{ id: randomUUID(), taskId: task, fillRule: null, sets: null, targets: {}, minTargets: {}, stretchTargets: {} }];
+	habit = saveHabit(me, null, habitForm.parse({ name: 'Train', direction: 'build', startDate: start, variants: [{ id: v, name: 'Main', slots }], schedule: { kind: 'interval', every: 1, start, variantId: v } }), today)!;
+	const own = syncDb(sqlite);
+	const tables = tablesOf(MANIFEST);
+	const capture = createCapture(own, tables);
+	capture.install();
+	engine = createEngine({ db: own, capture, tables, log: log('a'), accountId: me, schema: 1, clock: Date.now });
+	begin(own, { device: 'a'.repeat(32), group });
+});
+
+describe('what the app sends', () => {
+	it('is nothing for the days it works out itself', async () => {
+		expect(await sent(look)).toEqual([]);
+		expect(sqlite.prepare('SELECT count(*) AS n FROM occurrence').get()).not.toEqual({ n: 0 });
+	});
+	it('is nothing for a form saved as it was', async () => {
+		expect(await sent(() => saveHabit(me, habit, getHabitForm(me, habit)!, today))).toEqual([]);
+		expect(await sent(() => saveTask(me, task, getTaskForm(me, task)!))).toEqual([]);
+	});
+	it('is the one cell a rename changed', async () => {
+		expect(await sent(() => renameHabit(me, habit, 'Lift'))).toEqual([{ table: 'habit', op: 'upd', key: [habit], cells: { name: 'Lift' } }]);
+	});
+	it('is a day with what it was logged against, and then that it was emptied', async () => {
+		const id = occurrenceIdOf(habit, today);
+		/** The day's cells over all its changes: each goes with the time it was last written. */
+		const cellsOf = (changes: Omit<Change, 'hlc'>[]) => {
+			for (const c of changes) expect(c).toMatchObject({ table: 'occurrence', op: 'upd', key: [id], ident: { habit_id: habit, date: today } });
+			return Object.assign({}, ...changes.map((c) => c.cells));
+		};
+		expect(cellsOf(await sent(() => quickDone(id, null)))).toMatchObject({ finished_at: expect.any(Number), variant_id: expect.any(String), $entries: [{ task_id: task, values: '{"done":true}' }] });
+		expect(cellsOf(await sent(() => reopen(id, true)))).toMatchObject({ finished_at: null, $entries: null });
+		expect(await sent(look)).toEqual([]);
+	});
+	it('is a note, once', async () => {
+		expect(await sent(() => saveDayNote(me, today, 'Slept well'))).toEqual([{ table: 'day_note', op: 'ins', key: [today], cells: { text: 'Slept well', updated_at: expect.any(Number) } }]);
+		expect(await sent(() => saveDayNote(me, today, ''))).toEqual([{ table: 'day_note', op: 'del', key: [today] }]);
+	});
+	it('is only the habit when a habit goes with everything in it', async () => {
+		expect(await sent(() => deleteHabit(me, habit))).toEqual([{ table: 'habit', op: 'del', key: [habit] }]);
+	});
+});

@@ -1,0 +1,99 @@
+// The files of a group: what goes in comes out, and anything else is held with a reason, never applied
+// and never in the way of the files after it.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { plainCodec } from './codec';
+import { formatHlc } from './hlc';
+import { createSyncLog } from './log';
+import { memoryStore } from './memory-store';
+import { parseSegmentName, segmentName } from './names';
+import { TUNING, type Change, type Held, type Segment, type SyncTuning } from './types';
+
+const A = 'a'.repeat(32);
+const B = 'b'.repeat(32);
+const group = 'c'.repeat(32);
+let files: Map<string, Uint8Array>;
+beforeEach(() => void (files = new Map()));
+
+const logOf = (device: string, over: { group?: string; tuning?: SyncTuning } = {}) => createSyncLog({ store: memoryStore(files), codec: plainCodec, group, device, ...over });
+const change = (ms: number, device = A, name = 'x'): Change => ({ hlc: formatHlc({ ms, ctr: 0 }, device), table: 'habit', op: 'upd', key: ['h'], cells: { name } });
+async function send(seq: number, changes: Change[], o: { device?: string; schema?: number; group?: string } = {}) {
+	const log = logOf(o.device ?? A, o);
+	const { name, bytes } = await log.seal(seq, o.schema ?? 1, changes);
+	await log.put(name, bytes);
+	return name;
+}
+async function read(log = logOf(B), schema = 1, applied: Parameters<typeof log.pull>[1] = () => false) {
+	const out: (Segment | Held)[] = [];
+	for await (const s of log.pull(schema, applied)) out.push(s);
+	return out;
+}
+const why = async (...args: Parameters<typeof read>) => (await read(...args)).map((s) => (s.kind === 'held' ? s.why : 'ok'));
+
+describe('a segment', () => {
+	it('comes back as it was sent, in the order of its number', async () => {
+		await send(2, [change(20)]);
+		await send(1, [change(10), change(11, A, 'ü "quoted"\nline')]);
+		expect(await read()).toMatchObject([
+			{ kind: 'segment', device: A, seq: 1, schema: 1, hlcTo: change(11).hlc, changes: [change(10), change(11, A, 'ü "quoted"\nline')] },
+			{ kind: 'segment', device: A, seq: 2, changes: [change(20)] }
+		]);
+	});
+	it("is passed over when it is the reader's own, or applied already", async () => {
+		const name = parseSegmentName(await send(1, [change(10)]))!;
+		await send(1, [change(10, B)], { device: B });
+		expect(await why(logOf(B), 1, (device, seq, hash8) => device === A && seq === 1 && hash8 === name.hash8)).toEqual([]);
+	});
+	it('starts with a line that says what it is and nothing of what is in it', async () => {
+		const name = await send(1, [change(10, A, 'a secret habit')]);
+		const line = new TextDecoder().decode(files.get(name)!).split('\n')[0];
+		expect(Object.keys(JSON.parse(line)).sort()).toEqual(['codec', 'device', 'fmt', 'group', 'kind', 'seq', 'sha256']);
+	});
+});
+
+describe('a file that is held', () => {
+	const cases: [string, Held['why'], (name: string, bytes: Uint8Array) => void][] = [
+		['cut short', 'damaged', (n, b) => files.set(n, b.slice(0, -3))],
+		['empty', 'damaged', (n) => files.set(n, new Uint8Array())],
+		['with a changed byte', 'damaged', (n, b) => files.set(n, b.with(b.length - 9, b[b.length - 9] ^ 1))],
+		['under the name of another device', 'damaged', (n, b) => (files.delete(n), files.set(n.replace(A, 'd'.repeat(32)), b))],
+		['under another number', 'damaged', (n, b) => (files.delete(n), files.set(n.replace('0000000001-', '0000000003-'), b))]
+	];
+	it.each(cases)('is one %s, and the next one still comes', async (_, because, spoil) => {
+		const name = await send(1, [change(10)]);
+		await send(5, [change(50)]);
+		spoil(name, files.get(name)!);
+		expect((await why()).sort()).toEqual([because, 'ok'].sort());
+	});
+	it('is one from another group', async () => {
+		await send(1, [change(10)], { group: 'e'.repeat(32) });
+		expect(await why()).toEqual(['damaged']);
+	});
+	it('is one from a newer ittracks, until this one is as new', async () => {
+		await send(1, [change(10)], { schema: 2 });
+		expect(await why()).toEqual(['newer']);
+		expect(await why(logOf(B), 2)).toEqual(['ok']);
+	});
+	it("is one whose changes aren't the writer's own, or are out of order", async () => {
+		await send(1, [change(10, B)]);
+		await send(2, [change(30), change(20)]);
+		expect(await why()).toEqual(['damaged', 'damaged']);
+	});
+	it('is one that opens to more than a reader takes', async () => {
+		await send(1, [change(10, A, 'x'.repeat(5000))]);
+		const small = (read: Partial<SyncTuning['limits']['read']>): SyncTuning => ({ ...TUNING, limits: { ...TUNING.limits, read: { ...TUNING.limits.read, ...read } } });
+		expect(await why(logOf(B, { tuning: small({ plainBytes: 1000 }) }))).toEqual(['damaged']);
+		expect(await why(logOf(B, { tuning: small({ storedBytes: 100 }) }))).toEqual(['damaged']);
+		expect(await why()).toEqual(['ok']);
+	});
+});
+
+describe('names', () => {
+	it('are read back, and nothing else is one', () => {
+		const n = { device: A, seq: 12, hash8: '0123abcd' };
+		expect(segmentName(n)).toBe(`changes/${A}/0000000012-0123abcd.seg`);
+		expect(parseSegmentName(segmentName(n))).toEqual(n);
+		for (const x of ['', `changes/${A}/12-0123abcd.seg`, `${segmentName(n)} `, `x/${segmentName(n)}`, segmentName(n).replace('.seg', ' (1).seg'), segmentName(n).replace('0000000012', '0000000000')]) expect(parseSegmentName(x)).toBe(null);
+		expect(() => segmentName({ ...n, seq: 0 })).toThrow();
+		expect(() => segmentName({ ...n, device: '../..' })).toThrow();
+	});
+});

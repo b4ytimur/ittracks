@@ -1,0 +1,70 @@
+// Merging changes into this device's rows: each cell keeps the later write, each row its latest `ins`
+// and `del`, and rows.ts puts the result where the app sees it. Taking a maximum gives the same result in
+// any order and any number of times, so nothing here depends on how or when files arrive.
+import { canon } from './canon';
+import { later, parseHlc } from './hlc';
+import { DEL, INS, type Row, type Rows } from './rows';
+import type { Table, Tables } from './tables';
+import type { Change, Hlc, SqlValue } from './types';
+
+/** A change this device can't make sense of. The whole file is put aside, and nothing of it is applied. */
+export class Invalid extends Error {}
+
+const isKey = (t: Table, key: unknown): key is SqlValue[] => Array.isArray(key) && key.length === t.spec.key.length && key.every((k) => typeof k === 'string' || typeof k === 'number');
+const isValue = (v: unknown) => v === null || typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v));
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * Whether a change is one the manifest knows, cell by cell, so nothing else ever reaches the database.
+ * Only a writer from before a migration (`older`) may lack a column or have one that is gone.
+ */
+function check(tables: Tables, c: Change, older: boolean): Table {
+	const t = tables.get(c.table);
+	const bad = (what: string): never => {
+		throw new Invalid(`${c.table}: ${what}`);
+	};
+	if (!t) return bad('not a table that syncs');
+	if (!parseHlc(c.hlc)) bad('no clock');
+	if (!isKey(t, c.key)) bad('not a key');
+	const derived = t.spec.existence === 'derived';
+	if (!(derived ? ['upd'] : ['ins', 'upd', 'del']).includes(c.op)) bad(`can't ${c.op}`);
+	for (const [cell, value] of Object.entries(c.cells ?? {})) {
+		const cols = t.cells.get(cell);
+		if (!cols) older || bad(`no cell ${cell}`);
+		else if (cell === t.folded?.cell) {
+			const known = (x: unknown) => isObject(x) && Object.entries(x).every(([k, v]) => t.folded!.cols.includes(k) && isValue(v));
+			if (value !== null && !(Array.isArray(value) && value.every(known))) bad(`${cell} isn't a list of rows`);
+		} else if (cell.startsWith('$')) {
+			if (!isObject(value) || !Object.entries(value).every(([k, v]) => cols.includes(k) && isValue(v))) bad(`${cell} isn't its columns`);
+		} else if (!isValue(value)) bad(`${cell} isn't a value`);
+	}
+	if (c.op === 'ins' && !older) for (const cell of t.cells.keys()) if (!(cell in (c.cells ?? {}))) bad(`without ${cell}`);
+	if (derived) for (const col of t.spec.ident ?? []) if (typeof c.ident?.[col] !== 'string') bad(`without ${col}`);
+	return t;
+}
+
+/** Merges changes and settles every row they touch. Runs inside the caller's transaction, uncaptured. */
+export function merge(tables: Tables, rows: Rows, changes: Change[], older = false) {
+	for (const c of changes) {
+		const t = check(tables, c, older);
+		const r = rows.get(t, c.key);
+		if (c.ident) rows.identify(r, Object.fromEntries((t.spec.ident ?? []).map((k) => [k, c.ident![k]])));
+		// Cells first: they are compared with the clocks from before this change.
+		for (const [cell, value] of Object.entries(c.cells ?? {})) {
+			if (!t.cells.has(cell) || !wins(rows, r, cell, c.hlc, value)) continue;
+			r.next.set(cell, value);
+			if (c.op !== 'ins') rows.setClock(r, cell, c.hlc);
+		}
+		if (c.op === 'ins' && later(r.clocks.get(INS), c.hlc) === c.hlc) rows.setInserted(r, c.hlc);
+		if (c.op === 'del' && later(r.clocks.get(DEL), c.hlc) === c.hlc) rows.setClock(r, DEL, c.hlc);
+		rows.news(r);
+	}
+	rows.settleAll();
+}
+
+/** The later write. Two at one clock (a copied database) go by the value itself, the same way everywhere. */
+function wins(rows: Rows, r: Row, cell: string, hlc: Hlc, value: unknown): boolean {
+	const cur = rows.clockOf(r, cell);
+	if (hlc !== cur) return hlc > cur;
+	return canon(value ?? null) > canon(rows.values(r)[cell] ?? null);
+}
