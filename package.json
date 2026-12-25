@@ -1,7 +1,7 @@
 {
 	"name": "ittracks",
 	"private": true,
-	"version": "1.0.0-beta.1",
+	"version": "1.0.0-beta.2",
 	"homepage": "https://github.com/b4ytimur/ittracks",
 	"repository": {
 		"type": "git",
