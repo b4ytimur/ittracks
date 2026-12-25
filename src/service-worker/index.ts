@@ -90,6 +90,8 @@ sw.addEventListener('push', (event) => {
 		sw.registration.showNotification(msg.title, {
 			body: msg.body,
 			tag: msg.tag,
+			// Yesterday's reminder of the habit, still in the list, gives way to today's: with a sound, as a new one.
+			renotify: !!msg.tag,
 			icon: '/icon-192.png',
 			badge: '/icon-192.png',
 			data: { url: msg.url, occurrenceId: msg.occurrenceId },

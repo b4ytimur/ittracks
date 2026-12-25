@@ -46,7 +46,7 @@ The user guide is in [docs/](docs/README.md): habits, schedules, Tasks, logging,
 
 ## Reminders
 
-Habits with a cue time (or a part of the day) can send a push notification at that time, with Done, Minimum and Snooze buttons. The server creates its own push keys on first start and stores them in the database, so there is nothing to configure. Turn reminders on per device in Settings. Push needs HTTPS (or `localhost`); on iPhone and iPad it works only after adding the app to the Home Screen.
+Habits with a cue time (or a part of the day) can send a push notification at that time, with Done, Minimum and Snooze buttons (iPhone and iPad show no buttons: tapping it opens Today). The server creates its own push keys on first start and stores them in the database, so there is nothing to configure. Turn reminders on per device in Settings. Push needs HTTPS (or `localhost`); on iPhone and iPad it works only after adding the app to the Home Screen.
 
 ## Integrations
 

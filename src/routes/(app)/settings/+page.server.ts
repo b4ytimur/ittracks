@@ -232,8 +232,9 @@ export const actions: Actions = lockActions({
 		const host = getConfig().notify === 'host';
 		const sent = await notifier().send(locals.account!.id, { title: 'ittracks', body: host ? 'Reminders work on this computer.' : 'Reminders work on this device.', url: '/settings#reminders' });
 		if (sent) return { sent };
-		if (!host) return fail(400, { error: 'No device is set up for reminders yet.' });
-		return fail(400, { error: notifier().targets(locals.account!.id) ? 'Only the desktop app shows reminders.' : 'Reminders are off on this computer.' });
+		const targets = notifier().targets(locals.account!.id);
+		if (!host) return fail(400, { error: targets ? 'Not delivered: the push service didn’t take it. The server’s log says why.' : 'No device is set up for reminders any more. Turn them on again on each device.' });
+		return fail(400, { error: targets ? 'Only the desktop app shows reminders.' : 'Reminders are off on this computer.' });
 	},
 	/** Say what a file holds, without changing anything. */
 	preview: async ({ request }) => {

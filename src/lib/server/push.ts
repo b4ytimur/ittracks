@@ -12,6 +12,13 @@ export type { PushMessage };
 
 const KEY = 'vapid';
 
+/**
+ * Who a push service can contact about this server's pushes. It has to be a real address: Apple refuses a push whose
+ * contact is on localhost or a reserved name such as .invalid (403 BadJwtToken). The project's page says nothing of whose
+ * server this is.
+ */
+const CONTACT = 'https://github.com/b4ytimur/ittracks';
+
 function vapid(): { publicKey: string; privateKey: string } {
 	const row = db.select().from(appValue).where(eq(appValue.key, KEY)).get();
 	if (row) return JSON.parse(row.value);
@@ -67,13 +74,15 @@ export async function sendToAccount(accountId: string, msg: PushMessage): Promis
 				await webpush.sendNotification(
 					{ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
 					JSON.stringify(msg),
-					{ vapidDetails: { subject: 'mailto:reminders@ittracks.invalid', ...keys }, TTL: 60 * 60 }
+					// A reminder is for now: at a lower urgency a phone lying idle gets it only when it next wakes, maybe past its TTL.
+					{ vapidDetails: { subject: CONTACT, ...keys }, TTL: 60 * 60, urgency: 'high' }
 				);
 				sent++;
 			} catch (e) {
-				const code = (e as { statusCode?: number }).statusCode;
+				const { statusCode: code, body } = e as { statusCode?: number; body?: string };
 				if (code === 404 || code === 410) db.delete(pushSubscription).where(eq(pushSubscription.id, s.id)).run();
-				else console.warn('Push failed', code ?? e);
+				// The service's own reason ("BadJwtToken"), and which service; never the endpoint, which is the way to the device.
+				else console.warn(`Push refused by ${new URL(s.endpoint).host}:`, code ? `${code} ${String(body ?? '').slice(0, 200)}` : e);
 			}
 		})
 	);

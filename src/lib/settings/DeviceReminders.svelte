@@ -17,8 +17,20 @@
 		if (!supported()) return (push = 'unsupported');
 		if (Notification.permission === 'denied') return (push = 'denied');
 		const reg = await navigator.serviceWorker.getRegistration();
-		push = (await reg?.pushManager.getSubscription()) ? 'on' : 'off';
+		const sub = await reg?.pushManager.getSubscription();
+		push = sub && ours(sub, device.vapidKey) ? 'on' : 'off';
+		// Told again each time: a server put back from a copy made before this device was added doesn't know it.
+		if (sub && push === 'on') await tell(sub).catch(() => null);
 	});
+
+	/** Made with this server's key. One made with another's (the data was replaced) reaches nobody. */
+	function ours(sub: PushSubscription, vapidKey: string) {
+		const key = sub.options.applicationServerKey;
+		if (!key) return true;
+		const [a, b] = [new Uint8Array(key), keyBytes(vapidKey)];
+		return a.length === b.length && a.every((x, i) => x === b[i]);
+	}
+	const tell = (sub: PushSubscription) => fetch('/api/push', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sub) });
 
 	function keyBytes(base64: string) {
 		const b = atob((base64 + '='.repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
@@ -29,11 +41,15 @@
 		problem = '';
 		push = 'busy';
 		try {
-			if ((await Notification.requestPermission()) !== 'granted') return (push = 'denied');
+			const allowed = await Notification.requestPermission();
+			// Closed without an answer ('default') can be asked again; only a no is blocked.
+			if (allowed !== 'granted') return (push = allowed === 'denied' ? 'denied' : 'off');
 			const reg = await navigator.serviceWorker.ready;
+			// A browser keeps one subscription, and refuses a second with another key: one of another server's goes first.
+			const old = await reg.pushManager.getSubscription();
+			if (old && !ours(old, device.vapidKey)) await old.unsubscribe();
 			const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(device.vapidKey) });
-			const res = await fetch('/api/push', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sub) });
-			if (!res.ok) throw new Error();
+			if (!(await tell(sub)).ok) throw new Error();
 			push = 'on';
 			showToast('Reminders are on for this device.', disable);
 			await refreshAll();

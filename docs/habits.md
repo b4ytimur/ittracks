@@ -71,7 +71,7 @@ Optional. A clear time and place make a habit easier to start.
 - **After**: **Another habit** or **Something else I do** ("after lunch"). This stacks the habit after something you already do.
 - **Reminder** is a line of its own. **Remind me** sends a push notification at the habit's time, or when its part of the day starts, or at a **Time of its own**. **What it says** replaces its words; until you write some, the box shows what it says now. You pick what it offers besides **Done**: **Minimum** (with Levels) and **Snooze 30 min**. It comes once a day; move its time later after it came, and it comes again at the new time. This device's permission stands in the same line; **Settings → Reminders** lists every habit's reminder.
 
-Push needs HTTPS (or `localhost`). On iPhone and iPad it works only after adding the app to the Home Screen.
+Push needs HTTPS (or `localhost`). On iPhone and iPad it works only after adding the app to the Home Screen, and a reminder there has no buttons: tap it to open Today.
 
 ## Levels
 
