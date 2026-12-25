@@ -9,7 +9,9 @@
 	import { keepBand, showToast } from '#lib/toast.svelte.ts';
 	import { discard, outbox, retry, startOutbox } from '#lib/outbox.svelte.ts';
 	import { bandFollows, sayHidden, setPrivacy, watchIdle } from '#lib/private/client.svelte.ts';
-	import { online as reachable, subscribe } from '#lib/reachability.ts';
+	import { isGone, online as reachable, reach, subscribe } from '#lib/reachability.ts';
+	import { dayIsOver, isOld } from '#lib/fresh.ts';
+	import { COPY } from '#lib/copy.ts';
 	import FocusPin from '#lib/focus/FocusPin.svelte';
 	import FocusScreen from '#lib/focus/FocusScreen.svelte';
 	import FocusAsk from '#lib/focus/FocusAsk.svelte';
@@ -82,9 +84,16 @@
 		untrack(() => offerFocus(held));
 	});
 	let online = $state(true);
+	/** The device has a network, but the server doesn't answer. */
+	let gone = $state(false);
 	$effect(() => {
-		online = reachable();
-		const unsubscribe = subscribe((up) => (online = up));
+		const say = (up: boolean) => {
+			online = up;
+			gone = isGone();
+			if (up) untrack(() => void renew());
+		};
+		say(reachable());
+		const unsubscribe = subscribe(say);
 		const stop = startOutbox(account, (n) => {
 			showToast(`Synced ${n} saved ${n === 1 ? 'change' : 'changes'}.`);
 			refreshAll();
@@ -92,6 +101,42 @@
 		return () => {
 			unsubscribe();
 			stop();
+		};
+	});
+
+	// What is shown is read anew when someone comes back to it, when the server answers again, and when the day a list is for
+	// ends (#lib/fresh.ts). While the server doesn't answer, Today says whose list it still is.
+	let endedDay = $state('');
+	let renewing = false;
+	/** A day this device says is over and the server doesn't: the server's word stands. */
+	let stillOn = '';
+	const listed = () => (page.route.id === '/(app)' ? (page.data as { now: string; dayStart: string }) : null);
+	const over = () => {
+		const d = listed();
+		return d && d.now !== stillOn && dayIsOver(d.now, d.dayStart) ? d.now : '';
+	};
+	async function renew() {
+		endedDay = over();
+		const html = document.documentElement;
+		if (renewing || document.visibilityState !== 'visible' || !(endedDay || html.hasAttribute(COPY) || isOld(data.readAt))) return;
+		renewing = true;
+		const answered = await reach();
+		if (answered) {
+			html.removeAttribute(COPY);
+			await refreshAll();
+		}
+		renewing = false;
+		if (answered && endedDay === listed()?.now) stillOn = endedDay;
+		endedDay = over();
+	}
+	$effect(() => {
+		const back = () => void renew();
+		// Only the day's end is looked for while the page stays open: what is on it stays as it is.
+		const t = setInterval(() => over() && back(), 30_000);
+		document.addEventListener('visibilitychange', back);
+		return () => {
+			clearInterval(t);
+			document.removeEventListener('visibilitychange', back);
 		};
 	});
 
@@ -119,7 +164,8 @@
 
 	const status = $derived(
 		[
-			online ? '' : 'Offline. Changes are saved on this device.',
+			online ? '' : `${gone ? 'Your ittracks server doesn’t answer.' : 'Offline.'} Changes are saved on this device.`,
+			endedDay && page.route.id === '/(app)' ? `This is still the list of ${new Date(`${endedDay}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}.` : '',
 			waiting.length ? `${waiting.length} waiting to sync${outbox.syncing ? '…' : '.'}` : ''
 		]
 			.filter(Boolean)

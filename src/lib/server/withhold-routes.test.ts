@@ -24,6 +24,7 @@ const OWN_WAY: Record<string, string> = {
 	'src/routes/api/templates/+server.ts': 'ok, or that a template is gone',
 	'src/routes/api/undelete/+server.ts': 'ok',
 	'src/routes/api/undo/+server.ts': 'ok',
+	'src/routes/api/up/+server.ts': 'up',
 	'src/routes/api/v1/actions/+server.ts': 'the actions’ list',
 	'src/routes/api/v1/actions/[name]/+server.ts': 'an action, run by an actor that leaves locked habits out (http.ts apiActor)',
 	'src/routes/api/v1/hello/+server.ts': 'who is asking',
