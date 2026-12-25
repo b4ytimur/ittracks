@@ -31,6 +31,7 @@ const win = process.platform === 'win32';
 // Where the release build keeps its data for this home (desktop/paths.js).
 const data =
 	process.platform === 'darwin' ? join(home, 'Library', 'Application Support', 'ittracks', 'data') : win ? join(home, 'AppData', 'Local', 'ittracks', 'data') : join(home, '.local', 'share', 'ittracks');
+const db = join(data, 'ittracks.db');
 const discovery = join(home, '.ittracks', 'desktop.json');
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -66,7 +67,9 @@ if (opt('--target')) {
 }
 
 const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: join(home, 'AppData', 'Local'), XDG_CONFIG_HOME: '', XDG_DATA_HOME: '', XDG_STATE_HOME: '', ITTRACKS_HOME: '' };
-const argv = process.getuid?.() === 0 ? ['--no-sandbox'] : [];
+// Chromium's own record of every request, from all of the app's sessions.
+const netLog = join(out, 'net.json');
+const argv = [`--log-net-log=${netLog}`, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])];
 const log = openSync(join(out, 'app.log'), 'w');
 const t0 = Date.now();
 const child = spawn(exe, argv, { env, stdio: ['ignore', log, log] });
@@ -109,7 +112,10 @@ const wal = join(data, 'ittracks.db-wal');
 check('quits cleanly: exit code 0 within the quit budget (12 s)', code === 0 && how === 'exited', { code, ms: Date.now() - q0 });
 check('leaves no -wal behind', !existsSync(wal) || statSync(wal).size === 0, existsSync(wal) ? statSync(wal).size : null);
 check('removes the discovery file', !existsSync(discovery), discovery);
-check('kept its data where the release build keeps it', existsSync(join(data, 'ittracks.db')), data);
+check('kept its data where the release build keeps it', existsSync(db), data);
+// What docs/privacy.md promises. The update check comes 30 s after the start, so GitHub is allowed but not expected.
+const hosts = existsSync(netLog) ? [...new Set([...readFileSync(netLog, 'utf8').matchAll(/"url":"(?:https?|wss?):\/\/([^/:"]+)/g)].map((m) => m[1]))] : null;
+check('connects to nothing but itself and GitHub', !!hosts?.includes('127.0.0.1') && hosts.every((h) => h === '127.0.0.1' || /(^|\.)github(usercontent)?\.com$/.test(h)), hosts);
 
 const ok = checks.every((c) => c.pass);
 writeFileSync(join(out, 'smoke.json'), JSON.stringify({ exe, ok, checks }, null, 2));
