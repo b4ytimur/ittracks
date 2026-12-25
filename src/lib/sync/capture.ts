@@ -25,6 +25,7 @@ interface Watched {
 	key: string[];
 	cols: string[];
 	parents: { col: string; table: string; onDelete: string }[];
+	archive?: { col: string; only?: string };
 }
 
 function triggersOf(w: Watched, now: string): string[] {
@@ -35,12 +36,21 @@ function triggersOf(w: Watched, now: string): string[] {
 	const differs = (cols: string[]) => cols.map((c) => `OLD.${q(c)} IS NOT NEW.${q(c)}`).join(' OR ');
 	const deleted = when(w.parents.filter((p) => p.onDelete === 'cascade').map((p) => [`OLD.${q(p.col)} IS NOT NULL AND ${parentGone(p.table, p.col)}`, p.table]));
 	const cleared = when(w.parents.filter((p) => p.onDelete === 'set null').map((p) => [`NEW.${q(p.col)} IS NULL AND OLD.${q(p.col)} IS NOT NULL AND ${parentGone(p.table, p.col)}`, p.col]));
-	const make = (kind: string, event: string, test: string, body: string) =>
-		`CREATE TRIGGER ${PREFIX}${w.name}_${kind} AFTER ${event} ON ${q(w.name)} WHEN ${ON}${test && ` AND (${test})`} BEGIN ${body} END`;
+	const make = (kind: string, event: string, test: string, body: string, when = 'AFTER') =>
+		`CREATE TRIGGER ${PREFIX}${w.name}_${kind} ${when} ${event} ON ${q(w.name)} WHEN ${ON}${test && ` AND (${test})`} BEGIN ${body} END`;
 	const rest = w.cols.filter((c) => !w.key.includes(c));
+	// Archived instead of deleted, unless its parent went or nobody else has heard of it yet.
+	const a = w.archive;
+	const kept = [
+		...(a?.only ? [`OLD.${q(a.only)} IS NOT NULL`] : []),
+		...w.parents.filter((p) => p.onDelete === 'cascade').map((p) => `NOT ${parentGone(p.table, p.col)}`),
+		`NOT EXISTS (SELECT 1 FROM sync_log WHERE tbl = '${w.name}' AND op = 'ins' AND pk = ${pk('OLD')})`
+	];
+	const archive = a ? `UPDATE ${q(w.name)} SET ${q(a.col)} = 1 WHERE ${w.key.map((c) => `${q(c)} = OLD.${q(c)}`).join(' AND ')}; SELECT RAISE(IGNORE);` : '';
 	return [
 		make('ins', 'INSERT', '', log('NEW', 'ins', 'NULL', 'NULL')),
 		make('del', 'DELETE', '', log('OLD', 'del', before, deleted)),
+		...(a ? [make('keep', 'DELETE', kept.join(' AND '), archive, 'BEFORE')] : []),
 		// A row given another key is another row.
 		...(w.key.length ? [make('key', 'UPDATE', differs(w.key), log('OLD', 'del', before, 'NULL') + log('NEW', 'ins', 'NULL', 'NULL'))] : []),
 		...(rest.length ? [make('upd', 'UPDATE', `${w.key.length ? `NOT (${differs(w.key)}) AND ` : ''}(${differs(rest)})`, log('NEW', 'upd', before, cleared))] : [])
@@ -49,7 +59,7 @@ function triggersOf(w: Watched, now: string): string[] {
 
 /** What is watched for a table: its rows, and those of the table folded into it. */
 function watched(t: Table): Watched[] {
-	const all = [{ name: t.name, key: t.spec.key, cols: t.cols, parents: t.spec.parents ?? [] }];
+	const all: Watched[] = [{ name: t.name, key: t.spec.key, cols: t.cols, parents: t.spec.parents ?? [], archive: t.spec.archive }];
 	const f = t.folded;
 	if (f) all.push({ name: f.name, key: [f.via, f.id], cols: [f.id, f.via, ...f.cols], parents: f.parents ?? [] });
 	return all;

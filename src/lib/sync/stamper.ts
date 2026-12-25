@@ -3,8 +3,8 @@
 // same rows, comes to nothing here.
 import { same } from './canon';
 import { formatHlc, send, type ClockState } from './hlc';
-import { DEL, type Physical, type Row, type Rows } from './rows';
-import { colIn, refOf, toCells, type Table, type Tables } from './tables';
+import { BACK, DEL, FINAL, INS, isDue, type Physical, type Row, type Rows } from './rows';
+import { inOneOrder, refOf, toCells, type Table, type Tables } from './tables';
 import type { Cells, Change, SqlValue, SyncDb } from './types';
 
 interface LogRow {
@@ -23,8 +23,10 @@ interface Step {
 	op: 'ins' | 'upd' | 'del';
 	/** Set when the database did it because another row went (capture.ts). */
 	gone: string | null;
+	/** The folded row that went with it. */
+	part?: Record<string, SqlValue>;
 }
-/** A row's history over a batch: `states[i]` is the row before `steps[i]`, and the last one is now. */
+/** A row's history over a batch, as the app's tables had it: `states[i]` is the row before `steps[i]`, and the last one is now. */
 interface History {
 	steps: Step[];
 	states: (Cells | null)[];
@@ -75,7 +77,8 @@ export function stamp(p: { db: SyncDb; tables: Tables; rows: Rows; clock: ClockS
 			clock = send(clock, at);
 			const hlc = formatHlc(clock, p.device);
 			if (change.op === 'ins') rows.setInserted(row, hlc);
-			else if (change.op === 'del') rows.setClock(row, DEL, hlc);
+			else if (change.op === 'back') rows.setClock(row, BACK, hlc);
+			else if (change.op === 'del') rows.setClock(row, change.final ? FINAL : DEL, hlc);
 			else for (const cell of Object.keys(change.cells!)) rows.setClock(row, cell, hlc);
 			return { hlc, ...change };
 		});
@@ -106,88 +109,133 @@ function historyOf(t: Table, now: Physical | null, log: LogRow[]): History {
 		// Parts deleted with their row went in the same step as the row.
 		if (tbl !== t.name && gone === t.name) states[0] = at();
 		else {
-			steps.unshift({ n, at: when, op: tbl === t.name ? op : 'upd', gone });
+			steps.unshift({ n, at: when, op: tbl === t.name ? op : 'upd', gone, ...(tbl !== t.name && gone ? { part: was! } : {}) });
 			states.unshift(at());
 		}
 	}
 	return { steps, states, last };
 }
 
+/** Whether a step took the row out because a row it belongs to went. It comes back with that one: nobody deleted it. */
+const wentAlong = (r: Row, s: Step) => !!s.gone && r.t.parents.some((l) => l.table === s.gone && l.onDelete === 'cascade');
+
+/**
+ * The registers behind each state: null where the row wasn't there. They are what the app's table had,
+ * except where the difference isn't something a person did:
+ * - a link the database cleared, and folded rows it deleted, because the row they pointed at went: they
+ *   stay in the register, and wait for that row;
+ * - a row put back as it had left: what other devices changed on it meanwhile stands;
+ * - a day worked out again: its plan is anyone's guess, and an empty day says nothing.
+ */
+function registersOf(rows: Rows, r: Row, h: History): (Cells | null)[] {
+	const { t } = r;
+	const cells = [...t.cells.keys()];
+	const derived = t.spec.existence === 'derived';
+	const f = t.folded?.cell;
+	const said = (s: Cells) => [...t.facts].some((c) => (s[c] ?? null) !== null);
+	const isPlan = (c: string) => derived && !t.facts.has(c);
+
+	/** Registers that differ from what the app's table has. */
+	let over = new Map<string, unknown>();
+	/** Folded rows that wait for another row. */
+	let held: Record<string, SqlValue>[] = [];
+	/** The row the last time it was there: as the app had it, and its registers. */
+	let left: { there: Cells; registers: Cells } | null = null;
+
+	if (h.states[0]) {
+		for (const [cell, value] of r.shadow) {
+			if (cell === f) held = value as Record<string, SqlValue>[];
+			else if (t.cells.has(cell)) over.set(cell, value);
+		}
+	} else if (r.clocks.size || r.shadow.size) left = { there: rows.leftWith(r), registers: rows.kept(r) };
+
+	const register = (s: Cells): Cells => Object.fromEntries(cells.map((c) => [c, over.has(c) ? over.get(c) : c === f ? inOneOrder(t.folded!, [...((s[c] as typeof held | null) ?? []), ...held]) : (s[c] ?? null)]));
+	const emptied = (s: Cells): Cells => ({ ...s, ...Object.fromEntries([...t.facts].map((c) => [c, null])) });
+	const out: (Cells | null)[] = [h.states[0] && register(h.states[0])];
+
+	h.steps.forEach((step, i) => {
+		const [was, is] = [h.states[i], h.states[i + 1]];
+		const before = out[i];
+		if (was && !is) {
+			// A day taken out is a day emptied: it is there again as soon as it is looked at.
+			const cleared = derived && !wentAlong(r, step);
+			left = cleared ? { there: emptied(was), registers: emptied(before!) } : { there: was, registers: before! };
+			[over, held] = [new Map(), []];
+		} else if (!was && is && left) {
+			const { there, registers } = left;
+			const silent = (c: string) => same(is[c], there[c]) || (t.facts.has(c) && (is[c] ?? null) === null);
+			const quiet = [...t.facts].every(silent);
+			for (const c of cells) if (isPlan(c) ? quiet : silent(c)) over.set(c, registers[c] ?? null);
+		} else if (was && is) {
+			const changed = cells.filter((c) => !same(was[c], is[c]));
+			const link = step.gone && !step.part ? t.parents.find((l) => l.col === step.gone && l.onDelete === 'set null') : undefined;
+			for (const c of changed) {
+				if (step.part) over.has(c) || held.push(Object.fromEntries(t.folded!.cols.map((x) => [x, step.part![x] ?? null])));
+				else if (link?.cell === c) over.has(c) || over.set(c, was[c]);
+				else if (!isPlan(c)) over.delete(c);
+			}
+			// Someone emptied it: what waited goes too. A save that writes everything again passes through here and doesn't count.
+			if (f && !step.gone && changed.includes(f) && h.states.slice(i + 1).every((s) => !s?.[f])) held = [];
+			if (derived && !step.gone && changed.length) {
+				const now = register(is);
+				// What a person did goes with the plan they saw. Without it, the plan stays what it was.
+				if (!said(now)) for (const c of cells) if (isPlan(c)) over.set(c, before![c]);
+				if (said(now) && (!said(before!) || changed.some((c) => t.facts.has(c)))) for (const c of cells) if (isPlan(c)) over.delete(c);
+				if (said(now)) for (const c of changed) if (isPlan(c)) over.delete(c);
+			}
+		}
+		out.push(is && register(is));
+	});
+	return out;
+}
+
 /** The last step between two states that changed a cell. */
-function lastChange(states: (Cells | null)[], cell: string, from: number, to: number): number {
-	for (let i = to - 1; i > from; i--) if (!same(states[i]?.[cell], states[i + 1]?.[cell])) return i;
+function lastChange(states: (Cells | null)[], cell: string, from: number): number {
+	for (let i = states.length - 2; i > from; i--) if (!same(states[i]?.[cell], states[i + 1]?.[cell])) return i;
 	return from;
 }
 
-/** Changed cells by the step that last changed them, as `upd` drafts. */
-function updates(r: Row, h: History, at: Map<string, number>, now: Cells, ident?: Record<string, SqlValue>): Draft[] {
-	const bySteps = new Map<number, Cells>();
-	for (const [cell, i] of at) bySteps.set(i, { ...bySteps.get(i), [cell]: now[cell] ?? null });
-	return [...bySteps].map(([i, cells]) => ({ ...draftOf(r, h.steps[i], 'upd'), cells, ...(ident ? { ident } : {}) }));
-}
 const draftOf = (r: Row, s: Step, op: Change['op']): Draft => ({ n: s.n, at: s.at, row: r, table: r.t.name, op, key: r.key });
-
-/**
- * The registers behind each state. A link the database cleared, because the row it pointed at went, keeps
- * its value: that waits for the row, and `waits` says which. A link a person changed waits no more.
- */
-function registersOf(r: Row, h: History): { states: (Cells | null)[]; waits: Map<string, { value: unknown; ref?: string }> } {
-	let waits = new Map<string, { value: unknown; ref?: string }>();
-	if (h.states[0]) for (const [cell, value] of r.shadow) if (r.t.cells.has(cell)) waits.set(cell, { value });
-	const over = (s: Cells | null) => s && { ...s, ...Object.fromEntries([...waits].map(([c, w]) => [c, w.value])) };
-	const states = [over(h.states[0])];
-	h.steps.forEach((step, i) => {
-		const [was, is] = [h.states[i], h.states[i + 1]];
-		if (!was || !is) waits = new Map();
-		else {
-			const link = step.gone ? r.t.parents.find((l) => l.col === step.gone && l.onDelete === 'set null') : undefined;
-			for (const cell of r.t.cells.keys()) {
-				if (same(was[cell], is[cell])) continue;
-				if (!link || link.cell !== cell) waits.delete(cell);
-				else if (!waits.has(cell)) waits.set(cell, { value: was[cell], ref: refOf(link.table, [colIn(cell, link.col, was[cell])]) });
-			}
-		}
-		states.push(over(is));
-	});
-	return { states, waits };
-}
-
-/** What `states` ends with: the last one the row was there in, and the step that took it out, if one did. */
-function ending(r: Row, h: History, states: (Cells | null)[]) {
-	const end = states.findLastIndex((s) => s !== null);
-	const out = end < states.length - 1 ? h.steps[end] : null;
-	// It went with a row it belongs to, and comes back with it: nobody deleted this one.
-	const along = !!out?.gone && r.t.parents.some((l) => l.table === out.gone && l.onDelete === 'cascade');
-	return { end, out, along };
-}
-
-/** What the shadow holds for a row that is in the app's table: the links that wait, and nothing else. */
-function shadowOfLive(rows: Rows, r: Row, came: boolean, waits: Map<string, { value: unknown; ref?: string }>) {
-	if (came) rows.dropShadow(r);
-	else for (const cell of [...r.shadow.keys()]) if (!waits.has(cell)) rows.dropShadow(r, cell);
-	for (const [cell, w] of waits) if (w.ref) rows.setShadow(r, cell, w.value, w.ref);
+/** Changed cells by the step that last changed them, as `upd` drafts. */
+function updates(r: Row, stepOf: Map<string, Step>, now: Cells, ident?: Record<string, SqlValue>): Draft[] {
+	const bySteps = new Map<Step, Cells>();
+	for (const [cell, step] of stepOf) bySteps.set(step, { ...bySteps.get(step), [cell]: now[cell] ?? null });
+	return [...bySteps].map(([step, cells]) => ({ ...draftOf(r, step, 'upd'), cells, ...(ident ? { ident } : {}) }));
 }
 
 /** The changes to a row a person makes. */
 function draftRow(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () => void } {
-	const { states, waits } = registersOf(r, h);
-	const { end, out, along } = ending(r, h, states);
+	const states = registersOf(rows, r, h);
+	const end = states.findLastIndex((s) => s !== null);
+	const out = end < states.length - 1 ? h.steps[end] : null;
+	const deleted = out !== null && !wentAlong(r, out);
 	const now = states[end]!;
 	const isNew = states[0] === null;
-	// Made and deleted since the last time: nobody else hears of it.
-	if (isNew && out && !along) return { drafts: [], then: () => {} };
+	// Put in and deleted since the last time: nobody else hears of it.
+	if (isNew && deleted) return { drafts: [], then: () => {} };
 
 	const drafts: Draft[] = [];
 	const made = isNew ? states.slice(0, end).lastIndexOf(null) : -1;
-	if (isNew) drafts.push({ ...draftOf(r, h.steps[made], 'ins'), cells: states[made + 1]! });
-	const at = new Map<string, number>();
-	for (const cell of r.t.cells.keys()) if (!same(states[made + 1]?.[cell], now[cell])) at.set(cell, lastChange(states, cell, made + 1, end));
-	drafts.push(...updates(r, h, at, now));
-	if (out && !along) drafts.push(draftOf(r, out, 'del'));
-	return {
-		drafts,
-		then: () => (r.live ? shadowOfLive(rows, r, isNew, waits) : rows.keep(r, now, {}, true))
-	};
+	/** What the others have, to compare with, and the first step after it. */
+	let from = states[0];
+	const known = r.clocks.has(INS);
+	if (isNew && !known) {
+		from = states[made + 1]!;
+		drafts.push({ ...draftOf(r, h.steps[made], 'ins'), cells: from });
+	} else if (isNew) {
+		from = rows.kept(r);
+		drafts.push(draftOf(r, h.steps[made], 'back'));
+	}
+	const seq = [from, ...states.slice(isNew && known ? made + 1 : made + 2, end + 1)];
+	const steps = h.steps.slice(isNew && known ? made : made + 1, end);
+	const stepOf = new Map<string, Step>();
+	for (const cell of r.t.cells.keys()) if (!same(from![cell], now[cell])) stepOf.set(cell, steps[lastChange(seq, cell, 0)]);
+	drafts.push(...updates(r, stepOf, now));
+	if (deleted) {
+		const until = r.t.spec.trash ? now[r.t.spec.trash] : null;
+		drafts.push({ ...draftOf(r, out, 'del'), ...(typeof until === 'number' && isDue(until, out.at) ? { final: true } : {}) });
+	}
+	return { drafts, then: () => (r.live ? rows.hold(r, now, h.states[end]!) : rows.keep(r, now, {}, h.states[end]!)) };
 }
 
 /**
@@ -195,26 +243,22 @@ function draftRow(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () =
  * that did before (it was emptied since); and what a person did goes with the plan it was done against.
  */
 function draftDerived(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () => void } {
-	const { states, waits } = registersOf(r, h);
-	const { end, out, along } = ending(r, h, states);
 	const cells = [...r.t.cells.keys()];
-	const emptied = (s: Cells): Cells => ({ ...s, ...Object.fromEntries([...r.t.facts].map((c) => [c, null])) });
-	const none: Cells = Object.fromEntries(cells.map((c) => [c, r.shadow.get(c) ?? null]));
-	// A row taken out is a row emptied: it is there again as soon as a day is looked at.
+	const { facts } = r.t;
+	const states = registersOf(rows, r, h);
+	const emptied = (s: Cells): Cells => ({ ...s, ...Object.fromEntries([...facts].map((c) => [c, null])) });
 	const seq: Cells[] = [];
-	for (let i = 0; i <= (out && along ? end : states.length - 1); i++) seq.push(states[i] ?? (i ? emptied(seq[i - 1]) : none));
+	states.forEach((s, i) => seq.push(s ?? (i === 0 ? rows.kept(r) : wentAlong(r, h.steps[i - 1]) ? seq[i - 1] : emptied(seq[i - 1]))));
 	const [was, now] = [seq[0], seq.at(-1)!];
-	const said = (s: Cells) => [...r.t.facts].some((c) => (s[c] ?? null) !== null);
+	const said = (s: Cells) => [...facts].some((c) => (s[c] ?? null) !== null);
 
 	const ident = Object.fromEntries((r.t.spec.ident ?? []).map((c) => [c, h.last![c]]));
-	const at = new Map<string, number>();
-	if (r.clocks.size || said(was) || said(now)) {
-		for (const c of cells) if (!same(was[c], now[c])) at.set(c, lastChange(seq, c, 0, seq.length - 1));
-		const fact = Math.max(-1, ...[...at].filter(([c]) => r.t.facts.has(c)).map(([, i]) => i));
-		if (fact >= 0) for (const c of cells) if (!r.t.facts.has(c)) at.set(c, Math.max(fact, at.get(c) ?? 0));
-	}
-	return {
-		drafts: updates(r, h, at, now, ident),
-		then: () => (r.live ? shadowOfLive(rows, r, states[0] === null, waits) : rows.keep(r, now, ident, true))
-	};
+	const there = h.states.findLast((s) => s !== null)!;
+	// Nobody did anything to it, here or elsewhere.
+	if (!r.clocks.size && !said(was) && !said(now)) return { drafts: [], then: () => (r.live ? rows.hold(r, there, there) : rows.keep(r, now, ident, there)) };
+	const stepOf = new Map<string, Step>();
+	for (const c of cells) if (!same(was[c], now[c])) stepOf.set(c, h.steps[lastChange(seq, c, 0)]);
+	const fact = [...stepOf].reduce<Step | null>((m, [c, s]) => (facts.has(c) && (!m || s.n > m.n) ? s : m), null);
+	if (fact) for (const c of cells) if (!facts.has(c) && (stepOf.get(c)?.n ?? 0) < fact.n) stepOf.set(c, fact);
+	return { drafts: updates(r, stepOf, now, ident), then: () => (r.live ? rows.hold(r, now, there) : rows.keep(r, now, ident, there)) };
 }

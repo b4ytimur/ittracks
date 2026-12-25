@@ -49,6 +49,8 @@ describe('the manifest', () => {
 			...Object.keys(spec.derived ?? {}),
 			...Object.keys(spec.local ?? {})
 		];
+		const named = [spec.trash, spec.archive?.col, spec.archive?.only].filter((c) => c !== undefined);
+		expect(spec.cells).toEqual(expect.arrayContaining(named));
 		const there = columns(table).map((c) => c.name);
 		expect(there.filter((c) => !said.includes(c)), `New columns in ${table}. ${HOW}`).toEqual([]);
 		expect([...said].sort(), `Columns said twice, or gone from ${table}.`).toEqual([...there].sort());
@@ -67,7 +69,8 @@ describe('the manifest', () => {
 	});
 
 	it.each([...rows, ...folded])('has the links of %s, and what happens to it when they go', (table, spec) => {
-		const said = (spec.parents ?? []).map((p) => `${p.col} ${p.table} ${p.onDelete}`).sort();
+		// Links the app keeps itself (`by: 'app'`) are none the database knows.
+		const said = (spec.parents ?? []).filter((p) => !p.by).map((p) => `${p.col} ${p.table} ${p.onDelete}`).sort();
 		const there = links(table)
 			.filter((l) => l.table !== 'account')
 			.map((l) => `${l.from} ${l.table} ${l.on_delete.toLowerCase()}`)

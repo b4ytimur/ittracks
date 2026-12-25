@@ -7,7 +7,9 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { openGroup } from './group';
 import { problems, registers, seen } from './look';
-import { act, anOp, type Hands, type Op } from './ops';
+import { ANY, withParents } from './any-row';
+import { act, anOp, speaksOf, type Hands, type Op } from './ops';
+import type { Replica } from './replica';
 
 const RUNS = Number(process.env.SIM_RUNS ?? 150);
 const SEED = process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined;
@@ -16,11 +18,23 @@ async function play(size: number, ops: Op[]) {
 	const group = openGroup(size);
 	const { devices, folder } = group;
 	const hands: Hands[] = devices.map(() => ({ deleted: null, made: 0 }));
+	/** By device, the tables its edits since the last time may speak of. */
+	const speaks = devices.map(() => new Set<string>());
+	const check = (r: Replica) => {
+		const unasked = r.said.filter((c) => !speaks[r.i].has(c.table));
+		expect(unasked).toEqual([]);
+		r.said.length = 0;
+	};
 	try {
 		for (const op of ops) {
 			const r = devices[op.r];
-			if (op.k === 'publish') await r.engine.publish();
-			else if (op.k === 'pull') await r.engine.pull();
+			for (const t of speaksOf(op, hands[op.r])) speaks[op.r].add(t);
+			if (op.k === 'publish' || op.k === 'pull') {
+				await r.engine[op.k]();
+				check(r);
+				// A pull that brings nothing leaves what was recorded for later.
+				if (op.k === 'publish') speaks[op.r].clear();
+			}
 			else if (op.k === 'crash') await group.crash(r, op.during, op.at);
 			else if (op.k === 'deliver') folder.deliver(op.n, op.how);
 			else if (op.k === 'evict') folder.evict(op.r, op.n);
@@ -30,6 +44,7 @@ async function play(size: number, ops: Op[]) {
 			expect(problems(r), JSON.stringify(op)).toEqual([]);
 		}
 		await group.rest();
+		devices.forEach(check);
 		const [first, ...others] = devices;
 		const [all, screen] = [registers(first), seen(first)];
 		for (const r of others) {
@@ -58,7 +73,9 @@ describe('convergence', () => {
 	it(
 		`holds for ${RUNS} random histories`,
 		async () => {
-			const history = fc.integer({ min: 2, max: 3 }).chain((n) => fc.tuple(fc.constant(n), fc.array(anOp(n), { maxLength: 80, size: 'max' })));
+			const history = fc
+				.tuple(fc.integer({ min: 2, max: 3 }), fc.uniqueArray(fc.constantFrom(...ANY), { maxLength: 3 }))
+				.chain(([n, tables]) => fc.tuple(fc.constant(n), fc.array(anOp(n, withParents(tables)), { maxLength: 80, size: 'max' })));
 			await fc.assert(
 				fc.asyncProperty(history, ([n, ops]) => play(n, ops)),
 				{ numRuns: RUNS, ...(SEED === undefined ? {} : { seed: SEED }) }

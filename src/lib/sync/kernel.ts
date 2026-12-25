@@ -3,7 +3,7 @@
 // any order and any number of times, so nothing here depends on how or when files arrive.
 import { canon } from './canon';
 import { later, parseHlc } from './hlc';
-import { DEL, INS, type Row, type Rows } from './rows';
+import { BACK, DEL, FINAL, INS, type Row, type Rows } from './rows';
 import type { Table, Tables } from './tables';
 import type { Change, Hlc, SqlValue } from './types';
 
@@ -27,7 +27,7 @@ function check(tables: Tables, c: Change, older: boolean): Table {
 	if (!parseHlc(c.hlc)) bad('no clock');
 	if (!isKey(t, c.key)) bad('not a key');
 	const derived = t.spec.existence === 'derived';
-	if (!(derived ? ['upd'] : ['ins', 'upd', 'del']).includes(c.op)) bad(`can't ${c.op}`);
+	if (!(derived ? ['upd'] : ['ins', 'upd', 'del', 'back']).includes(c.op)) bad(`can't ${c.op}`);
 	for (const [cell, value] of Object.entries(c.cells ?? {})) {
 		const cols = t.cells.get(cell);
 		if (!cols) older || bad(`no cell ${cell}`);
@@ -56,7 +56,8 @@ export function merge(tables: Tables, rows: Rows, changes: Change[], older = fal
 			if (c.op !== 'ins') rows.setClock(r, cell, c.hlc);
 		}
 		if (c.op === 'ins' && later(r.clocks.get(INS), c.hlc) === c.hlc) rows.setInserted(r, c.hlc);
-		if (c.op === 'del' && later(r.clocks.get(DEL), c.hlc) === c.hlc) rows.setClock(r, DEL, c.hlc);
+		const clock = c.op === 'del' ? (c.final ? FINAL : DEL) : c.op === 'back' ? BACK : null;
+		if (clock && later(r.clocks.get(clock), c.hlc) === c.hlc) rows.setClock(r, clock, c.hlc);
 		rows.news(r);
 	}
 	rows.settleAll();

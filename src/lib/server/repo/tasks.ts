@@ -525,8 +525,9 @@ function scoresToSave(edited: Scores, choices: ChoiceOption[] | null, saved: Sco
 /** Delete a Task with its own steps. Where it sat inside other Tasks, those parts go too. */
 export function deleteTask(accountId: string, id: string) {
 	db.transaction((tx) => {
-		tx.delete(task).where(and(eq(task.parentTaskId, id), eq(task.accountId, accountId))).run();
+		// The Task first: sync tells steps that go with their Task from steps that were removed.
 		tx.delete(task).where(and(eq(task.id, id), eq(task.accountId, accountId))).run();
+		tx.delete(task).where(and(eq(task.parentTaskId, id), eq(task.accountId, accountId))).run();
 	});
 }
 

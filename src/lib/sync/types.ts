@@ -27,11 +27,16 @@ export type Cells = Record<string, unknown>;
 export interface Change {
 	hlc: Hlc;
 	table: string;
-	/** ins: the row with every cell. upd: the cells that changed. del: the row was deleted. */
-	op: 'ins' | 'upd' | 'del';
+	/**
+	 * ins: a new row, with every cell. upd: the cells that changed. del: the row was deleted. back: a deleted
+	 * row was put back; it comes as it is now, with what other devices changed on it since.
+	 */
+	op: 'ins' | 'upd' | 'del' | 'back';
 	/** The row's key, without the account. */
 	key: SqlValue[];
 	cells?: Cells;
+	/** On a del: the row's time in the trash was up. It stays gone unless someone takes it out of the trash. */
+	final?: true;
 	/** For rows a device works out itself: what a device without the row needs to make it. */
 	ident?: Record<string, SqlValue>;
 }
