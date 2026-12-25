@@ -1,0 +1,112 @@
+// What the parts of the sync engine say to each other. The engine is one box: changes captured from
+// the database go out through a log of files, files from other devices come in and are merged. What
+// varies is passed in: the database (SyncDb), where files are kept (BlobStore), how they are sealed
+// (Codec), the clock and the table data (SyncManifest). Nothing here knows Node, Drizzle or a page.
+
+export type SqlValue = string | number | null;
+/** What a statement takes: a value, or the bytes of a file. */
+export type SqlParam = SqlValue | Uint8Array;
+
+/** The database, as the engine needs it: synchronous, and never awaited inside a transaction. */
+export interface SyncDb {
+	run(sql: string, params?: SqlParam[]): { changes: number };
+	all<T = Record<string, SqlValue>>(sql: string, params?: SqlParam[]): T[];
+	/** Nests: an inner one that throws undoes only itself. */
+	transaction<T>(fn: () => T): T;
+	/** Whether an error is the database refusing a value (a constraint), and not something wrong with the database. */
+	refused(e: unknown): boolean;
+}
+
+/** A hybrid logical clock reading: `<ms, 12 hex><counter, 4 hex>-<device, 32 hex>`. Text order is clock order. */
+export type Hlc = string;
+
+/** Values by cell name. A cell is what competes as one: a column, a group of columns (`$schedule`) or a folded table (`$entries`). */
+export type Cells = Record<string, unknown>;
+
+/** One change to one row, as it travels. */
+export interface Change {
+	hlc: Hlc;
+	table: string;
+	/** ins: the row with every cell. upd: the cells that changed. del: the row was deleted. */
+	op: 'ins' | 'upd' | 'del';
+	/** The row's key, without the account. */
+	key: SqlValue[];
+	cells?: Cells;
+	/** For rows a device works out itself: what a device without the row needs to make it. */
+	ident?: Record<string, SqlValue>;
+}
+
+/** Turns the app's own writes into rows of `sync_log`, by triggers in the database. */
+export interface Capture {
+	/** Makes the engine's tables and the triggers, replacing any triggers there were. Nothing is recorded until sync begins. */
+	install(): void;
+	/** Runs writes that are not the user's (merges, derived rows, migrations) without recording them, in one transaction. */
+	uncaptured<T>(fn: () => T): T;
+}
+
+/** Where files are kept. Every name has one writer, the device in it, and a written file never changes. */
+export interface BlobStore {
+	list(prefix: string): Promise<string[]>;
+	/** 'unavailable' when the file isn't there or can't be read yet: never an error. */
+	get(name: string): Promise<Uint8Array | 'unavailable'>;
+	/** A reader sees the whole file or none of it. The same file put again changes nothing. */
+	put(name: string, bytes: Uint8Array): Promise<void>;
+	remove(name: string): Promise<void>;
+}
+
+/** How a file's body is sealed. `header` is the file's plain first line, which the seal covers. */
+export interface Codec {
+	readonly name: 'none' | 'aead';
+	seal(header: Uint8Array, inner: Uint8Array): Promise<Uint8Array>;
+	/** Throws when the body isn't what was sealed, or opens to more than `maxBytes`. */
+	open(header: Uint8Array, body: Uint8Array, maxBytes: number): Promise<Uint8Array>;
+}
+
+/** A segment: the changes one device published together. */
+export interface Segment {
+	kind: 'segment';
+	device: string;
+	seq: number;
+	hash8: string;
+	/** The writer's newest migration. */
+	schema: number;
+	hlcTo: Hlc;
+	changes: Change[];
+}
+
+/** A file that can't be applied yet, and why. It is tried again at every pull. */
+export interface Held {
+	kind: 'held';
+	device: string;
+	seq: number;
+	hash8: string;
+	/** unavailable: not here yet. damaged: not what was written, or not what the database takes. newer: from a newer ittracks. future: stamped ahead of this clock. */
+	why: 'unavailable' | 'damaged' | 'newer' | 'future';
+}
+
+/** The files of a group, over any store. Knows names and formats, never the database. */
+export interface SyncLog {
+	/** Makes a segment's name and bytes. Sealed once per seq: sealing again would give other bytes. */
+	seal(seq: number, schema: number, changes: Change[]): Promise<{ name: string; hash8: string; bytes: Uint8Array }>;
+	put(name: string, bytes: Uint8Array): Promise<void>;
+	/** Every segment of the other devices that `applied` doesn't know, by device and seq. A held one never holds up another. */
+	pull(schema: number, applied: (device: string, seq: number, hash8: string) => boolean): AsyncIterable<Segment | Held>;
+}
+
+export interface SyncTuning {
+	/** A file stamped further ahead of this device's clock than this waits until it isn't. */
+	maxFutureMs: number;
+	limits: {
+		/** What a writer puts in one segment. Below what a reader takes. */
+		write: { changes: number; plainBytes: number };
+		read: { changes: number; plainBytes: number; storedBytes: number };
+	};
+}
+const MiB = 2 ** 20;
+export const TUNING: SyncTuning = {
+	maxFutureMs: 5 * 60_000,
+	limits: {
+		write: { changes: 5_000, plainBytes: 4 * MiB },
+		read: { changes: 10_000, plainBytes: 64 * MiB, storedBytes: 16 * MiB }
+	}
+};

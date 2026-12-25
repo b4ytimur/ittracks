@@ -1,6 +1,6 @@
 # Desktop app and sync: design
 
-**Status:** slices 0 and 1 are built (the spike, and the desktop app's technical preview: [desktop/](../../desktop/README.md), install steps in [Desktop app](../desktop.md)); the NSIS vN to vN+1 update test of slice 1's acceptance 2 is still open, and the rest is a design plan. Code facts (file paths, line numbers, counts) refer to commit cb3b309 of this repository. External facts (versions, vendor terms, platform behaviour) were checked in November and December 2026.
+**Status:** slices 0 and 1 are built (the spike, and the desktop app's technical preview: [desktop/](../../desktop/README.md), install steps in [Desktop app](../desktop.md)); the NSIS vN to vN+1 update test of slice 1's acceptance 2 is still open. Slice 2a is built, and of slice 2b the engine's core is, switched off and used by nothing yet (what it has and lacks: Slice 2b in the Roadmap). The rest is a design plan. Code facts (file paths, line numbers, counts) refer to commit cb3b309 of this repository. External facts (versions, vendor terms, platform behaviour) were checked in November and December 2026.
 
 ittracks today is a SvelteKit server with SQLite in one Docker container, used through the browser. This design adds two things:
 
@@ -130,20 +130,20 @@ const FLOWS: Record<string, Step[]> = {
 ### D4 Sync unit and capture
 
 **Decision.** The unit is a **cell change**: a register (value, HLC, device) keyed by (table, rowKey, column).
-- Row existence is the register `_del`; its kind is per table, and on delete-wins tables a delete also competes with `_ins`.
+- Row existence is two registers, `_ins` and `_del`: when the row was last put in and last deleted. Each keeps the latest it has seen, so the order changes arrive in never matters. Which one counts is per table (`existence`): on a delete-wins table only a later `_ins` beats `_del`; on a last-wins table a later edit does too.
 - `settings.data` has one register per key path, cut by the manifest's path patterns. `homeTimeZone` (set only by an explicit choice) and `remindOn.<deviceId>` sync; the device's own `timeZone` stays local, for display.
 - An occurrence's entries are **one register, `$entries`**: canonical JSON without ids. Sets have no natural key, and saves replace the whole day.
 - Add-up counters stay ordinary registers in v1; a grow-only `tally` table is deferred until users report lost counts. Tap-time op ids (slice 2a) stop doubled offline +1s.
 - Slips and cravings are delete-wins rows with `_del`; only events are grow-only (synced, so AI history spans devices), and they carry no note text. Events get a `uid` and an HLC; `seq` stays local, and `markedVia` orders by HLC.
 
 **Capture: persistent AFTER INSERT/UPDATE/DELETE triggers.**
-- Regenerated at every boot, after migrations, from the `SyncManifest` (data).
-- No UDFs. They write the before and after images of changed columns, plus a `unixepoch('subsec')` hint, into `sync_log`.
-- Gated by the row `sync_ctl` in `main`: `capture` gates only `sync_log`, `enabled` gates the tomb branches, so a remote apply (capture 0) still keeps a cascaded child's cells for a revival. Derived writers (the `DERIVED_WRITERS` list), migrations and remote applies run in `uncaptured(fn)`, which flips `capture` in the same transaction; boot resets it.
-- Cascaded child deletes are not logged (the receiver's cascade repeats them); their last cells go to `sync_tomb`.
+- Regenerated at every boot, after migrations, from the `SyncManifest` (data). They and the `sync_*` tables are made by the engine's `install()`, not by a migration, so a database that doesn't sync has none.
+- No UDFs. They write the row as it was before each change, and the time (`unixepoch('subsec')`), into `sync_log`.
+- Gated by the row `sync_ctl` in `main`. Derived writers (the `DERIVED_WRITERS` list), migrations and remote applies run in `uncaptured(fn)`, which flips `capture` in the same transaction; boot resets it.
+- What the database does itself is told apart from what a person does: a child deleted with its parent, or a link cleared because its target went, is logged with the parent's table or the link's column (`gone`) and is not sent. The receiver's own database repeats it. Its last cells go to `sync_shadow`.
 - Identity columns ride on every change, so a receiver can upsert a derived row it lacks.
 
-**The stamper** assigns HLCs in log order and writes `sync_clock`. It runs before every publish, and in the same transaction before every remote apply. It nets changes against before images, so a no-op delete-and-reinsert vanishes.
+**The stamper** assigns HLCs in log order and writes `sync_clock`. It runs before every publish, and in the same transaction before every remote apply. It goes back through the before images from the row as it is now, so a no-op delete-and-reinsert vanishes, and each cell gets the time it was last changed, not the time of the publish.
 
 **Excluded:** the tables auth_session, api_token, push_subscription, reminder_sent, app_value, undo_snapshot, bulk_batch, op_applied (a new table for applied op ids, slice 2a) and account; the columns `account_id` (injected on apply), `habit.settled_through` and the settings keys `timeZone` and `stats.last` (`homeTimeZone` syncs); derived writes (due, content-free missed and group rows, rollups, routine status, default picks, add-up totals).
 
@@ -159,16 +159,14 @@ CI fails on any unclassified table or column.
 - *Diff at publish:* can't tell derived writes from user writes (keep it as a test oracle).
 
 ```ts
-type TableSpec = 'local' | {                      // abridged
-  key: string[]; identity?: string[];
-  cols: Record<string, 'lww' | 'lww-keys' | 'local' | 'derived'>;
-  existence: …;                                   // per table
-  fks?: { col: string; table: string; onDelete: string; enforce?: 'trigger' }[];
-  register?: { of: 'occurrence'; name: '$entries' };
-  id?: { uuidv5: string[] };
-  groups?: …; freezeWith?: …; archiveUnderSync?: …; resetsSettled?: …; derives?: …;
-};
-type SyncManifest = Record<string, TableSpec>;   // plus DERIVED_WRITERS and SEED_WRITERS
+type TableSpec =                                  // abridged: src/lib/sync/manifest.ts
+  | { sync: 'rows'; existence: 'delete-wins' | 'last-wins' | 'derived'; key: string[]; cells: string[];
+      groups?: Record<string, string[]>;          // columns that compete as one, such as $schedule
+      ident?: string[]; facts?: string[];         // derived rows: how to make one, and what a person did to it
+      derived?: …; local?: Record<string, string>; parents?: { col: string; table: string; onDelete: 'cascade' | 'set null' }[] }
+  | { sync: 'folded'; into: 'occurrence'; via: 'occurrence_id'; cell: '$entries'; … }
+  | { sync: 'local' | 'later'; why: string };
+type SyncManifest = Record<string, TableSpec>;    // and SETTINGS, the same for the keys of settings.data
 ```
 
 ### D5 Identity and ordering
@@ -197,8 +195,8 @@ type SyncManifest = Record<string, TableSpec>;   // plus DERIVED_WRITERS and SEE
 - Register order is (hlc, deviceId, canonical value bytes), a total order even for clones.
 
 **Causality.** Per-device gap-free `seq`, but a reader applies every verified file it has not applied, at any seq (the applied set `sync_applied`); a missing file delays only itself. Registers commute, so order matters only for FKs:
-- a child whose parent is missing waits in `sync_parked`;
-- a child whose parent is tombstoned waits in `sync_tomb`.
+- a child whose parent is missing or deleted waits in `sync_shadow`, and is put in place when the parent comes;
+- a link to a row that isn't here is empty in the app's table, and its value waits there too.
 
 **Why.** Deterministic ids end duplicate days; HLC makes LWW mean "last edit".
 
@@ -218,15 +216,15 @@ type SyncManifest = Record<string, TableSpec>;   // plus DERIVED_WRITERS and SEE
 | `settings.data` | Register per key path (manifest path patterns); `homeTimeZone` and `remindOn.<deviceId>` synced; `timeZone` device-local |
 | Other JSON (picks, schedule, goals, choices) | Whole-value register |
 | A day's entries | One `$entries` register; of two concurrent saves of a day, one wins (a known limitation) |
-| Existence | Per table (`existence` in the manifest). On delete-wins tables `_del` beats concurrent edits and `_ins`; only an explicit re-insert with a higher HLC revives. Deleted rows leave app tables (reads unchanged); their cells stay in `sync_tomb`, kept in v1; from slice 5a a hub or Cloud drops old tombstones' cell values (the engine's tombstone purge) |
-| Child of a concurrently deleted parent | Held in `sync_tomb`; returns if the parent revives |
+| Existence | Per table (`existence` in the manifest). On delete-wins tables `_del` beats concurrent edits and `_ins`; only an explicit re-insert with a higher HLC revives. Deleted rows leave app tables (reads unchanged); their cells stay in `sync_shadow`, kept in v1; from slice 5a a hub or Cloud drops old tombstones' cell values (the engine's tombstone purge) |
+| Child of a concurrently deleted parent | Held in `sync_shadow`; returns if the parent revives |
 | Trash | `delete_after` register; clearing it carries `cancels` and is re-checked at stamping. Finality is a register predicate: final once the deadline passes (as HLC); an untrash counts only if stamped before it. The sweep's wait for its wait set is a courtesy, and it makes no side-effect writes while synced; `archived` is ordinary LWW |
 | Link sets | LWW-element set via `_del` |
 | Derived rows | Never synced; recompute each affected habit from its earliest changed date (`{habitId, fromDate}`) after each apply; done never yields to derived missed |
 | Add-up counters | Ordinary registers in v1: two concurrent +1s on different devices keep one (a known limitation; tests check the loss), and tap-time op ids stop doubles. `tally` rows are deferred |
 | Slips, cravings | Delete-wins rows with `_del`; fields LWW |
 | Events | Grow-only; no note text |
-| Unique constraints | Only PK-implied ones on synced tables (CI). Other violations go to `sync_parked`; apply never aborts |
+| Unique constraints | Only PK-implied ones on synced tables, and a day's `(habit_id, date)`, which its id is made from (CI). A file with a value the database refuses is held whole and tried again; the files after it still apply |
 | Ordered lists | Integer positions LWW, read by (position, id): converge, may interleave. Settings id arrays: one register, unknown ids appended |
 | Undo | Device-local, just new writes; existing guards (snapshot.ts row check, bulk compare-and-set) refuse it after a remote edit |
 | Unit conversion, renames | Ordinary writes; may miss a concurrent edit; warn |
@@ -295,7 +293,7 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
   - `fmt`: an unknown major means refuse the file.
   - `schema`: the writer's journal index.
   - `minReader`: moves only for migrations marked `sync: 'breaking'` in a data table beside the journal; the same table marks `migrationCompat: 'additive' | 'breaking'` for rollbacks.
-- **Reader ≥ `minReader`:** apply known columns, park unknown tables and columns in `sync_parked`, replay them after the upgrade. Cells are independent registers, so this converges.
+- **Reader ≥ `minReader`:** apply known columns, park unknown tables and columns in a table of their own (`sync_parked`), replay them after the upgrade. Cells are independent registers, so this converges. Until this is built, a file from a newer version is held whole and applied after the update.
 - **Reader < `minReader`:** park that device's segments, keep syncing everyone else, and show "Update ittracks to keep syncing with {device}". Nothing is dropped.
 - **Older writers:** no upcasters in v1. Breaking formats ship as expand, then contract: an expand release reads both, writers switch only when every device's status (a hub's included) reports that release, and the Updater's `holdUpdate` holds a contract release while a self-hosted hub is older.
 - **Data migrations** are deterministic (no `randomUUID`, no clock reads); backfills run captured, after parked cells are replayed against their own clocks, and changing a column group's members is breaking (CI). CI checks that migrate-then-merge equals merge-then-migrate.
@@ -374,7 +372,7 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 | `SyncManifest`, `TableSpec` | Classification data that generates the triggers |
 | Capture, stamper, kernel, deriver | Triggers → `sync_log`; HLC assignment; merge and apply; recompute derived rows |
 | `SyncLog`, `BlobStore` (`MemoryStore`, `FolderStore`, `HttpStore`), codec | Shared layout; per-mode adapter; `none`/`aead` |
-| `sync_meta`, `sync_ctl`, `sync_log`, `sync_clock`, `sync_tomb`, `sync_parked`, `sync_applied`, `sync_outbox`, `sync_device` | Ids, config and cursors; capture flags; captured changes; register clocks; deleted rows and orphans; waiting cells; applied files; sealed files not yet put; forget rows |
+| `sync_meta`, `sync_ctl`, `sync_log`, `sync_clock`, `sync_shadow`, `sync_applied`, `sync_ready`, `sync_outbox`, `sync_device` | Ids, config and cursors; the capture flag; captured changes; register clocks; values that can't be in the app's tables now (deleted rows, orphans, waiting links); applied files; stamped changes not yet sealed; sealed files not yet put; forget rows |
 | `$entries` (`tally` deferred) | An occurrence's entries register |
 | `group.json`, `devices/`, `changes/`, `snapshots/` | Folder files under `ittracks-sync/<groupId>/` |
 | Device id, install id, group id, fork | Replica; installation; group; rotating to a new device id |
@@ -502,6 +500,13 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 3. Capture matches the diff for all 32 v1 actions, every form writer and `seed-demo.mjs`.
 4. Named scenarios pass: a removed device still publishing, a file-copy restore, a stale editor, and `remove_slip`, `unslip` and `removeCraving`, checked by P3 ("a removed row never returns").
 5. Capture adds ≤ 20% per write, applying 5,000 records takes ≤ 1 s, and `local` mode writes no `sync_*` row.
+
+**Built so far.** In `src/lib/sync/` (the engine, which knows neither Node, Drizzle nor the app) and `src/lib/server/sync/` (its database adapter, `FolderStore` and the tests). Nothing in the app imports either, which a test holds.
+- The manifest for every table, column and setting. `manifest.test.ts` compares it with the migrated schema, so a migration that adds a column fails CI until it says how the column syncs.
+- Capture for every table that syncs, stamper, HLC, kernel, outbox, applied set and codec `none`. Applying 10,000 changes takes about 0.4 s.
+- The proof harness for three tables: `habit`, `occurrence` with its `$entries`, and `day_note`. Random histories on two or three devices with delays, reordering, cut and unreadable files, clocks up to a day wrong and crashes must end equal on every device, and equal on one that reads every file at the end (P1, P6, P7). `SIM_RUNS=2000 npx vitest run src/lib/server/sync/sim` runs more of them, and `SIM_SEED` repeats one.
+
+**Still to build.** The other tables in the harness; `event` (it needs a `uid` and an HLC) and `settings`, both `later` in the manifest; a cell for a skipped day, which is only a status today, so a skip isn't sent yet; the deriver; Trash finality; a day's sets whose Task was deleted elsewhere (their file is held for now); forks, snapshots and status files; Export v2 and field-patch saves; the nightlies.
 
 **Depends on** 2a; **Effort** 40–60 days, the least certain estimate.
 **Proves.** One engine is correct on its own and behind any store.
@@ -841,7 +846,7 @@ Terms and code names used on this page, in alphabetical order.
 - **P1:** equal register projections at quiescence: every replica ends with the same winning value for every register of every synced table.
 - **P2:** a snapshot plus its tail equals a full replay.
 - **P3:** no acknowledged fact is lost, except to a later write of the same register or to a revival stamped below a purge marker that reaches it later; a deleted row never returns without a later explicit re-insert; trash finality holds.
-- **P4:** no apply aborts; at quiescence `sync_parked` is empty, and `sync_tomb` holds only deleted rows' cells and children held under deleted parents.
+- **P4:** no apply aborts; at quiescence `sync_shadow` holds only deleted rows' cells, children held under deleted parents, and links to deleted rows.
 - **P5:** HLCs stay monotonic across crashes; garbage collection never changes a projection; a purge never changes a live or derived row on the purging replica, and elsewhere changes only rows that a write stamped below its marker revived and dependent rows the purging replica never saw.
 - **P6:** idempotence: re-delivering a segment or pulling again changes nothing.
 - **P7:** `foreign_key_check` is empty, `integrity_check` is ok, and unique indexes hold.
@@ -915,8 +920,9 @@ Terms and code names used on this page, in alphabetical order.
 - **Sync line, band, top notice:** where sync state shows: the Sync line in Settings, the status band in the app's layout, the tray tooltip, and a notice at the top of the page with the actions as buttons.
 - **Sync mode:** `local`, `folder` or `hub`.
 - **Sync problem codes (`SYNC_PROBLEMS`):** the one table of sync problems and their copy; each code is marked with the slice that brings it (`3a`, `3b`, 4 or 5b), and no problem discards a change. Codes this page names: `reconnect` (the shell config or the secret is lost while a target is set), `evicted` (files are only in the cloud, not on this computer), `revoked` (the hub no longer accepts this computer), `moved` (the group moved to another store), `hub-older` (the hub runs an older ittracks that cannot read this computer's changes) and `plan-paused` (a hosted-hub plan paused sync on this computer).
-- **`sync_ctl`:** the one-row table whose flags gate capture: `capture` gates `sync_log`, and `enabled` gates the tomb branches (the trigger parts that keep a deleted row's last cells in `sync_tomb`).
-- **`SyncDb`:** the narrow database interface the engine uses (`run`, `all`, `transaction`), which leaves room for a phone adapter.
+- **`sync_ctl`:** the one-row table whose flag `capture` says whether the triggers write to `sync_log`.
+- **`sync_shadow`:** the engine's table of values that can't be in the app's tables right now: a deleted row's, those of a row whose parent isn't here, and a link to a row that isn't here.
+- **`SyncDb`:** the narrow database interface the engine uses (`run`, `all`, `transaction`, `refused`), which leaves room for a phone adapter.
 - **`SyncLog`:** the shared code for the sync layout, segments, snapshots and status files, above the per-mode `BlobStore`.
 - **`sync_meta.config`:** where the server keeps the sync target (transport, folder path or hub URL). The shell config holds only the secret's ref; if it is lost, the `reconnect` code shows.
 - **`syncVersion`:** a counter the server bumps after every apply; the client's 30 s timer reloads page data when it changes.
@@ -933,8 +939,7 @@ Terms and code names used on this page, in alphabetical order.
 - **TLS:** the encryption under HTTPS.
 - **`toastActivatorClsid`:** a fixed COM class id the app registers before its first notification. It must match the Start Menu shortcut, so that a notification's buttons still reach the app after the notification's own object is gone.
 - **Today:** the app's main page, listing the day's habits.
-- **Tomb branches:** see `sync_ctl`.
-- **Tombstone:** the record of a deleted row (`_del`, plus its last cells in `sync_tomb`); kept in v1.
+- **Tombstone:** the record of a deleted row (`_del`, plus its last cells in `sync_shadow`); kept in v1.
 - **Tombstone purge:** from slice 5a, a hub drops the cell values of tombstones older than `purgeDays` and keeps keys and clocks, through a synced marker that every replica applies, so deleted data leaves within a bound.
 - **Trash sweep, wait set:** a trashed row is deleted for good once its `delete_after` deadline passes. The trash sweep writes that final delete, first waiting, as a courtesy, for every device in its wait set (devices with a status file, a segment or a forget row, minus removed ones) to pass the deadline.
 - **UDF:** a user-defined SQL function, registered on one connection; a persistent trigger that calls one breaks other connections' writes.

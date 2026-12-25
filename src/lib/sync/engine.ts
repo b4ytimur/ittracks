@@ -1,0 +1,165 @@
+// The sync engine: one database in one group. Out: what was recorded is stamped, sealed into a segment
+// and put in the store. In: each segment of the other devices is merged in one transaction. It keeps
+// nothing in memory between calls, so a crash at any point is made good by the next one.
+import { parseHlc, receive, type ClockState } from './hlc';
+import { Invalid, merge } from './kernel';
+import { createRows, type Rows } from './rows';
+import { stamp } from './stamper';
+import type { Tables } from './tables';
+import { TUNING, type Capture, type Change, type Held, type Segment, type SqlValue, type SyncDb, type SyncLog, type SyncTuning } from './types';
+
+/** Who this database is in its group. */
+interface Self {
+	device: string;
+	group: string;
+	clock: ClockState;
+	lastSeq: number;
+}
+export interface PullReport {
+	applied: number;
+	held: Held[];
+}
+
+const readSelf = (db: SyncDb) => JSON.parse(db.all<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'self'")[0].value) as Self;
+const saveSelf = (db: SyncDb, self: Self) => db.run("INSERT INTO sync_meta (key, value) VALUES ('self', ?) ON CONFLICT DO UPDATE SET value = excluded.value", [JSON.stringify(self)]);
+
+/** Gives an installed database its device id and starts recording. What it already holds is where every member starts from. */
+export function begin(db: SyncDb, who: { device: string; group: string }) {
+	db.transaction(() => {
+		saveSelf(db, { ...who, clock: { ms: 0, ctr: 0 }, lastSeq: 0 });
+		db.run('UPDATE sync_ctl SET capture = 1');
+	});
+}
+
+export interface EngineParts {
+	db: SyncDb;
+	capture: Capture;
+	tables: Tables;
+	log: SyncLog;
+	/** The account whose rows sync: put on every row that arrives. */
+	accountId: string;
+	/** This database's newest migration. */
+	schema: number;
+	/** The wall clock, in ms. */
+	clock: () => number;
+	/** Works out what follows from rows that changed (a day's status, a group's day), after each merge and in its transaction. */
+	derive?: (rows: { table: string; key: SqlValue[] }[]) => void;
+	/** Ids for rows that have none of their own to share. */
+	newId?: () => string;
+	tuning?: SyncTuning;
+}
+
+export function createEngine(p: EngineParts) {
+	const { db, capture, tables, log, schema } = p;
+	const tuning = p.tuning ?? TUNING;
+	const makeRows = () => createRows(db, tables, p.accountId, p.newId ?? (() => crypto.randomUUID()));
+
+	/** Stamps what was recorded, inside an uncaptured transaction. */
+	function stampInto(rows: Rows, self: Self) {
+		const s = stamp({ db, tables, rows, clock: self.clock, device: self.device });
+		for (const c of s.changes) db.run('INSERT INTO sync_ready (rec) VALUES (?)', [JSON.stringify(c)]);
+		self.clock = s.clock;
+	}
+
+	/** The next changes to go out together, up to what one segment holds. */
+	function next(): { changes: Change[]; through: number } {
+		const { changes: most, plainBytes } = tuning.limits.write;
+		const out: Change[] = [];
+		let [size, through] = [0, 0];
+		for (const r of db.all<{ n: number; rec: string }>('SELECT n, rec FROM sync_ready ORDER BY n LIMIT ?', [most])) {
+			size += r.rec.length;
+			if (out.length && size > plainBytes) break;
+			out.push(JSON.parse(r.rec) as Change);
+			through = r.n;
+		}
+		return { changes: out, through };
+	}
+
+	/** Puts sealed segments, oldest first, exactly as they were sealed. */
+	async function flush() {
+		for (const f of db.all<{ seq: number; name: string; bytes: Uint8Array }>('SELECT seq, name, bytes FROM sync_outbox ORDER BY seq')) {
+			await log.put(f.name, f.bytes);
+			db.run('DELETE FROM sync_outbox WHERE seq = ?', [f.seq]);
+		}
+	}
+
+	async function publish(): Promise<number> {
+		await flush();
+		capture.uncaptured(() => {
+			const self = readSelf(db);
+			stampInto(makeRows(), self);
+			saveSelf(db, self);
+		});
+		let sent = 0;
+		for (let batch = next(); batch.changes.length; batch = next()) {
+			const seq = readSelf(db).lastSeq + 1;
+			const sealed = await log.seal(seq, schema, batch.changes);
+			// From here the segment exists: if putting it fails, the same bytes go out next time.
+			db.transaction(() => {
+				db.run('INSERT INTO sync_outbox (seq, name, bytes) VALUES (?, ?, ?)', [seq, sealed.name, sealed.bytes]);
+				db.run('DELETE FROM sync_ready WHERE n <= ?', [batch.through]);
+				const self = readSelf(db);
+				markApplied(self.device, seq, sealed.hash8);
+				saveSelf(db, { ...self, lastSeq: seq });
+			});
+			await flush();
+			sent += batch.changes.length;
+		}
+		return sent;
+	}
+
+	const markApplied = (device: string, seq: number, hash8: string) => db.run('INSERT INTO sync_applied (device, seq, hash8) VALUES (?, ?, ?)', [device, seq, hash8]);
+	const isApplied = (device: string, seq: number, hash8: string) => db.all('SELECT 1 FROM sync_applied WHERE device = ? AND seq = ? AND hash8 = ?', [device, seq, hash8]).length > 0;
+
+	/** Merges one segment, all of it or none. This device's own edits are stamped first, so they compete with their own times. */
+	function apply(s: Segment) {
+		capture.uncaptured(() => {
+			// Rows of one batch may arrive in any order. The check comes at the end of the transaction.
+			db.run('PRAGMA defer_foreign_keys = ON');
+			const self = readSelf(db);
+			const rows = makeRows();
+			stampInto(rows, self);
+			merge(tables, rows, s.changes, s.schema < schema);
+			p.derive?.(rows.touched());
+			markApplied(s.device, s.seq, s.hash8);
+			saveSelf(db, { ...self, clock: receive(self.clock, parseHlc(s.hlcTo)!, p.clock()) });
+		});
+	}
+
+	async function pull(): Promise<PullReport> {
+		const report: PullReport = { applied: 0, held: [] };
+		for await (const s of log.pull(schema, isApplied)) {
+			if (s.kind === 'held') {
+				report.held.push(s);
+				continue;
+			}
+			const held = (why: Held['why']) => report.held.push({ kind: 'held', device: s.device, seq: s.seq, hash8: s.hash8, why });
+			// A clock from the future is never taken over: it would drag every device's along.
+			if (parseHlc(s.hlcTo)!.ms - p.clock() > tuning.maxFutureMs) held('future');
+			else
+				try {
+					apply(s);
+					report.applied++;
+				} catch (e) {
+					if (!(e instanceof Invalid) && !db.refused(e)) throw e;
+					held('damaged');
+				}
+		}
+		return report;
+	}
+
+	/** One at a time, in the order asked for: a publish and a pull never cross. */
+	let last: Promise<unknown> = Promise.resolve();
+	const inTurn = <T>(fn: () => Promise<T>) => () => {
+		const run = last.then(fn, fn);
+		last = run.catch(() => {});
+		return run;
+	};
+	return {
+		/** Sends what changed here since the last time. Resolves to how many changes went out. */
+		publish: inTurn(publish),
+		/** Merges what the other devices sent. */
+		pull: inTurn(pull)
+	};
+}
+export type Engine = ReturnType<typeof createEngine>;
