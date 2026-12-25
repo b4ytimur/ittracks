@@ -17,6 +17,17 @@ const ALLOWED = new Set(['clipboard-sanitized-write']);
 export const isOwnDownload = (url, origin) => !!origin && (url.startsWith(`${origin}/`) || url.startsWith(`blob:${origin}/`));
 
 /**
+ * Turns spell checking off in a session and leaves it no language, for every session the app
+ * creates (the window's, Electron's default one, the updater's). Off alone isn't enough: Chromium
+ * then still downloads the system language's dictionary from Google on Linux.
+ * @param {Electron.Session} ses
+ */
+export function noSpellCheck(ses) {
+	ses.setSpellCheckerEnabled(false);
+	ses.setSpellCheckerLanguages([]);
+}
+
+/**
  * @param {Electron.Session} ses
  * @param {{ origin: () => string | null, downloads: string, log: (line: string) => void }} o
  */
@@ -28,9 +39,6 @@ export function secureSession(ses, { origin, downloads, log }) {
 			return false;
 		}
 	};
-	// Spell checking is off in the window; off here too, so Chromium never downloads dictionaries
-	// from Google (it does on Linux).
-	ses.setSpellCheckerEnabled(false);
 	ses.setPermissionRequestHandler((_wc, permission, done, details) => done(ALLOWED.has(permission) && own(details.requestingUrl)));
 	ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) => ALLOWED.has(permission) && requestingOrigin === origin());
 	// Exports and backups save through the native dialog, starting in Downloads; anything else is cancelled.

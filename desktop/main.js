@@ -26,7 +26,7 @@ import { bundleOf, macTools, settleSwap, swapPlace } from './mac-swap.js';
 import { menuRows, toTemplate } from './menu.js';
 import { openLog } from './log.js';
 import { removeDiscovery, writeDiscovery } from './discovery.js';
-import { PARTITION, secureSession, setSessionCookie } from './session.js';
+import { noSpellCheck, PARTITION, secureSession, setSessionCookie } from './session.js';
 import { createWindow } from './window.js';
 import { hostNotifications } from './notify.js';
 import { createTray } from './tray.js';
@@ -518,8 +518,8 @@ function run() {
 	// A terminal's or service manager's stop takes the same way out.
 	for (const signal of /** @type {const} */ (['SIGTERM', 'SIGINT'])) process.on(signal, () => void quit());
 
+	app.on('session-created', noSpellCheck);
 	app.whenReady().then(async () => {
-		session.defaultSession.setSpellCheckerEnabled(false);
 		secureSession(ses(), { origin: () => origin, downloads: downloadsDir(), log });
 		Menu.setApplicationMenu(
 			Menu.buildFromTemplate(

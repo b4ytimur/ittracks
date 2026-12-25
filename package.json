@@ -33,7 +33,7 @@
 		"@types/better-sqlite3": "^9.6.0",
 		"@types/web-push": "^3.6.4",
 		"drizzle-kit": "^0.31.11",
-		"electron": "45.5.0",
+		"electron": "45.8.2",
 		"electron-builder": "26.18.0",
 		"svelte": "^5.60.2",
 		"svelte-check": "^4.7.9",
