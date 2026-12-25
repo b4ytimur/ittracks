@@ -11,7 +11,7 @@ ittracks collects nothing. It has no analytics, no tracking, no ads and no accou
 
 ### Your own server
 
-The server makes no connection on its own. If you switch on reminders in a browser, the server sends each reminder to that browser's push service, run by the browser's maker (for example Apple, Google or Mozilla), which delivers it to your device. A reminder holds the habit's name, the words you set for it and a link back to it. It is encrypted so that only your browser can read it: the push service sees only when a reminder is sent and to which browser.
+The server makes no connection on its own. If you switch on reminders in a browser, the server sends each reminder to that browser's push service, run by the browser's maker (for example Apple, Google or Mozilla), which delivers it to your device. A reminder holds the habit's name, the words you set for it and a link back to it. It is encrypted so that only your browser can read it: the push service sees only when a reminder is sent and to which browser, with this project's web address as the contact, the same for every ittracks server.
 
 ### What you connect yourself
 

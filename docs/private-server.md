@@ -78,6 +78,12 @@ Open the app at its `https://…ts.net` address only, on the server too. At `htt
 
 `.env` and `data` are yours: git ignores both, so [updates](#updates) never touch them.
 
+### If ittracks already runs on this machine
+
+Your data stays where it is; only the address changes. Make a copy first (**Settings → Data → Backups → Back up now**), and check that no device says something is **waiting to sync**: what waits belongs to the old address. Then, in the ittracks folder, make the `.env` file above, run `docker compose up -d`, and open the new address. Sign in once more on each device, and change the bookmarks: at the old address the pages load, but saving fails.
+
+AI assistants on the same machine can keep `http://localhost:3000`: they use a key, which works at either address.
+
 ### On a Mac
 
 - In Docker Desktop, open **Settings → General** and turn on **Start Docker Desktop when you sign in to your computer**. Once Docker runs, the app starts by itself. Docker Desktop runs only while you are signed in to the Mac, so stay signed in.
@@ -99,8 +105,9 @@ Every device in your tailnet can reach the sign-in page, and your ittracks passw
 
 ## Your phone
 
-1. Install Tailscale, sign in, and turn it on.
+1. Install Tailscale, sign in, and turn it on. iPhone and Android run one VPN at a time, so turn off any other VPN app, and its auto-connect or kill switch, while you use ittracks.
 2. Open the address. On iPhone and iPad, in Safari, press Share, then **Add to Home Screen**, and from now on open ittracks from its Home Screen icon. On Android, in Chrome's menu, choose **Add to Home screen** or **Install app**.
+3. Open it from the icon. If it asks, sign in once more: a Home Screen app can keep its own sign-in, apart from the browser's.
 
 On iPhone and iPad, while Tailscale is on it stays connected through restarts and updates (Tailscale's VPN On Demand). Don't add **VPN On Demand** rules of your own: they replace that, and a rule such as **Never** disconnects Tailscale, so the app can't reach your server.
 
@@ -113,11 +120,11 @@ Reminders need HTTPS, which the address gives them. They haven't been tested ove
 1. In the app opened from the Home Screen, go to **Settings → Reminders**, press **Turn on**, and allow notifications.
 2. Press **Send a test**.
 
-How a reminder travels: the server hands it to Apple's or Google's push service, which delivers it to the phone. So it arrives even while the phone's Tailscale is off, as long as the server can reach the internet. The **Done**, **Minimum** and **Snooze** buttons on it call your server, so they need Tailscale connected; when the server can't be reached, pressing one opens the app instead.
+How a reminder travels: the server hands it to Apple's or Google's push service, which delivers it to the phone. So it arrives even while the phone's Tailscale is off, as long as the server can reach the internet. The **Done**, **Minimum** and **Snooze** buttons on it call your server, so they need Tailscale connected; when the server can't be reached, pressing one opens the app instead. iPhone and iPad show no buttons on a reminder from the Home Screen app: tap it to open Today.
 
 Reminders go out only while the server runs. One the server missed by more than two hours (a Mac that slept, say) is dropped, not sent late.
 
-If the test doesn't arrive: on iPhone, check you opened the app from its Home Screen icon and not in Safari, and that **Settings → Notifications → ittracks** allows notifications. Then look for errors with `docker compose logs ittracks`.
+If the test doesn't arrive: on Android, check that notifications are allowed for ittracks (or for Chrome) in the phone's settings. On iPhone, check you opened the app from its Home Screen icon and not in Safari, and that **Settings → Notifications → ittracks** allows notifications. Then look for `Push refused` in `docker compose logs ittracks`: it names the push service and its reason.
 
 ## AI assistants (MCP)
 
