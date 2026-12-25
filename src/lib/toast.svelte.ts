@@ -33,7 +33,9 @@ export const band = $state<{ entries: Posted[]; select: Snippet | null; note: { 
 export const bandHidden = () => band.hidden > 0 && !!band.entries[0] && (band.entries[0].at ?? 0) <= band.hidden;
 
 /** Say something to a screen reader through the band, with no line or Undo: an Undo pressed in a row says it is done. */
-export const announce = (text: string) => void (band.note = { text, n: (band.note?.n ?? 0) + 1 });
+export const announce = (text: string) => {
+	band.note = { text, n: (band.note?.n ?? 0) + 1 };
+};
 
 /** An Undo that can be kept: a function that also carries its steps. */
 export type Replayable = (() => Promise<unknown>) & { replay: Replay };
