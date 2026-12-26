@@ -2,15 +2,16 @@
 import { count } from 'drizzle-orm';
 import { createCapture } from '#lib/sync/capture.ts';
 import { begin, join } from '#lib/sync/engine.ts';
-import { serverAddress, signIn, signOut, SyncError, type Server, type SignIn } from '#lib/sync/http-store.ts';
+import { serverAddress, signIn, signOut, SyncError, type Holds, type Server, type SignIn } from '#lib/sync/http-store.ts';
 import type { Held } from '#lib/sync/types.ts';
 import { keepBeforeRestore } from '../backups';
 import type { Conn } from '../db';
-import { dayNote, habit, task } from '../db/schema';
+import { dayNote, habit, task, todo } from '../db/schema';
 import { secretsBeside } from '../secrets';
 import { keepUncounted, userToday } from '../today';
 import { putSnapshot, upgradeSnapshot } from './snapshot';
 import { checkAlone, configOf, hasLeft, memberOf, partsOf, saveConfig, setLeft, type SyncConfig } from './service';
+import { ownOf, type Own } from './own';
 import { syncDb } from './sync-db';
 import { TABLES } from './tables';
 
@@ -22,11 +23,16 @@ function checkFree(conn: Conn, account: string) {
 }
 
 /** What is here of a person's own. What every account starts with, such as Areas, doesn't count. */
-export function holds({ db }: Conn): { habits: number; tasks: number; notes: number } {
-	const rows = (of: typeof habit | typeof task | typeof dayNote) => db.select({ n: count() }).from(of).get()!.n;
-	return { habits: rows(habit), tasks: rows(task), notes: rows(dayNote) };
+export function holds({ db }: Conn): Holds {
+	const rows = (of: typeof habit | typeof task | typeof dayNote | typeof todo) => db.select({ n: count() }).from(of).get()!.n;
+	return { habits: rows(habit), tasks: rows(task), notes: rows(dayNote), todos: rows(todo) };
 }
-export const isEmpty = (conn: Conn) => !Object.values(holds(conn)).some(Boolean);
+const nothing = (h: Holds) => !Object.values(h).some(Boolean);
+
+/** Whose data goes on where a computer and its server both have some. The other's is replaced, on every computer. */
+export type Keep = 'mine' | 'theirs';
+/** Nothing never takes the place of something, whatever was asked. Null: a person has to say. */
+export const whichGoesOn = (mine: Holds, theirs: Holds, asked?: Keep): Keep | null => (nothing(mine) ? 'theirs' : nothing(theirs) ? 'mine' : (asked ?? null));
 
 /** Starts a group with what this database holds. Returns its id, which the others join by. */
 export function createGroup(conn: Conn, config: SyncConfig, schema: number): string {
@@ -73,25 +79,29 @@ function mayComeBack(conn: Conn, url: string): boolean {
 /** Gives a key back to the server it is from. When that can't be reached, the computer stays on its list, to be removed there. */
 const giveBack = (url: string, key: string) => signOut({ url }, key).catch((e) => console.warn('The server was not told that this computer left', e));
 
+/** joined: `own` is what was here, where that goes on: it has to be put back once `startSync` runs (own.ts). theirs: what the server has, where someone has to choose, or this database has to leave the group it is in first. */
+export type AtServer = { joined: true; own?: Own } | { theirs: Holds } | { why: Exclude<Awaited<ReturnType<typeof joinGroup>>, 'joined'> };
+
 /**
  * Signs in at a server and joins the group it keeps, or goes on in it if this database was in it before. The server's
  * no is thrown (`SyncError`). When it doesn't come to joining, nothing here has changed. `startSync` runs it from then on.
  */
-export async function joinServer(conn: Conn, account: string, { url, ...who }: Pick<Server, 'url'> & SignIn, schema: number, migrations: string): ReturnType<typeof joinGroup> {
+export async function joinServer(conn: Conn, account: string, { url, keep, ...who }: Pick<Server, 'url'> & SignIn & { keep?: Keep }, schema: number, migrations: string): Promise<AtServer> {
 	const self = memberOf(conn);
 	if (self && mayComeBack(conn, url)) checkAlone(conn, account);
 	else checkFree(conn, account);
 	const secrets = secretsBeside(conn.sqlite.name);
 	const had = secrets.read(SERVER_KEY);
-	const { key, group, empty } = await signIn({ url }, { ...who, device: self?.device });
+	const { key, group, holds: theirs } = await signIn({ url }, { ...who, device: self?.device });
 	const config: SyncConfig = { account, store: { kind: 'server', url, key: SERVER_KEY } };
 	let got: Awaited<ReturnType<typeof joinGroup>> | undefined;
 	try {
-		if (self && self.group !== group) throw new SyncError('other-group');
-		// Joining would put nothing in place of what is here.
-		if (!self && empty && !isEmpty(conn)) throw new SyncError('empty');
+		const goesOn = whichGoesOn(holds(conn), theirs, keep);
+		if (self ? self.group !== group : !goesOn) return { theirs };
+		const own = !self && goesOn === 'mine' ? ownOf(account) : undefined;
 		secrets.write(SERVER_KEY, key);
-		return (got = self ? comeBack(conn, config) : await joinGroup(conn, config, group, schema, migrations));
+		got = self ? comeBack(conn, config) : await joinGroup(conn, config, group, schema, migrations);
+		return got === 'joined' ? { joined: true, own } : { why: got };
 	} finally {
 		if (got !== 'joined') secrets.write(SERVER_KEY, had);
 		// One of the two is of no use from now on.

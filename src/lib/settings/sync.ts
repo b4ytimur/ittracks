@@ -25,7 +25,7 @@ const WHY: Record<string, (host: string) => string> = {
 	wait: () => 'Too many tries. Wait a little, then try again.',
 	'no-password': (h) => `${h} has no password yet. Set one there first.`,
 	'many-accounts': (h) => `More than one person has data on ${h}, so nothing can sync with it.`,
-	empty: (h) => `There is nothing on ${h} yet. Download your data here, restore it there, then sign in again.`,
+	'not-back': (h) => `This computer syncs with ${h} now, but what was here couldn’t take the place of what is there. A copy of it is kept: restore it under Backups.`,
 	'no-copy': () => 'ittracks couldn’t keep a copy of what is here, so nothing was replaced. Look at Backups.',
 	none: (h) => `${h} has nothing to start from yet. Try again.`,
 	unavailable: (h) => `Not everything on ${h} could be read. Try again.`,
@@ -74,7 +74,7 @@ export const syncLine = ({ member, computers, held }: SyncNow): Line => ({
 });
 
 /** "12 habits and 3 day notes". */
-export function heldWords({ habits, tasks, notes }: { habits: number; tasks: number; notes: number }): string {
-	const all = ([[habits, 'habit'], [tasks, 'Task'], [notes, 'day note']] as const).filter(([n]) => n).map(([n, one]) => `${n} ${one}${n === 1 ? '' : 's'}`);
+export function heldWords({ habits, tasks, notes, todos }: { habits: number; tasks: number; notes: number; todos: number }): string {
+	const all = ([[habits, 'habit'], [tasks, 'Task'], [notes, 'day note'], [todos, 'to-do']] as const).filter(([n]) => n).map(([n, one]) => `${n} ${one}${n === 1 ? '' : 's'}`);
 	return all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
 }

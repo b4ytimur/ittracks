@@ -54,18 +54,27 @@ export interface SignIn {
 	/** The id it writes under, when it comes back to its group: an earlier key of its own may still hold that there. */
 	device?: string;
 }
+/** How much a database has of a person's own. */
+export interface Holds {
+	habits: number;
+	tasks: number;
+	notes: number;
+	todos: number;
+}
 export interface SignedIn {
 	key: string;
 	group: string;
-	/** The server has nothing of anyone's yet. */
-	empty: boolean;
+	/** What the server has, for who has to choose between that and what a computer has. */
+	holds: Holds;
 }
 /** Signs this computer in. The password goes there once and is kept nowhere; the key is what it is known by from then on. */
 export async function signIn(server: Server, who: SignIn): Promise<SignedIn> {
 	const answer = await askOf(server, SIGN_IN_PATH, { method: 'POST', body: JSON.stringify(who), headers: { 'content-type': 'application/json' } });
 	const said = (await answer!.json().catch(() => null)) as Partial<SignedIn> | null;
-	if (typeof said?.key !== 'string' || typeof said.group !== 'string') throw new SyncError('not-ittracks');
-	return { key: said.key, group: said.group, empty: !!said.empty };
+	// A server from before there were to-dos says nothing of them: it has none.
+	const { habits, tasks, notes, todos = 0 } = said?.holds ?? {};
+	if (typeof said?.key !== 'string' || typeof said.group !== 'string' || ![habits, tasks, notes, todos].every(Number.isInteger)) throw new SyncError('not-ittracks');
+	return { key: said.key, group: said.group, holds: { habits, tasks, notes, todos } as Holds };
 }
 
 const bearer = (key: string) => ({ authorization: `Bearer ${key}` });

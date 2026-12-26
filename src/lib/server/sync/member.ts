@@ -1,8 +1,9 @@
 // This computer as one that syncs, as Settings shows it and changes it. Boot makes one where the config offers a way to
 // sync (`syncVia`), and it starts what runs from then on.
-import { serverAddress, SyncError } from '#lib/sync/http-store.ts';
+import { serverAddress, SyncError, type Holds } from '#lib/sync/http-store.ts';
 import type { Conn } from '../db';
-import { forgetGroup, holds, isEmpty, joinServer, leaveGroup } from './groups';
+import { forgetGroup, holds, joinServer, leaveGroup, whichGoesOn, type Keep } from './groups';
+import { putBack, type Own } from './own';
 import { configOf, hasLeft, memberOf, type Sync } from './service';
 
 export interface MemberState {
@@ -22,14 +23,15 @@ export interface Connect {
 	password: string;
 	/** What this computer calls itself there. */
 	name: string;
-	/** What is here may go, for what the server has. */
-	replace: boolean;
+	/** Whose data goes on, once someone has said. */
+	keep?: Keep;
 }
-export type Connected = { joined: true } | { replaces: ReturnType<typeof holds> } | { why: string };
+/** asks: both have data, and only one can go on. */
+export type Connected = { joined: true } | { asks: Record<Keep, Holds> } | { why: string };
 
 export interface Member {
 	state(): MemberState;
-	/** Signs in at a server and syncs through it. When that would replace what is here it says so first, and nothing has gone anywhere yet. */
+	/** Signs in at a server and syncs through it. When both have data it says so first, and nothing has changed on either yet. */
 	connect(account: string, ask: Connect): Promise<Connected>;
 	/** Stops: all data stays, here and there. */
 	leave(): Promise<void>;
@@ -66,22 +68,19 @@ export function createMember({ conn, schema, migrations, sync, restart }: Member
 		last = next.catch(() => {});
 		return next;
 	};
-	async function signedIn(account: string, { url: typed, replace, ...who }: Connect): Promise<Connected> {
+	async function signedIn(account: string, { url: typed, keep, ...who }: Connect): Promise<Exclude<Connected, { joined: true }> | { joined: true; own?: Own }> {
 		const url = addressOf(typed.trim());
 		if (!url) return { why: 'address' };
-		if (!memberOf(conn) && !replace && !isEmpty(conn)) return { replaces: holds(conn) };
-		const join = () => joinServer(conn, account, { url, ...who }, schema, migrations);
+		const join = () => joinServer(conn, account, { url, keep, ...who }, schema, migrations);
 		try {
-			const got = await join().catch(async (e) => {
-				if (whyOf(e) !== 'other-group') throw e;
+			let got = await join();
+			if ('theirs' in got && memberOf(conn) && whichGoesOn(holds(conn), got.theirs, keep)) {
 				// It was in a group before, and what the server has is from another: it starts there like any new computer.
-				if (!replace) return null;
 				await sync()?.stop();
 				await forgetGroup(conn);
-				return join();
-			});
-			if (!got) return { replaces: holds(conn) };
-			return got === 'joined' ? { joined: true } : { why: got };
+				got = await join();
+			}
+			return 'theirs' in got ? { asks: { mine: holds(conn), theirs: got.theirs } } : got;
 		} catch (e) {
 			if (e instanceof SyncError) console.warn(`Signing in to sync failed: ${e.why}`, e.cause ?? '');
 			else console.error('Signing in to sync failed', e);
@@ -99,8 +98,17 @@ export function createMember({ conn, schema, migrations, sync, restart }: Member
 				const r = await signedIn(account, ask);
 				// Also when it left the group it was in and then couldn't join.
 				if ('joined' in r || (sync() && !memberOf(conn))) await restart();
-				if ('joined' in r) await sync()?.now();
-				return r;
+				if (!('joined' in r)) return r;
+				await sync()?.now();
+				if (!r.own) return { joined: true };
+				try {
+					await putBack(account, r.own);
+				} catch (e) {
+					console.error('What was here could not be put in place of what the server has', e);
+					return { why: 'not-back' };
+				}
+				await sync()?.now();
+				return { joined: true };
 			}),
 		leave: () =>
 			inTurn(async () => {
