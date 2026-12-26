@@ -19,6 +19,8 @@ const hashToken = (token: string) => createHash('sha256').update(token).digest('
 export const sessionIdOf = hashToken;
 
 export const accountCount = () => db.select({ id: account.id }).from(account).all().length;
+/** Where someone who isn't signed in goes: to make the first account, or to sign in. */
+export const signInPath = () => (accountCount() === 0 ? '/setup' : '/login');
 
 /** The account and its settings, together or not at all. */
 function insertAccount(username: string, passwordHash: string) {
@@ -83,10 +85,16 @@ export async function changePassword(accountId: string, next: string, token: str
 /** An account made by the desktop app, which has never had a password. */
 export const hasNoPassword = (passwordHash: string) => !passwordHash.startsWith('$argon2');
 
+/** What a name nobody has is checked against, so that it takes as long as one somebody has. Made once. */
+let nobody: Promise<string> | undefined;
+
 /** The account id, or null. 'no-password': the account came from the desktop app and has no password yet. */
 export async function checkPassword(username: string, password: string): Promise<string | 'no-password' | null> {
 	const row = db.select().from(account).where(eq(account.username, username)).get();
-	if (!row) return null;
+	if (!row) {
+		await verify(await (nobody ??= hash(randomBytes(32).toString('base64url'))), password);
+		return null;
+	}
 	// verify throws on anything that isn't an argon2 hash, such as the desktop's marker.
 	if (hasNoPassword(row.passwordHash)) return 'no-password';
 	return (await verify(row.passwordHash, password)) ? row.id : null;

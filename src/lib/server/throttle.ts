@@ -12,7 +12,13 @@ export const PASSWORD_TRIES: ThrottleRule = { free: 5, first: 1_000, most: 15 * 
 /** Behind a proxy everyone may come from one address, so one person's typos don't keep the others out. */
 export const ADDRESS_TRIES: ThrottleRule = { ...PASSWORD_TRIES, free: 20 };
 
-export function throttle({ free, first, most }: ThrottleRule, now = () => Date.now()) {
+/** For a passcode, which can be as short as four digits. */
+export const PASSCODE_TRIES: ThrottleRule = { free: 5, first: 60_000, most: 15 * 60_000 };
+
+/** How long the next try waits after this many wrong ones in a row, in ms; 0: not at all. */
+export const waitAfter = ({ free, first, most }: ThrottleRule, wrong: number) => (wrong < free ? 0 : Math.min(most, first * 2 ** Math.min(wrong - free, 30)));
+
+export function throttle(rule: ThrottleRule, now = () => Date.now()) {
 	let wrong = 0;
 	let until = 0;
 	return {
@@ -21,7 +27,8 @@ export function throttle({ free, first, most }: ThrottleRule, now = () => Date.n
 		/** A try starts. It counts as wrong until it has passed, so that many at once don't get in before the first is judged. */
 		started() {
 			wrong++;
-			if (wrong >= free) until = now() + Math.min(most, first * 2 ** Math.min(wrong - free, 30));
+			const wait = waitAfter(rule, wrong);
+			if (wait) until = now() + wait;
 		},
 		passed() {
 			wrong = 0;

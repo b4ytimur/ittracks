@@ -8,7 +8,7 @@ import { self as sw } from '$app/service-worker';
 import { isDown, isUp, NoAnswer, whileUp } from '#lib/patience.ts';
 import { PRIVATE_SET_HEADER, SHOWN_HEADER } from '#lib/private/shown.ts';
 import { awayPage } from './away.ts';
-import { addressOf, asCopy, DATA, isFile, keepsCopy, pageOf, renews, staleAfter } from './pages.ts';
+import { addressOf, asCopy, DATA, isFile, keepsCopy, pageOf, staleAfter } from './pages.ts';
 
 const CACHE = `ittracks-${version}`;
 /** The pages' copies, by version: a page needs the files of the version it was drawn by, and an update replaces those. */
@@ -126,7 +126,7 @@ async function getData(event: FetchEvent, url: URL): Promise<Response> {
 	try {
 		const res = await fromServer(event.request);
 		event.waitUntil(follow(res));
-		if (res.ok && renews(path)) event.waitUntil(renew(addressOf(path, url.searchParams)));
+		if (res.ok && keepsCopy(path)) event.waitUntil(renew(addressOf(path, url.searchParams)));
 		return res;
 	} catch {
 		return Response.error();

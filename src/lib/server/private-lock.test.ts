@@ -4,7 +4,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { db } from './db';
-import { authSession } from './db/schema';
+import { authSession, privateLock } from './db/schema';
 import { createAccount, sessionIdOf } from './auth';
 import { saveSettings } from './settings';
 import { appActor, type Actor } from './core/actor';
@@ -131,6 +131,12 @@ describe('the passcode', () => {
 		expect(tried.ok === false && tried.wait).toBeGreaterThan(50);
 		db.run(`update private_lock set wait_until = null, wrong_tries = 0`);
 		expect((await checkPasscode(me, '2580')).ok).toBe(true);
+	});
+	it('doesn’t let many tries at once in before the first is judged, with the passcode or to set a new one', async () => {
+		const tries = await Promise.all(Array.from({ length: 12 }, (_, i) => (i % 2 ? checkPasscode(me, `${i}`) : resetPasscode(me, { phrase: `${i}` }, '9999'))));
+		expect(tries.filter((r) => r.ok)).toEqual([]);
+		expect(db.select().from(privateLock).get()!.wrongTries).toBe(5);
+		db.run(`update private_lock set wait_until = null, wrong_tries = 0`);
 	});
 	it('changes, given the one there is', async () => {
 		expect((await changePasscode(me, '0000', '1357')).ok).toBe(false);

@@ -11,6 +11,7 @@ import { userToday } from '../today';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, ActionError, type Actor } from './actor';
 import { runAction } from './actions';
+import { actorForKey, createKey } from './tokens';
 
 let me: string;
 let app: Actor;
@@ -82,6 +83,15 @@ describe('log_many', () => {
 		const now = occ('Creatine', day(1))!;
 		expect([now.status, now.level, now.finishedAt?.getTime()]).toEqual([was.status, was.level, was.finishedAt?.getTime()]);
 		fails(() => run('log_restore', { undo: r.undo }), 'conflict', /already/);
+	});
+
+	it('is not put back by a key that sees only some of the habits', () => {
+		const r = many([{ habit: 'Vitamin D' }, { habit: 'Magnesium' }], { apply: true });
+		const only = db.select({ id: habit.id }).from(habit).where(and(eq(habit.accountId, me), eq(habit.name, 'Vitamin D'))).get()!.id;
+		const made = createKey(me, { name: 'One', scopes: ['read', 'log'], habitIds: [only] });
+		if ('error' in made) throw new Error(made.error);
+		fails(() => runAction(actorForKey(made.secret)!, 'log_restore', { undo: r.undo }), 'not_found');
+		expect(run('log_restore', { undo: r.undo }).restored).toHaveLength(2);
 	});
 
 	it('marks several habits done at once, and keeps a day logged again since when putting back', () => {

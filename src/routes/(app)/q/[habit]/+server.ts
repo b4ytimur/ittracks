@@ -6,6 +6,7 @@ import { ActionError, appActor, type Actor } from '#lib/server/core/actor.ts';
 import { findHabit } from '#lib/server/core/day.ts';
 import { actorForKey, keyFrom } from '#lib/server/core/tokens.ts';
 import { fail, unauthorized } from '#lib/server/core/http.ts';
+import { cameFromElsewhere } from '#lib/server/guard.ts';
 import { once, quickBody, quickLog, quickParams } from '#lib/server/core/quick.ts';
 import type { RequestHandler } from './$types';
 import { maybeLocked, planOf, scrub, withhold } from '#lib/server/withhold.ts';
@@ -29,6 +30,9 @@ async function handle(event: Parameters<RequestHandler>[0], method: 'GET' | 'POS
 	const key = keyFrom(request, url);
 	const actor = key ? actorForKey(key, 'link') : locals.account ? appActor(locals.account.id, cookies.get('tz')) : null;
 	if (!actor) return unauthorized(!!key);
+	// A page of another site can have a signed-in browser ask for this address without anyone opening it. The page of this
+	// link asks the person first (+page.server.ts); here there is nobody to ask.
+	if (!key && method === 'GET' && cameFromElsewhere(request.headers.get('sec-fetch-site'))) return fail(new ActionError('forbidden', 'Another site asked for this link, so nothing was logged.'));
 	// A signed-in browser's own link, while private habits are hidden: the same as the page, which asks for the passcode.
 	if (!key && maybeLocked(locals, found(actor, params.habit))) return fail(new ActionError('forbidden', 'Private habits are hidden, and this may be one of them, so nothing was logged. Show them first.'));
 	let body: Record<string, string> = {};

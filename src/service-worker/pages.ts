@@ -2,13 +2,14 @@
 // it can be tested.
 import { COPY } from '#lib/copy.ts';
 
-/** Pages worth keeping a copy of for offline use. */
-export const keepsCopy = (path: string) => path === '/' || path.startsWith('/log/') || path.startsWith('/q/') || path.startsWith('/habits') || path.startsWith('/history');
+/**
+ * Pages worth keeping a copy of for offline use. Never a quick log's: its address can hold a key, and a copy of its answer
+ * would say again that it logged while the server got nothing.
+ */
+export const keepsCopy = (path: string) => path === '/' || path.startsWith('/log/') || path.startsWith('/habits') || path.startsWith('/history');
 
-/** Whose copies are drawn anew after a change: not a quick log's, whose address may log something when it is opened. */
-export const renews = (path: string) => keepsCopy(path) && !path.startsWith('/q/');
-/** The copies a save from this page may have made old: its own and Today's. */
-export const staleAfter = (path: string) => (path.startsWith('/q/') || isFile(path) ? [] : [...new Set([path, '/'])].filter(renews));
+/** The copies a save from this page may have made old: its own and Today's. A quick log's says on Today itself what it did. */
+export const staleAfter = (path: string) => (path.startsWith('/q/') || isFile(path) ? [] : [...new Set([path, '/'])].filter(keepsCopy));
 
 /** What a page asks its data with as you move around the app, after its address. */
 export const DATA = '/__data.json';
