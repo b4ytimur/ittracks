@@ -4,7 +4,7 @@ import { fail } from '@sveltejs/kit';
 import { verify } from '@node-rs/argon2';
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { checkViews } from '#lib/rules/views.ts';
-import { changePassword, SESSION_COOKIE } from '#lib/server/auth.ts';
+import { changePassword, logOutElsewhere, SESSION_COOKIE, signedInElsewhere } from '#lib/server/auth.ts';
 import { db } from '#lib/server/db/index.ts';
 import { account, habit, metric, slot, tag, task, taskTag, variant } from '#lib/server/db/schema.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
@@ -169,6 +169,8 @@ export const load: PageServerLoad = lockable(async ({ locals, cookies, url }) =>
 			inGroup: !!(await syncing())?.readCopy
 		},
 		sync: await syncNow(),
+		/** The other devices signed in to this account. */
+		elsewhere: signedInElsewhere(accountId, cookies.get(SESSION_COOKIE)),
 		/** Whether the desktop app checks GitHub for updates; null without the desktop app. */
 		updateCheck: hostPort() ? updateCheckOn() : null,
 		origin: url.origin,
@@ -402,7 +404,14 @@ export const actions: Actions = lockActions({
 		if (!revokeKey(locals.account!.id, id)) return fail(404, { error: 'That key is already gone.' });
 		return { revoked: true };
 	},
-	/** Every other device is signed out with it. */
+	/** Logs out another device, by its `id`, or every other one. */
+	logOutElsewhere: async ({ request, locals, cookies }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		const id = (await request.formData()).get('id');
+		const ended = logOutElsewhere(locals.account.id, cookies.get(SESSION_COOKIE), id === null ? undefined : String(id));
+		if (!ended && id !== null) return fail(404, { error: 'That device is already logged out.' });
+	},
+	/** Every other device is logged out with it. */
 	password: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
 		const current = String(f.get('current') ?? '');

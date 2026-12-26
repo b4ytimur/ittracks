@@ -87,7 +87,13 @@ export const authSession = sqliteTable('auth_session', {
 	accountId: text('account_id')
 		.notNull()
 		.references(() => account.id, { onDelete: 'cascade' }),
-	expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull()
+	expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
+	/** What signed in, as its browser says: "iPhone, Safari". Null for one from before this was kept, or that says nothing known. */
+	name: text('name'),
+	/** Null for one from before this was kept. */
+	createdAt: integer('created_at', { mode: 'timestamp' }),
+	/** When it last asked for something, to within `SEEN_MS`. */
+	lastUsedAt: integer('last_used_at', { mode: 'timestamp' })
 });
 
 /**

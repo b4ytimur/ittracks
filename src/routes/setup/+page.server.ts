@@ -17,7 +17,7 @@ export const actions: Actions = {
 		if (password.length < 8)
 			return fail(400, { error: 'Use a password of at least 8 characters.', field: 'password', username });
 		const id = await createAccount(username, password);
-		startSession(id, cookies, url.protocol === 'https:');
+		startSession(id, cookies, url.protocol === 'https:', request.headers.get('user-agent'));
 		redirect(303, '/');
 	}
 };

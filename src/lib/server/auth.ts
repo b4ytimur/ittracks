@@ -1,14 +1,17 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { newAccountSettings } from './settings';
-import { and, asc, eq, lt, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lt, ne } from 'drizzle-orm';
 import { hash, verify } from '@node-rs/argon2';
 import type { Cookies } from '@sveltejs/kit';
 import { db } from './db';
 import { account, authSession, settings } from './db/schema';
 import { LOCAL_SESSION_MS } from '#lib/host/protocol.ts';
+import { deviceName } from '#lib/device-name.ts';
 
 export const SESSION_COOKIE = 'ittracks_session';
 const SESSION_DAYS = 30;
+/** How often a device's last visit is written down, in ms: who reads it wants the day. */
+const SEEN_MS = 3_600_000;
 
 // The cookie holds a random token; the database only stores its hash.
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -33,6 +36,27 @@ export async function createAccount(username: string, password: string) {
 
 /** The desktop app's account has no password: this marks it, and no password ever matches it. */
 export const NO_PASSWORD = '!local';
+/** Its sign-ins but the one `token`, a cookie's, is for. */
+const othersOf = (accountId: string, token: string | undefined) => and(eq(authSession.accountId, accountId), ne(authSession.id, hashToken(token ?? '')));
+
+export interface SignedIn {
+	id: string;
+	name: string | null;
+	createdAt: Date | null;
+	lastUsedAt: Date | null;
+}
+/** The other devices an account is signed in on, the one used last first. */
+export const signedInElsewhere = (accountId: string, token: string | undefined, now = new Date()): SignedIn[] =>
+	db
+		.select({ id: authSession.id, name: authSession.name, createdAt: authSession.createdAt, lastUsedAt: authSession.lastUsedAt })
+		.from(authSession)
+		.where(and(othersOf(accountId, token), gt(authSession.expiresAt, now)))
+		.orderBy(desc(authSession.lastUsedAt), desc(authSession.expiresAt))
+		.all();
+/** Logs out one of them, or all without an `id`. Resolves to how many. */
+export const logOutElsewhere = (accountId: string, token: string | undefined, id?: string): number =>
+	db.delete(authSession).where(and(othersOf(accountId, token), id === undefined ? undefined : eq(authSession.id, id))).run().changes;
+
 /**
  * Gives an account a new password and ends its sign-ins everywhere but here, where `token` is the cookie's: whoever
  * changes it because a device is lost, or someone else knew the old one, has them out. Resolves to how many ended.
@@ -41,7 +65,7 @@ export async function changePassword(accountId: string, next: string, token: str
 	const passwordHash = await hash(next);
 	return db.transaction((tx) => {
 		tx.update(account).set({ passwordHash }).where(eq(account.id, accountId)).run();
-		return tx.delete(authSession).where(and(eq(authSession.accountId, accountId), ne(authSession.id, hashToken(token ?? '')))).run().changes;
+		return tx.delete(authSession).where(othersOf(accountId, token)).run().changes;
 	});
 }
 
@@ -87,10 +111,12 @@ export function seedLocalSession(sessionHash: string, now = new Date()) {
 	return accountId;
 }
 
-export function startSession(accountId: string, cookies: Cookies, secure: boolean) {
+/** `agent`: the browser's own words for itself. */
+export function startSession(accountId: string, cookies: Cookies, secure: boolean, agent: string | null) {
 	const token = randomBytes(32).toString('base64url');
-	const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
-	db.insert(authSession).values({ id: hashToken(token), accountId, expiresAt }).run();
+	const now = new Date();
+	const expiresAt = new Date(now.getTime() + SESSION_DAYS * 86_400_000);
+	db.insert(authSession).values({ id: hashToken(token), accountId, expiresAt, name: deviceName(agent ?? ''), createdAt: now, lastUsedAt: now }).run();
 	cookies.set(SESSION_COOKIE, token, {
 		path: '/',
 		httpOnly: true,
@@ -100,15 +126,16 @@ export function startSession(accountId: string, cookies: Cookies, secure: boolea
 	});
 }
 
-export function readSession(token: string | undefined) {
+export function readSession(token: string | undefined, now = new Date()) {
 	if (!token) return null;
 	const row = db
-		.select({ expiresAt: authSession.expiresAt, id: account.id, username: account.username })
+		.select({ expiresAt: authSession.expiresAt, lastUsedAt: authSession.lastUsedAt, id: account.id, username: account.username })
 		.from(authSession)
 		.innerJoin(account, eq(authSession.accountId, account.id))
 		.where(eq(authSession.id, hashToken(token)))
 		.get();
-	if (!row || row.expiresAt.getTime() < Date.now()) return null;
+	if (!row || row.expiresAt < now) return null;
+	if (!row.lastUsedAt || now.getTime() - row.lastUsedAt.getTime() > SEEN_MS) db.update(authSession).set({ lastUsedAt: now }).where(eq(authSession.id, hashToken(token))).run();
 	return { id: row.id, username: row.username };
 }
 

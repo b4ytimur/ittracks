@@ -21,6 +21,7 @@
 	import Keys from '#lib/settings/Keys.svelte';
 	import { ELSEWHERE, FEATURE_HIDES, featureName, matches, menuNames, passwordChanged, settingGroups, type Line } from '#lib/settings/lines.ts';
 	import LogOut from '#lib/settings/LogOut.svelte';
+	import SignedIn from '#lib/settings/SignedIn.svelte';
 	import Private from '#lib/settings/Private.svelte';
 	import Measures from '#lib/settings/Measures.svelte';
 	import Packs from '#lib/settings/Packs.svelte';
@@ -90,6 +91,7 @@
 			habits: data.habits.length,
 			keys: data.keys,
 			backup: data.backup,
+			elsewhere: data.elsewhere.length,
 			waiting: outbox.items.length,
 			local: data.client.auth === 'local',
 			private: { passcode: data.privacy.passcode, canPassword: data.privacy.canPassword },
@@ -486,6 +488,8 @@
 		</form>
 	{:else if id === 'private'}
 		<Private passcode={data.privacy.passcode} canPassword={data.privacy.canPassword} />
+	{:else if id === 'devices'}
+		<SignedIn others={data.elsewhere} bind:problem={() => problem.devices ?? '', (v) => (problem.devices = v)} />
 	{:else if id === 'logout'}
 		<LogOut />
 	{/if}

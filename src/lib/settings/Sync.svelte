@@ -4,11 +4,11 @@
 	import { refreshAll } from '$app/navigation';
 	import { runAction, showToast } from '#lib/toast.svelte.ts';
 	import Ask from '#lib/ui/Ask.svelte';
+	import { dayWords } from './day.ts';
 	import { COMPUTER_NAMES, heldWords, hostOf, type SyncNow } from './sync.ts';
 
 	let { now, problem = $bindable('') }: { now: SyncNow; problem?: string } = $props();
 	const NO_ANSWER = 'ittracks can’t be reached. Try again.';
-	const day = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 
 	let url = $state('');
 	let username = $state('');
@@ -81,7 +81,7 @@
 				<li class="act-row">
 					<div>
 						<strong>{c.name}</strong>
-						<p class="meta muted">Since {day(c.createdAt)}, {c.lastUsedAt ? `last here ${day(c.lastUsedAt)}` : 'not here since'}</p>
+						<p class="meta muted">Since {dayWords(c.createdAt)}, {c.lastUsedAt ? `last here ${dayWords(c.lastUsedAt)}` : 'not here since'}</p>
 					</div>
 					<Ask label="Remove" text="Remove {c.name}? This server stops accepting it. It keeps the copy of your data it has." act="Remove {c.name}" onact={() => act('syncRemove', { id: c.id }, `${c.name} no longer syncs with this server.`)} />
 				</li>
