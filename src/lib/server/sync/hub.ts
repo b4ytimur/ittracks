@@ -9,7 +9,7 @@ import { checkPassword } from '../auth';
 import type { Conn } from '../db';
 import { PASSWORD_TRIES, throttle } from '../throttle';
 import { addComputer, computerFrom, computers, freeDevice, mayWriteAs, removeComputer, type Computer } from './device-keys';
-import { createGroup, isEmpty } from './groups';
+import { createGroup, holds } from './groups';
 import { isAlone, memberOf, type Sync, type SyncConfig } from './service';
 
 /** Where the groups' files are, beside the database. */
@@ -67,7 +67,7 @@ export function createHub({ conn, schema, sync, restart }: HubParts): Hub {
 			if (device) freeDevice(device);
 			// What it starts from, as it is now.
 			await sync()!.snapshot();
-			const answer: SignedIn = { key: addComputer(account, name), group: memberOf(conn)!.group, empty: isEmpty(conn) };
+			const answer: SignedIn = { key: addComputer(account, name), group: memberOf(conn)!.group, holds: holds(conn) };
 			return Response.json(answer, { headers: { 'cache-control': 'no-store' } });
 		},
 		leave(request) {

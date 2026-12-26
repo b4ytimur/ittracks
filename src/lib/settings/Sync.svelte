@@ -16,20 +16,24 @@
 	// svelte-ignore state_referenced_locally
 	let name = $state(COMPUTER_NAMES[now.os]);
 	let busy = $state(false);
-	/** What signing in would replace here: asked before anything is sent. */
-	let replaces = $state<Parameters<typeof heldWords>[0] | null>(null);
+	/** What both have, when someone has to say which goes on. */
+	type Asks = Record<'mine' | 'theirs', Parameters<typeof heldWords>[0]>;
+	let asks = $state<Asks | null>(null);
 	const server = $derived(now.member?.server ?? null);
 	/** The server took this computer's key away: signing in again is all there is to do. */
 	const out = $derived(now.member?.why === 'revoked');
 
-	async function connect(replace: boolean) {
+	async function connect(keep?: keyof Asks) {
 		if (busy) return;
 		busy = true;
 		problem = '';
-		const r = await runAction<{ joined?: true; replaces?: NonNullable<typeof replaces> }>('/settings?/syncConnect', { url: server ?? url, username, password, name, replace: replace ? 'yes' : '' });
+		const r = await runAction<{ joined?: true; asks?: Asks }>('/settings?/syncConnect', { url: server ?? url, username, password, name, keep: keep ?? '' });
 		busy = false;
-		replaces = r.data?.replaces ?? null;
-		if (!r.ok) return void (problem = r.error ?? NO_ANSWER);
+		asks = r.data?.asks ?? null;
+		if (!r.ok) {
+			problem = r.error ?? NO_ANSWER;
+			return void refreshAll();
+		}
 		// Every page holds what was here until now.
 		if (r.data?.joined) location.reload();
 	}
@@ -44,15 +48,19 @@
 {#if now.member}
 	{#if server && now.member.at}<p class="meta" role="status">Last in step at {now.member.at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}.</p>{/if}
 	{#if !server || out}
-		<form class="se-form l-stack" aria-label="Sign in at your server" onsubmit={(e) => (e.preventDefault(), connect(false))}>
+		<form class="se-form l-stack" aria-label="Sign in at your server" onsubmit={(e) => (e.preventDefault(), connect())}>
 			{#if !server}<div class="field"><label class="label" for="sync-url">Your server’s address</label><input id="sync-url" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://habits.example.org" bind:value={url} required /></div>{/if}
 			<div class="field"><label class="label" for="sync-user">Username there</label><input id="sync-user" autocomplete="username" autocapitalize="off" spellcheck="false" bind:value={username} required /></div>
 			<div class="field"><label class="label" for="sync-pass">Password there</label><input id="sync-pass" type="password" autocomplete="current-password" bind:value={password} required /></div>
 			<div class="field"><label class="label" for="sync-name">Name of this computer</label><input id="sync-name" maxlength="60" bind:value={name} required /></div>
-			{#if replaces}
+			{#if asks}
 				<div class="l-stack" role="alert">
-					<p>What is on this computer now, {heldWords(replaces)}, is replaced by what is on {hostOf(server ?? url)}. A copy of it is kept in the backups folder first.</p>
-					<div class="l-cluster"><button type="button" onclick={() => (replaces = null)}>Keep what is here</button><button type="button" class="danger" aria-disabled={busy} onclick={() => connect(true)}>Replace it</button></div>
+					<p>Both have data: {hostOf(server ?? url)} has {heldWords(asks.theirs)}, and this computer has {heldWords(asks.mine)}. Choose which goes on. It takes the place of the other here, there and on every computer that syncs there. A copy of the other is kept in the backups folder on this computer.</p>
+					<div class="l-cluster">
+						<button type="button" aria-disabled={busy} onclick={() => connect('theirs')}>Use what is on {hostOf(server ?? url)}</button>
+						<button type="button" aria-disabled={busy} onclick={() => connect('mine')}>Use what is on this computer</button>
+						<button type="button" class="quiet" onclick={() => (asks = null)}>Cancel</button>
+					</div>
 				</div>
 			{:else}
 				<div><button aria-disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button></div>

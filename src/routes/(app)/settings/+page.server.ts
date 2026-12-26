@@ -345,14 +345,15 @@ export const actions: Actions = lockActions({
 		await port.call({ name: 'revealPath', path: getPlan().folder }).catch(() => null);
 		return {};
 	},
-	/** Signs this computer in at a server, to sync through it. It says what that would replace here, and does it once that is confirmed. */
+	/** Signs this computer in at a server, to sync through it. When both have data it says what, and goes on once one is chosen (`keep`). */
 	syncConnect: async ({ request, locals }) => {
 		if (!locals.account) return fail(401, { error: 'Sign in first.' });
 		const member = (await syncing())?.member;
 		if (!member) return fail(400, { error: 'This computer can’t sync.' });
 		const f = await request.formData();
 		const [url, username, password, name] = ['url', 'username', 'password', 'name'].map((k) => String(f.get(k) ?? ''));
-		const r = await member.connect(locals.account.id, { url, username, password, name, replace: f.get('replace') === 'yes' });
+		const keep = f.get('keep');
+		const r = await member.connect(locals.account.id, { url, username, password, name, keep: keep === 'mine' || keep === 'theirs' ? keep : undefined });
 		return 'why' in r ? fail(400, { error: whyWords(r.why, hostOf(url)) }) : r;
 	},
 	syncAgain: async ({ locals }) => {

@@ -25,7 +25,7 @@ const WHY: Record<string, (host: string) => string> = {
 	wait: () => 'Too many tries. Wait a little, then try again.',
 	'no-password': (h) => `${h} has no password yet. Set one there first.`,
 	'many-accounts': (h) => `More than one person has data on ${h}, so nothing can sync with it.`,
-	empty: (h) => `There is nothing on ${h} yet. Download your data here, restore it there, then sign in again.`,
+	'not-back': (h) => `This computer syncs with ${h} now, but what was here couldn’t take the place of what is there. A copy of it is kept: restore it under Backups.`,
 	'no-copy': () => 'ittracks couldn’t keep a copy of what is here, so nothing was replaced. Look at Backups.',
 	none: (h) => `${h} has nothing to start from yet. Try again.`,
 	unavailable: (h) => `Not everything on ${h} could be read. Try again.`,
