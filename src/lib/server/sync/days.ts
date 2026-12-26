@@ -133,6 +133,7 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 			.where(and(inRange(s), inArray(occurrence.status, status), isNull(occurrence.finishedAt), isNull(occurrence.level), isNull(occurrence.notes), isNull(occurrence.goals), isNull(occurrence.kept), notExists(entriesOf())))
 			.all();
 	}
+	const actedIn = (s: Range) => db.select({ date: occurrence.date }).from(occurrence).where(and(inRange(s), inArray(occurrence.status, ['done', 'skipped']))).all();
 	const remove = (rows: { id: string }[]) => rows.forEach(({ id }) => db.delete(occurrence).where(eq(occurrence.id, id)).run());
 
 	/** A habit's days from `from` on are to be settled again: its misses are counted from there, and so are those of the habits that follow it. */
@@ -199,7 +200,9 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		const noMiss = (h: HabitRow, date: string) => h.unlogged === 'ignore' || carriesOver(scheduleAt(h, date), date) || !!pauseOn(pauses, h.id, date);
 		const none = routines.map((r) => ({ id: r.id, days: untouched(r, 'missed').filter((d) => noMiss(r.routine, d.date)) }));
 		for (const { id, days } of none) if (days.length) (remove(days), unsettle(id, days.map((d) => d.date).sort()[0]));
-		if (none.some((n) => n.days.length)) settleAll(accountId, now, planned);
+		// A routine has a day in a pause only where something in it was done, which settling finds out last: what follows it was due then.
+		const woken = pauses.length > 0 && routines.some((r) => actedIn(r).some((d) => !!pauseOn(pauses, r.id, d.date)));
+		if (woken || none.some((n) => n.days.length)) settleAll(accountId, now, planned);
 	}
 
 	/** A Done goes with the plan it was done against, so that a plan changed meanwhile on another device doesn't judge it. */
