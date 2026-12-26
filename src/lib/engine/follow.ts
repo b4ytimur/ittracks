@@ -3,6 +3,8 @@
 // without it). Pure, so it can be tested.
 import { firstDue, followVariant, isFollow, isGroup, NOTHING_DUE, variantsIn, type Follow, type Plain, type Rotation, type Schedule } from './schedule';
 import type { ISODate } from './dates';
+import { parentOn, type EarlierParent } from './tree';
+import { sameSchedule, scheduleOn, type EarlierSchedule } from './unlogged';
 
 /**
  * The Follow as it is saved: it logs one of the habit's own Variants (`own`), and its map only
@@ -61,6 +63,29 @@ export function standaloneSchedule(parent: Schedule | null, f: Follow, start: IS
 	const s = ownDays(parent, f, start);
 	// A routine inside the routine keeps its own rule for the habits inside it.
 	return f.rollup && !isGroup(s) && !isFollow(s) ? { ...s, rollup: f.rollup } : s;
+}
+
+/** A plan that holds up to a day, inclusive; the last one has no end. */
+const LAST = '9999-12-31';
+
+/**
+ * A habit's plans once the routine `gone` is no more: on the days it followed it, the routine's days (`daysOn` a date)
+ * become its own, so its past keeps the days it had. `cuts` are the last days of the routine's own earlier plans.
+ */
+export function plansWithout(
+	h: { schedule: Schedule; earlierSchedules: EarlierSchedule[] | null; parentId: string | null; earlierParents: EarlierParent[] | null; startDate: ISODate },
+	gone: string,
+	daysOn: (date: ISODate) => Schedule | null,
+	cuts: ISODate[]
+): { schedule: Schedule; earlierSchedules: EarlierSchedule[] | null } {
+	const planOn = (date: ISODate) => {
+		const s = scheduleOn(h.schedule, h.earlierSchedules, date);
+		return isFollow(s) && parentOn(h.parentId, h.earlierParents, date) === gone ? standaloneSchedule(daysOn(date), s, h.startDate) : s;
+	};
+	const ends = [...new Set([...(h.earlierSchedules ?? []), ...(h.earlierParents ?? [])].map((e) => e.until).concat(cuts))].filter((d) => d >= h.startDate).sort();
+	const plans = [...ends, LAST].map((until) => ({ until, schedule: planOn(until) }));
+	const [now, ...earlier] = plans.filter((p, i) => !plans[i + 1] || !sameSchedule(p.schedule, plans[i + 1].schedule)).reverse();
+	return { schedule: now.schedule, earlierSchedules: earlier.length ? earlier.reverse().slice(-50) : null };
 }
 
 function ownDays(parent: Schedule | null, f: Follow, start: ISODate): Schedule {

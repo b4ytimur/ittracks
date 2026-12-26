@@ -311,4 +311,27 @@ describe('keeping the tree sound', () => {
 		expect(after.parentId).toBeNull();
 		expect(after.schedule).toMatchObject({ kind: 'interval', every: 1 });
 	});
+
+	it('and keeps the days it had by the routine’s earlier plan', () => {
+		const r = routine('Weekly from today', 5);
+		const k = follower('Kept', r.id, 5);
+		saveHabit(me, r.id, { ...form(r.id), schedule: { kind: 'interval', every: 7, start: today, variantId: r.v } }, today);
+		deleteHabit(me, r.id);
+		settleAll(me, today);
+		expect([5, 4, 3, 2, 1].map((ago) => rowOn(k, addDays(today, -ago))?.status)).toEqual(Array(5).fill('missed'));
+	});
+});
+
+describe('a past day of a routine', () => {
+	it('marked Done moves on a rotation inside it, and with it what is due today', () => {
+		const r = routine('Gym', 1);
+		const [a, b] = [randomUUID(), randomUUID()];
+		const start = addDays(today, -1);
+		const lift = saveHabit(me, null, habitForm.parse({ name: 'Lift', direction: 'build', startDate: start, variants: [{ id: a, name: 'Push', slots: [] }, { id: b, name: 'Pull', slots: [] }], schedule: { kind: 'rotation', step: 'variant', order: [a, b].map((variantId) => ({ variantId, restDays: 0 })), onMiss: 'wait', weekdays: [], start }, parentId: r.id }), today)!;
+		loadToday(me, today);
+		expect(rowOn(lift, today)?.variantId).toBe(a);
+		run('log_done', { habit: r.id, date: start });
+		expect(rowOn(lift, start)).toMatchObject({ status: 'done', variantId: a });
+		expect(rowOn(lift, today)?.variantId).toBe(b);
+	});
 });

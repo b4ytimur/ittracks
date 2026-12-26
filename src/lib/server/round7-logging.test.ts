@@ -4,7 +4,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, lt } from 'drizzle-orm';
 import { db } from './db';
 import { entry, habit, occurrence } from './db/schema';
 import { createAccount } from './auth';
@@ -13,7 +13,7 @@ import { canRepeat, lastPlan, loadToday, raiseFor, settleAll, userToday } from '
 import { saveHabit } from './repo/habits';
 import { saveTask } from './repo/tasks';
 import { habitForm, taskForm } from '#lib/forms.ts';
-import { addDays } from '#lib/engine/dates.ts';
+import { addDays, weekStart } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 import { quickLog, quickParams } from './core/quick';
@@ -237,6 +237,27 @@ describe('a note', () => {
 		run('write_log_note', { habit: id, date: d(-1), text: 'Shoulder hurts' });
 		settleAll(me, today);
 		expect(rowOn(id, d(-1))).toMatchObject({ notes: 'Shoulder hurts', status: 'due', extra: true });
+	});
+
+	it('changes nothing about what counts as missed', () => {
+		const variantId = randomUUID();
+		const plans = {
+			'three a week': { kind: 'frequency', times: 3, period: 'week', variantId },
+			'a rotation that waits': { kind: 'rotation', step: 'variant', order: [{ variantId, restDays: 0 }], onMiss: 'wait', weekdays: [], start: d(-14) }
+		};
+		const sunday = addDays(weekStart(today), -1);
+		for (const [name, schedule] of Object.entries(plans)) {
+			const [plain, noted] = ['', ', noted'].map((x) => {
+				const v = randomUUID();
+				const own = JSON.parse(JSON.stringify(schedule).replaceAll(variantId, v));
+				return saveHabit(me, null, habitForm.parse({ name: name + x, direction: 'build', startDate: d(-14), variants: [{ id: v, name: 'Main', slots: [] }], schedule: own }), today)!;
+			});
+			run('write_log_note', { habit: noted, date: sunday, text: 'Shoulder hurts' });
+			settleAll(me, today);
+			const days = (id: string) => db.select({ date: occurrence.date, status: occurrence.status }).from(occurrence).where(and(eq(occurrence.habitId, id), lt(occurrence.date, today))).orderBy(occurrence.date).all();
+			expect(days(noted), name).toEqual(days(plain));
+			expect(rowOn(noted, sunday), name).toMatchObject({ status: 'missed', notes: 'Shoulder hurts', extra: false });
+		}
 	});
 });
 

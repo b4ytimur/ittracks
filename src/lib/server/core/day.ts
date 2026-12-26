@@ -2,14 +2,14 @@
 // day. Follows the same rules as Today and the past-day page: past days only within the
 // window set in Settings, never before a habit's start, never in the future, and a past
 // change plans today again and recounts misses, exactly as the Day page does.
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, occurrence, variant } from '../db/schema';
 import { ensureToday, pausesOf, recount, userToday } from '../today';
-import { occurrenceOn, planOfToday, replanToday, windowFor } from '../backfill';
+import { insideRoutine, occurrenceOn, planOfToday, replanToday, windowFor } from '../backfill';
 import { occurrenceIdOf } from '../ids';
 import { ownedOccurrence } from '../owned';
-import { isRealDate } from '#lib/engine/backfill.ts';
+import { dependsOnHistory, isRealDate } from '#lib/engine/backfill.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { pauseOn } from '#lib/engine/pause.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
@@ -158,14 +158,18 @@ function variantOf(habitId: string, ref: string): string {
 /**
  * Run a change to a habit's day. A past day can change what is due today (a weekly target
  * met, a rotation moved on) and which earlier days count as missed, so both are worked out
- * again afterwards, as the Day page does.
+ * again afterwards, as the Day page does. A routine's Done, Skip and Undo change the days of the
+ * habits inside it, so the same goes for each of those whose days depend on what was done.
  */
 export function change<T>(actor: Actor, day: Day, run: () => T): T {
-	const before = day.past ? planOfToday(day.habit.id, day.schedule, day.today) : null;
+	const { habit: h, schedule, date, today } = day;
+	const inside = day.past ? insideRoutine(h.id, date) : [];
+	const depends = !inside.length ? [] : db.select({ id: habit.id, schedule: habit.schedule }).from(habit).where(inArray(habit.id, inside)).all().filter((k) => k.schedule && dependsOnHistory(k.schedule as Schedule, date));
+	const plans = (day.past ? [{ id: h.id, schedule }, ...(depends as { id: string; schedule: ScheduleForm }[])] : []).map((x) => ({ ...x, before: planOfToday(x.id, x.schedule, today) }));
 	const out = run();
-	if (day.past) {
-		replanToday(actor.accountId, day.habit.id, day.schedule, day.today, before);
-		recount(actor.accountId, day.habit.id, day.schedule, day.date, day.today);
+	for (const p of plans) {
+		replanToday(actor.accountId, p.id, p.schedule, today, p.before);
+		recount(actor.accountId, p.id, p.schedule, date, today);
 	}
 	return out;
 }

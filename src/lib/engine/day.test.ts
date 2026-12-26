@@ -49,4 +49,9 @@ describe('pauses', () => {
 	it('a vacation pauses every habit', () => {
 		expect(pauseOn(pauses, 'read', '2026-12-25')?.end).toBe('2026-12-26');
 	});
+	it('of two that cover a day, the one that ends last says until when', () => {
+		const longer = { habitId: 'read', start: '2026-12-25', end: '2026-12-30' };
+		expect(pauseOn([...pauses, longer], 'read', '2026-12-25')).toBe(longer);
+		expect(pauseOn([longer, ...pauses], 'read', '2026-12-25')).toBe(longer);
+	});
 });

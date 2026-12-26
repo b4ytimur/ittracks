@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dueOn, followVariant, rollupRuleOf, variantsIn, type Follow, type Schedule } from './schedule';
-import { fitFollow, pairByName, standaloneSchedule } from './follow';
+import { fitFollow, pairByName, plansWithout, standaloneSchedule } from './follow';
 
 const f = (on: string[] | null = null): Follow => ({ kind: 'follow', variantId: 'mine', on });
 
@@ -43,6 +43,26 @@ describe('a habit that follows its routine', () => {
 			variantId: 'mine',
 			rollup: rule
 		});
+	});
+});
+
+describe('a habit whose routine is deleted', () => {
+	const daily = (variantId: string) => ({ kind: 'interval' as const, every: 1, start: '2026-11-01', variantId });
+	const weekend = (variantId: string) => ({ kind: 'weekly' as const, days: { 5: variantId, 6: variantId } });
+	const inside = { schedule: f(), earlierSchedules: null, parentId: 'gone', earlierParents: null, startDate: '2026-11-01' };
+
+	it('keeps the routine’s days it had, also those of its earlier plan', () => {
+		const daysOn = (d: string) => (d <= '2026-11-20' ? daily('A') : weekend('A'));
+		expect(plansWithout(inside, 'gone', daysOn, ['2026-11-20'])).toEqual({ schedule: weekend('mine'), earlierSchedules: [{ until: '2026-11-20', schedule: daily('mine') }] });
+	});
+
+	it('keeps them where it moved out before, and its own plan since', () => {
+		const moved = { ...inside, schedule: weekend('mine'), earlierSchedules: [{ until: '2026-11-10', schedule: f() }], parentId: null, earlierParents: [{ until: '2026-11-10', parentId: 'gone' }] };
+		expect(plansWithout(moved, 'gone', () => daily('A'), [])).toEqual({ schedule: weekend('mine'), earlierSchedules: [{ until: '2026-11-10', schedule: daily('mine') }] });
+	});
+
+	it('has one plan when the routine only ever had one', () => {
+		expect(plansWithout(inside, 'gone', () => daily('A'), [])).toEqual({ schedule: daily('mine'), earlierSchedules: null });
 	});
 });
 

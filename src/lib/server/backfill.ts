@@ -215,7 +215,7 @@ export function snapshot(habitId: string, date: string): Snapshot {
 }
 
 /** The habits inside a routine on a day, at any depth (none for any other habit). */
-function insideRoutine(habitId: string, date: string): string[] {
+export function insideRoutine(habitId: string, date: string): string[] {
 	if (!isRoutine(habitId, date)) return [];
 	const out: string[] = [];
 	const walk = (id: string, depth: number) => {
