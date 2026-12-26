@@ -1,19 +1,21 @@
 // How stats numbers read: 1,284 · 12.9K · 2 h 5 min · 75% · €198.
+import { dayFormat, numberFormat } from '#lib/day-format.ts';
 import type { ValueKind } from './engine';
 
-const nf = (max: number) => new Intl.NumberFormat(undefined, { maximumFractionDigits: max });
+/** A number with at most so many decimals. */
+const upTo = ([0, 1, 2] as const).map((max) => numberFormat({ maximumFractionDigits: max }));
 const digits = (v: number) => (Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2);
 
 /** A plain number with sensible decimals. */
 export function num(v: number): string {
-	return nf(digits(v)).format(v);
+	return upTo[digits(v)](v);
 }
 
 /** Short form for axes: 950, 1,284, 12.9K, 4.2M. */
 export function compact(v: number): string {
 	const a = Math.abs(v);
-	if (a >= 1e6) return `${nf(1).format(v / 1e6)}M`;
-	if (a >= 1e4) return `${nf(1).format(v / 1e3)}K`;
+	if (a >= 1e6) return `${upTo[1](v / 1e6)}M`;
+	if (a >= 1e4) return `${upTo[1](v / 1e3)}K`;
 	return num(v);
 }
 
@@ -46,9 +48,10 @@ export function unitFor(n: number, unit: string): string {
 	return /(ss|x|ch|sh)es$/i.test(unit) ? unit.slice(0, -2) : unit.slice(0, -1);
 }
 
+const cents = numberFormat({ minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** An amount of money or of a jar's unit: "$0.60", "$129", "3.50 EUR", "14 stars". A sign such as $ goes in front. */
 export function money(v: number, unit: string): string {
-	const n = new Intl.NumberFormat(undefined, { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 }).format(Math.abs(v));
+	const n = (Number.isInteger(v) ? upTo[0] : cents)(Math.abs(v));
 	const sign = v < 0 ? '−' : '';
 	if (!unit) return sign + n;
 	return isSymbol(unit) && !TRAILING.has(unit) ? `${sign}${unit}${n}` : `${sign}${n} ${unit}`;
@@ -57,7 +60,7 @@ export function money(v: number, unit: string): string {
 /** A value with its unit, the way a card shows it. */
 export function value(v: number | null | undefined, unit: string, kind: ValueKind, opts: { short?: boolean } = {}): string {
 	if (v === null || v === undefined || !Number.isFinite(v)) return '–';
-	if (kind === 'percent') return `${nf(Math.abs(v) < 10 ? 1 : 0).format(v)}%`;
+	if (kind === 'percent') return `${upTo[Math.abs(v) < 10 ? 1 : 0](v)}%`;
 	if (kind === 'duration' && (unit === 'min' || unit === '')) return duration(v);
 	const n = opts.short ? compact(v) : num(v);
 	if (!unit) return n;
@@ -93,7 +96,7 @@ export function delta(cur: number | null, prev: number | null, unit: string, kin
 	const name = previousName(range);
 	if (Math.abs(d) < 1e-9) return { text: `Same as ${name}`, good: null };
 	const sign = d > 0 ? '+' : '−';
-	const body = kind === 'percent' ? `${nf(1).format(Math.abs(d))} pts` : value(Math.abs(d), unit, kind);
+	const body = kind === 'percent' ? `${upTo[1](Math.abs(d))} pts` : value(Math.abs(d), unit, kind);
 	return { text: `${sign}${body} vs ${name}`, good: d > 0 === upIsGood };
 }
 
@@ -124,5 +127,5 @@ export function step(v: number | null, max: number): number {
 	return Math.min(5, Math.max(1, Math.ceil((v / max) * 5)));
 }
 
-export const longDate = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-export const shortDay = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+export const longDate = dayFormat({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+export const shortDay = dayFormat({ day: 'numeric', month: 'short' });

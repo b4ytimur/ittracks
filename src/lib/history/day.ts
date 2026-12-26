@@ -1,4 +1,5 @@
 // A day in numbers and words, from one place, so a count, a mark and a streak's words can't disagree.
+import { dayFormat } from '../day-format';
 import { counts } from '../engine/scoring';
 
 export interface DayLog {
@@ -21,10 +22,11 @@ export function dayCount(logs: DayLog[]): { done: number; of: number } {
 	return { done: due.filter((o) => o.status === 'done').length, of: due.length };
 }
 
+const thisYear = dayFormat({ weekday: 'short', day: 'numeric', month: 'short' });
+const otherYear = dayFormat({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "Mon 23 Nov": a day's heading; with the year when it isn't this one. */
-export const dayTitle = (d: string, today: string) =>
-	cap(new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(d.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) }));
+export const dayTitle = (d: string, today: string) => cap((d.slice(0, 4) === today.slice(0, 4) ? thisYear : otherYear)(d));
 
 interface Written {
 	kind: string;

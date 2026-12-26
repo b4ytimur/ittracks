@@ -2,6 +2,7 @@
 // One read per table: the engine does the rest in memory, so a card never needs its own query.
 import { and, asc, eq, inArray, isNull, lte, ne } from 'drizzle-orm';
 import { db } from './db';
+import { whileUnchanged } from './db/unchanged';
 import { area, craving, entry, habit, habitIdentity, identity, metric, occurrence, slip, slot, tag, task, taskPart, taskTag, variant } from './db/schema';
 import { getGroups, getSettings, getUnits, getViews, saveSettings } from './settings';
 import { scheduleAt, settleAll, timeIn, userToday } from './today';
@@ -26,11 +27,16 @@ import { value as formatValue } from '#lib/stats/format.ts';
 import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { placedByPeriod } from '#lib/engine/unlogged.ts';
 
-export function loadDataset(accountId: string, tz?: string): Dataset {
+export const loadDataset = (accountId: string, tz?: string): Dataset => ({
+	...datasetOn(accountId, tz, userToday(accountId, tz)),
+	units: getUnits(accountId),
+	groups: getGroups(accountId)
+});
+
+/** All but the units and the groups, which come with functions and so can't be handed out as copies. */
+const datasetOn = whileUnchanged(function datasetOn(accountId: string, tz: string | undefined, today: string): Omit<Dataset, 'units' | 'groups'> {
 	const s = getSettings(accountId);
 	const zone = tz || s.timeZone;
-	const today = userToday(accountId, tz);
-	const units = getUnits(accountId);
 
 	// Deleted ones waiting to go (Put back can still bring them) are left out, as everywhere else.
 	const habits = db.select().from(habit).where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter))).all();
@@ -77,8 +83,6 @@ export function loadDataset(accountId: string, tz?: string): Dataset {
 
 	return {
 		today,
-		units,
-		groups: getGroups(accountId),
 		measures: getStats(accountId).measures,
 		ranges: s.ranges ?? [],
 		areas,
@@ -130,7 +134,7 @@ export function loadDataset(accountId: string, tz?: string): Dataset {
 		cravings: cravings.map((x) => ({ habitId: x.habitId, date: x.date, time: x.time })),
 		parts: partsOfTasks(tasks.map((t) => t.id))
 	};
-}
+}, 4);
 
 /** The parts inside these Tasks, for the stats engine. */
 function partsOfTasks(taskIds: string[]): DsPart[] {

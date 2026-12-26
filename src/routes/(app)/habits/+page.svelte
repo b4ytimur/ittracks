@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { dayFormat } from '#lib/day-format.ts';
 	import { describeAsks, describeSchedule } from '#lib/describe.ts';
 	import { forest } from '#lib/engine/tree.ts';
 	import { untrack } from 'svelte';
@@ -263,7 +264,7 @@
 		else showToast(`${inSentence(h.name)} is back.`, h.deleteAfter ? undoWith(`/habits/${h.id}?/delete`, {}) : undoWith('/habits?/archive', { id: h.id }));
 	}
 	const cueText = (c: { time: string | null; range?: string | null } | null) => c?.time ?? c?.range ?? null;
-	const ago = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+	const ago = dayFormat({ day: 'numeric', month: 'short' });
 	const lineFor = (h: (typeof data.habits)[number]) => {
 		if (h.deleteAfter) return `Deleted. It goes for good with its logs on ${goneAt(h.deleteAfter)}.`;
 		const a = area(h.areaId);

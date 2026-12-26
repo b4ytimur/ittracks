@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { dayFormat } from '#lib/day-format.ts';
 	import { enhance } from '#lib/enhance.ts';
 	import { queueable } from '#lib/queueable.ts';
 	import { undoShows } from '#lib/echo.ts';
@@ -792,7 +793,8 @@
 
 	// "Yesterday wasn't logged": hidden on this device until the next day, once dismissed.
 	const yesterday = $derived(addDays(data.today, -1));
-	const yesterdayName = $derived(new Date(`${yesterday}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long' }));
+	const weekdayLong = dayFormat({ weekday: 'long' });
+	const yesterdayName = $derived(weekdayLong(yesterday));
 	let nudgeHiddenFor = $state<string | null>(null);
 	onMount(() => {
 		try {
@@ -810,24 +812,27 @@
 		}
 	}
 
-	const dayName = (d: string, o: Intl.DateTimeFormatOptions) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, o);
+	const wholeDay = dayFormat({ weekday: 'long', day: 'numeric', month: 'long' });
+	const dayMonth = dayFormat({ day: 'numeric', month: 'long' });
+	const weekdayShort = dayFormat({ weekday: 'short' });
+	const weekdayAndDate = dayFormat({ weekday: 'long', day: 'numeric', month: 'short' });
 	/** How far back the day shown is: 0 on Today. */
 	const ago = $derived(data.past ? daysBetween(data.today, data.now) : 0);
 	/** The title: Today, Yesterday, or the weekday of a day further back. */
-	const title = $derived(!ago ? 'Today' : ago === 1 ? 'Yesterday' : dayName(data.today, { weekday: 'long' }));
+	const title = $derived(!ago ? 'Today' : ago === 1 ? 'Yesterday' : weekdayLong(data.today));
 	const dateLabel = $derived(
-		ago > 1 ? `${dayName(data.today, { day: 'numeric', month: 'long' })} · ${ago} days ago` : dayName(data.today, { weekday: 'long', day: 'numeric', month: 'long' })
+		ago > 1 ? `${dayMonth(data.today)} · ${ago} days ago` : wholeDay(data.today)
 	);
 	const prevDay = $derived(addDays(data.today, -1));
 	const nextDay = $derived(addDays(data.today, 1));
 	/** Today, or Today with a date. */
 	const dayHref = (d: string) => (d >= data.now ? '/' : `/?day=${d}`);
 	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-	const shortDate = (d: string) =>
-		new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+	const shortDate = dayFormat({ weekday: 'short', day: 'numeric', month: 'short' });
+	const shortest = dayFormat({ day: 'numeric', month: 'short' });
 	/** "tomorrow, Nov 28", or the day and date further off ("Mon, Nov 30"): when a card that isn't for today is for. */
 	const dueWhen = (d: string) =>
-		d === addDays(data.today, 1) ? `tomorrow, ${new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : shortDate(d);
+		d === addDays(data.today, 1) ? `tomorrow, ${shortest(d)}` : shortDate(d);
 	const limiting = $derived(data.breaking.some((b) => b.limit));
 	const nowTime = () => new Date().toTimeString().slice(0, 5);
 	const levelName = { minimum: 'Minimum', target: 'Target', stretch: 'Stretch' } as const;
@@ -1108,7 +1113,7 @@
 					: `${t.percent}% ${t.label}`;
 </script>
 
-<svelte:head><title>{data.past ? `${dayName(data.today, { weekday: 'long', day: 'numeric', month: 'long' })}` : title} · ittracks</title></svelte:head>
+<svelte:head><title>{data.past ? wholeDay(data.today) : title} · ittracks</title></svelte:head>
 
 <!-- No second state: Today keeps its own ⋯ and, under the title, the date (which opens the days block) and the count. -->
 {#snippet dayLine()}
@@ -1144,10 +1149,10 @@
 <!-- A past day is Today with a date: this band says which day what you log counts for, and the way on and back. -->
 {#if data.past}
 	<div class="notice day-band" role="status" data-tone="day">
-		<span class="notice-text">{locked ? 'This day is further back than Settings allow logging, so it can only be looked at.' : `What you log here counts for ${dayName(data.today, { weekday: 'long', day: 'numeric', month: 'long' })}.`}</span>
+		<span class="notice-text">{locked ? 'This day is further back than Settings allow logging, so it can only be looked at.' : `What you log here counts for ${wholeDay(data.today)}.`}</span>
 		<span class="notice-acts">
-			<a class="quiet" href={dayHref(prevDay)} aria-label="Go to {dayName(prevDay, { weekday: 'long', day: 'numeric', month: 'long' })}">‹ {dayName(prevDay, { weekday: 'short' })}</a>
-			{#if nextDay < data.now}<a class="quiet" href={dayHref(nextDay)} aria-label="Go to {dayName(nextDay, { weekday: 'long', day: 'numeric', month: 'long' })}">{dayName(nextDay, { weekday: 'short' })} ›</a>{/if}
+			<a class="quiet" href={dayHref(prevDay)} aria-label="Go to {wholeDay(prevDay)}">‹ {weekdayShort(prevDay)}</a>
+			{#if nextDay < data.now}<a class="quiet" href={dayHref(nextDay)} aria-label="Go to {wholeDay(nextDay)}">{weekdayShort(nextDay)} ›</a>{/if}
 			{#if locked}<a class="quiet" href="/settings#past">Change in Settings</a>{/if}
 			<a class="quiet" href="/">Back to today</a>
 		</span>
@@ -1224,7 +1229,7 @@
 					{#if g.label}
 						<GroupHeading title={a?.name ?? g.label} icon={a?.icon} color={g.color} folded={folded(`group:${g.key}`)} onfold={() => fold(`group:${g.key}`)} />
 					{/if}
-					{#if !g.label || !folded(`group:${g.key}`)}{@render habitList(g.items, g.label || (data.past ? dayName(data.today, { weekday: 'long', day: 'numeric', month: 'long' }) : 'Today'), undefined, false)}{/if}
+					{#if !g.label || !folded(`group:${g.key}`)}{@render habitList(g.items, g.label || (data.past ? wholeDay(data.today) : 'Today'), undefined, false)}{/if}
 				{/each}
 			{/if}
 			{@render timeLine()}
@@ -1726,7 +1731,7 @@
 	<!-- A day it isn't due says so on the button, so a stray tap on a weekly shot doesn't read as the usual Done. -->
 	{@const verb = plain ? (hint === 'log-extra' ? 'Done anyway' : 'Done') : 'Log'}
 	<LogControl
-		name="{calledAs(item)}{data.past ? `, ${dayName(data.today, { weekday: 'long', day: 'numeric', month: 'short' })}` : ''}"
+		name="{calledAs(item)}{data.past ? `, ${weekdayAndDate(data.today)}` : ''}"
 		act={{ label: verb, action: '?/open', fields: plain ? { ...fields, done: '1' } : fields, submit: openSubmit(item.name, plain, hint) }}
 		ways={vs.map((v) => ({ label: `${v.slotted ? 'Log' : 'Done'}: ${v.name}`, action: '?/open', fields: { ...fields, variant: v.id, ...(v.slotted ? {} : { done: '1' }) }, submit: openSubmit(item.name, !v.slotted, hint) }))}
 	/>
