@@ -4,7 +4,7 @@
 	import { forest } from '#lib/engine/tree.ts';
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { wideQuery } from '#lib/wide.ts';
+	import { readPhone, wideQuery } from '#lib/wide.ts';
 	import ViewSentence from '#lib/ViewSentence.svelte';
 	import { habitsInMyOrder, habitsWords, sentence } from '#lib/view-words.ts';
 	import Hint from '#lib/ui/Hint.svelte';
@@ -14,6 +14,7 @@
 	import { exFill, turnNow } from '#lib/turn.svelte.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import AreaGroups from '#lib/ui/AreaGroups.svelte';
+	import PagePair from '#lib/ui/PagePair.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
 	import { backToMore, focusBox, keepFocus, pressedRow } from '#lib/ui/row-more.ts';
@@ -108,6 +109,7 @@
 	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
 	// svelte-ignore state_referenced_locally
 	const wide = wideQuery(data.wide);
+	const phone = readPhone();
 	const sideSays = $derived([data.areas.length ? 'Areas' : '', identitiesOn ? 'Identities' : '', 'Add from'].filter(Boolean).join(', '));
 	const wordsCtx = $derived({ areas: data.areas, identities: identitiesOn ? identityNames : [], lines: views.habits.lines, setLines, identitiesOn });
 	const words = $derived(habitsWords(view, wordsCtx));
@@ -285,11 +287,12 @@
 
 <TitleLine
 	title="Habits"
-	hint="{shown.length} {shown.length === 1 ? 'habit' : 'habits'}"
+	hint={phone.current ? undefined : `${shown.length} ${shown.length === 1 ? 'habit' : 'habits'}`}
 	add={{ label: 'New habit', href: '/habits/new' }}
 	more={[...(identitiesOn ? [{ label: 'Identities', href: '/identities' }] : []), { label: 'Gallery', href: '/gallery' }, { label: 'Add a template file', href: '/habits/import' }]}
 	state={{ label: 'Select', pressed: selecting, onchange: (on) => ((selecting = on), on && retireHint('views-select')), hint: 'Tick habits to change them together.' }}
 />
+<PagePair at="/habits" />
 
 {#if habits.length}
 	<ViewSentence

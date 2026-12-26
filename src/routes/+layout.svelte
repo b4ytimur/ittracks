@@ -5,7 +5,7 @@
 	import { provideNotices } from '#lib/hints-client.svelte.ts';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { page } from '$app/state';
-	import { WIDE, WIDE_COOKIE } from '#lib/wide.ts';
+	import { providePhone, screenSaid, WIDE, WIDE_COOKIE } from '#lib/wide.ts';
 	import { barsOf, themeCss } from '#lib/themes/css.ts';
 	import { live } from '#lib/themes/live.svelte.ts';
 
@@ -25,11 +25,13 @@
 		else navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister()));
 	});
 
-	// Tell the server whether the screen is wide, now and whenever that changes, so it draws the next page with its side
-	// column from the start (#lib/wide.ts). Before the time zone's reload, so that one has it too.
+	// Tell the server whether the screen is wide or a phone's, now and whenever that changes, so it draws the next page as
+	// it will stay (#lib/wide.ts). Before the time zone's reload, so that one has it too.
 	const wide = new MediaQuery(WIDE);
+	// svelte-ignore state_referenced_locally
+	const phone = providePhone(data.phone);
 	$effect(() => {
-		document.cookie = `${WIDE_COOKIE}=${wide.current ? 1 : 0}; path=/; max-age=31536000; samesite=lax`;
+		document.cookie = `${WIDE_COOKIE}=${screenSaid(wide.current, phone.current)}; path=/; max-age=31536000; samesite=lax`;
 	});
 
 	// The account's theme, painted from the first frame: the server writes it into the head with the page. A theme or a

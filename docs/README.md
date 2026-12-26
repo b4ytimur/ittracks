@@ -39,6 +39,7 @@ With one or two habits, Today keeps a smaller box at the end, **What else do you
 | [Streaks and missed days](streaks.md) | Streak rules, what counts as missed, the Minimum rule, skips, break-habit counters |
 | [Units](units.md) | Your kinds and units, which convert, changing a unit |
 | [Starter packs](packs.md) | What a pack brings, taking one in and out, Task types |
+| [On a phone](phone.md) | The four tabs, where Library, History and Settings are, sheets |
 | [Bulk editing](bulk-editing.md) | Selecting many habits, Tasks or days and changing them at once, with preview and Undo |
 | [Views and changing pages in place](views-and-edit-mode.md) | View templates, filters and saved views, changing pages in place, switching features off |
 | [Templates and the Gallery](templates.md) | Sharing a habit as a file, importing one, the built-in Gallery |

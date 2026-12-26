@@ -13,8 +13,10 @@
 	import InlineText from '#lib/ui/InlineText.svelte';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import { readPhone } from '#lib/wide.ts';
 
 	let { data } = $props();
+	const phone = readPhone();
 	let order = $state.raw<string[] | null>(null);
 	const list = $derived(order ? [...data.identities].sort((a, b) => order!.indexOf(a.id) - order!.indexOf(b.id)) : data.identities);
 	type Row = (typeof data.identities)[number];
@@ -77,7 +79,7 @@
 
 <svelte:head><title>Identities · ittracks</title></svelte:head>
 
-<TitleLine title="Identities" back={{ href: '/habits', label: 'Habits' }} hint={list.length ? 'Who you want to be, and the habits that stand for each. Press a sentence to change it.' : 'Who you want to be, as sentences, and the habits that stand for each.'} />
+<TitleLine title="Identities" back={phone.current ? { href: '/settings', label: 'More' } : { href: '/habits', label: 'Habits' }} hint={list.length ? 'Who you want to be, and the habits that stand for each. Press a sentence to change it.' : 'Who you want to be, as sentences, and the habits that stand for each.'} />
 
 <Hint id="identities-habits" when={list.length > 0 && !list.some((i) => i.habits.length)} />
 {#if !list.length}<EmptyState text="None yet. Write one as a sentence, such as “{ex('identity')}”." />{/if}

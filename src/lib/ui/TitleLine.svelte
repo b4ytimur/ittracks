@@ -34,12 +34,16 @@
 	// title-line.css. A state that changes one line of the page (the Log's Change the plan) has its way in at the end of
 	// the hint line instead, and while it is on the title line holds one primary, Done, in the actions' place. While
 	// private habits show, an open padlock after the ⋯ hides them.
+	// On a phone the line keeps to what a thumb can hit: the add and the ⋯ are marks of 44px, the state is entered from the
+	// ⋯ and left by Done in the actions' place, the timer shows only while it runs, and the arrows only on a page under
+	// another (a page with a tab has its tab).
 	import { tick, type Snippet } from 'svelte';
 	import MenuButton, { type Way } from './MenuButton.svelte';
 	import FocusTab from '#lib/focus/FocusTab.svelte';
 	import { readTimer } from '#lib/focus/focus.svelte.ts';
 	import { nameStep, step, stepTo } from '#lib/trail.svelte.ts';
 	import PrivateLock from './PrivateLock.svelte';
+	import { readPhone } from '#lib/wide.ts';
 	import { ask, askedBy, hidePrivate, nowShown, privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
 
 	let {
@@ -80,6 +84,7 @@
 		privateLine?: boolean;
 	} = $props();
 
+	const phone = readPhone();
 	const on = $derived(!!second?.pressed);
 	// The trail: this page names its step, and the arrows read where they go (none before the browser has said).
 	$effect(() => nameStep(title));
@@ -95,9 +100,12 @@
 	const privacy = $derived(privateLine ? privacyOf?.() : undefined);
 	const hiddenNow = $derived(privacy?.hidden ?? 0);
 	const shownNow = $derived(!!privacy?.shown);
+	const fromHint = $derived(second?.way === 'hint');
+	const fromMenu = $derived(phone.current && !!second && !fromHint);
 	const moreAll = $derived.by((): (Way | '-')[] => {
 		const ways = actions ? [] : privateWays(privacy);
-		return ways.length && more.length ? [...more, '-', ...ways] : [...more, ...ways];
+		const own: (Way | '-')[] = fromMenu ? [{ label: second!.label, value: second!.hint, onselect: () => go('press') }, ...more] : more;
+		return ways.length && own.length ? [...own, '-', ...ways] : [...own, ...ways];
 	});
 	let hider = $state<HTMLButtonElement>();
 	// Shown: focus goes to the padlock that hides them again; left unanswered, back to what asked.
@@ -107,7 +115,6 @@
 	};
 	// The page loads afresh once they hide; only a refusal stays here.
 	const hide = () => void hidePrivate();
-	const fromHint = $derived(second?.way === 'hint');
 	// Done is described by the state's hint, so a screen reader hears what changes, as a pressed toggle says it is pressed.
 	const uid = $props.id();
 	let done = $state<HTMLButtonElement>();
@@ -129,8 +136,8 @@
 		second.onchange(!second.pressed);
 		void tick().then(() => {
 			const at = document.activeElement;
-			const to = refocus(on, fromHint, at !== had && (!at || at === document.body));
-			if (to) ({ done, wayIn, toggle })[to]?.focus();
+			const to = refocus(on, fromHint || fromMenu, at !== had && (!at || at === document.body));
+			if (to) ({ done, wayIn: fromMenu ? bar?.querySelector<HTMLElement>('.title-actions > [aria-haspopup]') : wayIn, toggle })[to]?.focus();
 		});
 	};
 	$effect(() => {
@@ -150,24 +157,30 @@
 
 <svelte:window onscroll={measure} onkeydown={(e) => (go(e), measure())} onkeyup={measure} />
 
-<nav class="title-steps" aria-label="Back and forward">
+{#snippet mark(d: string, wide = 1.75)}<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={wide} stroke-linecap="round" aria-hidden="true"><path {d} /></svg>{/snippet}
+{#snippet dots()}{@render mark('M5.5 12h.01M12 12h.01M18.5 12h.01', 2.75)}{/snippet}
+
+{#if back || !phone.current}<nav class="title-steps" aria-label="Back and forward">
 	{#if backTo}<button type="button" class="title-step" aria-label="Back to {backTo.title}" title="Back to {backTo.title}" onclick={() => step(-1)}>{@render chevron(BACK)}</button>
 	{:else if back}<a class="title-step" href={back.href} aria-label="Back to {back.label}" title="Back to {back.label}">{@render chevron(BACK)}</a>
 	{:else}<button type="button" class="title-step" aria-label="Back" disabled>{@render chevron(BACK)}</button>{/if}
 	{#if ahead}<button type="button" class="title-step" aria-label="Forward to {ahead.title}" title="Forward to {ahead.title}" onclick={() => step(1)}>{@render chevron(FORWARD)}</button>
 	{:else}<button type="button" class="title-step" aria-label="Forward" disabled>{@render chevron(FORWARD)}</button>{/if}
-</nav>
-<header class="titlebar" class:stuck data-mode={on ? 'state' : 'use'} data-add-hidden={addHidden ? '' : null} onfocusin={measure} onfocusout={measure} bind:this={bar}>
+</nav>{/if}
+<header class="titlebar" class:titlebar-large={phone.current} class:stuck data-mode={on ? 'state' : 'use'} data-add-hidden={addHidden ? '' : null} onfocusin={measure} onfocusout={measure} bind:this={bar}>
 	<h1 class="page-title">{title}</h1>
-	{#if timer}<FocusTab initial={timer.initial} shown={timer.shown} />{/if}
-	{#if fromHint && on}
+	{#if timer}<FocusTab initial={timer.initial} shown={timer.shown} running={phone.current} />{/if}
+	{#if (fromHint || fromMenu) && on}
 		<div class="title-actions" data-done><button type="button" class="primary" aria-describedby="{uid}-state" bind:this={done} onclick={() => go('press')}>Done</button></div>
 	{:else if actions || add || moreAll.length || shownNow}
 		<div class="title-actions" inert={on}>
 			{@render actions?.()}
-			{#if add?.href}<a class="button primary" data-add href={add.href}>{add.label}</a>
+			{#if add && phone.current}
+				{#if add.href}<a class="icon-button" data-add href={add.href} aria-label={add.label}>{@render mark('M12 5v14M5 12h14')}</a>
+				{:else}<button type="button" class="icon-button" data-add aria-label={add.label} onclick={add.onclick}>{@render mark('M12 5v14M5 12h14')}</button>{/if}
+			{:else if add?.href}<a class="button primary" data-add href={add.href}>{add.label}</a>
 			{:else if add}<button type="button" class="primary" data-add onclick={add.onclick}>{add.label}</button>{/if}
-			{#if moreAll.length}<MenuButton class="button" label="More on {title}" items={moreAll} />{/if}
+			{#if moreAll.length}<MenuButton class={phone.current ? 'icon-button' : 'button'} label="More on {title}" menuLabel={phone.current ? title : undefined} trigger={phone.current ? dots : undefined} items={moreAll} />{/if}
 			{#if shownNow}<button type="button" class="title-hide" aria-label="Hide private habits" bind:this={hider} onclick={hide}
 					><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
 						><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" transform="rotate(-28 5.5 7) translate(0 -1)" /></svg
@@ -175,14 +188,14 @@
 				>{/if}
 		</div>
 	{/if}
-	{#if second && !fromHint}<button type="button" class="toggle" aria-pressed={on} bind:this={toggle} onclick={() => go('press')}><span data-reserve={second.label}>{second.label}</span></button>{/if}
+	{#if second && !fromHint && !fromMenu}<button type="button" class="toggle" aria-pressed={on} bind:this={toggle} onclick={() => go('press')}><span data-reserve={second.label}>{second.label}</span></button>{/if}
 </header>
-{#if hint !== undefined || second}
+{#if hint !== undefined || (second && (on || !fromMenu))}
 	<p class="hint-line meta" data-mode={on ? 'state' : 'use'}>
 		<span data-hint="use" inert={on}
 			>{#if typeof hint === 'function'}{@render hint()}{:else}{hint ?? ''}{/if}{#if second && fromHint}<span class="hint-tools"><button type="button" class="quiet" bind:this={wayIn} onclick={() => go('press')}>{second.label}</button></span>{/if}</span
 		>
-		{#if second}<span data-hint="state" id={fromHint ? `${uid}-state` : undefined} inert={!on}>{second.hint}</span>{/if}
+		{#if second}<span data-hint="state" id={fromHint || fromMenu ? `${uid}-state` : undefined} inert={!on}>{second.hint}</span>{/if}
 	</p>
 {/if}
 <!-- The passcode, on a layer over the whole page; it stays through the moment they show, to open and fade. -->

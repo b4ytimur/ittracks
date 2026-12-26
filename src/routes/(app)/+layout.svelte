@@ -16,7 +16,9 @@
 	import FocusScreen from '#lib/focus/FocusScreen.svelte';
 	import FocusAsk from '#lib/focus/FocusAsk.svelte';
 	import { closeFocus, focus, keepFocus, offerFocus, renewFocus, setTimer } from '#lib/focus/focus.svelte.ts';
+	import { lit, TAB_PAGES, tabsFor } from '#lib/tabs.ts';
 	import { followTrail } from '#lib/trail.svelte.ts';
+	import { readPhone } from '#lib/wide.ts';
 	import { goOnReminding } from '#lib/reminders/browser.ts';
 	import { untrack } from 'svelte';
 
@@ -41,21 +43,15 @@
 		return () => removeEventListener('beforeunload', left);
 	});
 
-	const tabs = [
-		{ href: '/', label: 'Today' },
-		{ href: '/habits', label: 'Habits' },
-		{ href: '/library', label: 'Library' },
-		{ href: '/history', label: 'History' },
-		{ href: '/stats', label: 'Stats' },
-		{ href: '/settings', label: 'Settings' }
-	];
+	// Four large tabs on a phone, a tab for each page on a wider screen (#lib/tabs.ts).
+	const phone = readPhone();
+	const tabs = $derived(tabsFor(phone.current));
 	/** Where the tabs say you are: the page being opened, from the tap on, before its data has come. */
 	const at = $derived((navigating.to?.url ?? page.url).pathname);
-	const active = (href: string) => (href === '/' ? at === '/' : at.startsWith(href) || (href === '/history' && at.startsWith('/journal')));
 
 	// The scripts of the pages a tap opens from here, fetched and read once this one has settled, so the first tap on each
 	// waits only for its data.
-	const NEXT = ['/(app)', '/(app)/habits', '/(app)/library', '/(app)/history', '/(app)/stats', '/(app)/settings', '/(app)/log/[id]', '/(app)/habits/[id]'] as const;
+	const NEXT = [...TAB_PAGES.map((p) => p.route), '/(app)/log/[id]', '/(app)/habits/[id]'] as const;
 	const SETTLED_MS = 1500;
 	$effect(() => {
 		const t = setTimeout(async () => {
@@ -215,9 +211,11 @@
 	<div class="dock" bind:this={dock}>
 		<Band {status} face={data.band} />
 		{#if !page.data.linkOnly}
-			<nav class="tabbar" aria-label="Main">
+			<nav class="tabbar" class:tabbar-large={phone.current} aria-label="Main">
 				{#each tabs as tab (tab.href)}
-					<a class="tab" href={tab.href} data-reserve={tab.label} aria-current={active(tab.href) ? 'page' : undefined}>{tab.label}</a>
+					<a class="tab" href={tab.href} data-reserve={phone.current ? undefined : tab.label} aria-current={lit(tab, at) ? 'page' : undefined}
+						>{#if phone.current}<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={tab.stroke ?? 1.75} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={tab.icon} /></svg>{/if}{tab.label}</a
+					>
 				{/each}
 			</nav>
 		{/if}
