@@ -2063,6 +2063,15 @@
 	.lg-part-rest {
 		padding-inline: var(--space-inline);
 	}
+	/* At 200% text on a phone each part's box goes under its name. */
+	@media (max-width: 18rem) {
+		.lg-parts {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.lg-part-rest {
+			padding-inline: 0;
+		}
+	}
 	/* One column: the blocks stack by their margins, as before PageFrame's grid. */
 	.lg-cols {
 		display: block;

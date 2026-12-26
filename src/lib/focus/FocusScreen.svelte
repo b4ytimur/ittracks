@@ -167,13 +167,15 @@
 		// On what it is for now, so Enter keeps it.
 		(document.querySelector<HTMLElement>('.focus-sheet [aria-pressed="true"]') ?? document.querySelector<HTMLElement>('.focus-sheet .focus-option'))?.focus();
 	}
-	function closePicker() {
+	async function closePicker() {
 		picking = false;
+		// The timer under it is within reach again once this is drawn.
+		await tick();
 		opener?.focus();
 	}
 	function choose(a: (Aim & { done?: boolean }) | null) {
 		pickAim(a && { habitId: a.habitId, occurrence: a.occurrence, date: a.date, name: a.name, private: a.private, value: a.value, target: a.target, unit: a.unit, parts: a.parts, splitBy: a.splitBy });
-		closePicker();
+		void closePicker();
 	}
 	const meta = (a: Aim & { done: boolean }) =>
 		`${amount(a.value)}${a.target !== null ? ` of ${amount(a.target)}` : ''} ${a.unit} today${a.done ? ' · done' : ''}`;
@@ -252,7 +254,7 @@
 		if (!focus.open || focusAsked.now || e.defaultPrevented) return;
 		if (e.key === 'Escape') {
 			e.preventDefault();
-			if (picking) closePicker();
+			if (picking) void closePicker();
 			else if (setting) setting = false;
 			else if (asking) asking = null;
 			else closeFocus();
@@ -284,7 +286,8 @@
 {#if focus.open}
 	<!-- Not a modal <dialog>: that would stand over the band, which says what each round logged. The page is inert instead. -->
 	<div class="focus-screen" role="dialog" aria-modal="true" aria-label="Focus timer" bind:this={screen} tabindex="-1">
-		<div class="focus-top">
+		<!-- Under the picker, nothing here can be reached: Tab stays on its choices and the band. -->
+		<div class="focus-top" inert={picking}>
 			<button type="button" class="quiet glyph" aria-label="Close; the timer keeps going" onclick={closeFocus}
 				><svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></button
 			>
@@ -296,7 +299,7 @@
 			<MenuButton label="More for the timer" items={ways} />
 		</div>
 
-		<div class="focus-body">
+		<div class="focus-body" inert={picking}>
 			{#if away}
 				<p class="focus-away">On {away}: its rounds log there. <button type="button" class="link" onclick={moveHere}>Run it here</button></p>
 			{/if}
@@ -366,7 +369,7 @@
 
 		{#if picking}
 			<div class="focus-scrim" aria-hidden="true" onclick={closePicker}></div>
-			<div class="focus-sheet" role="dialog" aria-label="What is this time for?">
+			<div class="focus-sheet" role="dialog" aria-modal="true" aria-label="What is this time for?">
 				<p class="focus-ask">What is this time for?</p>
 				{#if failed}
 					<p class="meta">Today’s habits can’t be reached right now. <button type="button" class="link" onclick={openPicker}>Try again</button></p>

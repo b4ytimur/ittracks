@@ -2775,14 +2775,17 @@
 	.su-slot {
 		padding: var(--space-inline) var(--space-group);
 	}
+	/* The name keeps 5rem; with less left beside it (200% text, a narrow phone) the verbs go under it, at the end. */
 	.su-slot-head {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-inline);
+		justify-content: flex-end;
+		gap: var(--space-tight) var(--space-inline);
 		min-height: var(--target-min);
 	}
 	.su-slot-head .grow {
-		flex: 1;
+		flex: 1 1 5rem;
 		min-width: 0;
 		overflow-wrap: anywhere;
 		font-weight: 600;
