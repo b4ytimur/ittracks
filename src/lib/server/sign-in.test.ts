@@ -2,10 +2,12 @@
 // a sign-in once it is over.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { checkPassword, createAccount, dropExpiredSessions, logOutElsewhere, NO_PASSWORD, readSession, SESSION_COOKIE, signedInElsewhere, startSession } from './auth';
+import { changePassword, checkPassword, createAccount, dropExpiredSessions, endSession, logOutElsewhere, NO_PASSWORD, readSession, SESSION_COOKIE, sessionIdOf, signedInElsewhere, startSession } from './auth';
 import { db } from './db';
-import { account, authSession } from './db/schema';
+import { account, authSession, pushSubscription } from './db/schema';
 import { startJobs } from './jobs';
+import { unheardOf, webpushNotifier } from './notify';
+import { subscribe } from './push';
 import { createSignIn } from './sign-in';
 
 const RIGHT = 'correct horse battery';
@@ -110,6 +112,38 @@ describe('the devices signed in', () => {
 		logOutElsewhere(me, here);
 		expect([here, unknown, theirs].map((t) => !!readSession(t))).toEqual([true, false, true]);
 		expect(list()).toEqual([]);
+	});
+});
+
+describe('reminders of a device', () => {
+	const browser = (n: string) => ({ endpoint: `https://push.example/${n}`, keys: { p256dh: 'x', auth: 'y' } });
+	const known = () => db.select({ at: pushSubscription.endpoint }).from(pushSubscription).all().map((s) => s.at.split('/').at(-1)).sort();
+	it('end where it is logged out, here or from afar, and go on once it says so on its next sign-in', async () => {
+		db.delete(authSession).run();
+		const [here, phone, laptop] = [signedIn(me), signedIn(me), signedIn(me)];
+		const add = (token: string, n: string) => webpushNotifier().add(me, browser(n), sessionIdOf(token));
+		expect(unheardOf(sessionIdOf(phone))).toEqual(expect.any(String));
+		for (const [token, n] of [[here, 'here'], [phone, 'phone'], [laptop, 'laptop']]) expect(add(token, n)).toBe('');
+		// Set up before it was kept which sign-in it is on: nobody knows whose it is, so it stays.
+		subscribe(me, browser('before'));
+		expect([here, phone].map((t) => unheardOf(sessionIdOf(t)))).toEqual([null, null]);
+
+		logOutElsewhere(me, here, sessionIdOf(phone));
+		expect(known()).toEqual(['before', 'here', 'laptop']);
+		const again = signedIn(me);
+		expect(unheardOf(sessionIdOf(again))).toEqual(expect.any(String));
+		add(again, 'phone');
+		await changePassword(me, RIGHT, here);
+		expect(known()).toEqual(['before', 'here']);
+		endSession(here, { delete: vi.fn() } as never);
+		expect(known()).toEqual(['before']);
+	});
+	it('go on after its sign-in ran out: nobody logged it out', () => {
+		db.delete(pushSubscription).run();
+		const token = signedIn(me);
+		webpushNotifier().add(me, browser('phone'), sessionIdOf(token));
+		dropExpiredSessions(new Date(Date.now() + 31 * 86_400_000));
+		expect([readSession(token), known()]).toEqual([null, ['phone']]);
 	});
 });
 

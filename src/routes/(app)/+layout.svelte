@@ -17,6 +17,7 @@
 	import FocusAsk from '#lib/focus/FocusAsk.svelte';
 	import { closeFocus, focus, keepFocus, offerFocus, renewFocus, setTimer } from '#lib/focus/focus.svelte.ts';
 	import { followTrail } from '#lib/trail.svelte.ts';
+	import { goOnReminding } from '#lib/reminders/browser.ts';
 	import { untrack } from 'svelte';
 
 	let { data, children } = $props();
@@ -95,6 +96,8 @@
 		const held = data.focus?.held ?? null;
 		untrack(() => offerFocus(held));
 	});
+	const remindKey = $derived(data.remindKey);
+	$effect(() => void (remindKey && goOnReminding(remindKey).catch(() => null)));
 	let online = $state(true);
 	/** The device has a network, but the server doesn't answer. */
 	let gone = $state(false);

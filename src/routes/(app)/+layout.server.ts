@@ -1,5 +1,6 @@
 import { redirect } from '@sveltejs/kit';
-import { accountCount } from '#lib/server/auth.ts';
+import { accountCount, SESSION_COOKIE, sessionIdOf } from '#lib/server/auth.ts';
+import { unheardOf } from '#lib/server/notify.ts';
 import { getGroupings, getKinds, getSettings, tagGroups } from '#lib/server/settings.ts';
 import { BAND_COOKIE, readFace } from '#lib/echo.ts';
 import type { LayoutServerLoad } from './$types';
@@ -59,6 +60,7 @@ export const load: LayoutServerLoad = lockable(({ locals, cookies, depends }: Pa
 	// A quick-log link opened with a key shows its answer without the app around it.
 	const id = locals.account.id;
 	const privacy = privacyFor(locals);
+	const token = cookies.get(SESSION_COOKIE);
 	// Hints and examples on every page: which hints are done with (src/lib/hints.ts), this visit's turn, and whether its
 	// hints are quiet (a reload after a Got it). The band a reload brings back, so it is drawn from the first paint.
 	return {
@@ -74,6 +76,8 @@ export const load: LayoutServerLoad = lockable(({ locals, cookies, depends }: Pa
 		quiet: locals.quiet ?? false,
 		band: readFace(cookies.get(BAND_COOKIE), id, Date.now(), privacy.set),
 		privacy,
+		/** Set while the server knows of no reminders on this device's sign-in: the device says so if it has them on. */
+		remindKey: token && locals.actor?.source !== 'link' ? unheardOf(sessionIdOf(token)) : null,
 		focus: locals.actor?.source === 'link' ? null : focusNow(locals, cookies)
 	};
 }, { keep: focusKeep });

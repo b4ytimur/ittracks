@@ -640,6 +640,8 @@ export const pushSubscription = sqliteTable('push_subscription', {
 	endpoint: text('endpoint').notNull().unique(),
 	p256dh: text('p256dh').notNull(),
 	auth: text('auth').notNull(),
+	/** The sign-in it was last heard from on, as auth_session has it. Null for one from before this was kept. */
+	signIn: text('sign_in'),
 	createdAt: createdAt()
 });
 

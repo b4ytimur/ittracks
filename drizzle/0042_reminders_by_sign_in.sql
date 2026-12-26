@@ -1,0 +1,1 @@
+ALTER TABLE `push_subscription` ADD `sign_in` text;
