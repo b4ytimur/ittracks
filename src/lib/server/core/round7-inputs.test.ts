@@ -90,3 +90,37 @@ describe('a word it doesn’t know, further in', () => {
 		expect(() => quickParams((k) => (k === 'mode' ? 'replace' : null))).toThrow(/“replace” is no mode\. Use add, set\./);
 	});
 });
+
+describe('Done on a Variant never logged', () => {
+	const legs = () => (run('logs', { habits: ['Two days'] }).rows as Row[]).filter((r) => r.status === 'done').length;
+	it('has nothing for “same” to copy, and a plain Done says it filled in the plan', () => {
+		run('setup', {
+			apply: true,
+			changes: [
+				{ op: 'add_task', key: 'press', task: { name: 'Press', metrics: [{ name: 'Weight', type: 'number', unit: 'kg' }] } },
+				{ op: 'add_task', key: 'squat', task: { name: 'Squat', metrics: [{ name: 'Weight', type: 'number', unit: 'kg' }] } },
+				{
+					op: 'add_habit',
+					habit: {
+						name: 'Two days',
+						startDate: addDays(today, -1),
+						schedule: { kind: 'rotation', step: 'variant', order: [{ variantId: 'Push', restDays: 0 }, { variantId: 'Legs', restDays: 0 }], onMiss: 'wait', weekdays: [] },
+						variants: [{ name: 'Push', slots: [{ taskId: 'press', targets: { Weight: 60 } }] }, { name: 'Legs', slots: [{ taskId: 'squat', targets: { Weight: 100 } }] }]
+					}
+				}
+			]
+		});
+		run('log_value', { habit: 'Two days', value: 62.5, date: addDays(today, -1) });
+		expect(legs()).toBe(1);
+		expect(() => run('log_done', { habit: 'Two days', how: 'same' })).toThrow(/^Two days \(Legs\) has no earlier log to copy/);
+		expect(legs()).toBe(1);
+		const r = run('log_done', { habit: 'Two days' });
+		expect(r).toMatchObject({ status: 'done', note: expect.stringMatching(/no earlier log to copy/) });
+		expect(legs()).toBe(2);
+	});
+	it('says nothing more of a day it could copy', () => {
+		run('log_value', { habit: 'Drink water', value: 8, date: addDays(today, -1), mode: 'set' });
+		run('log_undo', { habit: 'Drink water' });
+		expect(run('log_done', { habit: 'Drink water', how: 'same' })).not.toHaveProperty('note');
+	});
+});

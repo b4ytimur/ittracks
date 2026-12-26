@@ -77,7 +77,7 @@ Push needs HTTPS (or `localhost`). On iPhone and iPad it works only after adding
 
 Tick **Use levels** to give the habit a two-minute **Minimum**, your **Target**, and a **Stretch**, each with a short description ("1 page", "10 pages", "30 pages"). Then set sets and numbers per level in each Slot, under **What you do**.
 
-Each level is a plan of its own. The **Minimum** is the Tasks you give a Minimum to, a number or sets: a short day of a ten-exercise routine can be three of them, one set each. A field without a Minimum number in such a Task is left for you to fill in. With no Minimum anywhere, the Minimum is the whole plan under another name. **Target** and **Stretch** hold every Task; Stretch can ask for more sets or bigger numbers.
+Each level is a plan of its own. The **Minimum** is the Tasks you give a Minimum to, a number or sets: a short day of a ten-exercise routine can be three of them, one set each. A field without a Minimum number in such a Task is left for you to fill in; a Task with only Minimum sets keeps its Target numbers for them. With no Minimum anywhere, the Minimum is the whole plan under another name. **Target** and **Stretch** hold every Task; Stretch can ask for more sets or bigger numbers.
 
 With Levels on, each Task also says which days it is part of:
 

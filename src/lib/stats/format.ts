@@ -63,7 +63,7 @@ export function value(v: number | null | undefined, unit: string, kind: ValueKin
 	if (!unit) return n;
 	if (v === 1 && ['times', 'sets', 'slips', 'days', 'logs'].includes(unit)) unit = unit.slice(0, -1);
 	if (TRAILING.has(unit)) return `${n}${unit}`;
-	if (isSymbol(unit)) return v < 0 ? `−${unit}${n.replace('-', '')}` : `${unit}${n}`;
+	if (isSymbol(unit)) return opts.short ? (v < 0 ? `−${unit}${n.replace('-', '')}` : `${unit}${n}`) : money(v, unit);
 	return `${n} ${unit}`;
 }
 

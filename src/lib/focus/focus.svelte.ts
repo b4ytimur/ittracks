@@ -345,7 +345,12 @@ export function keepFocus(account: string, server: C.Held | null = null) {
 		tick();
 		if (focus.open || pastDay()) void renewFocus();
 	};
-	const look = () => document.visibilityState === 'visible' && void pull();
+	const look = () => {
+		if (document.visibilityState !== 'visible') return;
+		void pull();
+		// The timer is on screen: its habit's minutes may have changed on another device, or a guess been corrected.
+		if (focus.open) void renewFocus();
+	};
 	// A press readies the chime while a clock is under way (a browser plays sound only after one).
 	const press = () => C.busy(focus.clock) && hearing();
 	addEventListener('storage', other);
@@ -408,6 +413,8 @@ export async function renewFocus() {
 	const day = await aimsOn([], '', C.underway(c, now) ? Math.round((c.pausedAt ?? now) - C.elapsed(c, now) * 1000) : 0);
 	const was = focus.clock;
 	if (!day || !was?.aim) return;
+	// Minutes reached the log while this was on its way: what it says is older than what the clock knows.
+	if (was.aim.occurrence === c.aim.occurrence && was.aim.value !== c.aim.value) return;
 	const next = C.renew(was, day, Date.now());
 	// Only another log is a change to the clock, sent to every device; the numbers are this page's to draw.
 	if (next.aim?.occurrence !== was.aim.occurrence) write(next, false);

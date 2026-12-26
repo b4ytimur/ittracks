@@ -75,6 +75,21 @@ describe('a finished log saved again', () => {
 	});
 });
 
+describe('a Stretch day corrected to less than counts', () => {
+	it('is open again and aims for its Target, so reaching that finishes it', async () => {
+		const h = minutes('Rowing');
+		const log = (value: number) => runAction(appActor(me), 'log_value', { habit: h.id, value, field: 'Minutes', mode: 'set' });
+		log(50);
+		const done = rowOn(h.id, today)!;
+		expect(done).toMatchObject({ status: 'done', level: 'stretch' });
+		const base = revOf(contentOf(done));
+		expect(await save(done.id, h.body(5, 'stretch', [base]))).toMatchObject({ saved: true, status: 'due', level: 'target' });
+		expect(rowOn(h.id, today)).toMatchObject({ status: 'due', level: null });
+		log(31);
+		expect(rowOn(h.id, today)).toMatchObject({ status: 'done', level: null });
+	});
+});
+
 describe('a past day that went while its page was open', () => {
 	it('is made again by its Finish, under the same id', async () => {
 		const h = minutes('Speaking', true);
