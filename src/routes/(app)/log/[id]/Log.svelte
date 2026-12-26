@@ -22,11 +22,14 @@
 	import { endRest, startRest } from '#lib/rest.svelte.ts';
 	import { defaultStep } from '#lib/task-types.ts';
 	import { units } from '#lib/units-here.ts';
-	import { effectiveUnit } from '#lib/units.ts';
+	import { unitFor } from '#lib/stats/format.ts';
+	import { effectiveUnit, TIME_BASE } from '#lib/units.ts';
 	import { readerFor } from '#lib/time-text.ts';
-	import { enqueue, isOffline, outbox, save, sendAhead } from '#lib/outbox.svelte.ts';
+	import { readNumber } from '#lib/number-text.ts';
+	import { enqueue, outbox, save, sendAhead } from '#lib/outbox.svelte.ts';
+	import { trip } from '#lib/queueable.ts';
 	import { waitingSwaps } from '#lib/queue.ts';
-	import { keptAs as keptUndo, postAction, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { answerHere, keptAs as keptUndo, postAction, runAction, showError, showToast, undoHere, undoWith } from '#lib/toast.svelte.ts';
 	import { inSentence } from '#lib/echo.ts';
 	import { differs, revOf, type LogContent } from '#lib/logrev.ts';
 	import { besides, carryOver, doneBefore, doneLine, fromDraft, keptText, loggedAt, notedDraft, placeKey, setsToDo, startedLog, swapGroups, swapText, usedText, waitingText, withBase, withWaiting, type Logged } from '#lib/log/places.ts';
@@ -37,7 +40,9 @@
 	import { starterFor, untouched } from '#lib/journal.ts';
 	import { saveSetting } from '#lib/settings/save.ts';
 	import { hasLog, isSuggestion, keepsSuggestions, onlySuggested, setByHand, type PlaceStart } from '#lib/prefill.ts';
-	import { addParts, mostTime, partsTotal, splitOf, SPLIT, type Parts } from '#lib/parts.ts';
+	import { clockKey, stopClock } from '#lib/log/clocks.svelte.ts';
+	import { withMinutes } from '#lib/log/timer.ts';
+	import { addParts, fitParts, mostTime, partsTotal, splitOf, SPLIT, type Parts } from '#lib/parts.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
 	import { hintNow, type HintId } from '#lib/hints.ts';
@@ -46,7 +51,8 @@
 	import type { ActionData, PageData } from './$types';
 	import { backLabel } from '#lib/back.ts';
 
-	let { data, form }: { data: Extract<PageData, { routine: null }>; form: ActionData } = $props();
+	/** `onagain` opens the log anew from what the server has. */
+	let { data, form, onagain }: { data: Extract<PageData, { routine: null }>; form: ActionData; onagain: () => void } = $props();
 
 	type Values = Record<string, unknown>;
 	/** One place in the log: a Slot's Task, or a Task inside it (see engine/parts.ts). */
@@ -117,15 +123,18 @@
 	 * Where a field's starting value comes from, per its log setting. A tick box always
 	 * starts unticked: a tick says you did it this time, so it is never copied. One that starts
 	 * from last time starts from the target instead when the target now asks more than last
-	 * time did (raised since, or a new phase), so a raise reaches the log.
+	 * time did (raised since, or a new phase), so a raise reaches the log, and whenever the last time was on another
+	 * Variant that asked something else: a taper's next phase starts at its own dose, not the last one's.
 	 */
 	function prefillValue(m: Metric, it: Item, last: unknown): unknown {
 		const target = it.targets[m.id];
-		if (m.prefill === 'blank' || m.type === 'checkbox') return undefined;
+		// Parts say what this log's time went to: a Choice that picks several starts with none.
+		if (m.prefill === 'blank' || m.type === 'checkbox' || (m.type === 'choice' && m.several)) return undefined;
 		// A Minimum or Stretch that gives the field a number of its own starts from it: that is the plan for this level.
 		const own = level === 'minimum' ? it.minTargets[m.id] : level === 'stretch' ? it.stretchTargets[m.id] : undefined;
 		if (own !== undefined) return own;
 		if (m.prefill === 'target') return target ?? last;
+		if (target !== undefined && it.lastPlan && it.lastPlan[m.id] !== target) return target;
 		if (typeof last === 'number' && typeof target === 'number' && (m.better === 'less' ? target < last : target > last)) return target;
 		return last ?? target;
 	}
@@ -376,6 +385,7 @@
 		if (a.kind === 'saved') {
 			bases = bases.slice(bases.indexOf(mine));
 			theirs = null;
+			if (correcting) reachedLevel(JSON.parse(body) as LogContent, a.data, snapshot === sent);
 		}
 		if (a.kind === 'refused' && a.stale) changedElsewhere(a.stale, 'autosave');
 		// Changed while it was being sent: the next save, on its way or waiting to go, says how that went. With none
@@ -386,6 +396,19 @@
 		refusedWhy = a.kind === 'refused' ? a.why : '';
 		saveState = a.kind === 'later' ? 'local' : a.kind;
 		return a;
+	}
+
+	/**
+	 * A finished log is at the level its values reach, which the server works out: the picker follows it, and the next
+	 * save grows from the log at that level. `still`: nothing changed here since it was sent, so nothing is sent for it.
+	 */
+	function reachedLevel(sent: LogContent, answer: Record<string, unknown> | undefined, still: boolean) {
+		const now = answer?.level as Level | undefined;
+		if (!data.levels || !now || now === sent.level) return;
+		bases = withBase(bases, revOf({ ...sent, level: now }));
+		if (level !== sent.level) return;
+		mirrored = still;
+		level = now;
 	}
 
 	/** What is being sent may be on the server before its answer is here: later saves may grow from it. */
@@ -518,7 +541,8 @@
 	/**
 	 * A level chip brings that level's plan (see engine/levels.ts): its places, and at each place still to log its sets
 	 * and numbers. Only rows not done come or go, and a count changed by hand stays. A number the level gives a field
-	 * goes where nothing was typed or ticked; a number typed or saved here stays.
+	 * goes where nothing was typed or ticked; a number typed or saved here stays. A finished log takes no numbers from
+	 * it: all it shows is what was logged.
 	 */
 	function pickLevel(l: Level) {
 		const was = level;
@@ -539,7 +563,7 @@
 				if (numbers[m.id] === undefined) continue;
 				if (m.repeats) {
 					for (const x of s.sets) if (!x.done && !x.own?.includes(m.id)) x.values[m.id] = numbers[m.id];
-				} else if (!s.own?.includes(m.id) && !(m.id in saved)) s.summary[m.id] = numbers[m.id];
+				} else if (isOpen && !s.own?.includes(m.id) && !(m.id in saved)) s.summary[m.id] = numbers[m.id];
 			}
 			// What the level suggests is the start now: what differs from it reads as changed.
 			if (isOpen) base = { ...base, [key]: startOf(it) };
@@ -589,6 +613,27 @@
 		if (least > 0 && (v === null || v < least)) said = `${m.name} can't go below its parts: ${least} ${m.unit || 'min'}.`;
 		setOnce(i, m.id, least > 0 && (v === null || v < least) ? least : v);
 	}
+	/** What a minute is in a time field's own unit, and its target in minutes, for its timer. */
+	const perMinute = (m: Metric) => (units().convertible(TIME_BASE, effectiveUnit(m)) ? units().convert(1, TIME_BASE, effectiveUnit(m)) : 1);
+	const targetMinutes = (it: Item, m: Metric) => {
+		const t = targetAt(it, m.id);
+		return typeof t === 'number' ? Math.round((t / perMinute(m)) * 10) / 10 : null;
+	};
+	/** Stop every timer of this log and put its time in, as Stop does. Whether any ran. */
+	function stopClocks(): boolean {
+		let any = false;
+		items.forEach((it, i) => {
+			for (const m of it.task?.metrics ?? []) {
+				if (m.type !== 'duration' || m.repeats) continue;
+				const minutes = stopClock(clockKey(data.occurrence.id, m.id), targetMinutes(it, m));
+				if (minutes === null) continue;
+				const now = log[i].summary[m.id];
+				setOnce(i, m.id, withMinutes(isPrefill(i, m.id) || typeof now !== 'number' ? 0 : now, minutes, perMinute(m)));
+				any = true;
+			}
+		});
+		return any;
+	}
 	const notSplitHere = (i: number, m: Metric, t: Metric) => {
 		const v = log[i].summary[t.id];
 		return Math.max(0, Math.round(((typeof v === 'number' ? v : 0) - partsTotal(partsHere(i, m))) * 1000) / 1000);
@@ -610,7 +655,7 @@
 		const entries = items.flatMap((it, i) => entriesAt(it, i, finish));
 		// Values for places this log no longer shows go back as they were.
 		entries.push(...elsewhere());
-		return JSON.stringify({ finish, stay, notes, entries, level, back: data.back, bases });
+		return JSON.stringify({ finish, stay, notes, entries, level, variant: data.occurrence.variantId, back: data.back, bases });
 	}
 	/**
 	 * What the log holds besides the places of its plan: a Slot's Task before a swap, a part removed. A place the level
@@ -884,11 +929,39 @@
 		const key = placeKey(items[i]);
 		at = null;
 		if (gone)
-			showToast(`Removed ${items[i].task?.rowOne} ${log[i].sets.length + 1}${gone.done ? ', done,' : ''} of ${inSentence(items[i].task?.name ?? '')}, for this log.`, () => {
-				if (!mounted) return 'Open the log to put it back.';
-				places[key].sets.push(gone);
-			});
+			showToast(
+				`Removed ${items[i].task?.rowOne} ${log[i].sets.length + 1}${gone.done ? ', done,' : ''} of ${inSentence(items[i].task?.name ?? '')}, for this log.`,
+				undoAt({ place: key, row: $state.snapshot(gone) as RowState, rows: log[i].sets.length + 1 }, 'Open the log to put it back.')
+			);
 	}
+
+	/**
+	 * A change at one place that the band can take back in this log while it is open, also after a reload: the row that went
+	 * from its end, which had so many `rows`, or what a field held.
+	 */
+	type PlaceUndo = { place: string } & ({ row: RowState; rows: number } | { field: string; was: number });
+	const ANSWERS = untrack(() => `log:${data.occurrence.id}`);
+	const undoAt = (change: PlaceUndo, closed: string) => undoHere(ANSWERS, { change: JSON.stringify(change) }, closed);
+	onMount(() =>
+		answerHere(ANSWERS, async ({ change }) => {
+			// The whole correction was taken back on the server (offerUndo): this page shows that log.
+			if (!change) {
+				dropAutosave();
+				await refreshAll();
+				onagain();
+				return true;
+			}
+			const u = JSON.parse(change) as PlaceUndo;
+			const now = places[u.place];
+			if (stage === 'read') return false;
+			if (!now || !items.some((it) => placeKey(it) === u.place)) return 'This log has another Task there now.';
+			if ('field' in u) setByHand(now, u.field, u.was);
+			// Back already, by the Undo of the whole correction.
+			else if (now.sets.length < u.rows) now.sets.push(u.row);
+			at = null;
+			return true;
+		})
+	);
 	function tickAll() {
 		for (const [i, it] of items.entries()) {
 			const ids = it.task?.metrics.filter((m) => m.repeats).map((m) => m.id) ?? [];
@@ -964,7 +1037,7 @@
 			bases = [was.rev, revOf(JSON.parse(was.payload) as LogContent)];
 			primed = false;
 			return true;
-		}, ...undo.replay));
+		}, ...undo.replay, { here: ANSWERS, fields: {}, none: true }));
 	}
 
 	/**
@@ -1017,7 +1090,7 @@
 	 * server), so with only unticked steps left there is nothing to fill and it isn't offered.
 	 */
 	const fillable = (it: Item, i: number) => !isYesNo(it) && !it.saved.length && !log[i]?.sets.some((x) => x.done) && !log[i]?.tick;
-	const canRepeat = $derived(isOpen && items.some((it, i) => it.previous.length && (!started || fillable(it, i))));
+	const canRepeat = $derived(isOpen && (started ? items.some((it, i) => it.previous.length && fillable(it, i)) : data.canRepeat));
 
 	const dateLabel = $derived(
 		new Date(data.occurrence.date + 'T12:00:00').toLocaleDateString(undefined, {
@@ -1069,7 +1142,7 @@
 			const t = it.task;
 			if (s?.taskId && !s.fillRule) g.replace = nameOf(s.taskId) ?? null;
 			if (s && t && (inRows(it) || s.sets)) {
-				const n = inRows(it) ? log[g.at[0]].sets.length : s.sets!;
+				const n = s.sets ?? log[g.at[0]].sets.length;
 				const w = inRows(it) || !it.kids ? { one: t.rowOne, many: t.rowMany } : roundWords(t);
 				g.numbers.push({ id: '', label: cap(w.many), text: `${n} ${n === 1 ? w.one : w.many}`, kind: 'count' });
 			}
@@ -1097,7 +1170,7 @@
 	 * Change the plan or a Task, say so, and take it back exactly. `local` is what it does to this log. `pick`: today's pick
 	 * this change took away, put back before the plan goes back (true) and taken away again if that fails (false).
 	 */
-	async function edit(url: string, set: object, was: object, words: string, local?: (back: boolean) => void, pick?: (back: boolean) => Promise<boolean>) {
+	async function edit(url: `/api/${string}`, set: object, was: object, words: string, local?: (back: boolean) => void, pick?: (back: boolean) => Promise<boolean>) {
 		const a = await patch(url, set, was);
 		if (!a) return void showError(NO_ANSWER, () => void edit(url, set, was, words, local, pick));
 		if (!a.ok) {
@@ -1106,7 +1179,7 @@
 		}
 		local?.(false);
 		await refreshAll();
-		showToast(words, async () => {
+		const undo = async () => {
 			// A finished log refuses the pick and keeps its Tasks as logged: the plan still goes back.
 			const picked = await pick?.(true);
 			const b = await patch(url, was, set);
@@ -1115,7 +1188,9 @@
 			if (!b.ok) return b.why || false;
 			if (mounted) local?.(true);
 			return true;
-		});
+		};
+		// With today's pick to put back first it is more than one step in order, which only this page can do.
+		showToast(words, pick ? undo : keptUndo(undo, { api: url, body: { set: was, was: set }, method: 'PATCH' }));
 	}
 	const editPlan = (next: Plan, words: string, local?: (back: boolean) => void, pick?: (back: boolean) => Promise<boolean>) =>
 		edit(`/api/habits/${data.habitId}`, { variants: next }, { variants: data.plan }, words, local, pick);
@@ -1219,7 +1294,7 @@
 		// What was still to do here, for a Task swapped in that has no last time of its own.
 		const was = it.task;
 		if (was) carried = { ...carried, [it.slotId]: { id: was.id, from: was.name, fields: was.metrics.filter((m) => m.repeats), rows: (places[placeKey(it)]?.sets ?? []).filter((x) => !x.done).map((x) => ({ ...x.values })) } };
-		const url = `/log/${data.occurrence.id}?/swap`;
+		const url: `/${string}` = `/log/${data.occurrence.id}?/swap`;
 		const label = data.habitName;
 		const a = await save(task ? url : `/log/${data.occurrence.id}?/reroll`, task ? [['slot', it.slotId], ['task', task]] : [['slot', it.slotId]], label);
 		if (a.kind === 'refused') return void showError(a.why);
@@ -1228,7 +1303,7 @@
 		// ticked first as a swap does.
 		const back = was?.id ?? (it.open ? '' : null);
 		const undo = back !== null
-			? async () => {
+			? keptUndo(async () => {
 					if (mounted) {
 						const first = await saveFirst();
 						if (first.kind === 'refused') return `${first.why} Nothing was swapped.`;
@@ -1241,7 +1316,7 @@
 						at = null;
 					}
 					return true;
-				}
+				}, { action: url, fields: { slot: it.slotId, task: back } })
 			: undefined;
 		// A Task swapped into a fixed Slot can stay there, from now on. Offline, Keep says it isn't saved, with Retry.
 		const keep = task && how === 'swap' && keepable(it.slotId) ? { label: 'Keep in the plan', run: () => keepInPlan(it.slotId, task) } : undefined;
@@ -1403,13 +1478,20 @@
 			if (i < 0 || !log[i]) return;
 			const now = log[i].summary[f.metricId];
 			const quiet = correcting && saveTimer === undefined && onTheWay === undefined;
-			const next = typeof now === 'number' && !isPrefill(i, f.metricId) && !quiet ? Math.max(0, Math.round((now + f.added) * 1000) / 1000) : f.value;
+			const mine = typeof now === 'number' && !isPrefill(i, f.metricId) && !quiet;
+			// An Undo that leaves the server nothing leaves this box empty: 0 minutes would be a log of their own.
+			const next = mine ? Math.max(0, Math.round((now + f.added) * 1000) / 1000) || (f.value ? 0 : null) : f.added < 0 && !f.value ? null : f.value;
 			// Each part's minutes come the same way: onto the parts picked here, or as the server has them.
-			const field = f.parts && Object.keys(f.addedParts ?? {}).length ? items[i].task?.metrics.find((x) => x.id === f.parts!.metricId) : undefined;
-			if (next === now && !field) return;
+			// Minutes taken off leave no part with more than what is left, whichever part they went to since.
+			const field = f.parts && (Object.keys(f.addedParts ?? {}).length || f.added < 0) ? items[i].task?.metrics.find((x) => x.id === f.parts!.metricId) : undefined;
+			if ((next ?? null) === (now ?? null) && !field) return;
+			if (next === null && isPrefill(i, f.metricId)) return;
 			mirrored = quiet;
-			if (field) setParts(i, field, quiet ? f.parts!.split : addParts(partsHere(i, field), f.addedParts!));
-			if (next !== now) setOnce(i, f.metricId, next);
+			if (field) {
+				const parts = quiet ? f.parts!.split : addParts(partsHere(i, field), f.addedParts ?? {});
+				setParts(i, field, f.added < 0 && typeof next === 'number' ? fitParts(parts, next) : parts);
+			}
+			if ((next ?? null) !== (now ?? null)) setOnce(i, f.metricId, next);
 		};
 		addEventListener(LOGGED_EVENT, heard);
 		return () => removeEventListener(LOGGED_EVENT, heard);
@@ -1426,19 +1508,14 @@
 	function addAmount(i: number, m: Metric, unit: string, form: HTMLFormElement) {
 		const box = form.elements.namedItem('add') as HTMLInputElement;
 		const time = readerFor(unit, units());
-		const n = time ? (time(box.value) ?? NaN) : Number(box.value.trim().replace(',', '.').replace(/^[−–]/, '-'));
+		const n = time ? (time(box.value) ?? NaN) : readNumber(box.value);
 		if (!box.value.trim() || !Number.isFinite(n)) return void (said = time ? `Type a time to add to ${m.name}, such as 12:30.` : `Type a number to add to ${m.name}.`);
 		const was = log[i].summary[m.id] as number;
 		const now = Math.round((was + n) * 1000) / 1000;
 		setOnce(i, m.id, m.type === 'number' ? now : Math.max(0, now));
 		box.value = '';
-		const key = placeKey(items[i]);
 		const u = unit ? ` ${unit}` : '';
-		showToast(`Added ${n}${u} to ${m.name}: ${log[i].summary[m.id]}${u} now.`, () => {
-			if (!mounted) return 'Open the log to take it back.';
-			const at = places[key];
-			if (at) setByHand(at, m.id, was);
-		});
+		showToast(`Added ${n}${u} to ${m.name}: ${log[i].summary[m.id]}${u} now.`, undoAt({ place: placeKey(items[i]), field: m.id, was }, 'Open the log to take it back.'));
 	}
 
 	const prevSummary = (i: number) => items[i].previous.find(isSummary) ?? {};
@@ -1560,7 +1637,7 @@
 				<!-- Only once something was logged in it earlier that day: a first log just types its number. -->
 				{#if m.sameDay === 'add' && stage !== 'read' && typeof (it.saved.find(isSummary) ?? {})[m.id] === 'number' && typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id)}
 					<form class="l-cluster" onsubmit={(e) => (e.preventDefault(), addAmount(i, m, unit, e.currentTarget))}>
-						<label class="meta" for="add-{i}-{m.id}">So far {num(log[i].summary[m.id])} {unit || m.name.toLowerCase()}. Add</label>
+						<label class="meta" for="add-{i}-{m.id}">So far {num(log[i].summary[m.id])} {unitFor(Number(log[i].summary[m.id]), unit || m.name.toLowerCase())}. Add</label>
 						<input id="add-{i}-{m.id}" name="add" class="w-num num" inputmode={readerFor(unit, units()) ? 'text' : 'decimal'} autocomplete="off" enterkeyhint="done" />
 						<button type="submit" class="quiet" aria-label="Add to {m.name} for {it.task?.name}">Add</button>
 					</form>
@@ -1575,8 +1652,9 @@
 					<Timer
 						bind:value={() => log[i].summary[m.id] as number | null, (v) => setOnce(i, m.id, v)}
 						replace={isPrefill(i, m.id)}
-						target={targetAt(it, m.id) ?? null}
-						storageKey="timer:{data.occurrence.id}:{m.id}"
+						target={targetMinutes(it, m)}
+						perMinute={perMinute(m)}
+						storageKey={clockKey(data.occurrence.id, m.id)}
 						settingsKey="timer-settings:{m.id}"
 						name="{m.name} for {it.task?.name}"
 						onstop={() => retireHint('log-timer')}
@@ -1887,8 +1965,10 @@
 		action="?/save"
 		class="lg-form"
 		bind:this={finishForm}
-		use:enhance={async ({ cancel }) => {
+		use:enhance={async ({ cancel, controller, formData }) => {
 			problem = '';
+			// A timer still running gives its time to the log it is in.
+			if (stopClocks()) formData.set('payload', payload(true));
 			// A box holding text that can't be read ("1o", "-3") holds no number: Finish waits until it is fixed or cleared.
 			const unread = document.querySelector<HTMLInputElement>('input.num[aria-invalid="true"]');
 			if (unread) {
@@ -1908,22 +1988,20 @@
 			endRest();
 			dropAutosave();
 			// Offline, or behind what still waits from offline (a swap): it waits too, so it comes after.
-			if (!reachable() || !(await sendAhead(saveUrl(), []))) {
-				cancel();
-				enqueue(saveUrl(), [['payload', payload(true, true)]], data.habitName);
+			const fields: [string, string][] = [['payload', payload(true, true)]];
+			const later = () => {
 				clearDraft();
 				showToast(`Logged ${data.habitName}. It will sync when you're back online.`);
 				goto(data.back);
-				return;
+			};
+			if (!reachable() || !(await sendAhead(saveUrl(), []))) {
+				cancel();
+				enqueue(saveUrl(), fields, data.habitName);
+				return later();
 			}
+			const sent = trip({ url: saveUrl(), fields, label: data.habitName }, controller, later);
 			return async ({ result, update }) => {
-				if (result.type === 'error' && isOffline(result.error)) {
-					enqueue(saveUrl(), [['payload', payload(true, true)]], data.habitName);
-					clearDraft();
-					showToast(`Logged ${data.habitName}. It will sync when you're back online.`);
-					goto(data.back);
-					return;
-				}
+				if (!sent.answered(result)) return;
 				if (result.type === 'failure' && result.data?.stale) return changedElsewhere(result.data.stale, 'finish');
 				if (result.type === 'redirect' || result.type === 'success') {
 					clearDraft();
@@ -1984,6 +2062,15 @@
 	}
 	.lg-part-rest {
 		padding-inline: var(--space-inline);
+	}
+	/* At 200% text on a phone each part's box goes under its name. */
+	@media (max-width: 18rem) {
+		.lg-parts {
+			grid-template-columns: minmax(0, 1fr);
+		}
+		.lg-part-rest {
+			padding-inline: 0;
+		}
 	}
 	/* One column: the blocks stack by their margins, as before PageFrame's grid. */
 	.lg-cols {

@@ -1,12 +1,12 @@
 // The sync engine: one database in one group. Out: what was recorded is stamped, sealed into a segment
 // and put in the store. In: each segment of the other devices is merged in one transaction. It keeps
 // nothing in memory between calls, so a crash at any point is made good by the next one.
-import { parseHlc, receive, type ClockState } from './hlc';
+import { EPOCH, formatHlc, parseHlc, receive, type ClockState } from './hlc';
 import { Invalid, merge } from './kernel';
 import { createRows, type Rows } from './rows';
 import { stamp } from './stamper';
-import type { Tables } from './tables';
-import { TUNING, type Capture, type Change, type Held, type Segment, type SqlValue, type SyncDb, type SyncLog, type SyncTuning } from './types';
+import { q, type Tables } from './tables';
+import { TUNING, type Capture, type Change, type Deriver, type Held, type News, type Segment, type SqlValue, type SyncDb, type SyncLog, type SyncTuning } from './types';
 
 /** Who this database is in its group. */
 interface Self {
@@ -23,12 +23,33 @@ export interface PullReport {
 const readSelf = (db: SyncDb) => JSON.parse(db.all<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'self'")[0].value) as Self;
 const saveSelf = (db: SyncDb, self: Self) => db.run("INSERT INTO sync_meta (key, value) VALUES ('self', ?) ON CONFLICT DO UPDATE SET value = excluded.value", [JSON.stringify(self)]);
 
+const newDevice = () => crypto.randomUUID().replaceAll('-', '');
+
 /** Gives an installed database its device id and starts recording. What it already holds is where every member starts from. */
-export function begin(db: SyncDb, who: { device: string; group: string }) {
+export function begin(db: SyncDb, tables: Tables, who: { device: string; group: string }) {
 	db.transaction(() => {
+		for (const { name, spec } of tables.values()) if (spec.clock) db.run(`UPDATE ${q(name)} SET ${q(spec.clock)} = ? WHERE ${q(spec.clock)} IS NULL`, [EPOCH]);
 		saveSelf(db, { ...who, clock: { ms: 0, ctr: 0 }, lastSeq: 0 });
 		db.run('UPDATE sync_ctl SET capture = 1');
 	});
+}
+
+/**
+ * Has an installed database start from what its group shares, and starts recording. `put` replaces what this one
+ * shared until then, so the caller keeps a copy of it first. Resolves to why nothing could be read, if so: then
+ * nothing changed.
+ */
+export async function join(p: Pick<EngineParts, 'db' | 'capture' | 'log' | 'schema' | 'clock' | 'tuning'>, who: { device: string; group: string }, put: (bytes: Uint8Array) => void): Promise<'joined' | 'none' | Held['why']> {
+	const got = await p.log.snapshot(p.schema);
+	if (typeof got === 'string') return got;
+	const seen = parseHlc(got.hlcTo)!;
+	if (seen.ms - p.clock() > (p.tuning ?? TUNING).maxFutureMs) return 'future';
+	p.db.transaction(() => {
+		p.capture.uncaptured(() => put(got.bytes));
+		saveSelf(p.db, { ...who, clock: receive({ ms: 0, ctr: 0 }, seen, p.clock()), lastSeq: 0 });
+		p.db.run('UPDATE sync_ctl SET capture = 1');
+	});
+	return 'joined';
 }
 
 export interface EngineParts {
@@ -42,10 +63,12 @@ export interface EngineParts {
 	schema: number;
 	/** The wall clock, in ms. */
 	clock: () => number;
-	/** Works out what follows from rows that changed (a day's status, a group's day), after each merge and in its transaction. */
-	derive?: (rows: { table: string; key: SqlValue[] }[]) => void;
+	/** Works out what follows from rows that changed here or came in (a day's status, a group's day). */
+	derive?: Deriver;
 	/** Ids for rows that have none of their own to share. */
 	newId?: () => string;
+	/** An id for this device: 32 hex digits. */
+	newDevice?: () => string;
 	tuning?: SyncTuning;
 }
 
@@ -54,11 +77,52 @@ export function createEngine(p: EngineParts) {
 	const tuning = p.tuning ?? TUNING;
 	const makeRows = () => createRows(db, tables, p.accountId, p.newId ?? (() => crypto.randomUUID()));
 
+	/**
+	 * A file under this device's id that it didn't write: this database is a copy of another that is still in use,
+	 * or an older one that was put back. It goes on under a new id, so the two never number their files alike, and
+	 * reads the files of the old one like any other device's: nothing that was sent is lost to it. What it had
+	 * stamped by then keeps its clocks, since a copy that sends the same change says the same.
+	 */
+	async function ownId() {
+		const { device } = readSelf(db);
+		if ((await log.of(device)).every((f) => isApplied(f.device, f.seq, f.hash8))) return;
+		db.transaction(() => saveSelf(db, { ...readSelf(db), device: (p.newDevice ?? newDevice)(), lastSeq: 0 }));
+	}
+
 	/** Stamps what was recorded, inside an uncaptured transaction. */
-	function stampInto(rows: Rows, self: Self) {
+	function stampInto(rows: Rows, self: Self): Change[] {
 		const s = stamp({ db, tables, rows, clock: self.clock, device: self.device });
 		for (const c of s.changes) db.run('INSERT INTO sync_ready (rec) VALUES (?)', [JSON.stringify(c)]);
 		self.clock = s.clock;
+		return s.changes;
+	}
+
+	/** Stamps what a person did here. Returns it as news for the app to work with. */
+	function stampOwn(rows: Rows, self: Self): News[] {
+		const own = db
+			.all<{ tbl: string; pk: string; before: string | null }>('SELECT tbl, pk, before, min(n) FROM sync_log WHERE worked = 0 GROUP BY tbl, pk ORDER BY min(n)')
+			.filter((l) => tables.has(l.tbl));
+		if (own.length) capture.said(() => p.derive?.complete?.(own.map((l) => ({ table: l.tbl, key: JSON.parse(l.pk) as SqlValue[] }))));
+		const was = new Map(own.map((l) => [l.tbl + l.pk, l.before && (JSON.parse(l.before) as News['was'])]));
+		const cellsOfAll = (c: Change) => Object.keys(c.cells ?? Object.fromEntries(tables.get(c.table)!.cells));
+		return stampInto(rows, self).map((c) => ({ table: c.table, key: c.key, cells: cellsOfAll(c), ident: c.ident ?? {}, was: was.get(c.table + JSON.stringify(c.key)) || null }));
+	}
+
+	/**
+	 * Has the app work out what follows from this device's own changes and from those that came in. Both, so
+	 * that every device works the same rows out from the same data, whoever changed them.
+	 */
+	function workOut(rows: Rows, own: News[], self: Self) {
+		if (!p.derive) return;
+		const news = [...rows.touched(), ...own];
+		if (!news.length) return;
+		const scopes = p.derive.scope(news);
+		if (!scopes.length) return;
+		const again = makeRows();
+		for (const s of scopes) again.restate(s);
+		capture.workedOut(() => p.derive!.run(scopes));
+		// Nothing in it is news: this puts what people said on record beside it.
+		stampInto(makeRows(), self);
 	}
 
 	/** The next changes to go out together, up to what one segment holds. */
@@ -83,29 +147,52 @@ export function createEngine(p: EngineParts) {
 		}
 	}
 
+	/** Stamps everything there is to stamp. */
+	function settle(self: Self) {
+		const rows = makeRows();
+		workOut(rows, stampOwn(rows, self), self);
+		saveSelf(db, self);
+	}
+
 	async function publish(): Promise<number> {
 		await flush();
-		capture.uncaptured(() => {
-			const self = readSelf(db);
-			stampInto(makeRows(), self);
-			saveSelf(db, self);
-		});
+		await ownId();
+		capture.uncaptured(() => settle(readSelf(db)));
 		let sent = 0;
 		for (let batch = next(); batch.changes.length; batch = next()) {
-			const seq = readSelf(db).lastSeq + 1;
-			const sealed = await log.seal(seq, schema, batch.changes);
+			const { device, lastSeq } = readSelf(db);
+			const seq = lastSeq + 1;
+			const sealed = await log.seal({ device, seq }, schema, batch.changes);
 			// From here the segment exists: if putting it fails, the same bytes go out next time.
 			db.transaction(() => {
 				db.run('INSERT INTO sync_outbox (seq, name, bytes) VALUES (?, ?, ?)', [seq, sealed.name, sealed.bytes]);
 				db.run('DELETE FROM sync_ready WHERE n <= ?', [batch.through]);
-				const self = readSelf(db);
-				markApplied(self.device, seq, sealed.hash8);
-				saveSelf(db, { ...self, lastSeq: seq });
+				markApplied(device, seq, sealed.hash8);
+				saveSelf(db, { ...readSelf(db), lastSeq: seq });
 			});
 			await flush();
 			sent += batch.changes.length;
 		}
 		return sent;
+	}
+
+	/**
+	 * Puts everything this device shares in the store, for a new device to start from. Only once all of it has
+	 * been sent: with a change that is lost with this device, the new one would hold what nobody else ever gets.
+	 */
+	async function putSnapshot(take: () => Uint8Array) {
+		for (;;) {
+			await publish();
+			const at = capture.uncaptured(() => {
+				const self = readSelf(db);
+				settle(self);
+				return next().changes.length ? null : { self, bytes: take() };
+			});
+			// Someone edited while the last ones went out.
+			if (!at) continue;
+			const { device, clock, lastSeq } = at.self;
+			return log.putSnapshot({ device, seq: lastSeq }, { schema, hlcTo: formatHlc(clock, device), bytes: at.bytes });
+		}
 	}
 
 	const markApplied = (device: string, seq: number, hash8: string) => db.run('INSERT INTO sync_applied (device, seq, hash8) VALUES (?, ?, ?)', [device, seq, hash8]);
@@ -118,9 +205,9 @@ export function createEngine(p: EngineParts) {
 			db.run('PRAGMA defer_foreign_keys = ON');
 			const self = readSelf(db);
 			const rows = makeRows();
-			stampInto(rows, self);
+			const own = stampOwn(rows, self);
 			merge(tables, rows, s.changes, s.schema < schema);
-			p.derive?.(rows.touched());
+			workOut(rows, own, self);
 			markApplied(s.device, s.seq, s.hash8);
 			saveSelf(db, { ...self, clock: receive(self.clock, parseHlc(s.hlcTo)!, p.clock()) });
 		});
@@ -128,7 +215,8 @@ export function createEngine(p: EngineParts) {
 
 	async function pull(): Promise<PullReport> {
 		const report: PullReport = { applied: 0, held: [] };
-		for await (const s of log.pull(schema, isApplied)) {
+		await ownId();
+		for await (const s of log.pull(readSelf(db).device, schema, isApplied)) {
 			if (s.kind === 'held') {
 				report.held.push(s);
 				continue;
@@ -150,8 +238,8 @@ export function createEngine(p: EngineParts) {
 
 	/** One at a time, in the order asked for: a publish and a pull never cross. */
 	let last: Promise<unknown> = Promise.resolve();
-	const inTurn = <T>(fn: () => Promise<T>) => () => {
-		const run = last.then(fn, fn);
+	const inTurn = <A extends unknown[], T>(fn: (...args: A) => Promise<T>) => (...args: A) => {
+		const run = last.then(() => fn(...args));
 		last = run.catch(() => {});
 		return run;
 	};
@@ -159,7 +247,9 @@ export function createEngine(p: EngineParts) {
 		/** Sends what changed here since the last time. Resolves to how many changes went out. */
 		publish: inTurn(publish),
 		/** Merges what the other devices sent. */
-		pull: inTurn(pull)
+		pull: inTurn(pull),
+		/** Puts a snapshot of what this device shares in the store, for `join`. `take` reads it from the database. */
+		putSnapshot: inTurn(putSnapshot)
 	};
 }
 export type Engine = ReturnType<typeof createEngine>;

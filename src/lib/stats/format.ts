@@ -63,7 +63,7 @@ export function value(v: number | null | undefined, unit: string, kind: ValueKin
 	if (!unit) return n;
 	if (v === 1 && ['times', 'sets', 'slips', 'days', 'logs'].includes(unit)) unit = unit.slice(0, -1);
 	if (TRAILING.has(unit)) return `${n}${unit}`;
-	if (isSymbol(unit)) return v < 0 ? `−${unit}${n.replace('-', '')}` : `${unit}${n}`;
+	if (isSymbol(unit)) return opts.short ? (v < 0 ? `−${unit}${n.replace('-', '')}` : `${unit}${n}`) : money(v, unit);
 	return `${n} ${unit}`;
 }
 
@@ -115,7 +115,8 @@ export function niceTicks(min: number, max: number, count = 4): number[] {
 	return out;
 }
 
-export const seriesColor = (i: number, key: string) => (key === 'other' ? 'var(--ink-muted)' : `var(--series-${(i % 8) + 1})`);
+/** A series' colour in a chart of `of` of them. One alone is told apart from nothing, so it takes the theme's accent, as a sparkline does. */
+export const seriesColor = (i: number, key: string, of = 2) => (key === 'other' ? 'var(--ink-muted)' : of === 1 ? 'var(--accent)' : `var(--series-${(i % 8) + 1})`);
 
 /** One of five steps of the amount ramp, 0 for nothing. */
 export function step(v: number | null, max: number): number {

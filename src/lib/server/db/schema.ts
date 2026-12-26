@@ -1,6 +1,7 @@
 // Database schema. Terms follow the vocabulary doc:
 // Habit > Variant > Slot > Task (from the Library) > Metric,
 // Schedule -> Occurrence -> Log -> Entry, and Slips for break habits.
+import { randomUUID } from 'node:crypto';
 import { sqliteTable, text, integer, real, primaryKey, index, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Level, StreakRule } from '../../engine/streak';
 import type { Limit } from '../../engine/limit';
@@ -9,6 +10,7 @@ import type { Progression } from '../../engine/progression';
 import type { EarlierSchedule } from '../../engine/unlogged';
 import type { EarlierParent } from '../../engine/tree';
 import type { EarlierArea } from '../../engine/dated';
+import type { Away } from '../../engine/pause';
 import type { ShareForm } from '../../share';
 import { SAME_DAY, SCORINGS } from '../../engine/scoring';
 import type { ChoiceOption, EarlierScores, Scores } from '../../options';
@@ -375,6 +377,8 @@ export const habit = sqliteTable('habit', {
 	 * in up to its `until` (see engine/dated.ts), as an Area change applies from that day on.
 	 */
 	earlierAreas: text('earlier_areas', { mode: 'json' }).$type<EarlierArea[]>(),
+	/** The days it was in the archive, oldest first: nothing was due then (see engine/pause.ts). */
+	away: text('away', { mode: 'json' }).$type<Away[]>(),
 	/** What the Share page last sent (its name, description and questions), so the next version starts from it. */
 	shared: text('shared', { mode: 'json' }).$type<ShareForm>(),
 	/** Kept from keys without private access (core/private.ts): to them it, what is inside it and its logs aren't there. */
@@ -736,9 +740,13 @@ export const event = sqliteTable(
 		/** app, key, link, mcp, reminder or import. */
 		source: text('source').notNull(),
 		tokenId: text('token_id'),
-		data: text('data', { mode: 'json' }).notNull().$type<Record<string, unknown>>()
+		data: text('data', { mode: 'json' }).notNull().$type<Record<string, unknown>>(),
+		/** What names it on every device: `seq` counts up on each. */
+		uid: text('uid').$defaultFn(() => randomUUID()),
+		/** When it was, among those of other devices (src/lib/sync/hlc.ts). Null until this device has sent it, and where nothing syncs. */
+		hlc: text('hlc')
 	},
-	(t) => [index('event_account_seq').on(t.accountId, t.seq)]
+	(t) => [index('event_account_seq').on(t.accountId, t.seq), uniqueIndex('event_account_uid').on(t.accountId, t.uid), index('event_habit_date').on(t.habitId, t.date)]
 );
 
 // ---------- Bulk editing ----------

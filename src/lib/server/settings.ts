@@ -9,6 +9,7 @@ import { MAX_PINS, quickLogs } from '#lib/settings/lines.ts';
 import { PLAIN_TASK_TYPES, type TaskType } from '#lib/task-types.ts';
 import { DEFAULT_WEIGHTS, groupTable, readGroupings, starterGroupings, type Grouping, type GroupTable, type Weights } from '#lib/groupings.ts';
 import { readKinds, STARTER_KINDS, TIME, unitTable, type UnitKind, type UnitTable } from '#lib/units.ts';
+import { readStats } from '#lib/stats/model.ts';
 import { readViews, type ViewSettings } from '#lib/views.ts';
 import type { Scheme } from '#lib/themes/model.ts';
 import { wellFormed, type CustomTheme } from '#lib/themes/custom.ts';
@@ -90,12 +91,20 @@ function newViews(): ViewSettings {
 /** Lines every new habit shows. Before it was per line there was one switch for all of them. */
 export const getNewLines = (s: Settings): Partial<Record<Kind, string[]>> => s.newLines ?? (s.showAllSections ? structuredClone(LINES_FOR) as unknown as Record<Kind, string[]> : {});
 
-export function getSettings(accountId: string): Settings {
-	const row = db.select().from(settings).where(eq(settings.accountId, accountId)).get();
-	const s: Settings = { ...defaults, ...((row?.data as Partial<Settings>) ?? {}) };
+export const getSettings = (accountId: string): Settings => settingsOf(db.select().from(settings).where(eq(settings.accountId, accountId)).get()?.data);
+
+/** What is stored, as settings. */
+function settingsOf(data: unknown): Settings {
+	const s: Settings = { ...defaults, ...((data as Partial<Settings>) ?? {}) };
 	// Themes of your own that every part can read: one in another shape (an export written by hand) is left out.
 	if (s.themes != null) s.themes = Array.isArray(s.themes) ? s.themes.filter(wellFormed) : [];
 	return s;
+}
+
+/** What is stored, with all the app fills in where nothing is: views and Stats too, which are read on their own. */
+export function wholeSettings(data: unknown): Settings {
+	const s = settingsOf(data);
+	return { ...s, views: readViews(s.views, { groupByArea: s.groupByArea }), stats: readStats(s.stats) };
 }
 
 export function saveSettings(accountId: string, next: Partial<Settings>) {

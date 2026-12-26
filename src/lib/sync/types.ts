@@ -27,11 +27,16 @@ export type Cells = Record<string, unknown>;
 export interface Change {
 	hlc: Hlc;
 	table: string;
-	/** ins: the row with every cell. upd: the cells that changed. del: the row was deleted. */
-	op: 'ins' | 'upd' | 'del';
+	/**
+	 * ins: a new row, with every cell. upd: the cells that changed. del: the row was deleted. back: a deleted
+	 * row was put back; it comes as it is now, with what other devices changed on it since.
+	 */
+	op: 'ins' | 'upd' | 'del' | 'back';
 	/** The row's key, without the account. */
 	key: SqlValue[];
 	cells?: Cells;
+	/** On a del: the row's time in the trash was up. It stays gone unless someone takes it out of the trash. */
+	final?: true;
 	/** For rows a device works out itself: what a device without the row needs to make it. */
 	ident?: Record<string, SqlValue>;
 }
@@ -40,8 +45,43 @@ export interface Change {
 export interface Capture {
 	/** Makes the engine's tables and the triggers, replacing any triggers there were. Nothing is recorded until sync begins. */
 	install(): void;
-	/** Runs writes that are not the user's (merges, derived rows, migrations) without recording them, in one transaction. */
+	/** Runs writes that are not the user's (merges, migrations) without recording them, in one transaction. */
 	uncaptured<T>(fn: () => T): T;
+	/** Runs writes the app works out from the rest (a day judged missed), in one transaction. They are never sent, and what a person said stays on record beside them. */
+	workedOut<T>(fn: () => T): T;
+	/** Runs writes as the user's, in one transaction. */
+	said<T>(fn: () => T): T;
+}
+
+/** A row that changed, for the app to work out what follows from it. */
+export interface News {
+	table: string;
+	key: SqlValue[];
+	/** Its cells that changed. */
+	cells: string[];
+	/** Of a row each device works out itself: which one it is, also when it isn't there. */
+	ident: Record<string, SqlValue>;
+	/** The columns its table held before; null where it had no such row. */
+	was: Record<string, SqlValue> | null;
+}
+
+/** Rows of `table` that belong to one row of another: `col` points at `id`. */
+export interface Scope {
+	table: string;
+	col: string;
+	id: string;
+	/** Which of them, by their ident. */
+	only(ident: Record<string, SqlValue>): boolean;
+}
+
+/** What the app works out itself. Run inside the engine's transactions; the same data has to give the same result on every device. */
+export interface Deriver<S extends Scope = Scope> {
+	/** Rows that a person changed here, before they are sent: fills in what has to go with them. Its writes count as the person's. */
+	complete?(rows: Pick<News, 'table' | 'key'>[]): void;
+	/** What to work out again after this news. The rows in it are put back to what people said. */
+	scope(news: News[]): S[];
+	/** Works it out. */
+	run(scopes: S[]): void;
 }
 
 /** Where files are kept. Every name has one writer, the device in it, and a written file never changes. */
@@ -84,21 +124,36 @@ export interface Held {
 	why: 'unavailable' | 'damaged' | 'newer' | 'future';
 }
 
+/** Everything a device shared at one time, as bytes only the database side can read. */
+export interface Snapshot {
+	/** The writer's newest migration. */
+	schema: number;
+	/** The writer's clock then: no change in it is later. */
+	hlcTo: Hlc;
+	bytes: Uint8Array;
+}
+
 /** The files of a group, over any store. Knows names and formats, never the database. */
 export interface SyncLog {
 	/** Makes a segment's name and bytes. Sealed once per seq: sealing again would give other bytes. */
-	seal(seq: number, schema: number, changes: Change[]): Promise<{ name: string; hash8: string; bytes: Uint8Array }>;
+	seal(by: { device: string; seq: number }, schema: number, changes: Change[]): Promise<{ name: string; hash8: string; bytes: Uint8Array }>;
 	put(name: string, bytes: Uint8Array): Promise<void>;
-	/** Every segment of the other devices that `applied` doesn't know, by device and seq. A held one never holds up another. */
-	pull(schema: number, applied: (device: string, seq: number, hash8: string) => boolean): AsyncIterable<Segment | Held>;
+	/** The segments there are under one device's id, whether they can be read or not. */
+	of(device: string): Promise<{ device: string; seq: number; hash8: string }[]>;
+	/** Every segment of devices other than `self` that `applied` doesn't know, by device and seq. A held one never holds up another. */
+	pull(self: string, schema: number, applied: (device: string, seq: number, hash8: string) => boolean): AsyncIterable<Segment | Held>;
+	/** Puts a snapshot in parts, and last the file that names them, so whoever sees that one can wait for the rest. */
+	putSnapshot(by: { device: string; seq: number }, snapshot: Snapshot): Promise<void>;
+	/** The latest snapshot there is, or why there is none to read. */
+	snapshot(schema: number): Promise<Snapshot | Held['why'] | 'none'>;
 }
 
 export interface SyncTuning {
 	/** A file stamped further ahead of this device's clock than this waits until it isn't. */
 	maxFutureMs: number;
 	limits: {
-		/** What a writer puts in one segment. Below what a reader takes. */
-		write: { changes: number; plainBytes: number };
+		/** What a writer puts in one segment, and in one part of a snapshot. Below what a reader takes. */
+		write: { changes: number; plainBytes: number; partBytes: number };
 		read: { changes: number; plainBytes: number; storedBytes: number };
 	};
 }
@@ -106,7 +161,7 @@ const MiB = 2 ** 20;
 export const TUNING: SyncTuning = {
 	maxFutureMs: 5 * 60_000,
 	limits: {
-		write: { changes: 5_000, plainBytes: 4 * MiB },
+		write: { changes: 5_000, plainBytes: 4 * MiB, partBytes: 12 * MiB },
 		read: { changes: 10_000, plainBytes: 64 * MiB, storedBytes: 16 * MiB }
 	}
 };

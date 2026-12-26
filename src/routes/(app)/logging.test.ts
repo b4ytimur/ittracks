@@ -167,8 +167,8 @@ describe('Clear the log', () => {
 		const cleared = await post('clear', { occurrence: done.id });
 		expect(rowOn(r.habitId, today)?.status).toBe('due');
 		expect(db.select().from(entry).where(eq(entry.occurrenceId, done.id)).all()).toEqual([]);
-		const { snapshot, after } = cleared!.cleared as { snapshot: string; after: string };
-		await post('restore', { snapshot, after });
+		const { copy } = cleared!.cleared as { copy: string };
+		await post('restore', { copy });
 		const back = rowOn(r.habitId, today)!;
 		expect(back.status).toBe('done');
 		expect(db.select().from(entry).where(eq(entry.occurrenceId, back.id)).all().length).toBeGreaterThan(0);
@@ -182,10 +182,10 @@ describe('Clear the log', () => {
 		const cleared = await post('clear', { occurrence: rowOn(r.habitId, today)!.id });
 		await load(); // Today shows the cleared row again: nothing changes by that
 		runAction(appActor(me), 'log_value', { habit: r.habitId, value: 5 });
-		const { snapshot, after } = cleared!.cleared as { snapshot: string; after: string };
+		const { copy } = cleared!.cleared as { copy: string };
 		const values = () => db.select().from(entry).where(eq(entry.occurrenceId, rowOn(r.habitId, today)!.id)).all().map((e) => Object.values(e.values as Record<string, unknown>));
 		const now = values();
-		expect(await post('restore', { snapshot, after })).toMatchObject({ status: 400, data: { error: 'Not put back: the log changed since it was cleared.' } });
+		expect(await post('restore', { copy })).toMatchObject({ status: 400, data: { error: 'Not put back: the log changed since it was cleared.' } });
 		expect(values()).toEqual(now);
 	});
 });

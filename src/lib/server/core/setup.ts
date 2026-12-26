@@ -29,7 +29,7 @@ import { shareFile } from '../share';
 import { restoreSnapshot, withSnapshot } from '../snapshot';
 import { restoreTaskSnapshot, withTaskSnapshot } from '../task-snapshot';
 import { takePacks, undoPack, unitsWith, type PackUndo } from '../packs';
-import { getPacks, getTaskTypes, getUnits, getViews } from '../settings';
+import { getPacks, getSettings, getTaskTypes, getUnits, getViews } from '../settings';
 import { metricsFromType, PLAIN_TASK_TYPES } from '#lib/task-types.ts';
 import { changeViews } from '../views';
 import { DEFAULT_VIEW, emptyState, FEATURES, GROUPS, HABIT_LINES, LINES, ROWS, PAGE_LABEL, PAGES, SECTIONS, SORTS, STATS, TEMPLATES, WIDGETS, DONE_MODES, type ViewSettings } from '#lib/views.ts';
@@ -153,9 +153,9 @@ class Run {
 		return this.made.habits.get(r.trim()) ?? findHabit(this.actor, r).id;
 	}
 
-	#kept: Set<string> | undefined;
+	#kept: ReadonlySet<string> | undefined;
 	/** Tasks only private habits use, for a key without private access: as if they weren't there. */
-	get kept(): Set<string> {
+	get kept(): ReadonlySet<string> {
 		return (this.#kept ??= hiddenTasks(this.actor));
 	}
 
@@ -306,6 +306,7 @@ function resolveHabit(run: Run, raw: Obj, id: string | null): Obj {
 	f.startDate = day(f.startDate, run.today);
 	if (f.areaId !== undefined) f.areaId = run.area(f.areaId);
 	if (isObj(f.cue) && typeof f.cue.afterHabitId === 'string' && f.cue.afterHabitId) f.cue = { ...f.cue, afterHabitId: habitRef(f.cue.afterHabitId, before?.cue.afterHabitId) };
+	if (isObj(f.cue) && typeof f.cue.range === 'string' && f.cue.range && f.cue.range !== before?.cue.range) f.cue = { ...f.cue, range: partOfDay(run.accountId, f.cue.range) };
 	if (isObj(f.ifThen) && typeof f.ifThen.habitId === 'string' && f.ifThen.habitId) f.ifThen = { ...f.ifThen, habitId: habitRef(f.ifThen.habitId, before?.ifThen.habitId) };
 	if (isObj(f.limit)) f.limit = { taper: null, ...f.limit, start: day(f.limit.start, run.today) };
 	// Identity statements by id or by their words (a new statement is added).
@@ -315,6 +316,14 @@ function resolveHabit(run: Run, raw: Obj, id: string | null): Obj {
 	}
 	if (f.triggers !== undefined) f.triggers = options(f.triggers, before?.triggers ?? [], new Keys());
 	return f;
+}
+
+/** A part of the day by its name, as Settings has it: a habit in one that doesn't exist would be under no heading on Today. */
+function partOfDay(accountId: string, name: string): string {
+	const parts = getSettings(accountId).ranges.map((r) => r.name);
+	const hit = parts.find((p) => p === name) ?? parts.find((p) => low(p) === low(name));
+	if (hit) return hit;
+	throw invalid(`There is no part of the day “${name}”. ${parts.length ? `There are: ${parts.join(', ')}. Add` : 'None is set up yet: add'} it first with { op: "settings", set: { ranges: […] } }, or use cue.time.`);
 }
 
 /** A Task form with names and keys turned into ids (see setup_guide topic "task"). */
@@ -961,7 +970,7 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 	},
 	save_template: (run, c) => {
 		const id = run.habit(c.habit);
-		const file = shareFile(run.accountId, id, { name: c.name, description: c.description });
+		const file = shareFile(run.accountId, id, { name: c.name, description: c.description, seen: (h) => canSeeHabit(run.actor, h), seenTask: (t) => !run.kept.has(t) });
 		if (!file) throw new ActionError('not_found', `No habit “${c.habit}”.`);
 		const saved = saveTemplate(run.accountId, file);
 		run.undo.push({ k: 'saved', id: saved });
@@ -1262,7 +1271,8 @@ export function readSetup(actor: Actor, input: { ref: string; as?: 'form' | 'tem
 			if (!what) throw invalid('Name the habit: habit:<id or name>.');
 			const id = findHabit(actor, what).id;
 			if (input.as === 'template') {
-				const file = shareFile(accountId, id, { noHowTo: !actor.scopes.has('notes') });
+				const kept = hiddenTasks(actor);
+				const file = shareFile(accountId, id, { noHowTo: !actor.scopes.has('notes'), seen: (h) => canSeeHabit(actor, h), seenTask: (t) => !kept.has(t) });
 				if (!file) throw new ActionError('not_found', 'No such habit.');
 				return { ref: `habit:${id}`, template: file, next: 'Change it and pass it to add_template to make a new habit like this one.' };
 			}

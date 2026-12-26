@@ -1,12 +1,15 @@
-// A group's files over any store: how a segment is laid out, sealed and checked. A segment is a plain
-// header line, then a body that holds one line about the segment and one line per change:
+// A group's files over any store: how one is laid out, sealed and checked. Each is a plain header line,
+// then a sealed body:
 //
 //   {"codec":"none","device":"…","fmt":1,"group":"…","kind":"seg","seq":7,"sha256":"…"}
 //   <body>
+//
+// A segment's body holds one line about it and one line per change. A snapshot is a run of bytes this
+// file knows nothing about, cut in parts, and a file that names them.
 import { canon } from './canon';
 import { parseHlc } from './hlc';
-import { CHANGES, parseSegmentName, segmentName, type SegmentName } from './names';
-import { TUNING, type BlobStore, type Change, type Codec, type Held, type Hlc, type Segment, type SyncLog, type SyncTuning } from './types';
+import { dirOf, fileName, parseName, type FileKind, type FileName } from './names';
+import { TUNING, type BlobStore, type Change, type Codec, type Held, type Hlc, type Segment, type Snapshot, type SyncLog, type SyncTuning } from './types';
 
 /** Moves when a file could be misread by a version that doesn't know the change. */
 const FMT = 1;
@@ -14,19 +17,28 @@ const MAX_HEADER = 1024;
 
 interface Header {
 	fmt: number;
-	kind: 'seg';
+	kind: FileKind;
 	codec: Codec['name'];
 	group: string;
 	device: string;
 	seq: number;
+	part?: number;
 }
-interface Meta {
+interface SegmentMeta {
 	count: number;
 	/** The writer's newest migration. */
 	schema: number;
 	hlcFrom: Hlc;
 	hlcTo: Hlc;
 }
+interface SnapshotMeta {
+	schema: number;
+	hlcTo: Hlc;
+	/** The hash in each part's name, in order. */
+	parts: string[];
+}
+/** What a file is, before its hash is known. */
+type What = Omit<FileName, 'hash8'>;
 
 const text = new TextEncoder();
 const bytesOf = (s: string) => text.encode(s);
@@ -35,14 +47,33 @@ async function sha256(b: Uint8Array): Promise<string> {
 	const h = new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>));
 	return [...h].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
+function joined(all: Uint8Array[]): Uint8Array {
+	const out = new Uint8Array(all.reduce((n, b) => n + b.length, 0));
+	let at = 0;
+	for (const b of all) {
+		out.set(b, at);
+		at += b.length;
+	}
+	return out;
+}
 
-export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string; device: string; tuning?: SyncTuning }): SyncLog {
+export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string; tuning?: SyncTuning }): SyncLog {
 	const { store, codec, group } = p;
-	const limits = (p.tuning ?? TUNING).limits.read;
+	const { read: limits, write } = (p.tuning ?? TUNING).limits;
 
-	/** The segment in a file, or why it can't be read. */
-	async function open(name: SegmentName, schema: number): Promise<Segment | Held['why']> {
-		const file = await store.get(segmentName(name));
+	const headerOf = ({ kind, device, seq, part }: What): Header => ({ fmt: FMT, kind, codec: codec.name, group, device, seq, ...(part !== undefined && { part }) });
+
+	async function sealed(what: What, inner: Uint8Array) {
+		const header = headerOf(what);
+		const body = await codec.seal(bytesOf(canon(header)), inner);
+		const sum = await sha256(body);
+		const hash8 = sum.slice(0, 8);
+		return { name: fileName({ ...what, hash8 }), hash8, bytes: joined([bytesOf(`${canon({ ...header, sha256: sum })}\n`), body]) };
+	}
+
+	/** What was sealed in a file, or why it can't be read. */
+	async function opened(name: FileName): Promise<Uint8Array | Held['why']> {
+		const file = await store.get(fileName(name));
 		if (file === 'unavailable') return 'unavailable';
 		if (file.length > limits.storedBytes) return 'damaged';
 		const end = file.subarray(0, MAX_HEADER).indexOf(10);
@@ -51,48 +82,100 @@ export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string
 			const { sha256: sum, ...header } = JSON.parse(textOf(file.subarray(0, end))) as Header & { sha256: string };
 			if (header.fmt > FMT) return 'newer';
 			const body = file.subarray(end + 1);
-			const expected: Header = { fmt: FMT, kind: 'seg', codec: codec.name, group, device: name.device, seq: name.seq };
-			if (canon(header) !== canon(expected) || sum !== (await sha256(body)) || !sum.startsWith(name.hash8)) return 'damaged';
-			const inner = textOf(await codec.open(bytesOf(canon(header)), body, limits.plainBytes));
-			const [first, ...lines] = inner.split('\n');
-			const meta = JSON.parse(first) as Meta;
-			if (meta.schema > schema) return 'newer';
-			if (meta.count !== lines.length || meta.count > limits.changes) return 'damaged';
-			const changes = lines.map((l) => JSON.parse(l) as Change);
-			let last = '';
-			for (const c of changes) {
-				if (parseHlc(c.hlc)?.device !== name.device || c.hlc <= last) return 'damaged';
-				last = c.hlc;
-			}
-			if (meta.hlcFrom !== changes[0]?.hlc || meta.hlcTo !== last) return 'damaged';
-			return { kind: 'segment', ...name, schema: meta.schema, hlcTo: meta.hlcTo, changes };
+			if (canon(header) !== canon(headerOf(name)) || sum !== (await sha256(body)) || !sum.startsWith(name.hash8)) return 'damaged';
+			return await codec.open(bytesOf(canon(header)), body, limits.plainBytes);
 		} catch {
 			return 'damaged';
 		}
 	}
 
+	async function openSegment(name: FileName, schema: number): Promise<Segment | Held['why']> {
+		const file = await opened(name);
+		if (typeof file === 'string') return file;
+		try {
+			const [first, ...lines] = textOf(file).split('\n');
+			const meta = JSON.parse(first) as SegmentMeta;
+			if (meta.schema > schema) return 'newer';
+			if (meta.count !== lines.length || meta.count > limits.changes) return 'damaged';
+			const changes = lines.map((l) => JSON.parse(l) as Change);
+			let last = '';
+			for (const c of changes) {
+				// A change keeps the clock it was made with, also where its device has had to take a new id since.
+				if (!parseHlc(c.hlc) || c.hlc <= last) return 'damaged';
+				last = c.hlc;
+			}
+			if (meta.hlcFrom !== changes[0]?.hlc || meta.hlcTo !== last) return 'damaged';
+			const { device, seq, hash8 } = name;
+			return { kind: 'segment', device, seq, hash8, schema: meta.schema, hlcTo: meta.hlcTo, changes };
+		} catch {
+			return 'damaged';
+		}
+	}
+
+	async function openMeta(name: FileName): Promise<SnapshotMeta | Held['why']> {
+		const file = await opened(name);
+		if (typeof file === 'string') return file;
+		const meta = JSON.parse(textOf(file)) as SnapshotMeta;
+		return parseHlc(meta.hlcTo) && Array.isArray(meta.parts) ? meta : 'damaged';
+	}
+
+	async function openParts(name: FileName, meta: SnapshotMeta): Promise<Snapshot | Held['why']> {
+		const parts: Uint8Array[] = [];
+		for (const [i, hash8] of meta.parts.entries()) {
+			const part = await opened({ kind: 'part', device: name.device, seq: name.seq, part: i + 1, hash8 });
+			if (typeof part === 'string') return part;
+			parts.push(part);
+		}
+		return { schema: meta.schema, hlcTo: meta.hlcTo, bytes: joined(parts) };
+	}
+
+	const named = async (kind: FileKind, device?: string) =>
+		(await store.list(dirOf(kind, device))).sort().flatMap((file) => {
+			const n = parseName(file);
+			return n?.kind === kind ? [n] : [];
+		});
+
 	return {
-		async seal(seq, schema, changes) {
-			const header: Header = { fmt: FMT, kind: 'seg', codec: codec.name, group, device: p.device, seq };
-			const meta: Meta = { count: changes.length, schema, hlcFrom: changes[0].hlc, hlcTo: changes.at(-1)!.hlc };
-			const body = await codec.seal(bytesOf(canon(header)), bytesOf([meta, ...changes].map(canon).join('\n')));
-			const sum = await sha256(body);
-			const line = bytesOf(`${canon({ ...header, sha256: sum })}\n`);
-			const bytes = new Uint8Array(line.length + body.length);
-			bytes.set(line);
-			bytes.set(body, line.length);
-			const hash8 = sum.slice(0, 8);
-			return { name: segmentName({ device: p.device, seq, hash8 }), hash8, bytes };
+		async seal({ device, seq }, schema, changes) {
+			const meta: SegmentMeta = { count: changes.length, schema, hlcFrom: changes[0].hlc, hlcTo: changes.at(-1)!.hlc };
+			return sealed({ kind: 'seg', device, seq }, bytesOf([meta, ...changes].map(canon).join('\n')));
 		},
 		put: (name, bytes) => store.put(name, bytes),
-		async *pull(schema, applied) {
+		of: (device) => named('seg', device),
+		async *pull(self, schema, applied) {
 			// Names sort by device, then seq.
-			for (const file of (await store.list(CHANGES)).sort()) {
-				const name = parseSegmentName(file);
-				if (!name || name.device === p.device || applied(name.device, name.seq, name.hash8)) continue;
-				const got = await open(name, schema);
-				yield typeof got === 'string' ? { kind: 'held', ...name, why: got } : got;
+			for (const name of await named('seg')) {
+				const { device, seq, hash8 } = name;
+				if (device === self || applied(device, seq, hash8)) continue;
+				const got = await openSegment(name, schema);
+				yield typeof got === 'string' ? { kind: 'held', device, seq, hash8, why: got } : got;
 			}
+		},
+		async putSnapshot({ device, seq }, { schema, hlcTo, bytes }) {
+			const meta: SnapshotMeta = { schema, hlcTo, parts: [] };
+			for (let at = 0; at < bytes.length; at += write.partBytes) {
+				const part = await sealed({ kind: 'part', device, seq, part: meta.parts.length + 1 }, bytes.subarray(at, at + write.partBytes));
+				await store.put(part.name, part.bytes);
+				meta.parts.push(part.hash8);
+			}
+			const snap = await sealed({ kind: 'snap', device, seq }, bytesOf(canon(meta)));
+			await store.put(snap.name, snap.bytes);
+		},
+		async snapshot(schema) {
+			let why: Held['why'] | 'none' = 'none';
+			const found: { name: FileName; meta: SnapshotMeta }[] = [];
+			for (const name of await named('snap')) {
+				const meta = await openMeta(name);
+				if (typeof meta === 'string') why = meta;
+				else found.push({ name, meta });
+			}
+			// Any will do. The latest leaves the least to catch up on.
+			for (const { name, meta } of found.sort((a, b) => (a.meta.hlcTo < b.meta.hlcTo ? 1 : -1))) {
+				const got = meta.schema > schema ? 'newer' : await openParts(name, meta);
+				if (typeof got !== 'string') return got;
+				why = got;
+			}
+			return why;
 		}
 	};
 }

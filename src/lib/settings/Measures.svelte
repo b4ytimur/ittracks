@@ -14,6 +14,7 @@
 	import { statsOp } from '#lib/stats/client.ts';
 	import { compile, fieldsOf, FormulaError, FUNCTIONS, formulaProblem } from '#lib/stats/formula.ts';
 	import { newId, OVER_TIME, type CustomMeasure, type OverTime } from '#lib/stats/model.ts';
+	import { readNumber } from '#lib/number-text.ts';
 	import { withShownUnits } from '#lib/units.ts';
 	import { units } from '#lib/units-here.ts';
 	import { showToast } from '#lib/toast.svelte.ts';
@@ -117,7 +118,7 @@
 	}
 	/** Whole numbers from to, or none when both boxes are empty. */
 	function aim(m: CustomMeasure, from: string, to: string) {
-		const [a, b] = [from, to].map((t) => (t.trim() === '' ? null : Number(t.trim().replace(',', '.'))));
+		const [a, b] = [from, to].map((t) => (t.trim() === '' ? null : readNumber(t)));
 		if (a === null && b === null) return void change(m, { aim: undefined });
 		if (a === null || b === null || !Number.isFinite(a) || !Number.isFinite(b) || a > b) return void (problem[m.id] = 'Not saved yet. Worth aiming for needs a number in each box, the first not above the second.');
 		void change(m, { aim: [a, b] });

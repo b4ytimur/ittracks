@@ -4,8 +4,9 @@
 	import { setReachability } from '#lib/reachability.ts';
 	import { provideNotices } from '#lib/hints-client.svelte.ts';
 	import { MediaQuery } from 'svelte/reactivity';
+	import { page } from '$app/state';
 	import { WIDE, WIDE_COOKIE } from '#lib/wide.ts';
-	import { themeCss } from '#lib/themes/css.ts';
+	import { barsOf, themeCss } from '#lib/themes/css.ts';
 	import { live } from '#lib/themes/live.svelte.ts';
 
 	let { data, children } = $props();
@@ -33,15 +34,17 @@
 
 	// The account's theme, painted from the first frame: the server writes it into the head with the page. A theme or a
 	// light or dark just picked, or the theme being edited while in use, paints at once, before the server has it.
-	const themeStyle = $derived(
-		data.look ? themeCss({ id: live.id ?? data.look.id, def: live.def ?? data.look.def, scheme: live.scheme ?? data.look.scheme }) : ''
-	);
+	const look = $derived({ id: live.id ?? data.look.id, def: live.def ?? data.look.def, scheme: live.scheme ?? data.look.scheme });
+	const themeStyle = $derived(themeCss(look));
+	const bars = $derived(barsOf(look));
 
-	// Tell the server the browser's time zone, so "today" matches the user's calendar.
+	// Tell the server the browser's time zone, so "today" matches the user's calendar. Signing in and setting up draw no
+	// day: the page after them has the cookie, and a reload would empty what is being typed.
 	$effect(() => {
 		const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 		if (!document.cookie.includes(`tz=${encodeURIComponent(tz)}`)) {
 			document.cookie = `tz=${encodeURIComponent(tz)}; path=/; max-age=31536000; samesite=lax`;
+			if (!page.route.id?.startsWith('/(app)')) return;
 			// Reload once so the page is computed for the right day; never loop if cookies are blocked.
 			try {
 				if (document.cookie.includes('tz=') && !sessionStorage.getItem('tz-set')) {
@@ -57,6 +60,7 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
+	{#each bars as b (b.media)}<meta name="theme-color" content={b.colour} media={b.media} />{/each}
 	<!-- Colours only: #rrggbb from a checked theme, never words (themeCss). -->
 	{@html themeStyle ? `<style id="theme">${themeStyle}</style>` : ''}
 </svelte:head>

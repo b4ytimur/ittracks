@@ -1,9 +1,10 @@
 // A time typed into a number field kept in a time unit: "36:45", "1:02:30", "40 min 15 s", or a plain
 // number already in the field's unit. Pure: the unit's worth comes from the account's table.
 import { secondsIn } from './log/plan';
+import { readNumber } from './number-text';
 import type { UnitTable } from './units';
 
-const PLAIN = /^-?\d+(?:[.,]\d+)?$/;
+const PLAIN = /^-?\d+(?:[.,]\d+)*$/;
 const TIME = /^(?:\d+:[0-5]\d(?::[0-5]\d)?|(?:\d+(?:[.,]\d+)?\s*(?:h|hrs?|hours?|m|mins?|minutes?|s|secs?|seconds?)\s*)+\d*)$/i;
 
 /**
@@ -13,7 +14,7 @@ const TIME = /^(?:\d+:[0-5]\d(?::[0-5]\d)?|(?:\d+(?:[.,]\d+)?\s*(?:h|hrs?|hours?
  */
 export function timeIn(text: string, per: number): number | null {
 	const t = text.trim().replace(/[−–]/g, '-');
-	if (PLAIN.test(t)) return Number(t.replace(',', '.'));
+	if (PLAIN.test(t)) return Number.isFinite(readNumber(t)) ? readNumber(t) : null;
 	if (!TIME.test(t)) return null;
 	const hm = per >= 60 ? /^(\d+):([0-5]\d)$/.exec(t) : null;
 	const seconds = hm ? Number(hm[1]) * 3600 + Number(hm[2]) * 60 : secondsIn(t, 's');

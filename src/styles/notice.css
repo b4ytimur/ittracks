@@ -17,7 +17,7 @@
 }
 .notice-text { flex: 1 1 14rem; min-width: 0; } /* on the page and in a card the words keep 14rem before the verbs wrap under them */
 .notice-acts {
-	flex: none; display: flex; flex-wrap: wrap; column-gap: var(--space-inline);
+	flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--space-tight) var(--space-inline); /* at 200% text the verbs wrap among themselves */
 	margin-block: calc((1.25rem - var(--target-min)) / 2); /* 24px verbs on a 20px line */
 	margin-inline: calc(-1 * var(--space-tight)); /* verb text on the words' edge when wrapped, and on the padding edge */
 }

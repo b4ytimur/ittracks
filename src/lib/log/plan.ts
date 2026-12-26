@@ -1,5 +1,6 @@
 // Change the plan, on a log: the plan's numbers and order, changed where they stand.
 import type { HabitForm } from '#lib/forms.ts';
+import { readNumber } from '../number-text';
 import type { RowState } from './run';
 
 export type Plan = HabitForm['variants'];
@@ -24,8 +25,9 @@ export const withTask = (plan: Plan, variant: string, id: string, taskId: string
 
 /** The number in "4 sets", "62,5 kg" or "−3 °C", its sign kept; null when there is none. */
 export function numberIn(text: string): number | null {
-	const m = /(?<![\p{L}\d])-?\d+(?:[.,]\d+)?/u.exec(text.replace(/[−–]/g, '-'));
-	return m ? Number(m[0].replace(',', '.')) : null;
+	const m = /(?<![\p{L}\d])-?\d+(?:[.,]\d+)*/u.exec(text.replace(/[−–]/g, '-'));
+	const n = m ? readNumber(m[0]) : NaN;
+	return Number.isFinite(n) ? n : null;
 }
 
 const UNIT_SECONDS: [RegExp, number][] = [
@@ -78,7 +80,8 @@ export function planNumberIn(text: string, kind: PlanKind): number | null {
 /** A log's rows brought to a new count: only rows that aren't done come or go, from the end. */
 export function toCount(rows: RowState[], n: number): RowState[] {
 	const out = [...rows];
-	while (out.length > n && !out[out.length - 1].done) out.pop();
+	// A row done, or with a number typed into it, stays: a count never takes away what was put in.
+	while (out.length > n && !out[out.length - 1].done && !out[out.length - 1].own?.length) out.pop();
 	while (out.length < n) out.push({ done: false, values: { ...(out.at(-1)?.values ?? {}) } });
 	return out;
 }

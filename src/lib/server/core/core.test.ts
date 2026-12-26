@@ -366,7 +366,7 @@ describe('export and import', () => {
 		const r = importReplace(them, file);
 		expect(r.renumbered).toBe(true);
 		expect(r.counts.entry).toBe(file.counts.entry);
-		const mine = run(app, 'values', { from: '2000-01-01', all: true }) as { total: number };
+		const mine = run(app, 'values', { from: '2000-01-01' }) as { total: number };
 		const theirs = run(them, 'values', { from: '2000-01-01' }) as { total: number };
 		expect(theirs.total).toBe(mine.total);
 		const s1 = run(app, 'habit_summary', { days: 40, habits: ['Read'] }) as { habits: { done: number }[] };
@@ -393,6 +393,31 @@ describe('export and import', () => {
 		const text = new TextDecoder().decode(z.body);
 		expect(text).toContain('ittracks-export/values.csv');
 		expect(text).toContain('ref,date,weekday,habit,status,variant,level,task,set,round,field,type,unit,value,score');
+	});
+
+	it('knows since when a habit in an older backup is archived', async () => {
+		const { exportJson, importReplace } = await import('./export');
+		const file = JSON.parse(JSON.stringify(exportJson(app)));
+		for (const h of file.tables.habit) delete h.away;
+		const h = file.tables.habit.find((x: { id: string }) => x.id === ids.water);
+		Object.assign(h, { archived: true, settledThrough: '2026-11-10' });
+		const other = await createAccount('archived-backup', 'another long password');
+		importReplace(appActor(other), file);
+		const rows = db.select({ name: habit.name, away: habit.away }).from(habit).where(eq(habit.accountId, other)).all();
+		expect(rows.filter((x) => x.away)).toEqual([{ name: h.name, away: [{ from: '2026-11-11', until: null }] }]);
+	});
+
+	it('gives the events of an older backup the ids an update gives them, and takes a clock from nobody', async () => {
+		const { exportJson, importReplace, olderEventId } = await import('./export');
+		const file = JSON.parse(JSON.stringify(exportJson(app)));
+		const events = file.tables.event as { at: string; seq: number; uid?: string; hlc?: string }[];
+		const [old, newer] = events;
+		delete old.uid;
+		newer.hlc = 'ffff';
+		const them = await createAccount('older-events', 'another long password');
+		importReplace(appActor(them), file);
+		const rows = db.select({ uid: event.uid, hlc: event.hlc }).from(event).where(eq(event.accountId, them)).orderBy(event.seq).all().slice(0, -1);
+		expect(rows).toEqual([olderEventId(old), ...events.slice(1).map((e) => e.uid)].map((uid) => ({ uid, hlc: null })));
 	});
 
 	it("reads an older backup's One-tap Done as the Done button", async () => {

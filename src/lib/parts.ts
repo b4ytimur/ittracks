@@ -36,6 +36,23 @@ export function partsOf(values: Record<string, unknown> | null | undefined, fiel
 	return p;
 }
 
+/**
+ * A Choice's parts in words, each with its time: "Anki 20 · Listening 15". Null when the log holds fewer than two: its
+ * one option says it all then. In the order of the field's options, with a name for each from `name`.
+ */
+export function partsSaid(values: Record<string, unknown> | null | undefined, fieldId: string, name: (id: string) => string | null, order: readonly string[] = []): string | null {
+	const p = partsOf(values, fieldId);
+	const ids = Object.keys(p);
+	if (ids.length < 2) return null;
+	const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+	return [...ids]
+		.sort((a, b) => rank(a) - rank(b))
+		.map((id) => ({ said: name(id), n: p[id] }))
+		.filter((x) => x.said)
+		.map((x) => (x.n > 0 ? `${x.said} ${Number.isInteger(x.n * 2) ? halves(x.n) : Math.round(x.n * 100) / 100}` : x.said))
+		.join(' · ');
+}
+
 /** The sum of the parts' time. */
 export const partsTotal = (p: Parts) => round3(Object.values(p).reduce((a, b) => a + b, 0));
 
@@ -84,6 +101,36 @@ export function withParts(values: Record<string, unknown>, fieldId: string, add:
 }
 
 /**
+ * A log's parts brought down to what its time field holds (`total`), for minutes taken off it: an Undo of a round, whose
+ * minutes may have been given to another part since. The part with the most time gives first; one left with none leaves.
+ */
+export function fitParts(p: Parts, total: number): Parts {
+	const out = { ...p };
+	for (let over = round3(partsTotal(out) - Math.max(0, total)); over > 0; ) {
+		const [id, n] = Object.entries(out).sort((a, b) => b[1] - a[1])[0];
+		const off = Math.min(n, over);
+		if (round3(n - off) > 0) out[id] = round3(n - off);
+		else delete out[id];
+		over = round3(over - off);
+	}
+	return out;
+}
+/** The summary values with the parts of each Choice in them fitted (fitParts), and its one value the part with the most time. */
+export function fitSplit(values: Record<string, unknown>, total: number): Record<string, unknown> {
+	const split = splitOf(values);
+	const over = Object.keys(split).filter((f) => partsTotal(split[f]) > Math.max(0, total));
+	if (!over.length) return values;
+	const out: Record<string, unknown> = { ...values };
+	for (const f of over) {
+		split[f] = fitParts(split[f], total);
+		const one = mostTime(split[f], values[f], []);
+		if (one) out[f] = one;
+		else delete out[f];
+	}
+	return { ...out, [SPLIT]: split };
+}
+
+/**
  * A round's minutes shared out by the seconds each part had, in halves of a minute that add up to `minutes`: the largest
  * remainders get the halves left over. `_` is the time no part had (not split). Parts with no share are left out.
  */
@@ -111,4 +158,18 @@ export function halves(n: number): string {
 	const up = Math.abs(n) - whole >= 0.75 ? 1 : 0;
 	const body = half ? `${whole || ''}½` : String(whole + up);
 	return `${n < 0 ? '−' : ''}${body}`;
+}
+
+/** The parts converted with the time they are of (its unit changed): `total` is that time in the new unit, never less than they add up to. */
+export function convertParts(split: Split, factor: number, total: number): Split {
+	return Object.fromEntries(
+		Object.entries(split).map(([field, parts]) => {
+			const p: Parts = Object.fromEntries(Object.entries(parts).map(([id, n]) => [id, round3(n * factor)]));
+			// Rounded up together they can pass it by a thousandth or two: the largest gives that up.
+			const over = round3(partsTotal(p) - Math.max(total, 0));
+			const most = Object.keys(p).sort((a, b) => p[b] - p[a])[0];
+			if (most && over > 0 && over <= 0.001 * Object.keys(p).length) p[most] = round3(p[most] - over);
+			return [field, p];
+		})
+	);
 }

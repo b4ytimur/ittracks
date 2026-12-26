@@ -30,7 +30,7 @@
 					{#each s.strip as c (c.date)}<i class={c.status} title="{longDate(c.date)}: {c.status}"></i>{/each}
 				</div>
 				<div class="muted meta">
-					{#if s.best !== null}{bestText(s.unit, s.best)}{/if}{#if s.atRisk} · Do it today to keep it going{/if}
+					{#if s.best !== null}{bestText(s.unit, s.best)}{/if}{#if s.atRisk} · {s.current > 0 ? 'Do it today to keep it going' : 'Do it today to start again'}{/if}
 				</div>
 			</a>
 		</li>

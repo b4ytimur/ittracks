@@ -3,8 +3,9 @@ import { accountCount } from '#lib/server/auth.ts';
 import { getGroupings, getKinds, getSettings, tagGroups } from '#lib/server/settings.ts';
 import { BAND_COOKIE, readFace } from '#lib/echo.ts';
 import type { LayoutServerLoad } from './$types';
+import { PRIVACY } from '#lib/private/shown.ts';
 import { lockable } from '#lib/server/withhold.ts';
-import { hasPasscode, passwordCanReset } from '#lib/server/private-lock.ts';
+import { hasPasscode, passwordCanReset, privateSet } from '#lib/server/private-lock.ts';
 import { busy, DEVICE_COOKIE, FOCUS_COOKIE, readFocusCookie, type Held, type Kind } from '#lib/focus/clock.ts';
 import { lockedAim, readFocusClock } from '#lib/server/focus-clock.ts';
 import type { Cookies } from '@sveltejs/kit';
@@ -22,6 +23,7 @@ function privacyFor(locals: App.Locals) {
 		shown: !!p?.shown,
 		hidden: link ? 0 : (p?.locked.size ?? 0),
 		ids: p?.shown ? [...p.all] : [],
+		set: p && privateSet(p),
 		canPassword: !link && passwordCanReset(id)
 	};
 }
@@ -50,23 +52,28 @@ function focusNow(locals: App.Locals, cookies: Cookies): { held: Held | null; aw
 const KEEP = new WeakMap<App.Locals, ReadonlySet<string>>();
 const focusKeep = ({ locals }: { locals: App.Locals }): ReadonlySet<string> => KEEP.get(locals) ?? new Set();
 
-export const load: LayoutServerLoad = lockable(({ locals, cookies }: Parameters<LayoutServerLoad>[0]) => {
+export const load: LayoutServerLoad = lockable(({ locals, cookies, depends }: Parameters<LayoutServerLoad>[0]) => {
+	// A habit made private, or not any more, on its own page: every page's frame follows, and the page itself stays.
+	depends(PRIVACY);
 	if (!locals.account) redirect(303, accountCount() === 0 ? '/setup' : '/login');
 	// A quick-log link opened with a key shows its answer without the app around it.
 	const id = locals.account.id;
+	const privacy = privacyFor(locals);
 	// Hints and examples on every page: which hints are done with (src/lib/hints.ts), this visit's turn, and whether its
 	// hints are quiet (a reload after a Got it). The band a reload brings back, so it is drawn from the first paint.
 	return {
 		account: locals.account,
 		linkOnly: locals.actor?.source === 'link',
+		/** When this was read: a page from this device's copy, or one left open, is older than it looks (#lib/fresh.ts). */
+		readAt: Date.now(),
 		units: getKinds(id),
 		groupings: getGroupings(id),
 		tagGroups: tagGroups(id),
 		hints: getSettings(id).hints ?? [],
 		turn: locals.turn ?? 0,
 		quiet: locals.quiet ?? false,
-		band: readFace(cookies.get(BAND_COOKIE), id, Date.now()),
-		privacy: privacyFor(locals),
+		band: readFace(cookies.get(BAND_COOKIE), id, Date.now(), privacy.set),
+		privacy,
 		focus: locals.actor?.source === 'link' ? null : focusNow(locals, cookies)
 	};
 }, { keep: focusKeep });

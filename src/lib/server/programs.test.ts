@@ -10,7 +10,8 @@ import { habit, task } from './db/schema';
 import { createAccount } from './auth';
 import { saveSettings } from './settings';
 import { loadToday, userToday } from './today';
-import { getHabitForm, saveHabit, setHabitArchived } from './repo/habits';
+import { getHabitForm, saveHabit } from './repo/habits';
+import { archiveHabit } from './habit-actions';
 import { saveTask } from './repo/tasks';
 import { addTemplate } from './repo/templates';
 import { shareContext, shareFile, sharedFile } from './share';
@@ -116,7 +117,7 @@ describe('a whole program as a template', () => {
 		daily('Bench', top, t);
 		const inner = group('Stretches', top);
 		daily('Hips', inner);
-		setHabitArchived(me, daily('Old', inner), true);
+		archiveHabit(me, daily('Old', inner), today);
 		expect(shareContext(me, top)?.inside).toEqual([
 			{ name: 'Bench', depth: 1 },
 			{ name: 'Stretches', depth: 1 },

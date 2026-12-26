@@ -3,8 +3,9 @@
 // any order and any number of times, so nothing here depends on how or when files arrive.
 import { canon } from './canon';
 import { later, parseHlc } from './hlc';
-import { DEL, INS, type Row, type Rows } from './rows';
-import type { Table, Tables } from './tables';
+import { BACK, DEL, FINAL, INS, type Row, type Rows } from './rows';
+import { isDocCell } from './doc';
+import { hasCell, type Table, type Tables } from './tables';
 import type { Change, Hlc, SqlValue } from './types';
 
 /** A change this device can't make sense of. The whole file is put aside, and nothing of it is applied. */
@@ -27,14 +28,17 @@ function check(tables: Tables, c: Change, older: boolean): Table {
 	if (!parseHlc(c.hlc)) bad('no clock');
 	if (!isKey(t, c.key)) bad('not a key');
 	const derived = t.spec.existence === 'derived';
-	if (!(derived ? ['upd'] : ['ins', 'upd', 'del']).includes(c.op)) bad(`can't ${c.op}`);
+	const ops = derived ? ['upd'] : t.spec.existence === 'grow-only' ? ['ins', 'upd'] : ['ins', 'upd', 'del', 'back'];
+	if (!ops.includes(c.op)) bad(`can't ${c.op}`);
 	for (const [cell, value] of Object.entries(c.cells ?? {})) {
 		const cols = t.cells.get(cell);
-		if (!cols) older || bad(`no cell ${cell}`);
+		if (t.doc) isDocCell(cell, value) || bad(`${cell} isn't a setting`);
+		else if (!cols) older || bad(`no cell ${cell}`);
 		else if (cell === t.folded?.cell) {
 			const known = (x: unknown) => isObject(x) && Object.entries(x).every(([k, v]) => t.folded!.cols.includes(k) && isValue(v));
 			if (value !== null && !(Array.isArray(value) && value.every(known))) bad(`${cell} isn't a list of rows`);
 		} else if (cell.startsWith('$')) {
+			if (value === null && t.spec.starts) continue;
 			if (!isObject(value) || !Object.entries(value).every(([k, v]) => cols.includes(k) && isValue(v))) bad(`${cell} isn't its columns`);
 		} else if (!isValue(value)) bad(`${cell} isn't a value`);
 	}
@@ -51,12 +55,13 @@ export function merge(tables: Tables, rows: Rows, changes: Change[], older = fal
 		if (c.ident) rows.identify(r, Object.fromEntries((t.spec.ident ?? []).map((k) => [k, c.ident![k]])));
 		// Cells first: they are compared with the clocks from before this change.
 		for (const [cell, value] of Object.entries(c.cells ?? {})) {
-			if (!t.cells.has(cell) || !wins(rows, r, cell, c.hlc, value)) continue;
+			if (!hasCell(t, cell) || !wins(rows, r, cell, c.hlc, value)) continue;
 			r.next.set(cell, value);
 			if (c.op !== 'ins') rows.setClock(r, cell, c.hlc);
 		}
 		if (c.op === 'ins' && later(r.clocks.get(INS), c.hlc) === c.hlc) rows.setInserted(r, c.hlc);
-		if (c.op === 'del' && later(r.clocks.get(DEL), c.hlc) === c.hlc) rows.setClock(r, DEL, c.hlc);
+		const clock = c.op === 'del' ? (c.final ? FINAL : DEL) : c.op === 'back' ? BACK : null;
+		if (clock && later(r.clocks.get(clock), c.hlc) === c.hlc) rows.setClock(r, clock, c.hlc);
 		rows.news(r);
 	}
 	rows.settleAll();

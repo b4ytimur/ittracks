@@ -7,6 +7,7 @@
 	// read (its cookie, or the one kept for every device), so a reload draws the same timer from the first paint. While the
 	// clock runs on another device, the words say so: "On your phone".
 	import { deviceWords, elapsed, faceWords, lengthOf, roundNo, stillThere, type Held, type Kind } from './clock';
+	import { spoken } from '#lib/private/scramble.ts';
 	import { aimWords, awayKind, focus, myKind, openFocus } from './focus.svelte';
 
 	type Face = { held: Held | null; away: Kind | null; now: number } | null;
@@ -44,7 +45,7 @@
 	});
 </script>
 
-<button type="button" class="focus-tab" class:ready class:rest class:paused aria-label={label} title={on || ready ? undefined : label} aria-haspopup="dialog" aria-expanded={focus.open} onclick={openFocus}>
+<button type="button" class="focus-tab" class:ready class:rest class:paused aria-label={spoken(label)} title={on || ready ? undefined : label} aria-haspopup="dialog" aria-expanded={focus.open} onclick={openFocus}>
 	{#if on}
 		<span class="focus-ring" aria-hidden="true"
 			><svg viewBox="0 0 24 24"

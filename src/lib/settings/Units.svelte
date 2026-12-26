@@ -9,6 +9,7 @@
 	import MenuButton from '#lib/ui/MenuButton.svelte';
 	import AddSlot from './AddSlot.svelte';
 	import { keepRowFocus } from './row-acts';
+	import { readNumber } from '#lib/number-text.ts';
 	import { kindsProblem, TIME, unitTable, unitWord, type Unit, type UnitKind } from '#lib/units.ts';
 
 	let {
@@ -47,7 +48,6 @@
 	const shownUnits = (k: UnitKind) => k.units.filter((x) => !x.off);
 	/** How many of the base one unit is; empty for a new unit not said yet (per 0, never saved that way). */
 	const worth = (k: UnitKind, x: Unit) => (x.per > 0 ? String(Number((x.per / baseOf(k).per).toPrecision(8))) : '');
-	const read = (t: string) => Number(t.trim().replace(',', '.'));
 	const words = (k: UnitKind) => `${shownUnits(k).map((x) => x.name || 'a new unit').join(', ')}.${k.id === TIME ? '' : ` Shown in ${k.shown || 'nothing yet'}.`}`;
 
 	/** One that is on the list again: without its `off`, as it is stored. */
@@ -90,7 +90,7 @@
 		save(next, was ? `Renamed ${was} to ${name}.` : `Added ${name}.`, was ? { [was]: name } : {});
 	}
 	function setWorth(k: UnitKind, x: Unit, t: string, box: HTMLInputElement) {
-		const v = read(t);
+		const v = readNumber(t);
 		if (!(v > 0)) {
 			box.value = worth(k, x);
 			return void (problem = `Not saved. One ${x.name || 'unit'} is more than nothing.`);
@@ -99,7 +99,7 @@
 		save(editUnit(k.id, x.id, { per: v * baseOf(k).per }), x.name.trim() ? said : `One new unit is ${v} ${baseOf(k).name}. Give it a name.`);
 	}
 	function setStep(k: UnitKind, x: Unit, t: string, box: HTMLInputElement) {
-		const v = read(t);
+		const v = readNumber(t);
 		if (!(v > 0)) {
 			box.value = String(x.step);
 			return void (problem = 'Not saved. A step is more than nothing.');

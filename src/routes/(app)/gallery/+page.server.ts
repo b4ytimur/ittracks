@@ -7,7 +7,7 @@ import { listAreas } from '#lib/server/repo/areas.ts';
 import { listHabits } from '#lib/server/repo/habits.ts';
 import type { TemplateFile } from '#lib/template.ts';
 import type { Actions, PageServerLoad } from './$types';
-import { lockable, lockActions } from '#lib/server/withhold.ts';
+import { lockable, lockActions, names, planOf } from '#lib/server/withhold.ts';
 
 /** What a Gallery card shows and the filters read. */
 const card = (slug: string, t: TemplateFile, packs: readonly string[]) => ({
@@ -32,15 +32,15 @@ export const load: PageServerLoad = lockable(({ locals, url }) => {
 	// Opened from a pack's chip on an empty Today: only that pack's habits, and a way to take the pack alone.
 	const pack = packById(url.searchParams.get('pack') ?? '');
 	return {
-		/** Saved from your own habits, newest first. */
-		yours: listSavedTemplates(accountId).map((s) => card(s.id, s.template, s.template.packs)),
+		/** Saved from your own habits, newest first; one that names a private habit waits until they show. */
+		yours: listSavedTemplates(accountId).filter((s) => !names(planOf(locals), s.template)).map((s) => card(s.id, s.template, s.template.packs)),
 		items: listGallery(getUnits(accountId)).map(({ slug, template }) => card(slug, template, PACK_OF[slug] ? [PACK_OF[slug]] : template.packs)),
 		pack: pack ? { id: pack.id, name: pack.name, brings: pack.brings, taken: getPacks(accountId).includes(pack.id) } : null,
 		/** For the box at the end, and whether there are habits to keep as templates. */
 		areas: listAreas(accountId).map((a) => ({ id: a.id, name: a.name })),
 		habitCount: listHabits(accountId).length
 	};
-});
+}, { asIs: () => ['items', 'pack'] });
 
 export const actions: Actions = lockActions({
 	/** Put back a template removed from your templates (its Undo). */

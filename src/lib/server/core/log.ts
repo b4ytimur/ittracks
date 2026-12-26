@@ -2,11 +2,11 @@
 // Today, the Day page, reminder buttons, quick-log links, keys and the MCP server all call
 // these, so the rules (one-tap targets, "Same as last time", required fields, the past-day
 // window) live in one place, and every change lands in the event log.
-import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
-import { craving, entry, habit, metric, occurrence, slip, slot, task } from '../db/schema';
-import { missingRequired, quickDone, reopen, sameAsLast, timeIn, userToday } from '../today';
+import { craving, entry, habit, metric, occurrence, slip, slot, task, variant } from '../db/schema';
+import { lastTimeOf, missingRequired, quickDone, reopen, sameAsLast, timeIn, userToday } from '../today';
 import { clearDay, kidsDueOn } from '../backfill';
 import { getSettings } from '../settings';
 import { clockOf } from '../stats';
@@ -47,8 +47,10 @@ export interface LogResult {
 	missing?: string[];
 	/** Nothing changed: it already was in that state. */
 	already?: boolean;
-	/** A routine's habits still open after its Done: one waits for its time today, or needs values first. */
+	/** A routine's habits still open after its Done or Skip: one waits for its time today, needs values first, or is kept from this key. */
 	left?: LeftOpen[];
+	/** What the call did that its words don't say, such as filling in a plan because there was no log to copy. */
+	note?: string;
 }
 
 /** Where an Occurrence stands now, as actions report it. */
@@ -109,22 +111,22 @@ function doneOne(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null): 
 	let r: 'done' | 'needsInput' | 'gone';
 	// Nothing logged yet: all the log holds after this came from this one tap, which Undo takes away.
 	const fresh = how !== 'mark' && !hasLog(occ.id);
-	// What Same as last wrote into a log that had something already: the Undo takes away those, and keeps the rest.
-	const filled: string[] = [];
+	// What one tap wrote into a log that had something already: the Undo takes away those, and keeps the rest.
+	const filled: number[] = [];
 	if (how === 'mark') {
 		db.update(occurrence)
 			.set({ status: 'done', finishedAt: new Date(), level: level === 'target' ? null : level })
 			.where(eq(occurrence.id, occ.id))
 			.run();
 		r = 'done';
-	} else if (how === 'targets') r = quickDone(occ.id, level);
+	} else if (how === 'targets') r = quickDone(occ.id, level, filled);
 	else if (how === 'same') r = sameAsLast(occ.id, filled);
-	else r = hasSlots(occ) ? sameAsLast(occ.id, filled) : quickDone(occ.id, level);
+	else r = hasSlots(occ) ? sameAsLast(occ.id, filled) : quickDone(occ.id, level, filled);
 	// A log that falls short of the habit's rule stays open today (missed on a past day).
 	if (r === 'done' && finishAs(occ.id, userToday(actor.accountId, actor.tz)) !== 'done') return 'done';
 	if (r === 'done') {
 		const now = db.select({ level: occurrence.level }).from(occurrence).where(eq(occurrence.id, occ.id)).get();
-		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: now?.level ?? null, how, fresh, ...(!fresh && filled.length ? { filled } : {}), ...via() } });
+		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: now?.level ?? null, how, fresh, ...(!fresh && filled.length ? { filled } : {}), ...(fresh || filled.length ? { log: fingerprint(occ.id) } : {}), ...via() } });
 	}
 	return r;
 }
@@ -139,16 +141,31 @@ export function undoClears(actor: Actor, occ: OccRow): boolean {
 	return e?.data.fresh === true;
 }
 
-/** The day's last change, when it was a Done of this log with nothing saved since. */
-function lastDone(actor: Actor, occ: OccRow) {
-	const e = lastEventOn(actor.accountId, occ.habitId, occ.date, ['occurrence.done', 'log.saved', 'sets.logged', 'value.logged', 'occurrence.reopened']);
-	return e?.type === 'occurrence.done' && e.data.occurrenceId === occ.id ? e : null;
+/** What a log holds, in short: the same on every device that has the same log. */
+function fingerprint(occurrenceId: string): string {
+	const held = db
+		.select({ path: entry.path, order: entry.sortOrder, task: entry.taskId, values: sql<string>`${entry.values}` })
+		.from(entry)
+		.where(eq(entry.occurrenceId, occurrenceId))
+		.orderBy(asc(entry.path), asc(entry.sortOrder), asc(entry.taskId), asc(entry.values))
+		.all();
+	return createHash('sha256').update(JSON.stringify(held)).digest('hex').slice(0, 16);
 }
 
-/** What Fill the rest wrote into a started log, when that was the day's last change: an Undo takes away those. */
-export function undoFilled(actor: Actor, occ: OccRow): string[] {
+/**
+ * The day's last change, when it was a Done of this log with nothing saved since. A log that isn't as that Done left it
+ * was changed by something the event log doesn't tell of here, such as another device: an Undo leaves what it holds.
+ */
+function lastDone(actor: Actor, occ: OccRow) {
+	const e = lastEventOn(actor.accountId, occ.habitId, occ.date, ['occurrence.done', 'log.saved', 'sets.logged', 'value.logged', 'occurrence.reopened', 'occurrence.restored']);
+	if (e?.type !== 'occurrence.done' || e.data.occurrenceId !== occ.id) return null;
+	return e.data.log === undefined || e.data.log === fingerprint(occ.id) ? e : null;
+}
+
+/** What one tap wrote into a started log, when that was the day's last change: an Undo takes away those. */
+export function undoFilled(actor: Actor, occ: OccRow): number[] {
 	const f = lastDone(actor, occ)?.data.filled;
-	return Array.isArray(f) ? f.filter((x): x is string => typeof x === 'string') : [];
+	return Array.isArray(f) ? f.filter((x) => typeof x === 'number') : [];
 }
 
 /**
@@ -173,10 +190,10 @@ export const hasLog = (occurrenceId: string) => !!db.select({ id: entry.id }).fr
 /**
  * Back to due; `clear` also removes what was logged (undoing a one-tap log). Undo on a routine
  * opens again only the habits inside it that its own Done or Skip marked, taking back what that
- * tap wrote; a habit done on its own stays done.
+ * tap wrote; a habit done on its own stays done, and so does one kept from this key.
  */
 export function reopenOcc(actor: Actor, occ: OccRow, clear: boolean) {
-	const kids = isRoutine(occ.habitId, occ.date) ? markedBy(actor.accountId, occ) : null;
+	const kids = isRoutine(occ.habitId, occ.date) ? within(actor, markedBy(actor.accountId, occ)) : null;
 	inside(occ.id, () => {
 		for (const k of kids ?? []) reopenOcc(actor, k.occ, k.occ.status === 'done' && undoClears(actor, k.occ));
 	});
@@ -186,13 +203,16 @@ export function reopenOcc(actor: Actor, occ: OccRow, clear: boolean) {
 	emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: clear } });
 }
 
+/** The habits inside a routine this actor's change reaches: a private one kept from it stays as it is, as when named itself. */
+const within = <T extends { habit: { id: string } }>(actor: Actor | undefined, kids: T[]) => (actor?.hidden?.size ? kids.filter((k) => !actor.hidden!.has(k.habit.id)) : kids);
+
 /** For a routine's day: the habits inside it that have a log that day. Null for any other habit, or a day none of them is due. */
 function routineKids(occ: OccRow, actor?: Actor) {
 	if (!isRoutine(occ.habitId, occ.date)) return null;
 	// A past day: habits inside that were due and never logged are marked with it too.
 	if (actor && occ.date < userToday(actor.accountId, actor.tz)) kidsDueOn(actor.accountId, occ.habitId, occ.date);
 	const kids = kidsOn(occ.habitId, occ.date).filter((k) => !k.occ.extra);
-	return kids.length ? kids : null;
+	return kids.length ? within(actor, kids) : null;
 }
 
 /**
@@ -216,7 +236,7 @@ export function leftOpen(actor: Actor, occ: Pick<OccRow, 'habitId' | 'date'>): L
 	if (!isRoutine(occ.habitId, occ.date)) return [];
 	const open = kidsOn(occ.habitId, occ.date).filter((k) => !k.occ.extra && (k.occ.status === 'due' || k.occ.status === 'missed'));
 	const later = timesAhead(actor, occ.date, open.map((k) => k.habit.id));
-	return open.map((k) => ({ habit: k.habit.name, at: later.get(k.habit.id) ?? null }));
+	return open.map((k) => ({ habit: actor.hidden?.has(k.habit.id) ? 'A private habit' : k.habit.name, at: later.get(k.habit.id) ?? null }));
 }
 
 /** A habit inside a routine done with the routine: its last log copied when it has one, else its targets. */
@@ -270,13 +290,16 @@ export function clearOcc(actor: Actor, day: Pick<Day, 'habit' | 'schedule' | 'da
 function clearOne(actor: Actor, habitId: string, schedule: ScheduleForm, date: string, today: string) {
 	const occ = db.select().from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, date))).get();
 	if (occ && isRoutine(habitId, date))
-		for (const k of kidsOn(habitId, date)) {
+		for (const k of within(actor, kidsOn(habitId, date))) {
 			const s = db.select({ schedule: habit.schedule }).from(habit).where(eq(habit.id, k.habit.id)).get()?.schedule;
 			if (!k.occ.extra && s) clearOne(actor, k.habit.id, s as ScheduleForm, date, today);
 		}
 	clearDay(actor.accountId, habitId, schedule, date, today);
 	if (occ) emit(actor, 'occurrence.cleared', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id } });
 }
+
+/** The level a log is kept at now. */
+const levelNow = (occId: string) => db.select({ level: occurrence.level }).from(occurrence).where(eq(occurrence.id, occId)).get()?.level ?? null;
 
 /** +1 (or −1) toward a habit's one target, from Today. Reaching the target finishes it; going over a most reopens it. */
 export function plusOcc(actor: Actor, occ: OccRow, by: 1 | -1) {
@@ -286,7 +309,7 @@ export function plusOcc(actor: Actor, occ: OccRow, by: 1 | -1) {
 	const ended = occ.date < today;
 	emit(actor, 'value.logged', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, value: by, total: r.value, how: 'plus' } });
 	if (r.done && (by > 0 || ended) && occ.status !== 'done')
-		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: occ.level ?? null, how: 'plus' } });
+		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: levelNow(occ.id), how: 'plus' } });
 	if (!r.done && (by < 0 || r.less || ended) && occ.status === 'done')
 		emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: false } });
 	return r;
@@ -303,7 +326,7 @@ export function focusOcc(actor: Actor, occ: OccRow, minutes: number, split?: Par
 	const ended = occ.date < today;
 	emit(actor, 'value.logged', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, value: r.added, total: r.value, how: 'focus' } });
 	if (r.done && (minutes > 0 || ended) && occ.status !== 'done')
-		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: occ.level ?? null, how: 'focus' } });
+		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: levelNow(occ.id), how: 'focus' } });
 	if (!r.done && (minutes < 0 || r.less || ended) && occ.status === 'done')
 		emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: false } });
 	return r;
@@ -333,9 +356,18 @@ export function logDone(
 			}
 			return resultOf(occ.id, { already: true });
 		}
-		const r = doneOcc(actor, occ, input.how ?? 'auto', input.level ?? null);
+		const how = input.how ?? 'auto';
+		// Same as last needs a last time, as its button on Today does; a plain Done fills in the plan, and says so.
+		const first = (how === 'same' || how === 'auto') && hasSlots(occ) && !hasLog(occ.id) && !isRoutine(occ.habitId, occ.date) && !lastTimeOf(occ.habitId, occ);
+		if (first && how === 'same') {
+			const v = occ.variantId ? db.select({ name: variant.name }).from(variant).where(eq(variant.id, occ.variantId)).get()?.name : null;
+			throw new ActionError('invalid', `${day.habit.name}${v ? ` (${v})` : ''} has no earlier log to copy. Log its values, or use how: targets to log its plan.`);
+		}
+		const r = doneOcc(actor, occ, how, input.level ?? null);
 		if (r === 'gone') throw new ActionError('not_found', `${day.habit.name} has nothing to log.`);
-		if (r !== 'needsInput') return resultOf(occ.id);
+		// A tick is all a tick can say: only numbers it filled in are worth a word.
+		const filledIn = first && db.select({ values: entry.values }).from(entry).where(eq(entry.occurrenceId, occ.id)).all().some((e) => Object.values(e.values as Values).some((v) => typeof v === 'number'));
+		if (r !== 'needsInput') return resultOf(occ.id, filledIn ? { note: "There was no earlier log to copy, so this was filled in from the plan's targets and each Task's own last log." } : {});
 		const left = leftOpen(actor, occ);
 		if (left.length) return resultOf(occ.id, { left });
 		const missing = missingRequired(occ.id);
@@ -353,7 +385,10 @@ export function logSkip(actor: Actor, input: { habit: string; date?: string | nu
 		const occ = act(day, actor, input);
 		if (occ.status === 'skipped') return resultOf(occ.id, { already: true });
 		skipOcc(actor, occ, opts);
-		return resultOf(occ.id);
+		// A routine this didn't skip whole says what it left, such as a private habit kept from this key.
+		const now = resultOf(occ.id);
+		const left = now.status === 'skipped' ? [] : leftOpen(actor, occ);
+		return left.length ? { ...now, left } : now;
 	});
 }
 
@@ -476,17 +511,26 @@ function reached(occId: string): boolean {
  * target. A day that is over is judged by the habit's rule, as Finish on the log page and
  * settling judge it: done when what is logged counts (it reached the Minimum, or anything is
  * logged with no Minimum), missed when it falls short. A required field still empty keeps it
- * open either way, unless `finish` is 'yes'.
+ * open either way, unless `finish` is 'yes'. A log done already is judged again: corrected
+ * down from its target (`full`: it held all of it before) it is open again today, as a step
+ * back on Today leaves it, and counts to its Target; a day that is over, or one finished short, goes by the habit's rule.
  */
-function finishIf(actor: Actor, occ: OccRow, finish: 'auto' | 'yes' | 'no', how: string) {
+function finishIf(actor: Actor, occ: OccRow, finish: 'auto' | 'yes' | 'no', how: string, full: boolean) {
 	const now = db.select({ status: occurrence.status }).from(occurrence).where(eq(occurrence.id, occ.id)).get();
-	if (!now || now.status === 'done' || finish === 'no') return;
+	if (!now) return;
 	const today = userToday(actor.accountId, actor.tz);
+	if (now.status === 'done') {
+		if (finish !== 'yes' && full && occ.date >= today && !reached(occ.id)) db.update(occurrence).set({ status: 'due', finishedAt: null, level: null }).where(eq(occurrence.id, occ.id)).run();
+		else if (finishAs(occ.id, today) === 'done') return;
+		emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: false } });
+		return;
+	}
+	if (finish === 'no') return;
 	const over = occ.date < today && (now.status === 'due' || now.status === 'missed');
 	if (finish === 'yes' || reached(occ.id) || (over && !missingRequired(occ.id).length)) {
 		db.update(occurrence).set({ status: 'done', finishedAt: new Date() }).where(eq(occurrence.id, occ.id)).run();
 		if (finishAs(occ.id, today) !== 'done') return;
-		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: occ.level ?? null, how } });
+		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: levelNow(occ.id), how } });
 	}
 }
 
@@ -544,6 +588,9 @@ export function logValue(
 		// Without a mode, the field says: a second coffee adds up, a second weigh-in replaces the first.
 		if (numeric(m.type) && (input.mode ?? m.sameDay ?? 'add') === 'add' && typeof before === 'number')
 			value = Math.round((before + (value as number)) * 1000) / 1000;
+		// Taking off more than there is leaves none; only a plain number goes below zero.
+		if (typeof value === 'number' && m.type !== 'number') value = Math.max(0, value);
+		const full = occ.status === 'done' && reached(occ.id);
 		db.transaction((tx) => {
 			if (summary) tx.update(entry).set({ values: { ...(summary.values as Values), [m.id]: value }, path: t.path }).where(eq(entry.id, summary.id)).run();
 			else
@@ -556,7 +603,7 @@ export function logValue(
 			date: occ.date,
 			data: { occurrenceId: occ.id, taskId: t.taskId, metricId: m.id, value: m.type === 'text' ? null : given, total: m.type === 'text' ? null : value }
 		});
-		finishIf(actor, occ, input.finish ?? 'auto', 'value');
+		finishIf(actor, occ, input.finish ?? 'auto', 'value', full);
 		const target = t.targets[m.id] ?? null;
 		const shown = (v: unknown) => (v === undefined || v === null ? null : m.type === 'text' ? '(saved)' : m.type === 'choice' ? optionName(m.choices, v) : v);
 		return { ...resultOf(occ.id), field: `${t.label}: ${m.name}`, value: shown(value), previous: shown(before), unit: numeric(m.type) ? (m.unit ?? '') : '', target };
@@ -650,6 +697,7 @@ export function logTask(
 			...newTicks.map((s) => ({ taskId: s.taskId, path: s.path, values: { done: true } })),
 			...rest.slice(cut)
 		];
+		const full = occ.status === 'done' && reached(occ.id);
 		db.transaction((tx) => {
 			if (group.length) tx.delete(entry).where(inArray(entry.id, group.map((e) => e.id))).run();
 			order.forEach((e, i) => {
@@ -662,7 +710,7 @@ export function logTask(
 			date: occ.date,
 			data: { occurrenceId: occ.id, taskId: t.taskId, path: t.path, sets: nextSets.length, replaced: replace, ticks: ticks.length }
 		});
-		finishIf(actor, occ, input.finish ?? 'auto', 'task');
+		finishIf(actor, occ, input.finish ?? 'auto', 'task', full);
 		return { ...resultOf(occ.id), task: t.label, sets: nextSets.length };
 	});
 }
@@ -670,7 +718,14 @@ export function logTask(
 // ---------- break habits ----------
 
 const clip = (v: string | null | undefined, n: number) => (v ?? '').trim().slice(0, n) || null;
-const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d(?=$|:)/;
+/** A time of day given with a slip or a craving, as HH:MM; none when it is left out. One that isn't a time is refused, not dropped. */
+function timeGiven(given?: string | null): string | null {
+	if (!given?.trim()) return null;
+	const m = CLOCK.exec(given.trim());
+	if (!m) throw new ActionError('invalid', `“${given}” is not a time of day. Use HH:MM, 00:00 to 23:59.`);
+	return m[0];
+}
 
 function breakHabit(actor: Actor, ref: string): HabitRow {
 	const h = findHabit(actor, ref);
@@ -699,7 +754,7 @@ export function addSlip(
 	if (date < h.startDate) throw new ActionError('invalid', `${h.name} started on ${h.startDate}.`);
 	const count = input.count ?? 1;
 	if (!Number.isInteger(count) || count < 1 || count > 1000) throw new ActionError('invalid', 'Count must be a whole number from 1 to 1000.');
-	const time = input.time && CLOCK.test(input.time) ? input.time : date === today && (opts.stampNow ?? true) ? timeIn(actor.tz ?? getSettings(actor.accountId).timeZone) : null;
+	const time = timeGiven(input.time) ?? (date === today && (opts.stampNow ?? true) ? timeIn(actor.tz ?? getSettings(actor.accountId).timeZone) : null);
 	const id = randomUUID();
 	db.insert(slip)
 		.values({
@@ -739,7 +794,8 @@ export function resistCraving(actor: Actor, input: { habit: string; date?: strin
 	const h = breakHabit(actor, input.habit);
 	const { date, today } = dayOf(actor, input.date);
 	const id = randomUUID();
-	const time = input.time && CLOCK.test(input.time) ? input.time : date === today ? timeIn(actor.tz ?? getSettings(actor.accountId).timeZone) : null;
+	if (date < h.startDate) throw new ActionError('invalid', `${h.name} started on ${h.startDate}.`);
+	const time = timeGiven(input.time) ?? (date === today ? timeIn(actor.tz ?? getSettings(actor.accountId).timeZone) : null);
 	db.insert(craving).values({ id, habitId: h.id, date, time }).run();
 	emit(actor, 'craving.resisted', { habitId: h.id, date, data: { cravingId: id } });
 	return { cravingId: id, habitId: h.id, habit: h.name, date };

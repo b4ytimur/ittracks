@@ -12,9 +12,9 @@ import type { Actor } from './actor';
  */
 export const EVENT_TYPES = {
 	'occurrence.done': {
-		v: 4,
+		v: 5,
 		about:
-			'A habit was done for a day. data: occurrenceId, level, how, fresh (the log held nothing before, so everything in it came from this; v2), via (the routine day, by its occurrenceId, whose Done marked it; v3), filled (the entry ids Same as last added to a log that held something; v4)'
+			'A habit was done for a day. data: occurrenceId, level, how, fresh (the log held nothing before, so everything in it came from this; v2), via (the routine day, by its occurrenceId, whose Done marked it; v3), filled (the places Same as last filled in a log that held something: path, taskId; entry ids in v4), log (with fresh or filled: a fingerprint of what the log held after; v5)'
 	},
 	'occurrence.skipped': { v: 2, about: 'A habit was skipped for a day. data: occurrenceId, via (the routine day whose Skip marked it; v2)' },
 	'occurrence.reopened': { v: 1, about: 'A done or skipped day was put back to due (Undo). data: occurrenceId, cleared' },
@@ -117,12 +117,17 @@ export function listEvents(actor: Actor, opts: { after?: number; limit?: number;
 		.map((r) => ({ seq: r.seq, at: r.at.toISOString(), type: r.type, v: r.v, habitId: r.habitId, date: r.date, source: r.source, data: r.data }));
 }
 
-/** The newest event of some types about one day of a habit. */
 /** The routine day (by its occurrenceId) whose Done or Skip left this day as it is, or null when something else did. */
 export function markedVia(accountId: string, habitId: string, date: string): string | null {
 	const e = lastEventOn(accountId, habitId, date, ['occurrence.done', 'occurrence.skipped', 'occurrence.reopened', 'occurrence.cleared']);
 	return e && e.type !== 'occurrence.reopened' && e.type !== 'occurrence.cleared' && typeof e.data.via === 'string' ? e.data.via : null;
 }
+
+/**
+ * Newest first, across devices: by the clock each event was sent with. One of this device's own that wasn't sent yet
+ * came after everything it has seen, and where nothing syncs no event has a clock.
+ */
+const NEWEST = [sql`${event.hlc} is null desc`, desc(event.hlc), desc(event.seq)];
 
 /** Started early today (Start early) and not taken back since (Not today). */
 export function startedEarlyOn(accountId: string, habitId: string, date: string): boolean {
@@ -130,18 +135,19 @@ export function startedEarlyOn(accountId: string, habitId: string, date: string)
 		.select({ data: event.data })
 		.from(event)
 		.where(and(eq(event.accountId, accountId), eq(event.habitId, habitId), eq(event.date, date), eq(event.type, 'plan.changed')))
-		.orderBy(desc(event.seq))
+		.orderBy(...NEWEST)
 		.all();
 	const last = rows.find((r) => r.data?.what === 'early' || r.data?.what === 'unearly');
 	return last?.data?.what === 'early';
 }
 
+/** The newest event of some types about one day of a habit. */
 export function lastEventOn(accountId: string, habitId: string, date: string, types: EventType[]): EventRow | undefined {
 	const r = db
 		.select()
 		.from(event)
 		.where(and(eq(event.accountId, accountId), eq(event.habitId, habitId), eq(event.date, date), inArray(event.type, types)))
-		.orderBy(desc(event.seq))
+		.orderBy(...NEWEST)
 		.limit(1)
 		.get();
 	return r && { seq: r.seq, at: r.at.toISOString(), type: r.type, v: r.v, habitId: r.habitId, date: r.date, source: r.source, data: r.data };

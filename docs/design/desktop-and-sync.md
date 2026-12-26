@@ -1,6 +1,6 @@
 # Desktop app and sync: design
 
-**Status:** slices 0 and 1 are built (the spike, and the desktop app's technical preview: [desktop/](../../desktop/README.md), install steps in [Desktop app](../desktop.md)); the NSIS vN to vN+1 update test of slice 1's acceptance 2 is still open. Slice 2a is built, and of slice 2b the engine's core is, switched off and used by nothing yet (what it has and lacks: Slice 2b in the Roadmap). The rest is a design plan. Code facts (file paths, line numbers, counts) refer to commit cb3b309 of this repository. External facts (versions, vendor terms, platform behaviour) were checked in November and December 2026.
+**Status:** slices 0 and 1 are built (the spike, and the desktop app's technical preview: [desktop/](../../desktop/README.md), install steps in [Desktop app](../desktop.md)); each release build is installed over the release before on Windows and Linux, while the NSIS update from a local feed of slice 1's acceptance 2 is still open. Slice 2a is built, and of slice 2b the engine's core for every table is, switched off and used by nothing yet (what it has and lacks: Slice 2b in the Roadmap). The rest is a design plan. Code facts (file paths, line numbers, counts) refer to commit cb3b309 of this repository. External facts (versions, vendor terms, platform behaviour) were checked in November and December 2026.
 
 ittracks today is a SvelteKit server with SQLite in one Docker container, used through the browser. This design adds two things:
 
@@ -130,8 +130,11 @@ const FLOWS: Record<string, Step[]> = {
 ### D4 Sync unit and capture
 
 **Decision.** The unit is a **cell change**: a register (value, HLC, device) keyed by (table, rowKey, column).
-- Row existence is two registers, `_ins` and `_del`: when the row was last put in and last deleted. Each keeps the latest it has seen, so the order changes arrive in never matters. Which one counts is per table (`existence`): on a delete-wins table only a later `_ins` beats `_del`; on a last-wins table a later edit does too.
-- `settings.data` has one register per key path, cut by the manifest's path patterns. `homeTimeZone` (set only by an explicit choice) and `remindOn.<deviceId>` sync; the device's own `timeZone` stays local, for display.
+- Row existence is up to four registers: when the row was last put in (`_ins`), deleted (`_del`), put back by Undo (`_back`) and let go because its time in the trash was up (`_final`). Each keeps the latest it has seen, so the order changes arrive in never matters. Which one counts is per table (`existence`): on a delete-wins table only a later `_ins` or `_back` beats `_del`; on a last-wins table a later edit does too.
+- An Undo that inserts the row again sends `_back` and only the cells that differ from what the row held when it left here, so it doesn't undo what other devices changed on it meanwhile.
+- `settings.data` has one register per key path, cut by the manifest's rules (`doc.ts`): a setting whole, one per key, or one per thing in a list plus one for their order. `homeTimeZone` (set only by an explicit choice) and `remindOn.<deviceId>` sync, once they exist; the device's own `timeZone` and the Stats board it was on stay local.
+- A settings save writes out everything, also what the app only assumed. So a register holds what differs from what the app starts with, as the app itself reads it: a default written out is no change, and can't undo a setting made elsewhere.
+- A setting only a newer version knows is kept in `sync_shadow`, out of the way of this one.
 - An occurrence's entries are **one register, `$entries`**: canonical JSON without ids. Sets have no natural key, and saves replace the whole day.
 - Add-up counters stay ordinary registers in v1; a grow-only `tally` table is deferred until users report lost counts. Tap-time op ids (slice 2a) stop doubled offline +1s.
 - Slips and cravings are delete-wins rows with `_del`; only events are grow-only (synced, so AI history spans devices), and they carry no note text. Events get a `uid` and an HLC; `seq` stays local, and `markedVia` orders by HLC.
@@ -141,6 +144,8 @@ const FLOWS: Record<string, Step[]> = {
 - No UDFs. They write the row as it was before each change, and the time (`unixepoch('subsec')`), into `sync_log`.
 - Gated by the row `sync_ctl` in `main`. Derived writers (the `DERIVED_WRITERS` list), migrations and remote applies run in `uncaptured(fn)`, which flips `capture` in the same transaction; boot resets it.
 - What the database does itself is told apart from what a person does: a child deleted with its parent, or a link cleared because its target went, is logged with the parent's table or the link's column (`gone`) and is not sent. The receiver's own database repeats it. Its last cells go to `sync_shadow`.
+- The app deletes some rows by itself with their parent: a Task's own steps. The manifest says so (`by: 'app'`), and the app deletes the parent first, so these count as gone with it too.
+- A Variant, a Metric or a step taken out of a form is archived instead of deleted while the database syncs, unless nobody else has it yet: another device may have logged with it, and the app only knows of its own logs. A trigger does it (`archive` in the manifest).
 - Identity columns ride on every change, so a receiver can upsert a derived row it lacks.
 
 **The stamper** assigns HLCs in log order and writes `sync_clock`. It runs before every publish, and in the same transaction before every remote apply. It goes back through the before images from the row as it is now, so a no-op delete-and-reinsert vanishes, and each cell gets the time it was last changed, not the time of the publish.
@@ -160,12 +165,12 @@ CI fails on any unclassified table or column.
 
 ```ts
 type TableSpec =                                  // abridged: src/lib/sync/manifest.ts
-  | { sync: 'rows'; existence: 'delete-wins' | 'last-wins' | 'derived'; key: string[]; cells: string[];
+  | { sync: 'rows'; existence: 'delete-wins' | 'last-wins' | 'derived' | 'grow-only'; key: string[]; cells: string[];
       groups?: Record<string, string[]>;          // columns that compete as one, such as $schedule
       ident?: string[]; facts?: string[];         // derived rows: how to make one, and what a person did to it
       derived?: …; local?: Record<string, string>; parents?: { col: string; table: string; onDelete: 'cascade' | 'set null' }[] }
   | { sync: 'folded'; into: 'occurrence'; via: 'occurrence_id'; cell: '$entries'; … }
-  | { sync: 'local' | 'later'; why: string };
+  | { sync: 'local'; why: string };
 type SyncManifest = Record<string, TableSpec>;    // and SETTINGS, the same for the keys of settings.data
 ```
 
@@ -173,8 +178,8 @@ type SyncManifest = Record<string, TableSpec>;    // and SETTINGS, the same for 
 
 **Decision.**
 
-**Device id.** `sync_meta` stores a random 128-bit `deviceId` and the `installId` it was minted under; the shell config holds its own `installId`.
-- **Fork (rotate) before publishing** when the installIds differ (a copied DB), when the store shows this device's id ahead (a restored backup, a rollback or a clone), when a status under this device's id carries a session this DB never used, or after a corrected wrong date. The old id becomes a peer, so nothing that reached the store is lost; stamped rows keep their place and the old id's `remindOn` key is copied.
+**Device id.** `sync_meta` stores a random 128-bit `deviceId`.
+- **Fork (rotate) before stamping** when the store holds a file under this device's id that this database didn't write: it is a copy of one still in use, or an older one put back. The old id becomes a peer, so nothing that reached the store is lost. Changes stamped by then keep their clocks and their old id in them, so a copy that sends the same change says the same. An `installId` isn't needed for this: of two copies, the second one to publish sees the first one's file. (A corrected wrong date and the `remindOn` key of the old id come with 3a.)
 
 **Row ids.** Entities the user creates keep random UUIDv4. UUIDv5 (one constant ittracks namespace, the same for every account and group) is used **only for immutable natural keys:**
 - occurrence `habit_id|date`, plus `UNIQUE(habit_id, date)`;
@@ -196,7 +201,8 @@ type SyncManifest = Record<string, TableSpec>;    // and SETTINGS, the same for 
 
 **Causality.** Per-device gap-free `seq`, but a reader applies every verified file it has not applied, at any seq (the applied set `sync_applied`); a missing file delays only itself. Registers commute, so order matters only for FKs:
 - a child whose parent is missing or deleted waits in `sync_shadow`, and is put in place when the parent comes;
-- a link to a row that isn't here is empty in the app's table, and its value waits there too.
+- a link to a row that isn't here is empty in the app's table, and its value waits there too;
+- a day's sets of a Task that isn't here wait there, and the day shows the others.
 
 **Why.** Deterministic ids end duplicate days; HLC makes LWW mean "last edit".
 
@@ -216,11 +222,12 @@ type SyncManifest = Record<string, TableSpec>;    // and SETTINGS, the same for 
 | `settings.data` | Register per key path (manifest path patterns); `homeTimeZone` and `remindOn.<deviceId>` synced; `timeZone` device-local |
 | Other JSON (picks, schedule, goals, choices) | Whole-value register |
 | A day's entries | One `$entries` register; of two concurrent saves of a day, one wins (a known limitation) |
-| Existence | Per table (`existence` in the manifest). On delete-wins tables `_del` beats concurrent edits and `_ins`; only an explicit re-insert with a higher HLC revives. Deleted rows leave app tables (reads unchanged); their cells stay in `sync_shadow`, kept in v1; from slice 5a a hub or Cloud drops old tombstones' cell values (the engine's tombstone purge) |
+| Existence | Per table (`existence` in the manifest). On delete-wins tables `_del` beats concurrent edits and `_ins`; only an explicit re-insert or Undo with a higher HLC revives. Deleted rows leave app tables (reads unchanged); their cells stay in `sync_shadow`, kept in v1; from slice 5a a hub or Cloud drops old tombstones' cell values (the engine's tombstone purge) |
 | Child of a concurrently deleted parent | Held in `sync_shadow`; returns if the parent revives |
-| Trash | `delete_after` register; clearing it carries `cancels` and is re-checked at stamping. Finality is a register predicate: final once the deadline passes (as HLC); an untrash counts only if stamped before it. The sweep's wait for its wait set is a courtesy, and it makes no side-effect writes while synced; `archived` is ordinary LWW |
+| Sets of a deleted Task | Stay in `$entries` and wait in `sync_shadow`; a later save of the day keeps them, clearing the day drops them |
+| Trash | `delete_after` and `archived` are ordinary registers. The sweep sends `_final`, which counts only while the deadline that won is before it. So a row taken out of the trash, or trashed again later, on a device that hadn't swept yet stays or comes back everywhere: nobody loses a row they asked to keep |
 | Link sets | LWW-element set via `_del` |
-| Derived rows | Never synced; recompute each affected habit from its earliest changed date (`{habitId, fromDate}`) after each apply; done never yields to derived missed |
+| Derived rows | Never synced; recompute each affected habit from its earliest changed date after each change and each apply; what a person said (`$did`) never yields to what was worked out |
 | Add-up counters | Ordinary registers in v1: two concurrent +1s on different devices keep one (a known limitation; tests check the loss), and tap-time op ids stop doubles. `tally` rows are deferred |
 | Slips, cravings | Delete-wins rows with `_del`; fields LWW |
 | Events | Grow-only; no note text |
@@ -262,15 +269,17 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 - `group.json`: written once by the creator (fmt, group, codec, createdAt, kdf, wraps for passphrase and recovery key, `check`, `replaces`; no accountId). Any member may put back a lost or damaged copy with identical bytes, and nothing is written while it is missing.
 - `devices/<device>.json`: sealed status (`DeviceStatus`: lastSeq, schema, app, seen, stuck, snapshotsListed, …).
 - `changes/<device>/<seq>-<hash8>.seg`: plaintext envelope + AEAD(gzip(SegmentMeta line + NDJSON)).
-- `snapshots/<device>/<seq>-<hash8>.snap` (sealed manifest; `covered` lists files) and `<seq>-<part>-<hash8>.snp` parts of at most 12 MiB of plaintext.
+- `snapshots/<device>/<seq>-<hash8>.snap` (sealed; names its parts) and `<seq>-<part>-<hash8>.snp` parts of at most 12 MiB of plaintext, written first.
 
 **Rules:** write to a temp file outside the folder, then rename it in. Unparseable names (conflict copies) are never data; two hashes at one seq signal a fork. Segments close after `idleMs` (10 s), on quit, or at 5,000 changes or 4 MiB; every writer and reader cap comes from the engine's one limits record. Pull on watch, focus and every 60 s; the server bumps `syncVersion` and the client's existing 30 s timer calls `invalidateAll()` (`refreshAll` from Kit 3, slice 1b).
 
-**Snapshots** are the engine's chunked record stream (a sealed manifest plus parts, parts written first and read back), not export v2. A snapshot merges like a big batch.
+**Snapshots** hold all one device shares, as a SQLite database of its own: the rows of every table that syncs with their clocks, and which files they come from. It is made only of what the manifest syncs, so no password, key or sign-in can be in it. A snapshot never merges into a database in use. A device takes it in place of what it shared until then, and an older one goes through the migrations first.
+- It holds nothing that hasn't been sent: with a change that is then lost with its device, a new device would have what nobody else ever gets.
+- A device that can't go on by itself (files it needs are gone) sends what it has, starts over from the latest snapshot under a new id, and gets its own old files back like any other device's.
 - A device deletes its own covered segments after `graceDays` (30), and only once another device lists the snapshot (`snapshotsListed`).
 - No frontier, tombstone GC, `retireDays`, retirement or rebase in v1. Tombstones are kept; from slice 5a the engine's tombstone purge drops old cell values and keeps keys and clocks. Remove is a synced forget row (`sync_device`) that only changes whom the trash sweep waits for; the removed device keeps syncing.
 
-**Bootstrap:** the widest snapshot, then the later segments, then derive.
+**Bootstrap:** the latest snapshot that can be read whole, then every segment it doesn't have, then derive.
 
 **The hub** is the ittracks server itself and a **full peer**.
 - `/api/sync/v1/blobs/:key` serves a FolderStore on its disk.
@@ -284,6 +293,7 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 **Rejected alternatives.**
 - *One whole-state file per device:* rewrites a growing file every few minutes, and has no tombstone GC.
 - *A higher-level store per adapter:* duplicated layout code.
+- *Snapshots as a stream of records that merges like a big batch:* a new device would compare every register of ten years one by one and work out every day again, and a second way for data to come in needs a second proof.
 - *A ciphertext relay as the hub:* nothing for phones, the web or AI (possible later as `hub.role: 'relay'`).
 
 ### D8 Schema evolution
@@ -346,7 +356,7 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 - (2a) tap-time op ids as idempotency keys, fixing doubled offline +1s (`tally` deferred);
 - (2b) a `derive` module;
 - (2b) manifest, triggers, stamper, kernel and the ALS-backed `db` seam (`context()`), with `capture=0`;
-- (2b) field-patch form saves, chunked snapshots and the stale-replay guard.
+- (2b) field-patch form saves, snapshots and the stale-replay guard.
 
 **Slice 2b's exit gate is the proof harness.** fast-check in Vitest runs N in-memory replicas (real schema, triggers, kernel, v1 actions) over an adversarial `FolderSim` that delays, reorders, duplicates, truncates, evicts, conflict-copies, rolls back, clones, skews clocks, crashes between steps and mixes schemas. Properties:
 - The harness properties P1–P9 and D (equal projections; snapshot plus tail equals replay; no fact lost; no apply aborts; monotonic HLCs; idempotence; integrity; no duplicate natural keys; stable default picks; equal derived rows at one instant). It must be green on every PR and on seven nightlies in a row.
@@ -372,10 +382,10 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 | `SyncManifest`, `TableSpec` | Classification data that generates the triggers |
 | Capture, stamper, kernel, deriver | Triggers → `sync_log`; HLC assignment; merge and apply; recompute derived rows |
 | `SyncLog`, `BlobStore` (`MemoryStore`, `FolderStore`, `HttpStore`), codec | Shared layout; per-mode adapter; `none`/`aead` |
-| `sync_meta`, `sync_ctl`, `sync_log`, `sync_clock`, `sync_shadow`, `sync_applied`, `sync_ready`, `sync_outbox`, `sync_device` | Ids, config and cursors; the capture flag; captured changes; register clocks; values that can't be in the app's tables now (deleted rows, orphans, waiting links); applied files; stamped changes not yet sealed; sealed files not yet put; forget rows |
+| `sync_meta`, `sync_ctl`, `sync_log`, `sync_clock`, `sync_shadow`, `sync_wait`, `sync_applied`, `sync_ready`, `sync_outbox`, `sync_device` | Ids, config and cursors; the capture flag; captured changes; register clocks; values that can't be in the app's tables now (deleted rows, orphans, waiting links and sets); the rows those wait for; applied files; stamped changes not yet sealed; sealed files not yet put; forget rows |
 | `$entries` (`tally` deferred) | An occurrence's entries register |
 | `group.json`, `devices/`, `changes/`, `snapshots/` | Folder files under `ittracks-sync/<groupId>/` |
-| Device id, install id, group id, fork | Replica; installation; group; rotating to a new device id |
+| Device id, group id, fork | Replica; group; rotating to a new device id |
 | HLC, register, tombstone (`_del`), applied set, forget row | Clock; (value, hlc, device) cell; existence register; files a replica has applied; the synced record behind Remove |
 | `fmt`, `schema`, `minReader`, expand-then-contract | Envelope version; journal index; oldest allowed reader; how breaking formats ship |
 | Derived; proof harness (`FolderSim`, P1–P9 and D) | Recomputable, never captured; the gate before sync ships |
@@ -490,7 +500,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 **Goal.** The engine converges under adversarial conditions before anyone can switch it on.
 **Scope.**
 - A spike capped at 8 days: two replicas over `MemoryStore`, then a minimal `FolderStore`, on three tables, against P1. It freezes `SyncDb`, `Capture`, `SyncLog` and `Codec`.
-- Manifest, triggers, stamper, HLC, kernel, deriver, forks, outbox, chunked snapshots, Export v2, field-patch saves and the stale-replay guard.
+- Manifest, triggers, stamper, HLC, kernel, deriver, forks, outbox, snapshots, Export v2, field-patch saves and the stale-replay guard.
 - The proof harness (`FolderSim`, P1–P9 and D, named scenarios), and capture checked against a diff.
 
 **Out of scope.** UI, keys, the hub, the tombstone purge (5a), `tally`. **Deliverables.** The engine, shipped with `capture = 0`.
@@ -504,9 +514,20 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 **Built so far.** In `src/lib/sync/` (the engine, which knows neither Node, Drizzle nor the app) and `src/lib/server/sync/` (its database adapter, `FolderStore` and the tests). Nothing in the app imports either, which a test holds.
 - The manifest for every table, column and setting. `manifest.test.ts` compares it with the migrated schema, so a migration that adds a column fails CI until it says how the column syncs.
 - Capture for every table that syncs, stamper, HLC, kernel, outbox, applied set and codec `none`. Applying 10,000 changes takes about 0.4 s.
-- The proof harness for three tables: `habit`, `occurrence` with its `$entries`, and `day_note`. Random histories on two or three devices with delays, reordering, cut and unreadable files, clocks up to a day wrong and crashes must end equal on every device, and equal on one that reads every file at the end (P1, P6, P7). `SIM_RUNS=2000 npx vitest run src/lib/server/sync/sim` runs more of them, and `SIM_SEED` repeats one.
+- Every table that syncs row by row, with Trash, Undo, archive instead of delete, and sets whose Task is gone. The operations on them are made from the manifest, so a table that joins it is in the harness with no code of its own.
+- The proof harness. Random histories on two or three devices with delays, reordering, cut and unreadable files, clocks up to a day wrong and crashes must end equal on every device, and equal on one that reads every file at the end (P1, P6, P7). A device may also send only what someone did there: a change nobody made fails the run. `SIM_RUNS=2000 npx vitest run src/lib/server/sync/sim` runs more of them, and `SIM_SEED` others.
+- `npm run test:sync`, in CI: every server test of the app runs again with capture on and a second database that follows, and after each test the two must hold the same. This is capture checked against a diff, over whatever the app's own tests write (acceptance 3).
+- What a person said about a day apart from what the app judged. `status`, `finished_at` and `level` travel as one cell, `$did`, and only as a person set them: a Done, a skip, and that an Undo took them back. Writes that follow from other data (a missed day, a group's day, today's plan) go through functions marked with `worksOut` (`worked-out.ts`), and are never sent. A new function that judges or plans days has to be marked too; the replay above fails when it isn't.
+- The deriver (`days.ts`). After a change here or a merge it puts the days that may come out differently back to what people said, and settles them with the app's own rules (`today.ts`, `rollup.ts`). It goes back no further than the first day whose plan, pause or log differs, so on ten years of data a log takes 0.3 s and a vacation 0.2 s. A Done goes with the plan it was done against, so a target changed meanwhile elsewhere doesn't judge it again.
+- The days a habit was in the archive (`habit.away`). They count as a pause, so a device that hears later that a habit was archived takes back the misses it had counted since.
+- The event log. Rows are only added (`existence: 'grow-only'`): while sync is on a delete does nothing, so a restored backup adds the events it has and takes none away. Each event has an id of its own (`uid`, which migration 0038 and the import of an older backup work out alike) and the clock it was sent with (`hlc`). What came last on a day goes by that clock, and by `seq` among events not sent yet. Undo looks at the log too: a one-tap Done keeps a fingerprint of the log it left, and an Undo that isn't told how the day was logged empties the log only while it still matches.
+- Copied databases. In the random histories a device's database is also copied to a second one, or an older copy is put back; each goes on under an id of its own and ends up with everything that was sent.
+- Snapshots, and joining from one. In the random histories devices keep snapshots and new ones start from them halfway; each must end with what a device has that read every file (P2). 58,000 days with 234,000 entries take 1.7 s to put in one and 4 s to start from.
+- The same histories with the whole app on every device (`app.test.ts`): people log, skip, plan, move, pause and open Today, and in the end every device must show the same Today and the same days, with the same Undo (P9). With one device, sync must change nothing at all.
 
-**Still to build.** The other tables in the harness; `event` (it needs a `uid` and an HLC) and `settings`, both `later` in the manifest; a cell for a skipped day, which is only a status today, so a skip isn't sent yet; the deriver; Trash finality; a day's sets whose Task was deleted elsewhere (their file is held for now); forks, snapshots and status files; Export v2 and field-patch saves; the nightlies.
+**Still to build.** The settings `homeTimeZone` and `remindOn`; the same ids on every device for the boards Stats starts with; status files; Export v2 and field-patch saves; the nightlies.
+
+**Known differences.** Some of what the app does on one device depends on the order things happened in, or on whether Today was opened that day. With sync on, the data alone decides: a routine that ignores unlogged days has a day exactly where something in it was logged, a log that falls short on a day that was paused later stays open rather than missed, and a day opened again by Undo goes when its plan has moved off it since.
 
 **Depends on** 2a; **Effort** 40–60 days, the least certain estimate.
 **Proves.** One engine is correct on its own and behind any store.
@@ -726,8 +747,8 @@ Terms and code names used on this page, in alphabetical order.
 - **`dataDir`:** the data location the user chose, if any; otherwise the per-OS default.
 - **deb, dmg, AppImage:** a Debian/Ubuntu package, a macOS disk image, and a self-contained Linux app file.
 - **`decade`:** the heavy synthetic test fixture: ten years of data (30 active and 60 archived habits with their Tasks and Metrics, slips and notes) on three devices, used for time budgets.
-- **`_del`, `_ins`:** the existence registers of a synced row. `_del` records a delete (the row's tombstone); on delete-wins tables a delete also competes with `_ins`, an explicit insert or re-insert.
-- **`delete_after`, `cancels`:** a trashed row's deadline register. Clearing it (an untrash) carries `cancels`, the deadline it lifts, and counts only if stamped before that deadline.
+- **`_del`, `_ins`, `_back`, `_final`:** the existence registers of a synced row. `_del` records a delete (the row's tombstone); on delete-wins tables a delete also competes with `_ins`, an explicit insert or re-insert, and `_back`, an Undo. `_final` records that a device let the row go because its time in the trash was up.
+- **`delete_after`:** a trashed row's deadline register. Clearing it (an untrash) or moving it past a `_final` brings the row back everywhere.
 - **`deleteDays`:** the bound within which deleted data leaves the hosted hub (about 90 days).
 - **Delete-wins:** an existence rule: a delete beats concurrent edits and inserts, and only an explicit re-insert with a higher HLC revives the row.
 - **Dependabot:** see Renovate.
@@ -752,7 +773,7 @@ Terms and code names used on this page, in alphabetical order.
 - **ESM:** ECMAScript modules (`import` and `export`); slice 0 checks that Electron loads them from the asar.
 - **Event:** a row of the append-only `event` log of what happened (a habit done, a value logged, a slip) and through which source. Events sync grow-only, with a new `uid` and an HLC; their `seq` stays local, and `markedVia` (the read that finds which routine day's Done or Skip marked a day) orders them by HLC.
 - **Expand-then-contract:** a breaking format ships as a release that reads both formats (expand), then one that writes the new one (contract).
-- **Export v2:** version 2 of the JSON export format (slice 2b). A snapshot is the engine's record stream, not this format.
+- **Export v2:** version 2 of the JSON export format (slice 2b). A snapshot is a database of its own, not this format.
 - **fast-check:** a property-based testing library: it generates random operation sequences and shrinks a failing one to a small case. The proof harness runs on it, in Vitest.
 - **`FaultyFs`:** a fault-injecting file system that replaces `node:fs/promises` inside `FolderStore` in tests: busy or denied renames, full disks, a crash between write and rename, leftover temp files, files that vanish between listing and reading, and placeholders that throw on read.
 - **Field-patch saves:** form saves that send (field, was, set) triples, as the PATCH endpoints already do, so a stale form changes only the fields the user edited (slice 2b).
@@ -845,8 +866,8 @@ Terms and code names used on this page, in alphabetical order.
 - **Outbox:** queued writes: the browser's offline outbox, and `sync_outbox` for sealed files not yet put.
 - **P1:** equal register projections at quiescence: every replica ends with the same winning value for every register of every synced table.
 - **P2:** a snapshot plus its tail equals a full replay.
-- **P3:** no acknowledged fact is lost, except to a later write of the same register or to a revival stamped below a purge marker that reaches it later; a deleted row never returns without a later explicit re-insert; trash finality holds.
-- **P4:** no apply aborts; at quiescence `sync_shadow` holds only deleted rows' cells, children held under deleted parents, and links to deleted rows.
+- **P3:** no acknowledged fact is lost, except to a later write of the same register or to a revival stamped below a purge marker that reaches it later; a deleted row never returns without a later explicit re-insert or Undo; a row let go from the trash returns only if someone took it out of the trash.
+- **P4:** no apply aborts; at quiescence `sync_shadow` holds only deleted rows' cells, children held under deleted parents, and links and sets that point at deleted rows.
 - **P5:** HLCs stay monotonic across crashes; garbage collection never changes a projection; a purge never changes a live or derived row on the purging replica, and elsewhere changes only rows that a write stamped below its marker revived and dependent rows the purging replica never saw.
 - **P6:** idempotence: re-delivering a segment or pulling again changes nothing.
 - **P7:** `foreign_key_check` is empty, `integrity_check` is ok, and unique indexes hold.
@@ -902,7 +923,7 @@ Terms and code names used on this page, in alphabetical order.
 - **Slip, craving:** a slip is a logged lapse of a break habit; a craving is a logged urge of a break habit that the user resisted. Both sync as delete-wins rows.
 - **Smart App Control:** a Windows 11 feature that blocks unsigned apps, and unsigned DLLs and native modules inside signed ones, with no per-app override; it can be off or in evaluation mode.
 - **SmartScreen:** Windows' check on unrecognized apps; it warns before an unsigned installer runs (More info › Run anyway, [UW–Madison KB](https://kb.wisc.edu/hd-cps/144696)).
-- **Snapshot:** a sealed manifest plus parts holding a replica's whole state; its `covered` list names the segments it covers.
+- **Snapshot:** all one device shares, as a database in sealed parts, with the list of segments it holds; a new device starts from it.
 - **`snapshotsListed`:** the snapshots a device's status says it has seen; a device deletes its own covered segments only once another device lists the snapshot.
 - **Soak, soak checklist:** a manual test on two physical machines per provider, run before slice 3b ships and before any release that changes `SyncLog`, `FolderStore` or the file format. A provider that fails is not offered as a quick pick.
 - **`spctl`:** the macOS command-line tool that asks Gatekeeper whether it would allow an app.
@@ -921,7 +942,7 @@ Terms and code names used on this page, in alphabetical order.
 - **Sync mode:** `local`, `folder` or `hub`.
 - **Sync problem codes (`SYNC_PROBLEMS`):** the one table of sync problems and their copy; each code is marked with the slice that brings it (`3a`, `3b`, 4 or 5b), and no problem discards a change. Codes this page names: `reconnect` (the shell config or the secret is lost while a target is set), `evicted` (files are only in the cloud, not on this computer), `revoked` (the hub no longer accepts this computer), `moved` (the group moved to another store), `hub-older` (the hub runs an older ittracks that cannot read this computer's changes) and `plan-paused` (a hosted-hub plan paused sync on this computer).
 - **`sync_ctl`:** the one-row table whose flag `capture` says whether the triggers write to `sync_log`.
-- **`sync_shadow`:** the engine's table of values that can't be in the app's tables right now: a deleted row's, those of a row whose parent isn't here, and a link to a row that isn't here.
+- **`sync_shadow`:** the engine's table of values that can't be in the app's tables right now: a deleted row's, those of a row whose parent isn't here, and a link or a set that points at a row that isn't here. `sync_wait` says which row each of these waits for.
 - **`SyncDb`:** the narrow database interface the engine uses (`run`, `all`, `transaction`, `refused`), which leaves room for a phone adapter.
 - **`SyncLog`:** the shared code for the sync layout, segments, snapshots and status files, above the per-mode `BlobStore`.
 - **`sync_meta.config`:** where the server keeps the sync target (transport, folder path or hub URL). The shell config holds only the secret's ref; if it is lost, the `reconnect` code shows.

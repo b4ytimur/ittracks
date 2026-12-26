@@ -9,7 +9,8 @@
 //   - anything before this tab's first page in the app: the arrows never leave it.
 // Nothing here touches the browser; trail.svelte.ts reads and moves it.
 
-export type Step = { href: string; title: string; done?: boolean };
+/** `hush`: named while private habits showed, so what is kept across a reload doesn't say the name (hushed). */
+export type Step = { href: string; title: string; done?: boolean; hush?: boolean };
 export type Trail = { at: number; first: number; steps: Record<number, Step> };
 /** How a page was reached, as SvelteKit's afterNavigate says. */
 export type Way = 'enter' | 'form' | 'leave' | 'link' | 'goto' | 'popstate';
@@ -52,11 +53,20 @@ export function arrive(t: Trail | null, index: number, href: string, way: Way, t
 }
 
 /** The trail with the page at `index` named, when that step is still the page at `href`. */
-export function name(t: Trail, index: number, href: string, title: string): Trail {
+export function name(t: Trail, index: number, href: string, title: string, hush = false): Trail {
 	const s = t.steps[index];
-	if (!s || place(s.href) !== place(href) || s.title === title) return t;
-	return { ...t, steps: { ...t.steps, [index]: { ...s, title } } };
+	if (!s || place(s.href) !== place(href) || (s.title === title && !!s.hush === hush)) return t;
+	const { hush: _, ...rest } = s;
+	return { ...t, steps: { ...t.steps, [index]: { ...rest, title, ...(hush ? { hush } : {}) } } };
 }
+
+/** What a step named while private habits showed is called once they hide. */
+export const UNNAMED = 'the page before';
+/** The trail as it is kept in the browser: the names said while private habits showed are not. */
+export const hushed = (t: Trail): Trail => ({ ...t, steps: Object.fromEntries(Object.entries(t.steps).map(([k, s]) => [k, s.hush && s.title ? { ...s, title: UNNAMED } : s])) });
+
+/** Every step named again without its title: a habit named in one was made private since, while they are hidden. */
+export const unnamed = (t: Trail): Trail => ({ ...t, steps: Object.fromEntries(Object.entries(t.steps).map(([k, s]) => [k, s.title ? { ...s, title: UNNAMED } : s])) });
 
 /** The step ‹ (dir -1) or › (dir 1) goes to, or null when there is none. */
 export function towards(t: Trail | null, dir: -1 | 1): { index: number; title: string } | null {

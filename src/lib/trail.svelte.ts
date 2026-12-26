@@ -4,7 +4,8 @@
 // page, the same for a replaced one, kept through a reload. Without it (another SvelteKit, a browser without history
 // state) the trail stays empty, and ‹ is the page's link to its parent as it was before the trail.
 import { afterNavigate } from '$app/navigation';
-import { arrive, name, place, readTrail, towards, type Trail } from './trail';
+import { privateNow } from './toast.svelte.ts';
+import { arrive, hushed, name, place, readTrail, towards, unnamed, type Trail } from './trail';
 
 const KEY = 'ittracks:trail';
 
@@ -22,7 +23,7 @@ const here = () => location.pathname + location.search;
 function keep(t: Trail) {
 	trail.t = t;
 	try {
-		sessionStorage.setItem(KEY, JSON.stringify(t));
+		sessionStorage.setItem(KEY, JSON.stringify(hushed(t)));
 	} catch {
 		/* private mode or full: the trail lasts as long as the page */
 	}
@@ -46,7 +47,8 @@ export function followTrail() {
 		if (index === null) return;
 		const href = here();
 		const title = said && said.index === index && place(said.href) === place(href) ? said.title : '';
-		keep(arrive(kept(), index, href, nav.type, title));
+		const t = arrive(kept(), index, href, nav.type, title);
+		keep(title ? name(t, index, href, title, privateNow.shown) : t);
 	});
 }
 
@@ -57,9 +59,15 @@ export function nameStep(title: string) {
 	said = { index, href: here(), title };
 	const t = trail.t;
 	if (t) {
-		const next = name(t, index, said.href, title);
+		const next = name(t, index, said.href, title, privateNow.shown);
 		if (next !== t) keep(next);
 	}
+}
+
+/** What the steps were called goes: which habits are private changed while they are hidden. */
+export function forgetNames() {
+	const t = kept();
+	if (t) keep(unnamed(t));
 }
 
 /** Where ‹ (-1) or › (1) goes from here, read from the trail as it stands. */

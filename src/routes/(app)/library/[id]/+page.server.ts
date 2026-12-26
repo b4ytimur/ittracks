@@ -38,8 +38,8 @@ import { lockable, lockActions } from '#lib/server/withhold.ts';
 const MOST_TYPES = 60;
 
 /** Charts of everything this Task has logged (its history, from the stats engine). */
-function taskHistory(accountId: string, taskId: string, tz: string | undefined) {
-	const { P, today } = statsContext(accountId, tz);
+function taskHistory(accountId: string, taskId: string, tz: string | undefined, locked: ReadonlySet<string> | undefined) {
+	const { P, today } = statsContext(accountId, tz, locked);
 	const t = P.tasks.get(taskId);
 	if (!t || !(P.logsByTask.get(taskId) ?? []).length) return null;
 	const s = getStats(accountId);
@@ -91,7 +91,7 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 		logged: isNew ? { metrics: [] as string[], parts: [] as string[], options: [] as string[] } : taskLoggedLists(params.id),
 		/** Library Tasks that can go inside this one, with what the part editor needs of each. */
 		library: libraryForParts(accountId, isNew ? null : params.id),
-		history: isNew ? null : taskHistory(accountId, params.id, cookies.get('tz'))
+		history: isNew ? null : taskHistory(accountId, params.id, cookies.get('tz'), locals.privacy?.locked)
 	};
 });
 

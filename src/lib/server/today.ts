@@ -1,6 +1,7 @@
 // Turns Schedules into today's Occurrences, and gathers what the Today screen shows.
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte, max, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte, max, notExists, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import { db } from './db';
 import {
 	craving,
@@ -33,7 +34,7 @@ import {
 import { orderByCue } from '#lib/engine/stack.ts';
 import { topTriggers, type Trigger } from '#lib/engine/triggers.ts';
 import { addDays, weekStart } from '#lib/engine/dates.ts';
-import { limitOn, nextDrop, usedIn, withinStreak } from '#lib/engine/limit.ts';
+import { limitOn, nextDrop, periodOn, usedIn, withinStreak } from '#lib/engine/limit.ts';
 import { hitsInARow, raise, type Progression } from '#lib/engine/progression.ts';
 import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
 import type { LogButton } from '#lib/log/usual.ts';
@@ -45,18 +46,19 @@ import { cueClock, dayOrder, timeIn, todayIn } from '#lib/engine/day.ts';
 
 // Pure clock helpers, kept importable from here.
 export { timeIn, todayIn } from '#lib/engine/day.ts';
-import { pauseOn, type Pause } from '#lib/engine/pause.ts';
+import { awayAsPauses, pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { carriesOver, lastTimeFor } from '#lib/engine/backfill.ts';
 import { missedDaysOver, recountFrom, scheduleOn, type EarlierSchedule, type Unlogged } from '#lib/engine/unlogged.ts';
 import { habitStats, type HabitStats } from '#lib/engine/stats.ts';
 import { counts } from '#lib/engine/scoring.ts';
 import { lastValue } from './last-value';
 import type { Progress } from '#lib/engine/progress.ts';
-import { finishAs, progressFor, stepsOf, timedFor, verdictsFor, type Timed } from './progress';
+import { finishAs, progressFor, shortOfTarget, stepsOf, timedFor, verdictsFor, type Timed } from './progress';
 import { isTick } from '#lib/engine/groups.ts';
 import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
 import { occurrenceIdOf } from './ids';
+import { worksOut } from './worked-out';
 import { byName } from './db/order';
 import { startedEarlyOn } from './core/events';
 
@@ -66,21 +68,35 @@ export function userToday(accountId: string, tz?: string | undefined): string {
 	return todayIn(tz || s.timeZone, s.dayStart ?? '00:00');
 }
 
-/** Every pause of an account (vacations and per-habit pauses). */
+/** Every pause of an account: vacations, those of one habit, and the days habits were in the archive. */
 export function pausesOf(accountId: string): Pause[] {
-	return db
-		.select({ habitId: pause.habitId, start: pause.start, end: pause.end })
-		.from(pause)
-		.where(eq(pause.accountId, accountId))
-		.all();
+	return [
+		...db.select({ habitId: pause.habitId, start: pause.start, end: pause.end }).from(pause).where(eq(pause.accountId, accountId)).all(),
+		...awayDays(eq(habit.accountId, accountId))
+	];
 }
 
 function pausesForHabit(accountId: string, habitId: string): Pause[] {
+	return [
+		...db
+			.select({ habitId: pause.habitId, start: pause.start, end: pause.end })
+			.from(pause)
+			.where(and(eq(pause.accountId, accountId), or(isNull(pause.habitId), eq(pause.habitId, habitId))))
+			.all(),
+		...awayDays(eq(habit.id, habitId))
+	];
+}
+
+/** The days habits were in the archive. Not a routine's that others still follow: its days go on for them. */
+function awayDays(which: SQL): Pause[] {
+	const kid = alias(habit, 'kid');
+	const followed = db.select({ id: kid.id }).from(kid).where(and(eq(kid.parentId, habit.id), sql`json_extract(${kid.schedule}, '$.kind') = 'follow'`));
 	return db
-		.select({ habitId: pause.habitId, start: pause.start, end: pause.end })
-		.from(pause)
-		.where(and(eq(pause.accountId, accountId), or(isNull(pause.habitId), eq(pause.habitId, habitId))))
-		.all();
+		.select({ id: habit.id, away: habit.away })
+		.from(habit)
+		.where(and(which, isNotNull(habit.away), notExists(followed)))
+		.all()
+		.flatMap((h) => awayAsPauses(h.id, h.away));
 }
 
 /** Library Tasks as Fill-rule candidates: their Tags and when each was last done. */
@@ -239,6 +255,29 @@ function judgeEnded(h: Settling, today: string, paused: (d: string) => boolean) 
 }
 
 /**
+ * Today is a day that was settled as over already: it was opened on the next date, then "still Friday for you", a later
+ * day start or another time zone took it back. What settling wrote on it is no longer so. A miss, and a day only
+ * settling called done from a part of its target, are open again; a day opened after it with nothing in it goes. The
+ * misses of a week or a waiting rotation that ended with it are counted again when it ends.
+ */
+function dayCameBack(h: Settling, schedule: ScheduleForm, today: string) {
+	if (!h.settledThrough || h.settledThrough < today) return;
+	const from = recountFrom(scheduleOn(schedule as Schedule, h.earlierSchedules, today), today) ?? today;
+	const rows = db
+		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, notes: occurrence.notes, finishedAt: occurrence.finishedAt })
+		.from(occurrence)
+		.where(and(eq(occurrence.habitId, h.id), gte(occurrence.date, from)))
+		.all();
+	const untouched = (r: (typeof rows)[number]) => !r.notes && !hasEntries(r.id);
+	const gone = rows.filter((r) => untouched(r) && (r.date > today ? r.status === 'due' || r.status === 'missed' : from < today && r.status === 'missed')).map((r) => r.id);
+	const open = rows.filter((r) => r.date === today && !gone.includes(r.id) && (r.status === 'missed' || (r.status === 'done' && !r.finishedAt))).map((r) => r.id);
+	if (gone.length) db.delete(occurrence).where(inArray(occurrence.id, gone)).run();
+	if (open.length) db.update(occurrence).set({ status: 'due', finishedAt: null }).where(inArray(occurrence.id, open)).run();
+	h.settledThrough = addDays(from, -1);
+	db.update(habit).set({ settledThrough: h.settledThrough }).where(eq(habit.id, h.id)).run();
+}
+
+/**
  * Settle past days. A due Occurrence that was never acted on becomes missed, and so does a
  * due day the app was never opened on (see engine/unlogged.ts), unless the habit is set to
  * ignore days you don't log: then an untouched day simply goes away. A waiting rotation and
@@ -250,6 +289,7 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 	if (isGroup(schedule)) return;
 	const habitId = h.id;
 	const pd = followsAt(h, schedule, today);
+	dayCameBack(h, schedule, today);
 	judgeEnded(h, today, (d) => !!pauseOn(pauses, habitId, d));
 	// Due days that fell in a pause simply go away: they were never due.
 	if (pauses.length) {
@@ -270,29 +310,35 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 	// A day whose plan carries over (a weekly target, a waiting rotation) was never missed on
 	// its own: it goes away. Each day by the plan it had, since phases and edits change it.
 	const carried = db
-		.select({ id: occurrence.id, date: occurrence.date })
+		.select({ id: occurrence.id, date: occurrence.date, notes: occurrence.notes })
 		.from(occurrence)
 		.where(stale)
 		.all()
-		.filter((o) => carriesOver(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), o.date))
-		.map((o) => o.id);
-	if (carried.length) db.delete(occurrence).where(inArray(occurrence.id, carried)).run();
+		.filter((o) => carriesOver(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), o.date));
+	const notDue = carried.filter((o) => o.notes).map((o) => o.id);
+	const over = carried.filter((o) => !o.notes).map((o) => o.id);
+	if (over.length) db.delete(occurrence).where(inArray(occurrence.id, over)).run();
 
 	// A day the schedule never planned (a past day opened to log by hand, a rotation
 	// started early) that was left without a log goes away instead of counting as a miss.
-	// With unlogged days ignored, so does any due day left untouched (a note is kept).
-	const gone = db
+	// With unlogged days ignored, so does any due day left untouched.
+	const unplanned = db
 		.select({ id: occurrence.id, date: occurrence.date, notes: occurrence.notes })
 		.from(occurrence)
 		.where(stale)
 		.all()
 		.filter(
 			(o) =>
+				!notDue.includes(o.id) &&
 				!hasEntries(o.id) &&
 				(h.unlogged === 'ignore' ? !o.notes : !dueOn(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), history(habitId, o.date), o.date, pd))
 		);
-	if (gone.length) db.delete(occurrence).where(inArray(occurrence.id, gone.map((o) => o.id))).run();
-	db.update(occurrence).set({ status: 'missed' }).where(stale).run();
+	notDue.push(...unplanned.filter((o) => o.notes).map((o) => o.id));
+	const gone = unplanned.filter((o) => !o.notes).map((o) => o.id);
+	if (gone.length) db.delete(occurrence).where(inArray(occurrence.id, gone)).run();
+	// A note is never thrown away: its day stays open with it, as a day the habit wasn't due, and counts as nothing.
+	if (notDue.length) db.update(occurrence).set({ extra: true }).where(inArray(occurrence.id, notDue)).run();
+	db.update(occurrence).set({ status: 'missed' }).where(notDue.length ? and(stale, notInArray(occurrence.id, notDue)) : stale).run();
 	if (pd) markExtras(h, schedule, today, pauses, pd);
 	const yesterday = addDays(today, -1);
 	if (h.unlogged === 'missed') fillMisses(h, schedule, yesterday, pauses, pd);
@@ -329,7 +375,7 @@ function markExtras(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 }
 
 /** Habits that follow `parentId` now, or followed it on days they keep. */
-function followersOf(parentId: string) {
+export function followersOf(parentId: string) {
 	return db
 		.select({
 			id: habit.id,
@@ -371,16 +417,20 @@ function recountFollowers(parentId: string, from: string | null, today: string) 
 	}
 }
 
-/** Write a miss for every due day nobody logged since the habit was last settled. */
+/**
+ * Write a miss for every due day nobody logged since the habit was last settled. A day left open for its note alone
+ * (settlePast) can hold one like any other: a note changes nothing about what counts.
+ */
 function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, pauses: Pause[], pd?: ParentDue) {
 	const from = h.settledThrough ? addDays(h.settledThrough, 1) : h.startDate;
 	if (from > yesterday) return;
 	const rows = db
-		.select({ date: occurrence.date, status: occurrence.status, variantId: occurrence.variantId, extra: occurrence.extra })
+		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, variantId: occurrence.variantId, extra: occurrence.extra })
 		.from(occurrence)
 		.where(eq(occurrence.habitId, h.id))
 		.all();
-	const misses = missedDaysOver(schedule as Schedule, h.earlierSchedules, rows, h.startDate, from, yesterday, (d) => !!pauseOn(pauses, h.id, d), pd);
+	const noted = new Map(rows.filter((r) => r.status === 'due' && r.date <= yesterday).map((r) => [r.date, r.id]));
+	const misses = missedDaysOver(schedule as Schedule, h.earlierSchedules, rows.filter((r) => !noted.has(r.date)), h.startDate, from, yesterday, (d) => !!pauseOn(pauses, h.id, d), pd);
 	if (!misses.length) return;
 	const variants = new Set(db.select({ id: variant.id }).from(variant).where(eq(variant.habitId, h.id)).all().map((v) => v.id));
 	// Auto-filled Slots get their Tasks, so a missed day can be opened and logged like any other.
@@ -392,6 +442,11 @@ function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, paus
 	db.transaction((tx) => {
 		for (const m of misses) {
 			const variantId = m.variantId && variants.has(m.variantId) ? m.variantId : null;
+			const held = noted.get(m.date);
+			if (held) {
+				tx.update(occurrence).set({ status: 'missed', extra: false }).where(eq(occurrence.id, held)).run();
+				continue;
+			}
 			tx.insert(occurrence)
 				.values({
 					id: occurrenceIdOf(h.id, m.date),
@@ -437,7 +492,7 @@ export function unloggedDays(habitId: string, from: string, to: string, today: s
  * Auto-filled Slots of a log that have no Task picked yet get one (misses written before
  * picks were, a Slot added later). Returns the log's picks.
  */
-export function ensurePicks(occurrenceId: string): Record<string, string> | null {
+export const ensurePicks = worksOut(function ensurePicks(occurrenceId: string): Record<string, string> | null {
 	const o = db
 		.select({ id: occurrence.id, habitId: occurrence.habitId, date: occurrence.date, variantId: occurrence.variantId, picks: occurrence.picks, accountId: habit.accountId })
 		.from(occurrence)
@@ -459,20 +514,20 @@ export function ensurePicks(occurrenceId: string): Record<string, string> | null
 	if (Object.keys(picks).length !== Object.keys(o.picks ?? {}).length)
 		db.update(occurrence).set({ picks }).where(eq(occurrence.id, o.id)).run();
 	return picks;
-}
+});
 
 /**
  * Settle a habit's past days without creating today's Occurrence. A habit in a tree settles
  * with the whole tree, parents first, since the days of a habit that follows its parent come
  * from the parent's days.
  */
-export function settle(accountId: string, habitId: string, schedule: ScheduleForm, today: string) {
+export const settle = worksOut(function settle(accountId: string, habitId: string, schedule: ScheduleForm, today: string) {
 	if (isGroup(schedule)) return settleTree(accountId, today, false);
 	if (inTree(habitId)) settleTree(accountId, today, false);
 	// An archived habit isn't in the tree's walk: it settles on its own.
 	const h = settlingOf(habitId);
 	if (h && (!h.settledThrough || h.settledThrough < addDays(today, -1))) settlePast(h, schedule, today, pausesForHabit(accountId, habitId));
-}
+});
 
 /**
  * Does this habit sit inside another, or hold habits inside it, now or on days it keeps from
@@ -493,7 +548,7 @@ function inTree(habitId: string): boolean {
  * could have changed (see recountFrom), and settle. Misses with nothing logged and no note
  * in them are the counted ones; anything else stays.
  */
-export function recount(accountId: string, habitId: string, schedule: ScheduleForm, date: string, today: string) {
+export const recount = worksOut(function recount(accountId: string, habitId: string, schedule: ScheduleForm, date: string, today: string) {
 	if (isGroup(schedule)) return settleTree(accountId, today, false);
 	const h = settlingOf(habitId);
 	if (!h) return;
@@ -517,7 +572,7 @@ export function recount(accountId: string, habitId: string, schedule: ScheduleFo
 	if (inTree(habitId)) settleTree(accountId, today, false);
 	const now = settlingOf(habitId);
 	if (now && (!now.settledThrough || now.settledThrough < addDays(today, -1))) settlePast(now, schedule, today, pausesForHabit(accountId, habitId));
-}
+});
 
 /**
  * Once, after the partial-day rule came in: past days with something logged that were
@@ -525,7 +580,7 @@ export function recount(accountId: string, habitId: string, schedule: ScheduleFo
  * logged, for a habit with no Minimum) is done. Days already done are left as they were.
  * Returns how many days changed.
  */
-export function restorePartialDays(): number {
+export const restorePartialDays = worksOut(function restorePartialDays(): number {
 	const rows = db
 		.select({
 			id: occurrence.id,
@@ -554,25 +609,14 @@ export function restorePartialDays(): number {
 		if (r.schedule && carriesOver(r.schedule as Schedule, r.date))
 			recount(r.accountId, r.habitId, r.schedule as ScheduleForm, r.date, addDays(r.settledThrough!, 1));
 	return back.length;
-}
-
-/**
- * A habit comes back from the archive: the days it spent there were not due, so counting
- * starts again from today. (It was settled when it was archived.)
- */
-export function unarchived(habitId: string, today: string) {
-	const yesterday = addDays(today, -1);
-	const h = settlingOf(habitId);
-	if (h && (!h.settledThrough || h.settledThrough < yesterday))
-		db.update(habit).set({ settledThrough: yesterday }).where(eq(habit.id, habitId)).run();
-}
+});
 
 /**
  * A pause (or a vacation, for every habit) was added or taken away: misses written for its
  * days go, and the days are counted again with the pauses as they are now. Misses with
  * something logged or a note in them stay.
  */
-export function repaused(accountId: string, habitId: string | null, start: string, end: string, today: string) {
+export const repaused = worksOut(function repaused(accountId: string, habitId: string | null, start: string, end: string, today: string) {
 	// A habit that follows the paused one (or follows one that does) has no days while it is
 	// paused either. The paused habit is counted first, then those following it, level by level.
 	const all = db
@@ -601,22 +645,24 @@ export function repaused(accountId: string, habitId: string | null, start: strin
 		}
 		recount(accountId, r.id, r.schedule as ScheduleForm, start, today);
 	}
-}
+});
 
-/** Settle every build habit of an account, so pages that read the past (Stats, the chain) see every miss. */
-export function settleAll(accountId: string, today: string) {
-	settleTree(accountId, today, false);
+/** Settle every build habit of an account, so pages that read the past (Stats, the chain) see every miss. `withToday`: plan today as well, as opening it does. */
+export function settleAll(accountId: string, today: string, withToday = false) {
+	settleTree(accountId, today, withToday);
 }
 
 /** The account's build habits, each after the habit it sits in, so a routine settles before the habits that follow it. */
-function treeOrder(accountId: string) {
+function treeOrder(accountId: string, today: string) {
 	const rows = db
-		.select({ id: habit.id, schedule: habit.schedule, parentId: habit.parentId, archived: habit.archived })
+		.select({ id: habit.id, schedule: habit.schedule, parentId: habit.parentId, archived: habit.archived, away: habit.away, settledThrough: habit.settledThrough })
 		.from(habit)
 		.where(and(eq(habit.accountId, accountId), eq(habit.direction, 'build')))
 		.all();
 	const depth = new Map(rows.map((r) => [r.id, depthOf(rows, r.id)]));
-	return rows.filter((r) => !r.archived).sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
+	// An archived one has nothing due any more, but the days before may not all be counted yet: it was archived today, or on another device.
+	const open = (r: (typeof rows)[number]) => !r.archived || (r.away && (r.settledThrough ?? '') < addDays(today, -1));
+	return rows.filter(open).sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
 }
 
 /**
@@ -624,8 +670,8 @@ function treeOrder(accountId: string) {
  * and routine's days from them. With `withToday`, today's Occurrences are made first, so the
  * parents' today is counted too.
  */
-function settleTree(accountId: string, today: string, withToday: boolean) {
-	for (const r of treeOrder(accountId)) {
+const settleTree = worksOut(function settleTree(accountId: string, today: string, withToday: boolean) {
+	for (const r of treeOrder(accountId, today)) {
 		if (!r.schedule || isGroup(r.schedule as Schedule)) continue;
 		if (withToday) ensureOwnToday(accountId, r.id, r.schedule as ScheduleForm, today);
 		else {
@@ -634,7 +680,7 @@ function settleTree(accountId: string, today: string, withToday: boolean) {
 		}
 	}
 	syncTree(accountId, today);
-}
+});
 
 /** How deep routines are being counted again from syncTree, so a change can't go round forever. */
 let rejudging = 0;
@@ -645,7 +691,7 @@ let rejudging = 0;
  * moves a plan that carries over, such as a waiting rotation: its later days are counted
  * again from that day, and so are the habits that follow it.
  */
-export function syncTree(accountId: string, today: string) {
+export const syncTree = worksOut(function syncTree(accountId: string, today: string) {
 	const flipped = syncParents(accountId, today, pausesOf(accountId));
 	if (!flipped.length || rejudging >= 3) return;
 	rejudging++;
@@ -660,7 +706,7 @@ export function syncTree(accountId: string, today: string) {
 	} finally {
 		rejudging--;
 	}
-}
+});
 
 /** A group's Occurrence today, as last written by syncParents: none on a paused day still open. */
 function groupToday(accountId: string, habitId: string, today: string) {
@@ -678,7 +724,7 @@ function groupToday(accountId: string, habitId: string, today: string) {
  * comes from the habits inside it: they are brought up to date, and the group's is returned.
  * So is a routine's, once the habits inside it have counted.
  */
-export function ensureToday(accountId: string, habitId: string, schedule: ScheduleForm, today: string) {
+export const ensureToday = worksOut(function ensureToday(accountId: string, habitId: string, schedule: ScheduleForm, today: string) {
 	if (isGroup(schedule)) {
 		settleTree(accountId, today, true);
 		return groupToday(accountId, habitId, today);
@@ -692,7 +738,7 @@ export function ensureToday(accountId: string, habitId: string, schedule: Schedu
 		.where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, today)))
 		.get();
 	return row && !emptyExtra(row) ? row : null;
-}
+});
 
 /** Habits whose today is being made, so a loop in old parent links can't recurse forever. */
 const ensuring = new Set<string>();
@@ -1073,7 +1119,7 @@ export function loadToday(accountId: string, today: string, now = today) {
 					? {
 							used: usedIn(h.limit, slips, today),
 							max: limitOn(h.limit, today),
-							period: h.limit.period,
+							period: periodOn(h.limit, today),
 							next: nextDrop(h.limit, today)
 						}
 					: null,
@@ -1090,7 +1136,7 @@ export function loadToday(accountId: string, today: string, now = today) {
 		const everyVariant = db.select().from(variant).where(eq(variant.habitId, h.id)).all();
 		const variants = everyVariant.filter((v) => !v.archived);
 		const marks = db
-			.select({ date: occurrence.date, status: occurrence.status, level: occurrence.level })
+			.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level })
 			.from(occurrence)
 			.where(eq(occurrence.habitId, h.id))
 			.orderBy(asc(occurrence.date))
@@ -1221,7 +1267,8 @@ export function loadToday(accountId: string, today: string, now = today) {
 		const t = cueClock(b.cue, settings.ranges);
 		return t ? String(dayOrder(t, dayStart)).padStart(4, '0') : null;
 	};
-	const progress = progressFor(todayRows);
+	// A past day done at its Minimum still shows how far it is from the Target: a +1 there goes on counting toward it.
+	const progress = progressFor(past ? todayRows.map((o) => (o.status === 'done' && o.level === 'minimum' ? { ...o, level: null } : o)) : todayRows);
 	for (const b of build) b.progress = (b.occurrence && progress.get(b.occurrence.id)) || null;
 	const timed = timedFor(todayRows, accountId);
 	for (const b of build) b.timed = (b.occurrence && timed.get(b.occurrence.id)) || null;
@@ -1274,12 +1321,14 @@ const daysBetweenInclusive = (a: string, b: string) =>
 
 function progressionFor(
 	p: Progression | null,
-	marks: Parameters<typeof hitsInARow>[0],
+	marks: (Parameters<typeof hitsInARow>[0][number] & { id: string })[],
 	since: string | null,
 	variantIds: string[]
 ) {
-	if (!p) return null;
-	const hits = hitsInARow(marks, since);
+	if (!p || hitsInARow(marks, since) < p.after) return null;
+	// Only a day that met its targets counts toward raising them, whatever level it was logged at.
+	const short = shortOfTarget(marks.filter((m) => m.status === 'done' && (!since || m.date > since)).map((m) => m.id));
+	const hits = hitsInARow(marks.map((m) => (short.has(m.id) ? { ...m, level: 'minimum' as const } : m)), since);
 	return hits >= p.after ? { hits, by: p.by, unit: p.unit, changes: previewRaise(p, variantIds) } : null;
 }
 
@@ -1287,7 +1336,7 @@ function progressionFor(
 export function raiseFor(h: { id: string; progression: Progression | null; progressionFrom: string | null }) {
 	if (!h.progression) return null;
 	const marks = db
-		.select({ date: occurrence.date, status: occurrence.status, level: occurrence.level })
+		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level })
 		.from(occurrence)
 		.where(eq(occurrence.habitId, h.id))
 		.orderBy(asc(occurrence.date))
@@ -1436,16 +1485,21 @@ function levelsNow(tx: Tx, occ: typeof occurrence.$inferSelect, positions: Posit
 	});
 }
 
-/** One tap: done at a level with its targets. Returns 'needsInput' when a required field is still empty. */
-export function quickDone(occurrenceId: string, level: Level | null): 'done' | 'needsInput' | 'gone' {
+/**
+ * One tap: done at a level with its targets. What is logged already stays: sets are added up to the level's count, and a
+ * number only changes when the target asks more than it holds, so 25 minutes never become a Minimum's 15. Returns
+ * 'needsInput' when a required field is still empty. `added` collects where in the log's order it wrote an entry, so an
+ * Undo can take away exactly those.
+ */
+export function quickDone(occurrenceId: string, level: Level | null, added: number[] = []): 'done' | 'needsInput' | 'gone' {
 	ensurePicks(occurrenceId);
 	const occ = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!occ) return 'gone';
 	db.transaction((tx) => {
-		// One tap logs that level's targets, replacing anything an earlier tap or log left behind.
-		tx.delete(entry).where(eq(entry.occurrenceId, occ.id)).run();
-		let order = 0;
+		const have = tx.select().from(entry).where(eq(entry.occurrenceId, occ.id)).orderBy(asc(entry.sortOrder)).all();
+		let order = have.reduce((n, e) => Math.max(n, e.sortOrder + 1), 0);
 		const positions = levelsNow(tx, occ, positionsOf(occ, { q: tx }), level);
+		const here = place(positions, have).at;
 		// The places the level holds (see engine/levels.ts): when the plan gives the Minimum numbers or sets of its own,
 		// only the places that have some, and a field without a Minimum number there is left empty rather than given its
 		// Target: nothing is logged that wasn't the plan for a short day. With nothing of its own anywhere, the level is a label.
@@ -1454,15 +1508,26 @@ export function quickDone(occurrenceId: string, level: Level | null): 'done' | '
 		// no Task and each step inside a Task is ticked.
 		for (const p of positions) {
 			if (!held.has(p.path)) continue;
-			const add = (values: Record<string, unknown>) =>
+			const mine = here.get(p.path) ?? [];
+			const add = (values: Record<string, unknown>) => {
+				added.push(order);
 				tx.insert(entry).values({ id: randomUUID(), occurrenceId: occ.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
+			};
+			if (isTickOnly(tx, p)) {
+				if (!mine.length) add({ done: true });
+				continue;
+			}
 			let rows = targetEntries(tx, p, p.taskId, level, true);
 			// An auto-filled Slot has no targets: the day's pick logs what it did last time, as Same as last would,
 			// rather than drop out of the log while the day counts as done.
-			if (!rows.length && !Object.keys(numbersAt(p, level)).length && p.partId === null && autoFilled(tx, p.slotId))
+			if (!rows.length && !mine.length && !Object.keys(numbersAt(p, level)).length && p.partId === null && autoFilled(tx, p.slotId))
 				rows = lastEntries(p.taskId, occ.id, p.path, { earlierOnly: true }) as Record<string, unknown>[];
-			for (const values of rows) add(values);
-			if (isTickOnly(tx, p)) add({ done: true });
+			const once = mine.find((e) => e.values._summary === true);
+			for (const values of rows.filter((v) => v._summary !== true).slice(mine.filter((e) => e.values._summary !== true).length)) add(values);
+			for (const values of rows.filter((v) => v._summary === true)) {
+				if (!once) add(values);
+				else tx.update(entry).set({ values: atLeast(tx, once.values, values) }).where(eq(entry.id, once.id)).run();
+			}
 		}
 		tx.update(occurrence)
 			.set({ status: 'done', finishedAt: new Date(), level: level === 'target' ? null : level })
@@ -1470,6 +1535,14 @@ export function quickDone(occurrenceId: string, level: Level | null): 'done' | '
 			.run();
 	});
 	return needsInput(occ.id) ? 'needsInput' : 'done';
+}
+
+/** A place's once-per-log values with a level's targets put in where nothing is logged yet, or less than the target asks. */
+function atLeast(tx: Tx, logged: Record<string, unknown>, targets: Record<string, unknown>): Record<string, unknown> {
+	const ids = Object.keys(targets).filter((k) => k !== '_summary');
+	const less = new Set(ids.length ? tx.select({ id: metric.id }).from(metric).where(and(inArray(metric.id, ids), eq(metric.better, 'less'))).all().map((m) => m.id) : []);
+	const kept = (id: string) => typeof logged[id] === 'number' && (less.has(id) || (logged[id] as number) >= (targets[id] as number));
+	return { ...logged, ...Object.fromEntries(ids.filter((id) => !kept(id)).map((id) => [id, targets[id]])) };
 }
 
 /**
@@ -1512,12 +1585,23 @@ function lastLogFor(habitId: string, day: { id: string | null; date: string; var
 }
 
 /**
- * Whether "Same as last" has something to copy for a habit's day: its last log (see lastLogFor) holds
+ * The log that is a day's last time: its last one (see lastLogFor). None on a Variant never logged that has targets of
+ * its own: another Variant's log is no last time of it.
+ */
+export function lastTimeOf(habitId: string, day: { id: string | null; date: string; variantId: string | null }) {
+	const src = lastLogFor(habitId, day);
+	if (!src || !day.variantId || src.variantId === day.variantId) return src ?? null;
+	const planned = db.select({ targets: slot.targets }).from(slot).where(eq(slot.variantId, day.variantId)).all().some((x) => Object.keys(x.targets ?? {}).length);
+	return planned ? null : src;
+}
+
+/**
+ * Whether "Same as last" has something to copy for a habit's day: its last time (see lastTimeOf) holds
  * a value it copies, or one tick. Ticked steps alone are a checklist, so the log opens and only what
  * was done gets ticked; readings set to start blank are never copied, so there is nothing to repeat.
  */
 export function canRepeat(habitId: string, day: { id: string | null; date: string; variantId: string | null }): boolean {
-	const src = lastLogFor(habitId, day);
+	const src = lastTimeOf(habitId, day);
 	if (!src) return false;
 	const rows = db.select({ taskId: entry.taskId, values: entry.values }).from(entry).where(eq(entry.occurrenceId, src.id)).all();
 	const blank = new Map<string, Set<string>>();
@@ -1548,10 +1632,10 @@ export function canRepeat(habitId: string, day: { id: string | null; date: strin
  * a step or Yes or no Task left unticked stays unticked: copying a tick would say it was done
  * (an evening dose ticked in the morning); numbers are what "the rest as last time" fills.
  * Returns 'needsInput', with the Occurrence back to due, when a required field is still empty
- * or a Task got nothing to log, so the quick log can ask for it. `added` collects the ids of
- * the entries it wrote, so an Undo can take away exactly those.
+ * or a Task got nothing to log, so the quick log can ask for it. `added` collects where
+ * in the log's order it wrote an entry, so an Undo can take away exactly those.
  */
-export function sameAsLast(occurrenceId: string, added: string[] = []): 'done' | 'needsInput' | 'gone' {
+export function sameAsLast(occurrenceId: string, added: number[] = []): 'done' | 'needsInput' | 'gone' {
 	ensurePicks(occurrenceId);
 	let occ = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!occ) return 'gone';
@@ -1612,9 +1696,8 @@ export function sameAsLast(occurrenceId: string, added: string[] = []): 'done' |
 			// Logged here already: kept, never filled a second time.
 			if (here.get(p.path)?.length) continue;
 			const add = (values: Values) => {
-				const id = randomUUID();
-				tx.insert(entry).values({ id, occurrenceId: occ!.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
-				added.push(id);
+				added.push(order);
+				tx.insert(entry).values({ id: randomUUID(), occurrenceId: occ!.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
 			};
 			// From the one log above. A place it had stays as it left it, empty too; a place it
 			// didn't have falls back to its Task's own last log from before this day, then its targets.
@@ -1655,18 +1738,37 @@ export function sameAsLast(occurrenceId: string, added: string[] = []): 'done' |
 
 /**
  * Put a finished or skipped Occurrence back to due. `clear` also removes its Entries (undoing a one-tap log); `drop`
- * removes only these (what Fill the rest wrote into a log that had something already).
+ * removes only those at these places in the log's order (what one tap wrote into a log that had something already).
  */
-export function reopen(occurrenceId: string, clear: boolean, drop: string[] = []) {
+export function reopen(occurrenceId: string, clear: boolean, drop: number[] = []) {
 	db.transaction((tx) => {
 		if (clear) tx.delete(entry).where(eq(entry.occurrenceId, occurrenceId)).run();
-		else if (drop.length) tx.delete(entry).where(and(eq(entry.occurrenceId, occurrenceId), inArray(entry.id, drop))).run();
+		else if (drop.length) tx.delete(entry).where(and(eq(entry.occurrenceId, occurrenceId), inArray(entry.sortOrder, drop))).run();
 		tx.update(occurrence)
 			// A cleared log holds nothing that needs the plan it had: it takes the Slots as they are now, as a day never logged would.
 			.set({ status: 'due', finishedAt: null, level: null, ...(clear ? { goals: null, kept: null } : {}) })
 			.where(eq(occurrence.id, occurrenceId))
 			.run();
 	});
+}
+
+/**
+ * What a Task was planned for in the log lastEntries reads, when that log was of the same habit on another Variant than
+ * this one: the targets of its place then. Null when it was the same Variant, another habit, or there was none.
+ */
+export function lastPlan(taskId: string, occ: { id: string; habitId: string; date: string; variantId: string | null }): Record<string, number> | null {
+	const prev = lastTimeFor(
+		db
+			.select({ id: occurrence.id, date: occurrence.date, habitId: occurrence.habitId, variantId: occurrence.variantId, picks: occurrence.picks, goals: occurrence.goals, kept: occurrence.kept })
+			.from(entry)
+			.innerJoin(occurrence, eq(entry.occurrenceId, occurrence.id))
+			.where(and(eq(entry.taskId, taskId), eq(occurrence.status, 'done')))
+			.orderBy(desc(occurrence.date), desc(occurrence.finishedAt))
+			.all(),
+		occ
+	);
+	if (!prev || prev.habitId !== occ.habitId || prev.variantId === occ.variantId) return null;
+	return positionsOf(prev).find((p) => p.taskId === taskId)?.targets ?? {};
 }
 
 /**

@@ -9,29 +9,36 @@ import { createCapture } from '#lib/sync/capture.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
 import { begin, createEngine, type Engine } from '#lib/sync/engine.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
-import { MANIFEST } from '#lib/sync/manifest.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
-import { tablesOf } from '#lib/sync/tables.ts';
 import type { Change } from '#lib/sync/types.ts';
 import { createAccount } from '../auth';
+import { appActor } from '../core/actor';
+import { exportJson, importReplace } from '../core/export';
+import { writeDayNote } from '../core/log';
 import { db, sqlite } from '../db';
 import { renameHabit } from '../habit-actions';
 import { occurrenceIdOf } from '../ids';
 import { saveDayNote } from '../journal';
 import { rekeyOccurrences } from '../rekey';
 import { deleteHabit, getHabitForm, saveHabit } from '../repo/habits';
-import { getTaskForm, saveTask } from '../repo/tasks';
+import { deleteTask, getTaskForm, saveTask } from '../repo/tasks';
+import { getSettings, getViews, saveSettings, saveViews } from '../settings';
+import { getStats, saveStats } from '../stats';
 import { loadToday, quickDone, reopen, settleAll, userToday } from '../today';
 import { syncDb } from './sync-db';
+import { TABLES } from './tables';
 
 let me: string;
 let today: string;
+let start: string;
 let task: string;
+/** A Task with a Metric and a step of its own. */
+let circuit: string;
 let habit: string;
 let engine: Engine;
 const files = memoryStore();
 const group = 'c'.repeat(32);
-const log = (device: string) => createSyncLog({ store: files, codec: plainCodec, group, device: device.repeat(32) });
+const log = createSyncLog({ store: files, codec: plainCodec, group });
 const read = new Set<string>();
 
 /** What goes out for what `edit` does. */
@@ -39,7 +46,7 @@ async function sent(edit: () => unknown): Promise<Omit<Change, 'hlc'>[]> {
 	await edit();
 	await engine.publish();
 	const out: Omit<Change, 'hlc'>[] = [];
-	for await (const s of log('b').pull(1, (_, seq) => read.has(String(seq)))) {
+	for await (const s of log.pull('b'.repeat(32), 1, (_, seq) => read.has(String(seq)))) {
 		if (s.kind === 'held') throw new Error(s.why);
 		read.add(String(s.seq));
 		out.push(...s.changes.map(({ hlc: _, ...c }) => c));
@@ -56,17 +63,17 @@ beforeAll(async () => {
 	db.transaction((tx) => rekeyOccurrences(tx));
 	me = await createAccount('sync-writers', 'correct horse battery');
 	today = userToday(me);
-	const start = addDays(today, -3);
+	start = addDays(today, -3);
 	task = saveTask(me, null, taskForm.parse({ name: 'Push-up', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [], parts: [] }))!;
+	circuit = saveTask(me, null, taskForm.parse({ name: 'Circuit', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [{ id: randomUUID(), name: 'Rounds', type: 'count', repeats: true }], parts: [{ kind: 'step', id: randomUUID(), name: 'Warm-up' }] }))!;
 	const v = randomUUID();
 	const slots = [{ id: randomUUID(), taskId: task, fillRule: null, sets: null, targets: {}, minTargets: {}, stretchTargets: {} }];
 	habit = saveHabit(me, null, habitForm.parse({ name: 'Train', direction: 'build', startDate: start, variants: [{ id: v, name: 'Main', slots }], schedule: { kind: 'interval', every: 1, start, variantId: v } }), today)!;
 	const own = syncDb(sqlite);
-	const tables = tablesOf(MANIFEST);
-	const capture = createCapture(own, tables);
+	const capture = createCapture(own, TABLES);
 	capture.install();
-	engine = createEngine({ db: own, capture, tables, log: log('a'), accountId: me, schema: 1, clock: Date.now });
-	begin(own, { device: 'a'.repeat(32), group });
+	engine = createEngine({ db: own, capture, tables: TABLES, log, accountId: me, schema: 1, clock: Date.now });
+	begin(own, TABLES, { device: 'a'.repeat(32), group });
 });
 
 describe('what the app sends', () => {
@@ -88,13 +95,38 @@ describe('what the app sends', () => {
 			for (const c of changes) expect(c).toMatchObject({ table: 'occurrence', op: 'upd', key: [id], ident: { habit_id: habit, date: today } });
 			return Object.assign({}, ...changes.map((c) => c.cells));
 		};
-		expect(cellsOf(await sent(() => quickDone(id, null)))).toMatchObject({ finished_at: expect.any(Number), variant_id: expect.any(String), $entries: [{ task_id: task, values: '{"done":true}' }] });
-		expect(cellsOf(await sent(() => reopen(id, true)))).toMatchObject({ finished_at: null, $entries: null });
+		expect(cellsOf(await sent(() => quickDone(id, null)))).toMatchObject({ $did: { status: 'done', finished_at: expect.any(Number), level: null }, variant_id: expect.any(String), $entries: [{ task_id: task, values: '{"done":true}' }] });
+		expect(cellsOf(await sent(() => reopen(id, true)))).toMatchObject({ $did: null, $entries: null });
 		expect(await sent(look)).toEqual([]);
 	});
 	it('is a note, once', async () => {
 		expect(await sent(() => saveDayNote(me, today, 'Slept well'))).toEqual([{ table: 'day_note', op: 'ins', key: [today], cells: { text: 'Slept well', updated_at: expect.any(Number) } }]);
 		expect(await sent(() => saveDayNote(me, today, ''))).toEqual([{ table: 'day_note', op: 'del', key: [today] }]);
+	});
+	it('is one setting, though a save writes all of them', async () => {
+		const set = (cells: Record<string, unknown>) => [{ table: 'settings', op: 'upd', key: [], cells }];
+		expect(await sent(() => saveSettings(me, getSettings(me)))).toEqual([]);
+		expect(await sent(() => saveSettings(me, { dayNote: true, timeZone: 'Asia/Tokyo' }))).toEqual(set({ '["dayNote"]': [true] }));
+		expect(await sent(() => saveSettings(me, { dayNote: false }))).toEqual(set({ '["dayNote"]': null }));
+		expect(await sent(() => saveViews(me, getViews(me)))).toEqual([]);
+		expect(await sent(() => saveViews(me, { ...getViews(me), startPage: 'habits' }))).toEqual(set({ '["views","startPage"]': ['habits'] }));
+		expect(await sent(() => saveStats(me, getStats(me)))).toEqual([]);
+	});
+	it('is what happened, once: a note saved, and that it was', async () => {
+		const note = await sent(() => writeDayNote(appActor(me), { date: start, text: 'Slept well' }));
+		expect(note.map((c) => [c.table, c.op])).toEqual([['day_note', 'ins'], ['event', 'ins']]);
+		expect(note[1]).toMatchObject({ key: [expect.any(String)], cells: { type: 'note.saved', date: start, source: 'app' } });
+		expect(note[1].cells).not.toHaveProperty('seq');
+	});
+	it('is only that it was done for the whole account put back from its own export', async () => {
+		const actor = appActor(me);
+		const events = () => sqlite.prepare('SELECT uid, hlc FROM event ORDER BY seq').all();
+		const before = events();
+		expect(await sent(() => importReplace(actor, JSON.parse(JSON.stringify(exportJson(actor)))))).toEqual([{ table: 'event', op: 'ins', key: [expect.any(String)], cells: expect.objectContaining({ type: 'data.imported' }) }]);
+		expect(events().slice(0, -1)).toEqual(before);
+	});
+	it('is only the Task when a Task goes with its steps and Metrics', async () => {
+		expect(await sent(() => deleteTask(me, circuit))).toEqual([{ table: 'task', op: 'del', key: [circuit] }]);
 	});
 	it('is only the habit when a habit goes with everything in it', async () => {
 		expect(await sent(() => deleteHabit(me, habit))).toEqual([{ table: 'habit', op: 'del', key: [habit] }]);

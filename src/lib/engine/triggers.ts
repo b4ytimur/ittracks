@@ -13,7 +13,7 @@ export interface SlipContext {
 export interface Trigger {
 	kind: 'feeling' | 'place' | 'time' | 'with';
 	label: string;
-	/** Share of slips with any context of this kind, 0-100. */
+	/** Share of all slips, 0-100: one with nothing noted of this kind counts as not this. */
 	percent: number;
 }
 
@@ -37,20 +37,23 @@ export function topTriggers(slips: SlipContext[], { min = 3, ranges = [] }: { mi
 		['time', (s) => (s.time ? partOfDay(s.time, ranges) : null)],
 		['with', (s) => s.withWhom]
 	];
+	const all = slips.reduce((n, s) => n + s.count, 0);
 	const out: Trigger[] = [];
 	for (const [kind, get] of kinds) {
-		const tally = new Map<string, number>();
+		const tally = new Map<string, { label: string; n: number }>();
 		let total = 0;
 		for (const s of slips) {
 			const v = get(s)?.trim();
 			if (!v) continue;
+			// A person and a place keep their capitals; a feeling reads inside a sentence.
 			const key = v.toLowerCase();
-			tally.set(key, (tally.get(key) ?? 0) + s.count);
+			const had = tally.get(key);
+			tally.set(key, { label: had?.label ?? (kind === 'place' || kind === 'with' ? v : key), n: (had?.n ?? 0) + s.count });
 			total += s.count;
 		}
 		if (total < min) continue;
-		const [label, n] = [...tally].sort((a, b) => b[1] - a[1])[0];
-		out.push({ kind, label, percent: Math.round((n / total) * 100) });
+		const { label, n } = [...tally.values()].sort((a, b) => b.n - a.n)[0];
+		out.push({ kind, label, percent: Math.round((n / all) * 100) });
 	}
 	return out.sort((a, b) => b.percent - a.percent);
 }

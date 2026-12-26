@@ -6,6 +6,7 @@
 	// a panel in the middle on a wide screen, as the timer's picker is; focus goes back where it came from.
 	import { tick } from 'svelte';
 	import { timeIn } from '#lib/engine/day.ts';
+	import Said from '#lib/private/Said.svelte';
 	import type { Aim } from './clock';
 	import { aimsOn, answerStop, asked, giveTo, nameOf, type Asked } from './focus.svelte';
 
@@ -19,9 +20,9 @@
 	let from: HTMLElement | null = null;
 
 	const a = $derived(asked.now);
-	const minutes = $derived(!a ? 0 : a.kind === 'stop' ? a.log.minutes : a.line.minutes);
-	const end = $derived(!a ? 0 : a.kind === 'stop' ? a.log.end : a.line.end);
-	const title = $derived(a?.kind === 'stop' ? `Where do these ${minutes} minutes go?` : `Give these ${minutes} min to…`);
+	const minutes = $derived(a?.line.minutes ?? 0);
+	const end = $derived(a?.line.end ?? 0);
+	const title = $derived(a?.kind === 'stop' ? minutes === 1 ? 'Where does this minute go?' : `Where do these ${minutes} minutes go?` : `Give these ${minutes} min to…`);
 	const when = $derived(`${timeIn(undefined, new Date(end - minutes * 60_000))}–${timeIn(undefined, new Date(end))} · ${a?.kind === 'stop' ? 'stopped' : 'focus time'}`);
 
 	const amount = (v: number) => String(Math.round(v * 10) / 10);
@@ -50,7 +51,7 @@
 		void load(x);
 		return () => {
 			// The timer's own button where the press came from, if it is gone (Stop and log becomes Start).
-			(from?.isConnected ? from : document.querySelector<HTMLElement>('.focus-screen .focus-go'))?.focus();
+			(from?.isConnected && from !== document.body ? from : document.querySelector<HTMLElement>('.focus-screen .focus-go'))?.focus();
 		};
 	});
 
@@ -94,7 +95,7 @@
 			{:else}
 				{#each aims as h (h.occurrence)}
 					<button type="button" class="fa-option" onclick={() => pick(h)}
-						><span class="fa-words"><b>{nameOf(h, shown)}</b><span class="meta">{metaOf(h)}</span></span></button
+						><span class="fa-words"><b><Said text={nameOf(h, shown)} /></b><span class="meta">{metaOf(h)}</span></span></button
 					>
 				{/each}
 				{#if !aims.length}<p class="meta">None of {today ? 'today’s' : 'that day’s'} habits logs time. A habit with a time field (in minutes) shows here.</p>{/if}

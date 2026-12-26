@@ -22,6 +22,9 @@ describe('statistics engine', () => {
 		near(d.meanCI95![0], 2.9625 - 2.364624 * (1.092752 / Math.sqrt(8)));
 		expect(d.binary).toBe(false);
 		expect(describeSample([1, 0, 1, 1]).binary).toBe(true);
+		// A share's range (Wilson) stays between none and all: 12 of 14 is 60% to 96%, 14 of 14 is 78% to 100%.
+		expect(describeSample([...Array(12).fill(1), 0, 0]).meanCI95).toEqual([expect.closeTo(0.6006, 3), expect.closeTo(0.9599, 3)]);
+		expect(describeSample(Array(14).fill(1)).meanCI95).toEqual([expect.closeTo(0.7847, 3), 1]);
 		expect(describeSample([]).n).toBe(0);
 		expect(describeSample([1, 2, 3, 4, 100]).outliers).toEqual([4]);
 	});

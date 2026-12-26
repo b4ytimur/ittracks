@@ -13,6 +13,8 @@ import { addSlip, logDone, logValue, resistCraving, type DoneHow, type LogResult
 
 export interface QuickParams {
 	value: string | null;
+	/** A value was asked for and left empty (a Shortcut's Ask for Input). */
+	empty?: boolean;
 	field: string | null;
 	task: string | null;
 	mode: 'add' | 'set' | null;
@@ -23,7 +25,19 @@ export interface QuickParams {
 	craving: boolean;
 }
 
-const one = <T extends string>(v: string | null, allowed: readonly T[]): T | null => (v && (allowed as readonly string[]).includes(v) ? (v as T) : null);
+/** One of these words, or nothing said. Any other is refused: left out, the link would log something else. */
+const one = <T extends string>(name: string, v: string | null, allowed: readonly T[]): T | null => {
+	if (!v) return null;
+	if (!(allowed as readonly string[]).includes(v)) throw new ActionError('invalid', `“${v.slice(0, 40)}” is no ${name}. Use ${allowed.join(', ')}. Nothing was logged.`);
+	return v as T;
+};
+
+/** What a posted body can say; a word that isn't one of them is refused (quickBody). */
+const WORDS = ['value', 'v', 'field', 'task', 'mode', 'how', 'go', 'level', 'date', 'extra', 'craving', 'reply', 'key'];
+export function quickBody(body: Record<string, string>) {
+	const odd = Object.keys(body).find((k) => !WORDS.includes(k));
+	if (odd !== undefined) throw new ActionError('invalid', `“${odd.slice(0, 40)}” is nothing a quick log takes, so nothing was logged. It takes ${WORDS.filter((w) => w !== 'v' && w !== 'key').join(', ')}.`);
+}
 
 /** Read a link's options from its query string, or a posted form or JSON body. */
 export function quickParams(get: (k: string) => string | null): QuickParams {
@@ -31,11 +45,12 @@ export function quickParams(get: (k: string) => string | null): QuickParams {
 	const value = get('value') ?? get('v');
 	return {
 		value: value === null || value.trim() === '' ? null : value.trim().slice(0, 20000),
+		empty: value !== null && value.trim() === '',
 		field: get('field')?.slice(0, 200) || null,
 		task: get('task')?.slice(0, 200) || null,
-		mode: one(get('mode'), ['add', 'set'] as const),
-		how: one(get('how'), ['auto', 'targets', 'same', 'mark'] as const) ?? (flag('go') ? 'auto' : null),
-		level: one(get('level'), ['minimum', 'target', 'stretch'] as const),
+		mode: one('mode', get('mode'), ['add', 'set'] as const),
+		how: one('how', get('how'), ['auto', 'targets', 'same', 'mark'] as const) ?? (flag('go') ? 'auto' : null),
+		level: one('level', get('level'), ['minimum', 'target', 'stretch'] as const),
 		date: get('date')?.slice(0, 10) || null,
 		extra: flag('extra'),
 		craving: flag('craving')
@@ -64,6 +79,8 @@ const doneLine = (r: LogResult) =>
 
 export function quickLog(actor: Actor, habitRef: string, p: QuickParams): QuickOutcome {
 	requireScope(actor, 'log');
+	// Nothing to log, and never "done as last time".
+	if (p.empty) throw new ActionError('invalid', 'Say how much: the value is empty, so nothing was logged.');
 	const h = findHabit(actor, habitRef);
 	if (h.direction === 'break') {
 		if (p.craving) {

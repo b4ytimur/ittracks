@@ -2,15 +2,18 @@
 // day. Follows the same rules as Today and the past-day page: past days only within the
 // window set in Settings, never before a habit's start, never in the future, and a past
 // change plans today again and recounts misses, exactly as the Day page does.
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, occurrence, variant } from '../db/schema';
-import { ensureToday, pausesOf, recount, userToday } from '../today';
-import { occurrenceOn, planOfToday, replanToday, windowFor } from '../backfill';
-import { isRealDate } from '#lib/engine/backfill.ts';
+import { ensureToday, pausesOf, recount, scheduleAt, settle, userToday } from '../today';
+import { insideRoutine, occurrenceOn, planOfToday, replanToday, windowFor } from '../backfill';
+import { occurrenceIdOf } from '../ids';
+import { ownedOccurrence } from '../owned';
+import { dependsOnHistory, isRealDate } from '#lib/engine/backfill.ts';
+import { addDays } from '#lib/engine/dates.ts';
 import { pauseOn } from '#lib/engine/pause.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
-import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
+import { isFollow, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { ActionError, canSeeHabit, type Actor } from './actor';
 import { byName } from '../db/order';
@@ -107,13 +110,47 @@ export function occurrenceFor(actor: Actor, day: Day, opts: { extra?: boolean; v
 		const opened = !!db.select({ id: occurrence.id }).from(occurrence).where(and(eq(occurrence.habitId, h.id), eq(occurrence.date, today))).get();
 		if (!opts.extra && !isTracker(h) && !opened) throw new ActionError('not_due', `${h.name} isn't due today. To log it anyway, send extra: true (or add &extra=1 to a link).`);
 	} else {
-		const existing = db.select().from(occurrence).where(and(eq(occurrence.habitId, h.id), eq(occurrence.date, date))).get();
+		const onDay = () => db.select().from(occurrence).where(and(eq(occurrence.habitId, h.id), eq(occurrence.date, date))).get();
+		let existing = onDay();
+		// A habit that follows its routine takes its days from the routine's, which are counted up to now first.
+		if (!existing && isFollow(scheduleAt(h, date))) {
+			settle(actor.accountId, h.id, schedule, today);
+			existing = onDay();
+		}
 		if (existing) return existing;
 	}
 	const variantId = opts.variant ? variantOf(h.id, opts.variant) : null;
 	const occ = occurrenceOn(actor.accountId, h, date, variantId);
 	if (!occ) throw new ActionError('not_due', `${h.name} has nothing to log.`);
 	return db.select().from(occurrence).where(eq(occurrence.id, occ.id)).get()!;
+}
+
+/** How far back a day's id is looked for. */
+const DAYS_BACK = 400;
+/**
+ * The log of a day that went while its page was open: a past day opened to log that wasn't due is settled away as long as
+ * it is empty (today.ts), whichever page asks for that. Its id says which habit and day it was (ids.ts), so it is made
+ * again. Null for any other id.
+ */
+export function emptyDayAgain(actor: Actor, id: string, variantId?: string | null): ReturnType<typeof ownedOccurrence> {
+	const today = userToday(actor.accountId, actor.tz);
+	for (const h of visibleHabits(actor)) {
+		for (let n = 0; n <= DAYS_BACK; n++) {
+			const date = addDays(today, -n);
+			if (date < h.startDate) break;
+			if (occurrenceIdOf(h.id, date) !== id) continue;
+			try {
+				const day = buildDay(actor, h.id, date);
+				if (variantId && day.past && !occurrenceOn(actor.accountId, day.habit, date, variantId)) return null;
+				occurrenceFor(actor, day, { extra: true });
+				return ownedOccurrence(actor.accountId, id);
+			} catch (e) {
+				if (e instanceof ActionError) return null;
+				throw e;
+			}
+		}
+	}
+	return null;
 }
 
 /** A Variant of the habit by id or name. */
@@ -127,14 +164,18 @@ function variantOf(habitId: string, ref: string): string {
 /**
  * Run a change to a habit's day. A past day can change what is due today (a weekly target
  * met, a rotation moved on) and which earlier days count as missed, so both are worked out
- * again afterwards, as the Day page does.
+ * again afterwards, as the Day page does. A routine's Done, Skip and Undo change the days of the
+ * habits inside it, so the same goes for each of those whose days depend on what was done.
  */
 export function change<T>(actor: Actor, day: Day, run: () => T): T {
-	const before = day.past ? planOfToday(day.habit.id, day.schedule, day.today) : null;
+	const { habit: h, schedule, date, today } = day;
+	const inside = day.past ? insideRoutine(h.id, date) : [];
+	const depends = !inside.length ? [] : db.select({ id: habit.id, schedule: habit.schedule }).from(habit).where(inArray(habit.id, inside)).all().filter((k) => k.schedule && dependsOnHistory(k.schedule as Schedule, date));
+	const plans = (day.past ? [{ id: h.id, schedule }, ...(depends as { id: string; schedule: ScheduleForm }[])] : []).map((x) => ({ ...x, before: planOfToday(x.id, x.schedule, today) }));
 	const out = run();
-	if (day.past) {
-		replanToday(actor.accountId, day.habit.id, day.schedule, day.today, before);
-		recount(actor.accountId, day.habit.id, day.schedule, day.date, day.today);
+	for (const p of plans) {
+		replanToday(actor.accountId, p.id, p.schedule, today, p.before);
+		recount(actor.accountId, p.id, p.schedule, date, today);
 	}
 	return out;
 }

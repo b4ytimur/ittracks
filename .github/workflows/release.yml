@@ -1,8 +1,8 @@
 # The desktop release: builds the installers (macOS dmg and zip for arm64 and x64, ad-hoc signed;
 # Windows x64 NSIS; Linux x64 deb), installs each one on a clean runner and runs
-# desktop/ci/smoke.mjs on it, tests the Mac update end to end (desktop/ci/swap-e2e.mjs), then puts
-# everything in a draft GitHub release. A person looks at the
-# files and publishes it; the installed apps' updater reads the published release.
+# desktop/ci/smoke.mjs on it, installs it over the release before (Windows, Linux), tests the Mac
+# update end to end (desktop/ci/swap-e2e.mjs), then puts everything in a draft GitHub release. A
+# person looks at the files and publishes it; the installed apps' updater reads the published release.
 #
 # A v* tag that matches package.json's version releases. A pull request that touches the release
 # files, or a manual run, builds and smoke-tests without releasing.
@@ -154,6 +154,73 @@ jobs:
             ${{ env.OUT }}/app.log
           if-no-files-found: warn
 
+  # An update from the release people have: the newest published one runs once, then this build is
+  # installed over it (on Windows with the arguments the app's updater gives the installer, less
+  # --force-run, which would open it here) and has to open on the same data. A Mac's update is
+  # tested in `swap`.
+  upgrade:
+    name: upgrade ${{ matrix.target }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: win32-x64, os: windows-2025, from: win, file: win-x64.exe }
+          - { target: linux-x64, os: ubuntu-24.04, from: linux, file: linux-amd64.deb }
+    defaults:
+      run:
+        shell: bash
+    env:
+      OUT: ${{ github.workspace }}/upgrade-out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ matrix.from }}
+          path: dist
+      - name: Download the release before this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          before=$(gh release list --exclude-drafts --json tagName --jq "map(.tagName) - [\"v$version\"] | .[0]")
+          echo "From $before to v$version"
+          gh release download "$before" --pattern "ittracks-*-${{ matrix.file }}" --dir before
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Upgrade (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        # The older version only has to leave its data: its own release tested the rest.
+        run: |
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\ittracks'
+          Start-Process -FilePath (Get-ChildItem before/ittracks-*).FullName -ArgumentList '/S' -Wait
+          node desktop/ci/smoke.mjs --exe (Join-Path $app 'ittracks.exe') --out $env:OUT
+          Start-Process -FilePath (Get-ChildItem dist/ittracks-*-${{ matrix.file }}).FullName -ArgumentList '--updated', '/S' -Wait
+          node desktop/ci/smoke.mjs --exe (Join-Path $app 'ittracks.exe') --version $env:VERSION --upgraded --out $env:OUT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upgrade (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb ./before/ittracks-* > /dev/null
+          xvfb-run -a node desktop/ci/smoke.mjs --exe /opt/ittracks/ittracks --out "$OUT" || true
+          sudo apt-get install -y -q ./dist/ittracks-*-${{ matrix.file }} > /dev/null
+          xvfb-run -a node desktop/ci/smoke.mjs --exe /opt/ittracks/ittracks --version "$VERSION" --upgraded --out "$OUT"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-${{ matrix.target }}
+          path: |
+            ${{ env.OUT }}/smoke.json
+            ${{ env.OUT }}/app.log
+          if-no-files-found: warn
+
   # The Mac update end to end, on each Mac architecture: two test builds of this commit (e2e
   # channel, which takes the update test arguments; a generic publish config, so electron-builder
   # writes latest-mac.yml and app-update.yml as the release config does, with the channel kept at
@@ -208,7 +275,7 @@ jobs:
 
   draft:
     name: draft release
-    needs: [smoke, swap]
+    needs: [smoke, swap, upgrade]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     permissions:

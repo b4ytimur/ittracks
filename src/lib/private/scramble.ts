@@ -29,6 +29,11 @@ export function fromPixels(text: string): string {
 	return out;
 }
 
+/** What a locked name is called where it is heard instead of seen. */
+export const LOCKED_NAME = 'Private habit';
+/** A text as it is said: each locked name in it is "Private habit", since a screen reader can't read pixel letters. */
+export const spoken = (text: string) => text.replace(/[\ue000-\ue033]+(?: [\ue000-\ue033]+)?/g, LOCKED_NAME);
+
 /** Whether a text holds pixel letters: a locked name, or one inside a sentence. */
 export const hasPixels = (text: string) => /[-]/.test(text);
 

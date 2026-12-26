@@ -33,8 +33,8 @@ export function habitStats(marks: Mark[], today: ISODate, days = 30): HabitStats
 			if (!lastDone || m.date > lastDone) lastDone = m.date;
 			if (m.date >= monday) week++;
 		}
-		if (m.date < from || m.status === 'skipped') continue;
-		if (m.date === today && m.status === 'due') continue;
+		// An open day counts neither way: today, or a day off kept for its note.
+		if (m.date < from || m.status === 'skipped' || m.status === 'due') continue;
 		scheduled++;
 		if (!first || m.date < first) first = m.date;
 		if (m.status === 'done') done++;

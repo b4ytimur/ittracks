@@ -13,7 +13,7 @@ import { getStats, loadDataset } from '../stats';
 import { emptyExtra, ensureToday, loadPrep, nextEarly, pausesOf, raiseFor, scheduleAt, settleAll, unloggedDays, userToday } from '../today';
 import { placedByPeriod } from '#lib/engine/unlogged.ts';
 import { pauseOn } from '#lib/engine/pause.ts';
-import { prepare, describeLog, insteadOf, type Dataset, type Prepared } from '#lib/stats/engine.ts';
+import { prepare, describeLog, insteadOf, type Prepared } from '#lib/stats/engine.ts';
 import { insteadLine } from '#lib/log/places.ts';
 import { describeSchedule, groupRuleText } from '#lib/describe.ts';
 import { progressText } from '#lib/engine/progress.ts';
@@ -25,10 +25,12 @@ import { excerpt } from '#lib/markdown.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
 import { isGroup, isPhases, phaseSpans, rollupRuleOf, variantsIn, type Phases, type Schedule } from '#lib/engine/schedule.ts';
 import { accessOf, ActionError, canSeeHabit, requireScope, type Actor } from './actor';
-import { hiddenTasks } from './private';
+import { limitDataset } from './limit';
+import { measureUnseen, unseenBy } from './private';
 import { dayOf, findHabit, visibleHabits } from './day';
 import { listEvents } from './events';
 import { activeOptions, optionName, scoresOn } from '#lib/options.ts';
+import { splitOf } from '#lib/parts.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { lastValue } from '../last-value';
 
@@ -45,31 +47,15 @@ export function preparedFor(actor: Actor): Prepared {
 	return prepare(limitDataset(actor, ds));
 }
 
-export function limitDataset(actor: Actor, ds: Dataset): Dataset {
-	const notes = actor.scopes.has('notes');
-	const text = new Set(ds.metrics.filter((m) => m.type === 'text').map((m) => m.id));
-	const habits = ds.habits.filter((h) => canSeeHabit(actor, h.id));
-	const ok = new Set(habits.map((h) => h.id));
-	const occs = ds.occurrences.filter((o) => ok.has(o.habitId));
-	const occOk = new Set(occs.map((o) => o.id));
-	return {
-		...ds,
-		habits,
-		variants: ds.variants.filter((v) => ok.has(v.habitId)),
-		occurrences: occs,
-		entries: ds.entries
-			.filter((e) => occOk.has(e.occurrenceId))
-			.map((e) => (notes ? e : { ...e, values: Object.fromEntries(Object.entries(e.values).filter(([k]) => !text.has(k))) })),
-		slips: ds.slips.filter((s) => ok.has(s.habitId)),
-		cravings: ds.cravings.filter((c) => ok.has(c.habitId))
-	};
-}
+/** Before any day a log can have: a range that begins earlier begins here, so no week of it falls off the calendar. */
+const FIRST_DAY = '1900-01-01';
 
 /** A range of days: `from`/`to` (YYYY-MM-DD), or the last `days` days, ending today. */
 export function rangeOf(actor: Actor, input: { from?: string | null; to?: string | null; days?: number | null }, fallbackDays = 30) {
 	const today = userToday(actor.accountId, actor.tz);
 	const to = input.to ? dayOf(actor, input.to).date : today;
-	const from = input.from ? dayOf(actor, input.from).date : addDays(to, -((input.days ?? fallbackDays) - 1));
+	const asked = input.from ? dayOf(actor, input.from).date : addDays(to, -((input.days ?? fallbackDays) - 1));
+	const from = asked < FIRST_DAY ? FIRST_DAY : asked;
 	if (from > to) throw new ActionError('invalid', `from (${from}) is after to (${to}).`);
 	return { from, to, today };
 }
@@ -134,7 +120,8 @@ export function describe(actor: Actor, opts: DescribeOptions = { archived: true 
 	// A key limited to some habits sees only the Tasks those habits use, and what is inside them;
 	// one without private access, every Task but those only private habits use.
 	const used = insideOf(slotRows, allParts);
-	const kept = hiddenTasks(actor);
+	const unseen = unseenBy(actor);
+	const kept = unseen.tasks;
 	const visible = actor.habitIds ? allTasks.filter((t) => used.has(t.id) || (t.parentTaskId && used.has(t.parentTaskId))) : allTasks.filter((t) => !kept.has(t.id));
 	// Without archived: an archived Task stays only while a listed habit uses it (or a Task it uses holds it).
 	const usedByShown = opts.archived ? used : insideOf(slotRows.filter((x) => shown.some((h) => variants.some((v) => v.id === x.variantId && v.habitId === h.id))), allParts);
@@ -144,7 +131,7 @@ export function describe(actor: Actor, opts: DescribeOptions = { archived: true 
 	const tags = taskIds.length
 		? db.select({ taskId: taskTag.taskId, name: tag.name, level: taskTag.level }).from(taskTag).innerJoin(tag, eq(taskTag.tagId, tag.id)).where(inArray(taskTag.taskId, taskIds)).all()
 		: [];
-	const areas = db.select({ id: area.id, name: area.name }).from(area).where(eq(area.accountId, actor.accountId)).all();
+	const areas = db.select({ id: area.id, name: area.name }).from(area).where(eq(area.accountId, actor.accountId)).all().filter((a) => !unseen.areas.has(a.id));
 	const areaName = new Map(areas.map((a) => [a.id, a.name]));
 	const taskName = new Map(allTasks.map((t) => [t.id, t.name]));
 	const counts = ids.length
@@ -295,7 +282,7 @@ export function describe(actor: Actor, opts: DescribeOptions = { archived: true 
 				}))
 		})),
 		areas: areas.map((a) => a.name),
-		customMeasures: getStats(actor.accountId).measures.map((m) => ({ id: perLogOf(m), name: m.name, formula: m.formula, unit: m.unit }))
+		customMeasures: getStats(actor.accountId).measures.filter((m) => !measureUnseen(unseen, m)).map((m) => ({ id: perLogOf(m), name: m.name, formula: m.formula, unit: m.unit }))
 	};
 }
 
@@ -458,7 +445,8 @@ export function listLogs(
 
 /** A page of rows. `all` (only from inside the server, e.g. the export) returns every row. */
 function page<T>(rows: T[], input: { limit?: number; cursor?: string | null; all?: boolean }, extra: Record<string, unknown>, max = 2000) {
-	const offset = Math.max(0, Number(input.cursor ?? 0) || 0);
+	if (input.cursor && !/^\d+$/.test(input.cursor)) throw new ActionError('invalid', `“${input.cursor}” is no cursor: use \`next\` from the page before as it is.`);
+	const offset = Number(input.cursor ?? 0);
 	const limit = input.all ? Math.max(rows.length, 1) : Math.min(Math.max(input.limit ?? 200, 1), max);
 	const slice = rows.slice(offset, offset + limit);
 	return { ...extra, total: rows.length, returned: slice.length, next: offset + limit < rows.length ? String(offset + limit) : null, rows: slice };
@@ -489,6 +477,8 @@ export interface ValueRow {
 	value: number | string | boolean;
 	/** A choice's number (mood 5 to 1), when it has one. */
 	score: number | null;
+	/** A choice that picked several: each option's time, by name. `value` is the one with the most. */
+	parts?: Record<string, number>;
 }
 
 /**
@@ -619,7 +609,10 @@ export function listValues(
 				unit: metricUnit(m),
 				// A Choice stores its option's id: the row shows the option's name and number.
 				value: m.type === 'choice' ? (optionName(m.choices, v) ?? v) : v,
-				score: m.type === 'choice' && typeof v === 'string' ? (scoresOn(m.scores, m.earlierScores, o.date)[v] ?? null) : null
+				score: m.type === 'choice' && typeof v === 'string' ? (scoresOn(m.scores, m.earlierScores, o.date)[v] ?? null) : null,
+				...(m.type === 'choice' && Object.keys(splitOf(values)[m.id] ?? {}).length > 1
+					? { parts: Object.fromEntries(Object.entries(splitOf(values)[m.id]).map(([id, n]) => [optionName(m.choices, id) ?? id, n])) }
+					: {})
 			});
 		}
 	}

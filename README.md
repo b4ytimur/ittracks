@@ -71,6 +71,7 @@ make live          # like make up, and follows main: pulls it every 5 minutes an
 make seed          # add the example data (below) to the database
 make mcp           # copy the AI assistant script to ~/.ittracks/ and print the Claude Desktop config
 npm test           # schedule, fill and streak rules
+npm run test:sync  # the server's tests again, with a second database that follows by sync
 npm run check      # type check
 npm run desktop    # build, then open the app in the desktop shell (a spike: desktop/README.md)
 ```

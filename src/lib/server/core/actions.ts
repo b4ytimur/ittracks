@@ -276,7 +276,7 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'log',
 		title: 'Mark a habit done',
 		description:
-			'Mark a build habit done for a day. how: auto (default: copies the last log when the habit has Tasks, else a plain done), targets (logs the targets at a level), same (copies the last log), mark (keeps what is logged). If a required field is empty the log stays due and `missing` lists what to fill in. On a day already done nothing is logged (already: true); a level given that differs changes only its level, values and time stay. Like every log tool it answers the day after the call (status, level, progress, time), before (the same before it) and changed.',
+			'Mark a build habit done for a day. how: auto (default: copies the last log when the habit has Tasks, else a plain done), targets (logs the targets at a level), same (copies the last log; refused when there is none to copy), mark (keeps what is logged). If a required field is empty the log stays due and `missing` lists what to fill in. On a day already done nothing is logged (already: true); a level given that differs changes only its level, values and time stay. Like every log tool it answers the day after the call (status, level, progress, time), before (the same before it) and changed.',
 		input: z.object({ habit: habitRef, date, how: z.enum(['auto', 'targets', 'same', 'mark']).optional(), level, variant: z.string().max(200).optional(), extra }),
 		run: (a, i) => answered(a, i.habit, i.date, () => logDone(a, i))
 	}),
@@ -328,7 +328,7 @@ export const ACTIONS: ActionDef[] = [
 		kind: 'write',
 		scope: 'log',
 		title: 'Skip a habit',
-		description: 'Skip a build habit for a day. A skip neither adds to nor breaks a streak.',
+		description: 'Skip a build habit for a day. A skip neither adds to nor breaks a streak. A routine skips the habits inside it; `left` names what stays open, such as a private habit this key may not change.',
 		input: z.object({ habit: habitRef, date, extra }),
 		run: (a, i) => answered(a, i.habit, i.date, () => logSkip(a, i))
 	}),
@@ -513,11 +513,62 @@ export const ACTIONS: ActionDef[] = [
 
 const byName = new Map(ACTIONS.map((a) => [a.name, a]));
 
+/** The argument a word was most likely meant as: the same letters but a few, or one inside the other ("habit", "habits"). */
+function closest(word: string, names: string[]): string | undefined {
+	const plain = (x: string) => x.toLowerCase().replace(/[^a-z]/g, '');
+	const w = plain(word);
+	return names.find((n) => plain(n) === w) ?? names.find((n) => w.length > 2 && (plain(n).startsWith(w) || w.startsWith(plain(n))));
+}
+/** What a schema is under its optional(), nullable(), default() and the like. */
+function bare(t: unknown): unknown {
+	let at = t;
+	while (at instanceof z.ZodOptional || at instanceof z.ZodNullable || at instanceof z.ZodDefault) at = at.def.innerType;
+	return at instanceof z.ZodPipe ? bare(at.def.in) : at;
+}
+/**
+ * The first name in what was sent that its schema has no place for, at any depth: where it stands and what goes there. One
+ * of several shapes goes by the shape it fits best.
+ */
+function oddName(type: unknown, sent: unknown, at = ''): { at: string; odd: string; names: string[] } | null {
+	const t = bare(type);
+	if (Array.isArray(sent)) {
+		if (!(t instanceof z.ZodArray)) return null;
+		for (const [i, x] of sent.entries()) {
+			const hit = oddName(t.element, x, `${at}[${i}]`);
+			if (hit) return hit;
+		}
+		return null;
+	}
+	if (!sent || typeof sent !== 'object') return null;
+	if (t instanceof z.ZodUnion) {
+		const fits = t.options.filter((o) => (o as z.ZodType).safeParse(sent).success);
+		const hits = fits.map((o) => oddName(o, sent, at));
+		return hits.length && hits.every((h) => h) ? hits[0] : null;
+	}
+	if (!(t instanceof z.ZodObject) || t.def.catchall) return null;
+	const names = Object.keys(t.shape);
+	const odd = Object.keys(sent).find((k) => !names.includes(k));
+	if (odd !== undefined) return { at, odd, names };
+	for (const k of Object.keys(sent)) {
+		const hit = oddName(t.shape[k], (sent as Record<string, unknown>)[k], at ? `${at}.${k}` : k);
+		if (hit) return hit;
+	}
+	return null;
+}
+/** An argument the action doesn't take is refused by name: left out without a word, the answer would be for something else. */
+function unknownArgument(a: ActionDef, raw: unknown) {
+	const hit = oddName(a.input, raw);
+	if (!hit) return;
+	const near = closest(hit.odd, hit.names);
+	throw new ActionError('invalid', `Unknown argument “${hit.odd}”${hit.at ? ` in ${hit.at}` : ''}.${near ? ` Did you mean “${near}”?` : ''} ${hit.at || a.name} takes ${hit.names.length ? hit.names.join(', ') : 'none'}.`);
+}
+
 /** Run an action by name. Input is checked against its schema first. */
 export function runAction(actor: Actor, name: string, raw: unknown): unknown {
 	const a = byName.get(name);
 	if (!a) throw new ActionError('not_found', `No action called “${name}”.`);
 	requireScope(actor, a.scope);
+	unknownArgument(a, raw);
 	const parsed = a.input.safeParse(raw ?? {});
 	if (!parsed.success) {
 		const issue = parsed.error.issues[0];

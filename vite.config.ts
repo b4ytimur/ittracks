@@ -34,6 +34,8 @@ export default defineConfig({
 		})
 	],
 	test: {
-		include: ['src/**/*.test.ts', 'desktop/**/*.test.js']
+		include: ['src/**/*.test.ts', 'desktop/**/*.test.js'],
+		// npm run test:sync: the server's tests again, with a second database that follows by sync.
+		setupFiles: process.env.SYNC_REPLAY ? ['src/lib/server/sync/replay.ts'] : []
 	}
 });

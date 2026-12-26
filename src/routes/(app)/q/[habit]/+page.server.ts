@@ -10,19 +10,19 @@ import { slot } from '#lib/server/db/schema.ts';
 import { eq } from 'drizzle-orm';
 import type { ScheduleForm } from '#lib/forms.ts';
 import { ActionError, appActor } from '#lib/server/core/actor.ts';
-import { buildDay, findHabit, occurrenceFor } from '#lib/server/core/day.ts';
+import { buildDay, dayOf, findHabit, occurrenceFor } from '#lib/server/core/day.ts';
+import { withDayCopies } from '#lib/server/core/day-copies.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { doneOcc } from '#lib/server/core/log.ts';
 import { logsSomething, once, quickLog, quickParams, type QuickOutcome } from '#lib/server/core/quick.ts';
 import { setFlash, type Flash } from '#lib/server/flash.ts';
 import type { PageServerLoad } from './$types';
-import { lockable } from '#lib/server/withhold.ts';
+import { lockable, maybeLocked, privatePath } from '#lib/server/withhold.ts';
 
 export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) => {
 	const accountId = locals.account!.id;
 	const actor = locals.actor ?? appActor(accountId, cookies.get('tz'));
 	const viaKey = actor.source === 'link';
-	const p = quickParams((k) => url.searchParams.get(k));
 	/** Signed in, every answer is on Today; a link opened with a key alone answers here. */
 	const answer = (f: Flash): { name: string; ok: boolean; message: string } => {
 		if (viaKey) return { name: h?.name ?? params.habit, ok: f.kind !== 'error', message: f.text };
@@ -30,17 +30,23 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 		redirect(303, '/');
 	};
 	let h: ReturnType<typeof findHabit> | undefined;
+	let p: ReturnType<typeof quickParams>;
 	try {
 		h = findHabit(actor, params.habit);
+		p = quickParams((k) => url.searchParams.get(k));
 	} catch (e) {
-		if (e instanceof ActionError) return answer({ kind: 'error', text: e.message });
-		throw e;
+		if (e instanceof ActionError && (viaKey || h || !maybeLocked(locals, undefined))) return answer({ kind: 'error', text: e.message });
+		if (!(e instanceof ActionError)) throw e;
+		redirect(303, privatePath(url));
 	}
+	if (!viaKey && maybeLocked(locals, h.id)) redirect(303, privatePath(url));
 
 	if (viaKey || logsSomething(p)) {
 		let out: QuickOutcome;
 		try {
-			const run = () => quickLog(actor, h!.id, p);
+			// Signed in, the day keeps a copy, so Undo puts back exactly what was there, values too.
+			const log = () => quickLog(actor, h!.id, p);
+			const run = () => (viaKey || h!.direction === 'break' ? log() : withDayCopies(actor, [{ habitId: h!.id, date: dayOf(actor, p.date).date }], `Logged ${h!.name}`, log).result);
 			out = viaKey ? once(`${actor.tokenId}|${url.pathname}|${url.search}`, run) : run();
 		} catch (e) {
 			if (!(e instanceof ActionError)) throw e;
@@ -55,7 +61,7 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 		// A slip's Undo takes it out again.
 		const slipId = (out.result as { slipId?: string }).slipId;
 		if (slipId) return answer({ kind: 'did', text: out.message, slip: slipId });
-		// Undo after a one-tap done also clears what it logged; after adding a value it only reopens.
+		// Without its copy (changed since), Undo after a one-tap done clears what it logged; after adding a value it only reopens.
 		return answer({ kind: 'did', text: out.message, occurrence: out.occurrenceId ?? undefined, clear: p.value === null });
 	}
 

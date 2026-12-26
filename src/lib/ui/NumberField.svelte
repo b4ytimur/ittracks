@@ -1,6 +1,7 @@
 <script lang="ts">
 	// A number with − and + beside it, for one thumb: hold to repeat, arrow keys in the box step too.
 	import { unitFor } from '#lib/stats/format.ts';
+	import { readNumber } from '#lib/number-text.ts';
 	let {
 		value,
 		step = 1,
@@ -38,9 +39,7 @@
 	/** What is being typed, while it isn't a number yet ("7,"). */
 	let typed = $state<string | null>(null);
 	const shown = $derived(typed ?? (value === null || value === undefined ? '' : String(value)));
-	// A typed minus may be the keyboard's − or a dash.
-	const plain = (t: string) => Number(t.trim().replace(',', '.').replace(/^[−–]/, '-'));
-	const parse = (t: string) => (read ? read(t) : plain(t));
+	const parse = (t: string) => (read ? read(t) : readNumber(t));
 	const fits = (n: number | null): n is number => n !== null && Number.isFinite(n) && n >= min;
 	const half = (t: string) => t.trim() === '-' || t.trim() === '−';
 	const bad = $derived(typed !== null && typed.trim() !== '' && !half(typed) && !fits(parse(typed)));

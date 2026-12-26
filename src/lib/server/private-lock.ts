@@ -5,7 +5,7 @@
 //
 // The passcode is the account's own, not its sign-in password: the desktop app's account has none. A recovery phrase,
 // shown once when the passcode is made, can set a new one anywhere; on a server the sign-in password can too.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { hash, verify } from '@node-rs/argon2';
 import { and, eq, gt, lt } from 'drizzle-orm';
 import { db } from './db';
@@ -175,3 +175,7 @@ export function privacyOf(accountId: string, sessionToken: string | undefined, t
 	const shown = passcode && readShown(sessionToken, token, now);
 	return { passcode, all, shown, locked: passcode && !shown ? all : NONE };
 }
+
+/** A mark of which habits a passcode hides, another one whenever that changes; none while nothing hides. */
+export const privateSet = (p: Pick<Privacy, 'passcode' | 'all'>): string | undefined =>
+	p.passcode ? createHash('sha256').update([...p.all].sort().join()).digest('hex').slice(0, 16) : undefined;

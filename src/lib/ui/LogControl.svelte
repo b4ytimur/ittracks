@@ -40,9 +40,12 @@
 	</div>
 {:else if act}
 	{#if act.action}
-		<form id={uid} method="POST" action={act.action} use:enhance={act.submit ?? (() => {})} hidden>
-			{#each Object.entries(act.fields ?? {}) as [k, v] (k)}<input type="hidden" name={k} value={v} />{/each}
-		</form>
+		<!-- Drawn anew for another log (the row stays from day to day), so what it does after is about that one. -->
+		{#key act.fields?.occurrence}
+			<form id={uid} method="POST" action={act.action} use:enhance={act.submit ?? (() => {})} hidden>
+				{#each Object.entries(act.fields ?? {}) as [k, v] (k)}<input type="hidden" name={k} value={v} />{/each}
+			</form>
+		{/key}
 	{/if}
 	<div class="log-control">
 		{#if act.href}

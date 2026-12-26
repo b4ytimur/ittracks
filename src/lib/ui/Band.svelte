@@ -44,10 +44,12 @@
 	import { fade } from 'svelte/transition';
 	import { refreshAll } from '$app/navigation';
 	import { canUndo } from '#lib/echo.ts';
+	import Said from '#lib/private/Said.svelte';
+	import { spoken } from '#lib/private/scramble.ts';
 	import { endRest, forgotten, moreRest, rest, restText } from '#lib/rest.svelte.ts';
 	import { band, bandHidden, dismiss, hideBand, showBand, showError, type Posted as Entry } from '#lib/toast.svelte.ts';
 
-	type Face = { text: string; also: string | null; count: number; hidden: boolean };
+	type Face = { text: string; also: string | null; undo: boolean; count: number; hidden: boolean };
 	let {
 		status = '',
 		face = null
@@ -59,10 +61,10 @@
 
 	// Until this tab has read the band it keeps (keepBand, right after the page starts), it draws the face the server
 	// drew: the same line, buttons and count, so the band is there from the first paint and nothing changes as the
-	// real lines take over. A kept line always comes back with its Undo, so the face's line has one.
+	// real lines take over.
 	const notYet = () => false;
 	const faceLines = (f: Face): Entry[] => [
-		{ id: -1, text: f.text, undo: notYet, ...(f.also ? { also: { label: f.also, run: notYet } } : {}) },
+		{ id: -1, text: f.text, ...(f.undo ? { undo: notYet } : {}), ...(f.also ? { also: { label: f.also, run: notYet } } : {}) },
 		...Array.from({ length: f.count - 1 }, (_, i) => ({ id: -2 - i, text: '', undo: notYet }))
 	];
 	const entries = $derived(band.kept || !face ? band.entries : faceLines(face));
@@ -199,13 +201,13 @@
 <svelte:window onscroll={scroll} onkeydown={(e) => e.key === 'Escape' && (open = false)} />
 
 {#snippet acts(e: Entry)}
-	{#if e.also && !e.error}<button type="button" class="small echo-act" aria-label="{e.also.label}: {e.text}" onclick={() => also(e)}>{e.also.label}</button>{/if}
-	{#if e.error && e.retry}<button type="button" class="small echo-act" aria-label="Retry: {e.text}" onclick={() => act(e)}>Retry</button>
-	{:else if canUndo(e)}<button type="button" class="small echo-act" aria-label="Undo: {e.text}" onclick={() => act(e)}>Undo</button>{/if}
+	{#if e.also && !e.error}<button type="button" class="small echo-act" aria-label="{e.also.label}: {spoken(e.text)}" onclick={() => also(e)}>{e.also.label}</button>{/if}
+	{#if e.error && e.retry}<button type="button" class="small echo-act" aria-label="Retry: {spoken(e.text)}" onclick={() => act(e)}>Retry</button>
+	{:else if canUndo(e)}<button type="button" class="small echo-act" aria-label="Undo: {spoken(e.text)}" onclick={() => act(e)}>Undo</button>{/if}
 {/snippet}
 
 <div class="band focus-inset" tabindex="-1" bind:this={shelf} class:tucked={tucked && !rest.now && !folded} class:folded class:clocked={rest.now && !band.select} data-mode={band.select ? 'select' : 'use'}>
-	<p class="vh" role="status">{said}</p>
+	<p class="vh" role="status">{spoken(said)}</p>
 	{#if rest.now && !band.select}
 		<div class="clock" role="group" aria-label={rest.now.name ?? 'Rest'}>
 			<a class="echo-text" href={rest.now.href}><span class="num" role="timer">{restText(rest.now.end, at, rest.now.name)}</span>{rest.now.label ? ` · ${rest.now.label}` : ''}</a>
@@ -219,14 +221,14 @@
 		<!-- Select keeps the newest change's Undo above its bar; a bulk change's is the bar's own "Undo the last change". -->
 		{#if first && !first.error && canUndo(first) && !first.subject?.startsWith('bulk:')}
 			<div class="echo focus-inset">
-				<span class="echo-text">{first.text}</span>
+				<span class="echo-text"><Said text={first.text} /></span>
 				{#key first.id}<span class="echo-acts">{@render acts(first)}</span>{/key}
 			</div>
 		{/if}
 		{@render band.select()}
 	{:else if first || status}
 		<div class="echo focus-inset" inert={folded}>
-			<span class="echo-text">{[first?.text, status].filter(Boolean).join(' · ')}</span>
+			<span class="echo-text"><Said text={[first?.text, status].filter(Boolean).join(' · ')} /></span>
 			{#if first}
 				<!-- A new line has new buttons: a pressed Undo goes with its entry, so a second press can't undo the one under it. -->
 				{#key first.id}
@@ -245,7 +247,7 @@
 	{/if}
 	<ol class="history" id="band-history" hidden={!open}>
 		{#each entries.slice(1) as e (e.id)}
-			<li><span class="echo-text">{e.text}</span><span class="echo-acts">{@render acts(e)}</span></li>
+			<li><span class="echo-text"><Said text={e.text} /></span><span class="echo-acts">{@render acts(e)}</span></li>
 		{/each}
 	</ol>
 </div>

@@ -27,6 +27,11 @@
 	min-height: var(--control-md); padding: 0 var(--space-inline);
 	background: var(--surface-raised); border: 1px solid var(--line-control); border-radius: var(--radius-control);
 }
+/* On a touch screen a box's text is never under 16px, whatever the line it sits in: iOS zooms the page into a smaller one
+   when it is pressed, and leaves it zoomed. */
+@media (pointer: coarse) {
+	:where(input:not([type='checkbox'], [type='radio']), select, textarea) { font-size: max(1rem, 1em); }
+}
 /* A textarea gets its padding back: one line is 1 + 3 + 24 + 3 + 1 = 32 and each line adds a whole line, so every rows
    count stays on the pitch (2 rows 56, 3 rows 80). */
 :where(textarea) { padding-block: calc(var(--space-tight) - 1px); resize: vertical; }

@@ -1,7 +1,8 @@
-import { and, desc, eq, gte, inArray, ne } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { entry, habit, metric, occurrence, slip, task, variant } from '#lib/server/db/schema.ts';
 import { optionName, type ChoiceOption } from '#lib/options.ts';
+import { partsSaid } from '#lib/parts.ts';
 import { getSettings, getViews } from '#lib/server/settings.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import { areaOn } from '#lib/engine/dated.ts';
@@ -40,6 +41,9 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	const from = addDays(today, -days);
 	// Days nobody logged show as missed here too.
 	settleAll(accountId, today);
+	// Private habits, while hidden: left out of what is read, so no search, figure or mood of theirs is found.
+	const locked = locals.privacy?.locked;
+	const seen = (h: { habitId: string }) => !locked?.has(h.habitId);
 
 	const occ = db
 		.select({
@@ -61,23 +65,26 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 		.from(occurrence)
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
 		.leftJoin(variant, eq(occurrence.variantId, variant.id))
-		.where(and(eq(habit.accountId, accountId), ne(occurrence.status, 'due'), gte(occurrence.date, from)))
+		.where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter), ne(occurrence.status, 'due'), gte(occurrence.date, from)))
 		.orderBy(desc(occurrence.date))
-		.all();
+		.all()
+		.filter(seen);
 	// Today's habits still to do: not rows here, but today's count is of all that is due, as on Today.
 	const openToday = db
 		.select({ status: occurrence.status, extra: occurrence.extra, rollup: occurrence.rollup, scoring: habit.scoring, habitId: habit.id, areaId: habit.areaId })
 		.from(occurrence)
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
-		.where(and(eq(habit.accountId, accountId), eq(occurrence.status, 'due'), eq(occurrence.date, today)))
-		.all();
+		.where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter), eq(occurrence.status, 'due'), eq(occurrence.date, today)))
+		.all()
+		.filter(seen);
 	const slips = db
 		.select({ date: slip.date, count: slip.count, habit: habit.name, habitId: habit.id, areaId: habit.areaId, earlierAreas: habit.earlierAreas })
 		.from(slip)
 		.innerJoin(habit, eq(slip.habitId, habit.id))
-		.where(and(eq(habit.accountId, accountId), gte(slip.date, from)))
+		.where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter), gte(slip.date, from)))
 		.orderBy(desc(slip.date))
-		.all();
+		.all()
+		.filter(seen);
 
 	// Only name the Variant when a habit has more than one.
 	const multi = new Set(
@@ -97,7 +104,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	// What was written, by day: the journal is this list with notes only.
 	const settings = getSettings(accountId);
 	const journalOn = !isHidden(getViews(accountId), 'journal');
-	const written = journalOn ? loadJournal(accountId, { from, to: today }, { today }) : [];
+	const written = journalOn ? loadJournal(accountId, { from, to: today }, { today, without: locked }) : [];
 	const notesOf = new Map(written.map((d) => [d.date, d]));
 
 	// One row per day, newest first.
@@ -152,7 +159,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	const lookBack =
 		notesOnly && !q && !mood
 			? onThisDay(today)
-					.map((x) => ({ ...x, day: loadJournal(accountId, { from: x.date, to: x.date }, { today })[0] ?? null, href: `?notes&days=${Math.max(days, daysBetween(x.date, today) + 1)}#d-${x.date}` }))
+					.map((x) => ({ ...x, day: loadJournal(accountId, { from: x.date, to: x.date }, { today, without: locked })[0] ?? null, href: `?notes&days=${Math.max(days, daysBetween(x.date, today) + 1)}#d-${x.date}` }))
 					.filter((x) => x.day)
 			: [];
 
@@ -193,7 +200,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 		habits: db
 			.select({ id: habit.id, name: habit.name })
 			.from(habit)
-			.where(eq(habit.accountId, accountId))
+			.where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter)))
 			.orderBy(habit.name)
 			.all(),
 		areas: listAreas(accountId),
@@ -218,7 +225,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 		),
 		openToday
 	};
-});
+}, { asIs: () => ['q'] });
 
 type Metric = { id: string; taskId: string; name: string; type: string; unit: string | null; times: boolean; choices: ChoiceOption[] | null };
 
@@ -237,7 +244,7 @@ function summarize(entries: Done[], metrics: Metric[], instead: (e: Done) => str
 				if (v === true) return m.name;
 				// Text can be a whole journal entry: the start of it is enough here.
 				if (m.type === 'text' && typeof v === 'string') return `${m.name}: ${excerpt(v, 60)}`;
-				if (m.type === 'choice') return optionName(m.choices, v);
+				if (m.type === 'choice') return partsSaid(e.values, m.id, (id) => optionName(m.choices, id), (m.choices ?? []).map((o) => o.id)) ?? optionName(m.choices, v);
 				return `${v}${m.unit ? ` ${m.unit}` : ''}`;
 			};
 		const row = joinRow(metrics.filter((m) => m.taskId === e.taskId).map((m) => ({ text: said(m) ?? '', times: m.times })));

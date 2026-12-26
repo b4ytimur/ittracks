@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, isNull, lte, ne } from 'drizzle-orm';
 import { db } from './db';
 import { area, craving, entry, habit, habitIdentity, identity, metric, occurrence, slip, slot, tag, task, taskPart, taskTag, variant } from './db/schema';
 import { getGroups, getSettings, getUnits, getViews, saveSettings } from './settings';
-import { settleAll, timeIn, userToday } from './today';
+import { scheduleAt, settleAll, timeIn, userToday } from './today';
 import { listAreas } from './repo/areas';
 import { listIdentities } from './repo/identities';
 import { computeCard, describeLog, prepare, singleRows, type CardResult, type Ctx, type Dataset, type DsPart, type Prepared } from '#lib/stats/engine.ts';
@@ -17,8 +17,12 @@ import { checkCard } from '#lib/rules/stats.ts';
 import { DEFAULT_STREAK_RULE } from '#lib/engine/streak.ts';
 import { inReadingOrder } from '#lib/rowtext.ts';
 import { logicalDate } from '#lib/engine/day.ts';
+import { appActor } from './core/actor';
+import { cardSeen, limitDataset } from './core/limit';
+import { measureUnseen, unseenBy } from './core/private';
 import { value as formatValue } from '#lib/stats/format.ts';
 import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
+import { placedByPeriod } from '#lib/engine/unlogged.ts';
 
 export function loadDataset(accountId: string, tz?: string): Dataset {
 	const s = getSettings(accountId);
@@ -66,6 +70,9 @@ export function loadDataset(accountId: string, tz?: string): Dataset {
 	const cravings = habitIds.length ? db.select().from(craving).where(inArray(craving.habitId, habitIds)).all() : [];
 	const areas = db.select({ id: area.id, name: area.name }).from(area).where(eq(area.accountId, accountId)).all();
 
+	const byId = new Map(habits.map((h) => [h.id, h]));
+	const byPeriod = (o: (typeof occs)[number]) => o.status === 'missed' && !o.rollup && placedByPeriod(scheduleAt(byId.get(o.habitId)!, o.date), o.date);
+
 	return {
 		today,
 		units,
@@ -101,7 +108,7 @@ export function loadDataset(accountId: string, tz?: string): Dataset {
 		})),
 		metrics: metrics.map((m) => ({ id: m.id, taskId: m.taskId, name: m.name, type: m.type, unit: m.unit, repeats: m.repeats, times: m.times, better: m.better, choices: m.choices ?? null, scores: m.scores ?? null, earlierScores: m.earlierScores ?? null })),
 		variants: variants.map((v) => ({ id: v.id, habitId: v.habitId, name: v.name })),
-		slots: slots.map((x) => ({ id: x.id, variantId: x.variantId, taskId: x.taskId, sets: x.sets, targets: x.targets ?? null, minTargets: x.minTargets ?? null, stretchTargets: x.stretchTargets ?? null })),
+		slots: slots.map((x) => ({ id: x.id, variantId: x.variantId, taskId: x.taskId, sets: x.sets, targets: x.targets ?? null, minTargets: x.minTargets ?? null, stretchTargets: x.stretchTargets ?? null, fromLevel: x.fromLevel ?? null })),
 		occurrences: occs.map((o) => ({
 			id: o.id,
 			habitId: o.habitId,
@@ -112,6 +119,7 @@ export function loadDataset(accountId: string, tz?: string): Dataset {
 			picks: o.picks ?? null,
 			goals: o.goals ?? null,
 			...(o.rollup ? { rollup: o.rollup } : {}),
+			...(byPeriod(o) ? { byPeriod: true } : {}),
 			// Logged for another day (past-day logging): the finish time says nothing about when it happened.
 			time: clockOf(o.finishedAt, o.date, zone, s.dayStart)
 		})),
@@ -207,18 +215,28 @@ export function ctxFor(today: string, s: StatsSettings, board?: Pick<Board, 'ran
 
 export function catalogFor(accountId: string, P: Prepared): Catalog {
 	return catalogOf(P, {
-		areas: listAreas(accountId),
-		identities: listIdentities(accountId).map((i) => ({ id: i.id, name: i.statement }))
+		areas: listAreas(accountId).filter((a) => P.ds.areas.some((x) => x.id === a.id)),
+		identities: listIdentities(accountId).filter((i) => !P.ds.identitiesLeftOut?.has(i.id)).map((i) => ({ id: i.id, name: i.statement }))
 	});
 }
 
-/** Everything for one request: the logs, prepared once. */
-export function statsContext(accountId: string, tz?: string) {
+/** Everything for one request: the logs, prepared once. `locked`: habits kept from the page (private ones while hidden), left out of every number. */
+export function statsContext(accountId: string, tz?: string, locked?: ReadonlySet<string>) {
 	// Due days nobody logged count as misses in Stats too, even before Today is opened.
 	settleAll(accountId, userToday(accountId, tz));
-	const ds = loadDataset(accountId, tz);
+	const all = loadDataset(accountId, tz);
+	const ds = locked?.size ? limitDataset({ ...appActor(accountId, tz), hidden: locked }, all) : all;
 	const P = prepare(ds);
 	return { ds, P, today: ds.today };
+}
+
+/** The boards as a page shows them while these habits are locked: without the cards about them, and the measures that name what only they log. */
+export function boardsWithout(accountId: string, s: StatsSettings, P: Prepared, locked: ReadonlySet<string> | undefined): StatsSettings {
+	if (!locked?.size) return s;
+	const actor = { ...appActor(accountId), hidden: locked };
+	const u = unseenBy(actor);
+	const seen = cardSeen(actor, u, new Set(P.ds.metrics.map((m) => m.id)), s.measures);
+	return { ...s, boards: s.boards.map((b) => ({ ...b, cards: b.cards.filter(seen) })), measures: s.measures.filter((m) => !measureUnseen(u, m)) };
 }
 
 export interface StatItem {

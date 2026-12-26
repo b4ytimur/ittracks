@@ -1,36 +1,32 @@
 // One device of a simulated group: a real database (every migration, the real triggers and engine) in
 // memory, with a clock of its own that a test can set wrong, and a crash a test can plan.
 import Database from 'better-sqlite3';
-import { createHash } from 'node:crypto';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { createCapture } from '#lib/sync/capture.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
-import { begin, createEngine, type Engine } from '#lib/sync/engine.ts';
+import { begin, createEngine, join, type Engine } from '#lib/sync/engine.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
-import { MANIFEST, only } from '#lib/sync/manifest.ts';
+import { MANIFEST } from '#lib/sync/manifest.ts';
 import { tablesOf } from '#lib/sync/tables.ts';
-import type { BlobStore, SyncDb, SyncTuning } from '#lib/sync/types.ts';
+import type { BlobStore, Capture, Change, SyncDb, SyncTuning } from '#lib/sync/types.ts';
 import * as schema from '../../db/schema';
 import { occurrenceIdOf } from '../../ids';
 import { rekeyOccurrences } from '../../rekey';
+import { putSnapshot, takeSnapshot } from '../snapshot';
 import { syncDb } from '../sync-db';
+import { ANY, put } from './any-row';
+import { readSettings, START_SETTINGS } from './settings';
+import { ACCOUNT, DATES, deviceId, GROUP, HABITS, START, TASKS } from './world';
 
-/** What the engine is proven on so far. A table joins by its name here and ops that write it. */
-export const PROVEN = ['habit', 'occurrence', 'entry', 'day_note'];
-export const TABLES = tablesOf(only(MANIFEST, PROVEN));
+export * from './world';
+
+export const TABLES = tablesOf(MANIFEST, { settings: readSettings });
 
 /** The newest migration, as the engine is told. */
 export const SCHEMA = 5;
-export const GROUP = 'ab'.repeat(16);
-export const ACCOUNT = 'account-1';
-export const START = Date.UTC(2026, 11, 1, 12);
-export const TASKS = ['task-1', 'task-2'];
-export const HABITS = ['habit-1', 'habit-2', 'habit-3'];
-export const DATES = ['2026-11-29', '2026-11-30', '2026-12-01'];
-export const deviceId = (i: number) => createHash('sha256').update(`device ${i}`).digest('hex').slice(0, 32);
 
-/** The data every device starts from: three habits (one in another), two Tasks, a logged day, a day only worked out, and a day note. */
+/** The data every device starts from: three habits (one in another), two Tasks, a logged day, a day only worked out, a day note, settings, and a few rows of everything else. */
 let template: Buffer | null = null;
 function made(): Buffer {
 	if (template) return template;
@@ -47,6 +43,8 @@ function made(): Buffer {
 	db.insert(schema.entry).values({ id: 'entry-1', occurrenceId: day, taskId: TASKS[0], values: { reps: 5 }, path: 's1' }).run();
 	db.insert(schema.occurrence).values({ id: occurrenceIdOf(HABITS[1], DATES[0]), habitId: HABITS[1], date: DATES[0], status: 'missed' }).run();
 	db.insert(schema.dayNote).values({ accountId: ACCOUNT, date: DATES[0], text: 'from before', updatedAt: new Date(START) }).run();
+	db.insert(schema.settings).values({ accountId: ACCOUNT, data: START_SETTINGS }).run();
+	for (const t of ANY) for (const n of [1, 2]) if (!['habit', 'day_note'].includes(t)) put(sqlite, t, `${t}-from-before-${n}`, n);
 	sqlite.exec(`CREATE TABLE sim_clock (ms INTEGER NOT NULL); INSERT INTO sim_clock VALUES (${START})`);
 	template = sqlite.serialize();
 	sqlite.close();
@@ -62,17 +60,27 @@ export interface Replica {
 	sqlite: Database.Database;
 	db: SyncDb;
 	engine: Engine;
+	capture: Capture;
+	/** Every change stamped here, also one lost in a crash. */
+	said: Change[];
 	/** Turns this device's clock. */
 	setClock(ms: number): void;
 	/** Has the power go during the next publish or pull. Null calls it off. */
 	crashAt(point: CrashPoint | null): void;
 	/** Starts the app again on the same database. */
 	restart(): void;
+	/** The database file, as a backup or a copy of the disk has it. */
+	image(): Buffer;
+	/** Puts a snapshot in the store. */
+	snapshot(): Promise<void>;
+	/** Starts from the latest snapshot in the store, under this id. */
+	join(device: string): ReturnType<typeof join>;
 	close(): void;
 }
 
-export function openReplica(i: number, store: BlobStore, now = START, o: { schema?: number; tuning?: SyncTuning } = {}): Replica {
-	const sqlite = new Database(made());
+/** `image`: a database that was in the group already, under the id in it. `joins`: one that isn't in it yet. */
+export function openReplica(i: number, store: BlobStore, now = START, { image, joins, ...o }: { schema?: number; tuning?: SyncTuning; newDevice?: () => string; image?: Buffer; joins?: boolean } = {}): Replica {
+	const sqlite = new Database(image ?? made());
 	sqlite.pragma('foreign_keys = ON');
 	let clock = now;
 	let crash: CrashPoint | null = null;
@@ -80,9 +88,14 @@ export function openReplica(i: number, store: BlobStore, now = START, o: { schem
 		if (point === 'write' ? typeof crash === 'number' && crash-- <= 0 : point === crash) throw new Crash('crash');
 	};
 	const real = syncDb(sqlite);
+	const said: Change[] = [];
 	const db: SyncDb = {
 		...real,
-		run: (sql, params) => (reach('write'), real.run(sql, params))
+		run(sql, params) {
+			reach('write');
+			if (sql.startsWith('INSERT INTO sync_ready')) said.push(JSON.parse(params![0] as string));
+			return real.run(sql, params);
+		}
 	};
 	const crashing: BlobStore = {
 		...store,
@@ -92,21 +105,23 @@ export function openReplica(i: number, store: BlobStore, now = START, o: { schem
 			reach('after file');
 		}
 	};
-	const device = deviceId(i);
 	const capture = createCapture(db, TABLES, '(SELECT ms FROM sim_clock)');
-	const start = () => createEngine({ db, capture, tables: TABLES, log: createSyncLog({ store: crashing, codec: plainCodec, group: GROUP, device }), accountId: ACCOUNT, schema: SCHEMA, clock: () => clock, ...o });
+	const parts = { db, capture, tables: TABLES, log: createSyncLog({ store: crashing, codec: plainCodec, group: GROUP, tuning: o.tuning }), accountId: ACCOUNT, schema: SCHEMA, clock: () => clock, ...o };
+	const start = () => createEngine(parts);
 	const setClock = (ms: number) => {
 		clock = ms;
 		sqlite.prepare('UPDATE sim_clock SET ms = ?').run(ms);
 	};
 	capture.install();
-	begin(db, { device, group: GROUP });
+	if (!image && !joins) begin(db, TABLES, { device: deviceId(i), group: GROUP });
 	setClock(now);
 	const r: Replica = {
 		i,
 		sqlite,
 		db,
 		engine: start(),
+		capture,
+		said,
 		setClock,
 		crashAt: (point) => (crash = point),
 		restart() {
@@ -114,6 +129,9 @@ export function openReplica(i: number, store: BlobStore, now = START, o: { schem
 			capture.install();
 			r.engine = start();
 		},
+		image: () => sqlite.serialize(),
+		snapshot: () => r.engine.putSnapshot(() => takeSnapshot(sqlite, TABLES)),
+		join: (device) => join(parts, { device, group: GROUP }, (bytes) => putSnapshot(sqlite, TABLES, ACCOUNT, bytes, () => {})),
 		close: () => sqlite.close()
 	};
 	return r;

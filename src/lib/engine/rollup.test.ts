@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rollupDay, rollupText } from './rollup';
+import { rollupDay, rollupFinished, rollupText } from './rollup';
 
 const all = { target: null, minimum: null };
 const days = (...s: ('due' | 'done' | 'skipped' | 'missed')[]) => s.map((status) => ({ status }));
@@ -57,5 +57,24 @@ describe('rollupDay: a group day from the habits inside it', () => {
 	it('says how many were done', () => {
 		expect(rollupText({ done: 2, total: 3 })).toBe('2 of 3 habits');
 		expect(rollupText({ done: 1, total: 1 })).toBe('1 of 1 habit');
+	});
+});
+
+describe('rollupFinished: when a group day was done', () => {
+	const at = (h: number) => new Date(Date.UTC(2026, 10, 2, h));
+	const inside = (...hours: (number | null)[]) => hours.map((h) => ({ status: 'done' as const, finishedAt: h === null ? null : at(h) }));
+	const finished = (kids: ReturnType<typeof inside>, rule: { target: number | null; minimum: number | null }) => rollupFinished(kids, rollupDay(kids, rule, { past: true })!, rule);
+
+	it('with the last habit, whichever way they are listed', () => {
+		expect(finished(inside(9, 21, 7), all)).toEqual(at(21));
+	});
+
+	it('with the habit that reached the target, not the ones after it', () => {
+		expect(finished(inside(9, 21, 7), { target: 2, minimum: null })).toEqual(at(9));
+	});
+
+	it('at no known time when the habit that completed it has none', () => {
+		expect(finished(inside(9, null), all)).toBeNull();
+		expect(finished(inside(9, null), { target: 1, minimum: null })).toEqual(at(9));
 	});
 });

@@ -3,6 +3,8 @@ import { error } from '@sveltejs/kit';
 import { boardsOf, ctxFor, statsContext } from '#lib/server/stats.ts';
 import { cardCsv, computeCard, toCsv, type Prepared } from '#lib/stats/engine.ts';
 import { habitCards, taskCards } from '#lib/stats/auto.ts';
+import { optionName } from '#lib/options.ts';
+import { splitOf } from '#lib/parts.ts';
 import type { RequestHandler } from './$types';
 import { gateDownload } from '#lib/server/withhold.ts';
 
@@ -34,7 +36,11 @@ function allLogs(P: Prepared): string[][] {
 			});
 			for (const m of ms.filter((x) => !x.repeats)) {
 				const v = l.single[m.id];
-				if (v !== undefined && v !== null && v !== '') rows.push([...base, l.task.name, '', m.name, String(v), m.unit ?? '']);
+				if (v !== undefined && v !== null && v !== '') rows.push([...base, l.task.name, '', m.name, (m.type === 'choice' && optionName(m.choices, v)) || String(v), m.unit ?? '']);
+				// A Choice of several parts: a row for the time of each.
+				const parts = Object.entries(splitOf(l.single)[m.id] ?? {});
+				const timed = ms.find((x) => x.type === 'duration' && !x.repeats);
+				if (parts.length > 1) for (const [id, n] of parts) rows.push([...base, l.task.name, '', `${m.name}: ${optionName(m.choices, id) ?? id}`, String(n), timed?.unit ?? 'min']);
 			}
 			if (l.subsTotal) rows.push([...base, l.task.name, '', 'Steps done', `${l.subsDone} of ${l.subsTotal}`, '']);
 			if (!l.sets.length && !ms.some((m) => !m.repeats && l.single[m.id] !== undefined) && !l.subsTotal) rows.push([...base, l.task.name, '', '', '', '']);

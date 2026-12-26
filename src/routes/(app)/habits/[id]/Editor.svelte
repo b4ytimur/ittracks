@@ -18,7 +18,7 @@
 	import { page } from '$app/state';
 	import { deleteHere, goneAt } from '#lib/undelete.ts';
 	import { onMount, tick, untrack } from 'svelte';
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { beforeNavigate, goto, invalidate } from '$app/navigation';
 	import type { ActionData, PageData } from './$types';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
 	import DeviceReminders from '#lib/settings/DeviceReminders.svelte';
@@ -29,6 +29,7 @@
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import MakePasscode from '#lib/private/MakePasscode.svelte';
 	import { readPrivacy } from '#lib/private/client.svelte.ts';
+	import { PRIVACY } from '#lib/private/shown.ts';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import RecordTabs from '#lib/detail/RecordTabs.svelte';
@@ -46,7 +47,7 @@
 	import { describeAsks, describeSchedule, lengthText } from '#lib/describe.ts';
 	import FillRuleEditor from './FillRuleEditor.svelte';
 	import NoteBox from '#lib/NoteBox.svelte';
-	import { limitOn, nextDrop } from '#lib/engine/limit.ts';
+	import { limitFrom, limitOn, nextDrop } from '#lib/engine/limit.ts';
 	import { sameSchedule, scheduleStartBy, startMovedBack } from '#lib/engine/unlogged.ts';
 	import type { Level } from '#lib/engine/streak.ts';
 	import { tidyPhases, variantsIn, type Schedule } from '#lib/engine/schedule.ts';
@@ -362,7 +363,7 @@
 	const hasTargets = $derived(h.variants.some((v) => v.slots.some((s) => Object.keys(s.targets).length)));
 	const numOrNull = (v: string) => (v === '' ? null : Number(v));
 
-	/** "Today's limit: 10. Drops to 9 on Fri 27 Nov." A changed limit applies from today. */
+	/** "Limit today: 10. Drops to 9 on Fri 27 Nov." A changed limit applies from today, or with a week (limitFrom). */
 	const limitPreview = $derived.by(() => {
 		if (!h.limit) return '';
 		// The account's today, which follows its day start and timezone; not this device's date.
@@ -373,12 +374,14 @@
 			saved.max === h.limit.max &&
 			saved.period === h.limit.period &&
 			JSON.stringify(saved.taper) === JSON.stringify(h.limit.taper);
-		const l = { ...h.limit, start: unchanged ? saved.start : today };
-		const per = l.period === 'week' ? 'this week' : 'today';
-		const next = nextDrop(l, today);
+		const from = unchanged ? saved.start : limitFrom(saved, h.limit, today);
+		const l = { ...h.limit, start: from };
+		const later = from > today;
+		const per = later ? 'from ' : l.period === 'week' ? 'this week' : 'today';
+		const next = nextDrop(l, later ? from : today);
 		const when = (d: string) =>
 			new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-		return `Limit ${per}: ${limitOn(l, today)}.${next ? ` Drops to ${next.max} on ${when(next.date)}.` : ''}${unchanged ? '' : ' Changes apply from today.'}`;
+		return `Limit ${per}${later ? when(from) : ''}: ${limitOn(l, later ? from : today)}.${next ? ` Drops to ${next.max} on ${when(next.date)}.` : ''}${unchanged || later ? '' : ` Changes apply from ${from < today ? 'this week' : 'today'}.`}`;
 	});
 
 	/** The Variants as they are saved: a Slot with neither a Task nor a fill rule waits here until it has one. */
@@ -639,7 +642,7 @@
 		started: { label: h.direction === 'break' ? 'Counting from' : 'Started', fields: ['startDate', 'schedule'], held: true, effect: 'Days from here on count. What you logged stays.' },
 		when: { label: 'When and where', fields: ['cue'] },
 		remind: { label: 'Reminder', fields: ['remind', 'reminder'] },
-		limit: { label: 'Limit', fields: ['limit'], held: true, effect: 'It applies from today. Past days keep the limit they had.' },
+		limit: { label: 'Limit', fields: ['limit'], held: true, effect: 'It applies from today, a lower one a week from the next Monday. The days before keep the limit they had.' },
 		instead: { label: 'Instead', fields: ['ifThen'] },
 		what: { label: 'What you do', fields: ['variants'] },
 		levels: { label: 'Levels', fields: ['levels'], held: true, effect: JUDGED },
@@ -752,12 +755,14 @@
 		onServer = a.r.form;
 		keepTheirs(a.r.form, set);
 		tell(id, keys, was, a.r.undo, a.r.said);
+		if (keys.includes('private')) void invalidate(PRIVACY);
 		if (l.held) {
 			byDays = false;
 			retireHint('habit-held');
 			keepOtherHeld(id);
 			flush();
-			onreset(Object.keys(opened).filter((k) => opened[k] && k !== id));
+			// Its Save goes with the old page: focus goes to the line it saved.
+			onreset(Object.keys(opened).filter((k) => opened[k] && k !== id), null, [`#line-${id} button`, '#habit-name']);
 			return true;
 		}
 		// Changed while it was being saved.
@@ -2770,14 +2775,17 @@
 	.su-slot {
 		padding: var(--space-inline) var(--space-group);
 	}
+	/* The name keeps 5rem; with less left beside it (200% text, a narrow phone) the verbs go under it, at the end. */
 	.su-slot-head {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-inline);
+		justify-content: flex-end;
+		gap: var(--space-tight) var(--space-inline);
 		min-height: var(--target-min);
 	}
 	.su-slot-head .grow {
-		flex: 1;
+		flex: 1 1 5rem;
 		min-width: 0;
 		overflow-wrap: anywhere;
 		font-weight: 600;

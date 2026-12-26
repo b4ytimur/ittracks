@@ -20,6 +20,7 @@
 	async function make() {
 		if (busy) return;
 		busy = true;
+		problem = ''; // the same words again are said again
 		const sent = await sendPrivate('make', { passcode, again });
 		busy = false;
 		if (!sent.ok) {

@@ -131,6 +131,8 @@ function rangeFor(actor: Actor, P: Prepared, spec: SeriesSpec) {
 		const today = rangeOf(actor, {}).today;
 		if (!/^(week|7d|month|30d|90d|year|12m|all|since:\d{4}-\d{2}-\d{2})$/.test(spec.range))
 			throw new ActionError('invalid', `Unknown range “${spec.range}”. Use ${Object.keys(RANGES).join(', ')}, since:YYYY-MM-DD, or from/to.`);
+		// The day named has to be one, and starts no earlier than a from does.
+		if (spec.range.startsWith('since:')) return rangeOf(actor, { from: spec.range.slice(6) });
 		return { ...resolveRange(spec.range, today, P.earliest), today };
 	}
 	return rangeOf(actor, spec, 30);
@@ -149,13 +151,13 @@ function bucketed(points: Point[], buckets: BucketInfo[]): Point[][] {
 
 const round = (v: number | null) => (v === null ? null : Math.round(v * 1000) / 1000);
 
-/** Work out one request: its buckets, its series and the points behind them. */
-export function compute(actor: Actor, P: Prepared, spec: SeriesSpec) {
+/** Work out one request: its buckets, its series and the points behind them (`only` leaves some out). */
+export function compute(actor: Actor, P: Prepared, spec: SeriesSpec, only: (p: Point) => boolean = () => true) {
 	const card = cardOf(actor, P, spec);
 	const range = rangeFor(actor, P, spec);
 	const stats = getStats(actor.accountId);
 	const ctx = ctxFor(range.today, stats);
-	const points = pointsFor(card, P, ctx, { from: range.from, to: range.to });
+	const points = pointsFor(card, P, ctx, { from: range.from, to: range.to }).filter(only);
 	const { unit, kind, share } = unitOf(card, P, ctx);
 	const scale = (v: number | null) => (v === null ? null : share ? v * 100 : v);
 	const how = card.overTime;
@@ -187,6 +189,8 @@ export function compute(actor: Actor, P: Prepared, spec: SeriesSpec) {
 	const read = (card.filter.habits.length ? card.filter.habits.map((id) => P.habits.get(id)) : P.ds.habits).filter((h) => !!h && h.direction === 'break');
 	const since = read.map((h) => h!.startDate).sort()[0];
 	const tracked = events && since ? { from: since, to: addDays(range.today, -1) } : null;
+	// Times done count the done days only: a day that was due and missed is known all the same, as none.
+	const judged = card.what.source === 'outcomes' && card.perLog === 'done' ? new Set(pointsFor({ ...card, perLog: 'rate' }, P, ctx, { from: range.from, to: range.to }).filter(only).map((p) => p.date)) : null;
 	const series = [...keys.entries()]
 		.sort((a, b) => a[1].order - b[1].order || a[1].label.localeCompare(b[1].label))
 		.map(([key, k]) => {
@@ -215,7 +219,8 @@ export function compute(actor: Actor, P: Prepared, spec: SeriesSpec) {
 		share,
 		total: round(scale(combine(points.map((p) => ({ v: p.value, w: 1, date: p.date })), how))),
 		bucket: kindOf,
-		tracked
+		tracked,
+		judged
 	};
 }
 
@@ -223,8 +228,9 @@ export type Computed = ReturnType<typeof compute>;
 
 /**
  * A request's first series, one value per bucket, null where nothing is known. A bucket without a log (a skipped or
- * missed day, or before tracking began) is null, never a made-up 0, and so is one still under way (today's). Slips and cravings are the exception: on the days
- * a break habit was tracked, a bucket without one is a clean one, 0.
+ * missed day, or before tracking began) is null, never a made-up 0, and so is one still under way (today's). Two things
+ * are known without a log: on the days a break habit was tracked, a bucket without a slip or a craving is a clean one, 0;
+ * and for times done, a bucket whose due days were all missed is 0 times.
  */
 export function observed(r: Computed): (number | null)[] {
 	const vals = r.series[0]?.values ?? r.buckets.map(() => null);
@@ -233,6 +239,7 @@ export function observed(r: Computed): (number | null)[] {
 		// Today (and a week or month that holds it) isn't over: habits still due would read as a full day.
 		if (r.bucket !== 'session' && b.to >= r.range.today) return null;
 		if (r.points.some((p) => p.date >= b.from && p.date <= b.to)) return vals[i];
+		if (r.judged && [...r.judged].some((d) => d >= b.from && d <= b.to)) return 0;
 		return t && b.to >= t.from && b.from <= t.to ? 0 : null;
 	});
 }

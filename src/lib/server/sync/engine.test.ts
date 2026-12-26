@@ -4,8 +4,8 @@ import { plainCodec } from '#lib/sync/codec.ts';
 import { formatHlc } from '#lib/sync/hlc.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
-import { parseSegmentName } from '#lib/sync/names.ts';
-import { TUNING, type Change } from '#lib/sync/types.ts';
+import { parseName } from '#lib/sync/names.ts';
+import { TUNING, type BlobStore, type Change } from '#lib/sync/types.ts';
 import { deviceId, GROUP, HABITS, openReplica, SCHEMA, START, type Replica } from './sim/replica';
 import { registers } from './sim/look';
 
@@ -19,9 +19,9 @@ const nameOf = (r: Replica, id = HABITS[0]) => (r.sqlite.prepare('SELECT name FR
 /** A store with these changes in it, one file each, as another device would have sent them. */
 async function from(changes: Omit<Change, 'hlc'>[], schema = SCHEMA) {
 	const store = memoryStore();
-	const log = createSyncLog({ store, codec: plainCodec, group: GROUP, device: other });
+	const log = createSyncLog({ store, codec: plainCodec, group: GROUP });
 	for (const [i, c] of changes.entries()) {
-		const s = await log.seal(i + 1, schema, [{ hlc: at(i), ...c }]);
+		const s = await log.seal({ device: other, seq: i + 1 }, schema, [{ hlc: at(i), ...c }]);
 		await log.put(s.name, s.bytes);
 	}
 	return store;
@@ -39,7 +39,10 @@ describe('a file the engine cannot take', () => {
 		['a value that is not one', rename({ a: 1 })],
 		['a new row without all of it', rename('x', { op: 'ins', key: ['new'] })],
 		['a day without its habit', { table: 'occurrence', op: 'upd', key: ['d'], cells: { notes: 'x' } }],
+		['a setting that is not one', { table: 'settings', op: 'upd', key: [], cells: { scheme: 'dark' } }],
+		['settings deleted', { table: 'settings', op: 'del', key: [] }],
 		['a day deleted', { table: 'occurrence', op: 'del', key: ['d'] }],
+		['an event deleted', { table: 'event', op: 'del', key: ['e'] }],
 		['a value the database refuses', rename(null)]
 	])('has %s: nothing of it is applied, and the next one is', async (_, bad) => {
 		const r = replica(0, await from([bad, rename('good')]));
@@ -67,17 +70,91 @@ describe('a file the engine cannot take', () => {
 	});
 });
 
+describe('a database file', () => {
+	const files = async (store: BlobStore) => (await store.list('')).map((n) => parseName(n)!);
+	const call = (r: Replica, name: string, id = HABITS[0]) => r.sqlite.prepare('UPDATE habit SET name = ? WHERE id = ?').run(name, id);
+
+	it('put back from a backup gets back what it had sent since, and goes on under a new id', async () => {
+		const store = memoryStore();
+		const r = replica(0, store);
+		call(r, 'first');
+		await r.engine.publish();
+		const backup = r.image();
+		call(r, 'after the backup');
+		await r.engine.publish();
+
+		const again = replica(0, store, START + 1000, { image: backup });
+		call(again, 'on the old copy', HABITS[1]);
+		expect(await again.engine.pull()).toEqual({ applied: 1, held: [] });
+		expect(await again.engine.publish()).toBe(1);
+		expect([nameOf(again), nameOf(again, HABITS[1])]).toEqual(['after the backup', 'on the old copy']);
+		const [first, second, third] = (await files(store)).sort((a, b) => a.seq - b.seq || (a.device === deviceId(0) ? -1 : 1)).map((f) => [f.device === deviceId(0), f.seq]);
+		expect([first, second, third]).toEqual([[true, 1], [false, 1], [true, 2]]);
+	});
+	it('copied to a second computer: both go on, and each has what the other did', async () => {
+		const store = memoryStore();
+		const r = replica(0, store);
+		call(r, 'first');
+		await r.engine.publish();
+		const twin = replica(1, store, START, { image: r.image() });
+		call(r, 'here');
+		call(twin, 'there', HABITS[1]);
+		for (const x of [r, twin, r, twin]) await x.engine.publish().then(x.engine.pull);
+		for (const x of [r, twin]) expect([nameOf(x), nameOf(x, HABITS[1])]).toEqual(['here', 'there']);
+		// One of them kept the id, and no number was used twice.
+		const all = await files(store);
+		expect(new Set(all.map((f) => `${f.device} ${f.seq}`)).size).toBe(all.length);
+		expect(new Set(all.map((f) => f.device)).size).toBe(2);
+	});
+	it('that nobody copied keeps its id', async () => {
+		const store = memoryStore();
+		const r = replica(0, store);
+		for (const name of ['one', 'two']) {
+			call(r, name);
+			await r.engine.publish();
+			await r.engine.pull();
+		}
+		expect((await files(store)).map((f) => [f.device, f.seq])).toEqual([[deviceId(0), 1], [deviceId(0), 2]]);
+	});
+});
+
+describe('settings that arrive', () => {
+	const data = (r: Replica) => (r.sqlite.prepare('SELECT data FROM settings').pluck().get() as string | undefined) ?? null;
+	const set = (cells: Record<string, unknown>): Omit<Change, 'hlc'> => ({ table: 'settings', op: 'upd', key: [], cells });
+
+	it('make the row on a device without one', async () => {
+		const r = replica(0, await from([set({ '["dayNote"]': [true] })]));
+		r.sqlite.exec('UPDATE sync_ctl SET capture = 0; DELETE FROM settings; UPDATE sync_ctl SET capture = 1');
+		expect(await r.engine.pull()).toEqual({ applied: 1, held: [] });
+		expect(JSON.parse(data(r)!)).toEqual({ dayNote: true });
+		expect(await r.engine.publish()).toBe(0);
+	});
+	it('are kept where only a newer app knows them, out of the way of this one', async () => {
+		const r = replica(0, await from([set({ '["dayNote"]': [true], '["new","er"]': [{ x: 1 }], '["packs","deeper"]': [2] })]));
+		expect(await r.engine.pull()).toEqual({ applied: 1, held: [] });
+		expect(JSON.parse(data(r)!)).toMatchObject({ dayNote: true, packs: [] });
+		expect(data(r)).not.toMatch(/new|deeper/);
+		expect(r.db.all('SELECT cell, value FROM sync_shadow ORDER BY cell')).toEqual([
+			{ cell: '["new","er"]', value: '[{"x":1}]' },
+			{ cell: '["packs","deeper"]', value: '[2]' }
+		]);
+		r.sqlite.prepare("UPDATE settings SET data = json_set(data, '$.scheme', 'dark')").run();
+		expect(await r.engine.publish()).toBe(1);
+		expect(r.db.all('SELECT count(*) AS n FROM sync_shadow')).toEqual([{ n: 2 }]);
+	});
+});
+
 describe('more than one file holds', () => {
 	it('goes out as several, numbered without a gap, and arrives whole', async () => {
 		const files = new Map<string, Uint8Array>();
-		const tuning = { ...TUNING, limits: { ...TUNING.limits, write: { changes: 10, plainBytes: 1500 } } };
+		const tuning = { ...TUNING, limits: { ...TUNING.limits, write: { ...TUNING.limits.write, changes: 10, plainBytes: 1500 } } };
 		const a = replica(0, memoryStore(files), START, { tuning });
 		const b = replica(1, memoryStore(files));
 		a.sqlite.transaction(() => {
 			for (let i = 0; i < 25; i++) a.sqlite.prepare('INSERT INTO day_note (account_id, date, text, updated_at) VALUES (?, ?, ?, 0)').run('account-1', `2025-01-${String(i + 1).padStart(2, '0')}`, i === 7 ? 'long '.repeat(1000) : 'short');
 		})();
 		expect(await a.engine.publish()).toBe(25);
-		const seqs = [...files.keys()].map((f) => parseSegmentName(f)!.seq).sort((x, y) => x - y);
+		const seqs = [...files.keys()].map((f) => parseName(f)!.seq).sort((x, y) => x - y);
 		expect(seqs.length).toBeGreaterThan(3);
 		expect(seqs).toEqual(seqs.map((_, i) => i + 1));
 		expect(await b.engine.pull()).toEqual({ applied: seqs.length, held: [] });

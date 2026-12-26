@@ -24,15 +24,18 @@
 	}
 	li {
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: space-between;
-		gap: var(--space-group);
+		gap: 0 var(--space-group);
 		padding: var(--space-tight) 0;
 		border-bottom: 1px solid var(--chart-grid);
 	}
 	li:last-child {
 		border-bottom: none;
 	}
+	/* On a line of its own (200% text) it stays at the end. */
 	.v {
+		margin-inline-start: auto;
 		text-align: right;
 		white-space: nowrap;
 	}

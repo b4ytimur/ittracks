@@ -11,7 +11,7 @@ import type { ServerConfig } from './config-schema';
 import { connection, openDb, setConnection, type Conn } from './db';
 import { appValue } from './db/schema';
 import { migrationState, preUpdateName, prunePreUpdate, readJournal, type JournalEntry } from './db/migrations';
-import { upgradeOptionIds } from './db/upgrade';
+import { upgradeRows } from './db/upgrade';
 import { seedLocalSession } from './auth';
 import { restorePartialDays } from './today';
 import { startJobs } from './jobs';
@@ -131,7 +131,7 @@ function repair(now: Date) {
 	const r = db.transaction((tx) => rekeyOccurrences(tx, now));
 	if (r.days) console.log(`Days given their ids: ${r.days}${r.merged ? `, with ${r.merged} second row${r.merged === 1 ? '' : 's'} merged (kept in rekey_merged)` : ''}.`);
 	// Rows still in a shape older code wrote (choice options as words): brought up to date.
-	db.transaction((tx) => upgradeOptionIds(tx));
+	db.transaction((tx) => upgradeRows(tx));
 	// Days that got part of the way and were settled as missed before the partial-day rule.
 	once('partial-days-restored', restorePartialDays);
 	// Again for days logged part of the way through a key or a quick-log link, before those were

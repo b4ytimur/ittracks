@@ -2,7 +2,7 @@
 // the other. With no connection it waits with everything else that does (the outbox), and still shows.
 import { tick as settled } from 'svelte';
 import { refreshAll } from '$app/navigation';
-import { outbox, save } from '#lib/outbox.svelte.ts';
+import { onItsWay, outbox, save } from '#lib/outbox.svelte.ts';
 import { announce, band, hideBand, keptAs, runAction, showError, showToast, undoWith, type Replayable } from '#lib/toast.svelte.ts';
 import { units } from '#lib/units-here.ts';
 import { readHabit } from '#lib/say/read.ts';
@@ -26,9 +26,12 @@ export function shown(todos: Todo[], today: string): Todo[] {
 export function make(change: Change, on: string, label: string): Promise<boolean> {
 	made.list.push({ change: $state.snapshot(change) as Change, on, saved: false });
 	const m = made.list.at(-1)!;
+	// `op`: each is its own save, so a second change of one never takes the first one's place.
+	const fields: [string, string][] = [['change', JSON.stringify(m.change)], ['on', on], ['op', crypto.randomUUID()]];
+	const landed = onItsWay(URL, fields, label);
 	const run = last.then(async () => {
-		// `op`: each is its own save, so a second change of one never takes the first one's place.
-		const a = await save(URL, [['change', JSON.stringify(m.change)], ['on', on], ['op', crypto.randomUUID()]], label);
+		const a = await save(URL, fields, label);
+		landed();
 		if (a.kind === 'saved') m.saved = true;
 		else made.list = made.list.filter((x) => x !== m);
 		if (a.kind === 'refused') showError(a.why);

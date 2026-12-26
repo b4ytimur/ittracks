@@ -60,7 +60,7 @@ async function habit(origin, token) {
 			headers: { cookie: `${SESSION_COOKIE}=${token}`, origin, 'content-type': 'application/json' },
 			body: JSON.stringify(input)
 		}).then((r) => ({ status: r.status, json: JSON.parse(r.body || '{}') }));
-	const before = await action('logs', { habit: PROBE_HABIT });
+	const before = await action('logs', { habits: [PROBE_HABIT] });
 	const fresh = !(before.json.result?.total >= 1);
 	/** @type {Record<string, unknown>} */
 	const out = { phase: fresh ? 'first' : 'relaunch' };
@@ -69,7 +69,7 @@ async function habit(origin, token) {
 		const logged = await action('log_done', { habit: PROBE_HABIT });
 		Object.assign(out, { added: added.json.ok === true, logged: logged.json.result?.status === 'done', addStatus: added.status });
 	}
-	out.logsFound = (await action('logs', { habit: PROBE_HABIT })).json.result?.total ?? 0;
+	out.logsFound = (await action('logs', { habits: [PROBE_HABIT] })).json.result?.total ?? 0;
 	return out;
 }
 
@@ -81,27 +81,27 @@ async function discovery(file, origin) {
 	return { urlMatches: d.url === origin, proofAnswered: hello.result?.mac === createHmac('sha256', d.proof).update(nonce).digest('base64url') };
 }
 
-/**
- * Runs a script in the page, retrying while a navigation replaces the page under it.
- * @param {Electron.WebContents} wc @param {string} code
- */
-async function evalInPage(wc, code, tries = 5) {
-	for (let i = 1; ; i++) {
-		try {
-			return await wc.executeJavaScript(code);
-		} catch (e) {
-			if (i >= tries) throw e;
-			await new Promise((r) => setTimeout(r, 750));
-		}
-	}
-}
+const pause = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
-/** What the window shows once the habit exists: Today, signed in by the launch's cookie. @param {Electron.BrowserWindow} win @param {string} origin */
+/**
+ * What the window shows once the habit exists: Today, signed in by the launch's cookie. On a fresh
+ * profile the page reloads itself once for the time zone cookie (routes/+layout.svelte). When that
+ * meets the loadURL here, Electron can report the finished page as loading for good, and
+ * webContents.executeJavaScript waits for the end of loading. So this asks the page's frame, which
+ * answers either way, until the habit is there or the tries run out.
+ * @param {Electron.BrowserWindow} win @param {string} origin
+ */
 async function windowChecks(win, origin) {
 	const wc = win.webContents;
-	await wc.loadURL(`${origin}/`).catch(() => null);
-	await new Promise((r) => setTimeout(r, 1500));
-	return { url: wc.getURL(), seesHabit: await evalInPage(wc, `document.body.innerText.includes(${JSON.stringify(PROBE_HABIT)})`) };
+	// Async, so that a frame replaced at this moment is a "no" too; the next try asks the new one.
+	const habitShown = async () => wc.mainFrame.executeJavaScript(`document.body.innerText.includes(${JSON.stringify(PROBE_HABIT)})`);
+	await Promise.race([wc.loadURL(`${origin}/`).catch(() => null), pause(10_000)]);
+	let seesHabit = false;
+	for (let i = 0; i < 10 && !seesHabit; i++) {
+		await pause(i ? 750 : 1500);
+		seesHabit = (await Promise.race([habitShown().catch(() => false), pause(2000)])) === true;
+	}
+	return { url: wc.getURL(), seesHabit, stillLoading: wc.isLoading() };
 }
 
 /**
@@ -193,7 +193,7 @@ export async function runProbe({ id, origin, win, token, paths, notifyTimeoutMs 
 	await step('discovery', () => discovery(paths.discovery, origin));
 	await step('window', () => windowChecks(win, origin));
 	await step('notification', async () => ({ shortcut: startMenuShortcut(id), ...(await tryNotification(notifyTimeoutMs)) }));
-	await new Promise((r) => setTimeout(r, 2000));
+	await pause(2000);
 	await step('memory', async () => memory());
 	await step('cookies', async () => (await session.fromPartition(PARTITION).cookies.get({})).map((c) => ({ name: c.name, httpOnly: c.httpOnly, sameSite: c.sameSite, session: c.session })));
 	return result;

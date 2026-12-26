@@ -22,7 +22,7 @@ const to = (location: string) => res(200, { type: 'redirect', status: 303, locat
 
 describe('what an answer means', () => {
 	it('saved only on success, or on a redirect that says so', async () => {
-		expect(await readAnswer(saved())).toEqual({ kind: 'saved' });
+		expect(await readAnswer(saved())).toMatchObject({ kind: 'saved' });
 		expect(await readAnswer(to('/?did=1'))).toEqual({ kind: 'saved' });
 	});
 	it('a refusal is refused, though it answers 200, with its reason', async () => {

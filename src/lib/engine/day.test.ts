@@ -33,7 +33,7 @@ describe('named ranges', () => {
 	});
 });
 
-import { isPaused, pauseOn } from './pause';
+import { awayAsPauses, backFrom, goneFrom, isPaused, pauseOn } from './pause';
 
 describe('pauses', () => {
 	const pauses = [
@@ -48,5 +48,20 @@ describe('pauses', () => {
 	});
 	it('a vacation pauses every habit', () => {
 		expect(pauseOn(pauses, 'read', '2026-12-25')?.end).toBe('2026-12-26');
+	});
+	it('of two that cover a day, the one that ends last says until when', () => {
+		const longer = { habitId: 'read', start: '2026-12-25', end: '2026-12-30' };
+		expect(pauseOn([...pauses, longer], 'read', '2026-12-25')).toBe(longer);
+		expect(pauseOn([longer, ...pauses], 'read', '2026-12-25')).toBe(longer);
+	});
+	it('days in the archive count as one, from the day it went in to the day before it came back', () => {
+		const once = backFrom(goneFrom(null, '2026-12-01'), '2026-12-04');
+		expect(once).toEqual([{ from: '2026-12-01', until: '2026-12-03' }]);
+		const again = goneFrom(once, '2026-12-10');
+		expect(['2026-11-30', '2026-12-01', '2026-12-03', '2026-12-04', '2026-12-10', '2027-12-10'].map((d) => isPaused(awayAsPauses('gym', again), 'gym', d))).toEqual([false, true, true, false, true, true]);
+		expect(isPaused(awayAsPauses('gym', again), 'read', '2026-12-01')).toBe(false);
+	});
+	it('a habit that comes back the day it went was never away', () => {
+		expect(backFrom(goneFrom(null, '2026-12-01'), '2026-12-01')).toBeNull();
 	});
 });

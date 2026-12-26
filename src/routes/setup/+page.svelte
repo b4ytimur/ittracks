@@ -10,7 +10,7 @@
 	<form method="POST" class="card">
 		<div class="field">
 			<label class="label" for="user">Username</label>
-			<input id="user" name="username" value={form?.username ?? ''} autocomplete="username" required aria-invalid={form?.field === 'username' || undefined} aria-describedby={form?.field === 'username' ? 'user-e' : undefined} />
+			<input id="user" name="username" defaultValue={form?.username ?? ''} autocomplete="username" required aria-invalid={form?.field === 'username' || undefined} aria-describedby={form?.field === 'username' ? 'user-e' : undefined} />
 			{#if form?.field === 'username'}<p class="error meta" id="user-e" role="alert">{form.error}</p>{/if}
 		</div>
 		<div class="field">

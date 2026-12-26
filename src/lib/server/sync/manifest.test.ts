@@ -12,6 +12,7 @@ import type { Settings } from '../settings';
 
 interface Column {
 	name: string;
+	type: string;
 	notnull: number;
 	dflt_value: string | null;
 	pk: number;
@@ -20,6 +21,14 @@ const HOW = 'Say how it syncs in src/lib/sync/manifest.ts (its header explains h
 const sqlite = new Database(':memory:');
 const columns = (table: string) => sqlite.pragma(`table_info("${table}")`) as Column[];
 const links = (table: string) => sqlite.pragma(`foreign_key_list("${table}")`) as { from: string; table: string; to: string; on_delete: string }[];
+/** The columns each unique index of a table is on, besides its primary key. */
+const uniques = (table: string) =>
+	(sqlite.pragma(`index_list("${table}")`) as { name: string; unique: number; origin: string }[])
+		.filter((i) => i.unique && i.origin !== 'pk')
+		.map((i) => (sqlite.pragma(`index_info("${i.name}")`) as { name: string }[]).map((c) => c.name));
+const pkOf = (table: string) => columns(table).filter((c) => c.pk).map((c) => c.name);
+/** Its primary key is this device's own, so the key it syncs by is another. */
+const ownPk = (table: string, spec: RowsSpec) => pkOf(table).some((c) => c in (spec.local ?? {}));
 const tables = () =>
 	(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_\\_drizzle%' ESCAPE '\\'").all() as { name: string }[]).map((t) => t.name);
 
@@ -46,9 +55,13 @@ describe('the manifest', () => {
 			...(spec.ident ?? []),
 			...spec.cells,
 			...Object.values(spec.groups ?? {}).flat(),
+			...(spec.doc ? [spec.doc.col] : []),
 			...Object.keys(spec.derived ?? {}),
+			...(spec.clock ? [spec.clock] : []),
 			...Object.keys(spec.local ?? {})
 		];
+		const named = [spec.trash, spec.archive?.col, spec.archive?.only].filter((c) => c !== undefined);
+		expect(spec.cells).toEqual(expect.arrayContaining(named));
 		const there = columns(table).map((c) => c.name);
 		expect(there.filter((c) => !said.includes(c)), `New columns in ${table}. ${HOW}`).toEqual([]);
 		expect([...said].sort(), `Columns said twice, or gone from ${table}.`).toEqual([...there].sort());
@@ -58,16 +71,14 @@ describe('the manifest', () => {
 	});
 
 	it.each(rows)('names the rows of %s as the database does', (table, spec) => {
-		const pk = columns(table)
-			.filter((c) => c.pk)
-			.map((c) => c.name)
-			.sort();
+		const names = ownPk(table, spec) ? uniques(table).flat() : pkOf(table);
 		// A table with an id of its own is named by it alone; one with the account in its key has that too.
-		expect([[...spec.key].sort(), [...spec.key, 'account_id'].sort()]).toContainEqual(pk);
+		expect([[...spec.key].sort(), [...spec.key, 'account_id'].sort()]).toContainEqual(names.sort());
 	});
 
 	it.each([...rows, ...folded])('has the links of %s, and what happens to it when they go', (table, spec) => {
-		const said = (spec.parents ?? []).map((p) => `${p.col} ${p.table} ${p.onDelete}`).sort();
+		// Links the app keeps itself (`by: 'app'`) are none the database knows.
+		const said = (spec.parents ?? []).filter((p) => !p.by).map((p) => `${p.col} ${p.table} ${p.onDelete}`).sort();
 		const there = links(table)
 			.filter((l) => l.table !== 'account')
 			.map((l) => `${l.from} ${l.table} ${l.on_delete.toLowerCase()}`)
@@ -78,13 +89,11 @@ describe('the manifest', () => {
 	});
 
 	it.each(rows)('can make a row of %s from what travels', (table, spec) => {
-		const travels = new Set([...spec.key, 'account_id', ...(spec.ident ?? []), ...spec.cells, ...Object.values(spec.groups ?? {}).flat()]);
-		const stuck = columns(table).filter((c) => c.notnull && c.dflt_value === null && !travels.has(c.name) && (spec.derived?.[c.name] ?? null) === null);
+		const travels = new Set([...spec.key, 'account_id', ...(spec.ident ?? []), ...spec.cells, ...Object.values(spec.groups ?? {}).flat(), ...(spec.doc ? [spec.doc.col] : [])]);
+		const stuck = columns(table).filter((c) => c.notnull && c.dflt_value === null && !travels.has(c.name) && (spec.derived?.[c.name] ?? null) === null && !(c.pk && c.type === 'INTEGER'));
 		expect(stuck.map((c) => c.name), 'Needs a value to start with (`derived`), or a default in the database.').toEqual([]);
 		// Two devices may each make a row that a rule across rows would refuse to have together.
-		const unique = (sqlite.pragma(`index_list("${table}")`) as { name: string; unique: number; origin: string }[]).filter((i) => i.unique && i.origin !== 'pk');
-		const cols = unique.map((i) => (sqlite.pragma(`index_info("${i.name}")`) as { name: string }[]).map((c) => c.name));
-		expect(cols, 'A table that syncs may be unique only by its key, or by what its id is worked out from.').toEqual(spec.existence === 'derived' ? [spec.ident] : []);
+		expect(ownPk(table, spec) ? [] : uniques(table), 'A table that syncs may be unique only by its key, or by what its id is worked out from.').toEqual(spec.ident ? [spec.ident] : []);
 	});
 
 	it('gives every group of columns and folded table a name of its own', () => {

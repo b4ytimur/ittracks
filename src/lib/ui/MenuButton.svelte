@@ -119,9 +119,12 @@
 
 {#each items as w, i (i)}
 	{#if w !== '-' && w.action}
-		<form id={formOf(i)} method="POST" action={w.action} use:enhance={w.submit ?? (() => {})} hidden>
-			{#each Object.entries(w.fields ?? {}) as [k, v] (k)}<input type="hidden" name={k} value={v} />{/each}
-		</form>
+		<!-- Drawn anew when it is about another log or does something else, so what it does after is about that. -->
+		{#key `${w.action} ${w.fields?.occurrence ?? ''}`}
+			<form id={formOf(i)} method="POST" action={w.action} use:enhance={w.submit ?? (() => {})} hidden>
+				{#each Object.entries(w.fields ?? {}) as [k, v] (k)}<input type="hidden" name={k} value={v} />{/each}
+			</form>
+		{/key}
 	{/if}
 {/each}
 <button

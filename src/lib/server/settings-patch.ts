@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { checkSettings, cleanSettings } from '#lib/rules/settings.ts';
 import { KINDS, type Kind } from '#lib/detail/sections.ts';
 import { firstError } from '#lib/forms.ts';
+import { merge } from '#lib/merge.ts';
 import { groupingList, groupingsProblem } from '#lib/groupings.ts';
 import { PLAIN_TASK_TYPES, taskTypeSchema } from '#lib/task-types.ts';
 import { kindsProblem, unitKinds, unitTable, unitWord } from '#lib/units.ts';
@@ -73,8 +74,13 @@ export const settingsPatch = z.object({
 	/** Parts of the day by their old name, when one was renamed: its habits go with it. */
 	renames: z.record(z.string(), z.string()).default({}),
 	/** Units by their old name, when one was renamed: the fields written that way go with it. */
-	unitRenames: z.record(z.string(), z.string()).default({})
+	unitRenames: z.record(z.string(), z.string()).default({}),
+	/** An Undo: of the look (LOOK) it takes back what still stands, and leaves what was changed since. */
+	undo: z.boolean().default(false)
 });
+
+/** Themes are saved as one list, and the look's three lines belong together: an Undo of one act must not trip over a later one. */
+const LOOK: (keyof SettingsSet)[] = ['theme', 'scheme', 'themes'];
 
 export type SettingsResult = { was: SettingsSet; now: SettingsSet; renames: Record<string, string>; unitRenames: Record<string, string> } | { error: string } | { moved: string[] };
 
@@ -112,10 +118,26 @@ export function patchSettings(accountId: string, body: unknown): SettingsResult 
 	if (!parsed.success) return { error: firstError(parsed.error) };
 	const p = parsed.data;
 	const cur = settingsNow(accountId);
-	const keys = Object.keys(p.set) as (keyof SettingsSet)[];
-	if (!keys.length) return { error: 'Nothing to change' };
-	const moved = keys.filter((k) => ordered(cur[k]) !== ordered(p.was[k]) && ordered(cur[k]) !== ordered(p.set[k]));
+	if (!Object.keys(p.set).length) return { error: 'Nothing to change' };
+	let moved = (Object.keys(p.set) as (keyof SettingsSet)[]).filter((k) => ordered(cur[k]) !== ordered(p.was[k]) && ordered(cur[k]) !== ordered(p.set[k]));
+	const changedSince = moved;
+	// Themes changed from the same start: changes to different themes, or different parts of one, both stay.
+	if (moved.includes('themes')) {
+		const both = merge(p.was.themes, p.set.themes, cur.themes);
+		const themes = settingsFields.shape.themes.safeParse(both.value);
+		if (themes.success && (p.undo || !both.clash)) {
+			p.set.themes = themes.data;
+			moved = moved.filter((k) => k !== 'themes');
+		}
+	}
+	const later = p.undo ? moved.filter((k) => LOOK.includes(k)) : [];
+	if (later.length && later.length < Object.keys(p.set).length) {
+		for (const k of later) delete p.set[k];
+		moved = moved.filter((k) => !later.includes(k));
+	}
 	if (moved.length) return { moved };
+	// All it takes back was changed since, so it would leave everything as it is: it says that.
+	if (p.undo && changedSince.length && (Object.keys(p.set) as (keyof SettingsSet)[]).every((k) => ordered(p.set[k]) === ordered(cur[k]))) return { moved: changedSince };
 	const twice = p.set.ranges?.find((r, i, all) => all.findIndex((x) => x.name.toLowerCase() === r.name.toLowerCase()) < i);
 	if (twice) return { error: `Two parts of the day are called “${twice.name}”. Give each its own name.` };
 	const wrong = (p.set.units && kindsProblem(p.set.units)) || (p.set.groupings && groupingsProblem(p.set.groupings));

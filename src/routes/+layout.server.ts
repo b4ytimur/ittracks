@@ -16,5 +16,5 @@ export const load: LayoutServerLoad = ({ cookies, locals }) => ({
 	wide: cookies.get(WIDE_COOKIE) === '1',
 	still: cookies.get(STILL_COOKIE) === '1',
 	dust: readDustClock(cookies.get(DUST_COOKIE)),
-	look: locals.account ? lookOf(getSettings(locals.account.id)) : null
+	look: lookOf(locals.account ? getSettings(locals.account.id) : {})
 });

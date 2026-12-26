@@ -5,7 +5,7 @@ import { plainCodec } from './codec';
 import { formatHlc } from './hlc';
 import { createSyncLog } from './log';
 import { memoryStore } from './memory-store';
-import { parseSegmentName, segmentName } from './names';
+import { fileName, parseName, type FileName } from './names';
 import { TUNING, type Change, type Held, type Segment, type SyncTuning } from './types';
 
 const A = 'a'.repeat(32);
@@ -14,17 +14,17 @@ const group = 'c'.repeat(32);
 let files: Map<string, Uint8Array>;
 beforeEach(() => void (files = new Map()));
 
-const logOf = (device: string, over: { group?: string; tuning?: SyncTuning } = {}) => createSyncLog({ store: memoryStore(files), codec: plainCodec, group, device, ...over });
+const logOf = (over: { group?: string; tuning?: SyncTuning } = {}) => createSyncLog({ store: memoryStore(files), codec: plainCodec, group, ...over });
 const change = (ms: number, device = A, name = 'x'): Change => ({ hlc: formatHlc({ ms, ctr: 0 }, device), table: 'habit', op: 'upd', key: ['h'], cells: { name } });
 async function send(seq: number, changes: Change[], o: { device?: string; schema?: number; group?: string } = {}) {
-	const log = logOf(o.device ?? A, o);
-	const { name, bytes } = await log.seal(seq, o.schema ?? 1, changes);
+	const log = logOf(o.group ? { group: o.group } : {});
+	const { name, bytes } = await log.seal({ device: o.device ?? A, seq }, o.schema ?? 1, changes);
 	await log.put(name, bytes);
 	return name;
 }
-async function read(log = logOf(B), schema = 1, applied: Parameters<typeof log.pull>[1] = () => false) {
+async function read(log = logOf(), schema = 1, applied: Parameters<typeof log.pull>[2] = () => false) {
 	const out: (Segment | Held)[] = [];
-	for await (const s of log.pull(schema, applied)) out.push(s);
+	for await (const s of log.pull(B, schema, applied)) out.push(s);
 	return out;
 }
 const why = async (...args: Parameters<typeof read>) => (await read(...args)).map((s) => (s.kind === 'held' ? s.why : 'ok'));
@@ -39,9 +39,9 @@ describe('a segment', () => {
 		]);
 	});
 	it("is passed over when it is the reader's own, or applied already", async () => {
-		const name = parseSegmentName(await send(1, [change(10)]))!;
+		const name = parseName(await send(1, [change(10)]))!;
 		await send(1, [change(10, B)], { device: B });
-		expect(await why(logOf(B), 1, (device, seq, hash8) => device === A && seq === 1 && hash8 === name.hash8)).toEqual([]);
+		expect(await why(logOf(), 1, (device, seq, hash8) => device === A && seq === 1 && hash8 === name.hash8)).toEqual([]);
 	});
 	it('starts with a line that says what it is and nothing of what is in it', async () => {
 		const name = await send(1, [change(10, A, 'a secret habit')]);
@@ -71,29 +71,89 @@ describe('a file that is held', () => {
 	it('is one from a newer ittracks, until this one is as new', async () => {
 		await send(1, [change(10)], { schema: 2 });
 		expect(await why()).toEqual(['newer']);
-		expect(await why(logOf(B), 2)).toEqual(['ok']);
+		expect(await why(logOf(), 2)).toEqual(['ok']);
 	});
-	it("is one whose changes aren't the writer's own, or are out of order", async () => {
-		await send(1, [change(10, B)]);
-		await send(2, [change(30), change(20)]);
+	it('is one whose changes are out of order, or have no clock', async () => {
+		await send(1, [change(30), change(20)]);
+		await send(2, [{ ...change(40), hlc: 'x' }]);
 		expect(await why()).toEqual(['damaged', 'damaged']);
 	});
 	it('is one that opens to more than a reader takes', async () => {
 		await send(1, [change(10, A, 'x'.repeat(5000))]);
 		const small = (read: Partial<SyncTuning['limits']['read']>): SyncTuning => ({ ...TUNING, limits: { ...TUNING.limits, read: { ...TUNING.limits.read, ...read } } });
-		expect(await why(logOf(B, { tuning: small({ plainBytes: 1000 }) }))).toEqual(['damaged']);
-		expect(await why(logOf(B, { tuning: small({ storedBytes: 100 }) }))).toEqual(['damaged']);
+		expect(await why(logOf({ tuning: small({ plainBytes: 1000 }) }))).toEqual(['damaged']);
+		expect(await why(logOf({ tuning: small({ storedBytes: 100 }) }))).toEqual(['damaged']);
 		expect(await why()).toEqual(['ok']);
+	});
+});
+
+describe('a snapshot', () => {
+	const tuning: SyncTuning = { ...TUNING, limits: { ...TUNING.limits, write: { ...TUNING.limits.write, partBytes: 4 } } };
+	const bytes = (s: string) => new TextEncoder().encode(s);
+	const at = (ms: number, device = A) => formatHlc({ ms, ctr: 0 }, device);
+	const keep = (ms: number, what: string, o: { device?: string; schema?: number } = {}) => logOf({ tuning }).putSnapshot({ device: o.device ?? A, seq: 0 }, { schema: o.schema ?? 1, hlcTo: at(ms, o.device), bytes: bytes(what) });
+	const got = async (schema = 1) => {
+		const s = await logOf().snapshot(schema);
+		return typeof s === 'string' ? s : new TextDecoder().decode(s.bytes);
+	};
+
+	it('comes back whole from its parts, and is no segment', async () => {
+		await keep(10, 'more than one part');
+		expect(files.size).toBe(1 + 5);
+		expect(await logOf().snapshot(1)).toEqual({ schema: 1, hlcTo: at(10), bytes: bytes('more than one part') });
+		expect(await read()).toEqual([]);
+	});
+	it('is the latest of several, by any device', async () => {
+		await keep(20, 'later', { device: B });
+		await keep(10, 'earlier');
+		expect(await got()).toBe('later');
+	});
+	it('is none while a part is missing or not what was written, unless an earlier one is whole', async () => {
+		expect(await got()).toBe('none');
+		await keep(20, 'four parts, all');
+		const [name, whole] = [...files].find(([n]) => n.includes('-0002-'))!;
+		files.delete(name);
+		expect(await got()).toBe('unavailable');
+		files.set(name, whole.slice(0, -1));
+		expect(await got()).toBe('damaged');
+		await keep(10, 'earlier', { device: B });
+		expect(await got()).toBe('earlier');
+		files.set(name, whole);
+		expect(await got()).toBe('four parts, all');
+	});
+	it('is not one with the parts of another', async () => {
+		await keep(20, 'four');
+		const parts = [...files.keys()].filter((n) => n.endsWith('.snp'));
+		await keep(20, 'five', { device: B });
+		const other = [...files.keys()].find((n) => n.endsWith('.snp') && !parts.includes(n))!;
+		files.set(parts[0], files.get(other)!);
+		files.delete([...files.keys()].find((n) => n.includes(B) && n.endsWith('.snap'))!);
+		expect(await got()).toBe('damaged');
+	});
+	it('from a newer ittracks waits until this one is as new', async () => {
+		await keep(20, 'what is new', { schema: 2 });
+		expect(await got()).toBe('newer');
+		expect(await got(2)).toBe('what is new');
+		await keep(10, 'older', { device: B });
+		expect(await got()).toBe('older');
 	});
 });
 
 describe('names', () => {
 	it('are read back, and nothing else is one', () => {
-		const n = { device: A, seq: 12, hash8: '0123abcd' };
-		expect(segmentName(n)).toBe(`changes/${A}/0000000012-0123abcd.seg`);
-		expect(parseSegmentName(segmentName(n))).toEqual(n);
-		for (const x of ['', `changes/${A}/12-0123abcd.seg`, `${segmentName(n)} `, `x/${segmentName(n)}`, segmentName(n).replace('.seg', ' (1).seg'), segmentName(n).replace('0000000012', '0000000000')]) expect(parseSegmentName(x)).toBe(null);
-		expect(() => segmentName({ ...n, seq: 0 })).toThrow();
-		expect(() => segmentName({ ...n, device: '../..' })).toThrow();
+		const n: FileName = { kind: 'seg', device: A, seq: 12, hash8: '0123abcd' };
+		const seg = `changes/${A}/0000000012-0123abcd.seg`;
+		const all: [FileName, string][] = [
+			[n, seg],
+			[{ ...n, kind: 'snap', seq: 0 }, `snapshots/${A}/0000000000-0123abcd.snap`],
+			[{ ...n, kind: 'part', part: 3 }, `snapshots/${A}/0000000012-0003-0123abcd.snp`]
+		];
+		for (const [name, file] of all) {
+			expect(fileName(name)).toBe(file);
+			expect(parseName(file)).toEqual(name);
+		}
+		const not = ['', `changes/${A}/12-0123abcd.seg`, `${seg} `, `x/${seg}`, seg.replace('.seg', ' (1).seg'), seg.replace('0000000012', '0000000000'), seg.replace('changes', 'snapshots'), seg.replace('-', '-0001-'), all[2][1].replace('-0003', ''), all[2][1].replace('0003', '0000')];
+		for (const x of not) expect(parseName(x), x).toBe(null);
+		for (const wrong of [{ seq: 0 }, { device: '../..' }, { part: 1 }, { kind: 'part' as const }]) expect(() => fileName({ ...n, ...wrong })).toThrow();
 	});
 });

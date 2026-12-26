@@ -6,11 +6,11 @@
 // and be due whenever it is. The stored results are derived data: syncParents writes them
 // again from the habits that were inside on each day. Moving a habit in or out applies from
 // that day on (habit.earlierParents keeps where it sat before), so past days keep their habits.
-import { and, eq, gte, inArray, like, lte, or } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, like, lte, or } from 'drizzle-orm';
 import { db } from './db';
 import { habit, occurrence, pause, slot, variant } from './db/schema';
 import { dueOn, isFollow, isGroup, rollupRuleOf, type Done, type ParentDue, type RollupRule, type Schedule } from '#lib/engine/schedule.ts';
-import { rollupDay, type ChildDay, type GroupDay } from '#lib/engine/rollup.ts';
+import { rollupDay, rollupFinished, type ChildDay, type GroupDay } from '#lib/engine/rollup.ts';
 import { deepestFirst, parentOn, parentsEver, type EarlierParent } from '#lib/engine/tree.ts';
 import { scheduleOn, type EarlierSchedule } from '#lib/engine/unlogged.ts';
 import { pauseOn, type Pause } from '#lib/engine/pause.ts';
@@ -90,8 +90,8 @@ export interface Flipped {
 /**
  * Write every group's and routine's days from the habits inside them, deepest first, from the
  * parent's start through today. The habits inside should be settled first (see today.ts), so
- * their past days are final. Archived parents keep the days they had. Archived habits inside
- * still count for the days they were logged. Returns the routines' past days that flipped
+ * their past days are final. A parent keeps the days from before it was archived, and those that
+ * were done since. Archived habits inside still count for the days they were logged. Returns the routines' past days that flipped
  * between done (or skipped) and not, since a plan that carries over moves with them.
  */
 export function syncParents(accountId: string, today: string, pauses: Pause[]): Flipped[] {
@@ -103,6 +103,7 @@ export function syncParents(accountId: string, today: string, pauses: Pause[]): 
 			schedule: habit.schedule,
 			earlierSchedules: habit.earlierSchedules,
 			archived: habit.archived,
+			away: habit.away,
 			direction: habit.direction,
 			earlierParents: habit.earlierParents
 		})
@@ -112,15 +113,27 @@ export function syncParents(accountId: string, today: string, pauses: Pause[]): 
 	// Habits that hold habits now, or held some on days they keep.
 	const withKids = new Set(all.filter((h) => h.direction === 'build').flatMap((h) => parentsEver(h.parentId, h.earlierParents)));
 	const parents = all.filter(
-		(h) => h.direction === 'build' && !h.archived && h.schedule && (isGroup(h.schedule as Schedule) || withKids.has(h.id))
+		(h) => h.direction === 'build' && (!h.archived || h.away) && h.schedule && (isGroup(h.schedule as Schedule) || withKids.has(h.id))
 	);
 	const flipped: Flipped[] = [];
 	for (const g of deepestFirst(parents, all)) {
 		if (isGroup(g.schedule as Schedule)) syncGroup(g, all, today, pauses);
-		else flipped.push(...syncRoutine(g, all, today).map((date) => ({ habitId: g.id, date })));
+		else flipped.push(...syncRoutine(g, all, today, pauses).map((date) => ({ habitId: g.id, date })));
 	}
 	return flipped;
 }
+
+/** A habit's day as the group or routine it was in counts it. */
+type Inside = ChildDay & { finishedAt: Date | null };
+type Written = Pick<typeof occurrence.$inferSelect, 'status' | 'level' | 'rollup' | 'finishedAt'>;
+
+/** What a day worked out from the habits inside is written as. */
+const written = (day: GroupDay, inside: Inside[], rule: RollupRule): Written => ({ status: day.status, level: day.level, rollup: { done: day.done, total: day.total }, finishedAt: rollupFinished(inside, day, rule) });
+const sameDay = (a: Written, b: Written) =>
+	a.status === b.status && a.level === b.level && a.rollup?.done === b.rollup?.done && a.rollup?.total === b.rollup?.total && a.finishedAt?.getTime() === b.finishedAt?.getTime();
+
+/** Planned before the pause that now covers it: not due any more. */
+const resting = (day: { habitId: string; date: string; status: string }, pauses: Pause[]) => day.status === 'due' && !!pauseOn(pauses, day.habitId, day.date);
 
 const acted = (status: string) => status === 'done' || status === 'skipped';
 
@@ -129,45 +142,69 @@ const acted = (status: string) => status === 'done' || status === 'skipped';
  * habits inside that were due that day decide it; a day with none of them due stays as it
  * was logged, like any Yes or no day.
  */
-function syncRoutine(r: GroupRow, all: Member[], today: string): string[] {
+function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[]): string[] {
 	const members = new Map(membersOf(all, r.id).map((h) => [h.id, h]));
 	const kids = [...members.keys()];
 	const own = db
-		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level, rollup: occurrence.rollup })
+		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level, rollup: occurrence.rollup, finishedAt: occurrence.finishedAt })
 		.from(occurrence)
 		.where(and(eq(occurrence.habitId, r.id), lte(occurrence.date, today)))
 		.all();
 	const flipped: string[] = [];
 	if (!own.length) return flipped;
-	const days = new Map<string, ChildDay[]>();
+	const days = new Map<string, Inside[]>();
 	if (kids.length) {
 		const rows = db
-			.select({ habitId: occurrence.habitId, date: occurrence.date, status: occurrence.status, level: occurrence.level, extra: occurrence.extra })
+			.select({ habitId: occurrence.habitId, date: occurrence.date, status: occurrence.status, level: occurrence.level, extra: occurrence.extra, finishedAt: occurrence.finishedAt })
 			.from(occurrence)
 			.where(and(inArray(occurrence.habitId, kids), inArray(occurrence.date, [...new Set(own.map((o) => o.date))])))
 			.all()
 			// Only habits that were inside it that day.
-			.filter((row) => insideOn(members.get(row.habitId)!, r.id, row.date));
+			.filter((row) => insideOn(members.get(row.habitId)!, r.id, row.date) && !resting(row, pauses));
 		for (const row of rows) days.set(row.date, [...(days.get(row.date) ?? []), row]);
 	}
-	const now = new Date();
 	db.transaction((tx) => {
 		for (const row of own) {
-			const day = rollupDay(days.get(row.date) ?? [], ruleOn(r, row.date), { past: row.date < today });
+			const inside = days.get(row.date) ?? [];
+			const rule = ruleOn(r, row.date);
+			const day = rollupDay(inside, rule, { past: row.date < today });
 			if (!day) {
 				if (row.rollup) tx.update(occurrence).set({ rollup: null }).where(eq(occurrence.id, row.id)).run();
 				continue;
 			}
-			const rollup = { done: day.done, total: day.total };
-			if (row.status === day.status && row.level === day.level && JSON.stringify(row.rollup) === JSON.stringify(rollup)) continue;
+			const next = written(day, inside, rule);
+			if (sameDay(row, next)) continue;
 			if (row.date < today && acted(row.status) !== acted(day.status)) flipped.push(row.date);
-			tx.update(occurrence)
-				.set({ status: day.status, level: day.level, rollup, finishedAt: day.status === 'done' ? (row.status === 'done' ? undefined : now) : null })
-				.where(eq(occurrence.id, row.id))
-				.run();
+			tx.update(occurrence).set(next).where(eq(occurrence.id, row.id)).run();
 		}
 	});
 	return flipped;
+}
+
+/**
+ * After a habit left (deleted, or moved elsewhere): a day of these routines that only it decided has nothing left to
+ * follow from. It stays as it came out, and from now on that is what was logged on the routine itself.
+ */
+export function keepRoutineDays(tx: Pick<typeof db, 'select' | 'update'>, routines: string[]) {
+	for (const id of routines) {
+		const kids = tx.select({ id: habit.id, parentId: habit.parentId, earlierParents: habit.earlierParents }).from(habit).all().filter((h) => parentsEver(h.parentId, h.earlierParents).includes(id));
+		const alone = tx
+			.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level, finishedAt: occurrence.finishedAt })
+			.from(occurrence)
+			.where(and(eq(occurrence.habitId, id), isNotNull(occurrence.rollup)))
+			.all()
+			.filter(({ date }) => {
+				const inside = kids.filter((k) => parentOn(k.parentId, k.earlierParents, date) === id).map((k) => k.id);
+				return !inside.length || !tx.select({ id: occurrence.id }).from(occurrence).where(and(inArray(occurrence.habitId, inside), eq(occurrence.date, date), eq(occurrence.extra, false))).get();
+			});
+		for (const { id: day, date: _, ...said } of alone) {
+			tx.update(occurrence).set({ rollup: null }).where(eq(occurrence.id, day)).run();
+			if (!acted(said.status)) continue;
+			// Opened first: only a change is on record as something a person did.
+			tx.update(occurrence).set({ status: 'due', level: null, finishedAt: null }).where(eq(occurrence.id, day)).run();
+			tx.update(occurrence).set(said).where(eq(occurrence.id, day)).run();
+		}
+	}
 }
 
 /**
@@ -282,29 +319,29 @@ export function markedBy(accountId: string, occ: { id: string; habitId: string; 
 function syncGroup(g: GroupRow, all: Member[], today: string, pauses: Pause[]) {
 	const members = new Map(membersOf(all, g.id).map((h) => [h.id, h]));
 	const kids = [...members.keys()];
-	const days = new Map<string, ChildDay[]>();
+	const days = new Map<string, Inside[]>();
 	if (kids.length && g.startDate <= today) {
 		const rows = db
-			.select({ habitId: occurrence.habitId, date: occurrence.date, status: occurrence.status, extra: occurrence.extra })
+			.select({ habitId: occurrence.habitId, date: occurrence.date, status: occurrence.status, extra: occurrence.extra, finishedAt: occurrence.finishedAt })
 			.from(occurrence)
 			.where(and(inArray(occurrence.habitId, kids), gte(occurrence.date, g.startDate), lte(occurrence.date, today)))
 			.all()
 			// Only habits that were inside it that day: a move applies from that day on.
-			.filter((r) => insideOn(members.get(r.habitId)!, g.id, r.date));
+			.filter((r) => insideOn(members.get(r.habitId)!, g.id, r.date) && !resting(r, pauses));
 		for (const r of rows) days.set(r.date, [...(days.get(r.date) ?? []), r]);
 	}
-	const want = new Map<string, GroupDay>();
+	const want = new Map<string, Written>();
 	for (const [date, children] of days) {
-		const day = rollupDay(children, ruleOn(g, date), { past: date < today });
+		const rule = ruleOn(g, date);
+		const day = rollupDay(children, rule, { past: date < today });
 		// On a paused day nothing was due: only a day that was done anyway is kept.
-		if (day && (day.status === 'done' || !pauseOn(pauses, g.id, date))) want.set(date, day);
+		if (day && (day.status === 'done' || !pauseOn(pauses, g.id, date))) want.set(date, written(day, children, rule));
 	}
 	const have = db
-		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level, rollup: occurrence.rollup })
+		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level, rollup: occurrence.rollup, finishedAt: occurrence.finishedAt })
 		.from(occurrence)
 		.where(eq(occurrence.habitId, g.id))
 		.all();
-	const now = new Date();
 	db.transaction((tx) => {
 		const seen = new Set<string>();
 		for (const row of have) {
@@ -314,37 +351,10 @@ function syncGroup(g: GroupRow, all: Member[], today: string, pauses: Pause[]) {
 				continue;
 			}
 			seen.add(row.date);
-			const rollup = { done: day.done, total: day.total };
-			if (row.status === day.status && row.level === day.level && JSON.stringify(row.rollup) === JSON.stringify(rollup)) continue;
-			tx.update(occurrence)
-				.set({
-					status: day.status,
-					level: day.level,
-					rollup,
-					finishedAt: day.status === 'done' ? (row.status === 'done' ? undefined : now) : null
-				})
-				.where(eq(occurrence.id, row.id))
-				.run();
+			if (!sameDay(row, day)) tx.update(occurrence).set(day).where(eq(occurrence.id, row.id)).run();
 		}
-		for (const [date, day] of want) {
-			if (seen.has(date)) continue;
-			tx.insert(occurrence)
-				.values({
-					id: occurrenceIdOf(g.id, date),
-					habitId: g.id,
-					variantId: null,
-					date,
-					status: day.status,
-					picks: null,
-					notes: null,
-					finishedAt: day.status === 'done' ? now : null,
-					level: day.level,
-					extra: false,
-					goals: null,
-					rollup: { done: day.done, total: day.total }
-				})
-				.run();
-		}
+		for (const [date, day] of want)
+			if (!seen.has(date)) tx.insert(occurrence).values({ id: occurrenceIdOf(g.id, date), habitId: g.id, variantId: null, date, picks: null, notes: null, extra: false, goals: null, ...day }).run();
 	});
 }
 

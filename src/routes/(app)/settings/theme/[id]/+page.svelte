@@ -9,6 +9,7 @@
 	// Duplicate, Delete and Work out say so in it, with Undo. While it is in use, the page takes each change as it is made.
 	import { goto } from '$app/navigation';
 	import { onDestroy, onMount, untrack } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
@@ -22,6 +23,7 @@
 	import { copyOf, defOf, inBase, isKept, isMine, keptOf, MAX_THEMES, NAME_MAX, otherMode, readableColour, shownName, themeById, unique, withBack, withColour, withGround, withLock, withSuggestion, withWorkedOut, type CustomTheme } from '#lib/themes/custom.ts';
 	import { live, paintSaved, paintTheme } from '#lib/themes/live.svelte.ts';
 	import { wideQuery } from '#lib/wide.ts';
+	import { keepFocus } from '#lib/ui/focus.ts';
 
 	let { data } = $props();
 
@@ -33,8 +35,12 @@
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let sending = 0;
 	let leaving = false;
+	// The look as the server last said it, for a save that ends after the page is gone (its data is the next page's then).
+	let last: Required<Pick<SettingsSet, 'theme' | 'scheme' | 'themes'>> = untrack(() => ({ theme: data.theme, scheme: data.scheme, themes: data.themes }));
+	let gone = false;
 	const ahead = () => leaving || timer !== undefined || sending > 0;
 	$effect.pre(() => {
+		last = { theme: data.theme, scheme: data.scheme, themes: data.themes };
 		const s = saved;
 		untrack(() => {
 			if (!ahead()) draft = s && clone(s);
@@ -93,6 +99,7 @@
 		else untrack(() => live.id === data.id && !leaving && paintSaved());
 	});
 	onDestroy(() => {
+		gone = true;
 		// What is still to be saved goes now; the page keeps it painted until the server has it.
 		if (timer !== undefined) void flush().then(() => paintSaved());
 		else if (sending) void queued.then(() => paintSaved());
@@ -105,8 +112,8 @@
 	async function save(set: () => SettingsSet, said: string): Promise<string> {
 		problem = '';
 		const body = set();
-		const now = (): SettingsSet => ({ theme: data.theme, scheme: data.scheme, themes: data.themes });
-		const why = await saveSetting(body, () => Object.fromEntries(Object.keys(body).map((k) => [k, now()[k as keyof SettingsSet]])) as SettingsSet, said);
+		const why = await saveSetting(body, () => Object.fromEntries(Object.keys(body).map((k) => [k, last[k as keyof typeof last]])) as SettingsSet, said);
+		if (!why && gone) last = { ...last, ...body } as typeof last;
 		if (why === NO_ANSWER) showError(why, () => save(set, said));
 		else problem = why;
 		return why;
@@ -125,9 +132,9 @@
 		const d = draft;
 		if (!d) return queued;
 		sending++;
-		queued = save(() => ({ themes: data.themes.map((t) => (t.id === d.id ? d : t)) }), '').finally(() => {
+		queued = save(() => ({ themes: (last.themes ?? []).map((t) => (t.id === d.id ? d : t)) }), '').finally(() => {
 			sending--;
-			if (!ahead()) draft = saved && clone(saved);
+			if (!gone && !ahead()) draft = saved && clone(saved);
 		});
 		return queued;
 	}
@@ -140,7 +147,8 @@
 	function useIt() {
 		if (!draft) return;
 		paintTheme(draft.id, defOf(draft));
-		void act(() => ({ theme: data.id }), `${name} is in use.`);
+		// The button goes: focus goes to what says so in its place.
+		void act(() => ({ theme: data.id }), `${name} is in use.`).then(() => keepFocus('.te-in-use'));
 	}
 	async function duplicate() {
 		if (!draft) return;
@@ -280,25 +288,47 @@
 	const otherFails = $derived(draft && colours ? failsOf(draft, other, colours[other]).list.length : 0);
 	const lowest = $derived(fails?.all.filter((c) => ['text', 'quiet', 'accentText', 'onAccent'].includes(c.fg)).sort((a, b) => a.ratio - b.ratio)[0]);
 
+	// ----- The preview held at the top of a narrow page: what takes focus scrolls clear of it -----
+	let previewHeight = $state(0);
+	const held = new MediaQuery('(max-width: 63.999rem) and (min-height: 40rem)');
+	$effect(() => {
+		if (!held.current || !previewHeight) return;
+		const page = document.documentElement;
+		page.style.scrollPaddingTop = `calc(${previewHeight}px + var(--space-group))`;
+		return () => void page.style.removeProperty('scroll-padding-top');
+	});
+
 	// ----- One colour's picker -----
 	let pick = $state<{ c: Colour; at: 'keys' | 'every' } | null>(null);
 	let hexText = $state('');
+	/** Left with something in the Hex field that isn't a colour: it says so, and the colour stays as it was. */
+	let hexWrong = $state(false);
 	function open(c: Colour, at: 'keys' | 'every') {
 		if (pick?.c === c && pick.at === at) pick = null;
 		else {
 			pick = { c, at };
 			hexText = (te?.[c] ?? '').toUpperCase();
+			hexWrong = false;
 		}
+	}
+	/** Done with a colour: focus goes back to the swatch that opened it. */
+	function donePicking(c: Colour) {
+		pick = null;
+		void keepFocus(`.te-swatch[data-colour="${c}"]`);
 	}
 	function choose(hex: string) {
 		if (!pick) return;
 		hexText = hex.toUpperCase();
+		hexWrong = false;
 		setColour(pick.c, hex);
 	}
+	const hexOf = (x: string) => (x.trim().startsWith('#') ? x.trim() : `#${x.trim()}`).toLowerCase();
 	function typed(x: string) {
 		hexText = x;
-		const h = (x.trim().startsWith('#') ? x.trim() : `#${x.trim()}`).toLowerCase();
-		if (pick && HEX.test(h)) setColour(pick.c, h);
+		const h = hexOf(x);
+		if (!HEX.test(h)) return;
+		hexWrong = false;
+		if (pick) setColour(pick.c, h);
 	}
 	/** Nine of it, darker to lighter, itself in the middle. */
 	const shades = (base: string) => [...[0.6, 0.45, 0.3, 0.15].map((x) => mix(base, '#000000', x)), base, ...[0.15, 0.3, 0.45, 0.6].map((x) => mix(base, '#ffffff', x))];
@@ -327,13 +357,16 @@
 	const otherCount = others.reduce((n, g) => n + g.rows.length, 0);
 </script>
 
+<!-- Closed or reloaded within the moment a change waits: it goes now. -->
+<svelte:window onpagehide={() => timer !== undefined && void flush()} />
+
 {#if !draft || !te || !fails || !colours}
 	<TitleLine title="Not here" back={{ href: '/settings?g=look#theme', label: 'Settings' }} />
 	<EmptyState text="This theme isn’t here any more: it was deleted, maybe on another device. Your themes are in Settings › Look › Theme." />
 {:else}
 	<TitleLine title={name} back={{ href: '/settings?g=look#theme', label: 'Settings' }} more={ways} {hint} />
 	<div class="page-cols te-cols">
-		<div class="page-main te-preview">
+		<div class="page-main te-preview" bind:offsetHeight={previewHeight}>
 			<div class="te-bar">
 				<Segmented options={SCREENS} value={screen} label="Screen" onchange={(v) => (screen = v)} />
 				<span class="te-wide"><Segmented options={SHOWS} value={both ? 'both' : edit} label="Show" onchange={showMode} /></span>
@@ -355,7 +388,7 @@
 					<input id="te-name" type="text" value={draft.name} maxlength={NAME_MAX} spellcheck="false" autocomplete="off" oninput={(e) => draft && change({ ...draft, name: e.currentTarget.value.slice(0, NAME_MAX) })} />
 				</div>
 				{#if inUse}
-					<p class="te-in-use"><span class="te-tick" aria-hidden="true">✓</span>In use</p>
+					<p class="te-in-use" tabindex="-1"><span class="te-tick" aria-hidden="true">✓</span>In use</p>
 				{:else}
 					<button type="button" class="primary te-use" onclick={useIt}>Use this theme</button>
 				{/if}
@@ -434,7 +467,7 @@
 	{@const note = noteOf(d, c)}
 	{@const picking = pick?.c === c && pick.at === at}
 	<div class="te-row">
-		<button type="button" class="te-swatch" style:background={hex} aria-label="{NAME[c]}, {hex.toUpperCase()}. Change" aria-expanded={picking} onclick={() => open(c, at)}></button>
+		<button type="button" class="te-swatch" data-colour={c} style:background={hex} aria-label="{NAME[c]}, {hex.toUpperCase()}. Change" aria-expanded={picking} onclick={() => open(c, at)}></button>
 		<span class="te-what"><span class="te-name">{NAME[c]}</span><span class="te-hex meta"><span>{hex.toUpperCase()}</span>{#if note}<span>· {note}</span>{/if}</span></span>
 		{#if isMine(d, edit, c)}<button type="button" class="quiet te-back" onclick={() => back(c)}>{inBase(d, edit, c) ? `Back to ${d.fromName}’s` : 'Put it back'}</button>{/if}
 		{#if at === 'keys' && isKey(c)}
@@ -450,9 +483,10 @@
 		<div class="te-pick" role="group" aria-label={NAME[c]}>
 			<div class="te-pick-top">
 				<input type="color" class="te-any" value={hex} aria-label="{NAME[c]}: any colour" oninput={(e) => choose(e.currentTarget.value)} />
-				<label class="te-hexf"><span class="meta">Hex</span><input type="text" value={hexText} spellcheck="false" autocomplete="off" maxlength="7" oninput={(e) => typed(e.currentTarget.value)} /></label>
-				<button type="button" class="te-done" onclick={() => (pick = null)}>Done</button>
+				<label class="te-hexf"><span class="meta">Hex</span><input type="text" value={hexText} spellcheck="false" autocomplete="off" maxlength="7" aria-invalid={hexWrong ? 'true' : undefined} aria-describedby={hexWrong ? 'te-hex-wrong' : undefined} oninput={(e) => typed(e.currentTarget.value)} onchange={() => (hexWrong = !HEX.test(hexOf(hexText)))} /></label>
+				<button type="button" class="te-done" onclick={() => donePicking(c)}>Done</button>
 			</div>
+			{#if hexWrong}<p class="error meta" id="te-hex-wrong" role="alert">Not a colour: a hex has six digits, such as #2563EB. {NAME[c]} stays {hex.toUpperCase()}.</p>{/if}
 			<p class="te-pick-label meta">Lighter and darker</p>
 			<div class="te-shades">
 				{#each shades(hex) as s, i (i)}<button type="button" class="te-shade" style:background={s} aria-pressed={s === hex} aria-label={s.toUpperCase()} title={s.toUpperCase()} onclick={() => choose(s)}></button>{/each}
@@ -513,12 +547,19 @@
 	}
 	@media (max-width: 63.999rem) {
 		.te-preview {
-			inset-block-start: 0;
+			position: static;
 			z-index: var(--z-sticky);
 			margin-inline: calc(-1 * var(--space-group));
 			padding: var(--space-inline) var(--space-group);
 			border-block-end: 1px solid var(--line);
 			background: var(--surface-page);
+		}
+		/* Held at the top only where it leaves room for the colours: not zoomed in, with large text or a phone on its side. */
+		@media (min-height: 40rem) {
+			.te-preview {
+				position: sticky;
+				inset-block-start: 0;
+			}
 		}
 		.te-wide {
 			display: none;
@@ -684,7 +725,7 @@
 		outline: var(--chosen-width) solid var(--ink);
 		outline-offset: var(--chosen-width);
 	}
-	.te-pick > .field-hint {
+	.te-pick > :is(.field-hint, .error) {
 		margin: 0;
 	}
 
