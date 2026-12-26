@@ -29,7 +29,7 @@
 	import { enqueue, outbox, save, sendAhead } from '#lib/outbox.svelte.ts';
 	import { trip } from '#lib/queueable.ts';
 	import { waitingSwaps } from '#lib/queue.ts';
-	import { keptAs as keptUndo, postAction, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { answerHere, keptAs as keptUndo, postAction, runAction, showError, showToast, undoHere, undoWith } from '#lib/toast.svelte.ts';
 	import { inSentence } from '#lib/echo.ts';
 	import { differs, revOf, type LogContent } from '#lib/logrev.ts';
 	import { besides, carryOver, doneBefore, doneLine, fromDraft, keptText, loggedAt, notedDraft, placeKey, setsToDo, startedLog, swapGroups, swapText, usedText, waitingText, withBase, withWaiting, type Logged } from '#lib/log/places.ts';
@@ -51,7 +51,8 @@
 	import type { ActionData, PageData } from './$types';
 	import { backLabel } from '#lib/back.ts';
 
-	let { data, form }: { data: Extract<PageData, { routine: null }>; form: ActionData } = $props();
+	/** `onagain` opens the log anew from what the server has. */
+	let { data, form, onagain }: { data: Extract<PageData, { routine: null }>; form: ActionData; onagain: () => void } = $props();
 
 	type Values = Record<string, unknown>;
 	/** One place in the log: a Slot's Task, or a Task inside it (see engine/parts.ts). */
@@ -928,11 +929,39 @@
 		const key = placeKey(items[i]);
 		at = null;
 		if (gone)
-			showToast(`Removed ${items[i].task?.rowOne} ${log[i].sets.length + 1}${gone.done ? ', done,' : ''} of ${inSentence(items[i].task?.name ?? '')}, for this log.`, () => {
-				if (!mounted) return 'Open the log to put it back.';
-				places[key].sets.push(gone);
-			});
+			showToast(
+				`Removed ${items[i].task?.rowOne} ${log[i].sets.length + 1}${gone.done ? ', done,' : ''} of ${inSentence(items[i].task?.name ?? '')}, for this log.`,
+				undoAt({ place: key, row: $state.snapshot(gone) as RowState, rows: log[i].sets.length + 1 }, 'Open the log to put it back.')
+			);
 	}
+
+	/**
+	 * A change at one place that the band can take back in this log while it is open, also after a reload: the row that went
+	 * from its end, which had so many `rows`, or what a field held.
+	 */
+	type PlaceUndo = { place: string } & ({ row: RowState; rows: number } | { field: string; was: number });
+	const ANSWERS = untrack(() => `log:${data.occurrence.id}`);
+	const undoAt = (change: PlaceUndo, closed: string) => undoHere(ANSWERS, { change: JSON.stringify(change) }, closed);
+	onMount(() =>
+		answerHere(ANSWERS, async ({ change }) => {
+			// The whole correction was taken back on the server (offerUndo): this page shows that log.
+			if (!change) {
+				dropAutosave();
+				await refreshAll();
+				onagain();
+				return true;
+			}
+			const u = JSON.parse(change) as PlaceUndo;
+			const now = places[u.place];
+			if (stage === 'read') return false;
+			if (!now || !items.some((it) => placeKey(it) === u.place)) return 'This log has another Task there now.';
+			if ('field' in u) setByHand(now, u.field, u.was);
+			// Back already, by the Undo of the whole correction.
+			else if (now.sets.length < u.rows) now.sets.push(u.row);
+			at = null;
+			return true;
+		})
+	);
 	function tickAll() {
 		for (const [i, it] of items.entries()) {
 			const ids = it.task?.metrics.filter((m) => m.repeats).map((m) => m.id) ?? [];
@@ -1008,7 +1037,7 @@
 			bases = [was.rev, revOf(JSON.parse(was.payload) as LogContent)];
 			primed = false;
 			return true;
-		}, ...undo.replay));
+		}, ...undo.replay, { here: ANSWERS, fields: {}, none: true }));
 	}
 
 	/**
@@ -1485,13 +1514,8 @@
 		const now = Math.round((was + n) * 1000) / 1000;
 		setOnce(i, m.id, m.type === 'number' ? now : Math.max(0, now));
 		box.value = '';
-		const key = placeKey(items[i]);
 		const u = unit ? ` ${unit}` : '';
-		showToast(`Added ${n}${u} to ${m.name}: ${log[i].summary[m.id]}${u} now.`, () => {
-			if (!mounted) return 'Open the log to take it back.';
-			const at = places[key];
-			if (at) setByHand(at, m.id, was);
-		});
+		showToast(`Added ${n}${u} to ${m.name}: ${log[i].summary[m.id]}${u} now.`, undoAt({ place: placeKey(items[i]), field: m.id, was }, 'Open the log to take it back.'));
 	}
 
 	const prevSummary = (i: number) => items[i].previous.find(isSummary) ?? {};

@@ -47,7 +47,7 @@ export interface LogResult {
 	missing?: string[];
 	/** Nothing changed: it already was in that state. */
 	already?: boolean;
-	/** A routine's habits still open after its Done: one waits for its time today, or needs values first. */
+	/** A routine's habits still open after its Done or Skip: one waits for its time today, needs values first, or is kept from this key. */
 	left?: LeftOpen[];
 	/** What the call did that its words don't say, such as filling in a plan because there was no log to copy. */
 	note?: string;
@@ -370,7 +370,10 @@ export function logSkip(actor: Actor, input: { habit: string; date?: string | nu
 		const occ = act(day, actor, input);
 		if (occ.status === 'skipped') return resultOf(occ.id, { already: true });
 		skipOcc(actor, occ, opts);
-		return resultOf(occ.id);
+		// A routine this didn't skip whole says what it left, such as a private habit kept from this key.
+		const now = resultOf(occ.id);
+		const left = now.status === 'skipped' ? [] : leftOpen(actor, occ);
+		return left.length ? { ...now, left } : now;
 	});
 }
 

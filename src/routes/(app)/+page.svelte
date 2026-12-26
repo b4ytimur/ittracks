@@ -1755,6 +1755,10 @@
 	.slip {
 		margin-top: var(--space-group);
 	}
+	/* A whole date shows, its year too: on a phone the time goes to the next line rather than cut it. */
+	.slip .grow {
+		min-width: 9.5rem;
+	}
 	/* A slip's Change and Remove stay together at the line's end, as one verb does. */
 	.open-lines > p > .l-cluster {
 		flex: none;

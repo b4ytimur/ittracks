@@ -187,12 +187,17 @@ function follow(e: StorageEvent) {
 }
 
 /** What answers to each step this browser takes itself (Step here). */
-const here = new Map<string, (fields: Record<string, string>) => boolean | string>();
-export const answerHere = (name: string, run: (fields: Record<string, string>) => boolean | string) => void here.set(name, run);
+type Answer = (fields: Record<string, string>) => boolean | string | Promise<boolean | string>;
+const here = new Map<string, Answer>();
+export function answerHere(name: string, run: Answer): () => void {
+	here.set(name, run);
+	// A page answers only while it is open; the next one may have the name already.
+	return () => void (here.get(name) === run && here.delete(name));
+}
 
 /** Send one step: whether it worked, or a sentence that says why not. */
 async function send(step: Step): Promise<boolean | string> {
-	if ('here' in step) return here.get(step.here)?.(step.fields) ?? false;
+	if ('here' in step) return here.get(step.here)?.(step.fields) ?? step.none ?? false;
 	if ('action' in step) return (await runAction(step.action, step.fields)).ok;
 	const r = await ask(step.api, { method: step.method ?? 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(step.body) }).catch(() => null);
 	if (r?.ok) return true;
@@ -252,8 +257,8 @@ export async function runAction<T = Record<string, unknown>>(
 /** An Undo that posts a form action. The address is whole, since the band outlives the page it came from (and a reload). */
 export const undoWith = (action: `/${string}`, fields: Record<string, string>) => replayUndo([{ action, fields }]);
 
-/** An Undo this browser does itself, by the name `answerHere` gave it. */
-export const undoHere = (name: string, fields: Record<string, string>) => replayUndo([{ here: name, fields }]);
+/** An Undo this browser does itself, by the name `answerHere` gave it. `none`: what to say while nobody answers to it. */
+export const undoHere = (name: string, fields: Record<string, string>, none?: string) => replayUndo([{ here: name, fields, ...(none ? { none } : {}) }]);
 
 /** An Undo that does `then` after its steps worked, such as putting this page's own copy back. Kept across a reload as its steps alone. */
 export const undoThen = (u: Replayable, then: () => unknown): Replayable =>
