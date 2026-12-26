@@ -17,6 +17,7 @@ import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { focusOcc } from './core/log';
 import { addMinutes, letSeveral, plusOne, timedFor } from './progress';
+import { convertMetricValues } from './history';
 import { timeField, type ProgressSlot } from '#lib/engine/progress.ts';
 
 let me: string;
@@ -231,5 +232,15 @@ describe('the parts of a log’s time', () => {
 		const [scales, pieces] = h.options(1);
 		addMinutes(h.occ().id, 60, today, { [scales]: 15, [pieces]: 45 });
 		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 1, _split: { [h.ids[1]]: { [scales]: 0.25, [pieces]: 0.75 } } });
+	});
+
+	it('are converted with the time when its unit changes', () => {
+		const h = study();
+		const three = h.options(1);
+		addMinutes(h.occ().id, 60, today, Object.fromEntries(three.map((id) => [id, 20])));
+		db.transaction((tx) => convertMetricValues(tx, me, h.taskId, h.ids[0], 1 / 60));
+		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 1, _split: { [h.ids[1]]: Object.fromEntries(three.map((id) => [id, 0.333])) } });
+		db.transaction((tx) => convertMetricValues(tx, me, h.taskId, h.ids[0], 60));
+		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 60, _split: { [h.ids[1]]: Object.fromEntries(three.map((id) => [id, 19.98])) } });
 	});
 });

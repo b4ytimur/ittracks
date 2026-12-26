@@ -16,9 +16,8 @@ import { db } from '../db';
 import { entry, habit, metric, occurrence, pause, slot, taskPart } from '../db/schema';
 import { planOfToday, replanToday, restore, snapshot, type Snapshot } from '../backfill';
 import { recount, repaused } from '../today';
-import { roundConverted } from '#lib/units.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
-import type { OnWrite } from '../history';
+import { convertedIn, type OnWrite } from '../history';
 import type { Actor } from '../core/actor';
 import type { HabitBulkField } from '#lib/rules/habit.ts';
 import { habitFieldsNow, writeHabitFields } from './habit-fields';
@@ -173,11 +172,12 @@ function undoConvert(op: Extract<UndoOp, { k: 'convert' }>): boolean | null {
 	const m = db.select({ unit: metric.unit }).from(metric).where(eq(metric.id, op.metricId)).get();
 	if (!m || (m.unit ?? null) !== op.unitBefore) return null;
 	const known = new Set(op.entries);
+	const back = convertedIn(db, op.metricId, 1 / op.factor);
 	let n = 0;
 	for (const e of db.select({ id: entry.id, values: entry.values }).from(entry).where(eq(entry.taskId, op.taskId)).all()) {
-		const v = e.values?.[op.metricId];
-		if (known.has(e.id) || typeof v !== 'number') continue;
-		db.update(entry).set({ values: { ...e.values, [op.metricId]: roundConverted(v / op.factor) } }).where(eq(entry.id, e.id)).run();
+		const values = known.has(e.id) ? null : back(e.values);
+		if (!values) continue;
+		db.update(entry).set({ values }).where(eq(entry.id, e.id)).run();
 		n++;
 	}
 	return n ? true : null;

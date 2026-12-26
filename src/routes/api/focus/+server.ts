@@ -1,9 +1,10 @@
 // What the focus timer's picker offers: today's habits whose log has a time field (progress.ts timedFor), due or done,
 // with what each holds so far, and today's focus time. `?date=` asks for another day's, for Give it to… on focus time
-// kept then. A locked private habit is left out (lockedJson), as on every page.
+// kept then; `?from=` (ms) says which day a moment falls on (`began`), for a round that may have begun before the day
+// changed. A locked private habit is left out (lockedJson), as on every page.
 import { error } from '@sveltejs/kit';
 import { userToday } from '#lib/server/today.ts';
-import { focusMinutes, timedOn } from '#lib/server/focus-time.ts';
+import { dayOf, focusMinutes, timedOn } from '#lib/server/focus-time.ts';
 import { isRealDate } from '#lib/engine/backfill.ts';
 import { lockedJson } from '#lib/server/withhold.ts';
 import type { RequestHandler } from './$types';
@@ -13,5 +14,7 @@ export const GET: RequestHandler = ({ locals, cookies, url }) => {
 	const today = userToday(locals.account.id, cookies.get('tz'));
 	const asked = url.searchParams.get('date');
 	const date = asked && isRealDate(asked) && asked <= today ? asked : today;
-	return lockedJson(locals, { date, habits: timedOn(locals.account.id, date, today), focus: focusMinutes(locals.account.id, date) });
+	const from = Number(url.searchParams.get('from'));
+	const began = Number.isFinite(from) && from > 0 && from < 8.64e15 ? dayOf(locals.account.id, from, cookies.get('tz')) : undefined;
+	return lockedJson(locals, { date, began, habits: timedOn(locals.account.id, date, today), focus: focusMinutes(locals.account.id, date) });
 };

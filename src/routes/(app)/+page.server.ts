@@ -39,7 +39,8 @@ import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
 import { findOption, optionName } from '#lib/options.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { lockable, lockActions, lockToday } from '#lib/server/withhold.ts';
-import { dropFocus, keepFocus, readStretch } from '#lib/server/focus-time.ts';
+import { dropFocus, FOCUS_WHYS, keepFocus, readStretch, type FocusWhy } from '#lib/server/focus-time.ts';
+import { logRound } from '#lib/server/focus-log.ts';
 
 /** The signed-in person, as the core's actions and the event log see them. */
 const actorOf = (locals: App.Locals, cookies: { get: (k: string) => string | undefined }) => appActor(locals.account!.id, cookies.get('tz'));
@@ -365,23 +366,27 @@ export const actions: Actions = lockActions({
 	/**
 	 * The focus timer's minutes (a round that ended, Stop and log, a switch to another habit), added to the log's time
 	 * field; a negative number takes them off again (Undo). Reaching the field's target finishes the log. Posted from any
-	 * page, so the round logs wherever it ends.
+	 * page, so the round logs wherever it ends: once, and on the day it began (focus-log.ts).
 	 */
 	focus: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
 		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
 		if (!o) error(404);
 		const minutes = Number(field(f, 'minutes'));
-		if (!Number.isFinite(minutes) || minutes === 0 || Math.abs(minutes) > 24 * 60) return fail(400, { error: 'Minutes: a number other than 0, at most a day.' });
+		const op = field(f, 'op');
+		// 0: a round thrown away, so another device that logged it meanwhile takes it back.
+		if (!Number.isFinite(minutes) || (minutes === 0 && !op) || Math.abs(minutes) > 24 * 60) return fail(400, { error: 'Minutes: a number other than 0, at most a day.' });
 		// Each part's share of them, by option id (lib/parts.ts); one that can't be read leaves them all not split.
 		const split = readSplit(field(f, 'split'), minutes);
 		const actor = actorOf(locals, cookies);
 		return answer(() => {
-			// Sent again by the outbox when no answer came: the same round counts once.
-			const r = once(locals.account!.id, field(f, 'op'), () => (minutes > 0 ? tapped(actor, o, () => focusOcc(actor, o.occ, minutes, split)).result : onDay(actor, o.occ, () => focusOcc(actor, o.occ, minutes, split))));
+			const why = field(f, 'why') as FocusWhy;
+			const round = { op, minutes, split, from: Number(field(f, 'from')) || undefined, why: FOCUS_WHYS.includes(why) ? why : undefined, guess: field(f, 'guess') === '1', undo: field(f, 'undo') || undefined };
+			const r = logRound(actor, o, round, (to, n, parts) => (n > 0 ? tapped(actor, to, () => focusOcc(actor, to.occ, n, parts)).result : onDay(actor, to.occ, () => focusOcc(actor, to.occ, n, parts))));
 			if (!r) return fail(400, { error: `${o.habit.name} has no time field to add minutes to.` });
+			if (!r.added) return { kept: r.kept ?? null, again: r.again };
 			// The log's version now, so a log page open on it grows its next save from this one (logrev.ts).
-			return { focus: { occurrence: o.occ.id, habit: o.habit.name, minutes, ...r, rev: revOf(contentOf(o.occ)) } };
+			return { focus: { ...r.on!, minutes: r.minutes, ...r.added, again: r.again, rev: revOf(contentOf(ownedOccurrence(locals.account!.id, r.on!.occurrence)?.occ ?? o.occ)) } };
 		});
 	},
 	/**
