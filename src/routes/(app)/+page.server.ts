@@ -665,6 +665,8 @@ export const actions: Actions = lockActions({
 		const f = await request.formData();
 		const h = ownedHabit(locals.account!.id, field(f, 'habit'));
 		if (!h || h.direction !== 'break') error(404);
+		// A slip of a hidden private habit asks for the passcode first (its one-press Resisted doesn't).
+		if (locals.privacy?.locked.has(h.id)) return fail(403, { habit: h.id, error: 'This habit is private: show your private habits first, then log the slip again.' });
 		const today = userToday(locals.account!.id, cookies.get('tz'));
 		const date = field(f, 'date') || today;
 		const count = Number(field(f, 'count') || 1);

@@ -17,6 +17,9 @@ import { checkCard } from '#lib/rules/stats.ts';
 import { DEFAULT_STREAK_RULE } from '#lib/engine/streak.ts';
 import { inReadingOrder } from '#lib/rowtext.ts';
 import { logicalDate } from '#lib/engine/day.ts';
+import { appActor } from './core/actor';
+import { cardSeen, limitDataset } from './core/limit';
+import { measureUnseen, unseenBy } from './core/private';
 import { value as formatValue } from '#lib/stats/format.ts';
 import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
 
@@ -207,18 +210,28 @@ export function ctxFor(today: string, s: StatsSettings, board?: Pick<Board, 'ran
 
 export function catalogFor(accountId: string, P: Prepared): Catalog {
 	return catalogOf(P, {
-		areas: listAreas(accountId),
-		identities: listIdentities(accountId).map((i) => ({ id: i.id, name: i.statement }))
+		areas: listAreas(accountId).filter((a) => P.ds.areas.some((x) => x.id === a.id)),
+		identities: listIdentities(accountId).filter((i) => !P.ds.identitiesLeftOut?.has(i.id)).map((i) => ({ id: i.id, name: i.statement }))
 	});
 }
 
-/** Everything for one request: the logs, prepared once. */
-export function statsContext(accountId: string, tz?: string) {
+/** Everything for one request: the logs, prepared once. `locked`: habits kept from the page (private ones while hidden), left out of every number. */
+export function statsContext(accountId: string, tz?: string, locked?: ReadonlySet<string>) {
 	// Due days nobody logged count as misses in Stats too, even before Today is opened.
 	settleAll(accountId, userToday(accountId, tz));
-	const ds = loadDataset(accountId, tz);
+	const all = loadDataset(accountId, tz);
+	const ds = locked?.size ? limitDataset({ ...appActor(accountId, tz), hidden: locked }, all) : all;
 	const P = prepare(ds);
 	return { ds, P, today: ds.today };
+}
+
+/** The boards as a page shows them while these habits are locked: without the cards about them, and the measures that name what only they log. */
+export function boardsWithout(accountId: string, s: StatsSettings, P: Prepared, locked: ReadonlySet<string> | undefined): StatsSettings {
+	if (!locked?.size) return s;
+	const actor = { ...appActor(accountId), hidden: locked };
+	const u = unseenBy(actor);
+	const seen = cardSeen(actor, u, new Set(P.ds.metrics.map((m) => m.id)), s.measures);
+	return { ...s, boards: s.boards.map((b) => ({ ...b, cards: b.cards.filter(seen) })), measures: s.measures.filter((m) => !measureUnseen(u, m)) };
 }
 
 export interface StatItem {

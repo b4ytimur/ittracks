@@ -93,9 +93,9 @@ export interface IdentityVotes {
 
 /**
  * Each done Occurrence of a linked build habit is one vote, at any level.
- * Each craving resisted on a linked break habit is one vote too.
+ * Each craving resisted on a linked break habit is one vote too. `without`: habits kept from the page, which count for nothing.
  */
-export function identityVotes(accountId: string, today: string): IdentityVotes[] {
+export function identityVotes(accountId: string, today: string, without?: ReadonlySet<string>): IdentityVotes[] {
 	const ids = listIdentities(accountId);
 	if (!ids.length) return [];
 	const links = db
@@ -103,7 +103,8 @@ export function identityVotes(accountId: string, today: string): IdentityVotes[]
 		.from(habitIdentity)
 		.innerJoin(habit, eq(habitIdentity.habitId, habit.id))
 		.where(and(eq(habit.accountId, accountId), eq(habit.archived, false)))
-		.all();
+		.all()
+		.filter((l) => !without?.has(l.habitId));
 	const habitIds = [...new Set(links.map((l) => l.habitId))];
 	const votes = habitIds.length
 		? [

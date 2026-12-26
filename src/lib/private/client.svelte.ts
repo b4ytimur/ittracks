@@ -37,6 +37,20 @@ export function askPasscode() {
 /** What asked for the passcode last, while it is still on the page. */
 export const askedBy = () => (askedFrom?.isConnected ? askedFrom : null);
 
+/** A download that holds the private habits too: the server refuses it while they are hidden (withhold.ts gateDownload), and a browser says nothing of that. */
+const HOLDS_THEM = /^\/(api\/v1\/export|journal\/export|stats\/export|settings\/copies\/)/;
+/** While any are hidden, pressing such a download asks for the passcode instead. Returns the stop, for an effect. */
+export function askForDownloads(): () => void {
+	const pressed = (e: MouseEvent) => {
+		const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+		if (!a || !HOLDS_THEM.test(a.getAttribute('href')!)) return;
+		e.preventDefault();
+		askPasscode();
+	};
+	addEventListener('click', pressed, { capture: true });
+	return () => removeEventListener('click', pressed, { capture: true });
+}
+
 /** What a page's ⋯ holds for private habits while any are hidden (option C: the line says nothing of them). */
 export const privateWays = (privacy: PagePrivacy | undefined): Way[] => (privacy?.hidden ? [{ label: 'Show private habits', onselect: askPasscode }] : []);
 
@@ -66,6 +80,16 @@ function hushed() {
 const HID = 'ittracks:private-hid';
 
 /**
+ * The app's other tabs and windows on this sign-in: hiding in one hides in all, and using one keeps them shown in all.
+ * None where the browser has no channels.
+ */
+const others = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('ittracks:private');
+type Told = 'hidden' | 'used';
+const tell = (what: Told) => others?.postMessage(what);
+/** How often a tab in use says so to the others. */
+const TELL_MS = 5_000;
+
+/**
  * Hide them now: Hide them, or ten minutes with nothing done (`idle`). The page loads afresh, so nothing drawn while they
  * showed stays behind in it (the first page's data, a row's last words, the band); after the idle ten minutes the band
  * says so, with Show them (sayHidden).
@@ -73,6 +97,7 @@ const HID = 'ittracks:private-hid';
 export async function hidePrivate(idle = false) {
 	const sent = await sendPrivate('hide', {});
 	if (!sent.ok) return sent;
+	tell('hidden');
 	hushed();
 	try {
 		if (idle) sessionStorage.setItem(HID, '1');
@@ -106,20 +131,34 @@ export async function showPrivate(passcode: string, right?: () => void): Promise
 }
 
 /**
- * While they show: a press, a key or a scroll anywhere starts the ten minutes again; when they pass, they hide. Returns
- * the stop, for an effect.
+ * While they show: a press, a key or a scroll anywhere, in this tab or another, starts the ten minutes again; when they
+ * pass, they hide. Hidden in another tab, this one loads afresh too. Returns the stop, for an effect.
  */
 export function watchIdle(): () => void {
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	const again = () => {
+	let told = 0;
+	const wait = () => {
 		clearTimeout(timer);
 		timer = setTimeout(() => void hidePrivate(true), SHOWN_IDLE_MS);
 	};
+	const again = () => {
+		wait();
+		if (Date.now() - told < TELL_MS) return;
+		told = Date.now();
+		tell('used');
+	};
+	const heard = (e: MessageEvent<Told>) => {
+		if (e.data === 'used') return wait();
+		hushed();
+		location.reload();
+	};
+	others?.addEventListener('message', heard);
 	const kinds = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
 	for (const k of kinds) addEventListener(k, again, { passive: true, capture: true });
 	again();
 	return () => {
 		clearTimeout(timer);
+		others?.removeEventListener('message', heard);
 		for (const k of kinds) removeEventListener(k, again, { capture: true });
 	};
 }

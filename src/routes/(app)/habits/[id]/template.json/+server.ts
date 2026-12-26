@@ -1,7 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import { keepShared, shareField, sharedFile, shareFile, templateFileName } from '#lib/server/share.ts';
 import type { RequestHandler } from './$types';
-import { gateApi, planOf, withhold } from '#lib/server/withhold.ts';
+import { gateApi, planOf, seenOf, withhold } from '#lib/server/withhold.ts';
 
 const download = (locals: App.Locals, file: unknown, name: string) =>
 	json(withhold(planOf(locals), file), { headers: { 'content-disposition': `attachment; filename="${templateFileName(name)}"` } });
@@ -14,7 +14,7 @@ const download = (locals: App.Locals, file: unknown, name: string) =>
 export const GET: RequestHandler = ({ locals, params }) => {
 	if (!locals.account) error(401);
 	gateApi(locals, params.id);
-	const file = shareFile(locals.account.id, params.id);
+	const file = shareFile(locals.account.id, params.id, seenOf(locals));
 	if (!file) error(404);
 	return download(locals, file, file.habit.name);
 };
@@ -23,7 +23,7 @@ export const GET: RequestHandler = ({ locals, params }) => {
 export const POST: RequestHandler = async ({ locals, params, request }) => {
 	if (!locals.account) error(401);
 	gateApi(locals, params.id);
-	const r = sharedFile(locals.account.id, params.id, shareField(await request.formData()));
+	const r = sharedFile(locals.account.id, params.id, shareField(await request.formData()), seenOf(locals));
 	if ('error' in r) error(r.status, r.error);
 	// Its name, description and questions are kept, so the next version starts from them.
 	keepShared(locals.account.id, params.id, r.form);

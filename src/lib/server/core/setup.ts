@@ -153,9 +153,9 @@ class Run {
 		return this.made.habits.get(r.trim()) ?? findHabit(this.actor, r).id;
 	}
 
-	#kept: Set<string> | undefined;
+	#kept: ReadonlySet<string> | undefined;
 	/** Tasks only private habits use, for a key without private access: as if they weren't there. */
-	get kept(): Set<string> {
+	get kept(): ReadonlySet<string> {
 		return (this.#kept ??= hiddenTasks(this.actor));
 	}
 
@@ -961,7 +961,7 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 	},
 	save_template: (run, c) => {
 		const id = run.habit(c.habit);
-		const file = shareFile(run.accountId, id, { name: c.name, description: c.description });
+		const file = shareFile(run.accountId, id, { name: c.name, description: c.description, seen: (h) => canSeeHabit(run.actor, h), seenTask: (t) => !run.kept.has(t) });
 		if (!file) throw new ActionError('not_found', `No habit “${c.habit}”.`);
 		const saved = saveTemplate(run.accountId, file);
 		run.undo.push({ k: 'saved', id: saved });
@@ -1262,7 +1262,8 @@ export function readSetup(actor: Actor, input: { ref: string; as?: 'form' | 'tem
 			if (!what) throw invalid('Name the habit: habit:<id or name>.');
 			const id = findHabit(actor, what).id;
 			if (input.as === 'template') {
-				const file = shareFile(accountId, id, { noHowTo: !actor.scopes.has('notes') });
+				const kept = hiddenTasks(actor);
+				const file = shareFile(accountId, id, { noHowTo: !actor.scopes.has('notes'), seen: (h) => canSeeHabit(actor, h), seenTask: (t) => !kept.has(t) });
 				if (!file) throw new ActionError('not_found', 'No such habit.');
 				return { ref: `habit:${id}`, template: file, next: 'Change it and pass it to add_template to make a new habit like this one.' };
 			}

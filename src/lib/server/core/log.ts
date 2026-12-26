@@ -173,10 +173,10 @@ export const hasLog = (occurrenceId: string) => !!db.select({ id: entry.id }).fr
 /**
  * Back to due; `clear` also removes what was logged (undoing a one-tap log). Undo on a routine
  * opens again only the habits inside it that its own Done or Skip marked, taking back what that
- * tap wrote; a habit done on its own stays done.
+ * tap wrote; a habit done on its own stays done, and so does one kept from this key.
  */
 export function reopenOcc(actor: Actor, occ: OccRow, clear: boolean) {
-	const kids = isRoutine(occ.habitId, occ.date) ? markedBy(actor.accountId, occ) : null;
+	const kids = isRoutine(occ.habitId, occ.date) ? within(actor, markedBy(actor.accountId, occ)) : null;
 	inside(occ.id, () => {
 		for (const k of kids ?? []) reopenOcc(actor, k.occ, k.occ.status === 'done' && undoClears(actor, k.occ));
 	});
@@ -186,13 +186,16 @@ export function reopenOcc(actor: Actor, occ: OccRow, clear: boolean) {
 	emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: clear } });
 }
 
+/** The habits inside a routine this actor's change reaches: a private one kept from it stays as it is, as when named itself. */
+const within = <T extends { habit: { id: string } }>(actor: Actor | undefined, kids: T[]) => (actor?.hidden?.size ? kids.filter((k) => !actor.hidden!.has(k.habit.id)) : kids);
+
 /** For a routine's day: the habits inside it that have a log that day. Null for any other habit, or a day none of them is due. */
 function routineKids(occ: OccRow, actor?: Actor) {
 	if (!isRoutine(occ.habitId, occ.date)) return null;
 	// A past day: habits inside that were due and never logged are marked with it too.
 	if (actor && occ.date < userToday(actor.accountId, actor.tz)) kidsDueOn(actor.accountId, occ.habitId, occ.date);
 	const kids = kidsOn(occ.habitId, occ.date).filter((k) => !k.occ.extra);
-	return kids.length ? kids : null;
+	return kids.length ? within(actor, kids) : null;
 }
 
 /**
@@ -216,7 +219,7 @@ export function leftOpen(actor: Actor, occ: Pick<OccRow, 'habitId' | 'date'>): L
 	if (!isRoutine(occ.habitId, occ.date)) return [];
 	const open = kidsOn(occ.habitId, occ.date).filter((k) => !k.occ.extra && (k.occ.status === 'due' || k.occ.status === 'missed'));
 	const later = timesAhead(actor, occ.date, open.map((k) => k.habit.id));
-	return open.map((k) => ({ habit: k.habit.name, at: later.get(k.habit.id) ?? null }));
+	return open.map((k) => ({ habit: actor.hidden?.has(k.habit.id) ? 'A private habit' : k.habit.name, at: later.get(k.habit.id) ?? null }));
 }
 
 /** A habit inside a routine done with the routine: its last log copied when it has one, else its targets. */
@@ -270,7 +273,7 @@ export function clearOcc(actor: Actor, day: Pick<Day, 'habit' | 'schedule' | 'da
 function clearOne(actor: Actor, habitId: string, schedule: ScheduleForm, date: string, today: string) {
 	const occ = db.select().from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, date))).get();
 	if (occ && isRoutine(habitId, date))
-		for (const k of kidsOn(habitId, date)) {
+		for (const k of within(actor, kidsOn(habitId, date))) {
 			const s = db.select({ schedule: habit.schedule }).from(habit).where(eq(habit.id, k.habit.id)).get()?.schedule;
 			if (!k.occ.extra && s) clearOne(actor, k.habit.id, s as ScheduleForm, date, today);
 		}
