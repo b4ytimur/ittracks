@@ -63,7 +63,9 @@ async function keep(address: string, res: Response, asked: number) {
 	if (!res.ok || res.redirected || res.type !== 'basic' || res.headers.has(SHOWN_HEADER)) return;
 	const html = asCopy(await res.text());
 	const headers = new Headers(res.headers);
+	// The words as they are now: neither the length nor the packing they were sent in.
 	headers.delete('content-length');
+	headers.delete('content-encoding');
 	const pages = await caches.open(PAGES);
 	if (asked === signIn) await pages.put(address, new Response(html, { status: res.status, headers }));
 }

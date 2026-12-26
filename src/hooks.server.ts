@@ -10,6 +10,7 @@ import { PRIVATE_SET_HEADER, SHOWN_HEADER } from '#lib/private/shown.ts';
 import { actorForKey } from '#lib/server/core/tokens.ts';
 import { getConfig } from '#lib/server/config.ts';
 import { boot } from '#lib/server/boot.ts';
+import { compressed } from '#lib/server/compress.ts';
 import { guard, REFUSED } from '#lib/server/guard.ts';
 import { needsSignIn } from '#lib/server/open.ts';
 import { madeAt, WAITED } from '#lib/waited.ts';
@@ -96,5 +97,5 @@ export const handle: Handle = async ({ event, resolve }) => {
 		response.headers.set('cache-control', 'no-store');
 		response.headers.set(SHOWN_HEADER, '1');
 	}
-	return response;
+	return cfg.compress ? compressed(event.request, response) : response;
 };

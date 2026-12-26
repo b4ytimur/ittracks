@@ -29,6 +29,8 @@ export const serverConfigSchema = z
 		/** strict: requests another site starts are refused, even GETs; unsafe: only writes are checked. */
 		fetchSite: z.enum(['strict', 'unsafe']),
 		bodySizeLimit: z.string().min(1),
+		/** Whether pages and their data are sent compressed (compress.ts): worth it over a network, not on one computer. */
+		compress: z.boolean(),
 		auth,
 		/** How reminders reach a person: the shell's own notifications, or Web Push to browsers. */
 		notify: z.enum(['host', 'webpush']),
@@ -64,6 +66,7 @@ export const PRESETS = {
 		checkIntegrity: false,
 		fetchSite: 'strict',
 		bodySizeLimit: '50M',
+		compress: false,
 		notify: 'host',
 		syncServer: false,
 		syncVia: [],
@@ -75,6 +78,7 @@ export const PRESETS = {
 		backupDefault: { every: 0, keep: 30 },
 		checkIntegrity: false,
 		fetchSite: 'unsafe',
+		compress: true,
 		notify: 'webpush',
 		syncServer: false,
 		syncVia: [],
