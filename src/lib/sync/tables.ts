@@ -89,9 +89,16 @@ export function toCells(t: Table, row: Record<string, SqlValue>, folded: Record<
 	const out: Cells = {};
 	for (const [cell, cols] of t.cells) {
 		if (t.folded?.cell === cell) out[cell] = inOneOrder(t.folded, folded);
-		else out[cell] = cell.startsWith('$') ? Object.fromEntries(cols.map((c) => [c, row[c] ?? null])) : (row[cols[0]] ?? null);
+		else out[cell] = cell.startsWith('$') ? group(t, cols, row) : (row[cols[0]] ?? null);
 	}
 	return out;
+}
+
+/** A group of columns as one value. Null when it says nothing. */
+function group(t: Table, cols: string[], row: Record<string, SqlValue>): Record<string, SqlValue> | null {
+	const { starts, judged } = t.spec;
+	const value = Object.fromEntries(cols.map((c) => [c, judged?.[c]?.[row[c] as string] ?? row[c] ?? null]));
+	return starts && cols.every((c) => value[c] === (starts[c] ?? null)) ? null : value;
 }
 
 /** A folded table's rows as one value: in one order on every device, without their ids. Null when there are none. */
@@ -124,15 +131,15 @@ export const colIn = (cell: string, col: string, value: unknown): SqlValue => ((
  *
  * Together, sync_clock and the app's tables hold a register for every cell: its value and when it was
  * last set. sync_shadow holds the values that can't be in the app's tables right now: those of a deleted
- * row, of a row whose parent is deleted or hasn't arrived, and of a link to one. sync_wait says which rows
- * they wait for.
+ * row, of a row whose parent is deleted or hasn't arrived, of a link to one, and what a person said where the
+ * app has since worked out something else (a Done that falls short). sync_wait says which rows they wait for.
  */
 export const BOOKKEEPING = `
 CREATE TABLE IF NOT EXISTS sync_ctl (id INTEGER PRIMARY KEY CHECK (id = 1), capture INTEGER NOT NULL DEFAULT 0);
 INSERT OR IGNORE INTO sync_ctl (id) VALUES (1);
 -- What the triggers saw: the row before each change.
 CREATE TABLE IF NOT EXISTS sync_log (n INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, pk TEXT NOT NULL,
-	op TEXT NOT NULL CHECK (op IN ('ins', 'upd', 'del')), before TEXT, gone TEXT, at INTEGER NOT NULL);
+	op TEXT NOT NULL CHECK (op IN ('ins', 'upd', 'del')), before TEXT, gone TEXT, worked INTEGER NOT NULL, at INTEGER NOT NULL);
 -- Changes with their clocks, waiting to be sealed into a segment.
 CREATE TABLE IF NOT EXISTS sync_ready (n INTEGER PRIMARY KEY AUTOINCREMENT, rec TEXT NOT NULL);
 -- Sealed segments the store hasn't taken yet, kept byte for byte.

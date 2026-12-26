@@ -93,8 +93,8 @@ describe('what the app sends', () => {
 			for (const c of changes) expect(c).toMatchObject({ table: 'occurrence', op: 'upd', key: [id], ident: { habit_id: habit, date: today } });
 			return Object.assign({}, ...changes.map((c) => c.cells));
 		};
-		expect(cellsOf(await sent(() => quickDone(id, null)))).toMatchObject({ finished_at: expect.any(Number), variant_id: expect.any(String), $entries: [{ task_id: task, values: '{"done":true}' }] });
-		expect(cellsOf(await sent(() => reopen(id, true)))).toMatchObject({ finished_at: null, $entries: null });
+		expect(cellsOf(await sent(() => quickDone(id, null)))).toMatchObject({ $did: { status: 'done', finished_at: expect.any(Number), level: null }, variant_id: expect.any(String), $entries: [{ task_id: task, values: '{"done":true}' }] });
+		expect(cellsOf(await sent(() => reopen(id, true)))).toMatchObject({ $did: null, $entries: null });
 		expect(await sent(look)).toEqual([]);
 	});
 	it('is a note, once', async () => {

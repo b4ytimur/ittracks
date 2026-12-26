@@ -1,0 +1,257 @@
+// What a person does in the app, through the functions its pages call.
+import fc from 'fast-check';
+import { addDays } from '#lib/engine/dates.ts';
+import type { ScheduleForm } from '#lib/forms.ts';
+import { and, asc, eq } from 'drizzle-orm';
+import { ActionError } from '../../core/actor';
+import { logDone, logSkip, logUndo, logValue, plusOcc, writeLogNote } from '../../core/log';
+import { db } from '../../db';
+import { occurrence, pause, variant } from '../../db/schema';
+import { moveHabit } from '../../habit-actions';
+import { PastEditError } from '../../history';
+import { addPause, changePause, removePause } from '../../pauses';
+import { deleteHabit, getHabitForm, saveHabit } from '../../repo/habits';
+import { loadToday, settleAll } from '../../today';
+import { HABIT_NAMES, type AppCopy, type HabitName } from './app-copy';
+import { ACCOUNT } from './world';
+
+type Level = 'minimum' | 'target' | 'stretch';
+interface On {
+	h: HabitName;
+	/** Days back from today. */
+	ago: number;
+}
+export type Act =
+	| ({ k: 'done'; level: Level | null } & On)
+	| ({ k: 'skip' } & On)
+	| ({ k: 'undo'; clear: boolean } & On)
+	| ({ k: 'value'; n: number; mode: 'add' | 'set' } & On)
+	| ({ k: 'note'; text: string } & On)
+	| { k: 'plus'; by: 1 | -1 }
+	| { k: 'open' }
+	| { k: 'schedule'; h: HabitName; to: 'daily' | 'other day' | 'twice a week' | 'weekend' }
+	| { k: 'targets'; min: number | null; target: number }
+	| { k: 'levels'; on: boolean }
+	| { k: 'delete'; h: HabitName }
+	| { k: 'minimum counts'; h: HabitName; on: boolean }
+	| { k: 'unlogged'; h: HabitName; rule: 'missed' | 'ignore' }
+	| { k: 'rule'; h: 'health' | 'morning'; target: number | null; minimum: number | null }
+	| { k: 'move'; h: HabitName; into: HabitName | null; applies: 'today' | 'past' }
+	| { k: 'pause'; h: HabitName | null; from: number; days: number }
+	| { k: 'change pause'; n: number; from: number; days: number }
+	| { k: 'end pause'; n: number };
+/** `r`: on which device. `sync`: everyone sends and gets everything. */
+export type AppOp = { r: number } & (Act | { k: 'publish' } | { k: 'pull' } | { k: 'deliver'; n: number } | { k: 'pass'; hours: number } | { k: 'sync' });
+
+const sync: AppOp = { r: 0, k: 'sync' };
+/** Histories that once ended with devices that didn't agree, or with days nobody would expect. `ends`: how some days end, on every device. */
+export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, object | null> }[] = [
+	{
+		name: 'a habit in a routine that ignores unlogged days is logged where the routine had no day',
+		ops: [{ r: 0, k: 'unlogged', h: 'morning', rule: 'ignore' }, { r: 1, k: 'done', h: 'floss', ago: 1, level: null }, { r: 0, k: 'open' }, { r: 1, k: 'open' }],
+		ends: { '2026-12-13 floss': { status: 'done' }, '2026-12-13 morning': null, '2026-12-13 meditate': null }
+	},
+	{
+		name: 'both habits of such a routine are logged, on two devices',
+		ops: [{ r: 0, k: 'unlogged', h: 'morning', rule: 'ignore' }, sync, { r: 0, k: 'done', h: 'floss', ago: 1, level: null }, { r: 1, k: 'done', h: 'meditate', ago: 1, level: null }],
+		ends: { '2026-12-13 morning': { status: 'done', rollup: '{"done":2,"total":2}' } }
+	},
+	{
+		name: 'a routine loses its habit on one device and is done on the other',
+		ops: [{ r: 1, k: 'delete', h: 'meditate' }, { r: 0, k: 'done', h: 'morning', ago: 0, level: null }],
+		ends: { '2026-12-14 morning': null }
+	},
+	{
+		name: 'a routine that was done keeps its days when the habit that made them is deleted',
+		ops: [{ r: 0, k: 'done', h: 'meditate', ago: 0, level: null }, sync, { r: 1, k: 'delete', h: 'meditate' }],
+		ends: { '2026-12-14 morning': { status: 'done' } }
+	},
+	{
+		name: 'a routine is deleted after its schedule changed',
+		ops: [{ r: 0, k: 'open' }, { r: 0, k: 'schedule', h: 'morning', to: 'other day' }, sync, { r: 1, k: 'delete', h: 'morning' }],
+		ends: { '2026-12-10 meditate': { status: 'missed' }, '2026-12-11 meditate': { status: 'missed' } }
+	},
+	{
+		name: 'a target changes on one device while the other logs',
+		ops: [{ r: 0, k: 'open' }, { r: 0, k: 'plus', by: 1 }, { r: 0, k: 'publish' }, { r: 0, k: 'deliver', n: 0 }, { r: 0, k: 'pass', hours: 48 }, { r: 1, k: 'pull' }, { r: 1, k: 'open' }, { r: 0, k: 'targets', min: 2, target: 3 }],
+		ends: { '2026-12-14 water': { status: 'missed' } }
+	},
+	{
+		name: 'a target goes up on one device while the other finishes against the old one',
+		ops: [{ r: 0, k: 'targets', min: null, target: 4 }, { r: 1, k: 'minimum counts', h: 'water', on: false }, { r: 1, k: 'done', h: 'water', ago: 0, level: null }, sync, { r: 0, k: 'pass', hours: 24 }],
+		ends: { '2026-12-14 water': { status: 'done' } }
+	},
+	{
+		name: 'a target goes down on one device while the other falls short of the old one',
+		ops: [{ r: 0, k: 'minimum counts', h: 'water', on: false }, sync, { r: 1, k: 'targets', min: null, target: 1 }, { r: 0, k: 'open' }, { r: 0, k: 'plus', by: 1 }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }],
+		ends: { '2026-12-14 water': { status: 'done' } }
+	},
+	{
+		name: 'a routine was paused, and so were the habits that follow it',
+		ops: [{ r: 0, k: 'open' }, { r: 1, k: 'open' }, { r: 0, k: 'pause', h: 'morning', from: -5, days: 3 }],
+		ends: { '2026-12-10 morning': null, '2026-12-10 meditate': null, '2026-12-13 meditate': { status: 'missed' } }
+	},
+	{
+		name: 'a routine loses every habit in it after one was logged',
+		ops: [{ r: 0, k: 'done', h: 'meditate', ago: 1, level: null }, { r: 0, k: 'open' }, { r: 1, k: 'delete', h: 'meditate' }, { r: 1, k: 'delete', h: 'floss' }]
+	},
+	{
+		name: 'a habit changes on one device while its group is open on the other',
+		ops: [{ r: 0, k: 'pass', hours: 24 }, { r: 1, k: 'unlogged', h: 'read', rule: 'ignore' }, { r: 0, k: 'done', h: 'water', ago: 0, level: null }, { r: 0, k: 'open' }],
+		ends: { 'Today health': { group: { done: 1, total: 2 } } }
+	},
+	{
+		name: 'a habit becomes due today on one device while Today is open on the other',
+		ops: [{ r: 0, k: 'done', h: 'water', ago: 0, level: null }, { r: 1, k: 'schedule', h: 'read', to: 'daily' }, { r: 0, k: 'open' }],
+		ends: { 'Today health': { group: { done: 1, total: 2 } } }
+	},
+	{
+		name: 'a vacation is made shorter',
+		ops: [{ r: 0, k: 'pause', h: null, from: -5, days: 4 }, sync, { r: 1, k: 'change pause', n: 0, from: -2, days: 1 }],
+		ends: { '2026-12-10 water': { status: 'missed' }, '2026-12-13 water': null }
+	},
+	{
+		name: 'two vacations overlap',
+		ops: [{ r: 1, k: 'pause', h: null, from: 0, days: 2 }, { r: 0, k: 'skip', h: 'water', ago: 0 }, { r: 0, k: 'pause', h: null, from: 0, days: 1 }]
+	},
+	{
+		name: 'three times a week, done on two devices',
+		ops: [{ r: 0, k: 'done', h: 'run', ago: 0, level: null }, { r: 1, k: 'done', h: 'run', ago: 2, level: null }, { r: 0, k: 'done', h: 'run', ago: 3, level: null }],
+		ends: { '2026-12-12 run': { status: 'done' }, '2026-12-13 run': { status: 'missed' } }
+	},
+	{
+		name: 'a habit is skipped on one device, and its day judged on the other',
+		ops: [{ r: 0, k: 'skip', h: 'water', ago: 0 }, { r: 1, k: 'pass', hours: 24 }, { r: 1, k: 'open' }],
+		ends: { '2026-12-14 water': { status: 'skipped' } }
+	},
+	{
+		name: 'a value set lower on a past day, and undone on the other device',
+		ops: [{ r: 0, k: 'done', h: 'water', ago: 1, level: null }, sync, { r: 0, k: 'value', h: 'water', ago: 1, n: 0, mode: 'set' }, sync, { r: 1, k: 'undo', h: 'water', ago: 1, clear: true }],
+		ends: { '2026-12-13 water': { status: 'missed' } }
+	}
+];
+
+const own = HABIT_NAMES.filter((h) => h !== 'health');
+const on = { h: fc.constantFrom(...own), ago: fc.oneof({ weight: 3, arbitrary: fc.constant(0) }, { weight: 4, arbitrary: fc.nat(7) }) };
+const range = { from: fc.integer({ min: -6, max: 2 }), days: fc.integer({ min: 1, max: 6 }) };
+const one = <K extends string, S extends Record<string, fc.Arbitrary<unknown>>>(k: K, more: S) => fc.record({ k: fc.constant(k), ...more });
+const acts = [
+	{ weight: 10, arbitrary: one('done', { ...on, level: fc.constantFrom(null, null, 'minimum' as const, 'target' as const) }) },
+	{ weight: 4, arbitrary: one('skip', on) },
+	{ weight: 5, arbitrary: one('undo', { ...on, clear: fc.boolean() }) },
+	{ weight: 5, arbitrary: one('value', { h: fc.constant('water' as const), ago: on.ago, n: fc.integer({ min: 0, max: 4 }), mode: fc.constantFrom('add' as const, 'set' as const) }) },
+	{ weight: 2, arbitrary: one('note', { ...on, text: fc.constantFrom('', 'a', 'b') }) },
+	{ weight: 3, arbitrary: one('plus', { by: fc.constantFrom(1 as const, 1 as const, -1 as const) }) },
+	{ weight: 6, arbitrary: one('open', {}) },
+	{ weight: 2, arbitrary: one('schedule', { h: fc.constantFrom('read' as const, 'run' as const, 'morning' as const, 'floss' as const), to: fc.constantFrom('daily' as const, 'other day' as const, 'twice a week' as const, 'weekend' as const) }) },
+	{ weight: 2, arbitrary: one('targets', { min: fc.constantFrom(null, 1, 2), target: fc.integer({ min: 2, max: 4 }) }) },
+	{ weight: 1, arbitrary: one('levels', { on: fc.boolean() }) },
+	{ weight: 1, arbitrary: one('delete', { h: fc.constantFrom('read' as const, 'floss' as const, 'morning' as const, 'meditate' as const, 'health' as const) }) },
+	{ weight: 1, arbitrary: one('minimum counts', { h: fc.constantFrom('water' as const, 'health' as const), on: fc.boolean() }) },
+	{ weight: 1, arbitrary: one('unlogged', { h: fc.constantFrom(...own), rule: fc.constantFrom('missed' as const, 'ignore' as const) }) },
+	{ weight: 1, arbitrary: one('rule', { h: fc.constantFrom('health' as const, 'morning' as const), target: fc.constantFrom(null, 1), minimum: fc.constantFrom(null, 1) }) },
+	{ weight: 2, arbitrary: one('move', { h: fc.constantFrom('water' as const, 'read' as const, 'run' as const, 'lift' as const, 'floss' as const), into: fc.constantFrom(null, 'health' as const, 'morning' as const), applies: fc.constantFrom('today' as const, 'past' as const) }) },
+	{ weight: 2, arbitrary: one('pause', { h: fc.constantFrom(null, ...own), ...range }) },
+	{ weight: 1, arbitrary: one('change pause', { n: fc.nat(3), ...range }) },
+	{ weight: 1, arbitrary: one('end pause', { n: fc.nat(3) }) }
+];
+const between = [
+	{ weight: 9, arbitrary: one('publish', {}) },
+	{ weight: 9, arbitrary: one('pull', {}) },
+	{ weight: 5, arbitrary: one('deliver', { n: fc.nat(20) }) },
+	{ weight: 5, arbitrary: one('pass', { hours: fc.constantFrom(1, 14, 24, 48) }) }
+];
+/** One step on one of `size` devices; `only` leaves out what is not in it. */
+export const appOp = (size: number): fc.Arbitrary<AppOp> => fc.tuple(fc.nat(size - 1), fc.oneof(...acts, ...between)).map(([r, op]) => ({ r, ...op }) as AppOp);
+/**
+ * The same without a second device, less what the app itself settles by the order it happened in, and sync by what is
+ * there: a routine that ignores the days nobody logged has a day in the app only where Today was open then; a log that
+ * falls short is a miss on a day that was paused later, and skipped on one paused before.
+ */
+export const soloOp = fc
+	.oneof(...acts, between[3])
+	.map((op) => ({ r: 0, ...op }) as AppOp)
+	.filter((op) => !(op.k === 'unlogged' && op.h === 'morning') && !op.k.endsWith('pause'));
+
+/** Opening Today, as its page does. */
+export const open = (a: AppCopy) =>
+	a.as(() => {
+		const today = a.today();
+		settleAll(ACCOUNT, today);
+		return loadToday(ACCOUNT, today);
+	});
+
+const plan = (to: Extract<Act, { k: 'schedule' }>['to'], variantId: string, start: string): ScheduleForm => {
+	if (to === 'daily') return { kind: 'interval', every: 1, start, variantId };
+	if (to === 'other day') return { kind: 'interval', every: 2, start, variantId };
+	if (to === 'twice a week') return { kind: 'frequency', times: 2, period: 'week', variantId };
+	return { kind: 'weekly', days: { 6: variantId, 0: variantId } };
+};
+
+export function act(a: AppCopy, op: Act) {
+	const today = a.today();
+	const day = (d: number) => addDays(today, -d);
+	const id = (h: HabitName) => a.world.habits[h];
+	const edit = (h: HabitName, change: (f: NonNullable<ReturnType<typeof getHabitForm>>) => object) => {
+		const f = getHabitForm(ACCOUNT, id(h));
+		if (!f) return;
+		saveHabit(ACCOUNT, id(h), { ...f, ...change(f) }, today);
+	};
+	const pauses = () => db.select().from(pause).orderBy(asc(pause.start), asc(pause.id)).all();
+	const run = () => {
+		switch (op.k) {
+			case 'done':
+				return logDone(a.actor, { habit: id(op.h), date: day(op.ago), level: op.level, extra: true });
+			case 'skip':
+				return logSkip(a.actor, { habit: id(op.h), date: day(op.ago), extra: true });
+			case 'undo':
+				return logUndo(a.actor, { habit: id(op.h), date: day(op.ago), clear: op.clear });
+			case 'value':
+				return logValue(a.actor, { habit: id(op.h), date: day(op.ago), value: op.n, mode: op.mode, extra: true });
+			case 'note':
+				return writeLogNote(a.actor, { habit: id(op.h), date: day(op.ago), text: op.text, extra: true });
+			case 'plus': {
+				const occ = db.select().from(occurrence).where(and(eq(occurrence.habitId, id('water')), eq(occurrence.date, today))).get();
+				return occ && plusOcc(a.actor, occ, op.by);
+			}
+			case 'open':
+				return open(a);
+			case 'schedule':
+				return edit(op.h, () => ({ schedule: plan(op.to, db.select({ id: variant.id }).from(variant).where(eq(variant.habitId, id(op.h))).orderBy(asc(variant.sortOrder)).get()!.id, today) }));
+			case 'targets':
+				return edit('water', (f) => ({ variants: f.variants.map((v) => ({ ...v, slots: v.slots.map((s) => ({ ...s, targets: { [a.world.glasses]: op.target }, minTargets: op.min === null ? {} : { [a.world.glasses]: op.min } })) })) }));
+			case 'levels':
+				return edit('water', (f) => ({ levels: { ...f.levels, enabled: op.on } }));
+			case 'delete':
+				return deleteHabit(ACCOUNT, id(op.h));
+			case 'minimum counts':
+				return edit(op.h, () => ({ minimumCounts: op.on }));
+			case 'unlogged':
+				return edit(op.h, () => ({ unlogged: op.rule }));
+			case 'rule':
+				return edit(op.h, (f) => ({ schedule: op.h === 'health' ? { kind: 'group', target: op.target, minimum: op.minimum } : { ...f.schedule, rollup: { target: op.target, minimum: op.minimum } } }));
+			case 'move':
+				return moveHabit(ACCOUNT, id(op.h), op.into && id(op.into), today, op.applies);
+			case 'pause':
+				// A page only offers the habits there are.
+				if (op.h && !getHabitForm(ACCOUNT, id(op.h))) return;
+				return addPause(ACCOUNT, op.h && id(op.h), addDays(today, op.from), addDays(today, op.from + op.days), null, today);
+			case 'change pause': {
+				const p = pauses()[op.n];
+				return p && changePause(ACCOUNT, p.id, addDays(today, op.from), addDays(today, op.from + op.days), null, today);
+			}
+			case 'end pause': {
+				const p = pauses()[op.n];
+				return p && removePause(ACCOUNT, p.id, today);
+			}
+		}
+	};
+	a.as(() => {
+		try {
+			run();
+		} catch (e) {
+			// The app says no to some of these, as it would to a person.
+			if (!(e instanceof ActionError || e instanceof PastEditError)) throw e;
+		}
+	});
+}

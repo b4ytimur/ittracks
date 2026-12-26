@@ -37,6 +37,7 @@ function check(tables: Tables, c: Change, older: boolean): Table {
 			const known = (x: unknown) => isObject(x) && Object.entries(x).every(([k, v]) => t.folded!.cols.includes(k) && isValue(v));
 			if (value !== null && !(Array.isArray(value) && value.every(known))) bad(`${cell} isn't a list of rows`);
 		} else if (cell.startsWith('$')) {
+			if (value === null && t.spec.starts) continue;
 			if (!isObject(value) || !Object.entries(value).every(([k, v]) => cols.includes(k) && isValue(v))) bad(`${cell} isn't its columns`);
 		} else if (!isValue(value)) bad(`${cell} isn't a value`);
 	}

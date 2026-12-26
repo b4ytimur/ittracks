@@ -5,7 +5,7 @@ import { TUNING } from '#lib/sync/types.ts';
 import { occurrenceIdOf } from '../../ids';
 import { drop, find, putBack } from './any-row';
 import { openGroup } from './group';
-import { problems, registers } from './look';
+import { problems, registers, restate } from './look';
 import { act, type Hands, type Op } from './ops';
 import { ACCOUNT, DATES, HABITS, TASKS, type Replica } from './replica';
 import { readSettings } from './settings';
@@ -93,6 +93,50 @@ describe('two devices log one day', () => {
 		on(b, { k: 'clear', h: 0, d: 0, how: 'empty' });
 		await meet();
 		expect(dayOf(a, HABITS[0], DATES[0])?.finished_at ?? null).toBe(null);
+	});
+});
+
+describe('the app judges a day', () => {
+	const [h, d] = [1, 1];
+	const day = (r: Replica) => dayOf(r, HABITS[h], DATES[d]);
+	const short = { status: 'missed', finished_at: null, level: null } as const;
+
+	it('and sends none of it', async () => {
+		on(a, { k: 'judge', h, d, how: { status: 'done', finished_at: 5, level: 'minimum' } }, { k: 'judge', h, d: 0, how: null });
+		on(a, { k: 'judge', h: 0, d: 0, how: short }, { k: 'judge', h: 0, d: 0, how: { extra: 1 } });
+		expect(await a.engine.publish()).toBe(0);
+		expect(problems(a)).toEqual([]);
+	});
+	it('and still knows what a person said about it', async () => {
+		on(a, { k: 'log', h, d, sets: [3], note: null });
+		on(a, { k: 'judge', h, d, how: short });
+		await meet();
+		expect(day(a)!.status).toBe('missed');
+		expect(day(b)).toMatchObject({ status: 'done', finished_at: expect.any(Number) });
+		restate(a);
+		expect(day(a)).toEqual(day(b));
+	});
+	it('missed, and a person who opens it again says that it is not done', async () => {
+		on(a, { k: 'log', h, d, sets: [3], note: null });
+		on(a, { k: 'judge', h, d, how: { status: 'missed' } });
+		await meet();
+		on(a, { k: 'clear', h, d, how: 'empty' });
+		await meet();
+		for (const r of [a, b]) expect(day(r)).toMatchObject({ status: 'due', finished_at: null });
+	});
+	it('away, and has its note back when someone logs it', async () => {
+		on(a, { k: 'note', h, d, note: 1 }, { k: 'judge', h, d, how: null });
+		await meet();
+		expect([day(a), day(b)!.notes]).toEqual([undefined, 'felt 1']);
+		on(b, { k: 'skip', h, d });
+		await meet();
+		expect(day(a)).toMatchObject({ status: 'skipped', notes: 'felt 1' });
+	});
+	it('and a skip on one device ends a Done on the other, when it came later', async () => {
+		on(a, { k: 'log', h, d, sets: [], note: null });
+		on(b, { k: 'skip', h, d });
+		await meet();
+		for (const r of [a, b]) expect(day(r)).toMatchObject({ status: 'skipped', finished_at: null });
 	});
 });
 

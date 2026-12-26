@@ -1,5 +1,6 @@
 // What a test compares: everything the engine knows of a database, what the app sees in it, and what
 // must hold in any database at any moment.
+import { randomUUID } from 'node:crypto';
 import { canon, same } from '#lib/sync/canon.ts';
 import { EPOCH } from '#lib/sync/hlc.ts';
 import { BACK, createRows, DEL, FINAL, INS } from '#lib/sync/rows.ts';
@@ -34,12 +35,20 @@ export function registers(r: Replica): string[] {
 export function seen(r: Replica): string[] {
 	const all = (sql: string) => r.sqlite.prepare(sql).all().map(canon);
 	const rows = [...TABLES.values()].filter((t) => t.spec.existence !== 'derived').flatMap((t) => all(`SELECT '${t.name}' AS "table", ${t.cols.map((c) => `"${c}"`).join(', ') || '1'} FROM "${t.name}" ORDER BY ${t.spec.key.join(', ') || '1'}`));
-	const days = all(`SELECT o.id, o.habit_id, o.date, o.finished_at, o.notes, o.level, o.goals, o.kept, o.picks, o.variant_id, o.extra,
+	const days = all(`SELECT o.id, o.habit_id, o.date, CASE o.status WHEN 'missed' THEN 'due' ELSE o.status END AS status, o.finished_at, o.notes, o.level, o.goals, o.kept, o.picks, o.variant_id, o.extra,
 		(SELECT json_group_array(json_array(e.path, e.task_id, e."values", e.sort_order)) FROM (SELECT * FROM entry WHERE occurrence_id = o.id ORDER BY path, sort_order, task_id, "values") e) AS entries
-		FROM occurrence o WHERE o.finished_at IS NOT NULL OR o.notes IS NOT NULL OR o.level IS NOT NULL OR o.goals IS NOT NULL OR o.kept IS NOT NULL OR EXISTS (SELECT 1 FROM entry WHERE occurrence_id = o.id) ORDER BY o.id`);
+		FROM occurrence o WHERE o.status IN ('done', 'skipped') OR o.finished_at IS NOT NULL OR o.notes IS NOT NULL OR o.level IS NOT NULL OR o.goals IS NOT NULL OR o.kept IS NOT NULL OR EXISTS (SELECT 1 FROM entry WHERE occurrence_id = o.id) ORDER BY o.id`);
 	// Settings without those that stay on a device, and without what was only assumed and written out.
 	const settings = [...TABLES.values()].filter((t) => t.doc).flatMap((t) => (r.sqlite.prepare(`SELECT ${t.cols.join(', ')} FROM ${t.name}`).all() as Record<string, SqlValue>[]).map((x) => canon(toCells(t, x, []))));
 	return [...rows, ...days, ...settings];
+}
+
+/** Puts every day back to what people said about it, as the app does before it judges a habit's days again. */
+export function restate(r: Replica) {
+	const rows = createRows(r.db, TABLES, ACCOUNT, () => randomUUID());
+	r.capture.uncaptured(() => {
+		for (const { id } of r.db.all<{ id: string }>('SELECT id FROM habit ORDER BY id')) rows.restate({ table: 'occurrence', col: 'habit_id', id, only: () => true });
+	});
 }
 
 /** What is wrong with a database, if anything. Holds after every step, not only at the end. */
@@ -60,7 +69,6 @@ export function problems(r: Replica): string[] {
 		const row = rows.get(TABLES.get(tbl)!, JSON.parse(pk) as SqlValue[]);
 		const { existence, trash } = row.t.spec;
 		const v = rows.values(row);
-		const did = said(row.t, v);
 		const waits = r.db.all<{ cell: string; ref: string }>('SELECT cell, ref FROM sync_wait WHERE tbl = ? AND pk = ?', [tbl, pk]);
 		if (row.live && row.t.doc) {
 			const there = toCells(row.t, rows.physical(row)!.row, []);
@@ -70,7 +78,8 @@ export function problems(r: Replica): string[] {
 		if (row.live) {
 			for (const cell of row.shadow.keys()) {
 				const of = waits.filter((w) => w.cell === cell);
-				if (of.some((w) => there(w.ref)) || (!of.length && (did || existence !== 'derived'))) out.push(`${row.ref} ${cell} waits for nothing`);
+				// On a row each device works out itself, what a person said can wait for nothing: the app judged it otherwise.
+				if (of.some((w) => there(w.ref)) || (!of.length && existence !== 'derived')) out.push(`${row.ref} ${cell} waits for nothing`);
 			}
 			continue;
 		}
@@ -79,7 +88,9 @@ export function problems(r: Replica): string[] {
 		const put = existence === 'last-wins' ? newest : ins > back ? ins : back;
 		const until = trash ? v[trash] : null;
 		const letGo = final !== '' && typeof until === 'number' && until * 1000 <= parseInt(final.slice(0, 12), 16);
-		const alive = existence === 'derived' ? did : ins !== '' && put > del && !letGo;
+		// The app may take out a day a person said something about.
+		if (existence === 'derived') continue;
+		const alive = ins !== '' && put > del && !letGo;
 		if (alive && waits.every((w) => there(w.ref))) out.push(`${row.ref} should be in its table`);
 	}
 	const orphan = r.db.all("SELECT * FROM sync_wait w WHERE NOT EXISTS (SELECT 1 FROM sync_shadow s WHERE s.tbl = w.tbl AND s.pk = w.pk AND s.cell = w.cell)");

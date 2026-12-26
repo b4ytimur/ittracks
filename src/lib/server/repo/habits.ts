@@ -14,7 +14,7 @@ import { makesLoop } from '#lib/engine/stack.ts';
 import { keepEarlier, sameSchedule, scheduleOn, scheduleStartBy, startMovedBack, type EarlierSchedule } from '#lib/engine/unlogged.ts';
 import { isFollow, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { fitFollow, plansWithout, standaloneSchedule } from '#lib/engine/follow.ts';
-import { keepParent, makesCycle, parentOn, type EarlierParent } from '#lib/engine/tree.ts';
+import { keepParent, makesCycle, parentOn, parentsEver, type EarlierParent } from '#lib/engine/tree.ts';
 import { keepValue, type EarlierArea } from '#lib/engine/dated.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { addDays } from '#lib/engine/dates.ts';
@@ -22,6 +22,7 @@ import { startFrom } from '../backfill';
 import { followPlan, keepGoals, keepSlots, rejudge, type LogsFollow } from '../progress';
 import type { StreakRule } from '#lib/engine/streak.ts';
 import { checkHabit, checkHabitPast, removedTriggers, type HabitCheck, type HabitCtx } from '#lib/rules/habit.ts';
+import { keepRoutineDays } from '../rollup';
 import { feelingsUsed, habitLogged, PastEditError } from '../history';
 import { activeOptions, mergeOptions } from '#lib/options.ts';
 import { mapSchedule } from '#lib/template.ts';
@@ -545,6 +546,7 @@ export function saveHabit(
 			const turn = routineTurnFor(accountId, id, values, today, tx);
 			const earlierAreas = areasAfter(owned, values, opts.areaApplies ?? 'today', today);
 			tx.update(habit).set({ ...values, ...sched, ...settled, earlierParents, earlierAreas }).where(eq(habit.id, id)).run();
+			if (owned.parentId !== values.parentId) keepRoutineDays(tx, parentsEver(owned.parentId, owned.earlierParents));
 			if (turn) turnRoutine(tx, turn, today);
 			// The rule for what counts changed: past logs are judged again by it.
 			judgeAgain = owned.minimumCounts !== values.minimumCounts || !!owned.levels?.enabled !== !!values.levels?.enabled;
@@ -642,6 +644,7 @@ export function deleteHabit(accountId: string, id: string) {
 		tx.delete(habit)
 			.where(and(eq(habit.id, id), eq(habit.accountId, accountId)))
 			.run();
+		keepRoutineDays(tx, parentsEver(own.parentId, own.earlierParents));
 	});
 }
 

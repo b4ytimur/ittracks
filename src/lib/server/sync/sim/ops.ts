@@ -24,6 +24,9 @@ export type Op = At &
 		| { k: 'note'; h: number; d: number; note: number | null }
 		/** Clears a day, by emptying it or by taking its row out. */
 		| { k: 'clear'; h: number; d: number; how: 'empty' | 'remove' }
+		| { k: 'skip'; h: number; d: number }
+		/** The app judges a day, or makes or takes out its row: nobody said anything. */
+		| { k: 'judge'; h: number; d: number; how: (typeof JUDGED)[number] }
 		/** Today is opened: the day's row is worked out if there is none. */
 		| { k: 'look'; h: number; d: number }
 		| { k: 'dayNote'; d: number; text: number | null }
@@ -45,6 +48,9 @@ export type Op = At &
 		| { k: 'skew'; ms: number }
 	);
 
+/** What the app may make of a day by itself, as columns; null takes the row out. */
+const JUDGED = [{ status: 'missed' }, { status: 'missed', finished_at: null, level: null }, { status: 'done' }, { status: 'done', finished_at: 5, level: 'minimum' }, { status: 'skipped', finished_at: null }, { extra: 1 }, { extra: 0 }, { picks: '{"slot":"judged"}' }, null] as const;
+
 const small = fc.nat({ max: 9 });
 const day = fc.nat({ max: DATES.length - 1 });
 const maybe = <T>(a: fc.Arbitrary<T>) => fc.option(a, { nil: null });
@@ -62,6 +68,8 @@ const kinds = [
 	[2, fc.record({ k: fc.constant('note' as const), h: small, d: day, note: maybe(small) })],
 	[3, fc.record({ k: fc.constant('clear' as const), h: small, d: day, how: fc.constantFrom('empty' as const, 'remove' as const) })],
 	[2, fc.record({ k: fc.constant('look' as const), h: small, d: day })],
+	[2, fc.record({ k: fc.constant('skip' as const), h: small, d: day })],
+	[8, fc.record({ k: fc.constant('judge' as const), h: small, d: day, how: fc.constantFrom(...JUDGED) })],
 	[4, fc.record({ k: fc.constant('dayNote' as const), d: day, text: maybe(small) })],
 	[8, fc.record({ k: fc.constant('publish' as const) })],
 	[8, fc.record({ k: fc.constant('pull' as const) })],
@@ -123,6 +131,7 @@ export function speaksOf(op: Op, hands: Hands): string[] {
 			return op.days ? ['habit', 'occurrence'] : ['habit'];
 		case 'log':
 		case 'note':
+		case 'skip':
 		case 'clear':
 			return ['occurrence'];
 		case 'dayNote':
@@ -234,6 +243,13 @@ export function act(r: Replica, op: Op, hands: Hands) {
 			run('DELETE FROM habit WHERE id = ?', h);
 		}
 		if (op.k === 'look') dayOf(h, DATES[op.d]);
+		if (op.k === 'judge')
+			r.capture.workedOut(() => {
+				const id = occurrenceIdOf(h, DATES[op.d]);
+				if (op.how === null) run('DELETE FROM occurrence WHERE id = ?', id);
+				else run(`UPDATE occurrence SET ${Object.keys(op.how).map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...Object.values(op.how), dayOf(h, DATES[op.d]));
+			});
+		if (op.k === 'skip') run("UPDATE occurrence SET status = 'skipped', finished_at = NULL, level = NULL WHERE id = ?", dayOf(h, DATES[op.d]));
 		if (op.k === 'note') run('UPDATE occurrence SET notes = ? WHERE id = ?', op.note === null ? null : `felt ${op.note}`, dayOf(h, DATES[op.d]));
 		if (op.k === 'log') {
 			const id = dayOf(h, DATES[op.d]);

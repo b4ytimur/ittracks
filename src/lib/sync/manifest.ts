@@ -44,6 +44,10 @@ export interface RowsSpec {
 	facts?: string[];
 	/** Worked out from the rest on each device, with what a new row starts with where the database has no default. */
 	derived?: Record<string, string | number | null>;
+	/** What a column in a group holds while nobody has said anything. A group with only such values says nothing. */
+	starts?: Record<string, string | number>;
+	/** Values the app works out in a column that also holds what a person said, and the value each one stands for. */
+	judged?: Record<string, Record<string, string>>;
 	/** Kept to this device, and why. */
 	local?: Record<string, string>;
 	parents?: Parent[];
@@ -246,11 +250,15 @@ export const MANIFEST: SyncManifest = {
 		// Worked out from the habit and the date (server/ids.ts), so every device gives a day one id.
 		key: ['id'],
 		ident: ['habit_id', 'date'],
-		facts: ['finished_at', 'notes', 'level', 'goals', 'kept', '$entries'],
+		facts: ['$did', 'notes', 'goals', 'kept', '$entries'],
 		// The plan a day was logged against goes with what was logged.
-		cells: ['finished_at', 'notes', 'level', 'goals', 'kept', 'variant_id', 'picks', 'extra'],
-		// A skip is only a status today. It gets a cell of its own before days sync for real.
-		derived: { status: 'due', rollup: null },
+		cells: ['notes', 'goals', 'kept', 'variant_id', 'picks', 'extra'],
+		// Done, skipped or neither, when and at which level: what a person said. The app judges the day from it
+		// and writes that in the same columns, in writes of its own (Capture.workedOut), which say nothing.
+		groups: { $did: ['status', 'finished_at', 'level'] },
+		starts: { status: 'due' },
+		judged: { status: { missed: 'due' } },
+		derived: { rollup: null },
 		parents: [inHabit, { col: 'variant_id', table: 'variant', onDelete: 'set null' }]
 	},
 	entry: {

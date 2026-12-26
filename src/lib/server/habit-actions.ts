@@ -6,7 +6,9 @@ import { habit } from './db/schema';
 import { ownedHabit } from './owned';
 import { checkLinks, getHabitForm, parentsAfter, reachBack, setHabitArchived, type ScheduleApplies } from './repo/habits';
 import { settle, syncTree, unarchived, userToday } from './today';
+import { keepRoutineDays } from './rollup';
 import { withSnapshot } from './snapshot';
+import { parentsEver } from '#lib/engine/tree.ts';
 import { name as habitName, type ScheduleForm } from '#lib/forms.ts';
 
 /** Archive a habit. Its misses up to today are counted first: days in the archive are not. */
@@ -65,6 +67,7 @@ export function moveHabit(
 			.set({ parentId, earlierParents: applies === 'past' ? null : parentsAfter(before, { parentId, schedule: f.schedule }, applies, today) })
 			.where(and(eq(habit.id, id), eq(habit.accountId, accountId)))
 			.run();
+		keepRoutineDays(db, parentsEver(before.parentId, before.earlierParents));
 		return applies === 'past' && parentId ? reachBack(accountId, parentId, before.startDate) : null;
 	};
 	if (applies === 'today') return move(), { parentId };
