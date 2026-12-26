@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Held } from '#lib/sync/types.ts';
 import { startRounds, type Pace } from './rounds';
 
-const pace: Pace = { send: 1_000, take: 15_000, quit: 2_000 };
+const pace: Pace = { send: 1_000, take: 15_000, tidy: 60_000, quit: 2_000 };
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 /** An engine that says what it was asked for. */
@@ -16,6 +16,7 @@ function fake() {
 		until: null as Promise<void> | null,
 		error: null as Error | null,
 		held: [] as Held[],
+		stuck: null as string | null,
 		at: async (what: string) => {
 			calls.push(what);
 			await f.until;
@@ -23,7 +24,7 @@ function fake() {
 		},
 		engine: {
 			publish: async () => (await f.at('publish'), (f.waits = false), 0),
-			pull: async () => (await f.at('pull'), { held: f.held })
+			pull: async () => (await f.at('pull'), { held: f.held, stuck: f.stuck })
 		},
 		asked: () => calls.splice(0)
 	};
@@ -124,4 +125,39 @@ it('sends what is left as the app quits, and waits only so long for it', async (
 	expect(over).toBe(false);
 	await pass(200);
 	expect(over).toBe(true);
+});
+
+it('removes old files now and then where that is asked of it, and goes on when it can’t', async () => {
+	const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+	const f = fake();
+	let fails = false;
+	const tidy = async () => {
+		f.calls.push('tidy');
+		if (fails) throw new Error('read-only');
+	};
+	const r = startRounds({ engine: { ...f.engine, tidy }, waiting: () => f.waits, pace });
+	await pass(0);
+	expect(f.asked()).toEqual(['pull', 'publish', 'tidy']);
+	await pass(59_000);
+	expect(f.asked()).not.toContain('tidy');
+	fails = true;
+	await pass(1_000);
+	expect(f.asked()).toEqual(['pull', 'publish', 'tidy']);
+	expect(r.state()).toMatchObject({ error: null });
+	await r.stop();
+	said.mockRestore();
+});
+
+it('says why it can’t go on when it has to start over and can’t', async () => {
+	const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+	const f = fake();
+	f.stuck = 'newer';
+	const r = startRounds({ engine: f.engine, waiting: () => f.waits, pace });
+	await pass(0);
+	expect(r.state()).toMatchObject({ at: null, why: 'newer' });
+	f.stuck = null;
+	await r.now();
+	expect(r.state()).toMatchObject({ why: null });
+	await r.stop();
+	said.mockRestore();
 });

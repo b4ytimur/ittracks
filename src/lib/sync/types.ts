@@ -109,12 +109,16 @@ export interface Codec {
 	open(header: Uint8Array, body: Uint8Array, maxBytes: number): Promise<Uint8Array>;
 }
 
-/** A segment: the changes one device published together. */
-export interface Segment {
-	kind: 'segment';
+/** Which segment: what its name says. */
+export interface Which {
 	device: string;
 	seq: number;
 	hash8: string;
+}
+
+/** A segment: the changes one device published together. */
+export interface Segment extends Which {
+	kind: 'segment';
 	/** The writer's newest migration. */
 	schema: number;
 	hlcTo: Hlc;
@@ -122,11 +126,8 @@ export interface Segment {
 }
 
 /** A file that can't be applied yet, and why. It is tried again at every pull. */
-export interface Held {
+export interface Held extends Which {
 	kind: 'held';
-	device: string;
-	seq: number;
-	hash8: string;
 	/** unavailable: not here yet. damaged: not what was written, or not what the database takes. newer: from a newer ittracks. future: stamped ahead of this clock. */
 	why: 'unavailable' | 'damaged' | 'newer' | 'future';
 	/** What the database said, when it wouldn't take it. */
@@ -140,6 +141,8 @@ export interface Snapshot {
 	/** The writer's clock then: no change in it is later. */
 	hlcTo: Hlc;
 	bytes: Uint8Array;
+	/** The segments it is made of. */
+	files: Which[];
 }
 
 /** A version of the app, by its newest migration, and the oldest one that can use what it sends. */
@@ -155,14 +158,23 @@ export interface SyncLog {
 	put(name: string, bytes: Uint8Array): Promise<void>;
 	/** Whether bytes are the file of this group that the name says, whole. Not whether this version can read it. */
 	check(name: FileName, bytes: Uint8Array): Promise<boolean>;
-	/** The segments there are under one device's id, whether they can be read or not. */
-	of(device: string): Promise<{ device: string; seq: number; hash8: string }[]>;
+	/** The segments there are, under one device's id or all of them, whether they can be read or not. */
+	of(device?: string): Promise<Which[]>;
 	/** Every segment of devices other than `self` that `applied` doesn't know, by device and seq. A held one never holds up another. `schema`: the reader's. */
 	pull(self: string, schema: number, applied: (device: string, seq: number, hash8: string) => boolean): AsyncIterable<Segment | Held>;
 	/** Puts a snapshot in parts, and last the file that names them, so whoever sees that one can wait for the rest. */
 	putSnapshot(by: { device: string; seq: number }, snapshot: Snapshot): Promise<void>;
-	/** The latest snapshot there is, or why there is none to read. */
-	snapshot(schema: number): Promise<Snapshot | Held['why'] | 'none'>;
+	/**
+	 * The latest snapshot that is enough to start from, or why there is none: what it doesn't have of what any snapshot
+	 * has must still be there as a segment. `name`: of the file that names its parts.
+	 */
+	snapshot(schema: number): Promise<(Snapshot & { name: string }) | Held['why'] | 'none'>;
+	/** Which segments each snapshot is made of, for those that can be read. `but`: the ones to pass over, by name. */
+	snapshots(but: ReadonlySet<string>): Promise<{ name: string; files: Which[] }[]>;
+	/** Removes segments, whoever wrote them. */
+	remove(files: Which[]): Promise<void>;
+	/** Removes every snapshot but this one. */
+	removeSnapshots(but: string): Promise<void>;
 }
 
 export interface SyncTuning {
@@ -173,6 +185,8 @@ export interface SyncTuning {
 		write: { changes: number; plainBytes: number; partBytes: number };
 		read: { changes: number; plainBytes: number; storedBytes: number };
 	};
+	/** For who keeps the store. `after`: how many segments that are in no snapshot make up a new one. `graceMs`: how long the others have to fetch a segment before it goes. */
+	tidy: { after: number; graceMs: number };
 }
 const MiB = 2 ** 20;
 export const TUNING: SyncTuning = {
@@ -180,5 +194,6 @@ export const TUNING: SyncTuning = {
 	limits: {
 		write: { changes: 5_000, plainBytes: 4 * MiB, partBytes: 12 * MiB },
 		read: { changes: 10_000, plainBytes: 64 * MiB, storedBytes: 16 * MiB }
-	}
+	},
+	tidy: { after: 500, graceMs: 30 * 24 * 3_600_000 }
 };

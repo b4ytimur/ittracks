@@ -158,8 +158,8 @@ CREATE TABLE IF NOT EXISTS sync_shadow (tbl TEXT NOT NULL, pk TEXT NOT NULL, cel
 CREATE TABLE IF NOT EXISTS sync_wait (tbl TEXT NOT NULL, pk TEXT NOT NULL, cell TEXT NOT NULL, ref TEXT NOT NULL,
 	PRIMARY KEY (tbl, pk, cell, ref)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS sync_wait_ref ON sync_wait (ref);
--- Every segment in this database, our own among them.
-CREATE TABLE IF NOT EXISTS sync_applied (device TEXT NOT NULL, seq INTEGER NOT NULL, hash8 TEXT NOT NULL,
+-- Every segment in this database, our own among them, and since when.
+CREATE TABLE IF NOT EXISTS sync_applied (device TEXT NOT NULL, seq INTEGER NOT NULL, hash8 TEXT NOT NULL, at INTEGER NOT NULL,
 	PRIMARY KEY (device, seq, hash8)) WITHOUT ROWID;
 -- Changes from a newer version, less what this one could use: merged when the app is updated.
 CREATE TABLE IF NOT EXISTS sync_parked (n INTEGER PRIMARY KEY AUTOINCREMENT, rec TEXT NOT NULL);

@@ -176,7 +176,7 @@ export async function startServer(cfg: ServerConfig, now = new Date()): Promise<
 		setConnection(conn);
 		repair(now);
 		if (cfg.auth.mode === 'local') seedLocalSession(cfg.auth.sessionHash, now);
-		sync = startSync(conn, schema);
+		sync = startSync(conn, schema, cfg.migrationsDir);
 	} catch (e) {
 		setConnection(null);
 		if (conn.sqlite.open) conn.sqlite.close();
@@ -209,7 +209,7 @@ export async function startServer(cfg: ServerConfig, now = new Date()): Promise<
 	}
 	const restart = async () => {
 		await sync?.stop();
-		sync = startSync(conn, schema);
+		sync = startSync(conn, schema, cfg.migrationsDir);
 	};
 	return {
 		schema,
@@ -219,7 +219,7 @@ export async function startServer(cfg: ServerConfig, now = new Date()): Promise<
 		get readCopy() {
 			return sync && ((path: string) => readCopy(path, cfg.migrationsDir));
 		},
-		hub: cfg.syncServer ? createHub({ conn, schema, sync: () => sync, restart }) : null,
+		hub: cfg.syncServer ? createHub({ conn, schema, migrations: cfg.migrationsDir, sync: () => sync, restart }) : null,
 		member: cfg.syncVia.length ? createMember({ conn, schema, migrations: cfg.migrationsDir, sync: () => sync, restart }) : null,
 		stop
 	};

@@ -43,11 +43,13 @@ export type Op = At &
 		| { k: 'trash'; t: 'habit' | 'task'; n: number; on: boolean }
 		| { k: 'sweep' }
 		| { k: 'publish' | 'pull' }
-		| { k: 'crash'; during: 'publish' | 'pull' | 'snapshot'; at: CrashPoint }
+		| { k: 'crash'; during: 'publish' | 'pull' | 'snapshot' | 'tidy'; at: CrashPoint }
 		/** The database file: copied, an older copy put back, or a second device started from one while the first goes on. */
 		| { k: 'backUp' | 'fromBackup' | 'clone' }
 		/** A snapshot goes in the folder; a new device starts from one. */
 		| { k: 'snapshot' | 'newcomer' }
+		/** The device that keeps the store, always the first, removes the old files. */
+		| { k: 'tidy' }
 		/** The app is updated to the newer version, where it runs the one before. */
 		| { k: 'update' }
 		| { k: 'deliver'; n: number; how: 'here' | 'evicted' | 'cut' }

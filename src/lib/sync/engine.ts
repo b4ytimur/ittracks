@@ -1,12 +1,13 @@
 // The sync engine: one database in one group. Out: what was recorded is stamped, sealed into a segment
 // and put in the store. In: each segment of the other devices is merged in one transaction. It keeps
-// nothing in memory between calls, so a crash at any point is made good by the next one.
+// nothing in memory between calls that it couldn't read again, so a crash at any point is made good by the next one.
 import { EPOCH, formatHlc, parseHlc, receive, type ClockState } from './hlc';
 import { Invalid, merge, type Writer } from './kernel';
+import { idOf } from './log';
 import { createRows, type Rows } from './rows';
 import { stamp } from './stamper';
 import { hasCell, q, type Tables } from './tables';
-import { TUNING, type Capture, type Change, type Deriver, type Held, type News, type Segment, type SqlValue, type SyncDb, type SyncLog, type SyncTuning } from './types';
+import { TUNING, type Capture, type Change, type Deriver, type Held, type News, type Segment, type SqlValue, type SyncDb, type SyncLog, type SyncTuning, type Which } from './types';
 
 /** Who this database is in its group. */
 interface Self {
@@ -20,6 +21,10 @@ interface Self {
 export interface PullReport {
 	applied: number;
 	held: Held[];
+	/** It was away for so long that what the others sent is gone, and it started over from a snapshot. */
+	startedOver: boolean;
+	/** Why it has to and can't yet. It is tried again at every pull. */
+	stuck: 'none' | Held['why'] | null;
 }
 
 const readSelf = (db: SyncDb) => JSON.parse(db.all<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'self'")[0].value) as Self;
@@ -41,17 +46,23 @@ export function begin(db: SyncDb, tables: Tables, who: Pick<Self, 'device' | 'gr
  * shared until then, so the caller keeps a copy of it first. Resolves to why nothing could be read, if so: then
  * nothing changed.
  */
-export async function join(p: Pick<EngineParts, 'db' | 'capture' | 'log' | 'schema' | 'clock' | 'tuning'>, who: { device: string; group: string }, put: (bytes: Uint8Array) => void): Promise<'joined' | 'none' | Held['why']> {
-	const got = await p.log.snapshot(p.schema);
+export async function join(p: Pick<EngineParts, 'db' | 'capture' | 'log' | 'schema' | 'clock' | 'tuning'>, who: { device: string; group: string }, put: Put): Promise<'joined' | 'none' | Held['why']> {
+	const got = await startFrom(p);
 	if (typeof got === 'string') return got;
-	const seen = parseHlc(got.hlcTo)!;
-	if (seen.ms - p.clock() > (p.tuning ?? TUNING).maxFutureMs) return 'future';
 	p.db.transaction(() => {
 		p.capture.uncaptured(() => put(got.bytes));
-		saveSelf(p.db, { ...who, clock: receive({ ms: 0, ctr: 0 }, seen, p.clock()), lastSeq: 0, schema: got.schema });
+		saveSelf(p.db, { ...who, clock: receive({ ms: 0, ctr: 0 }, parseHlc(got.hlcTo)!, p.clock()), lastSeq: 0, schema: got.schema });
 		p.db.run('UPDATE sync_ctl SET capture = 1');
 	});
 	return 'joined';
+}
+/** Puts what a snapshot holds in place of what a database shared until then. */
+export type Put = (bytes: Uint8Array) => void;
+
+/** What a device can start from, or why it can't. */
+async function startFrom({ log, schema, clock, tuning = TUNING }: Pick<EngineParts, 'log' | 'schema' | 'clock' | 'tuning'>) {
+	const got = await log.snapshot(schema);
+	return typeof got !== 'string' && parseHlc(got.hlcTo)!.ms - clock() > tuning.maxFutureMs ? 'future' : got;
 }
 
 export interface EngineParts {
@@ -73,6 +84,8 @@ export interface EngineParts {
 	newId?: () => string;
 	/** An id for this device: 32 hex digits. */
 	newDevice?: () => string;
+	/** How a device starts over from a snapshot when it has to: `put` as for `join`, and what to do before that. Without it, it goes on without what is gone. */
+	startOver?: { before?: () => Promise<unknown>; put: Put };
 	tuning?: SyncTuning;
 }
 
@@ -89,7 +102,8 @@ export function createEngine(p: EngineParts) {
 	 */
 	async function ownId() {
 		const { device } = readSelf(db);
-		if ((await log.of(device)).every((f) => isApplied(f.device, f.seq, f.hash8))) return;
+		const mine = [...(await log.of(device)), ...(await inSnapshots()).filter((f) => f.device === device)];
+		if (mine.every((f) => isApplied(f.device, f.seq, f.hash8))) return;
 		db.transaction(() => saveSelf(db, { ...readSelf(db), device: (p.newDevice ?? newDevice)(), lastSeq: 0 }));
 	}
 
@@ -191,16 +205,90 @@ export function createEngine(p: EngineParts) {
 			const at = capture.uncaptured(() => {
 				const self = readSelf(db);
 				settle(self);
-				return next().changes.length ? null : { self, bytes: take() };
+				return next().changes.length ? null : { self, bytes: take(), files: db.all<Which>('SELECT device, seq, hash8 FROM sync_applied ORDER BY device, seq, hash8') };
 			});
 			// Someone edited while the last ones went out.
 			if (!at) continue;
 			const { device, clock, lastSeq } = at.self;
-			return log.putSnapshot({ device, seq: lastSeq }, { schema, hlcTo: formatHlc(clock, device), bytes: at.bytes });
+			return log.putSnapshot({ device, seq: lastSeq }, { schema, hlcTo: formatHlc(clock, device), bytes: at.bytes, files: at.files });
 		}
 	}
 
-	const markApplied = (device: string, seq: number, hash8: string) => db.run('INSERT INTO sync_applied (device, seq, hash8) VALUES (?, ?, ?)', [device, seq, hash8]);
+	/**
+	 * Removes the segments that are in a snapshot, once the others have had `graceMs` to fetch them, and every snapshot
+	 * but the one to start from. A device that was away for longer starts over from that. A new one is put first, of
+	 * what `take` reads, when enough segments are in none.
+	 */
+	async function tidy(take: () => Uint8Array) {
+		const { after, graceMs } = tuning.tidy;
+		const lacks = (s: { files: Which[] }) => {
+			const has = new Set(s.files.map(idOf));
+			return (f: Which) => !has.has(idOf(f));
+		};
+		let from = await log.snapshot(schema);
+		const there = await log.of();
+		if ((typeof from === 'string' ? there : there.filter(lacks(from))).length >= after) {
+			await putSnapshot(take);
+			from = await log.snapshot(schema);
+		}
+		if (typeof from === 'string') return;
+		const notYet = lacks({ files: db.all<Which>('SELECT device, seq, hash8 FROM sync_applied WHERE at <= ?', [p.clock() - graceMs]) });
+		const notInIt = lacks(from);
+		await log.remove(there.filter((f) => !notInIt(f) && !notYet(f)));
+		await log.removeSnapshots(from.name);
+	}
+
+	/** The snapshots that have nothing this device doesn't, by name: they are not read again. */
+	const passed = new Set<string>();
+	/** The segments that some snapshot is made of and this device doesn't have. */
+	async function inSnapshots(): Promise<Which[]> {
+		const out: Which[] = [];
+		for (const { name, files } of await log.snapshots(passed)) {
+			const missing = files.filter((f) => !isApplied(f.device, f.seq, f.hash8));
+			if (missing.length) out.push(...missing);
+			else passed.add(name);
+		}
+		return out;
+	}
+	/** Whether something that was sent never got here and is gone from the store: only a snapshot has it now. */
+	async function isBehind(): Promise<boolean> {
+		const missing = await inSnapshots();
+		if (!missing.length) return false;
+		const there = new Set((await log.of()).map(idOf));
+		return missing.some((f) => !there.has(idOf(f)));
+	}
+
+	/**
+	 * Has a device that is behind go on from a snapshot, once everything done here has been sent. It takes a new id, and
+	 * gets back what it sent like any other device's. Resolves to why it can't, if so: then nothing changed.
+	 */
+	async function startOver({ before, put }: NonNullable<EngineParts['startOver']>): Promise<PullReport['stuck']> {
+		for (;;) {
+			await publish();
+			const got = await startFrom({ ...p, tuning });
+			if (typeof got === 'string') return got;
+			const has = new Set(got.files.map(idOf));
+			const rest: Segment[] = [];
+			for await (const s of log.pull('', schema, (device, seq, hash8) => has.has(idOf({ device, seq, hash8 })))) if (s.kind === 'segment') rest.push(s);
+			await before?.();
+			const done = capture.uncaptured(() => {
+				const self = readSelf(db);
+				settle(self);
+				// Someone edited while the last ones went out.
+				if (next().changes.length) return false;
+				put(got.bytes);
+				saveSelf(db, { ...self, device: (p.newDevice ?? newDevice)(), clock: receive(self.clock, parseHlc(got.hlcTo)!, p.clock()), lastSeq: 0, schema: got.schema });
+				return true;
+			});
+			if (!done) continue;
+			// Right away, so nobody sees it without what they did here last.
+			catchUp();
+			for (const s of rest) tryApply(s);
+			return null;
+		}
+	}
+
+	const markApplied = (device: string, seq: number, hash8: string) => db.run('INSERT INTO sync_applied (device, seq, hash8, at) VALUES (?, ?, ?, ?)', [device, seq, hash8, p.clock()]);
 	const isApplied = (device: string, seq: number, hash8: string) => db.all('SELECT 1 FROM sync_applied WHERE device = ? AND seq = ? AND hash8 = ?', [device, seq, hash8]).length > 0;
 
 	/** Merges changes, inside an uncaptured transaction. This device's own edits are stamped first, so they compete with their own times. */
@@ -220,6 +308,20 @@ export function createEngine(p: EngineParts) {
 			markApplied(s.device, s.seq, s.hash8);
 			saveSelf(db, { ...self, clock: receive(self.clock, parseHlc(s.hlcTo)!, p.clock()) });
 		});
+	}
+
+	/** The same, where it may not be possible yet: then why, and nothing of it is in. */
+	function tryApply(s: Segment): Held | null {
+		const held = (why: Held['why'], cause?: unknown): Held => ({ kind: 'held', device: s.device, seq: s.seq, hash8: s.hash8, why, cause });
+		// A clock from the future is never taken over: it would drag every device's along.
+		if (parseHlc(s.hlcTo)!.ms - p.clock() > tuning.maxFutureMs) return held('future');
+		try {
+			apply(s);
+			return null;
+		} catch (e) {
+			if (!(e instanceof Invalid) && !db.refused(e)) throw e;
+			return held('damaged', e);
+		}
 	}
 
 	/** What waits to be sent was stamped before the update, but goes out as from after it: with every cell there is now. */
@@ -250,28 +352,24 @@ export function createEngine(p: EngineParts) {
 		});
 	}
 
-	async function pull(): Promise<PullReport> {
-		const report: PullReport = { applied: 0, held: [] };
-		catchUp();
-		await ownId();
+	/** Merges what can be. What was held is tried again. */
+	async function mergeAll(): Promise<Pick<PullReport, 'applied' | 'held'>> {
+		const report = { applied: 0, held: [] as Held[] };
 		for await (const s of log.pull(readSelf(db).device, schema, isApplied)) {
-			if (s.kind === 'held') {
-				report.held.push(s);
-				continue;
-			}
-			const held = (why: Held['why'], cause?: unknown) => report.held.push({ kind: 'held', device: s.device, seq: s.seq, hash8: s.hash8, why, cause });
-			// A clock from the future is never taken over: it would drag every device's along.
-			if (parseHlc(s.hlcTo)!.ms - p.clock() > tuning.maxFutureMs) held('future');
-			else
-				try {
-					apply(s);
-					report.applied++;
-				} catch (e) {
-					if (!(e instanceof Invalid) && !db.refused(e)) throw e;
-					held('damaged', e);
-				}
+			const held = s.kind === 'held' ? s : tryApply(s);
+			if (held) report.held.push(held);
+			else report.applied++;
 		}
 		return report;
+	}
+
+	async function pull(): Promise<PullReport> {
+		catchUp();
+		await ownId();
+		const got = await mergeAll();
+		if (!p.startOver || !(await isBehind())) return { ...got, startedOver: false, stuck: null };
+		const stuck = await startOver(p.startOver);
+		return stuck ? { ...got, startedOver: false, stuck } : { ...(await mergeAll()), startedOver: true, stuck };
 	}
 
 	/** One at a time, in the order asked for: a publish and a pull never cross. */
@@ -287,7 +385,9 @@ export function createEngine(p: EngineParts) {
 		/** Merges what the other devices sent. */
 		pull: inTurn(pull),
 		/** Puts a snapshot of what this device shares in the store, for `join`. `take` reads it from the database. */
-		putSnapshot: inTurn(putSnapshot)
+		putSnapshot: inTurn(putSnapshot),
+		/** For the one device that keeps the store: removes what nobody needs any more. `take` as above. */
+		tidy: inTurn(tidy)
 	};
 }
 export type Engine = ReturnType<typeof createEngine>;

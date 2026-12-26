@@ -13,7 +13,7 @@ import { occurrenceIdOf } from '../../ids';
 import { rekeyOccurrences } from '../../rekey';
 import { putSnapshot, takeSnapshot } from '../snapshot';
 import { syncDb } from '../sync-db';
-import { ANY, put } from './any-row';
+import { ANY, put as putRow } from './any-row';
 import { START_SETTINGS } from './settings';
 import { isOld, NEW, OLD, takeBack, type AppVersion } from './versions';
 import { ACCOUNT, DATES, deviceId, GROUP, HABITS, START, TASKS } from './world';
@@ -41,7 +41,7 @@ const made = once(() => {
 	db.insert(schema.occurrence).values({ id: occurrenceIdOf(HABITS[1], DATES[0]), habitId: HABITS[1], date: DATES[0], status: 'missed' }).run();
 	db.insert(schema.dayNote).values({ accountId: ACCOUNT, date: DATES[0], text: 'from before', updatedAt: new Date(START) }).run();
 	db.insert(schema.settings).values({ accountId: ACCOUNT, data: START_SETTINGS }).run();
-	for (const t of ANY) for (const n of [1, 2]) if (!['habit', 'day_note'].includes(t)) put(sqlite, t, `${t}-from-before-${n}`, n);
+	for (const t of ANY) for (const n of [1, 2]) if (!['habit', 'day_note'].includes(t)) putRow(sqlite, t, `${t}-from-before-${n}`, n);
 	sqlite.exec(`CREATE TABLE sim_clock (ms INTEGER NOT NULL); INSERT INTO sim_clock VALUES (${START})`);
 	const out = sqlite.serialize();
 	sqlite.close();
@@ -84,6 +84,8 @@ export interface Replica {
 	image(): Buffer;
 	/** Puts a snapshot in the store. */
 	snapshot(): Promise<void>;
+	/** Removes what nobody needs any more from the store. */
+	tidy(): Promise<void>;
 	/** Starts from the latest snapshot in the store, under this id. */
 	join(device: string): ReturnType<typeof join>;
 	close(): void;
@@ -91,9 +93,9 @@ export interface Replica {
 
 /**
  * `image`: a database that was in the group already, under the id in it. `joins`: one that isn't in it yet. `version`:
- * the one it runs; given, everyone started from the data of the old one.
+ * the one it runs; given, everyone started from the data of the old one. `before`: what happens just before it starts over.
  */
-export function openReplica(i: number, store: BlobStore, now = START, { image, joins, version, ...o }: Partial<Version> & { tuning?: SyncTuning; newDevice?: () => string; image?: Buffer; joins?: boolean; version?: AppVersion } = {}): Replica {
+export function openReplica(i: number, store: BlobStore, now = START, { image, joins, version, before, ...o }: Partial<Version> & { tuning?: SyncTuning; newDevice?: () => string; image?: Buffer; joins?: boolean; version?: AppVersion; before?: () => Promise<void> } = {}): Replica {
 	const sqlite = new Database(image ?? (version ? old().image : made()));
 	sqlite.pragma('foreign_keys = ON');
 	if (version !== OLD && isOld(sqlite)) bringForward(sqlite);
@@ -118,10 +120,16 @@ export function openReplica(i: number, store: BlobStore, now = START, { image, j
 			reach('before file');
 			await store.put(name, bytes);
 			reach('after file');
+		},
+		remove: async (name) => {
+			reach('before file');
+			await store.remove(name);
+			reach('after file');
 		}
 	};
 	const log = createSyncLog({ store: crashing, codec: plainCodec, group: GROUP, tuning: o.tuning });
-	const partsOf = (v: AppVersion) => ({ db, capture: createCapture(db, v.tables, '(SELECT ms FROM sim_clock)'), log, accountId: ACCOUNT, clock: () => clock, ...v, ...o });
+	const put = (bytes: Uint8Array) => putSnapshot(sqlite, r.version.tables, ACCOUNT, bytes, (from) => void (r.version === NEW && isOld(from) && bringForward(from)));
+	const partsOf = (v: AppVersion) => ({ db, capture: createCapture(db, v.tables, '(SELECT ms FROM sim_clock)'), log, accountId: ACCOUNT, clock: () => clock, startOver: { before, put }, ...v, ...o });
 	const parts = partsOf(version ?? NEW);
 	const setClock = (ms: number) => {
 		clock = ms;
@@ -156,7 +164,8 @@ export function openReplica(i: number, store: BlobStore, now = START, { image, j
 		},
 		image: () => sqlite.serialize(),
 		snapshot: () => r.engine.putSnapshot(() => takeSnapshot(sqlite, r.version.tables)),
-		join: (device) => join(partsOf(r.version), { device, group: GROUP }, (bytes) => putSnapshot(sqlite, r.version.tables, ACCOUNT, bytes, (from) => void (r.version === NEW && isOld(from) && bringForward(from)))),
+		tidy: () => r.engine.tidy(() => takeSnapshot(sqlite, r.version.tables)),
+		join: (device) => join(partsOf(r.version), { device, group: GROUP }, put),
 		close: () => sqlite.close()
 	};
 	return r;

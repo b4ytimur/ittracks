@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
+import { eq } from 'drizzle-orm';
 import { createAccount } from '../auth';
 import { copyPath, listCopies } from '../backups';
 import { startServer, type Booted } from '../boot';
@@ -15,7 +16,7 @@ import { appActor } from '../core/actor';
 import { logDone } from '../core/log';
 import { actorForKey, createKey } from '../core/tokens';
 import { connection, db, openDb, setConnection, type Conn } from '../db';
-import { habit, occurrence } from '../db/schema';
+import { account, habit, occurrence } from '../db/schema';
 import { makePasscode, resetPasscode } from '../private-lock';
 import { saveHabit } from '../repo/habits';
 import { secretsBeside } from '../secrets';
@@ -181,6 +182,15 @@ describe('the key of a computer', () => {
 	});
 });
 
+/** Time passes, and the server's app starts again. */
+async function daysLater(days: number) {
+	await onHub(() => hub.server.stop());
+	vi.useFakeTimers({ toFake: ['setInterval', 'Date'], now: Date.now() + days * 24 * 3_600_000 });
+	setConfigForTests(hub.cfg);
+	const server = await startServer(hub.cfg);
+	hub = { ...hub, server, conn: connection() };
+}
+
 /** A computer with something of its own, whose app is off. */
 async function laptop(name = 'laptop') {
 	const cfg = config(name);
@@ -192,12 +202,12 @@ async function laptop(name = 'laptop') {
 	const own = openDb(cfg.dbPath);
 	const on = <T>(run: () => T | Promise<T>) => as(own, cfg, run);
 	vi.stubGlobal('fetch', network());
-	const engine = () => createEngine(partsOf(own, memberOf(own)!.group, configOf(own)!, booted.schema));
+	const engine = () => createEngine(partsOf(own, memberOf(own)!.group, configOf(own)!, booted.schema, './drizzle'));
 	const join = (who = WHO, url = URL_OF) => on(() => joinServer(own, mine, { url, keep: 'theirs', ...who }, booted.schema, cfg.migrationsDir));
 	/** The app there runs for a moment: what waits goes out, and what is new comes in. */
 	const round = () =>
 		on(async () => {
-			const sync = startSync(own, booted.schema)!;
+			const sync = startSync(own, booted.schema, './drizzle')!;
 			await sync.now();
 			const { error } = sync.state();
 			await sync.stop();
@@ -212,7 +222,7 @@ async function laptop(name = 'laptop') {
 		sync: () => sync,
 		restart: async () => {
 			await sync?.stop();
-			sync = startSync(own, booted.schema);
+			sync = startSync(own, booted.schema, './drizzle');
 		}
 	});
 	const connect = (more: Partial<Connect> = {}) => on(() => settings.connect(mine, { url: URL_OF, ...WHO, keep: 'theirs', ...more }));
@@ -294,6 +304,45 @@ describe('a computer signed in at a server', () => {
 			expect([memberOf(pc.own)!.device, (await onHub(computers)).map((c) => c.devices)]).toEqual([device, [[device]]]);
 		} finally {
 			pc.close();
+		}
+	});
+	it('that was away for longer than the server keeps old files gets everything, and nothing done there is lost', async () => {
+		const [pc, other] = [await laptop(), await laptop('other')];
+		try {
+			await pc.join();
+			expect(await pc.round()).toBe(null);
+			await onHub(async () => {
+				logDone(appActor(me), { habit: read });
+				makeHabit(me, 'Walk');
+				await hub.server.sync!.now();
+			});
+			// What the next computer starts from has that too.
+			await other.join();
+			await pc.on(() => makeHabit(pc.mine, 'Made on the way'));
+			const kept = () => readdirSync(join(dir, 'laptop', 'backups'));
+			const [{ device }, before] = [memberOf(pc.own)!, kept()];
+			const segments = () => readdirSync(join(dir, 'hub', 'ittracks-sync', memberOf(hub.conn)!.group, 'changes'), { recursive: true }).filter((n) => String(n).endsWith('.seg')).length;
+			const had = segments();
+			await daysLater(31);
+			await onHub(() => hub.server.sync!.now());
+			expect([had > 0, segments()]).toEqual([true, 0]);
+
+			expect(await pc.round()).toBe(null);
+			await onHub(() => hub.server.sync!.now());
+			const all = ['Made on the way', 'Read', 'Walk'];
+			expect([await pc.on(names), await onHub(names)]).toEqual([all, all]);
+			expect(await pc.on(() => db.select().from(occurrence).where(eq(occurrence.status, 'done')).all())).toHaveLength(1);
+			// It is another device from now on, signed in as before, and keeps a copy of what it had.
+			expect(memberOf(pc.own)!.device).not.toBe(device);
+			expect(kept()).toHaveLength(before.length + 1);
+			expect(await pc.on(() => db.select({ name: account.username }).from(account).all())).toEqual([{ name: 'local' }]);
+			await pc.on(() => makeHabit(pc.mine, 'Later'));
+			expect(await pc.round()).toBe(null);
+			expect(await onHub(names)).toEqual(['Later', ...all]);
+			expect(kept()).toHaveLength(before.length + 1);
+		} finally {
+			pc.close();
+			other.close();
 		}
 	});
 	it('leaves when the server is out of reach too, and can still come back', async () => {

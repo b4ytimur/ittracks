@@ -31,13 +31,14 @@ export interface Hub {
 export interface HubParts {
 	conn: Conn;
 	schema: number;
+	migrations: string;
 	/** What syncs this database now; null while it is in no group. */
 	sync: () => Sync | null;
 	/** Starts that, once the database has come into a group. */
 	restart: () => Promise<void>;
 }
 
-export function createHub({ conn, schema, sync, restart }: HubParts): Hub {
+export function createHub({ conn, schema, migrations, sync, restart }: HubParts): Hub {
 	/** One for the whole server: it is one person's. */
 	const tries = throttle(PASSWORD_TRIES);
 	return {
@@ -60,8 +61,8 @@ export function createHub({ conn, schema, sync, restart }: HubParts): Hub {
 			if (account === 'no-password') return refusal(403, 'no-password');
 			if (!isAlone(conn, account)) return refusal(409, 'many-accounts');
 			if (!memberOf(conn)) {
-				const config: SyncConfig = { account, store: { kind: 'folder', path: join(dirname(conn.sqlite.name), GROUPS) } };
-				createGroup(conn, config, schema);
+				const config: SyncConfig = { account, store: { kind: 'folder', path: join(dirname(conn.sqlite.name), GROUPS) }, keeps: true };
+				createGroup(conn, config, schema, migrations);
 				await restart();
 			}
 			if (device) freeDevice(device);

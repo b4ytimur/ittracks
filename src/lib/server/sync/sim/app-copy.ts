@@ -10,7 +10,7 @@ import { plainCodec } from '#lib/sync/codec.ts';
 import { begin, createEngine, join, type Engine } from '#lib/sync/engine.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
 import { MIN_READER } from '#lib/sync/manifest.ts';
-import type { BlobStore, Capture, Change, Deriver, SyncDb } from '#lib/sync/types.ts';
+import { TUNING, type BlobStore, type Capture, type Change, type Deriver, type SyncDb } from '#lib/sync/types.ts';
 import { appActor, type Actor } from '../../core/actor';
 import { db as current, setConnection, type Conn } from '../../db';
 import * as schema from '../../db/schema';
@@ -121,13 +121,16 @@ export interface AppCopy {
 	setClock(ms: number): void;
 	/** Puts what this device shares in the store, for a new one to start from. */
 	snapshot(): Promise<void>;
-	/** Starts from that. */
+	/** Removes what is in one from the store, for the others to start over from if they don't have it. */
+	tidy(): Promise<void>;
+	/** Starts from the latest one. */
 	join(): ReturnType<typeof join>;
 	close(): void;
 }
 
 /** `file`: kept there, as the app's own database is; else in memory. `joins`: it isn't in the group yet. */
 export function openApp(i: number, store: BlobStore, { file, joins }: { file?: string; joins?: boolean } = {}): AppCopy {
+	let ids = 0;
 	const { bytes, world } = template();
 	if (file) writeFileSync(file, bytes);
 	const sqlite = new Database(file ?? bytes);
@@ -149,15 +152,19 @@ export function openApp(i: number, store: BlobStore, { file, joins }: { file?: s
 	const days = daysDeriver(ACCOUNT, () => userToday(ACCOUNT));
 	const derive: Deriver = { complete: (rows) => as(() => days.complete!(rows)), scope: (news) => as(() => days.scope(news)), run: (scopes) => as(() => days.run(scopes as Parameters<typeof days.run>[0])) };
 	const device = deviceId(i);
-	const parts = { db, capture, tables: TABLES, log: createSyncLog({ store, codec: plainCodec, group: GROUP }), accountId: ACCOUNT, schema: 1, minReader: MIN_READER, clock: Date.now, derive };
+	const put = (bytes: Uint8Array) => putSnapshot(sqlite, TABLES, ACCOUNT, bytes, () => {});
+	const take = () => takeSnapshot(sqlite, TABLES);
+	const rest = { derive, startOver: { put }, newDevice: () => deviceId(1000 * (i + 1) + ids++), tuning: { ...TUNING, tidy: { after: 2, graceMs: 0 } } };
+	const parts = { db, capture, tables: TABLES, log: createSyncLog({ store, codec: plainCodec, group: GROUP }), accountId: ACCOUNT, schema: 1, minReader: MIN_READER, clock: () => Date.now(), ...rest };
 	const engine = createEngine(parts);
 	capture.install();
 	if (!joins) begin(db, TABLES, { device, group: GROUP, schema: parts.schema });
 	return {
 		...{ i, world, sqlite, db, capture, engine, actor: appActor(ACCOUNT), said, as, today },
 		setClock: (ms) => sqlite.prepare('UPDATE sim_clock SET ms = ?').run(ms),
-		snapshot: () => engine.putSnapshot(() => takeSnapshot(sqlite, TABLES)),
-		join: () => join(parts, { device, group: GROUP }, (bytes) => putSnapshot(sqlite, TABLES, ACCOUNT, bytes, () => {})),
+		snapshot: () => engine.putSnapshot(take),
+		tidy: () => engine.tidy(take),
+		join: () => join(parts, { device, group: GROUP }, put),
 		close: () => c.close()
 	};
 }

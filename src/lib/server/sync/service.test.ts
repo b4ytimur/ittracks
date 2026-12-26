@@ -114,8 +114,8 @@ async function pair() {
 	const { schema } = await start(a);
 	const read = makeHabit(person(), 'Read');
 	const conn = connection();
-	const group = createGroup(conn, storeAt(folder), schema);
-	const sync = startSync(conn, schema)!;
+	const group = createGroup(conn, storeAt(folder), schema, './drizzle');
+	const sync = startSync(conn, schema, './drizzle')!;
 	await sync.snapshot();
 	await sync.stop();
 	await start(b);
@@ -135,7 +135,7 @@ describe('a database in no group', () => {
 		const c = computer('a');
 		const { schema } = await start(c);
 		person();
-		createGroup(connection(), storeAt(folder), schema);
+		createGroup(connection(), storeAt(folder), schema, './drizzle');
 		connection().sqlite.exec("DELETE FROM sync_meta WHERE key = 'self'");
 		await start(c);
 		expect(count(SQL_TABLES)).toBe(0);
@@ -145,11 +145,11 @@ describe('a database in no group', () => {
 		const mine = person();
 		const config: SyncConfig = { account: mine, store: { kind: 'folder', path: folder } };
 		const other = person();
-		expect(() => createGroup(connection(), config, schema)).toThrow('one account');
+		expect(() => createGroup(connection(), config, schema, './drizzle')).toThrow('one account');
 		expect(count(SQL_TABLES)).toBe(0);
 		db.delete(account).where(eq(account.id, other)).run();
-		createGroup(connection(), config, schema);
-		expect(() => createGroup(connection(), config, schema)).toThrow('already');
+		createGroup(connection(), config, schema, './drizzle');
+		expect(() => createGroup(connection(), config, schema, './drizzle')).toThrow('already');
 	});
 });
 
@@ -184,10 +184,10 @@ describe('starting a group', () => {
 		db.delete(occurrence).where(and(inArray(occurrence.habitId, ids), gte(occurrence.date, ago(30)), lte(occurrence.date, ago(16)))).run();
 		db.insert(occurrence).values({ id: randomUUID(), habitId: ids[0], date: ago(20), status: 'done', extra: true }).run();
 		const before = days();
-		createGroup(connection(), storeAt(folder), schema);
+		createGroup(connection(), storeAt(folder), schema, './drizzle');
 		expect(days()).toEqual(before);
 		expect(db.select({ away: habit.away }).from(habit).where(inArray(habit.id, [ids[0], always])).orderBy(habit.name).all()).toEqual([{ away: null }, { away: [{ from: ago(30), until: ago(21) }, { from: ago(19), until: ago(16) }] }]);
-		const sync = startSync(connection(), schema)!;
+		const sync = startSync(connection(), schema, './drizzle')!;
 		await sync.snapshot();
 		await sync.stop();
 		countAnew();
@@ -214,8 +214,8 @@ describe('starting a group', () => {
 		backup.tables.settings[0].data.timeZone = 'Pacific/Kiritimati';
 		countAnew();
 		expect(days().length).toBeGreaterThan(before.length);
-		createGroup(connection(), storeAt(folder), schema);
-		const sync = startSync(connection(), schema)!;
+		createGroup(connection(), storeAt(folder), schema, './drizzle');
+		const sync = startSync(connection(), schema, './drizzle')!;
 		importReplace(appActor(mine), backup);
 		keepTimeZone(mine, 'UTC');
 		expect(days()).toEqual(before);

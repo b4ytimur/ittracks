@@ -6,7 +6,7 @@ import { formatHlc } from './hlc';
 import { createSyncLog } from './log';
 import { memoryStore } from './memory-store';
 import { fileName, parseName, type FileName } from './names';
-import { TUNING, type Change, type Held, type Segment, type SyncTuning } from './types';
+import { TUNING, type Change, type Held, type Segment, type SyncTuning, type Which } from './types';
 
 const A = 'a'.repeat(32);
 const B = 'b'.repeat(32);
@@ -103,22 +103,43 @@ describe('a snapshot', () => {
 	const tuning: SyncTuning = { ...TUNING, limits: { ...TUNING.limits, write: { ...TUNING.limits.write, partBytes: 4 } } };
 	const bytes = (s: string) => new TextEncoder().encode(s);
 	const at = (ms: number, device = A) => formatHlc({ ms, ctr: 0 }, device);
-	const keep = (ms: number, what: string, o: { device?: string; schema?: number } = {}) => logOf({ tuning }).putSnapshot({ device: o.device ?? A, seq: 0 }, { schema: o.schema ?? 1, hlcTo: at(ms, o.device), bytes: bytes(what) });
+	const keep = (ms: number, what: string, o: { device?: string; schema?: number; files?: Which[] } = {}) => logOf({ tuning }).putSnapshot({ device: o.device ?? A, seq: 0 }, { schema: o.schema ?? 1, hlcTo: at(ms, o.device), bytes: bytes(what), files: o.files ?? [] });
 	const got = async (schema = 1) => {
 		const s = await logOf().snapshot(schema);
 		return typeof s === 'string' ? s : new TextDecoder().decode(s.bytes);
 	};
 
 	it('comes back whole from its parts, and is no segment', async () => {
-		await keep(10, 'more than one part');
+		const made = [{ device: A, seq: 1, hash8: '0123abcd' }, { device: B, seq: 12, hash8: 'abcd0123' }];
+		await keep(10, 'more than one part', { files: made });
 		expect(files.size).toBe(1 + 5);
-		expect(await logOf().snapshot(1)).toEqual({ schema: 1, hlcTo: at(10), bytes: bytes('more than one part') });
+		expect(await logOf().snapshot(1)).toEqual({ schema: 1, hlcTo: at(10), bytes: bytes('more than one part'), files: made, name: [...files.keys()].at(-1) });
 		expect(await read()).toEqual([]);
 	});
 	it('is the latest of several, by any device', async () => {
 		await keep(20, 'later', { device: B });
 		await keep(10, 'earlier');
 		expect(await got()).toBe('later');
+	});
+	it('is one that has all that is gone, also when a later one lacks some of it', async () => {
+		const name = await send(1, [change(5)]);
+		const { device, seq, hash8 } = parseName(name)!;
+		await keep(10, 'with it', { files: [{ device, seq, hash8 }] });
+		await keep(20, 'without', { device: B });
+		expect(await got()).toBe('without');
+		await logOf().remove([{ device, seq, hash8 }]);
+		expect([files.has(name), await got()]).toEqual([false, 'with it']);
+		files.delete([...files.keys()].find((n) => n.startsWith(`snapshots/${A}`) && n.includes('-0002-'))!);
+		expect(await got()).toBe('unavailable');
+	});
+	it('stays alone when the others are removed, with all of its parts', async () => {
+		await keep(10, 'this one stays');
+		const [only] = await logOf().snapshots(new Set());
+		await keep(20, 'this one goes', { device: B });
+		await keep(30, 'and this too');
+		expect(await logOf().snapshots(new Set([only.name]))).toHaveLength(2);
+		await logOf().removeSnapshots(only.name);
+		expect([files.size, await got()]).toEqual([1 + 4, 'this one stays']);
 	});
 	it('is none while a part is missing or not what was written, unless an earlier one is whole', async () => {
 		expect(await got()).toBe('none');
