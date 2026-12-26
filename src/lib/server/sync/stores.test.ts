@@ -23,7 +23,7 @@ const name = (seq: number, device = A) => fileName({ kind: 'seg', device, seq, h
 const bytes = (...b: number[]) => new Uint8Array(b);
 
 /** Files a server keeps, as each of two devices gets at them. */
-function server(over: Partial<Serving> = {}) {
+function server(over: Partial<Serving> = {}, answered: (answer: Response) => unknown = () => {}) {
 	const store = memoryStore();
 	const asked: Request[] = [];
 	const as = (device: string) =>
@@ -33,7 +33,9 @@ function server(over: Partial<Serving> = {}) {
 			fetch: async (url, init) => {
 				const request = new Request(url as string, { ...init, duplex: 'half' } as RequestInit);
 				asked.push(request);
-				return serveFiles({ store, own: (d) => d === device, check: async () => true, ...over }, request, new URL(request.url).pathname.split('/blobs/')[1] ?? '');
+				const answer = await serveFiles({ store, own: (d) => d === device, check: async () => true, ...over }, request, new URL(request.url).pathname.split('/blobs/')[1] ?? '');
+				await answered(answer);
+				return answer;
 			}
 		});
 	return { store, asked, as };
@@ -127,6 +129,22 @@ describe('a server', () => {
 		expect(await why(as(B).put(name(2), bytes(2)))).toBe('not-yours');
 		expect(await why(as(B).remove(name(1)))).toBe('not-yours');
 		expect(await store.list('')).toEqual([name(1)]);
+	});
+	it('sends the names once, and again only when there are others', async () => {
+		const sent: [number, number][] = [];
+		const { store, as } = server({}, async (answer) => sent.push([answer.status, (await answer.clone().text()).length]));
+		await store.put(name(1), bytes(1));
+		const a = as(A);
+		const first = await a.list('');
+		// A list is the asker's own.
+		first.pop();
+		expect([await a.list(''), await a.list('snapshots/')]).toEqual([[name(1)], []]);
+		await store.put(name(1, B), bytes(1));
+		expect(await a.list('')).toEqual([name(1), name(1, B)]);
+		await store.remove(name(1));
+		expect([await a.list(''), await a.list(''), await as(B).list('')]).toEqual([[name(1, B)], [name(1, B)], [name(1, B)]]);
+		expect(sent.map(([status]) => status)).toEqual([200, 304, 200, 200, 200, 304, 200]);
+		expect(sent.filter(([status]) => status === 304).map(([, size]) => size)).toEqual([0, 0]);
 	});
 	it('takes only a whole file that is what its name says, and says when one came', async () => {
 		let came = 0;

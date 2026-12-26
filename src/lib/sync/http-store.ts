@@ -36,7 +36,7 @@ export interface Server {
 async function askOf({ url, fetch = globalThis.fetch, patience = 60_000 }: Server, path: string, init: RequestInit): Promise<Response | null> {
 	// Sent on to another address, what is asked would go there too: the data, and the key or the password.
 	const answer = await fetch(serverAddress(url) + path, { ...init, redirect: 'error', signal: AbortSignal.timeout(patience) });
-	if (answer.ok) return answer;
+	if (answer.ok || answer.status === 304) return answer;
 	if (answer.status === 404 && init.method === 'GET') return null;
 	const said = (await answer.json().catch(() => null)) as { code?: unknown } | null;
 	throw new Refused(typeof said?.code === 'string' ? said.code : `status ${answer.status}`, answer.status);
@@ -71,12 +71,19 @@ export function httpStore({ key, ...server }: Server & { key: string }): BlobSto
 	serverAddress(server.url);
 	// What says nothing of its kind is taken for a form by the server's framework, and refused.
 	const headers = { ...bearer(key), 'content-type': 'application/octet-stream' };
-	const ask = (method: string, path: string, body?: Uint8Array) => askOf(server, FILES_PATH + path, { method, headers, body: body as Uint8Array<ArrayBuffer> | undefined });
+	const ask = (method: string, path: string, body?: Uint8Array, more?: Record<string, string>) => askOf(server, FILES_PATH + path, { method, headers: { ...headers, ...more }, body: body as Uint8Array<ArrayBuffer> | undefined });
+	/** The last list by each prefix, with the server's tag for it: while nothing is new, only the tag crosses the network. */
+	const lists = new Map<string, { tag: string; names: string[] }>();
 	return {
 		async list(prefix) {
-			const answer = await ask('GET', `?prefix=${encodeURIComponent(prefix)}`);
+			const had = lists.get(prefix);
+			const answer = await ask('GET', `?prefix=${encodeURIComponent(prefix)}`, undefined, had && { 'if-none-match': had.tag });
 			if (!answer) throw new Refused('no-sync', 404);
-			return ((await answer.json()) as { names: string[] }).names;
+			if (answer.status === 304 && had) return [...had.names];
+			const { names } = (await answer.json()) as { names: string[] };
+			const tag = answer.headers.get('etag');
+			if (tag) lists.set(prefix, { tag, names });
+			return [...names];
 		},
 		async get(name) {
 			const answer = await ask('GET', `/${name}`);

@@ -1,6 +1,7 @@
 // Files kept by a server, as it answers for them to one computer. http-store.ts is the half that asks. It
 // looks at names and never at what is in a file, so a server passes on what a newer version wrote.
 import { parseName, type FileName } from './names';
+import { sha256 } from './sha256';
 import { TUNING, type BlobStore } from './types';
 
 export interface Serving {
@@ -41,10 +42,21 @@ async function bodyOf(request: Request, max: number): Promise<Uint8Array | null>
 	return out;
 }
 
+/** The names of the files, or only that they are the ones it has already: a computer asks every few seconds, and mostly nothing is new. */
+async function listOf(store: BlobStore, request: Request): Promise<Response> {
+	const names = (await store.list(new URL(request.url).searchParams.get('prefix') ?? '')).sort();
+	const etag = `"${await sha256(names.join('\n'))}"`;
+	// What passes the answer on may have marked the tag as its own version of it.
+	const same = request.headers.get('if-none-match')?.replace(/^W\//, '') === etag;
+	const answer = same ? new Response(null, { status: 304, headers: { 'cache-control': 'no-store' } }) : say(200, { names });
+	answer.headers.set('etag', etag);
+	return answer;
+}
+
 /** `name`: the file asked for, '' for the list of them. */
 export async function serveFiles({ store, own, check, came, maxBytes = TUNING.limits.read.storedBytes }: Serving, request: Request, name: string): Promise<Response> {
 	const { method } = request;
-	if (!name) return method === 'GET' ? say(200, { names: await store.list(new URL(request.url).searchParams.get('prefix') ?? '') }) : refusal(405, 'method');
+	if (!name) return method === 'GET' ? listOf(store, request) : refusal(405, 'method');
 	// Only names of the grammar get to the store, so none can lead out of it.
 	const file = parseName(name);
 	if (!file) return refusal(400, 'name');
