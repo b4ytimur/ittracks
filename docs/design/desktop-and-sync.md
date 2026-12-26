@@ -69,7 +69,7 @@ interface ServerConfig {                      // the server reads nothing else
   auth: { mode: 'password' } | { mode: 'local'; sessionHash: string };   // passkey later (hosted hub)
   notify: 'host' | 'webpush'; offlineCache: boolean; sync: SyncConfig;
   // …and later keys (reachability, onboarding, secrets, tuning, hub, …)
-}   // messages: server→shell ready | fatal{stage, code} | notify | keepAlive | call (+ progress 2a, holdUpdate 4);
+}   // messages: server→shell ready | fatal{stage, code} | notify | keepAlive | call (+ progress 2a);
     //           shell→server quit{timeoutMs} | reply (+ credential{ref, secret} only with the later safeStorage swap-in, D9)
 ```
 
@@ -306,10 +306,11 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
   - `minReader`: `MIN_READER` beside the manifest, raised only by a breaking migration. A data table beside the journal marks `migrationCompat: 'additive' | 'breaking'` for rollbacks.
 - **Reader ≥ `minReader`:** apply known columns, park unknown tables and columns in a table of their own (`sync_parked`), replay them after the upgrade. Cells are independent registers, so this converges. A new row from another version may lack a cell; it starts there as the database has it, on every device alike.
 - **Reader < `minReader`:** park that device's segments, keep syncing everyone else, and show "Update ittracks to keep syncing with {device}". Nothing is dropped.
-- **Older writers:** no upcasters in v1. Breaking formats ship as expand, then contract: an expand release reads both, writers switch only when every device's status (a hub's included) reports that release, and the Updater's `holdUpdate` holds a contract release while a self-hosted hub is older.
+- **Older writers:** no upcasters in v1. Breaking formats ship as expand, then contract: an expand release reads both, and writers switch only when every device's status reports that release, or the server says it reads it. A server says so with every answer about its files (`READS` in `http-store.ts`: its newest migration), from the first release that syncs on, since later ones will meet servers of that one.
+- **A computer ahead of its server** goes on sending. The server keeps the files, passes them to the others and takes them in once it is updated, and until then the computer says that the server is too old to show them. The Updater doesn't hold such a release back: it can't know what a release it hasn't installed needs, and nothing is lost by installing it.
 - **Data migrations** never fill in a column that syncs (CI): each device would fill it from its own data, and rows from a device that isn't updated yet come without it. The app reads an empty value as what it stands for, or a column says how it is worked out (`derived`). Changing a column group's members is breaking (CI). CI checks that migrate-then-merge equals merge-then-migrate.
 - **Downgrade guard:** refuse a DB whose journal holds migrations the binary lacks (Drizzle 0.45.4 skips silently), take a `pre-update/` `sqlite.backup` snapshot (named in `last.json`) before migrating, where a failed copy aborts the boot, and read `migrationsDir` from config (which fixes export.ts's `schema: 'unknown'`). Pruning keeps the three newest snapshots and never the one `last.json` names; that is safe while synced, because a restored copy forks and everything it published is in the store. The guard is per preset: the `desktop` preset stays strict (a binary refuses any newer DB); the `server` preset (Docker, hub, Cloud) may open a DB whose extra migrations are all `migrationCompat: 'additive'` and at most one release ahead, for Cloud rollbacks and the N−1 CI boot.
-- **Order:** no update order is assumed; expand-then-contract and `holdUpdate` keep mixed versions safe. Sync needs the rekey version (2a).
+- **Order:** no update order is assumed; held files and expand-then-contract keep mixed versions safe. Sync needs the rekey version (2a).
 
 **Why.** Additive releases keep mixed groups syncing; breaking ones stop safely.
 
@@ -601,6 +602,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - A server's address is a store like a folder is (`StoreConfig`). The key is in `secrets.json` beside the database, never in it, so no backup or export holds one.
 - The random histories run over a server too, on a connection that loses, repeats and delays what is asked of it.
 - Old files go (`tidy` in `engine.ts`, once a day on the server, `keeps` in its config). Every tap is a file, some 15,000 a year, and each new one would have every computer fetch a list of all of them, 1 MB by then. Now there are those of the last 30 days, one snapshot, and at most 500 more. A computer that was away for longer sends what was done there, keeps a copy of its database, and starts over from the snapshot under a new id, by itself. In the random histories files go after a second, so devices start over all the time.
+- The server says with every answer about its files which version it reads, and a computer whose `MIN_READER` is above that says in Settings that the server has to be updated first. No release has raised it yet.
 - `src/lib/server/sync/hub.ts` is the server's side in the app. `POST /api/sync/v1/enroll` takes the server's username and password and a name for the computer, starts the group from what the server has if there is none, puts a fresh snapshot there, and answers with a key and the group. After five wrong passwords whoever tries next waits, from a second up to 15 minutes.
 - A computer's key (`device_key`) is its own table, not a kind of API key: it opens the sync files and nothing else, and an API key doesn't open those. It writes under the ids it was the first to use, so a database that finds out it is a copy goes on with the same key under its new id, and there is no call for swapping keys.
 - `joinServer` (`groups.ts`) is the computer's side: sign in, keep the key, join. When any of it fails nothing has changed and no key is kept.
@@ -616,7 +618,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - Move, because slice 4 is the first slice with two transports: one group continues from the folder to the hub or back, so no device saves a file. The first device to move copies the roster as `knownPeers`, and the trash sweep's wait set keeps each known peer until it writes status in the new store or is removed. `movedTo` carries only the transport kind, and a native shell dialog names the host the user typed. Moving from `aead` to `none` is confirmed separately. The `moved` code joins `SYNC_PROBLEMS`.
 - Refusal codes as data (401 `revoked`, 410 `account_deleted`).
 - The retired hub: `POST /api/sync/v1/retire`, the retired notice in its web app, one last push.
-- Breaking sync changes as expand, then contract, with the Updater's `holdUpdate`. The hub skips reminders while it holds a newer device's files.
+- Breaking sync changes as expand, then contract, and a computer that says when its server is too old to read what it sends (D8). The server's reminders go on meanwhile: one for something done on that computer is a mistake that is noticed, and none at all isn't.
 
 **Out of scope.** Tenants, billing, `plan_paused` (5b), pairing codes, relay. **Deliverables.** Docker with `hub.tenancy: 'single'`, and "Your own server" in the desktop app.
 **Acceptance.**
@@ -624,7 +626,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 2. Path-traversal attempts get only 400 or 403. Every `/api/v1` action refuses device keys, and the 6th failed sign-in at `enroll` has to wait.
 3. Existing Docker data becomes the group, and an empty desktop that joins shows it.
 4. A Done in the PWA reaches a synced desktop within one pull. A Done queued at 08:00 and replayed at 18:00, after a desktop Skip at 12:00, is refused until Keep mine.
-5. A synthetic breaking migration ships as expand, then contract. Desktops on the expand release keep writing the old format until every `devices/*.json`, the hub's included, reports that release. The Updater holds the contract release while the hub's `info.version` is older ("An update is ready. It waits until habits.example.org runs ittracks {version}."). While the hub is behind, the desktop shows `hub-older`, the hub sends no reminder, and nothing is lost.
+5. A synthetic breaking migration ships as expand, then contract. Desktops on the expand release keep writing the old format until every `devices/*.json`, the hub's included, reports that release. While the hub is behind, the desktop says so ("It runs an older ittracks, so what you do here only shows there once it is updated."), what is done on the hub still gets there, and nothing is lost (`hub.test.ts`).
 6. A harness `leave` on the last computer retires the hub. A PWA write afterwards is kept, the retired notice shows, the one last push goes out, and `dueBetween` sends nothing after it.
 7. A phone that had reminders from the server still gets them once its group is created and computers have joined, whatever their own Reminders switch says; a Done on a computer that has arrived ends them for that day.
 8. The 6th wrong password at `/login` within a minute has to wait, a password change ends every other session, and an expired session is gone after the sweep.
@@ -697,7 +699,7 @@ Ranked by likelihood × impact (L/M/H = 1/2/3, C = 4). The score is in brackets.
 | 3 (8) | Data loss in a migration, the rekey or a Restore | M | C | Pre-migration backup, alias table, `rekey_merged`, tests on every index, the server-side pre-restore copy | An undocumented change in a fixture export | 1, 2a |
 | 4 (8) | A malicious dependency or a hijacked release | M | C | `ignore-scripts`, a minimum release age, pinned actions, immutable releases | A dependency advisory; a failed attestation | 1+ |
 | 5 (6) | Providers behave unlike `FolderSim` | H | M | A soak per provider; failures hidden | A soak fails; `evicted` reports | 3b |
-| 6 (6) | Schema bumps stall groups on mixed versions, or desktops outrun a self-hosted hub | H | M | `minReader` with column parking (D8); expand, then contract; the Updater's `holdUpdate` | The soak's mixed-version scenario fails | 2b–4 |
+| 6 (6) | Schema bumps stall groups on mixed versions, or desktops outrun a self-hosted hub | H | M | `minReader` with column parking (D8); expand, then contract; a server keeps what it can't read yet, and the computer says so | The soak's mixed-version scenario fails | 2b–4 |
 | 7 (6) | Packaging unknowns (asar ESM, CDP, AppArmor) | M | H | Slice 0 checks, with fallbacks | The probe fails on a target | 0 |
 | 8 (6) | Web Push to phones fails | M | H | H early, on real devices; criteria per platform (no buttons on iPhone) | H's acceptance test fails | H, 4 |
 | 9 (6) | Web pages or other OS users drive the local server | M | H | Guard, exact `ORIGIN`, partition-only session | A security suite regression | 1 |
@@ -828,7 +830,6 @@ Terms and code names used on this page, in alphabetical order.
 - **Guard:** the server check of Host, Origin and Sec-Fetch-Site that keeps web pages and rebinding attacks out.
 - **H (slice):** the HTTPS go-live slice: today's Docker server answers over HTTPS inside the user's tailnet, so phones get the PWA and Web Push. It runs in parallel and finishes before slice 4.
 - **HLC (hybrid logical clock):** wall-clock milliseconds plus a counter plus the device id; orders edits even when clocks drift.
-- **`holdUpdate`:** a message from the server that makes the desktop Updater hold a release that raises `minReader` while a self-hosted hub runs an older version that cannot read its format.
 - **Host sender (`notify: 'host'`):** the desktop's reminder sender: the shell shows OS notifications itself, with no HTTPS or Web Push. The other value, `webpush`, sends Web Push from a server.
 - **`HttpStore`:** the `BlobStore` adapter that talks to a hub over `/api/sync/v1/*`.
 - **Hub:** an ittracks server acting as a full sync peer; Cloud is a hub with tenants and billing.
@@ -838,7 +839,6 @@ Terms and code names used on this page, in alphabetical order.
 - **`idleMs`:** how long (10 s) a segment stays open without new changes before it closes.
 - **`ignore-scripts`:** an npm setting that runs no package install scripts; with a minimum release age (npm refuses package versions younger than a set number of days) and pinned actions (GitHub Actions referenced by full commit hash), it guards the build against a malicious dependency.
 - **Immutable releases:** GitHub releases whose files and tag cannot change once published.
-- **`info.version`:** the app version a hub reports. The desktop compares it with its own before installing a release that raises `minReader`.
 - **Journal, journal index:** Drizzle's ordered list of migrations, and a migration's position in it (`0000` to `0023` at commit cb3b309; `0024` is the next). A sync file's `schema` is its writer's journal index.
 - **KDF:** key-derivation function: it turns a passphrase or another key into an encryption key. Its parameters are stored as data in `group.json`.
 - **Keep mine:** the button that resends an offline action the hub refused as stale, counting it as made now; the other choice is Use the other one.
@@ -968,7 +968,7 @@ Terms and code names used on this page, in alphabetical order.
 - **`sveltekit:shutdown`:** the event adapter-node emits on SIGTERM and the wrapper emits on `quit`; its handler stops the timers, checkpoints the WAL and closes SQLite.
 - **Sync line, band, top notice:** where sync state shows: the Sync line in Settings, the status band in the app's layout, the tray tooltip, and a notice at the top of the page with the actions as buttons.
 - **Sync mode:** `local`, `folder` or `hub`.
-- **Sync problem codes (`SYNC_PROBLEMS`):** the one table of sync problems and their copy; each code is marked with the slice that brings it (`3a`, `3b`, 4 or 5b), and no problem discards a change. Codes this page names: `reconnect` (the shell config or the secret is lost while a target is set), `evicted` (files are only in the cloud, not on this computer), `revoked` (the hub no longer accepts this computer), `moved` (the group moved to another store), `hub-older` (the hub runs an older ittracks that cannot read this computer's changes) and `plan-paused` (a hosted-hub plan paused sync on this computer).
+- **Sync problem codes (`SYNC_PROBLEMS`):** the one table of sync problems and their copy; each code is marked with the slice that brings it (`3a`, `3b`, 4 or 5b), and no problem discards a change. Codes this page names: `reconnect` (the shell config or the secret is lost while a target is set), `evicted` (files are only in the cloud, not on this computer), `revoked` (the hub no longer accepts this computer), `moved` (the group moved to another store), and `plan-paused` (a hosted-hub plan paused sync on this computer).
 - **`sync_ctl`:** the one-row table whose flag `capture` says whether the triggers write to `sync_log`.
 - **`sync_shadow`:** the engine's table of values that can't be in the app's tables right now: a deleted row's, those of a row whose parent isn't here, and a link or a set that points at a row that isn't here. `sync_wait` says which row each of these waits for.
 - **`SyncDb`:** the narrow database interface the engine uses (`run`, `all`, `transaction`, `refused`), which leaves room for a phone adapter.

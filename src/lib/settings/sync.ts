@@ -3,7 +3,7 @@ import type { Line } from './lines.ts';
 
 /** What the page is told. A computer that syncs has `member`; a server that others sync through has `computers`. */
 export interface SyncNow {
-	member: { server: string | null; /** When it last went through. */ at: Date | null; why: string | null; waiting: boolean } | null;
+	member: { server: string | null; /** When it last went through. */ at: Date | null; why: string | null; waiting: boolean; /** The server is too old to read what is sent from here. */ unread: boolean } | null;
 	computers: { id: string; name: string; createdAt: Date; lastUsedAt: Date | null }[] | null;
 	/** Why some changes that came in can't be used yet, by the engine's words (`Held`). */
 	held: string[];
@@ -49,10 +49,11 @@ export const waitingWords = (held: string[]): string | null => HELD.find(([why])
 const list = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', '));
 
 /** How it stands on a computer, in a sentence. */
-export function memberWords({ server, at, why, waiting }: NonNullable<SyncNow['member']>, held: string[] = []): string {
+export function memberWords({ server, at, why, waiting, unread }: NonNullable<SyncNow['member']>, held: string[] = []): string {
 	if (!server) return 'Only on this computer.';
 	const host = hostOf(server);
 	if (why) return `Not syncing. ${whyWords(why, host)}`;
+	if (unread) return `Through ${host}. It runs an older ittracks, so what you do here only shows there once it is updated.`;
 	const up = at ? 'Up to date.' : 'Looking for changes.';
 	return `Through ${host}. ${waiting ? 'Changes wait to be sent.' : (waitingWords(held) ?? up)}`;
 }

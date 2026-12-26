@@ -5,6 +5,8 @@ import type { BlobStore } from './types';
 export const SYNC_PATH = '/api/sync/v1';
 export const FILES_PATH = `${SYNC_PATH}/blobs`;
 export const SIGN_IN_PATH = `${SYNC_PATH}/enroll`;
+/** With every answer about files: the server's newest migration. A later version that writes what an earlier one can't read knows by it whether this one can. */
+export const READS = 'x-ittracks-reads';
 
 /** Why syncing can't go on, in a word that means the same to every version of either side. `status`: the server's, when it was the one to say no. */
 export class SyncError extends Error {
@@ -95,11 +97,14 @@ export function httpStore({ key, ...server }: Server & { key: string }): BlobSto
 	const ask = (method: string, path: string, body?: Uint8Array, more?: Record<string, string>) => askOf(server, FILES_PATH + path, { method, headers: { ...headers, ...more }, body: body as Uint8Array<ArrayBuffer> | undefined });
 	/** The last list by each prefix, with the server's tag for it: while nothing is new, only the tag crosses the network. */
 	const lists = new Map<string, { tag: string; names: string[] }>();
+	let reads: number | null = null;
 	return {
 		async list(prefix) {
 			const had = lists.get(prefix);
 			const answer = await ask('GET', `?prefix=${encodeURIComponent(prefix)}`, undefined, had && { 'if-none-match': had.tag });
 			if (!answer) throw new SyncError('no-sync', 404);
+			const said = answer.headers.get(READS);
+			if (said) reads = Number(said);
 			if (answer.status === 304 && had) return [...had.names];
 			const { names } = (await answer.json()) as { names: string[] };
 			const tag = answer.headers.get('etag');
@@ -111,6 +116,7 @@ export function httpStore({ key, ...server }: Server & { key: string }): BlobSto
 			return answer ? new Uint8Array(await answer.arrayBuffer()) : 'unavailable';
 		},
 		put: async (name, bytes) => void (await ask('PUT', `/${name}`, bytes)),
-		remove: async (name) => void (await ask('DELETE', `/${name}`))
+		remove: async (name) => void (await ask('DELETE', `/${name}`)),
+		reads: () => reads
 	};
 }

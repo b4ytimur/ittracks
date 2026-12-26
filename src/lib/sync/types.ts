@@ -111,6 +111,8 @@ export interface BlobStore {
 	/** A reader sees the whole file or none of it. The same file put again changes nothing. */
 	put(name: string, bytes: Uint8Array): Promise<void>;
 	remove(name: string): Promise<void>;
+	/** Where an app keeps the files that reads them too: its newest migration, once it has said. */
+	reads?(): number | null;
 }
 
 /** How a file's body is sealed. `header` is the file's plain first line, which the seal covers. */

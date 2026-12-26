@@ -113,6 +113,8 @@ export interface Sync extends Rounds {
 	files: Pick<Serving, 'store' | 'check'>;
 	/** Puts all this database shares in the store, for a new device to start from. */
 	snapshot(): Promise<void>;
+	/** The server that keeps the files is too old to read what this version sends. It has it once it is updated. */
+	unread(): boolean;
 }
 
 /**
@@ -144,6 +146,7 @@ export function startSync(conn: Conn, schema: number, migrations: string, pace?:
 		...rounds,
 		files: { store: parts.store, check: parts.log.check },
 		snapshot: () => snapshot(take),
+		unread: () => (parts.store.reads?.() ?? Infinity) < parts.minReader,
 		async stop() {
 			await rounds.stop();
 			setMarks(null);
