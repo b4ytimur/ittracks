@@ -142,7 +142,7 @@ The server holds what is hidden: while a habit is hidden, the page never gets it
 | Pick | The button |
 | --- | --- |
 | **Log (the usual)** | Opens the log, to fill in set by set. **Same as last** waits in **⋯** |
-| **A step (the usual)** | A habit with one number to reach (glasses of water): counts a step (**+1**). It can pick **Log** instead |
+| **A step (the usual)** | A habit with one number to reach (glasses of water): counts a step (**+1 glass**). It can pick **Log** instead |
 | **Same as last** | Copies the last log in one tap. **Log** until there is one |
 | **Minimum** | With Levels on: logs the Minimum's plan in one tap. Turning Levels off goes back to the usual |
 | **Done** | Logs the whole plan (the Target's, with Levels) in one tap |
