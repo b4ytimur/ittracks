@@ -70,6 +70,14 @@ export function value(v: number | null | undefined, unit: string, kind: ValueKin
 	return `${n} ${unit}`;
 }
 
+/** The same value as its number and its unit, for a figure with the unit small beside it. A sign, a % and a length of time
+ *  are part of the number. */
+export function valueParts(v: number | null | undefined, unit: string, kind: ValueKind): [number: string, unit: string] {
+	const all = value(v, unit, kind);
+	const n = v === null || v === undefined ? all : num(v);
+	return all.startsWith(`${n} `) ? [n, all.slice(n.length + 1)] : [all, ''];
+}
+
 /** Axis tick text: no unit except %, and durations in hours once they're long. */
 export function tick(v: number, unit: string, kind: ValueKind, max: number): string {
 	if (kind === 'percent') return `${compact(v)}%`;

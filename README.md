@@ -93,7 +93,7 @@ Tell your assistant what you want to start. You choose what it may read and chan
 
 Run it on a server and add it to your phone’s Home Screen. Logs you make offline sync when you’re back.
 
-<img src="docs/images/phone.png" width="100%" alt="Today on a phone, sorted by time">
+<img src="docs/images/phone.png" width="100%" alt="Today on a phone: six habits in one list, each with a circle to tap, and the to-dos folded under it">
 
 </td>
 </tr>

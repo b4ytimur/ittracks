@@ -453,6 +453,11 @@
 	.hrow::before {
 		content: none;
 	}
+	@media (max-width: 40rem) {
+		.hrow {
+			min-height: var(--target-touch);
+		}
+	}
 	@media (hover: hover) {
 		.hrow:hover .htrack {
 			background: var(--chart-grid);

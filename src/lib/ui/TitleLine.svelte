@@ -34,11 +34,13 @@
 	// title-line.css. A state that changes one line of the page (the Log's Change the plan) has its way in at the end of
 	// the hint line instead, and while it is on the title line holds one primary, Done, in the actions' place. While
 	// private habits show, an open padlock after the ⋯ hides them.
-	// On a phone the line keeps to what a thumb can hit: the add and the ⋯ are marks of 44px, the state is entered from the
+	// On a phone the line keeps to what a thumb can hit: the add and the ⋯ are marks of 44px, a state is entered from the
 	// ⋯ and left by Done in the actions' place, the timer shows only while it runs, and the arrows only on a page under
-	// another (a page with a tab has its tab).
+	// another (a page with a tab has its tab). What the page shows (its view's sentence) stands in the ⋯'s sheet there.
 	import { tick, type Snippet } from 'svelte';
 	import MenuButton, { type Way } from './MenuButton.svelte';
+	import Sheet from './Sheet.svelte';
+	import Ways from './Ways.svelte';
 	import FocusTab from '#lib/focus/FocusTab.svelte';
 	import { readTimer } from '#lib/focus/focus.svelte.ts';
 	import { nameStep, step, stepTo } from '#lib/trail.svelte.ts';
@@ -46,6 +48,14 @@
 	import { readPhone } from '#lib/wide.ts';
 	import { ask, askedBy, hidePrivate, nowShown, privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
 
+	interface State {
+		label: string;
+		pressed: boolean;
+		onchange: (pressed: boolean) => void;
+		hint: string;
+		/** 'hint': a quiet button with the label ends the hint line, no pressed button; while on, Done is the line's one primary. */
+		way?: 'hint';
+	}
 	let {
 		title,
 		back,
@@ -54,7 +64,8 @@
 		more = [],
 		actions,
 		hint,
-		state: second, // `state` would shadow the $state rune here
+		view,
+		state: states, // `state` would shadow the $state rune here
 		privateLine = true
 	}: {
 		/** The page's name: the h1, and the name ‹ and › say for this page on the way back to it. */
@@ -71,20 +82,21 @@
 		actions?: Snippet;
 		/** The line under the title: words, or more than words (a day's date and count). */
 		hint?: string | Snippet;
-		/** The page's one second state, as a pressed button outside the actions; hint is what the line says while it is on. */
-		state?: {
-			label: string;
-			pressed: boolean;
-			onchange: (pressed: boolean) => void;
-			hint: string;
-			/** 'hint': a quiet button with the label ends the hint line, no pressed button; while on, Done is the line's one primary. */
-			way?: 'hint';
-		};
+		/** On a phone: what the page shows, over the choices in the ⋯'s sheet. The page draws it itself on a wider screen. */
+		view?: Snippet;
+		/**
+		 * The page's second state, as a pressed button outside the actions; hint is what the line says while it is on. A
+		 * phone can have several (Select, Arrange), each entered from the ⋯; one is on at a time.
+		 */
+		state?: State | State[];
 		/** Whether the ⋯ can show private habits and the padlock hide them; /private asks on its own. */
 		privateLine?: boolean;
 	} = $props();
 
 	const phone = readPhone();
+	const all = $derived(states ? [states].flat() : []);
+	/** The state that is on, else the one its button enters. */
+	const second = $derived<State | undefined>(all.find((s) => s.pressed) ?? all[0]);
 	const on = $derived(!!second?.pressed);
 	// The trail: this page names its step, and the arrows read where they go (none before the browser has said).
 	$effect(() => nameStep(title));
@@ -104,7 +116,7 @@
 	const fromMenu = $derived(phone.current && !!second && !fromHint);
 	const moreAll = $derived.by((): (Way | '-')[] => {
 		const ways = actions ? [] : privateWays(privacy);
-		const own: (Way | '-')[] = fromMenu ? [{ label: second!.label, value: second!.hint, onselect: () => go('press') }, ...more] : more;
+		const own: (Way | '-')[] = fromMenu ? [...all.map((s) => ({ label: s.label, onselect: () => go('press', s) })), ...more] : more;
 		return ways.length && own.length ? [...own, '-', ...ways] : [...own, ...ways];
 	});
 	let hider = $state<HTMLButtonElement>();
@@ -121,6 +133,7 @@
 	let wayIn = $state<HTMLButtonElement>();
 	let toggle = $state<HTMLButtonElement>();
 	let bar = $state<HTMLElement>();
+	let sheet = $state<Sheet>();
 	// Stuck: pinned (the state on, or keyboard focus inside the line, title-line.css) and at the top over scrolled rows,
 	// never at the top of the page. Only then does the line take a fill. Read on scroll, and on a key, a focus coming or
 	// going and a change of state, since each can pin the line without a scroll (a key shows a clicked control's focus).
@@ -130,10 +143,10 @@
 		stuck = pinned && !!bar && bar.getBoundingClientRect().top <= 0 && window.scrollY > 0;
 	};
 	$effect(measure);
-	const go = (input: 'press' | Key) => {
-		if (!second || next(second.pressed, input) === second.pressed) return;
+	const go = (input: 'press' | Key, s = second) => {
+		if (!s || next(s.pressed, input) === s.pressed) return;
 		const had = document.activeElement;
-		second.onchange(!second.pressed);
+		s.onchange(!s.pressed);
 		void tick().then(() => {
 			const at = document.activeElement;
 			const to = refocus(on, fromHint || fromMenu, at !== had && (!at || at === document.body));
@@ -180,7 +193,8 @@
 				{:else}<button type="button" class="icon-button" data-add aria-label={add.label} onclick={add.onclick}>{@render mark('M12 5v14M5 12h14')}</button>{/if}
 			{:else if add?.href}<a class="button primary" data-add href={add.href}>{add.label}</a>
 			{:else if add}<button type="button" class="primary" data-add onclick={add.onclick}>{add.label}</button>{/if}
-			{#if moreAll.length}<MenuButton class={phone.current ? 'icon-button' : 'button'} label="More on {title}" menuLabel={phone.current ? title : undefined} trigger={phone.current ? dots : undefined} items={moreAll} />{/if}
+			{#if view && phone.current}<button type="button" class="icon-button" aria-label="More on {title}" aria-haspopup="dialog" onclick={() => sheet?.show()}>{@render dots()}</button>
+			{:else if moreAll.length}<MenuButton class={phone.current ? 'icon-button' : 'button'} label="More on {title}" menuLabel={phone.current ? title : undefined} trigger={phone.current ? dots : undefined} items={moreAll} />{/if}
 			{#if shownNow}<button type="button" class="title-hide" aria-label="Hide private habits" bind:this={hider} onclick={hide}
 					><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
 						><rect x="3" y="7" width="10" height="7" rx="1.5" /><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" transform="rotate(-28 5.5 7) translate(0 -1)" /></svg
@@ -197,6 +211,12 @@
 		>
 		{#if second}<span data-hint="state" id={fromHint || fromMenu ? `${uid}-state` : undefined} inert={!on}>{second.hint}</span>{/if}
 	</p>
+{/if}
+{#if view && phone.current}
+	<Sheet {title} bind:this={sheet}>
+		{@render view()}
+		{#if moreAll.length}<div class="ways"><Ways items={moreAll} onpick={() => sheet?.close()} /></div>{/if}
+	</Sheet>
 {/if}
 <!-- The passcode, on a layer over the whole page; it stays through the moment they show, to open and fade. -->
 {#if (hiddenNow || shownNow) && ask.open && !on}<PrivateLock id="ask-private" onclose={closeAsk} />{/if}

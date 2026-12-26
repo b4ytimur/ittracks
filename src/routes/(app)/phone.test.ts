@@ -76,6 +76,11 @@ describe('Today on a phone', () => {
 		const b = html([read, item('h3', 'Stretch')], { group: 'area' });
 		expect(rowsOf(b, 'Learning')).toEqual(['Read 07:30']);
 	});
+	it('says when its view leaves habits out, as the view is behind the ⋯', () => {
+		expect(html([read])).not.toContain('today-shows');
+		expect(html([read], {}, { today: { direction: 'break' } })).toMatch(/<span class="today-shows[^"]*">Shows only breaking<\/span>/);
+		expect(html([read], {}, { today: { direction: 'break' }, phone: false })).not.toContain('today-shows');
+	});
 	it('says streaks only once asked', () => {
 		expect(rowsOf(html([read]), 'Today')[0]).not.toContain('streak');
 		expect(rowsOf(html([read], { num: true }), 'Today')).toEqual(['Read 07:30 · streak 19']);

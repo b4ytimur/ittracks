@@ -9,6 +9,7 @@
 	import { keepFocus } from '#lib/ui/focus.ts';
 	import { MAX_BOARDS, newId, type StatCard } from '#lib/stats/model.ts';
 	import { STATS } from '#lib/views.ts';
+	import { readPhone } from '#lib/wide.ts';
 	import CardGrid from '#lib/stats/ui/CardGrid.svelte';
 	import TodayNumber from '#lib/stats/ui/TodayNumber.svelte';
 	import Hint from '#lib/ui/Hint.svelte';
@@ -18,6 +19,9 @@
 	let { data } = $props();
 	// No Edit: a card's words, chart and size change where they stand and its grip moves it, as on a board.
 	let adding = $state(false);
+	/** On a phone the cards are moved in a state of their own, entered from the ⋯. */
+	const phone = readPhone();
+	let arranging = $state(false);
 
 	async function op(body: Record<string, unknown>, done: string, undo: () => unknown) {
 		try {
@@ -76,12 +80,13 @@
 		add={{ label: 'New card', onclick: () => (adding = true) }}
 		addHidden={adding}
 		more={tabMore(data.customized, reset, data.items.length ? copyToBoard : undefined, `/stats/insights?habit=${data.habit.id}`)}
+		state={phone.current && data.items.length > 1 ? { label: 'Arrange', pressed: arranging, onchange: (on) => (arranging = on), hint: 'Drag a card by its ⠿ to move it.' } : undefined}
 	/>
 	<RecordTabs habit={data.habit.id} at="stats" />
 
 	<TodayNumber habit={data.habit.name} choices={today.choices} value={today.value} onpick={pickToday} />
 
-	<Hint id={['stats-words', 'stats-tab-today', 'stats-insights']} when={data.items.length > 0 && !adding} />
+	<Hint id={['stats-words', 'stats-tab-today', 'stats-insights']} when={!phone.current && data.items.length > 0 && !adding} />
 
 	<CardGrid
 		items={data.items}
@@ -93,6 +98,7 @@
 		suggested={data.suggested}
 		gallery={data.gallery}
 		bind:adding
+		{arranging}
 		csv={(id) => `/stats/export?habit=${data.habit.id}&card=${id}`}
 		today={data.today}
 		headlines={data.headline && !row ? [data.headline.id] : []}
@@ -101,7 +107,7 @@
 	{#if !data.items.length && !adding}
 		<p class="empty-range">This habit has no cards yet. <button type="button" class="link" onclick={() => (adding = true)}>Add a card</button> from what it logs, the Gallery, a question, or your own.</p>
 	{/if}
-	{#if !data.customized && data.items.length}
+	{#if !data.customized && data.items.length && !phone.current}
 		<p class="muted meta foot">These cards are made from what {data.habit.name} logs. Change one in its words or its ⋯, or move one by its ⠿, to make them your own.</p>
 	{/if}
 </div>

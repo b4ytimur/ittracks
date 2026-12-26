@@ -192,7 +192,14 @@ export const viewSettings = z.object({
 		.object({ lines: z.array(z.enum(keysOf(HABIT_LINES))).default(['schedule', 'cue', 'area']) })
 		.prefault({}),
 	/** `year`: History's last 12 months across the top, shown or folded to its heading. */
-	history: z.object({ values: z.boolean().default(false), year: z.boolean().default(true) }).prefault({}),
+	history: z
+		.object({
+			values: z.boolean().default(false),
+			year: z.boolean().default(true),
+			/** History on a phone: which of its folded lines are open. */
+			phone: z.object({ year: z.boolean().default(false), earlier: z.boolean().default(false) }).prefault({})
+		})
+		.prefault({}),
 	hidden: z.array(z.enum(keysOf(FEATURES))).default([]),
 	/**
 	 * Your own changes on top of the template (see `Own`), kept when you switch template.
@@ -610,7 +617,7 @@ export function switchTemplate(current: ViewSettings, id: string, opts: { keep?:
 		active: current.active,
 		last: current.last,
 		today: { ...next.today, order: current.today.order, folded: current.today.folded, headlineFor: current.today.headlineFor, days: current.today.days, phone: current.today.phone },
-		history: { ...next.history, year: current.history.year },
+		history: { ...next.history, year: current.history.year, phone: current.history.phone },
 		own: {}
 	};
 	if (!keep) return out;

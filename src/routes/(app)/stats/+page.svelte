@@ -14,6 +14,7 @@
 	import CardGrid from '#lib/stats/ui/CardGrid.svelte';
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
+	import Sheet from '#lib/ui/Sheet.svelte';
 	import PagePair from '#lib/ui/PagePair.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
@@ -38,6 +39,7 @@
 		openOn = id;
 		newBoard = false;
 		sinceOpen = false;
+		arranging = false;
 	});
 
 	// A first look at Stats with nothing on it: its tour, and no hint beside it while it stands.
@@ -223,11 +225,15 @@
 		...(board ? [{ label: 'Copy this board', onselect: copyBoard }] : [])
 	]);
 	/** The title line's ⋯: what reaches past this board. */
-	const more: Way[] = [
+	const more = $derived<Way[]>([
+		...(phone.current && board ? [{ label: 'Filter', value: filterCount ? `${filterCount} on` : undefined, onselect: () => filterSheet?.show() }] : []),
 		{ label: 'Insights: ask your logs a question', href: '/stats/insights' },
 		{ label: 'Download every log as CSV', href: '/stats/export?all=1', download: true },
 		{ label: 'Your measures', href: '/settings#measures' }
-	];
+	]);
+	let filterSheet = $state<Sheet>();
+	/** On a phone the cards are moved in a state of their own, entered from the ⋯. */
+	let arranging = $state(false);
 </script>
 
 <svelte:head><title>Stats · ittracks</title></svelte:head>
@@ -272,32 +278,89 @@
 	</section>
 {/snippet}
 
+<!-- What the board leaves out: under its Filter button, and on a phone in a sheet from the ⋯. -->
+{#snippet filterFields()}
+	{#if board}
+		<label>
+			Habits
+			<select value={board.filter.direction} onchange={(e) => setFilter({ direction: (e.currentTarget as HTMLSelectElement).value as BoardFilter['direction'] })}>
+				<option value="all">Building and breaking</option>
+				<option value="build">Only building habits</option>
+				<option value="break">Only breaking habits</option>
+			</select>
+		</label>
+		<label>
+			One habit
+			<select value={board.filter.habit ?? ''} onchange={(e) => setFilter({ habit: (e.currentTarget as HTMLSelectElement).value || null })}>
+				<option value="">Every habit</option>
+				<!-- Archived ones after the live ones: a board can still read their history. -->
+				{#each liveFirst(data.catalog.habits) as h (h.id)}<option value={h.id}>{habitPick(h)}</option>{/each}
+			</select>
+		</label>
+		{#if data.catalog.identities.length}
+			<label>
+				Identity
+				<select value={board.filter.identity ?? ''} onchange={(e) => setFilter({ identity: (e.currentTarget as HTMLSelectElement).value || null })}>
+					<option value="">Any</option>
+					{#each data.catalog.identities as i (i.id)}<option value={i.id}>{i.name}</option>{/each}
+				</select>
+			</label>
+		{/if}
+		{#if data.catalog.areas.length}
+			<div>
+				<div class="muted meta">Areas</div>
+				<div class="chips">
+					{#each data.catalog.areas as a (a.id)}
+						<button type="button" class="toggle" aria-pressed={board.filter.areas.includes(a.id)} onclick={() => toggle('areas', a.id)}>{a.name}</button>
+					{/each}
+				</div>
+			</div>
+		{/if}
+		{#if data.catalog.tags.length}
+			<div>
+				<div class="muted meta">Tags</div>
+				<div class="chips">
+					{#each data.catalog.tags as t (t)}
+						<button type="button" class="toggle" aria-pressed={board.filter.tags.includes(t)} onclick={() => toggle('tags', t)}>{t}</button>
+					{/each}
+				</div>
+			</div>
+		{/if}
+		{#if filterCount}
+			<button type="button" onclick={clearFilter}>Clear filters</button>
+		{/if}
+	{/if}
+{/snippet}
+
 <div class="stats-page page-wide">
 	<TitleLine
 		title="Stats"
-		hint={phone.current ? undefined : board ? `${board.cards.length} ${board.cards.length === 1 ? 'card' : 'cards'}` : ''}
+		hint={phone.current ? (filterCount ? `Filter is on (${filterCount})` : undefined) : board ? `${board.cards.length} ${board.cards.length === 1 ? 'card' : 'cards'}` : ''}
 		add={board ? { label: 'New card', onclick: () => (adding = true) } : undefined}
 		addHidden={adding}
 		{more}
+		state={phone.current && board && board.cards.length > 1 ? { label: 'Arrange', pressed: arranging, onchange: (on) => (arranging = on), hint: 'Drag a card by its ⠿ to move it.' } : undefined}
 	/>
 	<PagePair at="/stats" />
 
-	<Tour id="stats-tour" when={tourWhen} />
+	<Tour id="stats-tour" when={tourWhen && !phone.current} />
 
-	<BoardTabs boards={data.boards} current={board?.id ?? null} before={boardWays} after={opensWith} ondelete={deleteBoard} />
-	<Hint id="stats-boards-menu" when={!touring && !newBoard && data.boards.length > 0 && data.boards.every((b) => b.template)} />
+	{#snippet boardTabs()}<BoardTabs boards={data.boards} current={board?.id ?? null} before={boardWays} after={opensWith} ondelete={deleteBoard} />{/snippet}
+	{#if !phone.current}{@render boardTabs()}{/if}
+	<Hint id="stats-boards-menu" when={!phone.current && !touring && !newBoard && data.boards.length > 0 && data.boards.every((b) => b.template)} />
 
 	{#if !board}
 		<!-- No boards: the add itself, not a pointer to the ⋯. -->
 		{@render newBoardPanel(true)}
 	{:else}
 		{#if newBoard}{@render newBoardPanel(false)}{/if}
-		<div class="filters">
+		<div class="filters" class:pair={phone.current}>
 			<span class="range" bind:this={rangeAt}
 				><MenuButton class="label drop-box" label="Range: {rangeLabel(board.range)}" menuLabel="Range" items={rangeWays} align="start"
-					>{#snippet trigger()}<span class="range-word">Range</span><span class="range-now">{rangeLabel(board.range)}</span>{@render chevron()}{/snippet}</MenuButton
+					>{#snippet trigger()}{#if !phone.current}<span class="range-word">Range</span>{/if}<span class="range-now">{rangeLabel(board.range)}</span>{@render chevron()}{/snippet}</MenuButton
 				></span
 			>
+			{#if phone.current}{@render boardTabs()}{/if}
 			{#if sinceOpen}
 				<label class="since">
 					<span class="vh">Since</span>
@@ -315,59 +378,12 @@
 					/>
 				</label>
 			{/if}
-			<details class="filter">
+			{#if !phone.current}<details class="filter">
 				<summary class="button label drop-box">Filter{filterCount ? ` (${filterCount})` : ''}{@render chevron()}</summary>
 				<div class="card pop stack">
-					<label>
-						Habits
-						<select value={board.filter.direction} onchange={(e) => setFilter({ direction: (e.currentTarget as HTMLSelectElement).value as BoardFilter['direction'] })}>
-							<option value="all">Building and breaking</option>
-							<option value="build">Only building habits</option>
-							<option value="break">Only breaking habits</option>
-						</select>
-					</label>
-					<label>
-						One habit
-						<select value={board.filter.habit ?? ''} onchange={(e) => setFilter({ habit: (e.currentTarget as HTMLSelectElement).value || null })}>
-							<option value="">Every habit</option>
-							<!-- Archived ones after the live ones: a board can still read their history. -->
-							{#each liveFirst(data.catalog.habits) as h (h.id)}<option value={h.id}>{habitPick(h)}</option>{/each}
-						</select>
-					</label>
-					{#if data.catalog.identities.length}
-						<label>
-							Identity
-							<select value={board.filter.identity ?? ''} onchange={(e) => setFilter({ identity: (e.currentTarget as HTMLSelectElement).value || null })}>
-								<option value="">Any</option>
-								{#each data.catalog.identities as i (i.id)}<option value={i.id}>{i.name}</option>{/each}
-							</select>
-						</label>
-					{/if}
-					{#if data.catalog.areas.length}
-						<div>
-							<div class="muted meta">Areas</div>
-							<div class="chips">
-								{#each data.catalog.areas as a (a.id)}
-									<button type="button" class="toggle" aria-pressed={board.filter.areas.includes(a.id)} onclick={() => toggle('areas', a.id)}>{a.name}</button>
-								{/each}
-							</div>
-						</div>
-					{/if}
-					{#if data.catalog.tags.length}
-						<div>
-							<div class="muted meta">Tags</div>
-							<div class="chips">
-								{#each data.catalog.tags as t (t)}
-									<button type="button" class="toggle" aria-pressed={board.filter.tags.includes(t)} onclick={() => toggle('tags', t)}>{t}</button>
-								{/each}
-							</div>
-						</div>
-					{/if}
-					{#if filterCount}
-						<button type="button" onclick={clearFilter}>Clear filters</button>
-					{/if}
+					{@render filterFields()}
 				</div>
-			</details>
+			</details>{/if}
 		</div>
 
 		{#if !data.logged}
@@ -380,7 +396,7 @@
 		{/if}
 
 		<!-- Above the cards, so not while the picker stands there with its own; the picker's waits for the tour. -->
-		<Hint id={drillable ? ['stats-words', 'stats-drill', 'stats-insights'] : ['stats-words', 'stats-insights']} when={!touring && !adding && board.cards.length > 0} />
+		<Hint id={drillable ? ['stats-words', 'stats-drill', 'stats-insights'] : ['stats-words', 'stats-insights']} when={!phone.current && !touring && !adding && board.cards.length > 0} />
 
 		<CardGrid
 			items={data.items}
@@ -392,11 +408,13 @@
 			suggested={data.suggested}
 			gallery={data.gallery}
 			bind:adding
+			{arranging}
 			hints={!touring}
 			today={data.today}
 			{csv}
 			onclearfilter={clearFilter}
 		/>
+		{#if phone.current}<Sheet title="Filter" bind:this={filterSheet}><div class="stack">{@render filterFields()}</div></Sheet>{/if}
 	{/if}
 </div>
 
@@ -445,6 +463,11 @@
 	.filters :global(.drop-box) {
 		gap: var(--space-inline);
 		padding-inline: var(--space-group) var(--space-inline);
+	}
+	/* A phone's two, the range and the board, are for a thumb. */
+	.filters.pair :global(.drop-box) {
+		min-block-size: var(--target-touch);
+		max-inline-size: 100%;
 	}
 	.range-word {
 		color: var(--ink-muted);

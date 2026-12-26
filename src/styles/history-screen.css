@@ -20,3 +20,7 @@
 /* The day the year strip or the days block went to: the chosen bar at its heading's start, inside the 1px edge before the
    name column, so nothing moves. */
 .hi-day:target > .group-heading { box-shadow: inset var(--chosen-width) 0 0 var(--ink); }
+/* A phone: the day the days block picked, then what is folded away, a section's step under it. */
+.hi-day + .fold-lines { margin-block-start: var(--space-section); }
+.hi-none { color: var(--ink-muted); }
+@media (max-width: 40rem) { .find + .page-cols { margin-block-start: var(--space-inline); } }

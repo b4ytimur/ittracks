@@ -749,6 +749,8 @@
 	const wordsCtx = $derived({ todos: !!data.todos, areas: data.areas, identities: hidden('identities') ? [] : identityNames, parts: data.ranges.length > 0, breaking: data.breaking.length > 0, identitiesOn: !hidden('identities') });
 	const wordsOf = $derived(phone.current ? phoneWords : todayWords);
 	const words = $derived(wordsOf(kept, wordsCtx));
+	/** A phone says when the view leaves habits out, as its sentence is in the ⋯. */
+	const narrowed = $derived(phone.current && !['scope:all', 'scope:habits'].includes(words[0].value));
 	// Counted as the days block and History count a day.
 	const dueLeaves = $derived(countedRows(data.build));
 	const doneCount = $derived(dueLeaves.filter(isDone).length);
@@ -1332,6 +1334,7 @@
 		{#if wide.current || phone.current}<span class="date">{dateLabel}</span>{:else}<button type="button" class="date" aria-expanded={strip} aria-controls="today-strip" onclick={() => (strip = !strip)}>{dateLabel} <span class="chev" aria-hidden="true">›</span></button>{/if}
 		<!-- No habits yet: a line toward the box below, in place of a count of nothing. Nothing due: no count either. -->
 		{#if noHabits}<span class="today-empty">{emptyLine}</span>{:else if dueLeaves.length || (besideTodos && !phone.current)}<span class="num">{#if dueLeaves.length}{countText}{/if}{#if besideTodos && !phone.current}{dueLeaves.length ? ' · ' : ''}<button type="button" class="link" aria-label={openTodos ? `${openTodos} to-do${openTodos === 1 ? '' : 's'} for today: go to your To-dos` : 'Go to your To-dos'} onclick={toTodos}>{openTodos ? `${openTodos} to-do${openTodos === 1 ? '' : 's'}` : 'To-dos'}</button>{/if}</span>{/if}
+		{#if narrowed}<span class="today-shows">Shows {words[0].shown}</span>{/if}
 	</span>
 {/snippet}
 <TitleLine {title} hint={dayLine}>
@@ -2158,6 +2161,9 @@
 	}
 	.today-line .num {
 		color: var(--ink);
+	}
+	.today-shows {
+		flex-basis: 100%;
 	}
 	.today-empty {
 		overflow-wrap: anywhere;

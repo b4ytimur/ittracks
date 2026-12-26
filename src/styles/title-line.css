@@ -162,6 +162,8 @@ html.pinned {
 /* The use text comes back visible at once and only fades in, so the way in can take focus back as Done goes;
    leaving, visibility still waits out the fade. */
 .hint-line[data-mode='use'] > [data-hint='use'] { transition-property: opacity; }
+/* So do the actions: on a phone the ⋯ is the way in, and takes focus back from Done. */
+.titlebar[data-mode='use'] > .title-actions { transition-property: opacity; }
 /* Forced colours: the arrows have no words to underline, so they take an edge, as the buttons do; one that can't act
    is GrayText. The state is Chip's toggle, the buttons Button's; the title line's transparent bottom border becomes a
    visible line by itself. */

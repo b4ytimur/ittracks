@@ -62,6 +62,14 @@
 		outline-offset: var(--focus-width);
 		border-radius: var(--radius-mark);
 	}
+	/* In a card's sheet (a phone) the words are for a thumb. */
+	:global(.sheet) .sentence {
+		align-items: center;
+		font-size: var(--font-size-body);
+	}
+	:global(.sheet) .word {
+		min-height: var(--target-touch);
+	}
 	@media (hover: hover) {
 		.word:hover .shown {
 			border-bottom-color: var(--ink);

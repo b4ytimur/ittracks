@@ -1,7 +1,8 @@
 <script lang="ts">
 	// A grid of cards: add, change, move by the grip, resize, remove, and open the logs behind any
 	// number. Used by Stats boards and by each habit's Stats tab. The grid is the shared EditableList
-	// laid out as a grid, so moving cards works as everywhere else.
+	// laid out as a grid, so moving cards works as everywhere else. On a phone a card is only its title and what it shows
+	// (StatCardView's quiet), small ones two to a row, and the grips come with the page's Arrange.
 	import { refreshAll } from '$app/navigation';
 	import { dismiss, showError, showToast } from '#lib/toast.svelte.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
@@ -14,6 +15,7 @@
 	import { cardAdded } from '../habit-tab';
 	import { filtersOn } from '../boards';
 	import { keepFocus } from '#lib/ui/focus.ts';
+	import { readPhone } from '#lib/wide.ts';
 	import StatCardView from './StatCardView.svelte';
 	import CardBuilder from './CardBuilder.svelte';
 	import AddCard from './AddCard.svelte';
@@ -38,6 +40,7 @@
 		gallery,
 		readonly = false,
 		adding = $bindable(false),
+		arranging = false,
 		hints = true,
 		csv,
 		headlines = [],
@@ -56,6 +59,8 @@
 		/** Charts only: no editing and no grips (a Task's history). Otherwise each card has a grip: drag it, use the arrow keys, or tap it for the Move menu. */
 		readonly?: boolean;
 		adding?: boolean;
+		/** On a phone: the cards are being moved, so each has its grip. A wider screen's always have. */
+		arranging?: boolean;
 		/** Whether its own hints may show: not while a hint of the page's (its tour) stands. */
 		hints?: boolean;
 		/** Link to a card's CSV, by card id. */
@@ -69,6 +74,7 @@
 		today?: string;
 	} = $props();
 
+	const phone = readPhone();
 	let building = $state<StatCard | null>(null);
 	/** The card being built as it stands, so one left unsaved can come back from the band. */
 	let draft: StatCard | null = null;
@@ -223,7 +229,7 @@
 	async function openDrill(item: Item, from: string, to: string, series: string | null) {
 		retireHint('stats-drill');
 		const label = series ? (item.result?.series.find((x) => x.key === series)?.label ?? item.result?.breakdown?.find((b) => b.key === series)?.label ?? item.result?.rows?.find((x) => x.key === series)?.label ?? '') : '';
-		drill = { card: item.card.id, title: [label, from === to ? from : `${from} to ${to}`].filter(Boolean).join(' · '), rows: null, unit: '', kind: 'number', all: false };
+		drill = { card: item.card.id, title: [label, from === to ? from : `${from} to ${to}`].filter(Boolean).join(' · '), rows: null, unit: '', kind: 'number', all: phone.current };
 		const mine = drill;
 		try {
 			const r = await statsOp<{ rows: DrillRow[]; unit: string; kind: ValueKind }>({ op: 'drill', card: item.card, ctx: board, from, to, series });
@@ -240,7 +246,7 @@
 {/if}
 
 <EditableList
-	class="cards"
+	class="cards{phone.current ? ' cards-quiet' : ''}"
 	axis="grid"
 	layout="bare"
 	items={shown}
@@ -248,7 +254,7 @@
 	label={(item) => titleOf(item.card)}
 	itemClass={(item) => `size-${item.card.look.size}`}
 	ariaLabel="Cards"
-	onmove={!readonly ? (_, order, text) => (void reorder(order, text), true) : undefined}
+	onmove={!readonly && (!phone.current || arranging) ? (_, order, text) => (void reorder(order, text), true) : undefined}
 >
 	{#snippet row(item, ctx)}
 		{@const title = titleOf(item.card)}
@@ -263,7 +269,8 @@
 			offer={readonly ? undefined : offer}
 			csvHref={csv?.(item.card.id)}
 			grip={ctx.grip}
-			logs={drill?.card === item.card.id ? drill : null}
+			logs={drill?.card === item.card.id && !phone.current ? drill : null}
+			quiet={phone.current}
 			empty={own ? 'own' : boardFiltered ? 'board' : 'range'}
 			onpick={readonly ? undefined : (k, v) => pickWord(item, k, v)}
 			onchart={readonly ? undefined : (c) => setChart(item, c)}
@@ -297,7 +304,7 @@
 {/if}
 
 {#if drill?.all}
-	<Drill title={drill.title} rows={drill.rows} loading={false} unit={drill.unit} kind={drill.kind} onclose={() => drill && (drill = { ...drill, all: false })} />
+	<Drill title={drill.title} rows={drill.rows} loading={!drill.rows} unit={drill.unit} kind={drill.kind} onclose={() => (drill = !drill || phone.current ? null : { ...drill, all: false })} />
 {/if}
 
 <style>
@@ -353,7 +360,13 @@
 	/* Small cards go one to a row when two would be too narrow for their words: measured in the grid's own text size,
 	   so larger text (200%) gets one column on a phone as a narrow screen does. */
 	@container cards (max-width: 22em) {
-		:global(ul.cards > li.size-small) {
+		:global(ul.cards:not(.cards-quiet) > li.size-small) {
+			grid-column: span 6;
+		}
+	}
+	/* A phone's say only their name and number, so two fit a narrower grid. */
+	@container cards (max-width: 16em) {
+		:global(ul.cards-quiet > li.size-small) {
 			grid-column: span 6;
 		}
 	}
