@@ -15,16 +15,17 @@ import { occurrenceIdOf } from '../../ids';
 import { rekeyOccurrences } from '../../rekey';
 import { syncDb } from '../sync-db';
 import { ANY, put } from './any-row';
+import { readSettings, START_SETTINGS } from './settings';
 import { ACCOUNT, DATES, deviceId, GROUP, HABITS, START, TASKS } from './world';
 
 export * from './world';
 
-export const TABLES = tablesOf(MANIFEST);
+export const TABLES = tablesOf(MANIFEST, { settings: readSettings });
 
 /** The newest migration, as the engine is told. */
 export const SCHEMA = 5;
 
-/** The data every device starts from: three habits (one in another), two Tasks, a logged day, a day only worked out, a day note, and a few rows of everything else. */
+/** The data every device starts from: three habits (one in another), two Tasks, a logged day, a day only worked out, a day note, settings, and a few rows of everything else. */
 let template: Buffer | null = null;
 function made(): Buffer {
 	if (template) return template;
@@ -41,6 +42,7 @@ function made(): Buffer {
 	db.insert(schema.entry).values({ id: 'entry-1', occurrenceId: day, taskId: TASKS[0], values: { reps: 5 }, path: 's1' }).run();
 	db.insert(schema.occurrence).values({ id: occurrenceIdOf(HABITS[1], DATES[0]), habitId: HABITS[1], date: DATES[0], status: 'missed' }).run();
 	db.insert(schema.dayNote).values({ accountId: ACCOUNT, date: DATES[0], text: 'from before', updatedAt: new Date(START) }).run();
+	db.insert(schema.settings).values({ accountId: ACCOUNT, data: START_SETTINGS }).run();
 	for (const t of ANY) for (const n of [1, 2]) if (!['habit', 'day_note'].includes(t)) put(sqlite, t, `${t}-from-before-${n}`, n);
 	sqlite.exec(`CREATE TABLE sim_clock (ms INTEGER NOT NULL); INSERT INTO sim_clock VALUES (${START})`);
 	template = sqlite.serialize();

@@ -132,7 +132,9 @@ const FLOWS: Record<string, Step[]> = {
 **Decision.** The unit is a **cell change**: a register (value, HLC, device) keyed by (table, rowKey, column).
 - Row existence is up to four registers: when the row was last put in (`_ins`), deleted (`_del`), put back by Undo (`_back`) and let go because its time in the trash was up (`_final`). Each keeps the latest it has seen, so the order changes arrive in never matters. Which one counts is per table (`existence`): on a delete-wins table only a later `_ins` or `_back` beats `_del`; on a last-wins table a later edit does too.
 - An Undo that inserts the row again sends `_back` and only the cells that differ from what the row held when it left here, so it doesn't undo what other devices changed on it meanwhile.
-- `settings.data` has one register per key path, cut by the manifest's path patterns. `homeTimeZone` (set only by an explicit choice) and `remindOn.<deviceId>` sync; the device's own `timeZone` stays local, for display.
+- `settings.data` has one register per key path, cut by the manifest's rules (`doc.ts`): a setting whole, one per key, or one per thing in a list plus one for their order. `homeTimeZone` (set only by an explicit choice) and `remindOn.<deviceId>` sync, once they exist; the device's own `timeZone` and the Stats board it was on stay local.
+- A settings save writes out everything, also what the app only assumed. So a register holds what differs from what the app starts with, as the app itself reads it: a default written out is no change, and can't undo a setting made elsewhere.
+- A setting only a newer version knows is kept in `sync_shadow`, out of the way of this one.
 - An occurrence's entries are **one register, `$entries`**: canonical JSON without ids. Sets have no natural key, and saves replace the whole day.
 - Add-up counters stay ordinary registers in v1; a grow-only `tally` table is deferred until users report lost counts. Tap-time op ids (slice 2a) stop doubled offline +1s.
 - Slips and cravings are delete-wins rows with `_del`; only events are grow-only (synced, so AI history spans devices), and they carry no note text. Events get a `uid` and an HLC; `seq` stays local, and `markedVia` orders by HLC.
@@ -513,7 +515,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - The proof harness. Random histories on two or three devices with delays, reordering, cut and unreadable files, clocks up to a day wrong and crashes must end equal on every device, and equal on one that reads every file at the end (P1, P6, P7). A device may also send only what someone did there: a change nobody made fails the run. `SIM_RUNS=2000 npx vitest run src/lib/server/sync/sim` runs more of them, and `SIM_SEED` repeats one.
 - `npm run test:sync`, in CI: every server test of the app runs again with capture on and a second database that follows, and after each test the two must hold the same. This is capture checked against a diff, over whatever the app's own tests write (acceptance 3).
 
-**Still to build.** `event` (it needs a `uid` and an HLC) and `settings`, both `later` in the manifest; a cell for a skipped day, which is only a status today, so a skip isn't sent yet; the deriver; forks, snapshots and status files; Export v2 and field-patch saves; the nightlies.
+**Still to build.** `event` (it needs a `uid` and an HLC), `later` in the manifest; the settings `homeTimeZone` and `remindOn`; the same ids on every device for the boards Stats starts with; a cell for a skipped day, which is only a status today, so a skip isn't sent yet; the deriver; forks, snapshots and status files; Export v2 and field-patch saves; the nightlies.
 
 **Depends on** 2a; **Effort** 40–60 days, the least certain estimate.
 **Proves.** One engine is correct on its own and behind any store.

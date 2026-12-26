@@ -11,8 +11,8 @@ interface Column {
 	notnull: number;
 }
 const DAYS = 'occurrence';
-/** Tables whose rows can hold anything their columns can. A day is made from its habit, and has ops of its own. */
-export const ANY = Object.entries(MANIFEST).flatMap(([name, s]) => (s.sync === 'rows' && name !== DAYS ? [name] : []));
+/** Tables whose rows can hold anything their columns can. Days and settings have ops of their own. */
+export const ANY = Object.entries(MANIFEST).flatMap(([name, s]) => (s.sync === 'rows' && name !== DAYS && !s.doc ? [name] : []));
 const specOf = (table: string) => MANIFEST[table] as RowsSpec;
 
 /** These tables and all that their rows point at. */

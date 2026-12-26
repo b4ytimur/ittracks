@@ -9,9 +9,7 @@ import { createCapture } from '#lib/sync/capture.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
 import { begin, createEngine, type Engine } from '#lib/sync/engine.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
-import { MANIFEST } from '#lib/sync/manifest.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
-import { tablesOf } from '#lib/sync/tables.ts';
 import type { Change } from '#lib/sync/types.ts';
 import { createAccount } from '../auth';
 import { appActor } from '../core/actor';
@@ -23,8 +21,11 @@ import { saveDayNote } from '../journal';
 import { rekeyOccurrences } from '../rekey';
 import { deleteHabit, getHabitForm, saveHabit } from '../repo/habits';
 import { deleteTask, getTaskForm, saveTask } from '../repo/tasks';
+import { getSettings, getViews, saveSettings, saveViews } from '../settings';
+import { getStats, saveStats } from '../stats';
 import { loadToday, quickDone, reopen, settleAll, userToday } from '../today';
 import { syncDb } from './sync-db';
+import { TABLES } from './tables';
 
 let me: string;
 let today: string;
@@ -67,10 +68,9 @@ beforeAll(async () => {
 	const slots = [{ id: randomUUID(), taskId: task, fillRule: null, sets: null, targets: {}, minTargets: {}, stretchTargets: {} }];
 	habit = saveHabit(me, null, habitForm.parse({ name: 'Train', direction: 'build', startDate: start, variants: [{ id: v, name: 'Main', slots }], schedule: { kind: 'interval', every: 1, start, variantId: v } }), today)!;
 	const own = syncDb(sqlite);
-	const tables = tablesOf(MANIFEST);
-	const capture = createCapture(own, tables);
+	const capture = createCapture(own, TABLES);
 	capture.install();
-	engine = createEngine({ db: own, capture, tables, log: log('a'), accountId: me, schema: 1, clock: Date.now });
+	engine = createEngine({ db: own, capture, tables: TABLES, log: log('a'), accountId: me, schema: 1, clock: Date.now });
 	begin(own, { device: 'a'.repeat(32), group });
 });
 
@@ -100,6 +100,15 @@ describe('what the app sends', () => {
 	it('is a note, once', async () => {
 		expect(await sent(() => saveDayNote(me, today, 'Slept well'))).toEqual([{ table: 'day_note', op: 'ins', key: [today], cells: { text: 'Slept well', updated_at: expect.any(Number) } }]);
 		expect(await sent(() => saveDayNote(me, today, ''))).toEqual([{ table: 'day_note', op: 'del', key: [today] }]);
+	});
+	it('is one setting, though a save writes all of them', async () => {
+		const set = (cells: Record<string, unknown>) => [{ table: 'settings', op: 'upd', key: [], cells }];
+		expect(await sent(() => saveSettings(me, getSettings(me)))).toEqual([]);
+		expect(await sent(() => saveSettings(me, { dayNote: true, timeZone: 'Asia/Tokyo' }))).toEqual(set({ '["dayNote"]': [true] }));
+		expect(await sent(() => saveSettings(me, { dayNote: false }))).toEqual(set({ '["dayNote"]': null }));
+		expect(await sent(() => saveViews(me, getViews(me)))).toEqual([]);
+		expect(await sent(() => saveViews(me, { ...getViews(me), startPage: 'habits' }))).toEqual(set({ '["views","startPage"]': ['habits'] }));
+		expect(await sent(() => saveStats(me, getStats(me)))).toEqual([]);
 	});
 	it('is nothing for the whole account put back from its own export', async () => {
 		const actor = appActor(me);

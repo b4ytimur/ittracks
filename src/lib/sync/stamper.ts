@@ -4,7 +4,7 @@
 import { same } from './canon';
 import { formatHlc, send, type ClockState } from './hlc';
 import { BACK, DEL, FINAL, INS, isDue, type Physical, type Row, type Rows } from './rows';
-import { inOneOrder, refOf, toCells, type Table, type Tables } from './tables';
+import { cellsOf, hasCell, inOneOrder, isFact, refOf, said, toCells, type Table, type Tables } from './tables';
 import type { Cells, Change, SqlValue, SyncDb } from './types';
 
 interface LogRow {
@@ -129,11 +129,11 @@ const wentAlong = (r: Row, s: Step) => !!s.gone && r.t.parents.some((l) => l.tab
  */
 function registersOf(rows: Rows, r: Row, h: History): (Cells | null)[] {
 	const { t } = r;
-	const cells = [...t.cells.keys()];
+	const cells = cellsOf(t, ...h.states, rows.kept(r), rows.leftWith(r));
+	const facts = cells.filter((c) => isFact(t, c));
 	const derived = t.spec.existence === 'derived';
 	const f = t.folded?.cell;
-	const said = (s: Cells) => [...t.facts].some((c) => (s[c] ?? null) !== null);
-	const isPlan = (c: string) => derived && !t.facts.has(c);
+	const isPlan = (c: string) => derived && !isFact(t, c);
 
 	/** Registers that differ from what the app's table has. */
 	let over = new Map<string, unknown>();
@@ -145,12 +145,12 @@ function registersOf(rows: Rows, r: Row, h: History): (Cells | null)[] {
 	if (h.states[0]) {
 		for (const [cell, value] of r.shadow) {
 			if (cell === f) held = value as Record<string, SqlValue>[];
-			else if (t.cells.has(cell)) over.set(cell, value);
+			else if (hasCell(t, cell)) over.set(cell, value);
 		}
 	} else if (r.clocks.size || r.shadow.size) left = { there: rows.leftWith(r), registers: rows.kept(r) };
 
 	const register = (s: Cells): Cells => Object.fromEntries(cells.map((c) => [c, over.has(c) ? over.get(c) : c === f ? inOneOrder(t.folded!, [...((s[c] as typeof held | null) ?? []), ...held]) : (s[c] ?? null)]));
-	const emptied = (s: Cells): Cells => ({ ...s, ...Object.fromEntries([...t.facts].map((c) => [c, null])) });
+	const emptied = (s: Cells): Cells => ({ ...s, ...Object.fromEntries(facts.map((c) => [c, null])) });
 	const out: (Cells | null)[] = [h.states[0] && register(h.states[0])];
 
 	h.steps.forEach((step, i) => {
@@ -163,8 +163,8 @@ function registersOf(rows: Rows, r: Row, h: History): (Cells | null)[] {
 			[over, held] = [new Map(), []];
 		} else if (!was && is && left) {
 			const { there, registers } = left;
-			const silent = (c: string) => same(is[c], there[c]) || (t.facts.has(c) && (is[c] ?? null) === null);
-			const quiet = [...t.facts].every(silent);
+			const silent = (c: string) => same(is[c], there[c]) || (isFact(t, c) && (is[c] ?? null) === null);
+			const quiet = facts.every(silent);
 			for (const c of cells) if (isPlan(c) ? quiet : silent(c)) over.set(c, registers[c] ?? null);
 		} else if (was && is) {
 			const changed = cells.filter((c) => !same(was[c], is[c]));
@@ -179,9 +179,9 @@ function registersOf(rows: Rows, r: Row, h: History): (Cells | null)[] {
 			if (derived && !step.gone && changed.length) {
 				const now = register(is);
 				// What a person did goes with the plan they saw. Without it, the plan stays what it was.
-				if (!said(now)) for (const c of cells) if (isPlan(c)) over.set(c, before![c]);
-				if (said(now) && (!said(before!) || changed.some((c) => t.facts.has(c)))) for (const c of cells) if (isPlan(c)) over.delete(c);
-				if (said(now)) for (const c of changed) if (isPlan(c)) over.delete(c);
+				if (!said(t, now)) for (const c of cells) if (isPlan(c)) over.set(c, before![c]);
+				if (said(t, now) && (!said(t, before!) || changed.some((c) => isFact(t, c)))) for (const c of cells) if (isPlan(c)) over.delete(c);
+				if (said(t, now)) for (const c of changed) if (isPlan(c)) over.delete(c);
 			}
 		}
 		out.push(is && register(is));
@@ -243,22 +243,21 @@ function draftRow(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () =
  * that did before (it was emptied since); and what a person did goes with the plan it was done against.
  */
 function draftDerived(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () => void } {
-	const cells = [...r.t.cells.keys()];
-	const { facts } = r.t;
+	const { t } = r;
 	const states = registersOf(rows, r, h);
-	const emptied = (s: Cells): Cells => ({ ...s, ...Object.fromEntries([...facts].map((c) => [c, null])) });
+	const cells = cellsOf(t, ...states, rows.kept(r));
+	const emptied = (s: Cells): Cells => ({ ...s, ...Object.fromEntries(cells.filter((c) => isFact(t, c)).map((c) => [c, null])) });
 	const seq: Cells[] = [];
 	states.forEach((s, i) => seq.push(s ?? (i === 0 ? rows.kept(r) : wentAlong(r, h.steps[i - 1]) ? seq[i - 1] : emptied(seq[i - 1]))));
 	const [was, now] = [seq[0], seq.at(-1)!];
-	const said = (s: Cells) => [...facts].some((c) => (s[c] ?? null) !== null);
 
-	const ident = Object.fromEntries((r.t.spec.ident ?? []).map((c) => [c, h.last![c]]));
+	const ident = Object.fromEntries((t.spec.ident ?? []).map((c) => [c, h.last![c]]));
 	const there = h.states.findLast((s) => s !== null)!;
 	// Nobody did anything to it, here or elsewhere.
-	if (!r.clocks.size && !said(was) && !said(now)) return { drafts: [], then: () => (r.live ? rows.hold(r, there, there) : rows.keep(r, now, ident, there)) };
+	if (!r.clocks.size && !said(t, was) && !said(t, now)) return { drafts: [], then: () => (r.live ? rows.hold(r, there, there) : rows.keep(r, now, ident, there)) };
 	const stepOf = new Map<string, Step>();
 	for (const c of cells) if (!same(was[c], now[c])) stepOf.set(c, h.steps[lastChange(seq, c, 0)]);
-	const fact = [...stepOf].reduce<Step | null>((m, [c, s]) => (facts.has(c) && (!m || s.n > m.n) ? s : m), null);
-	if (fact) for (const c of cells) if (!facts.has(c) && (stepOf.get(c)?.n ?? 0) < fact.n) stepOf.set(c, fact);
-	return { drafts: updates(r, stepOf, now, ident), then: () => (r.live ? rows.hold(r, now, there) : rows.keep(r, now, ident, there)) };
+	const fact = [...stepOf].reduce<Step | null>((m, [c, s]) => (isFact(t, c) && (!m || s.n > m.n) ? s : m), null);
+	if (fact) for (const c of cells) if (!isFact(t, c) && (stepOf.get(c)?.n ?? 0) < fact.n) stepOf.set(c, fact);
+	return { drafts: updates(r, stepOf, now, t.spec.ident && ident), then: () => (r.live ? rows.hold(r, now, there) : rows.keep(r, now, ident, there)) };
 }

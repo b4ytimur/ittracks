@@ -4,7 +4,8 @@
 import { canon } from './canon';
 import { later, parseHlc } from './hlc';
 import { BACK, DEL, FINAL, INS, type Row, type Rows } from './rows';
-import type { Table, Tables } from './tables';
+import { isDocCell } from './doc';
+import { hasCell, type Table, type Tables } from './tables';
 import type { Change, Hlc, SqlValue } from './types';
 
 /** A change this device can't make sense of. The whole file is put aside, and nothing of it is applied. */
@@ -30,7 +31,8 @@ function check(tables: Tables, c: Change, older: boolean): Table {
 	if (!(derived ? ['upd'] : ['ins', 'upd', 'del', 'back']).includes(c.op)) bad(`can't ${c.op}`);
 	for (const [cell, value] of Object.entries(c.cells ?? {})) {
 		const cols = t.cells.get(cell);
-		if (!cols) older || bad(`no cell ${cell}`);
+		if (t.doc) isDocCell(cell, value) || bad(`${cell} isn't a setting`);
+		else if (!cols) older || bad(`no cell ${cell}`);
 		else if (cell === t.folded?.cell) {
 			const known = (x: unknown) => isObject(x) && Object.entries(x).every(([k, v]) => t.folded!.cols.includes(k) && isValue(v));
 			if (value !== null && !(Array.isArray(value) && value.every(known))) bad(`${cell} isn't a list of rows`);
@@ -51,7 +53,7 @@ export function merge(tables: Tables, rows: Rows, changes: Change[], older = fal
 		if (c.ident) rows.identify(r, Object.fromEntries((t.spec.ident ?? []).map((k) => [k, c.ident![k]])));
 		// Cells first: they are compared with the clocks from before this change.
 		for (const [cell, value] of Object.entries(c.cells ?? {})) {
-			if (!t.cells.has(cell) || !wins(rows, r, cell, c.hlc, value)) continue;
+			if (!hasCell(t, cell) || !wins(rows, r, cell, c.hlc, value)) continue;
 			r.next.set(cell, value);
 			if (c.op !== 'ins') rows.setClock(r, cell, c.hlc);
 		}

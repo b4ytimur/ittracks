@@ -8,7 +8,8 @@
 // comes back when what kept it out is gone.
 import { canon, same } from './canon';
 import { EPOCH, later, parseHlc } from './hlc';
-import { colIn, inOneOrder, pkOf, q, refOf, toCells, type ParentLink, type Table, type Tables } from './tables';
+import { cut, join, type Doc } from './doc';
+import { cellsOf, colIn, hasCell, inOneOrder, isFact, pkOf, q, rawOf, refOf, said, toCells, type ParentLink, type Table, type Tables } from './tables';
 import type { Cells, Hlc, SqlValue, SyncDb } from './types';
 
 export const INS = '_ins';
@@ -90,10 +91,13 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		return p ? toCells(r.t, p.row, p.folded) : {};
 	}
 
+	/** The cells of a row, by name, among them those that wait. */
+	const cellsFor = (r: Row, ...from: (Cells | null)[]) => cellsOf(r.t, ...from, Object.fromEntries([...r.shadow, ...r.next].filter(([c]) => hasCell(r.t, c))));
+
 	/** Every register's value: what the app's table has, with what waits. */
 	function values(r: Row): Cells {
 		const out = inApp(r);
-		for (const cell of r.t.cells.keys()) {
+		for (const cell of cellsFor(r, out)) {
 			if (r.shadow.has(cell)) out[cell] = whole(r, cell, out[cell], r.shadow.get(cell));
 			if (r.next.has(cell)) out[cell] = r.next.get(cell);
 		}
@@ -134,7 +138,7 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 
 	/** Put in and not deleted since, or, for a row each device works out, holding something a person did. */
 	function own(r: Row, now: Cells): boolean {
-		if (r.t.spec.existence === 'derived') return r.live || [...r.t.facts].some((c) => (now[c] ?? null) !== null);
+		if (r.t.spec.existence === 'derived') return r.live || said(r.t, now);
 		const ins = r.clocks.get(INS) ?? (r.live ? EPOCH : undefined);
 		if (ins === undefined || letGo(r, now)) return false;
 		const del = r.clocks.get(DEL);
@@ -178,6 +182,7 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 
 	/** The cells as columns, with links to rows that aren't here left empty; those wait in the shadow. */
 	function place(r: Row, cells: Cells): Part {
+		if (r.t.doc) return placeDoc(r, r.t.doc, cells);
 		const out: Part = {};
 		for (const [cell, value] of Object.entries(cells)) {
 			if (cell === r.t.folded?.cell) continue;
@@ -191,6 +196,21 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 			} else dropShadow(r, cell);
 		}
 		return out;
+	}
+
+	/** A JSON value with these cells in it. One it can't hold, such as the order of things that aren't here yet, waits in the shadow. */
+	function placeDoc(r: Row, doc: Doc, cells: Cells): Part {
+		const registers = { ...values(r), ...cells };
+		let value = join(doc, r.live ? rawOf(doc, physical(r)!.row) : {}, registers);
+		// Something the app no longer read, because what it points at was gone, and does again now: nobody has it any more.
+		const stale = Object.keys(cut(doc, value)).filter((c) => !(c in registers));
+		if (stale.length) value = join(doc, value, { ...registers, ...Object.fromEntries(stale.map((c) => [c, null])) });
+		const there = cut(doc, value);
+		for (const c of cellsOf(r.t, registers, there)) {
+			if (same(there[c], registers[c])) dropShadow(r, c);
+			else setShadow(r, c, registers[c] ?? null);
+		}
+		return { [doc.col]: JSON.stringify(value) };
 	}
 
 	/** Has the folded table hold these rows, except those that point at a row that isn't here. A row that stays keeps its id. */
@@ -231,9 +251,9 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		const differ = Object.fromEntries(Object.entries(registers).filter(([c, v]) => !same(v, there[c])));
 		for (const cell of [...r.shadow.keys()]) if (!(cell in differ)) dropShadow(r, cell);
 		// While nobody did anything on a day, its plan is this device's own to work out.
-		if (r.t.spec.existence === 'derived' && ![...r.t.facts].some((c) => (registers[c] ?? null) !== null))
+		if (r.t.spec.existence === 'derived' && !said(r.t, registers))
 			for (const c of Object.keys(differ))
-				if (!r.t.facts.has(c)) {
+				if (!isFact(r.t, c)) {
 					setShadow(r, c, differ[c]);
 					delete differ[c];
 				}
@@ -287,8 +307,8 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		r.live = false;
 		// A row that was only worked out, and that nobody has a clock for, is worked out again when it is needed.
 		const derived = r.t.spec.existence === 'derived';
-		if (derived && !r.clocks.size && ![...r.t.facts].some((c) => (now[c] ?? null) !== null)) return dropShadow(r);
-		for (const cell of r.t.cells.keys()) {
+		if (derived && !r.clocks.size && !said(r.t, now)) return dropShadow(r);
+		for (const cell of cellsFor(r, now, was)) {
 			const left = was ? was[cell] : r.shadow.has(LEFT + cell) ? r.shadow.get(LEFT + cell) : r.shadow.get(cell);
 			if (cell in now && !(derived && now[cell] === null)) setShadow(r, cell, now[cell]);
 			else dropShadow(r, cell);
@@ -303,10 +323,10 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		}
 	}
 	/** The registers of a row that wasn't in the app's table when this batch began. */
-	const kept = (r: Row): Cells => Object.fromEntries([...r.t.cells.keys()].map((c) => [c, r.shadow.get(c) ?? null]));
+	const kept = (r: Row): Cells => Object.fromEntries(cellsFor(r).map((c) => [c, r.shadow.get(c) ?? null]));
 	/** What the app's table held when such a row left it. */
 	const leftWith = (r: Row): Cells =>
-		Object.fromEntries([...r.t.cells.keys()].flatMap((c) => (r.shadow.has(LEFT + c) ? [[c, r.shadow.get(LEFT + c)]] : r.shadow.has(c) ? [[c, r.shadow.get(c)]] : [])));
+		Object.fromEntries(cellsFor(r, Object.fromEntries([...r.shadow].filter(([c]) => c.startsWith(LEFT)).map(([c, v]) => [c.slice(LEFT.length), v]))).flatMap((c) => (r.shadow.has(LEFT + c) ? [[c, r.shadow.get(LEFT + c)]] : r.shadow.has(c) ? [[c, r.shadow.get(c)]] : [])));
 
 	/** A row came into the app's table: rows and links that waited for it follow. */
 	function arrived(r: Row) {

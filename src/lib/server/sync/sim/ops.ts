@@ -4,6 +4,7 @@ import fc from 'fast-check';
 import { occurrenceIdOf } from '../../ids';
 import { all as allRows, drop, edit, insert as insertRow, nth, put, putBack } from './any-row';
 import { ACCOUNT, DATES, type CrashPoint, type Replica } from './replica';
+import { change, isSynced } from './settings';
 
 type At = { r: number };
 export type Op = At &
@@ -26,6 +27,8 @@ export type Op = At &
 		/** Today is opened: the day's row is worked out if there is none. */
 		| { k: 'look'; h: number; d: number }
 		| { k: 'dayNote'; d: number; text: number | null }
+		/** One setting changed, and all of them saved. */
+		| { k: 'set'; p: number; id: number; v: number | null }
 		/** Any table: a new row or all of one, one column, a row deleted, and Undo of that. */
 		| { k: 'put'; t: string; n: number; v: number }
 		| { k: 'edit'; t: string; n: number; c: number; v: number }
@@ -79,17 +82,19 @@ const onTables = (tables: string[]) => {
 		[8, fc.record({ k: fc.constant('putBack' as const) })]
 	] as const;
 };
+/** Few settings at a time, so that edits meet. */
+const settings = (places: number[]) => [[14, fc.record({ k: fc.constant('set' as const), p: fc.constantFrom(...places), id: fc.nat({ max: 3 }), v: maybe(small) })]] as const;
 const trash = [
 	[3, fc.record({ k: fc.constant('trash' as const), t: fc.constantFrom('habit' as const, 'task' as const), n: small, on: fc.boolean() })],
 	[2, fc.record({ k: fc.constant('sweep' as const) })]
 ] as const;
 
-/** `tables`: the ones this history is about, besides habits, days and day notes. Few at a time, so that edits meet. */
-export const anOp = (devices: number, tables: string[]): fc.Arbitrary<Op> =>
+/** `tables` and `places` (settings): the ones this history is about, besides habits, days and day notes. */
+export const anOp = (devices: number, tables: string[], places: number[]): fc.Arbitrary<Op> =>
 	fc
 		.tuple(
 			fc.nat({ max: devices - 1 }),
-			fc.oneof(...[...kinds, ...trash, ...(tables.length ? onTables(tables) : [])].map(([weight, arbitrary]) => ({ weight, arbitrary: arbitrary as fc.Arbitrary<Omit<Op, 'r'>> })))
+			fc.oneof(...[...kinds, ...trash, ...(tables.length ? onTables(tables) : []), ...(places.length ? settings(places) : [])].map(([weight, arbitrary]) => ({ weight, arbitrary: arbitrary as fc.Arbitrary<Omit<Op, 'r'>> })))
 		)
 		.map(([r, op]) => ({ r, ...op }) as Op);
 
@@ -127,6 +132,8 @@ export function speaksOf(op: Op, hands: Hands): string[] {
 		case 'drop':
 		case 'trash':
 			return [op.t];
+		case 'set':
+			return isSynced(op.p) ? ['settings'] : [];
 		case 'putBack':
 			return hands.dropped ? [hands.dropped.table] : [];
 		case 'sweep':
@@ -160,6 +167,7 @@ export function act(r: Replica, op: Op, hands: Hands) {
 			else run('INSERT INTO day_note (account_id, date, text, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET text = excluded.text, updated_at = excluded.updated_at', ACCOUNT, d, `note ${op.text}`, Math.floor(now() / 1000));
 			return;
 		}
+		if (op.k === 'set') return change(s, op.p, op.id, op.v);
 		if (op.k === 'put') return put(s, op.t, `${op.t}-${r.i}-${op.n}`, op.v);
 		if (op.k === 'edit') return edit(s, op.t, op.n, op.c, op.v);
 		if (op.k === 'drop') {

@@ -10,6 +10,7 @@ import { problems, registers, seen } from './look';
 import { ANY, withParents } from './any-row';
 import { act, anOp, speaksOf, type Hands, type Op } from './ops';
 import type { Replica } from './replica';
+import { PLACES } from './settings';
 
 const RUNS = Number(process.env.SIM_RUNS ?? 150);
 const SEED = process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined;
@@ -74,8 +75,8 @@ describe('convergence', () => {
 		`holds for ${RUNS} random histories`,
 		async () => {
 			const history = fc
-				.tuple(fc.integer({ min: 2, max: 3 }), fc.uniqueArray(fc.constantFrom(...ANY), { maxLength: 3 }))
-				.chain(([n, tables]) => fc.tuple(fc.constant(n), fc.array(anOp(n, withParents(tables)), { maxLength: 80, size: 'max' })));
+				.tuple(fc.integer({ min: 2, max: 3 }), fc.uniqueArray(fc.constantFrom(...ANY), { maxLength: 3 }), fc.uniqueArray(fc.nat({ max: PLACES.length - 1 }), { maxLength: 3 }))
+				.chain(([n, tables, places]) => fc.tuple(fc.constant(n), fc.array(anOp(n, withParents(tables), places), { maxLength: 80, size: 'max' })));
 			await fc.assert(
 				fc.asyncProperty(history, ([n, ops]) => play(n, ops)),
 				{ numRuns: RUNS, ...(SEED === undefined ? {} : { seed: SEED }) }

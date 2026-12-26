@@ -46,6 +46,7 @@ describe('the manifest', () => {
 			...(spec.ident ?? []),
 			...spec.cells,
 			...Object.values(spec.groups ?? {}).flat(),
+			...(spec.doc ? [spec.doc.col] : []),
 			...Object.keys(spec.derived ?? {}),
 			...Object.keys(spec.local ?? {})
 		];
@@ -81,13 +82,13 @@ describe('the manifest', () => {
 	});
 
 	it.each(rows)('can make a row of %s from what travels', (table, spec) => {
-		const travels = new Set([...spec.key, 'account_id', ...(spec.ident ?? []), ...spec.cells, ...Object.values(spec.groups ?? {}).flat()]);
+		const travels = new Set([...spec.key, 'account_id', ...(spec.ident ?? []), ...spec.cells, ...Object.values(spec.groups ?? {}).flat(), ...(spec.doc ? [spec.doc.col] : [])]);
 		const stuck = columns(table).filter((c) => c.notnull && c.dflt_value === null && !travels.has(c.name) && (spec.derived?.[c.name] ?? null) === null);
 		expect(stuck.map((c) => c.name), 'Needs a value to start with (`derived`), or a default in the database.').toEqual([]);
 		// Two devices may each make a row that a rule across rows would refuse to have together.
 		const unique = (sqlite.pragma(`index_list("${table}")`) as { name: string; unique: number; origin: string }[]).filter((i) => i.unique && i.origin !== 'pk');
 		const cols = unique.map((i) => (sqlite.pragma(`index_info("${i.name}")`) as { name: string }[]).map((c) => c.name));
-		expect(cols, 'A table that syncs may be unique only by its key, or by what its id is worked out from.').toEqual(spec.existence === 'derived' ? [spec.ident] : []);
+		expect(cols, 'A table that syncs may be unique only by its key, or by what its id is worked out from.').toEqual(spec.ident ? [spec.ident] : []);
 	});
 
 	it('gives every group of columns and folded table a name of its own', () => {
