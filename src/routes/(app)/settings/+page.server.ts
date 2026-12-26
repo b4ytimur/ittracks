@@ -189,7 +189,7 @@ async function fileFrom(request: Request): Promise<{ raw: unknown; form: FormDat
 	try {
 		form = await request.formData();
 	} catch {
-		return { error: 'The file is too big for this server. Raise BODY_SIZE_LIMIT (see the README) and try again.' };
+		return { error: 'The file is too big for this server. Raise BODY_SIZE_LIMIT (see Your own server in the guide) and try again.' };
 	}
 	const copy = form.get('copy');
 	if (typeof copy === 'string') {

@@ -2,7 +2,7 @@
 
 How to use ittracks, page by page. Each page is short and task-first: what a thing is, how to set it up, and the rules it follows. Names in **bold** are the labels you see in the app.
 
-To use ittracks as an app on your own computer, see [Desktop app](desktop.md). To install or run your own server, see the [main README](../README.md#self-host). To run it privately on a Mac, a home server or a small VPS, with HTTPS and reachable only from your own devices, see [Private server with Tailscale](private-server.md).
+To use ittracks as an app on your own computer, see [Desktop app](desktop.md). To install or run your own server, see [Your own server](self-host.md). To run it privately on a Mac, a home server or a small VPS, with HTTPS and reachable only from your own devices, see [Private server with Tailscale](private-server.md).
 
 ## First steps
 
@@ -49,6 +49,7 @@ With one or two habits, Today keeps a smaller box at the end, **What else do you
 | [Desktop app](desktop.md) | The technical preview for macOS, Windows and Linux: install, reminders, updates, where the data is, removing it |
 | [Privacy](privacy.md) | What ittracks collects (nothing) and everything that connects to the internet |
 | [Code signing policy](code-signing.md) | How the Windows installer is signed, by whom, and what is not signed |
+| [Your own server](self-host.md) | Running it with Docker: its address, your home network, example data |
 | [Private server with Tailscale](private-server.md) | Your own server on a Mac, home server or VPS, reachable only from your devices: install, phone and reminders, MCP, automatic backups on another drive, updates |
 
 ## Words the app uses
