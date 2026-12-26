@@ -87,7 +87,15 @@
 	async function show(last = false) {
 		open = true;
 		await tick();
-		({ up, room } = menuFit(more!.getBoundingClientRect(), menu?.scrollHeight ?? 0));
+		const tall = menu?.scrollHeight ?? 0;
+		({ up, room } = menuFit(more!.getBoundingClientRect(), tall));
+		// Room for it on neither side: the page moves by what is missing, as far as the button stays in sight, so its last
+		// rows aren't left to be found by scrolling inside it.
+		if (tall > room) {
+			const { top, bottom } = more!.getBoundingClientRect();
+			window.scrollBy({ top: up ? -Math.min(tall - room, dockFloor() - bottom) : Math.min(tall - room, top - 2 * (bottom - top)), behavior: 'instant' });
+			({ up, room } = menuFit(more!.getBoundingClientRect(), tall));
+		}
 		nudge = 0;
 		await tick();
 		nudge = menuNudge(menu!.getBoundingClientRect(), align);
