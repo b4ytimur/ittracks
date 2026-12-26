@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { dayOrder, inRange, logicalDate, rangeAt } from './day';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { dayOrder, inRange, logicalDate, rangeAt, timeIn, todayIn } from './day';
 
 describe('day start', () => {
 	it('counts the small hours as the day before', () => {
@@ -13,6 +13,37 @@ describe('day start', () => {
 	it('sorts by the order the day is lived', () => {
 		expect(dayOrder('23:00', '04:00')).toBeLessThan(dayOrder('01:00', '04:00'));
 		expect(dayOrder('05:00', '04:00')).toBeLessThan(dayOrder('23:00', '04:00'));
+	});
+});
+
+describe('the time and the day in a time zone', () => {
+	const summer = new Date('2026-07-01T22:30:00Z');
+	const winter = new Date('2026-12-01T22:30:00Z');
+	const TZ = process.env.TZ;
+	afterEach(() => {
+		vi.restoreAllMocks();
+		if (TZ === undefined) delete process.env.TZ;
+		else process.env.TZ = TZ;
+	});
+	it('is what a clock there shows, each zone its own', () => {
+		for (let i = 0; i < 2; i++) {
+			expect(['Europe/Berlin', 'Asia/Tokyo', 'UTC'].map((zone) => timeIn(zone, summer))).toEqual(['00:30', '07:30', '22:30']);
+			expect(['Europe/Berlin', 'America/New_York'].map((zone) => timeIn(zone, winter))).toEqual(['23:30', '17:30']);
+			expect(['Europe/Berlin', 'UTC'].map((zone) => todayIn(zone, '00:00', summer))).toEqual(['2026-07-02', '2026-07-01']);
+			expect(todayIn('Europe/Berlin', '04:00', summer)).toBe('2026-07-01');
+			expect([timeIn('Nowhere/Here', summer), todayIn('Nowhere/Here', '00:00', summer)]).toEqual(['22:30', '2026-07-01']);
+		}
+	});
+	it('makes the clock of a zone once, however many logs are asked about', () => {
+		const made = vi.spyOn(Intl, 'DateTimeFormat');
+		for (let i = 0; i < 100; i++) todayIn('Pacific/Auckland', '04:00', new Date(summer.getTime() + i * 60_000));
+		expect(made).toHaveBeenCalledTimes(2);
+	});
+	it("goes by this device's own zone when none is named, also after it changed", () => {
+		process.env.TZ = 'Asia/Tokyo';
+		expect([timeIn(undefined, summer), todayIn(undefined, '00:00', summer)]).toEqual(['07:30', '2026-07-02']);
+		process.env.TZ = 'America/New_York';
+		expect([timeIn(undefined, summer), todayIn(undefined, '00:00', summer)]).toEqual(['18:30', '2026-07-01']);
 	});
 });
 
