@@ -16,6 +16,9 @@ const RUNS = Number(process.env.SIM_RUNS ?? 150);
 const MIXED = Math.ceil(RUNS / 2);
 /** The same histories every time, so a change never fails for one it has nothing to do with. */
 const SEED = Number(process.env.SIM_SEED ?? 1);
+/** SIM_FAST: a history that fails is printed as it is. */
+const HOW = { seed: SEED, endOnFailure: !!process.env.SIM_FAST };
+const TIME = 300_000 + RUNS * 2_000;
 
 /** `old`: which devices run the version before, until they are updated. */
 async function play(size: number, ops: Op[], old: boolean[] = []) {
@@ -123,10 +126,10 @@ describe('convergence', () => {
 			const history = about.chain(([n, tables, places]) => fc.tuple(fc.constant(n), fc.array(anOp(n, withParents(tables), places), SIZE)));
 			await fc.assert(
 				fc.asyncProperty(history, ([n, ops]) => play(n, ops)),
-				{ numRuns: RUNS, seed: SEED }
+				{ ...HOW, numRuns: RUNS }
 			);
 		},
-		600_000
+		TIME
 	);
 	it(
 		`holds for ${MIXED} random histories with devices on two versions of the app`,
@@ -137,9 +140,9 @@ describe('convergence', () => {
 				.chain(([[n, tables, places], more]) => fc.tuple(fc.constant(n), fc.array(anOp(n, withParents([...tables.slice(0, 1), ...more]), places, true), SIZE), fc.array(fc.boolean(), { minLength: n, maxLength: n })));
 			await fc.assert(
 				fc.asyncProperty(history, ([n, ops, old]) => play(n, ops, [true, ...old.slice(1)])),
-				{ numRuns: MIXED, seed: SEED }
+				{ ...HOW, numRuns: MIXED }
 			);
 		},
-		600_000
+		TIME
 	);
 });

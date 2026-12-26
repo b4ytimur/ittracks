@@ -181,7 +181,12 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		const kept = r.next.get(COLUMN + col) ?? r.shadow.get(COLUMN + col);
 		return (kept as SqlValue) ?? (r.live ? (physical(r)?.row[col] ?? null) : null);
 	}
-	const identsOf = (r: Row) => Object.fromEntries((r.t.spec.ident ?? []).map((c) => [c, column(r, c)]));
+	/** What the row's id is worked out from. It never changes, so it is read once. */
+	const idents = new Map<Row, Record<string, SqlValue>>();
+	const identsOf = (r: Row) => {
+		if (!idents.has(r)) idents.set(r, Object.fromEntries((r.t.spec.ident ?? []).map((c) => [c, column(r, c)])));
+		return idents.get(r)!;
+	};
 	const here = (link: ParentLink, id: SqlValue) => {
 		const r = get(table(link.table), [id]);
 		return r.live && !leaving.has(r.ref);
@@ -319,10 +324,10 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 				else write(child, { [link.cell!]: values(child)[link.cell!] });
 			}
 		}
-		const idents = identsOf(r);
+		const ident = identsOf(r);
 		db.run(`DELETE FROM ${q(r.t.name)} WHERE ${where(r.t)}`, args(r));
 		leaving.delete(r.ref);
-		keep(r, now, idents, was);
+		keep(r, now, ident, was);
 	}
 
 	/**
