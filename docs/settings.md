@@ -42,7 +42,7 @@ A device's **forced colours** still win over any theme, and its **More contrast*
 
 ### The theme editor
 
-The editor shows the theme on **Today**, **Stats** or **A sheet** (a held card, the pointer, the focus ring, a warning and delete), light, dark or **Both** side by side on a wide screen; on a phone the preview stays at the top as the colours scroll under it. The page around the preview stays in the theme in use until this one is.
+The editor shows the theme on **Today**, **Stats** or **A sheet** (a held card, the pointer, the focus ring, a warning and delete), light, dark or **Both** side by side on a wide screen; on a phone the preview stays at the top as the colours scroll under it, or scrolls with them where the window is too low for both (zoomed in, large text, a phone on its side). The page around the preview stays in the theme in use until this one is.
 
 - **Name**: up to 40 characters.
 - **Colours for** Light or Dark: which mode the rows below change.

@@ -5,7 +5,8 @@ import { getContext, setContext } from 'svelte';
 import type { Way } from '#lib/ui/MenuButton.svelte';
 import { deserialize } from '$app/forms';
 import { invalidateAll } from '$app/navigation';
-import { hushBand, privateNow, showToast } from '#lib/toast.svelte.ts';
+import { announce, hushBand, privateNow, showToast } from '#lib/toast.svelte.ts';
+import { rowOf } from '#lib/ui/focus.ts';
 
 /** Shown private habits hide again after this long with nothing done (as the server, SHOWN_IDLE_MS). */
 export const SHOWN_IDLE_MS = 10 * 60_000;
@@ -29,13 +30,34 @@ export const readPrivacy = () => getContext(KEY) as (() => PagePrivacy) | undefi
  * they hid (askPasscode). */
 export const ask = $state({ open: false });
 let askedFrom: HTMLElement | null = null;
+/** The row it was asked from: its name is drawn anew once they show. */
+let askedRow: string | undefined;
+let then: (() => void) | null = null;
 /** Ask for the passcode, keeping what asked, so focus goes back there if it is left unanswered (askedBy). */
 export function askPasscode() {
 	askedFrom = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+	askedRow = askedFrom?.closest<HTMLElement>('li[data-key]')?.dataset.key;
+	then = null;
 	ask.open = true;
+}
+/** Ask for it on the way to something a hidden habit keeps behind it (its slip form), which opens once they show. */
+export function askPasscodeFor(open: () => void) {
+	askPasscode();
+	then = open;
 }
 /** What asked for the passcode last, while it is still on the page. */
 export const askedBy = () => (askedFrom?.isConnected ? askedFrom : null);
+/** The passcode was right and they show: goes on to what it was asked for, or says so, with focus on the name it was asked
+ * from. Whether focus has a place; if not, it goes where the caller has one. */
+export function nowShown(): boolean {
+	const go = then;
+	then = null;
+	if (go) return (go(), true);
+	announce('Private habits show now.');
+	const name = askedRow && document.querySelector<HTMLElement>(`${rowOf(askedRow)} :is(a, button).name`);
+	if (name) name.focus();
+	return !!name;
+}
 
 /** A download that holds the private habits too: the server refuses it while they are hidden (withhold.ts gateDownload), and a browser says nothing of that. */
 const HOLDS_THEM = /^\/(api\/v1\/export|journal\/export|stats\/export|settings\/copies\/)/;
@@ -91,8 +113,8 @@ const TELL_MS = 5_000;
 
 /**
  * Hide them now: Hide them, or ten minutes with nothing done (`idle`). The page loads afresh, so nothing drawn while they
- * showed stays behind in it (the first page's data, a row's last words, the band); after the idle ten minutes the band
- * says so, with Show them (sayHidden).
+ * showed stays behind in it (the first page's data, a row's last words, the band); a screen reader hears that they hid,
+ * and after the idle ten minutes the band says so too, with Show them (sayHidden).
  */
 export async function hidePrivate(idle = false) {
 	const sent = await sendPrivate('hide', {});
@@ -100,7 +122,7 @@ export async function hidePrivate(idle = false) {
 	tell('hidden');
 	hushed();
 	try {
-		if (idle) sessionStorage.setItem(HID, '1');
+		sessionStorage.setItem(HID, idle ? 'idle' : 'asked');
 	} catch {
 		// No session storage: it hides all the same, without the band saying so.
 	}
@@ -108,14 +130,17 @@ export async function hidePrivate(idle = false) {
 	return sent;
 }
 
-/** After the idle ten minutes hid them and the page loaded afresh: the band says so, with Show them. */
+/** They hid and the page loaded afresh: a screen reader hears so; after the idle ten minutes the band says it, with Show them. */
 export function sayHidden() {
+	let hid: string | null;
 	try {
-		if (!sessionStorage.getItem(HID)) return;
+		hid = sessionStorage.getItem(HID);
 		sessionStorage.removeItem(HID);
 	} catch {
 		return;
 	}
+	if (!hid) return;
+	if (hid === 'asked') return announce('Private habits hidden.');
 	showToast('Private habits hidden again.', undefined, 'private', { label: 'Show them', run: askPasscode });
 }
 

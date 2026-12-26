@@ -111,7 +111,7 @@ export const PRESETS: Preset[] = [
 		line: 'Black and white, strong edges, a plain ground; every word at 7 to 1 or more.',
 		light: {
 			keys: { page: '#ffffff', card: '#ffffff', text: '#000000', accent: '#0036b8' },
-			set: { quiet: '#333333', line: '#5c5c5c', inset: '#5c5c5c', control: '#000000', lifted: '#ffffff', hover: '#e6e6e6', sunken: '#ebebeb', corners: '#ffffff', good: '#2fd22f', onGood: '#000000' }
+			set: { quiet: '#333333', line: '#5c5c5c', inset: '#5c5c5c', control: '#000000', lifted: '#ffffff', hover: '#e6e6e6', sunken: '#ebebeb', corners: '#ffffff', good: '#006600', goodEdge: '#006600', onGood: '#ffffff' }
 		},
 		dark: {
 			keys: { page: '#000000', card: '#000000', text: '#ffffff', accent: '#7cc4ff' },
