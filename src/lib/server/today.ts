@@ -33,7 +33,7 @@ import {
 import { orderByCue } from '#lib/engine/stack.ts';
 import { topTriggers, type Trigger } from '#lib/engine/triggers.ts';
 import { addDays, weekStart } from '#lib/engine/dates.ts';
-import { limitOn, nextDrop, usedIn, withinStreak } from '#lib/engine/limit.ts';
+import { limitOn, nextDrop, periodOn, usedIn, withinStreak } from '#lib/engine/limit.ts';
 import { hitsInARow, raise, type Progression } from '#lib/engine/progression.ts';
 import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
 import type { LogButton } from '#lib/log/usual.ts';
@@ -1103,7 +1103,7 @@ export function loadToday(accountId: string, today: string, now = today) {
 					? {
 							used: usedIn(h.limit, slips, today),
 							max: limitOn(h.limit, today),
-							period: h.limit.period,
+							period: periodOn(h.limit, today),
 							next: nextDrop(h.limit, today)
 						}
 					: null,
@@ -1570,15 +1570,24 @@ function lastLogFor(habitId: string, day: { id: string | null; date: string; var
 }
 
 /**
- * Whether "Same as last" has something to copy for a habit's day: its last log (see lastLogFor) holds
+ * The log that is a day's last time: its last one (see lastLogFor). None on a Variant never logged that has targets of
+ * its own: another Variant's log is no last time of it.
+ */
+export function lastTimeOf(habitId: string, day: { id: string | null; date: string; variantId: string | null }) {
+	const src = lastLogFor(habitId, day);
+	if (!src || !day.variantId || src.variantId === day.variantId) return src ?? null;
+	const planned = db.select({ targets: slot.targets }).from(slot).where(eq(slot.variantId, day.variantId)).all().some((x) => Object.keys(x.targets ?? {}).length);
+	return planned ? null : src;
+}
+
+/**
+ * Whether "Same as last" has something to copy for a habit's day: its last time (see lastTimeOf) holds
  * a value it copies, or one tick. Ticked steps alone are a checklist, so the log opens and only what
  * was done gets ticked; readings set to start blank are never copied, so there is nothing to repeat.
- * Nor is there on a Variant never logged that has targets of its own: another Variant's log is no last time of it.
  */
 export function canRepeat(habitId: string, day: { id: string | null; date: string; variantId: string | null }): boolean {
-	const src = lastLogFor(habitId, day);
+	const src = lastTimeOf(habitId, day);
 	if (!src) return false;
-	if (day.variantId && src.variantId !== day.variantId && db.select({ targets: slot.targets }).from(slot).where(eq(slot.variantId, day.variantId)).all().some((x) => Object.keys(x.targets ?? {}).length)) return false;
 	const rows = db.select({ taskId: entry.taskId, values: entry.values }).from(entry).where(eq(entry.occurrenceId, src.id)).all();
 	const blank = new Map<string, Set<string>>();
 	let ticks = 0;

@@ -95,6 +95,15 @@ export interface Descriptives {
 	binary: boolean;
 }
 
+/** The 95% range of a share of yes days (Wilson's score interval): it never passes 0 or 1, and all yes has one too. */
+function shareCI95(p: number, n: number): [number, number] {
+	const z = 1.959964;
+	const d = 1 + (z * z) / n;
+	const mid = (p + (z * z) / (2 * n)) / d;
+	const half = (z / d) * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
+	return [Math.max(0, mid - half), Math.min(1, mid + half)];
+}
+
 export function describeSample(raw: number[]): Descriptives {
 	const xs = raw.filter((x) => Number.isFinite(x));
 	const n = xs.length;
@@ -115,7 +124,7 @@ export function describeSample(raw: number[]): Descriptives {
 		mean: sig(m),
 		sd: sig(sd),
 		se: sig(se),
-		meanCI95: se === null || se === 0 ? null : sigPair(m - t975(n - 1) * se, m + t975(n - 1) * se),
+		meanCI95: se === null ? null : binary ? sigPair(...shareCI95(m, n)) : se === 0 ? null : sigPair(m - t975(n - 1) * se, m + t975(n - 1) * se),
 		median: sig(median(xs)),
 		q1: sig(q1),
 		q3: sig(q3),

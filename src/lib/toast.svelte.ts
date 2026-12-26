@@ -3,7 +3,7 @@
 import type { Snippet } from 'svelte';
 import { deserialize } from '$app/forms';
 import { ask } from './reachability';
-import { BAND_COOKIE, dropEntry, faceOf, keepable, oneStop, pushEntry, readKept, setHeld, type Entry, type Kept, type Replay, type Step } from './echo';
+import { BAND_COOKIE, dropEntry, faceOf, followed, keepable, oneStop, pushEntry, readKept, setHeld, type Entry, type Kept, type Replay, type Step } from './echo';
 
 let next = 1;
 
@@ -118,6 +118,8 @@ const hushed = (entries: Posted[]) =>
 /** Private habits hid again, or others are private now: what the band said that may name one goes, or goes once they hide. */
 export function hushBand() {
 	const next = hushed(band.entries);
+	// What was read out of a line that goes is no longer there to be read.
+	if (next.length < band.entries.length) announce('');
 	if (next.length !== band.entries.length || next.some((e, i) => e.hush !== band.entries[i].hush)) set(next);
 }
 /** What these are about was taken back elsewhere, such as on its row. */
@@ -138,23 +140,12 @@ export function keepBand(account: string) {
 	storeAccount = account;
 	let kept: Kept[] = [];
 	try {
-		kept = readKept(JSON.parse(localStorage.getItem(key) ?? '[]'), Date.now());
+		kept = parsed(localStorage.getItem(key));
 	} catch {
 		kept = [];
 	}
 	// Ones posted in this tab before the account was known come first; kept ones follow, oldest last.
-	const back: Posted[] = kept.map((k) => ({
-		id: next++,
-		text: k.text,
-		at: k.at,
-		subject: k.subject,
-		under: k.under,
-		replay: k.replay,
-		...(k.replay.length ? { undo: replayUndo(k.replay) } : {}),
-		...(k.also ? { also: { label: k.also.label, run: replayUndo(k.also.replay), replay: k.also.replay } } : {}),
-		from: null
-	}));
-	set(hushed([...band.entries, ...back]).slice(0, 10));
+	set(hushed([...band.entries, ...kept.map(comeBack)]).slice(0, 10));
 	try {
 		band.hidden = Number(localStorage.getItem(`${key}:hidden`)) || 0;
 	} catch {
@@ -162,6 +153,37 @@ export function keepBand(account: string) {
 	}
 	band.kept = true;
 	storeFace();
+	if (!following) globalThis.addEventListener?.('storage', follow);
+	following = true;
+}
+
+/** What the store holds, read back; none when it isn't what was written. */
+const parsed = (raw: string | null): Kept[] => {
+	try {
+		return readKept(JSON.parse(raw ?? '[]'), Date.now());
+	} catch {
+		return [];
+	}
+};
+/** A kept line as an entry of this tab, its Undo made of its steps. */
+const comeBack = (k: Kept): Posted => ({
+	id: next++,
+	text: k.text,
+	at: k.at,
+	subject: k.subject,
+	under: k.under,
+	replay: k.replay,
+	...(k.replay.length ? { undo: replayUndo(k.replay) } : {}),
+	...(k.also ? { also: { label: k.also.label, run: replayUndo(k.also.replay), replay: k.also.replay } } : {}),
+	from: null
+});
+
+let following = false;
+/** Another tab of this browser said something, took it back or hid the band: this one follows. Nothing is stored for it; that tab did. */
+function follow(e: StorageEvent) {
+	if (!storeKey || !e.key) return;
+	if (e.key === storeKey) band.entries = hushed(followed(band.entries, parsed(e.oldValue), parsed(e.newValue), comeBack));
+	else if (e.key === `${storeKey}:hidden`) band.hidden = Number(e.newValue) || 0;
 }
 
 /** What answers to each step this browser takes itself (Step here). */

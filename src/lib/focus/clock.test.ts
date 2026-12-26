@@ -393,3 +393,10 @@ describe('a new day, and what the log holds now', () => {
 		expect(known(fresh(undefined, day2), { occurrence: 'Spanish', habitId: 'h-Spanish', date: '2026-12-17', value: 0 }).aim?.occurrence).toBe('day2');
 	});
 });
+
+it('an Undo of Throw away pressed in two tabs puts the round back once', () => {
+	const c = running();
+	const t = throwAway(c, T0 + 12 * MIN);
+	const u = unthrow(t.clock, t.thrown!, T0 + 13 * MIN);
+	expect(unthrow(u.clock, t.thrown!, T0 + 14 * MIN)).toEqual({ clock: u.clock, logs: [] });
+});

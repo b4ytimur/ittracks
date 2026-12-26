@@ -15,6 +15,7 @@
 	import MenuButton from '#lib/ui/MenuButton.svelte';
 	import AddSlot from './AddSlot.svelte';
 	import { keepRowFocus } from './row-acts';
+	import { readNumber } from '#lib/number-text.ts';
 	import { groupingsProblem, type Grouping, type GroupingLevel } from '#lib/groupings.ts';
 	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
 
@@ -85,7 +86,7 @@
 		save(editLevel(g.id, l.id, { name }), was ? `Renamed ${was} to ${name}.` : `Added the level ${name}.`);
 	}
 	function weigh(g: Grouping, l: GroupingLevel, box: HTMLInputElement) {
-		const v = Number(box.value.trim().replace(',', '.'));
+		const v = readNumber(box.value);
 		if (!box.value.trim() || !(v >= 0)) {
 			box.value = String(l.weight);
 			return void (problem = 'Not saved. A level counts nothing or more.');

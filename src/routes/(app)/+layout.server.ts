@@ -3,6 +3,7 @@ import { accountCount } from '#lib/server/auth.ts';
 import { getGroupings, getKinds, getSettings, tagGroups } from '#lib/server/settings.ts';
 import { BAND_COOKIE, readFace } from '#lib/echo.ts';
 import type { LayoutServerLoad } from './$types';
+import { PRIVACY } from '#lib/private/shown.ts';
 import { lockable } from '#lib/server/withhold.ts';
 import { hasPasscode, passwordCanReset, privateSet } from '#lib/server/private-lock.ts';
 import { busy, DEVICE_COOKIE, FOCUS_COOKIE, readFocusCookie, type Held, type Kind } from '#lib/focus/clock.ts';
@@ -51,7 +52,9 @@ function focusNow(locals: App.Locals, cookies: Cookies): { held: Held | null; aw
 const KEEP = new WeakMap<App.Locals, ReadonlySet<string>>();
 const focusKeep = ({ locals }: { locals: App.Locals }): ReadonlySet<string> => KEEP.get(locals) ?? new Set();
 
-export const load: LayoutServerLoad = lockable(({ locals, cookies }: Parameters<LayoutServerLoad>[0]) => {
+export const load: LayoutServerLoad = lockable(({ locals, cookies, depends }: Parameters<LayoutServerLoad>[0]) => {
+	// A habit made private, or not any more, on its own page: every page's frame follows, and the page itself stays.
+	depends(PRIVACY);
 	if (!locals.account) redirect(303, accountCount() === 0 ? '/setup' : '/login');
 	// A quick-log link opened with a key shows its answer without the app around it.
 	const id = locals.account.id;

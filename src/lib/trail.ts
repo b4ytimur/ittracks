@@ -65,6 +65,9 @@ export const UNNAMED = 'the page before';
 /** The trail as it is kept in the browser: the names said while private habits showed are not. */
 export const hushed = (t: Trail): Trail => ({ ...t, steps: Object.fromEntries(Object.entries(t.steps).map(([k, s]) => [k, s.hush && s.title ? { ...s, title: UNNAMED } : s])) });
 
+/** Every step named again without its title: a habit named in one was made private since, while they are hidden. */
+export const unnamed = (t: Trail): Trail => ({ ...t, steps: Object.fromEntries(Object.entries(t.steps).map(([k, s]) => [k, s.title ? { ...s, title: UNNAMED } : s])) });
+
 /** The step ‹ (dir -1) or › (dir 1) goes to, or null when there is none. */
 export function towards(t: Trail | null, dir: -1 | 1): { index: number; title: string } | null {
 	const here = t?.steps[t.at];

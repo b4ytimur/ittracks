@@ -278,7 +278,7 @@ describe('logging writes only numbers that were done (HIGH 2)', () => {
 			run('log_value', { habit: id, date: d(ago), value: n, field: 'Minutes', finish: 'no' });
 			return levelReached(rowOn(id, d(ago))!.id);
 		};
-		expect([at(-5, 5), at(-4, 10), at(-3, 15), at(-2, 45), at(-1, 3)]).toEqual(['minimum', 'minimum', 'target', 'stretch', undefined]);
+		expect([at(-5, 5), at(-4, 10), at(-3, 15), at(-2, 45), at(-1, 3)]).toEqual(['minimum', 'minimum', 'target', 'stretch', 'minimum']);
 	});
 });
 

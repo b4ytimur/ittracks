@@ -13,7 +13,7 @@ import { listHabits } from '#lib/server/repo/habits.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import type { TemplateFile } from '#lib/template.ts';
 import type { Actions, PageServerLoad } from './$types';
-import { lockable, lockActions, names, planOf, privatePath } from '#lib/server/withhold.ts';
+import { lockable, lockActions, names, planOf, privatePath, seenNames } from '#lib/server/withhold.ts';
 
 /** The packs a template brings that the account hasn't taken: a ready-made one's, or those a saved file names. */
 const packsFor = (accountId: string, slug: string) =>
@@ -34,7 +34,6 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 	if (!item) error(404, 'Template not found');
 	// One kept from a private habit asks for the passcode first, as the habit's own pages do.
 	if (item.mine && names(planOf(locals), item.template)) redirect(303, privatePath(url));
-	const namesOf = (rows: { id: string; name: string }[]) => rows.filter((r) => !planOf(locals)?.ids.has(r.id)).map((r) => r.name.trim().toLowerCase());
 	return {
 		slug: params.slug,
 		template: item.template,
@@ -42,11 +41,12 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 		/** The packs that come with it, when they aren't there yet, in words. */
 		brings: bringsLine(packsFor(accountId, params.slug)),
 		saved: url.searchParams.has('saved'),
-		libraryNames: namesOf(
+		libraryNames: seenNames(
+			locals,
 			db.select({ id: task.id, name: task.name }).from(task).where(and(eq(task.accountId, accountId), isNull(task.parentTaskId), eq(task.archived, false))).all()
 		),
-		habitNames: namesOf(listHabits(accountId)),
-		areaNames: namesOf(listAreas(accountId)),
+		habitNames: seenNames(locals, listHabits(accountId)),
+		areaNames: seenNames(locals, listAreas(accountId)),
 		/** Your Areas, to pick the one it goes in. */
 		areas: listAreas(accountId).map(({ id, name }) => ({ id, name })),
 		today: userToday(accountId, cookies.get('tz'))

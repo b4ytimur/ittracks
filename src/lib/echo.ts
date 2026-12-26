@@ -69,6 +69,18 @@ export function readKept(raw: unknown, now: number): Kept[] {
 		.slice(0, CAP);
 }
 
+/**
+ * The band after another tab of this browser changed what is kept, from `was` to `now`: what it posted is here too, in its
+ * place by time, and what it took back is gone, so no tab offers an older change's Undo as the newest. A line both have
+ * stays as this tab has it (its Undo may do more here), and so does one that is never kept (an error).
+ */
+export function followed<E extends Entry>(mine: E[], was: Kept[], now: Kept[], make: (k: Kept) => E): E[] {
+	const key = (e: Pick<Entry, 'at' | 'text'>) => `${e.at}|${e.text}`;
+	const [had, has, here] = [was, now, mine].map((l) => new Set(l.map(key)));
+	const left = mine.filter((e) => has.has(key(e)) || !had.has(key(e)));
+	const came = now.filter((k) => !had.has(key(k)) && !here.has(key(k))).map(make);
+	return came.length ? [...came, ...left].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, CAP) : left;
+}
 
 /**
  * The band as a reload brings it back, in a cookie the server reads, so the server draws the band the browser will

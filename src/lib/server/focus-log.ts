@@ -44,6 +44,7 @@ export interface Rounded {
 	again?: boolean;
 }
 
+const turned = (split: Parts | undefined) => split && Object.fromEntries(Object.entries(split).map(([k, n]) => [k, -n]));
 const undoId = (op: string) => uuidv5(`focus-undo:${op}`);
 
 /** The habit's log of the day the minutes began on: the one the timer holds, or a later day's. Null: it has none that day. */
@@ -69,6 +70,9 @@ export function logRound(actor: Actor, given: Owned, r: Round, put: (o: Owned, m
 	};
 	const log = (): Rounded | null => {
 		if (r.minutes === 0) return { minutes: 0 };
+		const had = r.undo ? answered<Rounded>(accountId, r.undo) : null;
+		// What stands of the round comes off: the device that ran it may have put its own minutes in place of a guess since.
+		if (had) return had.minutes > 0 && had.on ? add(ownedOccurrence(accountId, had.on.occurrence) ?? given, -had.minutes, turned(had.split)) : { minutes: 0 };
 		const o = r.minutes > 0 ? logOfDay(actor, given, r.from) : given;
 		if (!o) return asFocusTime();
 		try {

@@ -195,6 +195,16 @@ describe('an Undo of an act on your themes', () => {
 	};
 	const save = (themes: CustomTheme[]) => patch({ themes }, { themes: now().themes ?? [] });
 
+	it('says so when the theme it would take away was changed since', () => {
+		save([]);
+		const mine = made('Mine');
+		const added = save([mine]);
+		const edited = withColour(mine, 'light', 'accent', '#8a2be2');
+		save([edited]);
+		expect(takeBack(added)).toEqual({ moved: ['themes'] });
+		expect(now().themes).toEqual([edited]);
+	});
+
 	it('puts a deleted theme back, also after another one was changed', () => {
 		const [warm, copy, mine] = [made('Warm'), made('Copy'), made('Mine')];
 		save([warm, copy, mine]);

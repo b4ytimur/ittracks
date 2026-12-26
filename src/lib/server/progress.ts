@@ -224,9 +224,9 @@ function placeLogs(occs: OccRow[]): Map<string, { places: Position[]; at: (p: { 
 
 /**
  * The level a log reached, for a habit with Levels: the highest one whose numbers, sets and ticks it holds all of
- * (engine/levels.ts), whatever level was picked. Undefined when that can't be told from what is logged (nothing logged,
- * short of every level, or the level picked is only a name here, with nothing of its own to reach), so the level picked
- * stays; a Stretch that wasn't reached is never one. Where less is better, each level is a most.
+ * (engine/levels.ts), whatever level was picked; one short of all of them has the lowest. Undefined when that can't be
+ * told from what is logged (nothing logged, or the level picked is only a name here, with nothing of its own to reach),
+ * so the level picked stays; a Stretch that wasn't reached is never one. Where less is better, each level is a most.
  */
 export function levelReached(occurrenceId: string): Level | undefined {
 	const o = db.select(occCols).from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
@@ -237,7 +237,9 @@ export function levelReached(occurrenceId: string): Level | undefined {
 	if (!logged) return undefined;
 	const own = { minimum: ownsLevel(places, 'minimum'), stretch: ownsLevel(places, 'stretch') };
 	if (!own.minimum && !own.stretch) return undefined;
-	if ((o.level === 'minimum' || o.level === 'stretch') && !own[o.level]) return undefined;
+	// A level that is only a name here stays as picked, but a Stretch still takes all of the Target.
+	const nameOnly = (o.level === 'minimum' || o.level === 'stretch') && !own[o.level];
+	if (nameOnly && (o.level === 'minimum' || meetsLevel(places, null, at))) return undefined;
 	const one = amountLevels(o);
 	if (one) {
 		// A Minimum or Stretch that isn't easier or harder than the Target is no level of its own.
@@ -248,7 +250,8 @@ export function levelReached(occurrenceId: string): Level | undefined {
 	if (own.stretch && meetsLevel(places, 'stretch', at)) return 'stretch';
 	if (meetsLevel(places, null, at)) return 'target';
 	if (own.minimum && meetsLevel(places, 'minimum', at)) return 'minimum';
-	return o.level === 'stretch' ? 'target' : undefined;
+	// Short of all of them, on a day that counts anyway: the lowest there is.
+	return own.minimum ? 'minimum' : o.level === 'stretch' ? 'target' : undefined;
 }
 
 /** For a log with one number to reach: whether its Minimum asks less than its Target, and its Stretch more. Null for any other log. */

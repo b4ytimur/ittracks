@@ -9,6 +9,7 @@ import { userToday } from '../today';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './actor';
 import { runAction } from './actions';
+import { quickBody, quickParams } from './quick';
 
 let app: Actor;
 let today: string;
@@ -75,5 +76,61 @@ describe('numbers, times and pages', () => {
 		expect(() => run('logs', { cursor: '2026-99-99' })).toThrow(/no cursor/);
 		expect(() => run('series', { from: '0001-01-01', bucket: 'week' })).not.toThrow();
 		expect(() => run('series', { range: 'since:2025-13-40' })).toThrow(/not a date/);
+	});
+});
+
+describe('a word it doesn’t know, further in', () => {
+	it('is refused where it stands, not left out', () => {
+		expect(() => run('stats_describe', { measure: { source: 'outcomes', habit: 'Drink water' } })).toThrow(/Unknown argument “habit” in measure\. Did you mean “habits”\?/);
+		expect(() => run('log_many', { entries: [{ habit: 'Drink water', valeu: 3 }] })).toThrow(/Unknown argument “valeu” in entries\[0\]/);
+	});
+	it('in a quick log too: a body’s names, and what mode, how and level can be', () => {
+		expect(() => quickBody({ amount: '1' })).toThrow(/“amount” is nothing a quick log takes/);
+		expect(() => quickBody({ value: '1', mode: 'set', reply: 'text' })).not.toThrow();
+		expect(() => quickParams((k) => (k === 'mode' ? 'replace' : null))).toThrow(/“replace” is no mode\. Use add, set\./);
+	});
+});
+
+describe('Done on a Variant never logged', () => {
+	const legs = () => (run('logs', { habits: ['Two days'] }).rows as Row[]).filter((r) => r.status === 'done').length;
+	it('has nothing for “same” to copy, and a plain Done says it filled in the plan', () => {
+		run('setup', {
+			apply: true,
+			changes: [
+				{ op: 'add_task', key: 'press', task: { name: 'Press', metrics: [{ name: 'Weight', type: 'number', unit: 'kg' }] } },
+				{ op: 'add_task', key: 'squat', task: { name: 'Squat', metrics: [{ name: 'Weight', type: 'number', unit: 'kg' }] } },
+				{
+					op: 'add_habit',
+					habit: {
+						name: 'Two days',
+						startDate: addDays(today, -1),
+						schedule: { kind: 'rotation', step: 'variant', order: [{ variantId: 'Push', restDays: 0 }, { variantId: 'Legs', restDays: 0 }], onMiss: 'wait', weekdays: [] },
+						variants: [{ name: 'Push', slots: [{ taskId: 'press', targets: { Weight: 60 } }] }, { name: 'Legs', slots: [{ taskId: 'squat', targets: { Weight: 100 } }] }]
+					}
+				}
+			]
+		});
+		run('log_value', { habit: 'Two days', value: 62.5, date: addDays(today, -1) });
+		expect(legs()).toBe(1);
+		expect(() => run('log_done', { habit: 'Two days', how: 'same' })).toThrow(/^Two days \(Legs\) has no earlier log to copy/);
+		expect(legs()).toBe(1);
+		const r = run('log_done', { habit: 'Two days' });
+		expect(r).toMatchObject({ status: 'done', note: expect.stringMatching(/no earlier log to copy/) });
+		expect(legs()).toBe(2);
+	});
+	it('says nothing more of a day it could copy', () => {
+		run('log_value', { habit: 'Drink water', value: 8, date: addDays(today, -1), mode: 'set' });
+		run('log_undo', { habit: 'Drink water' });
+		expect(run('log_done', { habit: 'Drink water', how: 'same' })).not.toHaveProperty('note');
+	});
+});
+
+describe('a part of the day in setup', () => {
+	it('is one Settings has, in any case, and any other is refused', () => {
+		const add = (name: string, range: string) => ({ op: 'add_habit', habit: { name, startDate: today, schedule: { kind: 'interval', every: 1 }, cue: { range } } });
+		expect(() => run('setup', { changes: [add('Tea', 'Zzz')] })).toThrow(/no part of the day “Zzz”/);
+		run('setup', { apply: true, changes: [{ op: 'settings', set: { ranges: [{ name: 'Evening', start: '18:00', end: '22:00' }] } }, add('Tea', 'evening')] });
+		expect((run('setup_read', { ref: 'habit:Tea' }) as { form: { cue: { range: string } } }).form.cue.range).toBe('Evening');
+		expect(() => run('setup', { changes: [add('Milk', 'Morning')] })).toThrow(/There are: Evening\./);
 	});
 });
