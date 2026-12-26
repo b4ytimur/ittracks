@@ -1,0 +1,226 @@
+// A server others sync through, on real files: signing in with its password, a key that opens the sync files and
+// nothing else, and a computer that starts with what is there and goes on with what either side does.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { createAccount } from '../auth';
+import { startServer, type Booted } from '../boot';
+import { setConfigForTests } from '../config';
+import { loadServerConfig, type ServerConfig } from '../config-schema';
+import { appActor } from '../core/actor';
+import { logDone } from '../core/log';
+import { actorForKey, createKey } from '../core/tokens';
+import { connection, db, openDb, setConnection, type Conn } from '../db';
+import { habit, occurrence } from '../db/schema';
+import { saveHabit } from '../repo/habits';
+import { secretsBeside } from '../secrets';
+import { saveSettings } from '../settings';
+import { userToday } from '../today';
+import { setWorkedOut } from '../worked-out';
+import { habitForm } from '#lib/forms.ts';
+import { createCapture } from '#lib/sync/capture.ts';
+import { createEngine } from '#lib/sync/engine.ts';
+import { FILES_PATH, SIGN_IN_PATH } from '#lib/sync/http-store.ts';
+import { fileName } from '#lib/sync/names.ts';
+import { computers, removeComputer } from './device-keys';
+import { joinServer } from './groups';
+import { memberOf, partsOf, type SyncConfig } from './service';
+import { syncDb } from './sync-db';
+import { TABLES } from './tables';
+
+const URL_OF = 'https://habits.example.org';
+const PASSWORD = 'correct horse battery';
+const WHO = { username: 'me', password: PASSWORD, name: 'Laptop' };
+let dir: string;
+let hub: { cfg: ServerConfig; conn: Conn; server: Booted };
+
+/** Runs something as one of the two that share this process. */
+async function as<T>(conn: Conn, cfg: ServerConfig, run: () => T | Promise<T>): Promise<T> {
+	setConnection(conn);
+	setConfigForTests(cfg);
+	setWorkedOut(memberOf(conn) && createCapture(syncDb(conn.sqlite), TABLES).workedOut);
+	return run();
+}
+const onHub = <T>(run: () => T | Promise<T>) => as(hub.conn, hub.cfg, run);
+
+/** The server's routes, as a computer reaches them over the network: they run as the server, and then the computer goes on. */
+function network(back: () => Promise<unknown>): typeof fetch {
+	return async (url, init) => {
+		const request = new Request(url as string, { ...init, duplex: 'half' } as RequestInit);
+		const { pathname } = new URL(request.url);
+		try {
+			return await onHub(async () => {
+				const last = hub.server.sync?.state().at;
+				const answer = pathname === SIGN_IN_PATH ? await hub.server.hub!.enroll(request) : await hub.server.hub!.files(request, pathname.slice(FILES_PATH.length + 1));
+				// What came in is taken by itself: here, before the computer goes on.
+				if (request.method === 'PUT') await vi.waitUntil(() => hub.server.sync!.state().at !== last);
+				return answer;
+			});
+		} finally {
+			await back();
+		}
+	};
+}
+
+const config = (name: string, over: Partial<ServerConfig> = {}): ServerConfig => ({ ...loadServerConfig({ DATABASE_PATH: join(dir, name, 'ittracks.db') }), ...over });
+const names = () => db.select({ name: habit.name }).from(habit).all().map((h) => h.name).sort();
+const statuses = () => db.select({ status: occurrence.status }).from(occurrence).all().map((o) => o.status);
+function makeHabit(me: string, name: string): string {
+	const v = randomUUID();
+	const today = userToday(me);
+	return saveHabit(me, null, habitForm.parse({ name, direction: 'build', startDate: today, variants: [{ id: v, name: 'Main', slots: [] }], schedule: { kind: 'interval', every: 1, start: today, variantId: v } }), today)!;
+}
+
+let me: string;
+let read: string;
+beforeEach(async () => {
+	// Nothing runs by itself: two apps share this process.
+	vi.useFakeTimers({ toFake: ['setInterval'] });
+	dir = mkdtempSync(join(tmpdir(), 'ittracks-hub-'));
+	const cfg = config('hub', { syncServer: true });
+	setConfigForTests(cfg);
+	const server = await startServer(cfg);
+	hub = { cfg, server, conn: connection() };
+	me = await createAccount('me', PASSWORD);
+	saveSettings(me, { timeZone: 'UTC', dayStart: '00:00' });
+	read = makeHabit(me, 'Read');
+});
+afterEach(async () => {
+	vi.unstubAllGlobals();
+	await onHub(() => hub.server.stop());
+	setConnection(null);
+	setConfigForTests(null);
+	vi.useRealTimers();
+	rmSync(dir, { recursive: true, force: true });
+});
+
+const ask = (body: unknown) => hub.server.hub!.enroll(new Request(URL_OF + SIGN_IN_PATH, { method: 'POST', body: JSON.stringify(body) }));
+const codeOf = async (answer: Response) => [answer.status, ((await answer.json()) as { code?: string }).code];
+const list = (key?: string) => hub.server.hub!.files(new Request(`${URL_OF}${FILES_PATH}?prefix=`, { headers: key ? { authorization: `Bearer ${key}` } : {} }), '');
+
+describe('a server that is not for syncing', () => {
+	it('has nobody to ask, and nothing in the environment makes it one', async () => {
+		const other = await startServer(config('other'));
+		expect(other.hub).toBe(null);
+		await other.stop();
+		expect(loadServerConfig({ SYNC_SERVER: '1', syncServer: 'true' }).syncServer).toBe(false);
+	});
+});
+
+describe('signing a computer in', () => {
+	it('starts the group with what is here the first time, and gives each computer a key of its own', async () => {
+		const [a, b] = [await (await ask(WHO)).json(), await (await ask({ ...WHO, username: ' me ', name: '' })).json()];
+		const { group } = memberOf(hub.conn)!;
+		expect([a.group, b.group]).toEqual([group, group]);
+		expect(a.key).not.toBe(b.key);
+		expect(computers().map((c) => c.name)).toEqual(['Laptop', 'A computer']);
+		expect(readdirSync(join(dir, 'hub', 'ittracks-sync'))).toEqual([group]);
+		expect((await list(a.key)).status).toBe(200);
+		// Only what it hashes to is kept.
+		expect(hub.conn.sqlite.serialize().includes(a.key)).toBe(false);
+	});
+	it('takes the right password only, and has whoever tries on wait', async () => {
+		vi.useFakeTimers({ toFake: ['setInterval', 'Date'] });
+		expect(await codeOf(await ask({ username: 'me' }))).toEqual([400, 'form']);
+		for (let i = 0; i < 5; i++) expect(await codeOf(await ask({ ...WHO, password: `wrong ${i}` }))).toEqual([401, 'password']);
+		const sixth = await ask(WHO);
+		expect([sixth.headers.get('retry-after'), ...(await codeOf(sixth))]).toEqual(['1', 429, 'wait']);
+		expect([computers(), memberOf(hub.conn)]).toEqual([[], null]);
+		vi.setSystemTime(Date.now() + 1000);
+		expect((await ask(WHO)).status).toBe(200);
+	});
+	it('counts tries that come all at once', async () => {
+		vi.useFakeTimers({ toFake: ['setInterval', 'Date'] });
+		const all = await Promise.all(Array.from({ length: 20 }, (_, i) => ask({ ...WHO, password: `wrong ${i}` })));
+		expect(all.filter((r) => r.status === 401).length).toBe(5);
+		vi.setSystemTime(Date.now() + 1000);
+		expect((await ask(WHO)).status).toBe(200);
+	});
+	it('takes nobody where two people have their data', async () => {
+		await createAccount('someone', PASSWORD);
+		expect(await codeOf(await ask(WHO))).toEqual([409, 'many-accounts']);
+		expect([computers(), memberOf(hub.conn)]).toEqual([[], null]);
+	});
+});
+
+describe('the key of a computer', () => {
+	const seg = (device: string) => fileName({ kind: 'seg', device, seq: 1, hash8: '0123abcd' });
+	const remove = (key: string, device: string) => hub.server.hub!.files(new Request(URL_OF, { method: 'DELETE', headers: { authorization: `Bearer ${key}` } }), seg(device));
+	it('opens the sync files and nothing else, and no other key opens those', async () => {
+		const { key } = await (await ask(WHO)).json();
+		expect(actorForKey(key)).toBe(null);
+		const other = createKey(me, { name: 'Script', scopes: ['read', 'log', 'edit', 'export'], habitIds: null }) as { secret: string };
+		for (const k of [undefined, other.secret, 'itd_guess', key.slice(0, -1)]) expect(await codeOf(await list(k)), k).toEqual([401, 'revoked']);
+	});
+	it("writes under the ids it came with first, never under another computer's or this server's", async () => {
+		const [a, b] = [(await (await ask(WHO)).json()).key, (await (await ask(WHO)).json()).key];
+		const [one, two] = ['1'.repeat(32), '2'.repeat(32)];
+		expect((await remove(a, one)).status).toBe(200);
+		expect((await remove(a, two)).status).toBe(200);
+		expect((await remove(a, one)).status).toBe(200);
+		expect(await codeOf(await remove(b, one))).toEqual([403, 'not-yours']);
+		expect(await codeOf(await remove(b, memberOf(hub.conn)!.device))).toEqual([403, 'not-yours']);
+		expect(computers().map((c) => c.devices)).toEqual([[one, two], []]);
+		// Taken away, and signed in again: its database still has its id.
+		removeComputer(computers()[0].id);
+		expect(await codeOf(await remove(a, one))).toEqual([401, 'revoked']);
+		expect((await remove(b, one)).status).toBe(200);
+	});
+});
+
+describe('a computer signed in at a server', () => {
+	async function laptop() {
+		const cfg = config('laptop');
+		const booted = await startServer(cfg);
+		const mine = await createAccount('local', PASSWORD);
+		makeHabit(mine, 'Mine alone');
+		await booted.stop();
+		// Its app is off here: the tables it left are what joins.
+		const own = openDb(cfg.dbPath);
+		const on = <T>(run: () => T | Promise<T>) => as(own, cfg, run);
+		vi.stubGlobal('fetch', network(() => on(() => undefined)));
+		const engine = () => createEngine(partsOf(own, memberOf(own)!.group, JSON.parse(own.sqlite.prepare("SELECT value FROM sync_meta WHERE key = 'config'").pluck().get() as string) as SyncConfig, booted.schema));
+		const join = (who = WHO) => on(() => joinServer(own, mine, { url: URL_OF, ...who }, booted.schema, cfg.migrationsDir));
+		return { cfg, own, on, engine, join, mine, close: () => own.sqlite.close() };
+	}
+	it('starts with what is there, and each gets what the other does', async () => {
+		const pc = await laptop();
+		try {
+			expect(await pc.join()).toBe('joined');
+			expect(await pc.on(names)).toEqual(['Read']);
+			await pc.on(async () => {
+				logDone(appActor(pc.mine), { habit: read });
+				await pc.engine().publish();
+			});
+			expect(await onHub(statuses)).toEqual(['done']);
+			await onHub(async () => {
+				makeHabit(me, 'Walk');
+				await hub.server.sync!.now();
+			});
+			await pc.on(() => pc.engine().pull());
+			expect(await pc.on(names)).toEqual(['Read', 'Walk']);
+			expect(await onHub(() => computers().map((c) => [c.name, c.devices]))).toEqual([['Laptop', [memberOf(pc.own)!.device]]]);
+			// The password isn't sent for nothing.
+			const sent = vi.fn();
+			vi.stubGlobal('fetch', sent);
+			await expect(pc.join()).rejects.toThrow('already');
+			expect(sent).not.toHaveBeenCalled();
+		} finally {
+			pc.close();
+		}
+	});
+	it('is as it was, with no key kept, when the server says no or has nothing to join', async () => {
+		const pc = await laptop();
+		try {
+			await expect(pc.join({ ...WHO, password: 'wrong' })).rejects.toThrow('password');
+			vi.stubGlobal('fetch', async (url: string) => (url.endsWith(SIGN_IN_PATH) ? Response.json({ key: 'itd_x', group: 'f'.repeat(32) }) : Response.json({ names: [] })));
+			expect(await pc.join()).toBe('none');
+			expect(await pc.on(names)).toEqual(['Mine alone']);
+			expect([memberOf(pc.own), secretsBeside(pc.cfg.dbPath).read('sync-server')]).toEqual([null, null]);
+		} finally {
+			pc.close();
+		}
+	});
+});

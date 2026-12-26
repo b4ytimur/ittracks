@@ -21,6 +21,8 @@ const OWN_WAY: Record<string, string> = {
 	'src/routes/api/keys/[id]/+server.ts': 'when a key was last used',
 	'src/routes/api/occurrence/[id]/+server.ts': 'ok, or where to log: Today’s Done on a locked row comes here',
 	'src/routes/api/push/+server.ts': 'reminder devices and a reminder’s buttons',
+	'src/routes/api/sync/v1/blobs/[...name]/+server.ts': 'files for a computer signed in with the password: it gets private habits, and the passcode that hides them there too',
+	'src/routes/api/sync/v1/enroll/+server.ts': 'the key for such a computer',
 	'src/routes/api/templates/+server.ts': 'ok, or that a template is gone',
 	'src/routes/api/undelete/+server.ts': 'ok',
 	'src/routes/api/undo/+server.ts': 'ok',

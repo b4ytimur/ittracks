@@ -1,9 +1,10 @@
-// Files kept by a server, as a device asks for them. serve.ts is the half that answers.
+// Files kept by a server, as a computer asks for them, and signing in there. serve.ts is the half that answers.
 import type { BlobStore } from './types';
 
 /** Where a server answers for its files, whatever its address. */
 export const SYNC_PATH = '/api/sync/v1';
 export const FILES_PATH = `${SYNC_PATH}/blobs`;
+export const SIGN_IN_PATH = `${SYNC_PATH}/enroll`;
 
 /** The server said no, and why, in a word that means the same to every version of either side. */
 export class Refused extends Error {
@@ -23,33 +24,42 @@ export function serverAddress(url: string): string {
 	return origin;
 }
 
-export interface HttpStoreParts {
-	/** The server's address. */
+export interface Server {
+	/** Its address. */
 	url: string;
-	/** This device's key on it. */
-	key: string;
 	fetch?: typeof globalThis.fetch;
 	/** How long one answer may take, in ms. */
 	patience?: number;
 }
 
-export function httpStore({ url, key, fetch = globalThis.fetch, patience = 60_000 }: HttpStoreParts): BlobStore {
-	const files = serverAddress(url) + FILES_PATH;
-	/** `null` when the server has no such file. */
-	async function ask(method: string, path: string, body?: Uint8Array): Promise<Response | null> {
-		const answer = await fetch(files + path, {
-			method,
-			body: body as Uint8Array<ArrayBuffer> | undefined,
-			headers: { authorization: `Bearer ${key}` },
-			// Sent on to another address, the key and the data would go there too.
-			redirect: 'error',
-			signal: AbortSignal.timeout(patience)
-		});
-		if (answer.ok) return answer;
-		if (answer.status === 404 && method === 'GET') return null;
-		const said = (await answer.json().catch(() => null)) as { code?: unknown } | null;
-		throw new Refused(typeof said?.code === 'string' ? said.code : `status ${answer.status}`, answer.status);
-	}
+/** Asks a server something. Null when it has nothing by that name. */
+async function askOf({ url, fetch = globalThis.fetch, patience = 60_000 }: Server, path: string, init: RequestInit): Promise<Response | null> {
+	// Sent on to another address, what is asked would go there too: the data, and the key or the password.
+	const answer = await fetch(serverAddress(url) + path, { ...init, redirect: 'error', signal: AbortSignal.timeout(patience) });
+	if (answer.ok) return answer;
+	if (answer.status === 404 && init.method === 'GET') return null;
+	const said = (await answer.json().catch(() => null)) as { code?: unknown } | null;
+	throw new Refused(typeof said?.code === 'string' ? said.code : `status ${answer.status}`, answer.status);
+}
+
+export interface SignIn {
+	username: string;
+	password: string;
+	/** What this computer calls itself there. */
+	name: string;
+}
+/** Signs this computer in. The password goes there once and is kept nowhere; the key is what it is known by from then on. */
+export async function signIn(server: Server, who: SignIn): Promise<{ key: string; group: string }> {
+	const answer = await askOf(server, SIGN_IN_PATH, { method: 'POST', body: JSON.stringify(who), headers: { 'content-type': 'application/json' } });
+	return answer!.json();
+}
+
+/** `key`: this computer's, on that server. */
+export function httpStore({ key, ...server }: Server & { key: string }): BlobStore {
+	serverAddress(server.url);
+	// What says nothing of its kind is taken for a form by the server's framework, and refused.
+	const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/octet-stream' };
+	const ask = (method: string, path: string, body?: Uint8Array) => askOf(server, FILES_PATH + path, { method, headers, body: body as Uint8Array<ArrayBuffer> | undefined });
 	return {
 		async list(prefix) {
 			const answer = await ask('GET', `?prefix=${encodeURIComponent(prefix)}`);

@@ -700,6 +700,25 @@ export const apiToken = sqliteTable('api_token', {
 });
 
 /**
+ * A computer that syncs through this server (src/lib/server/sync/device-keys.ts). Not one of the keys above: it opens
+ * nothing but the sync files, and those open nothing there. Only a hash of it is kept.
+ */
+export const deviceKey = sqliteTable('device_key', {
+	id: id(),
+	accountId: text('account_id')
+		.notNull()
+		.references(() => account.id, { onDelete: 'cascade' }),
+	/** What the computer calls itself. */
+	name: text('name').notNull(),
+	/** sha256 of the secret. */
+	hash: text('hash').notNull().unique(),
+	/** The ids it writes sync files under. More than one once its database was copied or put back. */
+	devices: text('devices', { mode: 'json' }).notNull().$type<string[]>(),
+	createdAt: createdAt(),
+	lastUsedAt: integer('last_used_at', { mode: 'timestamp' })
+});
+
+/**
  * Taps whose effect adds up (a +1), by the id the device made when it was tapped, with the answer
  * the first one got. A save sent again because no answer came is answered from here and counts
  * once (src/lib/server/ops.ts). Kept 90 days; never synced.

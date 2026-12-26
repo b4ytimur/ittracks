@@ -589,10 +589,13 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 ### Slice 4 · Self-hosted hub, with phones through the PWA
 **Goal.** A self-hosted server becomes a full sync peer and serves phones.
 
-**Built so far.** Both halves of keeping files on a server, with no route that answers yet:
+**Built so far.** Both halves of keeping files on a server, and signing a computer in there. The routes are there and say no (404) unless the config makes the server one others sync through (`syncServer`), which no preset and no environment variable does yet:
 - `src/lib/sync/http-store.ts` asks, `src/lib/sync/serve.ts` answers. Every device reads all files of the group and writes only its own; a file is taken when it is whole and what its name says, whichever version wrote it. The address must be https (or this computer), a redirect is never followed, and a refusal carries a word (`revoked`, `too-big`) that the app gives on.
 - A server's address is a store like a folder is (`StoreConfig`). The key is in `secrets.json` beside the database, never in it, so no backup or export holds one.
 - The random histories run over a server too, on a connection that loses, repeats and delays what is asked of it.
+- `src/lib/server/sync/hub.ts` is the server's side in the app. `POST /api/sync/v1/enroll` takes the server's username and password and a name for the computer, starts the group from what the server has if there is none, puts a fresh snapshot there, and answers with a key and the group. After five wrong passwords whoever tries next waits, from a second up to 15 minutes.
+- A computer's key (`device_key`) is its own table, not a kind of API key: it opens the sync files and nothing else, and an API key doesn't open those. It writes under the ids it was the first to use, so a database that finds out it is a copy goes on with the same key under its new id, and there is no call for swapping keys.
+- `joinServer` (`groups.ts`) is the computer's side: sign in, keep the key, join. When any of it fails nothing has changed and no key is kept.
 
 **Scope.**
 - `/api/sync/v1/*`, `HttpStore`, device keys, in-app enrolment, rotate and Remove, group creation at the hub, rate limit.
