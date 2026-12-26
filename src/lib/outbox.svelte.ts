@@ -5,6 +5,7 @@
 import { untrack } from 'svelte';
 import { browser } from '$app/env';
 import { ask, isGone, online, subscribe } from './reachability';
+import { WAITED, waitedSince } from './waited';
 import { ahead, keyOf, overriding, readAnswer, sendAll, type Answer, type Queued } from './queue';
 
 export type { Queued } from './queue';
@@ -77,10 +78,11 @@ export function enqueue(url: string, fields: [string, string][], label: string) 
 	write([...read().filter((q) => keyOf(q) !== keyOf(item)), item]);
 }
 
-function post(q: Pick<Queued, 'url' | 'fields'>) {
+/** Send it. One that waited here has when it was made (`at`), and says how long ago that was. */
+function post(q: Pick<Queued, 'url' | 'fields'> & { at?: number }) {
 	const body = new FormData();
 	for (const [k, v] of q.fields) body.append(k, v);
-	return ask(q.url, { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
+	return ask(q.url, { method: 'POST', body, headers: { 'x-sveltekit-action': 'true', ...(q.at === undefined ? {} : { [WAITED]: waitedSince(q.at) }) } });
 }
 
 /**
@@ -135,13 +137,13 @@ export async function flush(): Promise<number> {
 
 /**
  * Send a refused action again, for instance after changing what it was refused for. One refused
- * because it changed elsewhere is kept over that: asking again would be refused again.
+ * because it changed elsewhere is kept over that, as if it were made now: asking again would be refused again.
  */
 export function retry(id: string) {
 	write(read().map((x) => {
 		if (x.id !== id) return x;
 		const { refused: _, stale, ...q } = x;
-		return stale ? { ...q, fields: overriding(q.fields) } : q;
+		return stale ? { ...q, at: Date.now(), fields: overriding(q.fields) } : q;
 	}));
 	return flush();
 }
@@ -177,11 +179,19 @@ export function openOutbox(accountId: string) {
 	outbox.items = read();
 }
 
-/** Start watching the connection. Call once from the app layout. */
+/**
+ * Start watching the connection. Call once from the app layout. `onSent` hears how many went, also when none did and
+ * one was refused since what it saves changed elsewhere: the page then shows what it is now, beside the choice.
+ */
 export function startOutbox(accountId: string, onSent: (n: number) => void) {
+	const overtaken = () => outbox.items.filter((q) => q.stale).length;
 	// Untracked: an effect that calls this would otherwise run again after every round, and with
 	// something still waiting that is a round without pause.
-	const go = () => untrack(() => flush().then((n) => n && onSent(n)));
+	const go = () =>
+		untrack(() => {
+			const before = overtaken();
+			return flush().then((n) => (n || overtaken() > before) && onSent(n));
+		});
 	untrack(() => openOutbox(accountId));
 	const unsubscribe = subscribe((up) => up && go());
 	const t = setInterval(go, 30_000);

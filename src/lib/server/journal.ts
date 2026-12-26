@@ -9,20 +9,22 @@ import type { JournalDay, JournalItem } from '#lib/journal.ts';
 import { optionName, scoresOn, type ChoiceOption, type EarlierScores, type Scores } from '#lib/options.ts';
 import { byName } from './db/order';
 
-export function getDayNote(accountId: string, date: string): string {
-	return db.select({ text: dayNote.text }).from(dayNote).where(and(eq(dayNote.accountId, accountId), eq(dayNote.date, date))).get()?.text ?? '';
-}
+/** A day's note and when it was last written, or nothing. */
+export const dayNoteOn = (accountId: string, date: string) =>
+	db.select({ text: dayNote.text, updatedAt: dayNote.updatedAt }).from(dayNote).where(and(eq(dayNote.accountId, accountId), eq(dayNote.date, date))).get();
+
+export const getDayNote = (accountId: string, date: string): string => dayNoteOn(accountId, date)?.text ?? '';
 
 /** Save the day note; an empty note removes the day's row. */
-export function saveDayNote(accountId: string, date: string, text: string) {
+export function saveDayNote(accountId: string, date: string, text: string, updatedAt = new Date()) {
 	const t = text.slice(0, NOTE_MAX);
 	if (!t.trim()) {
 		db.delete(dayNote).where(and(eq(dayNote.accountId, accountId), eq(dayNote.date, date))).run();
 		return;
 	}
 	db.insert(dayNote)
-		.values({ accountId, date, text: t, updatedAt: new Date() })
-		.onConflictDoUpdate({ target: [dayNote.accountId, dayNote.date], set: { text: t, updatedAt: new Date() } })
+		.values({ accountId, date, text: t, updatedAt })
+		.onConflictDoUpdate({ target: [dayNote.accountId, dayNote.date], set: { text: t, updatedAt } })
 		.run();
 }
 

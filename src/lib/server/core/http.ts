@@ -25,6 +25,9 @@ export function pageActor(locals: App.Locals, tz?: string): Actor {
 	return { ...appActor(locals.account!.id, tz), ...(locked?.size ? { hidden: locked } : {}) };
 }
 
+/** The signed-in person as one of a page's actions: what waited on a device counts from when it was tapped. */
+export const tapActor = (locals: App.Locals, tz?: string): Actor => ({ ...appActor(locals.account!.id, tz), madeAt: locals.madeAt });
+
 const NO_STORE = { 'cache-control': 'no-store' };
 
 export function fail(e: unknown) {

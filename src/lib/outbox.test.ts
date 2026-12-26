@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('$app/forms', () => ({ deserialize: (text: string) => JSON.parse(text) }));
 vi.mock('$app/env', () => ({ browser: true }));
 
-import { discard, enqueue, flush, onItsWay, openOutbox, outbox, retry, save, sendAhead } from './outbox.svelte';
+import { discard, enqueue, flush, onItsWay, openOutbox, outbox, retry, save, sendAhead, startOutbox } from './outbox.svelte';
 import { trip } from './queueable';
 import { heard } from './reachability';
 import { waitingOn } from './queue';
@@ -200,6 +200,36 @@ describe('saving', () => {
 		await save('/?/plus', [['occurrence', 'o1']], 'Water');
 		await save('/?/plus', [['occurrence', 'o1']], 'Water');
 		expect(outbox.items).toHaveLength(2);
+	});
+	it('what waited says for how long; what goes straight from its page does not, nor what is kept over a later change', async () => {
+		vi.useFakeTimers();
+		const waited: (string | null)[] = [];
+		const answerWith = (body: () => Response) => vi.stubGlobal('fetch', async (_: string, init: { headers: Record<string, string> }) => (waited.push(init.headers['x-ittracks-waited'] ?? null), body()));
+		answerWith(saved);
+		await save('/?/done', [['occurrence', 'o1']], 'Read');
+		enqueue('/?/done', [['occurrence', 'o2']], 'Run');
+		vi.advanceTimersByTime(10 * 3_600_000);
+		answerWith(() => answer(200, { type: 'failure', status: 409, data: { error: 'Changed on another device after you did this.', stale: true } }));
+		expect(await flush()).toBe(0);
+		expect(outbox.items).toMatchObject([{ refused: 'Changed on another device after you did this.', stale: true }]);
+		// Keep mine: as if it were made now.
+		answerWith(saved);
+		expect(await retry(outbox.items[0].id)).toBe(1);
+		expect(waited).toEqual([null, '36000000', '0']);
+		vi.useRealTimers();
+	});
+	it('one refused over a later change is told too, once, so the page shows what it is now', async () => {
+		vi.useFakeTimers();
+		enqueue('/?/done', [['occurrence', 'o1']], 'Read');
+		enqueue('/?/done', [['occurrence', 'o2']], 'Run');
+		const told: number[] = [];
+		vi.stubGlobal('fetch', async (_: string, init: { body: FormData }) => (init.body.get('occurrence') === 'o1' ? answer(200, { type: 'failure', status: 409, data: { error: 'Changed.', stale: true } }) : refused()));
+		const stop = startOutbox('me', (n) => told.push(n));
+		await vi.advanceTimersByTimeAsync(100_000);
+		stop();
+		expect(told).toEqual([0]);
+		expect(outbox.items.map((q) => !!q.stale)).toEqual([true, false]);
+		vi.useRealTimers();
 	});
 	it('what waited before there was one per account is taken over once', () => {
 		disk['ittracks-outbox'] = JSON.stringify([{ id: 'x', url: '/log/9?/save', fields: [['payload', 'old']], label: 'Gym', at: 1 }]);

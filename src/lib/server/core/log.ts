@@ -23,8 +23,9 @@ import type { LeftOpen } from '#lib/engine/rollup.ts';
 import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { activeOptions, findOption, optionName } from '#lib/options.ts';
 import type { Level } from '#lib/engine/streak.ts';
-import { ActionError, canSeeHabit, requireScope, type Actor } from './actor';
+import { ActionError, canSeeHabit, requireScope, timeOf, type Actor } from './actor';
 import { emit, lastEventOn } from './events';
+import { changedSince, overtaken } from './waited';
 import { buildDay, change, dayOf, findHabit, occurrenceFor, type Day, type HabitRow, type OccRow } from './day';
 import { isRoutine, kidsOn, markedBy } from '../rollup';
 import { syncTree } from '../today';
@@ -107,6 +108,11 @@ export function doneOcc(actor: Actor, occ: OccRow, how: DoneHow, level: Level | 
 	return r;
 }
 
+/** A day finished by a tap that waited on a device was finished when it was tapped. */
+function finishedThen(actor: Actor, occId: string) {
+	if (actor.madeAt !== undefined) db.update(occurrence).set({ finishedAt: timeOf(actor) }).where(and(eq(occurrence.id, occId), eq(occurrence.status, 'done'))).run();
+}
+
 function doneOne(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null): 'done' | 'needsInput' | 'gone' {
 	let r: 'done' | 'needsInput' | 'gone';
 	// Nothing logged yet: all the log holds after this came from this one tap, which Undo takes away.
@@ -125,6 +131,7 @@ function doneOne(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null): 
 	// A log that falls short of the habit's rule stays open today (missed on a past day).
 	if (r === 'done' && finishAs(occ.id, userToday(actor.accountId, actor.tz)) !== 'done') return 'done';
 	if (r === 'done') {
+		finishedThen(actor, occ.id);
 		const now = db.select({ level: occurrence.level }).from(occurrence).where(eq(occurrence.id, occ.id)).get();
 		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: now?.level ?? null, how, fresh, ...(!fresh && filled.length ? { filled } : {}), ...(fresh || filled.length ? { log: fingerprint(occ.id) } : {}), ...via() } });
 	}
@@ -308,8 +315,10 @@ export function plusOcc(actor: Actor, occ: OccRow, by: 1 | -1) {
 	if (!r) return null;
 	const ended = occ.date < today;
 	emit(actor, 'value.logged', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, value: by, total: r.value, how: 'plus' } });
-	if (r.done && (by > 0 || ended) && occ.status !== 'done')
+	if (r.done && (by > 0 || ended) && occ.status !== 'done') {
+		finishedThen(actor, occ.id);
 		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: levelNow(occ.id), how: 'plus' } });
+	}
 	if (!r.done && (by < 0 || r.less || ended) && occ.status === 'done')
 		emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: false } });
 	return r;
@@ -325,8 +334,10 @@ export function focusOcc(actor: Actor, occ: OccRow, minutes: number, split?: Par
 	if (!r) return null;
 	const ended = occ.date < today;
 	emit(actor, 'value.logged', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, value: r.added, total: r.value, how: 'focus' } });
-	if (r.done && (minutes > 0 || ended) && occ.status !== 'done')
+	if (r.done && (minutes > 0 || ended) && occ.status !== 'done') {
+		finishedThen(actor, occ.id);
 		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: levelNow(occ.id), how: 'focus' } });
+	}
 	if (!r.done && (minutes < 0 || r.less || ended) && occ.status === 'done')
 		emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: false } });
 	return r;
@@ -836,6 +847,7 @@ export function writeLogNote(actor: Actor, input: { habit: string; date?: string
 	const occ = occurrenceFor(actor, day, { extra: input.extra ?? true });
 	const old = input.append ? (occ.notes ?? '') : '';
 	const text = (old.trim() ? `${old.trimEnd()}\n\n${input.text}` : input.text).slice(0, NOTE_MAX);
+	if (!input.append && text.trim() !== (occ.notes ?? '').trim() && changedSince(actor, occ, ['note.saved', 'log.saved', 'occurrence.done'], (e) => e.type !== 'occurrence.done' || e.data.how === 'log')) throw overtaken();
 	db.update(occurrence).set({ notes: text.trim() ? text : null }).where(eq(occurrence.id, occ.id)).run();
 	emit(actor, 'note.saved', { habitId: occ.habitId, date: occ.date, data: { kind: 'log', occurrenceId: occ.id } });
 	return resultOf(occ.id);
