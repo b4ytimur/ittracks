@@ -5,6 +5,7 @@ import { db } from './db';
 import { craving, entry, habit, metric, occurrence, slip, slot, task, taskPart, variant } from './db/schema';
 import type { TaskLogged } from '#lib/rules/task.ts';
 import { roundConverted } from '#lib/units.ts';
+import { convertParts, SPLIT, splitOf } from '#lib/parts.ts';
 import { keepGoals } from './progress';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -89,15 +90,30 @@ const scale = (r: Record<string, number> | null | undefined, metricId: string, f
 	r && typeof r[metricId] === 'number' ? { ...r, [metricId]: roundConverted(r[metricId] * f) } : r;
 
 /**
+ * What an entry's values become when one Metric's are converted by `factor`; null: it holds none. The parts of a time
+ * (lib/parts.ts) are in that time field's unit, so they are converted with it.
+ */
+export function convertedIn(tx: Db, metricId: string, factor: number) {
+	const m = tx.select({ type: metric.type, repeats: metric.repeats }).from(metric).where(eq(metric.id, metricId)).get();
+	const timed = m?.type === 'duration' && !m.repeats;
+	return <V extends Record<string, unknown>>(values: V | null | undefined): V | null => {
+		const v = values?.[metricId];
+		if (!values || typeof v !== 'number') return null;
+		const now = roundConverted(v * factor);
+		return { ...values, [metricId]: now, ...(timed && SPLIT in values ? { [SPLIT]: convertParts(splitOf(values), factor, now) } : {}) };
+	};
+}
+
+/**
  * Convert one Metric's past values by `factor` (kg to lb: 2.2046): every logged value, the
  * targets of every Slot, and the targets kept with past logs. Runs inside the Task's save (or a
  * bulk change), so the new unit and the converted numbers land together or not at all.
  */
 export function convertMetricValues(tx: Db, accountId: string, taskId: string, metricId: string, factor: number, onWrite?: OnWrite) {
+	const converted = convertedIn(tx, metricId, factor);
 	for (const e of tx.select({ id: entry.id, values: entry.values }).from(entry).where(eq(entry.taskId, taskId)).all()) {
-		const v = e.values?.[metricId];
-		if (typeof v !== 'number') continue;
-		const values = { ...e.values, [metricId]: roundConverted(v * factor) };
+		const values = converted(e.values);
+		if (!values) continue;
 		onWrite?.('entry', e.id, { values: e.values }, { values });
 		tx.update(entry).set({ values }).where(eq(entry.id, e.id)).run();
 	}

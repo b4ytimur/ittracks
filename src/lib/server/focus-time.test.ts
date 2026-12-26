@@ -4,7 +4,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from './db';
 import { occurrence } from './db/schema';
 import { createAccount } from './auth';
@@ -180,6 +180,97 @@ describe('giving focus time to a habit', () => {
 		keepFocus(other, { ...s, why: 'stop' });
 		await expect(post('focusGive', { op: randomUUID(), line: s.id, occurrence: h.occ }, other)).rejects.toMatchObject({ status: 404 });
 		expect(focusLine(other, s.id)).not.toBeNull();
+	});
+});
+
+describe('a round on a habit’s log', () => {
+	const min = 60_000;
+	const value = (h: { habitId: string }, date = today) => timedOn(me, date, today).find((t) => t.habitId === h.habitId)?.value;
+	const round = (h: { occ: string }, minutes: number, more: Record<string, string | number> = {}) => ({ occurrence: h.occ, minutes, op: randomUUID(), from: Date.now() - minutes * min, why: 'round', ...more });
+	/** The habit's log of yesterday, as a timer picked then still holds it. */
+	function yesterdays(h: { habitId: string }) {
+		const y = addDays(today, -1);
+		loadToday(me, y, today);
+		return db.select({ id: occurrence.id }).from(occurrence).where(and(eq(occurrence.habitId, h.habitId), eq(occurrence.date, y))).get()!.id;
+	}
+
+	it('goes to the log of the day it began on, whatever day the timer was picked on', async () => {
+		const h = habit('Spanish', { target: 25 });
+		const old = yesterdays(h);
+		const r = await post('focus', { ...round(h, 10), occurrence: old });
+		expect(r).toMatchObject({ focus: { occurrence: h.occ, habitId: h.habitId, date: today, value: 10, target: 25 } });
+		expect(r.focus.day).toBeUndefined();
+		// Begun before the day changed: the day before's, and the answer says so.
+		const before = noon(addDays(today, -1));
+		expect(await post('focus', { ...round(h, 5), occurrence: old, from: before })).toMatchObject({ focus: { occurrence: old, day: addDays(today, -1), value: 5 } });
+		expect(value(h)).toBe(10);
+		// An older page says no `from`: the log it names.
+		expect(await post('focus', { occurrence: old, minutes: 5, op: randomUUID() })).toMatchObject({ focus: { occurrence: old, value: 10 } });
+	});
+
+	it('is kept as focus time when the habit has no log that day', async () => {
+		const h = habit('Rarely', { target: 25 });
+		const old = yesterdays(h);
+		db.update(occurrence).set({ status: 'skipped' }).where(eq(occurrence.id, h.occ)).run();
+		const f = { ...round(h, 12), occurrence: old };
+		const r = await post('focus', f);
+		expect(r).toMatchObject({ kept: { id: f.op, date: today, minutes: 12 } });
+		expect(focusLine(me, f.op)).toMatchObject({ minutes: 12 });
+		dropFocus(me, f.op);
+	});
+
+	it('comes off once, however many tabs press its Undo', async () => {
+		const h = habit('Physics');
+		await post('focus', round(h, 3));
+		const f = round(h, 25);
+		await post('focus', f);
+		const undo = { occurrence: h.occ, minutes: -25, undo: f.op };
+		expect(await post('focus', undo)).toMatchObject({ focus: { value: 3 } });
+		expect(await post('focus', undo)).toMatchObject({ focus: { again: true } });
+		expect(value(h)).toBe(3);
+	});
+
+	it('counts as the device that ran it says, though another one logged it whole meanwhile', async () => {
+		const h = habit('Chemistry');
+		const f = round(h, 25);
+		await post('focus', { ...f, guess: 1 });
+		expect(value(h)).toBe(25);
+		// Stopped after 5 minutes with no connection, sent now; and sent again.
+		expect(await post('focus', { ...f, minutes: 5, why: 'stop' })).toMatchObject({ focus: { value: 5, minutes: 5 } });
+		await post('focus', { ...f, minutes: 5, why: 'stop' });
+		expect(value(h)).toBe(5);
+		// The other way round: the guess comes after the word of the device that ran it.
+		const g = round(h, 7);
+		await post('focus', g);
+		expect(await post('focus', { ...g, minutes: 25, guess: 1 })).toMatchObject({ focus: { minutes: 7, again: true } });
+		expect(value(h)).toBe(12);
+	});
+
+	it('thrown away with no connection, it takes back what another device logged, and its Undo counts again', async () => {
+		const h = habit('CS');
+		await post('focus', round(h, 4));
+		const f = round(h, 25);
+		await post('focus', { ...f, guess: 1 });
+		await post('focus', { ...f, minutes: 0 });
+		expect(value(h)).toBe(4);
+		// Undo of Throw away put it back on the clock, and it was stopped at 9.
+		await post('focus', { ...f, minutes: 9 });
+		expect(value(h)).toBe(13);
+		// Before any guess: the guess finds it settled.
+		const g = round(h, 25);
+		await post('focus', { ...g, minutes: 0 });
+		expect(await post('focus', { ...g, guess: 1 })).toMatchObject({ kept: null, again: true });
+		expect(value(h)).toBe(13);
+	});
+
+	it('of focus time cut short takes the place of the whole one another device kept', async () => {
+		const s = stretch(25, noon(today), 'round');
+		await post('focusKeep', s);
+		await post('focusKeep', { ...s, minutes: 5, why: 'stop' });
+		expect(focusLine(me, s.id)).toMatchObject({ minutes: 5, why: 'stop' });
+		await post('focusKeep', s);
+		expect(focusLine(me, s.id)).toMatchObject({ minutes: 5 });
+		dropFocus(me, s.id);
 	});
 });
 

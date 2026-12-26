@@ -112,3 +112,17 @@ export function halves(n: number): string {
 	const body = half ? `${whole || ''}½` : String(whole + up);
 	return `${n < 0 ? '−' : ''}${body}`;
 }
+
+/** The parts converted with the time they are of (its unit changed): `total` is that time in the new unit, never less than they add up to. */
+export function convertParts(split: Split, factor: number, total: number): Split {
+	return Object.fromEntries(
+		Object.entries(split).map(([field, parts]) => {
+			const p: Parts = Object.fromEntries(Object.entries(parts).map(([id, n]) => [id, round3(n * factor)]));
+			// Rounded up together they can pass it by a thousandth or two: the largest gives that up.
+			const over = round3(partsTotal(p) - Math.max(total, 0));
+			const most = Object.keys(p).sort((a, b) => p[b] - p[a])[0];
+			if (most && over > 0 && over <= 0.001 * Object.keys(p).length) p[most] = round3(p[most] - over);
+			return [field, p];
+		})
+	);
+}
