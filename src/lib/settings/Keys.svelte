@@ -9,6 +9,7 @@
 	import { tick } from 'svelte';
 	import AddSlot from './AddSlot.svelte';
 	import Copy from './Copy.svelte';
+	import { dayWords } from './day.ts';
 
 	let {
 		keys,
@@ -26,7 +27,7 @@
 	} = $props();
 
 	const scopeNames: Record<string, string> = { read: 'Read', log: 'Log', notes: 'Notes', export: 'Export', edit: 'Edit', private: 'Private habits' };
-	const when = (d: Date | null) => (d ? d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) : 'never');
+	const when = (d: Date | null) => (d ? dayWords(d) : 'never');
 	const habitName = (id: string) => habits.find((h) => h.id === id)?.name ?? 'an archived or deleted habit';
 	let adding = $state(false);
 	let limit = $state<'all' | 'some'>('all');

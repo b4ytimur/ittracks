@@ -33,7 +33,7 @@ export const actions: Actions = {
 			});
 		// A forgotten password is set again on the server; the page says how (src/routes/login/+page.svelte).
 		if ('refused' in r) return fail(400, { error: 'Wrong username or password.', field: 'password', username, forgot: true });
-		startSession(r.account, cookies, url.protocol === 'https:');
+		startSession(r.account, cookies, url.protocol === 'https:', request.headers.get('user-agent'));
 		redirect(303, '/');
 	}
 };

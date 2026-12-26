@@ -2,7 +2,7 @@
 // a sign-in once it is over.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { checkPassword, createAccount, dropExpiredSessions, NO_PASSWORD, readSession, SESSION_COOKIE, startSession } from './auth';
+import { checkPassword, createAccount, dropExpiredSessions, logOutElsewhere, NO_PASSWORD, readSession, SESSION_COOKIE, signedInElsewhere, startSession } from './auth';
 import { db } from './db';
 import { account, authSession } from './db/schema';
 import { startJobs } from './jobs';
@@ -82,6 +82,37 @@ describe('the sign-in page', () => {
 	});
 });
 
+/** A device signs in, and has its cookie. */
+function signedIn(accountId: string, agent: string | null = null): string {
+	const set = vi.fn();
+	startSession(accountId, { set } as never, false, agent);
+	return set.mock.calls[0][1];
+}
+
+describe('the devices signed in', () => {
+	const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+	it('are listed but for this one, the last used first, and can each be logged out from here', async () => {
+		db.delete(authSession).run();
+		const other = await createAccount('somebody', RIGHT);
+		const [here, phone, unknown, theirs] = [signedIn(me), signedIn(me, IPHONE), signedIn(me, 'curl/8'), signedIn(other)];
+		db.insert(authSession).values([{ id: 'from-before', accountId: me, expiresAt: new Date(Date.now() + 60_000) }, { id: 'over', accountId: me, expiresAt: new Date(Date.now() - 60_000) }]).run();
+		const list = () => signedInElsewhere(me, here);
+		const later = new Date(Date.now() + 2 * 3_600_000);
+		readSession(phone, later);
+		// Not written down again within the hour.
+		readSession(phone, new Date(later.getTime() + 60_000));
+		expect(list().map((s) => [s.name, !!s.createdAt, s.lastUsedAt?.getTime()])).toEqual([['iPhone, Safari', true, Math.floor(later.getTime() / 1000) * 1000], [null, true, expect.any(Number)], [null, false, undefined]]);
+
+		const [first] = list();
+		expect([logOutElsewhere(other, theirs, first.id), logOutElsewhere(me, phone, first.id)]).toEqual([0, 0]);
+		expect(logOutElsewhere(me, here, first.id)).toBe(1);
+		expect([here, phone, unknown, theirs].map((t) => !!readSession(t))).toEqual([true, false, true, true]);
+		logOutElsewhere(me, here);
+		expect([here, unknown, theirs].map((t) => !!readSession(t))).toEqual([true, false, true]);
+		expect(list()).toEqual([]);
+	});
+});
+
 describe('a new password', () => {
 	async function change(token: string, current: string, next: string) {
 		const { actions } = await import('../../routes/(app)/settings/+page.server');
@@ -91,15 +122,10 @@ describe('a new password', () => {
 		const event = { request: new Request('http://x/settings', { method: 'POST', body }), locals: { account: { id: me, username: 'me' } }, cookies: { get: (name: string) => (name === SESSION_COOKIE ? token : undefined) } };
 		return (actions.password as unknown as (e: unknown) => Promise<unknown>)(event);
 	}
-	const signedIn = (accountId: string) => {
-		const set = vi.fn();
-		startSession(accountId, { set } as never, false);
-		return set.mock.calls[0][1] as string;
-	};
 	it('signs out every other device of that account, and not this one', async () => {
 		db.delete(authSession).run();
 		const other = await createAccount('other', RIGHT);
-		const [here, phone, laptop, theirs] = [me, me, me, other].map(signedIn);
+		const [here, phone, laptop, theirs] = [me, me, me, other].map((id) => signedIn(id));
 		const on = () => [here, phone, laptop, theirs].map((t) => !!readSession(t));
 		expect(await change(here, 'wrong', 'a new password')).toMatchObject({ status: 400 });
 		expect(await change(here, RIGHT, 'short')).toMatchObject({ status: 400 });

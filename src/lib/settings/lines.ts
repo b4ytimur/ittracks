@@ -43,6 +43,8 @@ export interface Now {
 	habits: number;
 	keys: { name: string }[];
 	backup: { plan: BackupPlan; state: BackupState; copies: Copy[]; folder: string };
+	/** On how many other devices the account is signed in. */
+	elsewhere: number;
 	/** Saves on this device that the server doesn't have yet. */
 	waiting: number;
 	/** The desktop app: one account, signed in by the app itself, its data on this computer. */
@@ -222,6 +224,7 @@ export function settingGroups(s: Now): Group[] {
 					says: `A passcode of their own, not your sign-in password, hides private habits on every page until it is given. Forgot it? The recovery phrase you were shown when you made it sets a new one${s.private.canPassword ? ', and so does your sign-in password' : ''}.`,
 					also: 'passcode lock hide private secret recovery phrase pin'
 				},
+				{ id: 'devices', label: 'Signed in on', words: s.elsewhere ? `This device and ${count(s.elsewhere, 'other')}.` : 'Only this device.', says: 'A device stays signed in for 30 days. A new password logs out all but this one.', also: 'devices sessions sign out log out everywhere lost phone' },
 				{ id: 'logout', label: 'Log out', words: s.waiting ? `${count(s.waiting, 'change')} on this device ${s.waiting === 1 ? 'is' : 'are'} not saved yet.` : 'On this device.', says: 'You stay signed in everywhere else.', also: 'sign out' }
 			]
 		}

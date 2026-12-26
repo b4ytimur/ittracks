@@ -30,6 +30,7 @@ const now: Now = {
 	habits: 0,
 	keys: [],
 	backup: { plan: { every: 0, folder: '/data/backups', keep: 30 }, state: {}, copies: [], folder: '/data/backups' },
+	elsewhere: 0,
 	waiting: 0,
 	local: false,
 	private: { passcode: false, canPassword: true },
@@ -52,6 +53,7 @@ describe('the words of a setting', () => {
 		expect(words('daynote', { dayNote: true, journalOff: true })).toBe('On, and hidden while the Journal is off.');
 		expect(words('units')).toBe('Time, Weight in kg, Distance in km.');
 		expect(words('features', { hidden: ['levels', 'journal'] })).toBe('8 in use. Off: Levels, Journal.');
+		expect([0, 1, 3].map((elsewhere) => words('devices', { elsewhere }))).toEqual(['Only this device.', 'This device and 1 other.', 'This device and 3 others.']);
 		expect(words('logout', { waiting: 1 })).toBe('1 change on this device is not saved yet.');
 		expect(words('private')).toBe('No passcode: they show on every page.');
 		expect(words('private', { private: { passcode: true, canPassword: true } })).toBe('A passcode hides them on every page.');
