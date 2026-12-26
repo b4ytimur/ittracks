@@ -1,7 +1,7 @@
 // The days that follow from what people did, worked out again with the app's own rules (today.ts,
 // rollup.ts) after a change here or a merge. Every device runs this for the same rows, so they end with
 // the same days without sending them: what is done, missed and skipped, and the days of groups and routines.
-import { and, asc, eq, exists, gte, inArray, isNotNull, isNull, lte, min } from 'drizzle-orm';
+import { and, asc, eq, exists, gte, inArray, isNotNull, isNull, lte, min, notExists } from 'drizzle-orm';
 import { addDays } from '#lib/engine/dates.ts';
 import { carriesOver, dependsOnHistory } from '#lib/engine/backfill.ts';
 import { awayAsPauses, pauseOn } from '#lib/engine/pause.ts';
@@ -35,6 +35,8 @@ function planIn(was: News['was']): Plan | null {
 	const json = (v: SqlValue) => (v === null ? null : JSON.parse(v as string));
 	return was && { schedule: json(was.schedule), earlierSchedules: json(was.earlier_schedules), startDate: was.start_date as string, parentId: was.parent_id as string | null, earlierParents: json(was.earlier_parents), away: json(was.away) };
 }
+/** How many ids one query names. */
+const AT_ONCE = 500;
 /** After every day there is. */
 const NEVER = '9999-12-31';
 /** The first day whose plan or place isn't what it was; null: from its first. */
@@ -49,9 +51,10 @@ function firstChange(a: Plan, b: Plan): string | null {
 	return first === a.startDate ? null : (first ?? NEVER);
 }
 
-const habitOf = (id: string) => db.select().from(habit).where(eq(habit.id, id)).get();
+const readHabit = (id: string) => db.select().from(habit).where(eq(habit.id, id)).get();
 /** Whether a habit has days of its own to work out: a group's come from the habits in it. */
 const hasDays = (h: HabitRow | undefined): h is HabitRow => !!h && h.direction === 'build' && !!h.schedule && !isGroup(h.schedule as Schedule);
+const entriesOf = () => db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, occurrence.id));
 const inRange = (s: Range) => and(eq(occurrence.habitId, s.id), s.from === null ? undefined : gte(occurrence.date, s.from), lte(occurrence.date, s.to));
 
 /** `today`: the day it is for this account. */
@@ -59,6 +62,12 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 	function scope(news: News[]): Days[] {
 		const now = today();
 		const out = new Map<string, Days>();
+		// Many days of few habits may have changed.
+		const habits = new Map<string, HabitRow | undefined>();
+		const habitOf = (id: string) => {
+			if (!habits.has(id)) habits.set(id, readHabit(id));
+			return habits.get(id);
+		};
 		const add = (id: string, from: string | null, to: string) => {
 			const had = out.get(id);
 			const range = had ? { from: from === null || had.from === null ? null : from < had.from ? from : had.from, to: to > had.to ? to : had.to } : { from, to };
@@ -107,24 +116,23 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		db
 			.select({ date: min(occurrence.date) })
 			.from(occurrence)
-			.where(and(eq(occurrence.habitId, habitId), isNull(occurrence.goals), exists(db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, occurrence.id)))))
+			.where(and(eq(occurrence.habitId, habitId), isNull(occurrence.goals), exists(entriesOf())))
 			.get()!.date;
 
 	/** The rows in a range that hold nothing a person did. Read after the engine has put back what they said. */
 	function untouched(s: Range, ...status: ('due' | 'missed')[]): { id: string; date: string }[] {
-		const rows = db
+		return db
 			.select({ id: occurrence.id, date: occurrence.date })
 			.from(occurrence)
-			.where(and(inRange(s), inArray(occurrence.status, status), isNull(occurrence.finishedAt), isNull(occurrence.level), isNull(occurrence.notes), isNull(occurrence.goals), isNull(occurrence.kept)))
+			.where(and(inRange(s), inArray(occurrence.status, status), isNull(occurrence.finishedAt), isNull(occurrence.level), isNull(occurrence.notes), isNull(occurrence.goals), isNull(occurrence.kept), notExists(entriesOf())))
 			.all();
-		return rows.filter((r) => !db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, r.id)).get());
 	}
 	const remove = (rows: { id: string }[]) => rows.forEach(({ id }) => db.delete(occurrence).where(eq(occurrence.id, id)).run());
 
 	/** A habit's days from `from` on are to be settled again: its misses are counted from there, and so are those of the habits that follow it. */
 	function unsettle(id: string, from: string | null) {
 		const back = from === null ? null : addDays(from, -1);
-		const h = habitOf(id)!;
+		const h = readHabit(id)!;
 		if (h.settledThrough && (back === null || back < h.settledThrough)) db.update(habit).set({ settledThrough: back }).where(eq(habit.id, id)).run();
 	}
 
@@ -152,14 +160,15 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 			.where(and(inArray(occurrence.habitId, inside.map((h) => h.id)), inArray(occurrence.status, ['done', 'skipped']), from === null ? undefined : gte(occurrence.date, from), lte(occurrence.date, to)))
 			.orderBy(asc(occurrence.date))
 			.all();
+		const its = new Set(db.select({ date: occurrence.date }).from(occurrence).where(eq(occurrence.habitId, routine.id)).all().map((o) => o.date));
 		for (const { habitId, date } of acted) {
 			const kid = inside.find((h) => h.id === habitId)!;
-			if (parentOn(kid.parentId, kid.earlierParents, date) !== routine.id || date < routine.startDate) continue;
-			if (db.select({ id: occurrence.id }).from(occurrence).where(and(eq(occurrence.habitId, routine.id), eq(occurrence.date, date))).get()) continue;
+			if (its.has(date) || parentOn(kid.parentId, kid.earlierParents, date) !== routine.id || date < routine.startDate) continue;
 			const schedule = scheduleAt(routine, date);
 			const due = dueOn(schedule, history(routine.id, date), date, followDue(routine.id, schedule, now));
 			if (!due) continue;
 			const { id } = createOccurrence(accountId, routine.id, due, date);
+			its.add(date);
 			if (date < now) db.update(occurrence).set({ status: 'missed' }).where(eq(occurrence.id, id)).run();
 			unsettle(routine.id, date);
 		}
@@ -170,7 +179,7 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		// Today was opened here, so what is due today is planned again: someone may have it open.
 		const planned = !!db.select({ id: occurrence.id }).from(occurrence).innerJoin(habit, eq(occurrence.habitId, habit.id)).where(and(eq(habit.accountId, accountId), eq(occurrence.date, now))).limit(1).get();
 		for (const s of scopes) {
-			const h = habitOf(s.id);
+			const h = readHabit(s.id);
 			if (!hasDays(h)) continue;
 			remove(untouched(s, 'due', 'missed'));
 			// Judged anew, from what is in it.
@@ -179,7 +188,7 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		}
 		const routines = routinesOf(scopes);
 		// A habit nothing is in any more counts nothing.
-		for (const s of scopes) if (hasDays(habitOf(s.id)) && !routines.some((r) => r.id === s.id)) db.update(occurrence).set({ rollup: null }).where(and(inRange(s), isNotNull(occurrence.rollup))).run();
+		for (const s of scopes) if (hasDays(readHabit(s.id)) && !routines.some((r) => r.id === s.id)) db.update(occurrence).set({ rollup: null }).where(and(inRange(s), isNotNull(occurrence.rollup))).run();
 		for (const r of routines) addDaysOf(r, now);
 		settleAll(accountId, now, planned);
 		// Not enough was done in it: where an untouched day of the routine is no miss, it had no day.
@@ -193,10 +202,18 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 	/** A Done goes with the plan it was done against, so that a plan changed meanwhile on another device doesn't judge it. */
 	function complete(rows: Pick<News, 'table' | 'key'>[]) {
 		const ids = rows.filter((r) => r.table === DAYS).map((r) => r.key[0] as string);
-		for (const id of ids) {
-			const o = db.select().from(occurrence).where(and(eq(occurrence.id, id), eq(occurrence.status, 'done'), isNull(occurrence.goals))).get();
-			const goals = o?.variantId ? goalsNow(db, o.variantId) : {};
-			if (Object.keys(goals).length) db.update(occurrence).set({ goals }).where(eq(occurrence.id, id)).run();
+		const plans = new Map<string, ReturnType<typeof goalsNow>>();
+		for (let i = 0; i < ids.length; i += AT_ONCE) {
+			const without = db
+				.select({ id: occurrence.id, variantId: occurrence.variantId })
+				.from(occurrence)
+				.where(and(inArray(occurrence.id, ids.slice(i, i + AT_ONCE)), eq(occurrence.status, 'done'), isNull(occurrence.goals), isNotNull(occurrence.variantId)))
+				.all();
+			for (const { id, variantId } of without as { id: string; variantId: string }[]) {
+				if (!plans.has(variantId)) plans.set(variantId, goalsNow(db, variantId));
+				const goals = plans.get(variantId)!;
+				if (Object.keys(goals).length) db.update(occurrence).set({ goals }).where(eq(occurrence.id, id)).run();
+			}
 		}
 	}
 

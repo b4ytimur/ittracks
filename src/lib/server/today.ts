@@ -322,16 +322,17 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 	// A day the schedule never planned (a past day opened to log by hand, a rotation
 	// started early) that was left without a log goes away instead of counting as a miss.
 	// With unlogged days ignored, so does any due day left untouched.
+	let logged: Done[] | undefined;
+	const before = (date: string) => (logged ??= history(habitId, today)).filter((d) => d.date < date);
 	const unplanned = db
 		.select({ id: occurrence.id, date: occurrence.date, notes: occurrence.notes })
 		.from(occurrence)
-		.where(stale)
+		.where(and(stale, notExists(db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, occurrence.id)))))
 		.all()
 		.filter(
 			(o) =>
 				!notDue.includes(o.id) &&
-				!hasEntries(o.id) &&
-				(h.unlogged === 'ignore' ? !o.notes : !dueOn(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), history(habitId, o.date), o.date, pd))
+				(h.unlogged === 'ignore' ? !o.notes : !dueOn(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), before(o.date), o.date, pd))
 		);
 	notDue.push(...unplanned.filter((o) => o.notes).map((o) => o.id));
 	const gone = unplanned.filter((o) => !o.notes).map((o) => o.id);
