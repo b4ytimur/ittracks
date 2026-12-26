@@ -29,6 +29,8 @@ interface Watched {
 	cols: string[];
 	parents: { col: string; table: string; onDelete: string }[];
 	archive?: { col: string; only?: string };
+	/** Rows are only ever added, unless the whole account goes. */
+	grows?: boolean;
 }
 
 function triggersOf(w: Watched, now: string): string[] {
@@ -49,10 +51,11 @@ function triggersOf(w: Watched, now: string): string[] {
 		...w.parents.filter((p) => p.onDelete === 'cascade').map((p) => `NOT ${parentGone(p.table, p.col)}`),
 		`NOT EXISTS (SELECT 1 FROM sync_log WHERE tbl = '${w.name}' AND op = 'ins' AND pk = ${pk('OLD')})`
 	];
+	const grows = make('keep', 'DELETE', 'EXISTS (SELECT 1 FROM account WHERE id = OLD.account_id)', 'SELECT RAISE(IGNORE);', 'BEFORE');
 	const archive = a ? `UPDATE ${q(w.name)} SET ${q(a.col)} = 1 WHERE ${w.key.map((c) => `${q(c)} = OLD.${q(c)}`).join(' AND ')}; SELECT RAISE(IGNORE);` : '';
 	return [
 		make('ins', 'INSERT', '', log('NEW', 'ins', 'NULL', 'NULL')),
-		make('del', 'DELETE', '', log('OLD', 'del', before, deleted)),
+		w.grows ? grows : make('del', 'DELETE', '', log('OLD', 'del', before, deleted)),
 		...(a ? [make('keep', 'DELETE', kept.join(' AND '), archive, 'BEFORE')] : []),
 		// A row given another key is another row.
 		...(w.key.length ? [make('key', 'UPDATE', differs(w.key), log('OLD', 'del', before, 'NULL') + log('NEW', 'ins', 'NULL', 'NULL'))] : []),
@@ -62,7 +65,7 @@ function triggersOf(w: Watched, now: string): string[] {
 
 /** What is watched for a table: its rows, and those of the table folded into it. */
 function watched(t: Table): Watched[] {
-	const all: Watched[] = [{ name: t.name, key: t.spec.key, cols: t.cols, parents: t.spec.parents ?? [], archive: t.spec.archive }];
+	const all: Watched[] = [{ name: t.name, key: t.spec.key, cols: t.cols, parents: t.spec.parents ?? [], archive: t.spec.archive, grows: t.spec.existence === 'grow-only' }];
 	const f = t.folded;
 	if (f) all.push({ name: f.name, key: [f.via, f.id], cols: [f.id, f.via, ...f.cols], parents: f.parents ?? [] });
 	return all;

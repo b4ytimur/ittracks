@@ -446,6 +446,9 @@ function rekeyRows(rows: Rows): RekeyPlan<RekeyDay & Record<string, unknown>, Re
 	return plan;
 }
 
+/** The id of an event from before events had one: what migration 0038 gave it. */
+export const olderEventId = (e: { at: string | number; seq: number }) => `${new Date(e.at).getTime()}-${e.seq}`;
+
 /** A row from the file, shaped for its table: known columns only, dates as dates. */
 function rowFor(table: SQLiteTable, raw: Record<string, unknown>, accountId: string, o: { keepSeq?: boolean } = {}): Record<string, unknown> {
 	const cols = getTableColumns(table);
@@ -455,7 +458,7 @@ function rowFor(table: SQLiteTable, raw: Record<string, unknown>, accountId: str
 			out.accountId = accountId;
 			continue;
 		}
-		if (table === s.event && key === 'seq' && !o.keepSeq) continue;
+		if (table === s.event && ((key === 'seq' && !o.keepSeq) || key === 'hlc')) continue;
 		if (!(key in raw)) continue;
 		let v = raw[key];
 		// A delete still waiting stays waiting, with its Put back, until its time. One whose time has passed since the
@@ -471,6 +474,7 @@ function rowFor(table: SQLiteTable, raw: Record<string, unknown>, accountId: str
 		} else if (col.columnType === 'SQLiteBoolean' && v !== null && v !== undefined) v = v === true || v === 1 || v === 'true';
 		out[key] = v;
 	}
+	if (table === s.event && typeof raw.uid !== 'string' && raw.seq !== undefined) out.uid = olderEventId(raw as { at: string; seq: number });
 	// Before migration 0029 a habit's One-tap Done was `quickDone`; it is now the Target button.
 	if (table === s.habit && !('logButton' in raw) && raw.quickDone === true) out.logButton = 'target';
 	return out;
@@ -531,7 +535,9 @@ export function importReplace(actor: Actor, raw: unknown): { counts: Record<stri
 				const row = rowFor(table, rows[i], accountId, { keepSeq });
 				checkRefs(name, row, i, known);
 				try {
-					tx.insert(table).values(row as never).run();
+					const put = tx.insert(table).values(row as never);
+					// While this device syncs, its event log only grows: the events the file has too are still there.
+					(table === s.event ? put.onConflictDoNothing({ target: [s.event.accountId, s.event.uid] }) : put).run();
 				} catch (e) {
 					throw new ActionError('invalid', `Row ${i + 1} of ${name} could not be restored (${(e as Error).message}). Nothing was changed.`);
 				}

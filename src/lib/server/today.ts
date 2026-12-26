@@ -1488,10 +1488,10 @@ function levelsNow(tx: Tx, occ: typeof occurrence.$inferSelect, positions: Posit
 /**
  * One tap: done at a level with its targets. What is logged already stays: sets are added up to the level's count, and a
  * number only changes when the target asks more than it holds, so 25 minutes never become a Minimum's 15. Returns
- * 'needsInput' when a required field is still empty. `added` collects the ids of the entries it wrote, so an Undo can
- * take away exactly those.
+ * 'needsInput' when a required field is still empty. `added` collects where in the log's order it wrote an entry, so an
+ * Undo can take away exactly those.
  */
-export function quickDone(occurrenceId: string, level: Level | null, added: string[] = []): 'done' | 'needsInput' | 'gone' {
+export function quickDone(occurrenceId: string, level: Level | null, added: number[] = []): 'done' | 'needsInput' | 'gone' {
 	ensurePicks(occurrenceId);
 	const occ = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!occ) return 'gone';
@@ -1510,9 +1510,8 @@ export function quickDone(occurrenceId: string, level: Level | null, added: stri
 			if (!held.has(p.path)) continue;
 			const mine = here.get(p.path) ?? [];
 			const add = (values: Record<string, unknown>) => {
-				const id = randomUUID();
-				tx.insert(entry).values({ id, occurrenceId: occ.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
-				added.push(id);
+				added.push(order);
+				tx.insert(entry).values({ id: randomUUID(), occurrenceId: occ.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
 			};
 			if (isTickOnly(tx, p)) {
 				if (!mine.length) add({ done: true });
@@ -1633,10 +1632,10 @@ export function canRepeat(habitId: string, day: { id: string | null; date: strin
  * a step or Yes or no Task left unticked stays unticked: copying a tick would say it was done
  * (an evening dose ticked in the morning); numbers are what "the rest as last time" fills.
  * Returns 'needsInput', with the Occurrence back to due, when a required field is still empty
- * or a Task got nothing to log, so the quick log can ask for it. `added` collects the ids of
- * the entries it wrote, so an Undo can take away exactly those.
+ * or a Task got nothing to log, so the quick log can ask for it. `added` collects where
+ * in the log's order it wrote an entry, so an Undo can take away exactly those.
  */
-export function sameAsLast(occurrenceId: string, added: string[] = []): 'done' | 'needsInput' | 'gone' {
+export function sameAsLast(occurrenceId: string, added: number[] = []): 'done' | 'needsInput' | 'gone' {
 	ensurePicks(occurrenceId);
 	let occ = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!occ) return 'gone';
@@ -1697,9 +1696,8 @@ export function sameAsLast(occurrenceId: string, added: string[] = []): 'done' |
 			// Logged here already: kept, never filled a second time.
 			if (here.get(p.path)?.length) continue;
 			const add = (values: Values) => {
-				const id = randomUUID();
-				tx.insert(entry).values({ id, occurrenceId: occ!.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
-				added.push(id);
+				added.push(order);
+				tx.insert(entry).values({ id: randomUUID(), occurrenceId: occ!.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
 			};
 			// From the one log above. A place it had stays as it left it, empty too; a place it
 			// didn't have falls back to its Task's own last log from before this day, then its targets.
@@ -1740,12 +1738,12 @@ export function sameAsLast(occurrenceId: string, added: string[] = []): 'done' |
 
 /**
  * Put a finished or skipped Occurrence back to due. `clear` also removes its Entries (undoing a one-tap log); `drop`
- * removes only these (what Fill the rest wrote into a log that had something already).
+ * removes only those at these places in the log's order (what one tap wrote into a log that had something already).
  */
-export function reopen(occurrenceId: string, clear: boolean, drop: string[] = []) {
+export function reopen(occurrenceId: string, clear: boolean, drop: number[] = []) {
 	db.transaction((tx) => {
 		if (clear) tx.delete(entry).where(eq(entry.occurrenceId, occurrenceId)).run();
-		else if (drop.length) tx.delete(entry).where(and(eq(entry.occurrenceId, occurrenceId), inArray(entry.id, drop))).run();
+		else if (drop.length) tx.delete(entry).where(and(eq(entry.occurrenceId, occurrenceId), inArray(entry.sortOrder, drop))).run();
 		tx.update(occurrence)
 			// A cleared log holds nothing that needs the plan it had: it takes the Slots as they are now, as a day never logged would.
 			.set({ status: 'due', finishedAt: null, level: null, ...(clear ? { goals: null, kept: null } : {}) })

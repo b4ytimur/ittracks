@@ -52,7 +52,7 @@ function valueOf(s: Database.Database, table: string, c: Column, v: number): unk
 }
 const columns = (s: Database.Database, table: string) => {
 	const spec = specOf(table);
-	const local = new Set([...Object.keys(spec.local ?? {}), 'account_id']);
+	const local = new Set([...Object.keys(spec.local ?? {}), 'account_id', spec.clock]);
 	return (s.pragma(`table_info("${table}")`) as Column[]).filter((c) => !local.has(c.name));
 };
 
@@ -60,7 +60,7 @@ const columns = (s: Database.Database, table: string) => {
 export function put(s: Database.Database, table: string, id: string, v: number): void {
 	const spec = specOf(table);
 	const row: Values = spec.account ? { account_id: ACCOUNT } : {};
-	columns(s, table).forEach((c, i) => (row[c.name] = c.name === 'id' ? id : valueOf(s, table, c, spec.key.includes(c.name) ? (v + i) % 3 : v + i)));
+	columns(s, table).forEach((c, i) => (row[c.name] = ['id', 'uid'].includes(c.name) ? id : valueOf(s, table, c, spec.key.includes(c.name) ? (v + i) % 3 : v + i)));
 	if (Object.values(row).includes(undefined)) return;
 	if (!find(s, table, row)) insert(s, table, row);
 	else for (const c of Object.keys(row)) if (!fixed(table).includes(c)) set(s, table, row, c, row[c]);

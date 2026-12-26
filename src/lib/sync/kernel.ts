@@ -28,7 +28,8 @@ function check(tables: Tables, c: Change, older: boolean): Table {
 	if (!parseHlc(c.hlc)) bad('no clock');
 	if (!isKey(t, c.key)) bad('not a key');
 	const derived = t.spec.existence === 'derived';
-	if (!(derived ? ['upd'] : ['ins', 'upd', 'del', 'back']).includes(c.op)) bad(`can't ${c.op}`);
+	const ops = derived ? ['upd'] : t.spec.existence === 'grow-only' ? ['ins', 'upd'] : ['ins', 'upd', 'del', 'back'];
+	if (!ops.includes(c.op)) bad(`can't ${c.op}`);
 	for (const [cell, value] of Object.entries(c.cells ?? {})) {
 		const cols = t.cells.get(cell);
 		if (t.doc) isDocCell(cell, value) || bad(`${cell} isn't a setting`);

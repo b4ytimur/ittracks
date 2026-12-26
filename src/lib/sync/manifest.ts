@@ -12,7 +12,9 @@ export type Existence =
 	/** One row per natural key (a day's note, a link). Whatever came last wins, so a later edit brings it back. */
 	| 'last-wins'
 	/** Rows every device works out itself. Only what a person did to one travels; it is never deleted, only emptied. */
-	| 'derived';
+	| 'derived'
+	/** What happened, one row each time. Rows are only added: a delete does nothing while this device syncs. */
+	| 'grow-only';
 
 export interface Parent {
 	/** The column that points at the parent's id. */
@@ -51,6 +53,8 @@ export interface RowsSpec {
 	/** Kept to this device, and why. */
 	local?: Record<string, string>;
 	parents?: Parent[];
+	/** A column that holds the clock each row was put in with, for the app to put the rows of several devices in one order. (existence: grow-only) */
+	clock?: string;
 	/** The column with the time a trashed row goes for good, in seconds. Until then, and on a device that hasn't let it go yet, clearing it brings the row back everywhere. */
 	trash?: string;
 	/**
@@ -77,9 +81,7 @@ export type TableSpec =
 	| RowsSpec
 	| FoldedSpec
 	/** Never leaves this device, and why. */
-	| { sync: 'local'; why: string }
-	/** Will sync, and what it needs first. */
-	| { sync: 'later'; why: string };
+	| { sync: 'local'; why: string };
 export type SyncManifest = Record<string, TableSpec>;
 
 const inHabit: Parent = { col: 'habit_id', table: 'habit', onDelete: 'cascade' };
@@ -276,7 +278,15 @@ export const MANIFEST: SyncManifest = {
 	day_note: { sync: 'rows', existence: 'last-wins', key: ['date'], account: true, cells: ['text', 'updated_at'] },
 	// Its id is the timer round's, so a round kept on two devices is one row.
 	focus_time: { sync: 'rows', existence: 'delete-wins', key: ['id'], account: true, cells: ['date', 'end', 'minutes', 'why', 'created_at'] },
-	event: { sync: 'later', why: 'its key counts up on each device: it needs an id of its own, and a clock to order by' },
+	event: {
+		sync: 'rows',
+		existence: 'grow-only',
+		key: ['uid'],
+		account: true,
+		cells: ['at', 'type', 'v', 'habit_id', 'date', 'source', 'data'],
+		clock: 'hlc',
+		local: { seq: 'counts up on each device', token_id: 'keys belong to one server' }
+	},
 
 	// ---------- The account ----------
 	// Every device fills in what isn't set, so only what someone set travels.

@@ -1,11 +1,11 @@
 // The sync engine: one database in one group. Out: what was recorded is stamped, sealed into a segment
 // and put in the store. In: each segment of the other devices is merged in one transaction. It keeps
 // nothing in memory between calls, so a crash at any point is made good by the next one.
-import { parseHlc, receive, type ClockState } from './hlc';
+import { EPOCH, parseHlc, receive, type ClockState } from './hlc';
 import { Invalid, merge } from './kernel';
 import { createRows, type Rows } from './rows';
 import { stamp } from './stamper';
-import type { Tables } from './tables';
+import { q, type Tables } from './tables';
 import { TUNING, type Capture, type Change, type Deriver, type Held, type News, type Segment, type SqlValue, type SyncDb, type SyncLog, type SyncTuning } from './types';
 
 /** Who this database is in its group. */
@@ -24,8 +24,9 @@ const readSelf = (db: SyncDb) => JSON.parse(db.all<{ value: string }>("SELECT va
 const saveSelf = (db: SyncDb, self: Self) => db.run("INSERT INTO sync_meta (key, value) VALUES ('self', ?) ON CONFLICT DO UPDATE SET value = excluded.value", [JSON.stringify(self)]);
 
 /** Gives an installed database its device id and starts recording. What it already holds is where every member starts from. */
-export function begin(db: SyncDb, who: { device: string; group: string }) {
+export function begin(db: SyncDb, tables: Tables, who: { device: string; group: string }) {
 	db.transaction(() => {
+		for (const { name, spec } of tables.values()) if (spec.clock) db.run(`UPDATE ${q(name)} SET ${q(spec.clock)} = ? WHERE ${q(spec.clock)} IS NULL`, [EPOCH]);
 		saveSelf(db, { ...who, clock: { ms: 0, ctr: 0 }, lastSeq: 0 });
 		db.run('UPDATE sync_ctl SET capture = 1');
 	});
