@@ -23,6 +23,9 @@
 		"test": "vitest run",
 		"test:sync": "SYNC_REPLAY=1 vitest run src/lib/server --exclude 'src/lib/server/sync/**'",
 		"test:watch": "vitest",
+		"site": "vite site --open",
+		"site:build": "vite build site",
+		"site:check": "svelte-check --workspace site --tsconfig ./tsconfig.json",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
 		"db:studio": "drizzle-kit studio"
