@@ -225,7 +225,7 @@ type SyncManifest = Record<string, TableSpec>;    // and SETTINGS, the same for 
 | Existence | Per table (`existence` in the manifest). On delete-wins tables `_del` beats concurrent edits and `_ins`; only an explicit re-insert or Undo with a higher HLC revives. Deleted rows leave app tables (reads unchanged); their cells stay in `sync_shadow`, kept in v1; from slice 5a a hub or Cloud drops old tombstones' cell values (the engine's tombstone purge) |
 | Child of a concurrently deleted parent | Held in `sync_shadow`; returns if the parent revives |
 | Sets of a deleted Task | Stay in `$entries` and wait in `sync_shadow`; a later save of the day keeps them, clearing the day drops them |
-| Trash | `delete_after` and `archived` are ordinary registers. The sweep sends `_final`, which counts only while the deadline that won is before it. So a row taken out of the trash, or trashed again later, on a device that hadn't swept yet stays or comes back everywhere: nobody loses a row they asked to keep |
+| Trash | `delete_after` and `archived` are ordinary registers. The sweep sends `_final`, which counts only while the deadline that won is before it and nobody has put the row back since. So a row taken out of the trash, or trashed again later, on a device that hadn't swept yet stays or comes back everywhere: nobody loses a row they asked to keep |
 | Link sets | LWW-element set via `_del` |
 | Derived rows | Never synced; recompute each affected habit from its earliest changed date after each change and each apply; what a person said (`$did`) never yields to what was worked out |
 | Add-up counters | Ordinary registers in v1: two concurrent +1s on different devices keep one (a known limitation; tests check the loss), and tap-time op ids stop doubles. `tally` rows are deferred |
@@ -534,7 +534,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 
 **Still to build.** Nothing but seven green nightlies in a row. The histories over real folders and status files wait for 3b: a server does without them.
 
-**Known differences.** Some of what the app does on one device depends on the order things happened in, or on whether Today was opened that day. With sync on, the data alone decides: a routine that ignores unlogged days has a day exactly where enough in it was done or skipped, whether Today was opened then or not, a log that falls short on a day that was paused later is skipped rather than missed, and a day opened again by Undo goes when its plan has moved off it since.
+**Known differences.** Some of what the app does on one device depends on the order things happened in, or on whether Today was opened that day. With sync on, the data alone decides: a routine that ignores unlogged days has a day exactly where enough in it was done or skipped, whether Today was opened then or not, a log that falls short on a day that was paused later is skipped rather than missed, and a day opened again by Undo goes when its plan has moved off it since, or gets the Variant that is due by now.
 
 **Depends on** 2a; **Effort** 40–60 days, the least certain estimate.
 **Proves.** One engine is correct on its own and behind any store.
@@ -895,7 +895,7 @@ Terms and code names used on this page, in alphabetical order.
 - **Outbox:** queued writes: the browser's offline outbox, and `sync_outbox` for sealed files not yet put.
 - **P1:** equal register projections at quiescence: every replica ends with the same winning value for every register of every synced table.
 - **P2:** a snapshot plus its tail equals a full replay.
-- **P3:** no acknowledged fact is lost, except to a later write of the same register or to a revival stamped below a purge marker that reaches it later; a deleted row never returns without a later explicit re-insert or Undo; a row let go from the trash returns only if someone took it out of the trash.
+- **P3:** no acknowledged fact is lost, except to a later write of the same register or to a revival stamped below a purge marker that reaches it later; a deleted row never returns without a later explicit re-insert or Undo; a row let go from the trash returns only if someone took it out of the trash, or put it back with an Undo or a backup (then its time is still up, and the next sweep takes it).
 - **P4:** no apply aborts; at quiescence `sync_shadow` holds only deleted rows' cells, children held under deleted parents, and links and sets that point at deleted rows.
 - **P5:** HLCs stay monotonic across crashes; garbage collection never changes a projection; a purge never changes a live or derived row on the purging replica, and elsewhere changes only rows that a write stamped below its marker revived and dependent rows the purging replica never saw.
 - **P6:** idempotence: re-delivering a segment or pulling again changes nothing.

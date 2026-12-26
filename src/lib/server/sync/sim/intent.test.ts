@@ -291,6 +291,19 @@ describe('the trash', () => {
 		await meet();
 		expect(habit(a, HABITS[1])).toBeDefined();
 	});
+	it('has a habit that a backup brings back after its time was up on both, until either lets it go again', async () => {
+		trash(a, true);
+		await meet();
+		group.tick(DAY);
+		const undo = remove(a, 'habit', HABITS[1]);
+		await meet();
+		undo();
+		await meet();
+		for (const r of [a, b]) expect(habit(r, HABITS[1])).toBeDefined();
+		sweep(b);
+		await meet();
+		for (const r of [a, b]) expect(habit(r, HABITS[1])).toBeUndefined();
+	});
 });
 
 describe('something taken out of a form', () => {

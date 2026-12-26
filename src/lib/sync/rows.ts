@@ -158,17 +158,18 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 	function own(r: Row, now: Cells): boolean {
 		if (r.t.spec.existence === 'derived') return r.live || said(r.t, now);
 		const ins = r.clocks.get(INS) ?? (r.live ? EPOCH : undefined);
-		if (ins === undefined || letGo(r, now)) return false;
+		if (ins === undefined) return false;
+		const put = later(ins, r.clocks.get(BACK))!;
+		if (letGo(r, now, put)) return false;
 		const del = r.clocks.get(DEL);
 		if (del === undefined) return true;
-		const put = later(ins, r.clocks.get(BACK))!;
 		return (r.t.spec.existence === 'last-wins' ? [...r.clocks].reduce((m, [cell, h]) => (cell !== DEL && h > m ? h : m), put) : put) > del;
 	}
-	/** A device took it out when its time in the trash was up, and nobody has put it back or trashed it again since. */
-	function letGo(r: Row, now: Cells): boolean {
+	/** A device took it out when its time in the trash was up, and nobody has taken it out of there, trashed it again or put the row back since. */
+	function letGo(r: Row, now: Cells, put: Hlc): boolean {
 		const final = r.clocks.get(FINAL);
 		const until = r.t.spec.trash ? now[r.t.spec.trash] : null;
-		return final !== undefined && typeof until === 'number' && isDue(until, parseHlc(final)!.ms);
+		return final !== undefined && final > put && typeof until === 'number' && isDue(until, parseHlc(final)!.ms);
 	}
 
 	/** The id a link holds: from the row's key, its ident or a cell. */
