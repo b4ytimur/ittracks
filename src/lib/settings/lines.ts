@@ -7,7 +7,7 @@ import type { PastDays } from '#lib/engine/backfill.ts';
 import type { Grouping } from '#lib/groupings.ts';
 import { hintCount } from '#lib/hints.ts';
 import { PACKS } from '#lib/packs.ts';
-import { syncLine, type SyncNow } from './sync.ts';
+import { alsoOn, syncLine, type SyncNow } from './sync.ts';
 import { TIME, type UnitKind } from '#lib/units.ts';
 import { FEATURES, type FeatureKey } from '#lib/views.ts';
 import type { Scheme } from '#lib/themes/model.ts';
@@ -186,7 +186,7 @@ export function settingGroups(s: Now): Group[] {
 				{ id: 'restore', label: 'Restore from a backup', words: 'Replaces what is here.', says: `Every habit, Task, log, note and setting in this account is replaced by the ones in the file. ${s.local ? 'Your keys and reminders stay' : 'Your login, keys and reminder devices stay'}. A copy of what is here now is kept in the backups folder on ${server} first.`, also: 'import json export' },
 				{ id: 'journal', label: 'Download the journal', words: s.journalOff ? 'The Journal is switched off.' : 'Everything you wrote, as Markdown.', says: 'One file per day, named as Obsidian names daily notes, with your mood and the habits you did at the top. Unzip it into your vault.', also: 'obsidian markdown notes export' },
 				{ id: 'templates', label: 'Templates', words: 'Save a habit as a file, add one, or look in the Gallery.', says: 'A template holds a habit and its Tasks, with its Areas and what its auto-filled slots pick from. Your logs stay here. Share adds a description and questions for the person adding it.', also: 'share export import habit gallery file' },
-				...(s.local ? [{ id: 'erase', label: 'Delete all ittracks data on this computer', words: 'Everything, backups included.', says: 'Deletes your habits, Tasks, logs, notes and settings, every copy of them ittracks made, and its log files, after you confirm. ittracks then closes; open it again to start with no data. Removing the app keeps your data; this deletes it.', also: 'delete erase remove wipe reset clear uninstall privacy' }] : [])
+				...(s.local ? [{ id: 'erase', label: 'Delete all ittracks data on this computer', words: 'Everything, backups included.', says: 'Deletes your habits, Tasks, logs, notes and settings, every copy of them ittracks made, and its log files, after you confirm. ittracks then closes; open it again to start with no data. Removing the app keeps your data; this deletes it.' + (alsoOn(s.sync) ? ` What is ${alsoOn(s.sync)} stays.` : ''), also: 'delete erase remove wipe reset clear uninstall privacy' }] : [])
 			]
 		},
 		...(s.sync ? [{ id: 'sync', title: 'Sync', lines: [syncLine(s.sync)] }] : []),

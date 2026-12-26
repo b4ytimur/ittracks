@@ -19,8 +19,8 @@ import { saveHabit } from '../../repo/habits';
 import { saveTask } from '../../repo/tasks';
 import { saveSettings } from '../../settings';
 import { userToday } from '../../today';
-import { setWorkedOut } from '../../worked-out';
-import { daysDeriver } from '../days';
+import { setMarks } from '../../worked-out';
+import { daysDeriver, marksOf } from '../days';
 import { putSnapshot, takeSnapshot } from '../snapshot';
 import { syncDb } from '../sync-db';
 import { TABLES } from '../tables';
@@ -78,7 +78,7 @@ function enter<T>(who: typeof entered, fn: () => T): T {
 	const set = (e: typeof entered) => {
 		entered = e;
 		setConnection(e?.conn ?? null);
-		setWorkedOut(e && ((write) => e.capture.workedOut(write)));
+		setMarks(e && marksOf(e.capture, ACCOUNT));
 	};
 	set(who);
 	try {

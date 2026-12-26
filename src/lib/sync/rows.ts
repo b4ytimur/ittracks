@@ -419,6 +419,13 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		keep,
 		hold,
 		arrived,
+		identsOf,
+		/** The rows that belong in the app's tables now, with all they need there, and aren't. */
+		due: (): Row[] =>
+			db
+				.all<{ tbl: string; pk: string }>('SELECT DISTINCT tbl, pk FROM sync_wait')
+				.flatMap(({ tbl, pk }) => (tables.has(tbl) ? [get(table(tbl), JSON.parse(pk) as SqlValue[])] : []))
+				.filter((r) => !r.live && own(r, values(r)) && parentsHere(r, values(r))),
 		/** A row has news: settleAll will see to it. */
 		news: (r: Row) => void pending.add(r),
 		/** Settles every row with news. */

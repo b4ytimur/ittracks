@@ -56,6 +56,8 @@ export interface Capture {
 	workedOut<T>(fn: () => T): T;
 	/** Runs writes as the user's, in one transaction. */
 	said<T>(fn: () => T): T;
+	/** Runs writes that take everything out and put other data in, in one transaction. What isn't there after it is said to be gone, also what waited for a row that is back. */
+	replaced<T>(fn: () => T): T;
 }
 
 /** A row that changed, for the app to work out what follows from it. */

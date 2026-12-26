@@ -15,8 +15,8 @@ import type { Conn } from '../db';
 import { account } from '../db/schema';
 import { secretsBeside } from '../secrets';
 import { userToday } from '../today';
-import { setWorkedOut } from '../worked-out';
-import { daysDeriver } from './days';
+import { setMarks } from '../worked-out';
+import { daysDeriver, marksOf } from './days';
 import { folderStore } from './folder-store';
 import { startRounds, type Pace, type Rounds } from './rounds';
 import { takeSnapshot } from './snapshot';
@@ -119,7 +119,7 @@ export function startSync(conn: Conn, schema: number, pace?: Pace): Sync | null 
 	const parts = partsOf(conn, self.group, config, schema);
 	const { db, capture, tables } = parts;
 	capture.install();
-	setWorkedOut(capture.workedOut);
+	setMarks(marksOf(capture, config.account));
 	const engine = createEngine(parts);
 	const alone = <A extends unknown[], T>(run: (...a: A) => Promise<T>) => async (...a: A) => {
 		checkAlone(conn, config.account);
@@ -134,7 +134,7 @@ export function startSync(conn: Conn, schema: number, pace?: Pace): Sync | null 
 		snapshot: () => snapshot(() => takeSnapshot(conn.sqlite, tables)),
 		async stop() {
 			await rounds.stop();
-			setWorkedOut(null);
+			setMarks(null);
 		}
 	};
 }

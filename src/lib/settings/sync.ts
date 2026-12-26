@@ -44,6 +44,12 @@ export function memberWords({ server, at, why, waiting }: NonNullable<SyncNow['m
 	return `Through ${host}. ${waiting ? 'Changes wait to be sent.' : at ? 'Up to date.' : 'Looking for changes.'}`;
 }
 
+/** Where else the data here is, where it is anywhere else: "on habits.example.org and every computer that syncs through it". */
+export function alsoOn(now: SyncNow | null): string | null {
+	if (now?.member?.server) return `on ${hostOf(now.member.server)} and every computer that syncs through it`;
+	return now?.computers?.length ? 'on every computer that syncs through this server' : null;
+}
+
 export const syncLine = ({ member, computers }: SyncNow): Line => ({
 	id: 'sync',
 	label: member ? 'Sync' : 'Computers that sync',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { heldWords, hostOf, memberWords, syncLine, whyWords } from './sync';
+import { alsoOn, heldWords, hostOf, memberWords, syncLine, whyWords } from './sync';
 
 const on = { server: 'https://habits.example.org', at: new Date(), why: null, waiting: false };
 
@@ -19,6 +19,11 @@ describe('Settings › Sync, in words', () => {
 		const c = (name: string) => ({ id: name, name, createdAt: new Date(), lastUsedAt: null });
 		const words = (names: string[]) => syncLine({ member: null, computers: names.map(c), os: 'mac' }).words;
 		expect([words([]), words(['Mac', 'Laptop'])]).toEqual(['None yet.', 'Mac, Laptop.']);
+	});
+	it('says where else the data is', () => {
+		expect(alsoOn({ member: on, computers: null, os: 'mac' })).toBe('on habits.example.org and every computer that syncs through it');
+		expect(alsoOn({ member: null, computers: [{ id: 'a', name: 'Mac', createdAt: new Date(), lastUsedAt: null }], os: 'linux' })).toBe('on every computer that syncs through this server');
+		expect([null, { member: { ...on, server: null }, computers: null, os: 'mac' as const }, { member: null, computers: [], os: 'linux' as const }].map(alsoOn)).toEqual([null, null, null]);
 	});
 	it('says what is here, and which server, as typed', () => {
 		expect(heldWords({ habits: 1, tasks: 0, notes: 0 })).toBe('1 habit');

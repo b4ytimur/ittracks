@@ -4,6 +4,7 @@ import { addDays } from '#lib/engine/dates.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
 import { and, asc, eq } from 'drizzle-orm';
 import { ActionError } from '../../core/actor';
+import { exportJson, importReplace, type ExportFile } from '../../core/export';
 import { logDone, logSkip, logUndo, logValue, plusOcc, writeLogNote } from '../../core/log';
 import { db } from '../../db';
 import { occurrence, pause, variant } from '../../db/schema';
@@ -42,7 +43,9 @@ export type Act =
 	| { k: 'move'; h: HabitName; into: HabitName | null; applies: 'today' | 'past' }
 	| { k: 'pause'; h: HabitName | null; from: number; days: number }
 	| { k: 'change pause'; n: number; from: number; days: number }
-	| { k: 'end pause'; n: number };
+	| { k: 'end pause'; n: number }
+	| { k: 'back up' }
+	| { k: 'restore' };
 /** `r`: on which device. `sync`: everyone sends and gets everything. `newcomer`: a new device starts from what this one shares. */
 export type AppOp = { r: number } & (Act | { k: 'publish' } | { k: 'pull' } | { k: 'newcomer' } | { k: 'deliver'; n: number } | { k: 'pass'; hours: number } | { k: 'sync' });
 
@@ -196,6 +199,16 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		name: 'the one habit logged in a routine is undone after the other device worked out the routine',
 		ops: [{ r: 0, k: 'skip', h: 'floss', ago: 1 }, { r: 0, k: 'pause', h: null, from: -1, days: 2 }, sync, { r: 0, k: 'undo', h: 'floss', ago: 1, clear: true }],
 		ends: { '2026-12-13 floss': null, '2026-12-13 morning': null }
+	},
+	{
+		name: 'a backup from before a habit was logged, then deleted on the other device, is restored',
+		ops: [{ r: 0, k: 'back up' }, { r: 0, k: 'done', h: 'floss', ago: 1, level: null }, { r: 0, k: 'done', h: 'floss', ago: 0, level: null }, sync, { r: 1, k: 'delete', h: 'floss' }, sync, { r: 0, k: 'restore' }],
+		ends: { '2026-12-13 floss': { status: 'missed' }, '2026-12-14 floss': null }
+	},
+	{
+		name: 'the same, all before anything is sent, with a pause of that habit too',
+		ops: [sync, { r: 0, k: 'back up' }, { r: 0, k: 'done', h: 'floss', ago: 1, level: null }, sync, { r: 0, k: 'pause', h: 'floss', from: -4, days: 2 }, { r: 0, k: 'delete', h: 'floss' }, { r: 0, k: 'restore' }],
+		ends: { '2026-12-13 floss': { status: 'missed' }, '2026-12-11 floss': { status: 'missed' } }
 	}
 ];
 
@@ -223,7 +236,9 @@ const acts = [
 	{ weight: 2, arbitrary: one('move', { h: fc.constantFrom('water' as const, 'read' as const, 'run' as const, 'lift' as const, 'floss' as const), into: fc.constantFrom(null, 'health' as const, 'morning' as const), applies: fc.constantFrom('today' as const, 'past' as const) }) },
 	{ weight: 2, arbitrary: one('pause', { h: fc.constantFrom(null, ...own), ...range }) },
 	{ weight: 1, arbitrary: one('change pause', { n: fc.nat(3), ...range }) },
-	{ weight: 1, arbitrary: one('end pause', { n: fc.nat(3) }) }
+	{ weight: 1, arbitrary: one('end pause', { n: fc.nat(3) }) },
+	{ weight: 2, arbitrary: one('back up', {}) },
+	{ weight: 2, arbitrary: one('restore', {}) }
 ];
 const between = [
 	{ weight: 9, arbitrary: one('publish', {}) },
@@ -262,6 +277,9 @@ const plan = (to: Extract<Act, { k: 'schedule' }>['to'], variantId: string, star
 	return { kind: 'weekly', days: { 6: variantId, 0: variantId } };
 };
 
+/** The last backup made on each device. */
+const backups = new WeakMap<AppCopy, ExportFile>();
+
 export function act(a: AppCopy, op: Act) {
 	const today = a.today();
 	const day = (d: number) => addDays(today, -d);
@@ -290,6 +308,10 @@ export function act(a: AppCopy, op: Act) {
 			}
 			case 'open':
 				return open(a);
+			case 'back up':
+				return backups.set(a, JSON.parse(JSON.stringify(exportJson(a.actor))));
+			case 'restore':
+				return backups.has(a) && importReplace(a.actor, backups.get(a));
 			case 'schedule':
 				return edit(op.h, () => ({ schedule: plan(op.to, db.select({ id: variant.id }).from(variant).where(eq(variant.habitId, id(op.h))).orderBy(asc(variant.sortOrder)).get()!.id, today) }));
 			case 'targets':

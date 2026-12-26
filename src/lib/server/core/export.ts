@@ -6,14 +6,15 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { eq, getTableColumns, inArray } from 'drizzle-orm';
-import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
+import { eq, getTableColumns, inArray, type SQL } from 'drizzle-orm';
+import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { z } from 'zod';
 import { db } from '../db';
 import { getConfig } from '../config';
 import * as s from '../db/schema';
 import { upgradeRows } from '../db/upgrade';
 import { getSettings } from '../settings';
+import { replacesAll } from '../worked-out';
 import { zip } from '#lib/zip.js';
 import { describeSchedule } from '#lib/describe.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
@@ -64,6 +65,29 @@ const TABLES = {
 } as const;
 type TableName = keyof typeof TABLES;
 type Rows = Partial<Record<TableName, Record<string, unknown>[]>>;
+
+/** The tables that don't say whose their rows are: by the column that names what they belong to. */
+const BELONGS: Partial<Record<TableName, [SQLiteColumn, 'task' | 'collection' | 'habit' | 'variant' | 'occurrence']>> = {
+	taskTag: [s.taskTag.taskId, 'task'],
+	metric: [s.metric.taskId, 'task'],
+	taskPart: [s.taskPart.taskId, 'task'],
+	collectionTask: [s.collectionTask.collectionId, 'collection'],
+	habitIdentity: [s.habitIdentity.habitId, 'habit'],
+	variant: [s.variant.habitId, 'habit'],
+	slot: [s.slot.variantId, 'variant'],
+	prepTick: [s.prepTick.habitId, 'habit'],
+	occurrence: [s.occurrence.habitId, 'habit'],
+	entry: [s.entry.occurrenceId, 'occurrence'],
+	slip: [s.slip.habitId, 'habit'],
+	craving: [s.craving.habitId, 'habit']
+};
+/** Which rows of a table are an account's. */
+function rowsOfAccount(name: TableName, accountId: string): SQL {
+	const by = BELONGS[name];
+	if (!by) return eq((TABLES[name] as typeof s.habit).accountId, accountId);
+	const [col, owner] = by;
+	return inArray(col, db.select({ id: TABLES[owner].id }).from(TABLES[owner]).where(rowsOfAccount(owner, accountId)));
+}
 
 /** The newest migration this server knows, so an export from a newer server isn't half-read. */
 function schemaTag(): { tag: string; idx: number } {
@@ -486,7 +510,7 @@ function rowFor(table: SQLiteTable, raw: Record<string, unknown>, accountId: str
  * account as it was. Ids are kept, so links and Shortcuts keep working after a move, unless
  * another account on this server already uses them; then every id is renumbered.
  */
-export function importReplace(actor: Actor, raw: unknown): { counts: Record<string, number>; renumbered: boolean } {
+export const importReplace = replacesAll((actor: Actor, raw: unknown): { counts: Record<string, number>; renumbered: boolean } => {
 	if (actor.source !== 'app') throw new ActionError('forbidden', 'Importing replaces everything, so it can only be done in the app.');
 	const r = readExport(raw);
 	if ('error' in r) throw new ActionError('invalid', r.error);
@@ -496,11 +520,10 @@ export function importReplace(actor: Actor, raw: unknown): { counts: Record<stri
 	const counts: Record<string, number> = {};
 	let renumbered = false;
 	db.transaction((tx) => {
-		// Habits and Tasks take their logs, Variants, Slots, Metrics and links with them.
-		tx.delete(s.habit).where(eq(s.habit.accountId, accountId)).run();
-		tx.delete(s.task).where(eq(s.task.accountId, accountId)).run();
-		for (const t of [s.tag, s.area, s.collection, s.identity, s.pause, s.dayNote, s.focusTime, s.event, s.settings, s.bulkBatch, s.undoSnapshot, s.savedTemplate] as const)
-			tx.delete(t).where(eq(t.accountId, accountId)).run();
+		// A habit would take its logs with it. Children go first, each by itself: while this device syncs, what goes
+		// with its parent comes back with it, and the file may have the habit but not what was logged since.
+		for (const name of (Object.keys(TABLES) as TableName[]).reverse()) tx.delete(TABLES[name]).where(rowsOfAccount(name, accountId)).run();
+		for (const t of [s.bulkBatch, s.undoSnapshot] as const) tx.delete(t).where(eq(t.accountId, accountId)).run();
 
 		// Ids another account here already has would clash: then every id gets a new one.
 		const ids = new Map<string, string>();
@@ -550,7 +573,7 @@ export function importReplace(actor: Actor, raw: unknown): { counts: Record<stri
 	});
 	emit(actor, 'data.imported', { data: { counts, renumbered } });
 	return { counts, renumbered };
-}
+});
 
 /** Settings sanity after an import: the time zone of this browser wins over the file's. */
 export function keepTimeZone(accountId: string, tz: string | undefined) {

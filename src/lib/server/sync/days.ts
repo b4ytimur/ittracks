@@ -8,12 +8,26 @@ import { awayAsPauses, pauseOn } from '#lib/engine/pause.ts';
 import { dueOn, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { parentOn, parentsEver } from '#lib/engine/tree.ts';
 import { recountFrom, sameSchedule } from '#lib/engine/unlogged.ts';
-import type { Deriver, News, Scope, SqlValue } from '#lib/sync/types.ts';
+import type { Capture, Deriver, News, Scope, SqlValue } from '#lib/sync/types.ts';
 import { db } from '../db';
 import { entry, habit, occurrence, pause, slot, variant } from '../db/schema';
 import { goalsNow } from '../progress';
 import { followDue } from '../rollup';
-import { createOccurrence, history, pausesOf, scheduleAt, settleAll } from '../today';
+import { createOccurrence, history, keepUncounted, pausesOf, scheduleAt, settleAll, userToday } from '../today';
+import type { Marks } from '../worked-out';
+
+/** How the app's marked writes are recorded. A backup's past counts as it did when it was made, as it does where a group starts. */
+export const marksOf = (capture: Capture, account: string): Marks => ({
+	workedOut: capture.workedOut,
+	replaced: (write) =>
+		capture.replaced(() => {
+			// The backup may bring another time zone, and its today.
+			const today = userToday(account);
+			const out = write();
+			keepUncounted(account, today);
+			return out;
+		})
+});
 
 const DAYS = 'occurrence';
 /** Cells of a habit that every one of its days is judged by. */

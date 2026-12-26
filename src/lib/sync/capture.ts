@@ -8,6 +8,8 @@ import { BOOKKEEPING, KNOWN, PENDING, q, SELF, type Table, type Tables } from '.
 export const NOW_SQL = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 
 const PREFIX = 'sync_on_';
+/** Stands in sync_log for every row there is: all of it was taken out, for other data to be put in. */
+export const ALL = '*';
 /** What sync_ctl.capture says: nothing is recorded, what a person does is, or what the app works out is. */
 const [OFF, SAID, WORKED] = [0, 1, 2];
 const MODE = '(SELECT capture FROM sync_ctl)';
@@ -101,6 +103,11 @@ export function createCapture(db: SyncDb, tables: Tables, now = NOW_SQL): Captur
 			}),
 		uncaptured: (fn) => as(OFF, fn),
 		workedOut: (fn) => as(WORKED, fn),
-		said: (fn) => as(SAID, fn)
+		said: (fn) => as(SAID, fn),
+		replaced: (fn) =>
+			as(SAID, () => {
+				db.run(`INSERT INTO sync_log (tbl, pk, op, worked, at) VALUES (?, '[]', 'del', 0, ${now})`, [ALL]);
+				return fn();
+			})
 	};
 }
