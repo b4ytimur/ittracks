@@ -30,12 +30,15 @@ export function guard(req: GuardRequest, cfg: GuardConfig): Verdict {
 	if (cfg.allowedHosts !== 'any' && !cfg.allowedHosts.includes(req.header('host') ?? '')) return { ok: false, status: 403, reason: 'host' };
 	if (/^Bearer /i.test(req.header('authorization') ?? '')) return { ok: true };
 	const site = req.header('sec-fetch-site');
-	if (cfg.fetchSite === 'strict' && site !== null && site !== 'same-origin' && site !== 'none') return { ok: false, status: 403, reason: 'site' };
+	if (cfg.fetchSite === 'strict' && cameFromElsewhere(site)) return { ok: false, status: 403, reason: 'site' };
 	if (SAFE.has(req.method.toUpperCase())) return { ok: true };
 	const origin = req.header('origin');
 	const bad = origin !== null ? origin !== cfg.origin : site !== null && site !== 'same-origin';
 	return bad ? { ok: false, status: 403, reason: 'origin' } : { ok: true };
 }
+
+/** Another site or port started this, by what the browser says. One that says nothing (an old one, or plain http) is taken at its word. */
+export const cameFromElsewhere = (site: string | null) => site !== null && site !== 'same-origin' && site !== 'none';
 
 /** What a refused request is told. */
 export const REFUSED: Record<'host' | 'site' | 'origin', string> = {
