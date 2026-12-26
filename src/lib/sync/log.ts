@@ -9,6 +9,7 @@
 import { canon } from './canon';
 import { parseHlc } from './hlc';
 import { dirOf, fileName, parseName, type FileKind, type FileName } from './names';
+import { sha256 } from './sha256';
 import { TUNING, type BlobStore, type Change, type Codec, type Held, type Hlc, type Segment, type Snapshot, type SyncLog, type SyncTuning, type Version } from './types';
 
 /** Moves when a file could be misread by a version that doesn't know the change. */
@@ -41,10 +42,6 @@ type What = Omit<FileName, 'hash8'>;
 const text = new TextEncoder();
 const bytesOf = (s: string) => text.encode(s);
 const textOf = (b: Uint8Array) => new TextDecoder('utf-8', { fatal: true }).decode(b);
-async function sha256(b: Uint8Array): Promise<string> {
-	const h = new Uint8Array(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>));
-	return [...h].map((x) => x.toString(16).padStart(2, '0')).join('');
-}
 function joined(all: Uint8Array[]): Uint8Array {
 	const out = new Uint8Array(all.reduce((n, b) => n + b.length, 0));
 	let at = 0;
