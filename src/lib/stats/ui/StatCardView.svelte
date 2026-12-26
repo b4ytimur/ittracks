@@ -103,7 +103,7 @@
 	const point = $derived(r ? pointOf(r) : '');
 	const FEW = 5;
 	const items = $derived<(Way | '-')[]>([
-		...(r && !listy ? [{ label: table ? 'Show the chart' : 'Show as a table', onselect: () => (table = !table) }] : []),
+		...(r && !listy && (r.days || r.buckets.length) ? [{ label: table ? 'Show the chart' : 'Show as a table', onselect: () => (table = !table) }] : []),
 		...(r && ondrill && !['streak', 'sessions', 'records'].includes(r.chart) ? [{ label: 'Show the logs', onselect: () => ondrill(r.range.from, r.range.to, null) }] : []),
 		...(onheadline ? [{ label: headline ? 'Stop showing on Today' : card.look.chart === 'tile' ? 'Show on Today' : 'Show on Today, as one number', onselect: onheadline }] : []),
 		...(csvHref ? [{ label: 'Download CSV', href: csvHref, download: true }] : []),
