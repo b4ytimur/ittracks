@@ -214,7 +214,7 @@ export function settingGroups(s: Now): Group[] {
 			id: 'account',
 			title: 'Account',
 			lines: [
-				{ id: 'password', label: 'Password', words: `Signed in as ${s.username}.`, says: 'At least 8 characters.', also: 'login account username' },
+				{ id: 'password', label: 'Password', words: `Signed in as ${s.username}.`, says: 'At least 8 characters. Every other device is logged out.', also: 'login account username' },
 				{
 					id: 'private',
 					label: 'Private habits',
@@ -229,6 +229,9 @@ export function settingGroups(s: Now): Group[] {
 	// The desktop app signs itself in: there is no password to change and nowhere to log out to. Its passcode stays.
 	return s.local ? groups.map((g) => (g.id === 'account' ? { ...g, lines: g.lines.filter((l) => l.id === 'private') } : g)) : groups;
 }
+
+/** Said once a new password is set. */
+export const passwordChanged = (signedOut: number) => `Password changed.${signedOut ? ` ${signedOut === 1 ? 'One other device is' : `${signedOut} other devices are`} logged out.` : ''}`;
 
 /** What is set where it acts: the place, and the way there. */
 export const ELSEWHERE: { label: string; place: string; href: string; also: string }[] = [

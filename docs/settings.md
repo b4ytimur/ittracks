@@ -101,6 +101,10 @@ Only in the desktop app. **Check for updates** is on at first: ittracks asks Git
 
 **Account → Private habits** makes the passcode that hides private habits on every page, changes it, or sets a new one when it is forgotten (**Forgot it?**), with the recovery phrase or, on your own server, your sign-in password. In the desktop app it is the only line under Account. See [Hide private habits on screen](habits.md#hide-private-habits-on-screen).
 
+## Changing your password
+
+**Account → Password** takes your current password and a new one of at least 8 characters. Every other device is logged out, so do this too when you lose one. What was logged offline there waits on it and is sent once you sign in on it again. Keys for other apps keep working: remove those under **Other apps → Keys**.
+
 ## Logging out
 
 Changes made offline wait on your device until the server has them. **Log out** names what is still waiting and offers **Save them, then log out**. Logged out anyway, they stay on the device and are sent when you sign in there again. They belong to your account: someone else who signs in on the same device never sends them.

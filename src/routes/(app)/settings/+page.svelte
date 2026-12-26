@@ -19,7 +19,7 @@
 	import Copy from '#lib/settings/Copy.svelte';
 	import Groupings from '#lib/settings/Groupings.svelte';
 	import Keys from '#lib/settings/Keys.svelte';
-	import { ELSEWHERE, FEATURE_HIDES, featureName, matches, menuNames, settingGroups, type Line } from '#lib/settings/lines.ts';
+	import { ELSEWHERE, FEATURE_HIDES, featureName, matches, menuNames, passwordChanged, settingGroups, type Line } from '#lib/settings/lines.ts';
 	import LogOut from '#lib/settings/LogOut.svelte';
 	import Private from '#lib/settings/Private.svelte';
 	import Measures from '#lib/settings/Measures.svelte';
@@ -268,7 +268,7 @@
 			problem.password = r.type === 'success' ? '' : ((r.type === 'failure' && (r.data as { error?: string })?.error) || 'Not changed.');
 			if (r.type === 'success') {
 				form.reset();
-				showToast('Password changed.');
+				showToast(passwordChanged((r.data as { signedOut: number }).signedOut));
 			}
 		} catch {
 			problem.password = 'Not changed: ittracks can’t be reached, so your password is as it was. Try again.';
