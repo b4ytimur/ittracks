@@ -133,14 +133,20 @@ export interface Snapshot {
 	bytes: Uint8Array;
 }
 
+/** A version of the app, by its newest migration, and the oldest one that can use what it sends. */
+export interface Version {
+	schema: number;
+	minReader: number;
+}
+
 /** The files of a group, over any store. Knows names and formats, never the database. */
 export interface SyncLog {
 	/** Makes a segment's name and bytes. Sealed once per seq: sealing again would give other bytes. */
-	seal(by: { device: string; seq: number }, schema: number, changes: Change[]): Promise<{ name: string; hash8: string; bytes: Uint8Array }>;
+	seal(by: { device: string; seq: number }, version: Version, changes: Change[]): Promise<{ name: string; hash8: string; bytes: Uint8Array }>;
 	put(name: string, bytes: Uint8Array): Promise<void>;
 	/** The segments there are under one device's id, whether they can be read or not. */
 	of(device: string): Promise<{ device: string; seq: number; hash8: string }[]>;
-	/** Every segment of devices other than `self` that `applied` doesn't know, by device and seq. A held one never holds up another. */
+	/** Every segment of devices other than `self` that `applied` doesn't know, by device and seq. A held one never holds up another. `schema`: the reader's. */
 	pull(self: string, schema: number, applied: (device: string, seq: number, hash8: string) => boolean): AsyncIterable<Segment | Held>;
 	/** Puts a snapshot in parts, and last the file that names them, so whoever sees that one can wait for the rest. */
 	putSnapshot(by: { device: string; seq: number }, snapshot: Snapshot): Promise<void>;

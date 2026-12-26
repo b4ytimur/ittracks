@@ -16,6 +16,7 @@ const placesIn = (rules: Record<string, SettingRule>, path: string[] = []): Plac
 export const PLACES = placesIn(SETTINGS);
 const isLocal = (p: Place) => typeof p.rule === 'object' && 'local' in p.rule;
 export const isSynced = (place: number) => !isLocal(PLACES[place]);
+export const isIn = (rules: Record<string, SettingRule>, place: number) => PLACES[place].path[0] in rules;
 
 /** What the app of the simulation takes for granted where nothing is stored. */
 const ASSUMED: Obj = { weightUnit: 'kg', pinned: [], dayNote: false, taskTypes: [{ key: 'given', n: 0 }], views: { template: 'standard', open: {}, saved: [], today: { done: 'keep', order: [] } }, stats: { boards: [], open: 'last', headlines: {} } };

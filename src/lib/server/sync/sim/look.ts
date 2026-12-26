@@ -6,13 +6,15 @@ import { EPOCH } from '#lib/sync/hlc.ts';
 import { BACK, createRows, DEL, FINAL, INS } from '#lib/sync/rows.ts';
 import { cellsOf, hasCell, said, toCells } from '#lib/sync/tables.ts';
 import type { SqlValue } from '#lib/sync/types.ts';
-import { ACCOUNT, TABLES, type Replica } from './replica';
+import type { Tables } from '#lib/sync/tables.ts';
+import { ACCOUNT, type Replica } from './replica';
 
 /** Every register of every row, with its clock: two devices that saw the same changes have the same text. */
 export function registers(r: Replica): string[] {
-	const rows = createRows(r.db, TABLES, ACCOUNT, () => 'never');
+	const { tables } = r.version;
+	const rows = createRows(r.db, tables, ACCOUNT, () => 'never');
 	const out: string[] = [];
-	for (const t of TABLES.values()) {
+	for (const t of tables.values()) {
 		const pks = new Set([
 			...r.db.all(`SELECT json_array(${t.spec.key.map((c) => `"${c}"`).join(', ')}) AS pk FROM "${t.name}"`).map((x) => x.pk as string),
 			...r.db.all('SELECT DISTINCT pk FROM sync_clock WHERE tbl = ?', [t.name]).map((x) => x.pk as string),
@@ -31,21 +33,23 @@ export function registers(r: Replica): string[] {
 	return out.sort();
 }
 
-/** What a person sees, read as the app would: the engine's own tables play no part. */
-export function seen(r: Replica): string[] {
+/** What a person sees, read as the app would: the engine's own tables play no part. `tables`: only what these know. */
+export function seen(r: Replica, tables: Tables = r.version.tables): string[] {
 	const all = (sql: string) => r.sqlite.prepare(sql).all().map(canon);
-	const rows = [...TABLES.values()].filter((t) => t.spec.existence !== 'derived').flatMap((t) => all(`SELECT '${t.name}' AS "table", ${t.cols.map((c) => `"${c}"`).join(', ') || '1'} FROM "${t.name}" ORDER BY ${t.spec.key.join(', ') || '1'}`));
-	const days = all(`SELECT o.id, o.habit_id, o.date, CASE o.status WHEN 'missed' THEN 'due' ELSE o.status END AS status, o.finished_at, o.notes, o.level, o.goals, o.kept, o.picks, o.variant_id, o.extra,
+	const rows = [...tables.values()].filter((t) => t.spec.existence !== 'derived').flatMap((t) => all(`SELECT '${t.name}' AS "table", ${t.cols.map((c) => `"${c}"`).join(', ') || '1'} FROM "${t.name}" ORDER BY ${t.spec.key.join(', ') || '1'}`));
+	const day = tables.get('occurrence')!;
+	const facts = day.spec.cells.filter((c) => day.facts.has(c));
+	const days = all(`SELECT o.id, o.habit_id, o.date, CASE o.status WHEN 'missed' THEN 'due' ELSE o.status END AS status, o.finished_at, o.level, ${day.spec.cells.map((c) => `o.${c}`).join(', ')},
 		(SELECT json_group_array(json_array(e.path, e.task_id, e."values", e.sort_order)) FROM (SELECT * FROM entry WHERE occurrence_id = o.id ORDER BY path, sort_order, task_id, "values") e) AS entries
-		FROM occurrence o WHERE o.status IN ('done', 'skipped') OR o.finished_at IS NOT NULL OR o.notes IS NOT NULL OR o.level IS NOT NULL OR o.goals IS NOT NULL OR o.kept IS NOT NULL OR EXISTS (SELECT 1 FROM entry WHERE occurrence_id = o.id) ORDER BY o.id`);
+		FROM occurrence o WHERE o.status IN ('done', 'skipped') OR o.finished_at IS NOT NULL OR o.level IS NOT NULL ${facts.map((c) => `OR o.${c} IS NOT NULL`).join(' ')} OR EXISTS (SELECT 1 FROM entry WHERE occurrence_id = o.id) ORDER BY o.id`);
 	// Settings without those that stay on a device, and without what was only assumed and written out.
-	const settings = [...TABLES.values()].filter((t) => t.doc).flatMap((t) => (r.sqlite.prepare(`SELECT ${t.cols.join(', ')} FROM ${t.name}`).all() as Record<string, SqlValue>[]).map((x) => canon(toCells(t, x, []))));
+	const settings = [...tables.values()].filter((t) => t.doc).flatMap((t) => (r.sqlite.prepare(`SELECT ${t.cols.join(', ')} FROM ${t.name}`).all() as Record<string, SqlValue>[]).map((x) => canon(toCells(t, x, []))));
 	return [...rows, ...days, ...settings];
 }
 
 /** Puts every day back to what people said about it, as the app does before it judges a habit's days again. */
 export function restate(r: Replica) {
-	const rows = createRows(r.db, TABLES, ACCOUNT, () => randomUUID());
+	const rows = createRows(r.db, r.version.tables, ACCOUNT, () => randomUUID());
 	r.capture.uncaptured(() => {
 		for (const { id } of r.db.all<{ id: string }>('SELECT id FROM habit ORDER BY id')) rows.restate({ table: 'occurrence', col: 'habit_id', id, only: () => true });
 	});
@@ -60,13 +64,14 @@ export function problems(r: Replica): string[] {
 	if (capture !== 1) out.push('recording was left off');
 	// Asked right after a merge or a publish, when nothing is waiting to be stamped.
 	if (r.db.all('SELECT 1 FROM sync_log LIMIT 1').length) return out;
-	const rows = createRows(r.db, TABLES, ACCOUNT, () => 'never');
+	const { tables } = r.version;
+	const rows = createRows(r.db, tables, ACCOUNT, () => 'never');
 	const there = (ref: string) => {
 		const at = ref.indexOf(':');
-		return rows.get(TABLES.get(ref.slice(0, at))!, JSON.parse(ref.slice(at + 1)) as SqlValue[]).live;
+		return rows.get(tables.get(ref.slice(0, at))!, JSON.parse(ref.slice(at + 1)) as SqlValue[]).live;
 	};
 	for (const { tbl, pk } of r.db.all<{ tbl: string; pk: string }>('SELECT DISTINCT tbl, pk FROM sync_shadow')) {
-		const row = rows.get(TABLES.get(tbl)!, JSON.parse(pk) as SqlValue[]);
+		const row = rows.get(tables.get(tbl)!, JSON.parse(pk) as SqlValue[]);
 		const { existence, trash } = row.t.spec;
 		const v = rows.values(row);
 		const waits = r.db.all<{ cell: string; ref: string }>('SELECT cell, ref FROM sync_wait WHERE tbl = ? AND pk = ?', [tbl, pk]);

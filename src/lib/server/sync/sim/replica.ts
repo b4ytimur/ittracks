@@ -7,29 +7,26 @@ import { createCapture } from '#lib/sync/capture.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
 import { begin, createEngine, join, type Engine } from '#lib/sync/engine.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
-import { MANIFEST } from '#lib/sync/manifest.ts';
-import { tablesOf } from '#lib/sync/tables.ts';
-import type { BlobStore, Capture, Change, SyncDb, SyncTuning } from '#lib/sync/types.ts';
+import type { BlobStore, Capture, Change, SyncDb, SyncTuning, Version } from '#lib/sync/types.ts';
 import * as schema from '../../db/schema';
 import { occurrenceIdOf } from '../../ids';
 import { rekeyOccurrences } from '../../rekey';
 import { putSnapshot, takeSnapshot } from '../snapshot';
 import { syncDb } from '../sync-db';
 import { ANY, put } from './any-row';
-import { readSettings, START_SETTINGS } from './settings';
+import { START_SETTINGS } from './settings';
+import { isOld, NEW, OLD, takeBack, type AppVersion } from './versions';
 import { ACCOUNT, DATES, deviceId, GROUP, HABITS, START, TASKS } from './world';
 
 export * from './world';
-
-export const TABLES = tablesOf(MANIFEST, { settings: readSettings });
-
-/** The newest migration, as the engine is told. */
-export const SCHEMA = 5;
+export { NEW, OLD } from './versions';
+const once = <T>(make: () => T) => {
+	let had: { made: T } | undefined;
+	return () => (had ??= { made: make() }).made;
+};
 
 /** The data every device starts from: three habits (one in another), two Tasks, a logged day, a day only worked out, a day note, settings, and a few rows of everything else. */
-let template: Buffer | null = null;
-function made(): Buffer {
-	if (template) return template;
+const made = once(() => {
 	const sqlite = new Database(':memory:');
 	sqlite.pragma('foreign_keys = ON');
 	const db = drizzle(sqlite, { schema });
@@ -46,10 +43,20 @@ function made(): Buffer {
 	db.insert(schema.settings).values({ accountId: ACCOUNT, data: START_SETTINGS }).run();
 	for (const t of ANY) for (const n of [1, 2]) if (!['habit', 'day_note'].includes(t)) put(sqlite, t, `${t}-from-before-${n}`, n);
 	sqlite.exec(`CREATE TABLE sim_clock (ms INTEGER NOT NULL); INSERT INTO sim_clock VALUES (${START})`);
-	template = sqlite.serialize();
+	const out = sqlite.serialize();
 	sqlite.close();
-	return template;
-}
+	return out;
+});
+/** The same from before the made-up migration, and that migration. What it adds is as a migration leaves it, on every device. */
+const old = once(() => {
+	const sqlite = new Database(made());
+	const forward = takeBack(sqlite);
+	const image = sqlite.serialize();
+	sqlite.close();
+	return { image, forward };
+});
+/** Updates a database file from before it, with what waited to be sent and what the engine keeps. */
+const bringForward = (sqlite: Database.Database) => sqlite.transaction(() => old().forward.forEach((sql) => sqlite.exec(sql)))();
 
 export class Crash extends Error {}
 /** Where the power goes: at the nth write to the database, just before a file is written, or just after. */
@@ -69,6 +76,10 @@ export interface Replica {
 	crashAt(point: CrashPoint | null): void;
 	/** Starts the app again on the same database. */
 	restart(): void;
+	/** Which version of the app it runs. */
+	version: AppVersion;
+	/** Updates the app, from the old version to the new one. */
+	update(): void;
 	/** The database file, as a backup or a copy of the disk has it. */
 	image(): Buffer;
 	/** Puts a snapshot in the store. */
@@ -78,10 +89,14 @@ export interface Replica {
 	close(): void;
 }
 
-/** `image`: a database that was in the group already, under the id in it. `joins`: one that isn't in it yet. */
-export function openReplica(i: number, store: BlobStore, now = START, { image, joins, ...o }: { schema?: number; tuning?: SyncTuning; newDevice?: () => string; image?: Buffer; joins?: boolean } = {}): Replica {
-	const sqlite = new Database(image ?? made());
+/**
+ * `image`: a database that was in the group already, under the id in it. `joins`: one that isn't in it yet. `version`:
+ * the one it runs; given, everyone started from the data of the old one.
+ */
+export function openReplica(i: number, store: BlobStore, now = START, { image, joins, version, ...o }: Partial<Version> & { tuning?: SyncTuning; newDevice?: () => string; image?: Buffer; joins?: boolean; version?: AppVersion } = {}): Replica {
+	const sqlite = new Database(image ?? (version ? old().image : made()));
 	sqlite.pragma('foreign_keys = ON');
+	if (version !== OLD && isOld(sqlite)) bringForward(sqlite);
 	let clock = now;
 	let crash: CrashPoint | null = null;
 	const reach = (point: 'write' | CrashPoint) => {
@@ -105,33 +120,43 @@ export function openReplica(i: number, store: BlobStore, now = START, { image, j
 			reach('after file');
 		}
 	};
-	const capture = createCapture(db, TABLES, '(SELECT ms FROM sim_clock)');
-	const parts = { db, capture, tables: TABLES, log: createSyncLog({ store: crashing, codec: plainCodec, group: GROUP, tuning: o.tuning }), accountId: ACCOUNT, schema: SCHEMA, clock: () => clock, ...o };
-	const start = () => createEngine(parts);
+	const log = createSyncLog({ store: crashing, codec: plainCodec, group: GROUP, tuning: o.tuning });
+	const partsOf = (v: AppVersion) => ({ db, capture: createCapture(db, v.tables, '(SELECT ms FROM sim_clock)'), log, accountId: ACCOUNT, clock: () => clock, ...v, ...o });
+	const parts = partsOf(version ?? NEW);
 	const setClock = (ms: number) => {
 		clock = ms;
 		sqlite.prepare('UPDATE sim_clock SET ms = ?').run(ms);
 	};
-	capture.install();
-	if (!image && !joins) begin(db, TABLES, { device: deviceId(i), group: GROUP });
+	parts.capture.install();
+	if (!image && !joins) begin(db, parts.tables, { device: deviceId(i), group: GROUP, schema: parts.schema });
 	setClock(now);
+	const run = (v: AppVersion) => {
+		const p = partsOf(v);
+		p.capture.install();
+		[r.version, r.capture, r.engine] = [v, p.capture, createEngine(p)];
+	};
 	const r: Replica = {
 		i,
 		sqlite,
 		db,
-		engine: start(),
-		capture,
+		version: version ?? NEW,
+		engine: createEngine(parts),
+		capture: parts.capture,
 		said,
 		setClock,
 		crashAt: (point) => (crash = point),
 		restart() {
 			crash = null;
-			capture.install();
-			r.engine = start();
+			run(r.version);
+		},
+		update() {
+			if (r.version === NEW) return;
+			bringForward(sqlite);
+			run(NEW);
 		},
 		image: () => sqlite.serialize(),
-		snapshot: () => r.engine.putSnapshot(() => takeSnapshot(sqlite, TABLES)),
-		join: (device) => join(parts, { device, group: GROUP }, (bytes) => putSnapshot(sqlite, TABLES, ACCOUNT, bytes, () => {})),
+		snapshot: () => r.engine.putSnapshot(() => takeSnapshot(sqlite, r.version.tables)),
+		join: (device) => join(partsOf(r.version), { device, group: GROUP }, (bytes) => putSnapshot(sqlite, r.version.tables, ACCOUNT, bytes, (from) => void (r.version === NEW && isOld(from) && bringForward(from)))),
 		close: () => sqlite.close()
 	};
 	return r;

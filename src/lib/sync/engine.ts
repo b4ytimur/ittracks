@@ -2,10 +2,10 @@
 // and put in the store. In: each segment of the other devices is merged in one transaction. It keeps
 // nothing in memory between calls, so a crash at any point is made good by the next one.
 import { EPOCH, formatHlc, parseHlc, receive, type ClockState } from './hlc';
-import { Invalid, merge } from './kernel';
+import { Invalid, merge, type Writer } from './kernel';
 import { createRows, type Rows } from './rows';
 import { stamp } from './stamper';
-import { q, type Tables } from './tables';
+import { hasCell, q, type Tables } from './tables';
 import { TUNING, type Capture, type Change, type Deriver, type Held, type News, type Segment, type SqlValue, type SyncDb, type SyncLog, type SyncTuning } from './types';
 
 /** Who this database is in its group. */
@@ -14,6 +14,8 @@ interface Self {
 	group: string;
 	clock: ClockState;
 	lastSeq: number;
+	/** The newest migration when it last took part. */
+	schema: number;
 }
 export interface PullReport {
 	applied: number;
@@ -26,7 +28,7 @@ const saveSelf = (db: SyncDb, self: Self) => db.run("INSERT INTO sync_meta (key,
 const newDevice = () => crypto.randomUUID().replaceAll('-', '');
 
 /** Gives an installed database its device id and starts recording. What it already holds is where every member starts from. */
-export function begin(db: SyncDb, tables: Tables, who: { device: string; group: string }) {
+export function begin(db: SyncDb, tables: Tables, who: Pick<Self, 'device' | 'group' | 'schema'>) {
 	db.transaction(() => {
 		for (const { name, spec } of tables.values()) if (spec.clock) db.run(`UPDATE ${q(name)} SET ${q(spec.clock)} = ? WHERE ${q(spec.clock)} IS NULL`, [EPOCH]);
 		saveSelf(db, { ...who, clock: { ms: 0, ctr: 0 }, lastSeq: 0 });
@@ -46,7 +48,7 @@ export async function join(p: Pick<EngineParts, 'db' | 'capture' | 'log' | 'sche
 	if (seen.ms - p.clock() > (p.tuning ?? TUNING).maxFutureMs) return 'future';
 	p.db.transaction(() => {
 		p.capture.uncaptured(() => put(got.bytes));
-		saveSelf(p.db, { ...who, clock: receive({ ms: 0, ctr: 0 }, seen, p.clock()), lastSeq: 0 });
+		saveSelf(p.db, { ...who, clock: receive({ ms: 0, ctr: 0 }, seen, p.clock()), lastSeq: 0, schema: got.schema });
 		p.db.run('UPDATE sync_ctl SET capture = 1');
 	});
 	return 'joined';
@@ -61,6 +63,8 @@ export interface EngineParts {
 	accountId: string;
 	/** This database's newest migration. */
 	schema: number;
+	/** The oldest version that can use what this one sends, by its newest migration. */
+	minReader: number;
 	/** The wall clock, in ms. */
 	clock: () => number;
 	/** Works out what follows from rows that changed here or came in (a day's status, a group's day). */
@@ -103,7 +107,7 @@ export function createEngine(p: EngineParts) {
 			.all<{ tbl: string; pk: string; before: string | null }>('SELECT tbl, pk, before, min(n) FROM sync_log WHERE worked = 0 GROUP BY tbl, pk ORDER BY min(n)')
 			.filter((l) => tables.has(l.tbl));
 		if (own.length) capture.said(() => p.derive?.complete?.(own.map((l) => ({ table: l.tbl, key: JSON.parse(l.pk) as SqlValue[] }))));
-		const was = new Map(own.map((l) => [l.tbl + l.pk, l.before && (JSON.parse(l.before) as News['was'])]));
+		const was = new Map(own.map((l) => [l.tbl + l.pk, l.before && { ...rows.defaults(tables.get(l.tbl)!), ...(JSON.parse(l.before) as News['was']) }]));
 		const cellsOfAll = (c: Change) => Object.keys(c.cells ?? Object.fromEntries(tables.get(c.table)!.cells));
 		return stampInto(rows, self).map((c) => ({ table: c.table, key: c.key, cells: cellsOfAll(c), ident: c.ident ?? {}, was: was.get(c.table + JSON.stringify(c.key)) || null }));
 	}
@@ -155,6 +159,7 @@ export function createEngine(p: EngineParts) {
 	}
 
 	async function publish(): Promise<number> {
+		catchUp();
 		await flush();
 		await ownId();
 		capture.uncaptured(() => settle(readSelf(db)));
@@ -162,7 +167,7 @@ export function createEngine(p: EngineParts) {
 		for (let batch = next(); batch.changes.length; batch = next()) {
 			const { device, lastSeq } = readSelf(db);
 			const seq = lastSeq + 1;
-			const sealed = await log.seal({ device, seq }, schema, batch.changes);
+			const sealed = await log.seal({ device, seq }, { schema, minReader: p.minReader }, batch.changes);
 			// From here the segment exists: if putting it fails, the same bytes go out next time.
 			db.transaction(() => {
 				db.run('INSERT INTO sync_outbox (seq, name, bytes) VALUES (?, ?, ?)', [seq, sealed.name, sealed.bytes]);
@@ -198,23 +203,56 @@ export function createEngine(p: EngineParts) {
 	const markApplied = (device: string, seq: number, hash8: string) => db.run('INSERT INTO sync_applied (device, seq, hash8) VALUES (?, ?, ?)', [device, seq, hash8]);
 	const isApplied = (device: string, seq: number, hash8: string) => db.all('SELECT 1 FROM sync_applied WHERE device = ? AND seq = ? AND hash8 = ?', [device, seq, hash8]).length > 0;
 
-	/** Merges one segment, all of it or none. This device's own edits are stamped first, so they compete with their own times. */
+	/** Merges changes, inside an uncaptured transaction. This device's own edits are stamped first, so they compete with their own times. */
+	function take(rows: Rows, self: Self, changes: Change[], by: Writer) {
+		// Rows of one batch may arrive in any order. The check comes at the end of the transaction.
+		db.run('PRAGMA defer_foreign_keys = ON');
+		const own = stampOwn(rows, self);
+		for (const c of merge(tables, rows, changes, by)) db.run('INSERT INTO sync_parked (rec) VALUES (?)', [JSON.stringify(c)]);
+		workOut(rows, own, self);
+	}
+
+	/** Merges one segment, all of it or none. */
 	function apply(s: Segment) {
 		capture.uncaptured(() => {
-			// Rows of one batch may arrive in any order. The check comes at the end of the transaction.
-			db.run('PRAGMA defer_foreign_keys = ON');
 			const self = readSelf(db);
-			const rows = makeRows();
-			const own = stampOwn(rows, self);
-			merge(tables, rows, s.changes, s.schema < schema);
-			workOut(rows, own, self);
+			take(makeRows(), self, s.changes, s.schema === schema ? 'same' : s.schema < schema ? 'older' : 'newer');
 			markApplied(s.device, s.seq, s.hash8);
 			saveSelf(db, { ...self, clock: receive(self.clock, parseHlc(s.hlcTo)!, p.clock()) });
 		});
 	}
 
+	/** What waits to be sent was stamped before the update, but goes out as from after it: with every cell there is now. */
+	function bringReadyForward(rows: Rows) {
+		for (const { n, rec } of db.all<{ n: number; rec: string }>('SELECT n, rec FROM sync_ready')) {
+			const c = JSON.parse(rec) as Change;
+			const t = tables.get(c.table);
+			if (!t) db.run('DELETE FROM sync_ready WHERE n = ?', [n]);
+			else if (c.cells) {
+				const cells = Object.entries({ ...(c.op === 'ins' && rows.unset(t)), ...c.cells }).filter(([cell]) => hasCell(t, cell));
+				db.run('UPDATE sync_ready SET rec = ? WHERE n = ?', [JSON.stringify({ ...c, cells: Object.fromEntries(cells) }), n]);
+			}
+		}
+	}
+
+	/** The first time since the app was updated: what newer versions sent until now gets its place. */
+	function catchUp() {
+		if (readSelf(db).schema === schema) return;
+		capture.uncaptured(() => {
+			const self = readSelf(db);
+			const parked = db.all<{ rec: string }>('SELECT rec FROM sync_parked ORDER BY n').map((r) => JSON.parse(r.rec) as Change);
+			db.run('DELETE FROM sync_parked');
+			const rows = makeRows();
+			rows.updated();
+			bringReadyForward(rows);
+			take(rows, self, parked, 'parked');
+			saveSelf(db, { ...self, schema });
+		});
+	}
+
 	async function pull(): Promise<PullReport> {
 		const report: PullReport = { applied: 0, held: [] };
+		catchUp();
 		await ownId();
 		for await (const s of log.pull(readSelf(db).device, schema, isApplied)) {
 			if (s.kind === 'held') {

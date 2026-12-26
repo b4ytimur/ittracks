@@ -1,10 +1,11 @@
 // The database and the manifest say the same things. A migration that adds a table or a column fails
 // here until src/lib/sync/manifest.ts says how it syncs, so nothing is left out without anyone knowing.
 import Database from 'better-sqlite3';
+import { readdirSync, readFileSync } from 'node:fs';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { MANIFEST, SETTINGS, type FoldedSpec, type RowsSpec } from '#lib/sync/manifest.ts';
+import { MANIFEST, MIN_READER, SETTINGS, type FoldedSpec, type RowsSpec } from '#lib/sync/manifest.ts';
 import type { StatsSettings } from '#lib/stats/model.ts';
 import type { ViewSettings } from '#lib/views.ts';
 import { rekeyOccurrences } from '../rekey';
@@ -96,12 +97,49 @@ describe('the manifest', () => {
 		expect(ownPk(table, spec) ? [] : uniques(table), 'A table that syncs may be unique only by its key, or by what its id is worked out from.').toEqual(spec.ident ? [spec.ident] : []);
 	});
 
+	it('changes what is sent as one value only with a MIN_READER that says so', () => {
+		const shapes = [
+			...rows.flatMap(([table, spec]) => Object.entries(spec.groups ?? {}).map(([group, cols]) => [`${table}.${group}`, cols.join(' ')])),
+			...folded.map(([, spec]) => [`${spec.into}.${spec.cell}`, spec.cols.join(' ')])
+		];
+		expect({ MIN_READER, ...Object.fromEntries(shapes) }, 'An older version takes none of a value that has a column it does not know. Raise MIN_READER to the migration that adds or drops it, and say it here.').toEqual({
+			MIN_READER: 0,
+			'metric.$scores': 'scores earlier_scores',
+			'habit.$schedule': 'schedule earlier_schedules start_date',
+			'habit.$parent': 'parent_id earlier_parents',
+			'habit.$area': 'area_id earlier_areas',
+			'habit.$archived': 'archived away',
+			'occurrence.$did': 'status finished_at level',
+			'private_lock.$passcode': 'passcode_hash recovery_hash created_at',
+			'occurrence.$entries': 'path sort_order task_id values'
+		});
+	});
+
 	it('gives every group of columns and folded table a name of its own', () => {
 		for (const [table, spec] of rows) {
 			const cells = [...spec.cells, ...Object.keys(spec.groups ?? {}), ...folded.filter(([, f]) => f.into === table).map(([, f]) => f.cell)];
 			expect(new Set(cells).size).toBe(cells.length);
 			for (const f of spec.facts ?? []) expect(cells).toContain(f);
 		}
+	});
+});
+
+describe('migrations', () => {
+	/** What a migration writes into rows that are there: its tables and columns. A table made again under another name is copied, not written. */
+	const writes = (sql: string) => [
+		...[...sql.matchAll(/\bUPDATE\s+[`"]?(\w+)[`"]?\s+SET\s+([^;]*)/gi)].flatMap(([, table, set]) => [...set.split(/\bWHERE\b/i)[0].matchAll(/[`"]?(\w+)[`"]?\s*=/g)].map(([, col]) => `${table}.${col}`)),
+		...[...sql.matchAll(/\bINSERT\s+(?:OR\s+\w+\s+)?INTO\s+[`"]?(\w+)/gi)].map(([, table]) => table).filter((t) => !t.startsWith('__new_'))
+	];
+	it('are read for what they write', () => {
+		expect(writes('UPDATE `habit` SET `a` = 1, "b" = `c` WHERE `d` = 2;INSERT OR IGNORE INTO task (id) SELECT 1;\nINSERT INTO `__new_task` SELECT 1')).toEqual(['habit.a', 'habit.b', 'task']);
+	});
+	it('never fill in what syncs', () => {
+		// Everything from before anyone could sync.
+		const last = '0038';
+		const travels = new Set([...rows, ...folded].flatMap(([table, spec]) => [table, ...(spec.sync === 'rows' ? [...spec.cells, ...Object.values(spec.groups ?? {}).flat()] : spec.cols).map((c) => `${table}.${c}`)]));
+		const files = readdirSync('drizzle').filter((f) => f.endsWith('.sql') && f.slice(0, 4) > last);
+		const filled = files.flatMap((f) => writes(readFileSync(`drizzle/${f}`, 'utf8')).filter((w) => travels.has(w)).map((w) => `${f}: ${w}`));
+		expect(filled, "Each device would fill it from its own data, and rows from a device that isn't updated yet come without it. Let the app read an empty value as what it stands for.").toEqual([]);
 	});
 });
 

@@ -9,6 +9,7 @@ import { createCapture } from '#lib/sync/capture.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
 import { begin, createEngine, type Engine } from '#lib/sync/engine.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
+import { MIN_READER } from '#lib/sync/manifest.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
 import type { Change } from '#lib/sync/types.ts';
 import { createAccount } from '../auth';
@@ -72,8 +73,8 @@ beforeAll(async () => {
 	const own = syncDb(sqlite);
 	const capture = createCapture(own, TABLES);
 	capture.install();
-	engine = createEngine({ db: own, capture, tables: TABLES, log, accountId: me, schema: 1, clock: Date.now });
-	begin(own, TABLES, { device: 'a'.repeat(32), group });
+	engine = createEngine({ db: own, capture, tables: TABLES, log, accountId: me, schema: 1, minReader: MIN_READER, clock: Date.now });
+	begin(own, TABLES, { device: 'a'.repeat(32), group, schema: 1 });
 });
 
 describe('what the app sends', () => {

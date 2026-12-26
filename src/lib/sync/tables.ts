@@ -133,10 +133,11 @@ export const colIn = (cell: string, col: string, value: unknown): SqlValue => ((
  * last set. sync_shadow holds the values that can't be in the app's tables right now: those of a deleted
  * row, of a row whose parent is deleted or hasn't arrived, of a link to one, and what a person said where the
  * app has since worked out something else (a Done that falls short). sync_wait says which rows they wait for.
+ * sync_parked holds what came from a newer version of the app and this one has no place for.
  *
  * KNOWN: what goes with the data, wherever it is copied. PENDING: what this device hasn't sent yet.
  */
-export const KNOWN = ['sync_clock', 'sync_shadow', 'sync_wait', 'sync_applied'];
+export const KNOWN = ['sync_clock', 'sync_shadow', 'sync_wait', 'sync_applied', 'sync_parked'];
 export const PENDING = ['sync_log', 'sync_ready', 'sync_outbox'];
 export const BOOKKEEPING = `
 CREATE TABLE IF NOT EXISTS sync_ctl (id INTEGER PRIMARY KEY CHECK (id = 1), capture INTEGER NOT NULL DEFAULT 0);
@@ -158,5 +159,7 @@ CREATE INDEX IF NOT EXISTS sync_wait_ref ON sync_wait (ref);
 -- Every segment in this database, our own among them.
 CREATE TABLE IF NOT EXISTS sync_applied (device TEXT NOT NULL, seq INTEGER NOT NULL, hash8 TEXT NOT NULL,
 	PRIMARY KEY (device, seq, hash8)) WITHOUT ROWID;
+-- Changes from a newer version, less what this one could use: merged when the app is updated.
+CREATE TABLE IF NOT EXISTS sync_parked (n INTEGER PRIMARY KEY AUTOINCREMENT, rec TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sync_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 `;

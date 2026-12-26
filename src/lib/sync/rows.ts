@@ -111,6 +111,18 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 	const whole = (r: Row, cell: string, there: unknown, waits: unknown) =>
 		r.live && cell === r.t.folded?.cell ? inOneOrder(r.t.folded, [...((there as Part[] | null) ?? []), ...((waits as Part[] | null) ?? [])]) : waits;
 
+	const starts = new Map<Table, Part>();
+	/** What the columns of a row hold when it is put in without them, and what an update that adds them gives the rows there are. */
+	function defaults(t: Table): Part {
+		if (!starts.has(t)) {
+			const of = new Map(db.all<{ name: string; dflt_value: string | null }>(`PRAGMA table_info(${q(t.name)})`).map((c) => [c.name, c.dflt_value]));
+			starts.set(t, db.all(`SELECT ${t.cols.map((c) => `${of.get(c) ?? 'NULL'} AS ${q(c)}`).join(', ') || '1'}`)[0]);
+		}
+		return starts.get(t)!;
+	}
+	/** The same as cells. */
+	const unset = (t: Table): Cells => (t.doc ? {} : toCells(t, defaults(t), []));
+
 	/** When a cell was last set. An `ins` sets every cell, so it stands for the ones without a clock. */
 	const clockOf = (r: Row, cell: string): Hlc => later(r.clocks.get(cell), r.clocks.get(INS)) ?? EPOCH;
 
@@ -353,6 +365,19 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		}
 	}
 
+	/**
+	 * After an update of the app. A row that isn't in its tables gets the cells there were none of before, as the
+	 * update gave them to the rows that are. And what the app couldn't read in a JSON value may have a place now.
+	 */
+	function updated() {
+		for (const { tbl, pk } of db.all<{ tbl: string; pk: string }>('SELECT DISTINCT tbl, pk FROM sync_shadow')) {
+			const t = tables.get(tbl);
+			const r = t && get(t, JSON.parse(pk) as SqlValue[]);
+			if (t?.doc) pending.add(r!);
+			else if (r && !r.live && r.clocks.has(INS)) for (const [cell, value] of Object.entries(unset(r.t))) if (!r.shadow.has(cell)) setShadow(r, cell, value);
+		}
+	}
+
 	/** Puts a row where its registers say it belongs. */
 	function settle(r: Row) {
 		pending.delete(r);
@@ -375,6 +400,9 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		get,
 		physical,
 		values,
+		defaults,
+		unset,
+		updated,
 		whole,
 		clockOf,
 		setClock,
