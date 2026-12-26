@@ -14,19 +14,23 @@ import { memoryStore } from '#lib/sync/memory-store.ts';
 import { tablesOf } from '#lib/sync/tables.ts';
 import type { Change } from '#lib/sync/types.ts';
 import { createAccount } from '../auth';
+import { appActor } from '../core/actor';
+import { exportJson, importReplace } from '../core/export';
 import { db, sqlite } from '../db';
 import { renameHabit } from '../habit-actions';
 import { occurrenceIdOf } from '../ids';
 import { saveDayNote } from '../journal';
 import { rekeyOccurrences } from '../rekey';
 import { deleteHabit, getHabitForm, saveHabit } from '../repo/habits';
-import { getTaskForm, saveTask } from '../repo/tasks';
+import { deleteTask, getTaskForm, saveTask } from '../repo/tasks';
 import { loadToday, quickDone, reopen, settleAll, userToday } from '../today';
 import { syncDb } from './sync-db';
 
 let me: string;
 let today: string;
 let task: string;
+/** A Task with a Metric and a step of its own. */
+let circuit: string;
 let habit: string;
 let engine: Engine;
 const files = memoryStore();
@@ -58,6 +62,7 @@ beforeAll(async () => {
 	today = userToday(me);
 	const start = addDays(today, -3);
 	task = saveTask(me, null, taskForm.parse({ name: 'Push-up', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [], parts: [] }))!;
+	circuit = saveTask(me, null, taskForm.parse({ name: 'Circuit', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [{ id: randomUUID(), name: 'Rounds', type: 'count', repeats: true }], parts: [{ kind: 'step', id: randomUUID(), name: 'Warm-up' }] }))!;
 	const v = randomUUID();
 	const slots = [{ id: randomUUID(), taskId: task, fillRule: null, sets: null, targets: {}, minTargets: {}, stretchTargets: {} }];
 	habit = saveHabit(me, null, habitForm.parse({ name: 'Train', direction: 'build', startDate: start, variants: [{ id: v, name: 'Main', slots }], schedule: { kind: 'interval', every: 1, start, variantId: v } }), today)!;
@@ -95,6 +100,13 @@ describe('what the app sends', () => {
 	it('is a note, once', async () => {
 		expect(await sent(() => saveDayNote(me, today, 'Slept well'))).toEqual([{ table: 'day_note', op: 'ins', key: [today], cells: { text: 'Slept well', updated_at: expect.any(Number) } }]);
 		expect(await sent(() => saveDayNote(me, today, ''))).toEqual([{ table: 'day_note', op: 'del', key: [today] }]);
+	});
+	it('is nothing for the whole account put back from its own export', async () => {
+		const actor = appActor(me);
+		expect(await sent(() => importReplace(actor, JSON.parse(JSON.stringify(exportJson(actor)))))).toEqual([]);
+	});
+	it('is only the Task when a Task goes with its steps and Metrics', async () => {
+		expect(await sent(() => deleteTask(me, circuit))).toEqual([{ table: 'task', op: 'del', key: [circuit] }]);
 	});
 	it('is only the habit when a habit goes with everything in it', async () => {
 		expect(await sent(() => deleteHabit(me, habit))).toEqual([{ table: 'habit', op: 'del', key: [habit] }]);

@@ -20,6 +20,8 @@ export interface Parent {
 	table: string;
 	/** What the database does to this row when the parent goes. */
 	onDelete: 'cascade' | 'set null';
+	/** The database has no rule for it: the app deletes the parent, then these rows. */
+	by?: 'app';
 }
 
 /** A table whose rows sync one by one. */
@@ -43,6 +45,13 @@ export interface RowsSpec {
 	/** Kept to this device, and why. */
 	local?: Record<string, string>;
 	parents?: Parent[];
+	/** The column with the time a trashed row goes for good, in seconds. Until then, and on a device that hasn't let it go yet, clearing it brings the row back everywhere. */
+	trash?: string;
+	/**
+	 * Archived where the app would delete it, because a log made on another device may need it. The app
+	 * only knows of its own logs. `only`: just the rows whose this column is set.
+	 */
+	archive?: { col: string; only?: string };
 }
 
 /** A table whose rows travel as one cell of the row they belong to: a save replaces all of them. */
@@ -81,7 +90,10 @@ export const MANIFEST: SyncManifest = {
 		key: ['id'],
 		account: true,
 		cells: ['name', 'notes', 'parent_task_id', 'rest_timer_enabled', 'rest_timer_seconds', 'row_one', 'row_many', 'between_name', 'sort_order', 'created_at', 'area_id', 'archived', 'delete_after'],
-		parents: [inArea]
+		// A step is a Task of its own inside another.
+		parents: [inArea, { col: 'parent_task_id', table: 'task', onDelete: 'cascade', by: 'app' }],
+		trash: 'delete_after',
+		archive: { col: 'archived', only: 'parent_task_id' }
 	},
 	task_tag: { sync: 'rows', existence: 'last-wins', key: ['task_id', 'tag_id'], cells: ['level'], parents: [inTask, { col: 'tag_id', table: 'tag', onDelete: 'cascade' }] },
 	metric: {
@@ -94,14 +106,16 @@ export const MANIFEST: SyncManifest = {
 		],
 		// A choice's numbers, and the ones an edit replaced with the days they applied.
 		groups: { $scores: ['scores', 'earlier_scores'] },
-		parents: [inTask]
+		parents: [inTask],
+		archive: { col: 'archived' }
 	},
 	task_part: {
 		sync: 'rows',
 		existence: 'delete-wins',
 		key: ['id'],
 		cells: ['task_id', 'child_task_id', 'sets', 'targets', 'min_targets', 'stretch_targets', 'sort_order', 'archived'],
-		parents: [inTask, { col: 'child_task_id', table: 'task', onDelete: 'cascade' }]
+		parents: [inTask, { col: 'child_task_id', table: 'task', onDelete: 'cascade' }],
+		archive: { col: 'archived' }
 	},
 	collection: { sync: 'rows', existence: 'delete-wins', key: ['id'], account: true, cells: ['name', 'parent_id', 'filter', 'sort_order'] },
 	collection_task: { sync: 'rows', existence: 'last-wins', key: ['collection_id', 'task_id'], cells: [], parents: [{ col: 'collection_id', table: 'collection', onDelete: 'cascade' }, inTask] },
@@ -126,9 +140,10 @@ export const MANIFEST: SyncManifest = {
 			$area: ['area_id', 'earlier_areas']
 		},
 		local: { settled_through: 'how far this device has checked for missed days' },
-		parents: [{ col: 'parent_id', table: 'habit', onDelete: 'set null' }, inArea]
+		parents: [{ col: 'parent_id', table: 'habit', onDelete: 'set null' }, inArea],
+		trash: 'delete_after'
 	},
-	variant: { sync: 'rows', existence: 'delete-wins', key: ['id'], cells: ['habit_id', 'name', 'sort_order', 'archived'], parents: [inHabit] },
+	variant: { sync: 'rows', existence: 'delete-wins', key: ['id'], cells: ['habit_id', 'name', 'sort_order', 'archived'], parents: [inHabit], archive: { col: 'archived' } },
 	slot: {
 		sync: 'rows',
 		existence: 'delete-wins',

@@ -2,7 +2,7 @@
 // must hold in any database at any moment.
 import { canon } from '#lib/sync/canon.ts';
 import { EPOCH } from '#lib/sync/hlc.ts';
-import { createRows, DEL, INS } from '#lib/sync/rows.ts';
+import { BACK, createRows, DEL, FINAL, INS } from '#lib/sync/rows.ts';
 import type { SqlValue } from '#lib/sync/types.ts';
 import { ACCOUNT, TABLES, type Replica } from './replica';
 
@@ -22,7 +22,7 @@ export function registers(r: Replica): string[] {
 			const derived = t.spec.existence === 'derived';
 			if (derived && !row.clocks.size && ![...t.facts].some((c) => (v[c] ?? null) !== null)) continue;
 			const cells = Object.fromEntries([...t.cells.keys()].map((c) => [c, [v[c] ?? null, rows.clockOf(row, c)]]));
-			out.push(canon({ row: row.ref, cells, ...(derived ? {} : { live: row.live, ins: row.clocks.get(INS) ?? EPOCH, del: row.clocks.get(DEL) ?? null }) }));
+			out.push(canon({ row: row.ref, cells, ...(derived ? {} : { live: row.live, ins: row.clocks.get(INS) ?? EPOCH, clocks: [DEL, BACK, FINAL].map((c) => row.clocks.get(c) ?? null) }) }));
 		}
 	}
 	return out.sort();
@@ -31,13 +31,11 @@ export function registers(r: Replica): string[] {
 /** What a person sees, read as the app would: the engine's own tables play no part. */
 export function seen(r: Replica): string[] {
 	const all = (sql: string) => r.sqlite.prepare(sql).all().map(canon);
-	return [
-		...all('SELECT id, name, start_date, schedule, earlier_schedules, parent_id, earlier_parents, archived, sort_order FROM habit ORDER BY id'),
-		...all('SELECT date, text, updated_at FROM day_note ORDER BY date'),
-		...all(`SELECT o.id, o.habit_id, o.date, o.finished_at, o.notes, o.level, o.picks,
-			(SELECT json_group_array(json_array(e.path, e.task_id, e."values", e.sort_order)) FROM (SELECT * FROM entry WHERE occurrence_id = o.id ORDER BY path, sort_order, task_id, "values") e) AS entries
-			FROM occurrence o WHERE o.finished_at IS NOT NULL OR o.notes IS NOT NULL OR o.level IS NOT NULL OR EXISTS (SELECT 1 FROM entry WHERE occurrence_id = o.id) ORDER BY o.id`)
-	];
+	const rows = [...TABLES.values()].filter((t) => t.spec.existence !== 'derived').flatMap((t) => all(`SELECT '${t.name}' AS "table", ${t.cols.map((c) => `"${c}"`).join(', ') || '1'} FROM "${t.name}" ORDER BY ${t.spec.key.join(', ') || '1'}`));
+	const days = all(`SELECT o.id, o.habit_id, o.date, o.finished_at, o.notes, o.level, o.goals, o.kept, o.picks, o.variant_id, o.extra,
+		(SELECT json_group_array(json_array(e.path, e.task_id, e."values", e.sort_order)) FROM (SELECT * FROM entry WHERE occurrence_id = o.id ORDER BY path, sort_order, task_id, "values") e) AS entries
+		FROM occurrence o WHERE o.finished_at IS NOT NULL OR o.notes IS NOT NULL OR o.level IS NOT NULL OR o.goals IS NOT NULL OR o.kept IS NOT NULL OR EXISTS (SELECT 1 FROM entry WHERE occurrence_id = o.id) ORDER BY o.id`);
+	return [...rows, ...days];
 }
 
 /** What is wrong with a database, if anything. Holds after every step, not only at the end. */
@@ -54,20 +52,28 @@ export function problems(r: Replica): string[] {
 		const at = ref.indexOf(':');
 		return rows.get(TABLES.get(ref.slice(0, at))!, JSON.parse(ref.slice(at + 1)) as SqlValue[]).live;
 	};
-	for (const s of r.db.all<{ tbl: string; pk: string; cell: string; ref: string | null }>('SELECT tbl, pk, cell, ref FROM sync_shadow')) {
-		const row = rows.get(TABLES.get(s.tbl)!, JSON.parse(s.pk) as SqlValue[]);
-		if (row.live && (!s.ref || there(s.ref))) out.push(`${row.ref} ${s.cell} waits for nothing`);
-	}
 	for (const { tbl, pk } of r.db.all<{ tbl: string; pk: string }>('SELECT DISTINCT tbl, pk FROM sync_shadow')) {
 		const row = rows.get(TABLES.get(tbl)!, JSON.parse(pk) as SqlValue[]);
-		if (row.live) continue;
-		const ins = row.clocks.get(INS);
-		const del = row.clocks.get(DEL);
-		const newest = row.t.spec.existence === 'last-wins' ? [...row.clocks].reduce((m, [c, h]) => (c !== DEL && h > m ? h : m), '') : (ins ?? '');
+		const { existence, trash } = row.t.spec;
 		const v = rows.values(row);
-		const alive = row.t.spec.existence === 'derived' ? [...row.t.facts].some((c) => (v[c] ?? null) !== null) : ins !== undefined && (del === undefined || newest > del);
-		const waits = r.db.all<{ ref: string }>('SELECT ref FROM sync_shadow WHERE tbl = ? AND pk = ? AND ref IS NOT NULL', [tbl, pk]);
+		const said = [...row.t.facts].some((c) => (v[c] ?? null) !== null);
+		const waits = r.db.all<{ cell: string; ref: string }>('SELECT cell, ref FROM sync_wait WHERE tbl = ? AND pk = ?', [tbl, pk]);
+		if (row.live) {
+			for (const cell of row.shadow.keys()) {
+				const of = waits.filter((w) => w.cell === cell);
+				if (of.some((w) => there(w.ref)) || (!of.length && (said || existence !== 'derived'))) out.push(`${row.ref} ${cell} waits for nothing`);
+			}
+			continue;
+		}
+		const [ins, del, back, final] = [INS, DEL, BACK, FINAL].map((c) => row.clocks.get(c) ?? '');
+		const newest = [...row.clocks].reduce((m, [c, h]) => (c !== DEL && h > m ? h : m), '');
+		const put = existence === 'last-wins' ? newest : ins > back ? ins : back;
+		const until = trash ? v[trash] : null;
+		const letGo = final !== '' && typeof until === 'number' && until * 1000 <= parseInt(final.slice(0, 12), 16);
+		const alive = existence === 'derived' ? said : ins !== '' && put > del && !letGo;
 		if (alive && waits.every((w) => there(w.ref))) out.push(`${row.ref} should be in its table`);
 	}
+	const orphan = r.db.all("SELECT * FROM sync_wait w WHERE NOT EXISTS (SELECT 1 FROM sync_shadow s WHERE s.tbl = w.tbl AND s.pk = w.pk AND s.cell = w.cell)");
+	if (orphan.length) out.push(`waits without a value: ${JSON.stringify(orphan)}`);
 	return out;
 }

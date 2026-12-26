@@ -1,19 +1,27 @@
 // The state of every row that syncs, and putting it where the app sees it.
 //
-// A row is a set of registers: each cell's value and clock, and two clocks for the row itself, when it
-// was last put in (`_ins`) and last deleted (`_del`). Merging is taking the later of each, so the order
-// changes arrive in never matters. Whether the row is in the app's table follows from its registers and
-// its parents alone (`wanted`), and `settle` makes it so. What can't be in the app's table waits in
-// sync_shadow, and comes back when what kept it out is gone.
-import { canon } from './canon';
-import { EPOCH, later } from './hlc';
-import { colIn, pkOf, q, refOf, toCells, type ParentLink, type Table, type Tables } from './tables';
+// A row is a set of registers: each cell's value and clock, and clocks for the row itself: when it was
+// put in (`_ins`), last deleted (`_del`), last put back (`_back`) and last let go after its time in the
+// trash (`_final`). Merging is taking the later of each, so the order changes arrive in never matters.
+// Whether the row is in the app's table follows from its registers and its parents alone (`own`,
+// `parentsHere`), and `settle` makes it so. What can't be in the app's table waits in sync_shadow, and
+// comes back when what kept it out is gone.
+import { canon, same } from './canon';
+import { EPOCH, later, parseHlc } from './hlc';
+import { colIn, inOneOrder, pkOf, q, refOf, toCells, type ParentLink, type Table, type Tables } from './tables';
 import type { Cells, Hlc, SqlValue, SyncDb } from './types';
 
 export const INS = '_ins';
 export const DEL = '_del';
+export const BACK = '_back';
+export const FINAL = '_final';
+const ROW_CLOCKS = [INS, DEL, BACK, FINAL];
 /** Shadow cells that aren't registers: a column of the key or ident, kept so the row can be found and made. */
 const COLUMN = '>';
+/** And what the app's table held when the row left it, where that isn't the register's value any more. */
+const LEFT = '=';
+
+type Part = Record<string, SqlValue>;
 
 export interface Row {
 	t: Table;
@@ -23,14 +31,15 @@ export interface Row {
 	/** In the app's table now. */
 	live: boolean;
 	clocks: Map<string, Hlc>;
+	/** Of a row in the app's table: links to rows that aren't here, and the folded rows that can't be. Of any other: every register. */
 	shadow: Map<string, unknown>;
 	/** Values that won and aren't placed yet. */
 	next: Map<string, unknown>;
 }
 
 export interface Physical {
-	row: Record<string, SqlValue>;
-	folded: Record<string, SqlValue>[];
+	row: Part;
+	folded: Part[];
 }
 
 export type Rows = ReturnType<typeof createRows>;
@@ -76,17 +85,23 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		const f = r.t.folded;
 		return row ? { row, folded: f ? db.all(`SELECT ${[f.id, ...f.cols].map(q).join(', ')} FROM ${q(f.name)} WHERE ${q(f.via)} = ?`, r.key) : [] } : null;
 	}
-
-	/** Every register's value. What waits in the shadow is the value; the app's table has a stand-in for it. */
-	function values(r: Row): Cells {
+	function inApp(r: Row): Cells {
 		const p = r.live ? physical(r) : null;
-		const out: Cells = p ? toCells(r.t, p.row, p.folded) : {};
+		return p ? toCells(r.t, p.row, p.folded) : {};
+	}
+
+	/** Every register's value: what the app's table has, with what waits. */
+	function values(r: Row): Cells {
+		const out = inApp(r);
 		for (const cell of r.t.cells.keys()) {
-			if (r.shadow.has(cell)) out[cell] = r.shadow.get(cell);
+			if (r.shadow.has(cell)) out[cell] = whole(r, cell, out[cell], r.shadow.get(cell));
 			if (r.next.has(cell)) out[cell] = r.next.get(cell);
 		}
 		return out;
 	}
+	/** A register of a row in the app's table, from what is there and what waits. */
+	const whole = (r: Row, cell: string, there: unknown, waits: unknown) =>
+		r.live && cell === r.t.folded?.cell ? inOneOrder(r.t.folded, [...((there as Part[] | null) ?? []), ...((waits as Part[] | null) ?? [])]) : waits;
 
 	/** When a cell was last set. An `ins` sets every cell, so it stands for the ones without a clock. */
 	const clockOf = (r: Row, cell: string): Hlc => later(r.clocks.get(cell), r.clocks.get(INS)) ?? EPOCH;
@@ -98,18 +113,21 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 	/** An `ins` at `hlc`: clocks of cells it is later than are no longer needed. */
 	function setInserted(r: Row, hlc: Hlc) {
 		setClock(r, INS, hlc);
-		for (const [cell, h] of r.clocks) if (cell !== INS && cell !== DEL && h <= hlc) r.clocks.delete(cell);
-		db.run('DELETE FROM sync_clock WHERE tbl = ? AND pk = ? AND cell NOT IN (?, ?) AND hlc <= ?', [r.t.name, r.pk, INS, DEL, hlc]);
+		for (const [cell, h] of r.clocks) if (!ROW_CLOCKS.includes(cell) && h <= hlc) r.clocks.delete(cell);
+		db.run(`DELETE FROM sync_clock WHERE tbl = ? AND pk = ? AND cell NOT IN (${ROW_CLOCKS.map(() => '?').join(', ')}) AND hlc <= ?`, [r.t.name, r.pk, ...ROW_CLOCKS, hlc]);
 	}
 
-	function setShadow(r: Row, cell: string, value: unknown, ref: string | null = null) {
+	/** Keeps a value out of the app's tables. `refs`: the rows it waits for. */
+	function setShadow(r: Row, cell: string, value: unknown, refs: string[] = []) {
+		if (r.shadow.has(cell)) db.run('DELETE FROM sync_wait WHERE tbl = ? AND pk = ? AND cell = ?', [r.t.name, r.pk, cell]);
 		r.shadow.set(cell, value);
-		db.run('INSERT INTO sync_shadow (tbl, pk, cell, value, ref) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value, ref = excluded.ref', [r.t.name, r.pk, cell, canon(value ?? null), ref]);
+		db.run('INSERT INTO sync_shadow (tbl, pk, cell, value) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value', [r.t.name, r.pk, cell, canon(value ?? null)]);
+		for (const ref of new Set(refs)) db.run('INSERT INTO sync_wait (tbl, pk, cell, ref) VALUES (?, ?, ?, ?)', [r.t.name, r.pk, cell, ref]);
 	}
 	function dropShadow(r: Row, cell?: string) {
 		if (cell === undefined ? !r.shadow.size : !r.shadow.has(cell)) return;
 		cell === undefined ? r.shadow.clear() : r.shadow.delete(cell);
-		db.run(`DELETE FROM sync_shadow WHERE tbl = ? AND pk = ?${cell === undefined ? '' : ' AND cell = ?'}`, [r.t.name, r.pk, ...(cell === undefined ? [] : [cell])]);
+		for (const t of ['sync_shadow', 'sync_wait']) db.run(`DELETE FROM ${t} WHERE tbl = ? AND pk = ?${cell === undefined ? '' : ' AND cell = ?'}`, [r.t.name, r.pk, ...(cell === undefined ? [] : [cell])]);
 	}
 
 	// ---------- Whether a row belongs in the app's table ----------
@@ -118,11 +136,17 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 	function own(r: Row, now: Cells): boolean {
 		if (r.t.spec.existence === 'derived') return r.live || [...r.t.facts].some((c) => (now[c] ?? null) !== null);
 		const ins = r.clocks.get(INS) ?? (r.live ? EPOCH : undefined);
-		if (ins === undefined) return false;
+		if (ins === undefined || letGo(r, now)) return false;
 		const del = r.clocks.get(DEL);
 		if (del === undefined) return true;
-		const last = r.t.spec.existence === 'last-wins' ? [...r.clocks].reduce((m, [cell, h]) => (cell !== DEL && h > m ? h : m), ins) : ins;
-		return last > del;
+		const put = later(ins, r.clocks.get(BACK))!;
+		return (r.t.spec.existence === 'last-wins' ? [...r.clocks].reduce((m, [cell, h]) => (cell !== DEL && h > m ? h : m), put) : put) > del;
+	}
+	/** A device took it out when its time in the trash was up, and nobody has put it back or trashed it again since. */
+	function letGo(r: Row, now: Cells): boolean {
+		const final = r.clocks.get(FINAL);
+		const until = r.t.spec.trash ? now[r.t.spec.trash] : null;
+		return final !== undefined && typeof until === 'number' && isDue(until, parseHlc(final)!.ms);
 	}
 
 	/** The id a link holds: from the row's key, its ident or a cell. */
@@ -136,7 +160,10 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		return (kept as SqlValue) ?? (r.live ? (physical(r)?.row[col] ?? null) : null);
 	}
 	const identsOf = (r: Row) => Object.fromEntries((r.t.spec.ident ?? []).map((c) => [c, column(r, c)]));
-	const here = (r: Row) => r.live && !leaving.has(r.ref);
+	const here = (link: ParentLink, id: SqlValue) => {
+		const r = get(table(link.table), [id]);
+		return r.live && !leaving.has(r.ref);
+	};
 
 	/** Whether the rows this one can't be without are here. One that comes or goes later settles this row again. */
 	const parentsHere = (r: Row, now: Cells) =>
@@ -144,36 +171,48 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 			.filter((l) => l.onDelete === 'cascade')
 			.every((l) => {
 				const id = linked(r, l, now);
-				return id === null || here(get(table(l.table), [id]));
+				return id === null || here(l, id);
 			});
 
 	// ---------- Putting it there ----------
 
 	/** The cells as columns, with links to rows that aren't here left empty; those wait in the shadow. */
-	function place(r: Row, cells: Cells): Record<string, SqlValue> {
-		const out: Record<string, SqlValue> = {};
+	function place(r: Row, cells: Cells): Part {
+		const out: Part = {};
 		for (const [cell, value] of Object.entries(cells)) {
 			if (cell === r.t.folded?.cell) continue;
 			for (const col of r.t.cells.get(cell)!) out[col] = colIn(cell, col, value);
 			const link = r.t.parents.find((l) => l.cell === cell && l.onDelete === 'set null');
 			const id = link ? out[link.col] : null;
 			// A row may point at itself or at one that points back: the link is fine once both are here.
-			if (link && id !== null && !here(get(table(link.table), [id]))) {
+			if (link && id !== null && !here(link, id)) {
 				out[link.col] = null;
-				setShadow(r, cell, value, refOf(link.table, [id]));
+				setShadow(r, cell, value, [refOf(link.table, [id])]);
 			} else dropShadow(r, cell);
 		}
 		return out;
 	}
 
-	function writeFolded(r: Row, value: unknown) {
+	/** Has the folded table hold these rows, except those that point at a row that isn't here. A row that stays keeps its id. */
+	function placeFolded(r: Row, value: unknown) {
 		const f = r.t.folded!;
-		db.run(`DELETE FROM ${q(f.name)} WHERE ${q(f.via)} = ?`, r.key);
-		for (const x of (value as Record<string, SqlValue>[] | null) ?? []) {
+		const missing = (x: Part) => f.links.flatMap((l) => (x[l.col] === null || here(l, x[l.col]) ? [] : [refOf(l.table, [x[l.col]])]));
+		const [there, wait]: [Part[], Part[]] = [[], []];
+		for (const x of (value as Part[] | null) ?? []) (missing(x).length ? wait : there).push(x);
+		const had = new Map<string, SqlValue[]>();
+		for (const p of db.all(`SELECT ${[f.id, ...f.cols].map(q).join(', ')} FROM ${q(f.name)} WHERE ${q(f.via)} = ?`, r.key)) {
+			const { [f.id]: id, ...x } = p;
+			const k = canon(x);
+			had.set(k, [...(had.get(k) ?? []), id]);
+		}
+		const add = there.filter((x) => !had.get(canon(x))?.pop());
+		for (const ids of had.values()) for (const id of ids) db.run(`DELETE FROM ${q(f.name)} WHERE ${q(f.id)} = ?`, [id]);
+		for (const x of add) {
 			const row = { [f.id]: newId(), [f.via]: r.key[0], ...x };
 			db.run(`INSERT INTO ${q(f.name)} (${Object.keys(row).map(q).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`, Object.values(row));
 		}
-		dropShadow(r, f.cell);
+		if (wait.length) setShadow(r, f.cell, inOneOrder(f, wait), wait.flatMap(missing));
+		else dropShadow(r, f.cell);
 	}
 
 	/** Changes a row the app's table has. */
@@ -183,13 +222,27 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		const names = Object.keys(cols);
 		if (names.length) db.run(`UPDATE ${q(r.t.name)} SET ${names.map((c) => `${q(c)} = ?`).join(', ')} WHERE ${where(r.t)}`, [...Object.values(cols), ...args(r)]);
 		const f = r.t.folded?.cell;
-		if (f && f in cells) writeFolded(r, cells[f]);
+		if (f && f in cells) placeFolded(r, cells[f]);
 		touched.add(r);
+	}
+
+	/** Has a row in the app's table hold these registers. `there`: what it holds. What can't be there waits. */
+	function hold(r: Row, registers: Cells, there: Cells) {
+		const differ = Object.fromEntries(Object.entries(registers).filter(([c, v]) => !same(v, there[c])));
+		for (const cell of [...r.shadow.keys()]) if (!(cell in differ)) dropShadow(r, cell);
+		// While nobody did anything on a day, its plan is this device's own to work out.
+		if (r.t.spec.existence === 'derived' && ![...r.t.facts].some((c) => (registers[c] ?? null) !== null))
+			for (const c of Object.keys(differ))
+				if (!r.t.facts.has(c)) {
+					setShadow(r, c, differ[c]);
+					delete differ[c];
+				}
+		write(r, differ);
 	}
 
 	/** Puts a row into the app's table, then whatever waited for it. */
 	function enter(r: Row, now: Cells) {
-		const cols: Record<string, SqlValue> = { ...(r.t.spec.derived ?? {}) };
+		const cols: Part = { ...(r.t.spec.derived ?? {}) };
 		if (r.t.spec.account) cols.account_id = accountId;
 		for (const c of r.t.spec.ident ?? []) cols[c] = column(r, c);
 		r.t.spec.key.forEach((c, i) => (cols[c] = r.key[i]));
@@ -200,7 +253,7 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		db.run(`INSERT INTO ${q(r.t.name)} (${names.map(q).join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, Object.values(cols));
 		r.live = true;
 		const f = r.t.folded?.cell;
-		if (f && now[f]) writeFolded(r, now[f]);
+		if (f && now[f]) placeFolded(r, now[f]);
 		touched.add(r);
 		arrived(r);
 	}
@@ -208,22 +261,27 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 	/** Takes a row out of the app's table, its children first, and keeps what it held. */
 	function leave(r: Row, now: Cells) {
 		leaving.add(r.ref);
-		for (const { table: t, link } of r.t.children) {
-			const of = db.all(`SELECT ${t.spec.key.map(q).join(', ')} FROM ${q(t.name)} WHERE ${q(link.col)} = ?`, [r.key[0]]);
-			for (const x of of) {
-				const child = get(t, t.spec.key.map((c) => x[c]));
-				link.onDelete === 'cascade' ? settle(child) : write(child, { [link.cell!]: values(child)[link.cell!] });
+		const was = inApp(r);
+		for (const { table: t, link, folded } of r.t.children) {
+			const [from, cols] = folded ? [t.folded!.name, [t.folded!.via]] : [t.name, t.spec.key];
+			for (const x of db.all(`SELECT DISTINCT ${cols.map(q).join(', ')} FROM ${q(from)} WHERE ${q(link.col)} = ?`, [r.key[0]])) {
+				const child = get(t, cols.map((c) => x[c]));
+				if (link.onDelete === 'cascade' && !folded) settle(child);
+				else write(child, { [link.cell!]: values(child)[link.cell!] });
 			}
 		}
 		const idents = identsOf(r);
 		db.run(`DELETE FROM ${q(r.t.name)} WHERE ${where(r.t)}`, args(r));
 		leaving.delete(r.ref);
-		keep(r, now, idents, true);
+		keep(r, now, idents, was);
 		touched.add(r);
 	}
 
-	/** Keeps the registers of a row the app's table no longer has (`was`) or never had in the shadow. */
-	function keep(r: Row, now: Cells, idents: Record<string, SqlValue>, was: boolean) {
+	/**
+	 * Keeps the registers of a row that isn't in the app's table. `was`: what the table held, when the row
+	 * left it just now. Someone who puts the row back starts from that, not from what was merged since.
+	 */
+	function keep(r: Row, now: Cells, idents: Part, was: Cells | null) {
 		// It was there from before this device synced: said out loud now that the row itself can't say it.
 		if (was && r.t.spec.existence !== 'derived' && !r.clocks.has(INS)) setClock(r, INS, EPOCH);
 		r.live = false;
@@ -231,22 +289,30 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		const derived = r.t.spec.existence === 'derived';
 		if (derived && !r.clocks.size && ![...r.t.facts].some((c) => (now[c] ?? null) !== null)) return dropShadow(r);
 		for (const cell of r.t.cells.keys()) {
+			const left = was ? was[cell] : r.shadow.has(LEFT + cell) ? r.shadow.get(LEFT + cell) : r.shadow.get(cell);
 			if (cell in now && !(derived && now[cell] === null)) setShadow(r, cell, now[cell]);
 			else dropShadow(r, cell);
+			if (left !== undefined && !same(left, now[cell])) setShadow(r, LEFT + cell, left);
+			else dropShadow(r, LEFT + cell);
 		}
 		for (const [c, v] of Object.entries(idents)) setShadow(r, COLUMN + c, v);
 		// Found again by the parents it needs.
 		for (const l of r.t.parents.filter((l) => l.onDelete === 'cascade')) {
 			const id = linked(r, l, now);
-			if (id !== null) setShadow(r, COLUMN + l.col, id, refOf(l.table, [id]));
+			if (id !== null) setShadow(r, COLUMN + l.col, id, [refOf(l.table, [id])]);
 		}
 	}
+	/** The registers of a row that wasn't in the app's table when this batch began. */
+	const kept = (r: Row): Cells => Object.fromEntries([...r.t.cells.keys()].map((c) => [c, r.shadow.get(c) ?? null]));
+	/** What the app's table held when such a row left it. */
+	const leftWith = (r: Row): Cells =>
+		Object.fromEntries([...r.t.cells.keys()].flatMap((c) => (r.shadow.has(LEFT + c) ? [[c, r.shadow.get(LEFT + c)]] : r.shadow.has(c) ? [[c, r.shadow.get(c)]] : [])));
 
 	/** A row came into the app's table: rows and links that waited for it follow. */
 	function arrived(r: Row) {
-		for (const w of db.all<{ tbl: string; pk: string; cell: string }>('SELECT tbl, pk, cell FROM sync_shadow WHERE ref = ? ORDER BY tbl, pk, cell', [r.ref])) {
+		for (const w of db.all<{ tbl: string; pk: string; cell: string }>('SELECT tbl, pk, cell FROM sync_wait WHERE ref = ? ORDER BY tbl, pk, cell', [r.ref])) {
 			const row = get(table(w.tbl), JSON.parse(w.pk) as SqlValue[]);
-			if (row.live && row.shadow.has(w.cell)) write(row, { [w.cell]: row.shadow.get(w.cell) });
+			if (row.live && row.shadow.has(w.cell)) write(row, { [w.cell]: values(row)[w.cell] });
 			else if (!row.live) settle(row);
 		}
 	}
@@ -259,9 +325,10 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		const now = values(r);
 		const want = own(r, now) && parentsHere(r, now);
 		if (want && !r.live) enter(r, now);
+		else if (want && r.t.spec.existence === 'derived') hold(r, now, inApp(r));
 		else if (want) write(r, Object.fromEntries([...r.next].filter(([c]) => !c.startsWith(COLUMN))));
 		else if (r.live) leave(r, now);
-		else if (r.next.size || r.clocks.has(INS)) keep(r, now, identsOf(r), false);
+		else if (r.next.size || r.clocks.has(INS)) keep(r, now, identsOf(r), null);
 		r.next.clear();
 		busy.delete(r);
 	}
@@ -270,12 +337,14 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		get,
 		physical,
 		values,
+		whole,
 		clockOf,
 		setClock,
 		setInserted,
-		setShadow,
-		dropShadow,
+		kept,
+		leftWith,
 		keep,
+		hold,
 		arrived,
 		/** A row has news: settleAll will see to it. */
 		news: (r: Row) => void pending.add(r),
@@ -290,3 +359,6 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		}
 	};
 }
+
+/** Whether a trashed row's time is up. */
+export const isDue = (until: number, ms: number) => until * 1000 <= ms;

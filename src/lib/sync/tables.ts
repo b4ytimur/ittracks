@@ -15,11 +15,11 @@ export interface Table {
 	cols: string[];
 	/** The columns of each cell, by cell name. A folded table's cell has none. */
 	cells: Map<string, string[]>;
-	/** A table folded into this one. */
-	folded: (FoldedSpec & { name: string }) | null;
+	/** A table folded into this one. `links`: the other rows each of its rows can't be without. */
+	folded: (FoldedSpec & { name: string; links: ParentLink[] }) | null;
 	parents: ParentLink[];
-	/** Tables whose rows point at this one's. */
-	children: { table: Table; link: ParentLink }[];
+	/** Tables whose rows point at this one's. `folded`: it is the table folded into that one that does. */
+	children: { table: Table; link: ParentLink; folded: boolean }[];
 	facts: Set<string>;
 }
 export type Tables = Map<string, Table>;
@@ -35,7 +35,8 @@ export function tablesOf(manifest: SyncManifest): Tables {
 		const cellOf = (col: string) => [...cells].find(([, cols]) => cols.includes(col))?.[0] ?? null;
 		const folds = Object.entries(manifest).filter((e): e is [string, FoldedSpec] => e[1]?.sync === 'folded' && e[1].into === name);
 		if (folds.length > 1) throw new Error(`${name}: only one table can be folded into another`);
-		const folded = folds.length ? { ...folds[0][1], name: folds[0][0] } : null;
+		const synced = (parents: Parent[] = []) => parents.filter((p) => manifest[p.table]?.sync === 'rows');
+		const folded = folds.length ? { ...folds[0][1], name: folds[0][0], links: synced(folds[0][1].parents).flatMap((p) => (p.col === folds[0][1].via ? [] : [{ ...p, cell: folds[0][1].cell }])) } : null;
 		if (folded) cells.set(folded.cell, []);
 		out.set(name, {
 			name,
@@ -43,12 +44,15 @@ export function tablesOf(manifest: SyncManifest): Tables {
 			cols: [...new Set([...spec.key, ...(spec.ident ?? []), ...[...cells.values()].flat()])],
 			cells,
 			folded,
-			parents: (spec.parents ?? []).filter((p) => manifest[p.table]?.sync === 'rows').map((p) => ({ ...p, cell: cellOf(p.col) })),
+			parents: synced(spec.parents).map((p) => ({ ...p, cell: cellOf(p.col) })),
 			children: [],
 			facts: new Set(spec.facts ?? [])
 		});
 	}
-	for (const table of out.values()) for (const link of table.parents) out.get(link.table)!.children.push({ table, link });
+	for (const table of out.values()) {
+		for (const link of table.parents) out.get(link.table)!.children.push({ table, link, folded: false });
+		for (const link of table.folded?.links ?? []) out.get(link.table)!.children.push({ table, link, folded: true });
+	}
 	return out;
 }
 
@@ -61,14 +65,14 @@ export const refOf = (table: string, key: SqlValue[]) => `${table}:${pkOf(key)}`
 export function toCells(t: Table, row: Record<string, SqlValue>, folded: Record<string, SqlValue>[]): Cells {
 	const out: Cells = {};
 	for (const [cell, cols] of t.cells) {
-		if (t.folded?.cell === cell) out[cell] = foldedValue(t.folded, folded);
+		if (t.folded?.cell === cell) out[cell] = inOneOrder(t.folded, folded);
 		else out[cell] = cell.startsWith('$') ? Object.fromEntries(cols.map((c) => [c, row[c] ?? null])) : (row[cols[0]] ?? null);
 	}
 	return out;
 }
 
-/** The rows as one value: in one order on every device, without their ids. Null when there are none. */
-function foldedValue(f: FoldedSpec, rows: Record<string, SqlValue>[]): Record<string, SqlValue>[] | null {
+/** A folded table's rows as one value: in one order on every device, without their ids. Null when there are none. */
+export function inOneOrder(f: FoldedSpec, rows: Record<string, SqlValue>[]): Record<string, SqlValue>[] | null {
 	if (!rows.length) return null;
 	const keyed = rows.map((r) => {
 		const value = Object.fromEntries(f.cols.map((c) => [c, r[c] ?? null]));
@@ -97,7 +101,8 @@ export const colIn = (cell: string, col: string, value: unknown): SqlValue => ((
  *
  * Together, sync_clock and the app's tables hold a register for every cell: its value and when it was
  * last set. sync_shadow holds the values that can't be in the app's tables right now: those of a deleted
- * row, of a row whose parent is deleted or hasn't arrived, and of a link to one.
+ * row, of a row whose parent is deleted or hasn't arrived, and of a link to one. sync_wait says which rows
+ * they wait for.
  */
 export const BOOKKEEPING = `
 CREATE TABLE IF NOT EXISTS sync_ctl (id INTEGER PRIMARY KEY CHECK (id = 1), capture INTEGER NOT NULL DEFAULT 0);
@@ -111,9 +116,11 @@ CREATE TABLE IF NOT EXISTS sync_ready (n INTEGER PRIMARY KEY AUTOINCREMENT, rec 
 CREATE TABLE IF NOT EXISTS sync_outbox (seq INTEGER PRIMARY KEY, name TEXT NOT NULL, bytes BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS sync_clock (tbl TEXT NOT NULL, pk TEXT NOT NULL, cell TEXT NOT NULL, hlc TEXT NOT NULL,
 	PRIMARY KEY (tbl, pk, cell)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS sync_shadow (tbl TEXT NOT NULL, pk TEXT NOT NULL, cell TEXT NOT NULL, value TEXT NOT NULL, ref TEXT,
+CREATE TABLE IF NOT EXISTS sync_shadow (tbl TEXT NOT NULL, pk TEXT NOT NULL, cell TEXT NOT NULL, value TEXT NOT NULL,
 	PRIMARY KEY (tbl, pk, cell)) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS sync_shadow_ref ON sync_shadow (ref) WHERE ref IS NOT NULL;
+CREATE TABLE IF NOT EXISTS sync_wait (tbl TEXT NOT NULL, pk TEXT NOT NULL, cell TEXT NOT NULL, ref TEXT NOT NULL,
+	PRIMARY KEY (tbl, pk, cell, ref)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS sync_wait_ref ON sync_wait (ref);
 -- Every segment in this database, our own among them.
 CREATE TABLE IF NOT EXISTS sync_applied (device TEXT NOT NULL, seq INTEGER NOT NULL, hash8 TEXT NOT NULL,
 	PRIMARY KEY (device, seq, hash8)) WITHOUT ROWID;
