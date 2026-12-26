@@ -36,6 +36,23 @@ export function partsOf(values: Record<string, unknown> | null | undefined, fiel
 	return p;
 }
 
+/**
+ * A Choice's parts in words, each with its time: "Anki 20 · Listening 15". Null when the log holds fewer than two: its
+ * one option says it all then. In the order of the field's options, with a name for each from `name`.
+ */
+export function partsSaid(values: Record<string, unknown> | null | undefined, fieldId: string, name: (id: string) => string | null, order: readonly string[] = []): string | null {
+	const p = partsOf(values, fieldId);
+	const ids = Object.keys(p);
+	if (ids.length < 2) return null;
+	const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+	return [...ids]
+		.sort((a, b) => rank(a) - rank(b))
+		.map((id) => ({ said: name(id), n: p[id] }))
+		.filter((x) => x.said)
+		.map((x) => (x.n > 0 ? `${x.said} ${Number.isInteger(x.n * 2) ? halves(x.n) : Math.round(x.n * 100) / 100}` : x.said))
+		.join(' · ');
+}
+
 /** The sum of the parts' time. */
 export const partsTotal = (p: Parts) => round3(Object.values(p).reduce((a, b) => a + b, 0));
 

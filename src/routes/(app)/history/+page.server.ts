@@ -2,6 +2,7 @@ import { and, desc, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { entry, habit, metric, occurrence, slip, task, variant } from '#lib/server/db/schema.ts';
 import { optionName, type ChoiceOption } from '#lib/options.ts';
+import { partsSaid } from '#lib/parts.ts';
 import { getSettings, getViews } from '#lib/server/settings.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import { areaOn } from '#lib/engine/dated.ts';
@@ -237,7 +238,7 @@ function summarize(entries: Done[], metrics: Metric[], instead: (e: Done) => str
 				if (v === true) return m.name;
 				// Text can be a whole journal entry: the start of it is enough here.
 				if (m.type === 'text' && typeof v === 'string') return `${m.name}: ${excerpt(v, 60)}`;
-				if (m.type === 'choice') return optionName(m.choices, v);
+				if (m.type === 'choice') return partsSaid(e.values, m.id, (id) => optionName(m.choices, id), (m.choices ?? []).map((o) => o.id)) ?? optionName(m.choices, v);
 				return `${v}${m.unit ? ` ${m.unit}` : ''}`;
 			};
 		const row = joinRow(metrics.filter((m) => m.taskId === e.taskId).map((m) => ({ text: said(m) ?? '', times: m.times })));

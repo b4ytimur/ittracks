@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, isNull, lte, ne } from 'drizzle-orm';
 import { db } from './db';
 import { area, craving, entry, habit, habitIdentity, identity, metric, occurrence, slip, slot, tag, task, taskPart, taskTag, variant } from './db/schema';
 import { getGroups, getSettings, getUnits, getViews, saveSettings } from './settings';
-import { settleAll, timeIn, userToday } from './today';
+import { scheduleAt, settleAll, timeIn, userToday } from './today';
 import { listAreas } from './repo/areas';
 import { listIdentities } from './repo/identities';
 import { computeCard, describeLog, prepare, singleRows, type CardResult, type Ctx, type Dataset, type DsPart, type Prepared } from '#lib/stats/engine.ts';
@@ -22,6 +22,7 @@ import { cardSeen, limitDataset } from './core/limit';
 import { measureUnseen, unseenBy } from './core/private';
 import { value as formatValue } from '#lib/stats/format.ts';
 import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
+import { placedByPeriod } from '#lib/engine/unlogged.ts';
 
 export function loadDataset(accountId: string, tz?: string): Dataset {
 	const s = getSettings(accountId);
@@ -69,6 +70,9 @@ export function loadDataset(accountId: string, tz?: string): Dataset {
 	const cravings = habitIds.length ? db.select().from(craving).where(inArray(craving.habitId, habitIds)).all() : [];
 	const areas = db.select({ id: area.id, name: area.name }).from(area).where(eq(area.accountId, accountId)).all();
 
+	const byId = new Map(habits.map((h) => [h.id, h]));
+	const byPeriod = (o: (typeof occs)[number]) => o.status === 'missed' && !o.rollup && placedByPeriod(scheduleAt(byId.get(o.habitId)!, o.date), o.date);
+
 	return {
 		today,
 		units,
@@ -104,7 +108,7 @@ export function loadDataset(accountId: string, tz?: string): Dataset {
 		})),
 		metrics: metrics.map((m) => ({ id: m.id, taskId: m.taskId, name: m.name, type: m.type, unit: m.unit, repeats: m.repeats, times: m.times, better: m.better, choices: m.choices ?? null, scores: m.scores ?? null, earlierScores: m.earlierScores ?? null })),
 		variants: variants.map((v) => ({ id: v.id, habitId: v.habitId, name: v.name })),
-		slots: slots.map((x) => ({ id: x.id, variantId: x.variantId, taskId: x.taskId, sets: x.sets, targets: x.targets ?? null, minTargets: x.minTargets ?? null, stretchTargets: x.stretchTargets ?? null })),
+		slots: slots.map((x) => ({ id: x.id, variantId: x.variantId, taskId: x.taskId, sets: x.sets, targets: x.targets ?? null, minTargets: x.minTargets ?? null, stretchTargets: x.stretchTargets ?? null, fromLevel: x.fromLevel ?? null })),
 		occurrences: occs.map((o) => ({
 			id: o.id,
 			habitId: o.habitId,
@@ -115,6 +119,7 @@ export function loadDataset(accountId: string, tz?: string): Dataset {
 			picks: o.picks ?? null,
 			goals: o.goals ?? null,
 			...(o.rollup ? { rollup: o.rollup } : {}),
+			...(byPeriod(o) ? { byPeriod: true } : {}),
 			// Logged for another day (past-day logging): the finish time says nothing about when it happened.
 			time: clockOf(o.finishedAt, o.date, zone, s.dayStart)
 		})),

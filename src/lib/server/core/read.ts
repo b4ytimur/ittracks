@@ -30,6 +30,7 @@ import { measureUnseen, unseenBy } from './private';
 import { dayOf, findHabit, visibleHabits } from './day';
 import { listEvents } from './events';
 import { activeOptions, optionName, scoresOn } from '#lib/options.ts';
+import { splitOf } from '#lib/parts.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { lastValue } from '../last-value';
 
@@ -471,6 +472,8 @@ export interface ValueRow {
 	value: number | string | boolean;
 	/** A choice's number (mood 5 to 1), when it has one. */
 	score: number | null;
+	/** A choice that picked several: each option's time, by name. `value` is the one with the most. */
+	parts?: Record<string, number>;
 }
 
 /**
@@ -601,7 +604,10 @@ export function listValues(
 				unit: metricUnit(m),
 				// A Choice stores its option's id: the row shows the option's name and number.
 				value: m.type === 'choice' ? (optionName(m.choices, v) ?? v) : v,
-				score: m.type === 'choice' && typeof v === 'string' ? (scoresOn(m.scores, m.earlierScores, o.date)[v] ?? null) : null
+				score: m.type === 'choice' && typeof v === 'string' ? (scoresOn(m.scores, m.earlierScores, o.date)[v] ?? null) : null,
+				...(m.type === 'choice' && Object.keys(splitOf(values)[m.id] ?? {}).length > 1
+					? { parts: Object.fromEntries(Object.entries(splitOf(values)[m.id]).map(([id, n]) => [optionName(m.choices, id) ?? id, n])) }
+					: {})
 			});
 		}
 	}

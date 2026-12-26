@@ -15,6 +15,7 @@ import { groupTable, readGroupings, type GroupTable } from '../groupings';
 import { effectiveUnit, STARTER, TIME_BASE, withShownUnits, type UnitTable } from '../units';
 import { parentPath, parsePath, withoutRounds } from '../engine/parts';
 import { meets } from '../engine/progress';
+import { partsOf as heldParts, partsSaid } from '../parts';
 import { parentOn, type EarlierParent } from '../engine/tree';
 import { optionName, scoresOn, type ChoiceOption, type EarlierScores, type Scores } from '../options';
 import {
@@ -97,6 +98,8 @@ export interface DsSlot {
 	targets: Record<string, number> | null;
 	minTargets: Record<string, number> | null;
 	stretchTargets: Record<string, number> | null;
+	/** The lowest level it is part of (engine/levels.ts): one from Stretch is an extra the Target never asks for. */
+	fromLevel?: Level | null;
 }
 export interface DsOcc {
 	id: string;
@@ -111,10 +114,12 @@ export interface DsOcc {
 	/** Every Slot the log was planned with, kept when the Variant's Slots changed later. */
 	goals?: Record<
 		string,
-		{ sortOrder?: number; taskId?: string | null; sets: number | null; targets: Record<string, number> | null; minTargets?: Record<string, number> | null; stretchTargets?: Record<string, number> | null }
+		{ sortOrder?: number; taskId?: string | null; sets: number | null; targets: Record<string, number> | null; minTargets?: Record<string, number> | null; stretchTargets?: Record<string, number> | null; fromLevel?: Level | null }
 	> | null;
-	/** A group's day: how many habits inside were done, of how many that counted. */
+	/** A group's or routine's day worked out from the habits inside: how many were done, of how many that counted. */
 	rollup?: { done: number; total: number } | null;
+	/** A miss put on this date only because a weekly or monthly target ended short (engine/unlogged.ts): it says nothing about the weekday. */
+	byPeriod?: boolean;
 }
 export interface DsEntry {
 	occurrenceId: string;
@@ -204,6 +209,7 @@ export interface Prepared {
 	occsByHabit: Map<string, DsOcc[]>;
 	logs: Log[];
 	logsByTask: Map<string, Log[]>;
+	logsByOcc: Map<string, Log[]>;
 	/** The parts inside each Task (archived ones left out). */
 	partsOf: Map<string, DsPart[]>;
 	/** First date anything was logged. */
@@ -265,7 +271,8 @@ export function prepare(ds: Dataset): Prepared {
 						sets: g.sets,
 						targets: g.targets,
 						minTargets: g.minTargets ?? null,
-						stretchTargets: g.stretchTargets ?? null
+						stretchTargets: g.stretchTargets ?? null,
+						fromLevel: g.fromLevel ?? null
 					}))
 			: o.variantId
 				? (slotsByVariant.get(o.variantId) ?? [])
@@ -304,7 +311,7 @@ export function prepare(ds: Dataset): Prepared {
 			// A part of another Task: done there before its Slot was swapped, so not this place's.
 			if (!p || p.taskId !== taskId) return null;
 			taskId = p.childTaskId;
-			slot = { id: p.id, variantId: '', taskId: p.childTaskId, sets: p.sets, targets: p.targets, minTargets: p.minTargets, stretchTargets: p.stretchTargets };
+			slot = { id: p.id, variantId: '', taskId: p.childTaskId, sets: p.sets, targets: p.targets, minTargets: p.minTargets, stretchTargets: p.stretchTargets, fromLevel: top?.fromLevel ?? null };
 		}
 		const task = taskId ? tasks.get(taskId) : undefined;
 		return task ? { task, slot } : null;
@@ -387,6 +394,7 @@ export function prepare(ds: Dataset): Prepared {
 		occsByHabit,
 		logs,
 		logsByTask: group(logs, (l) => l.task.id),
+		logsByOcc: group(logs, (l) => l.occ.id),
 		partsOf,
 		earliest: dates[0] ?? addDays(ds.today, -29)
 	};
@@ -561,9 +569,10 @@ export function scope(card: StatCard, P: Prepared, ctx: Ctx) {
 	const cf = card.filter;
 	const areas = [bf.areas, cf.areas].filter((a) => a.length);
 	const tags = [...new Set([...bf.tags, ...cf.tags])].map((t) => t.toLowerCase());
+	const picked = (h: DsHabit) => bf.habit === h.id || cf.habits.includes(h.id);
 	// A group is only counted when it is picked: in "all habits" its days would count twice.
 	const habitOk = (h: DsHabit) =>
-		(!h.group || bf.habit === h.id || cf.habits.includes(h.id)) &&
+		(!h.group || picked(h)) &&
 		(!bf.habit || h.id === bf.habit) &&
 		(!cf.habits.length || cf.habits.includes(h.id)) &&
 		(!bf.identity || h.identities.includes(bf.identity)) &&
@@ -580,7 +589,7 @@ export function scope(card: StatCard, P: Prepared, ctx: Ctx) {
 	};
 	/** For what is logged: a group or routine picked stands for the habits inside it on that day. */
 	const loggedOk = (h: DsHabit, on?: ISODate) =>
-		(!h.group || bf.habit === h.id || cf.habits.includes(h.id)) &&
+		(!h.group || picked(h)) &&
 		(!bf.habit || within(h, bf.habit, on)) &&
 		(!cf.habits.length || cf.habits.some((id) => within(h, id, on))) &&
 		(!bf.identity || h.identities.includes(bf.identity)) &&
@@ -601,7 +610,9 @@ export function scope(card: StatCard, P: Prepared, ctx: Ctx) {
 			.filter((t): t is DsTask => !!t);
 	const logOk = (l: { habit: DsHabit; task: DsTask; occ?: { date: ISODate } | null }) => loggedOk(l.habit, l.occ?.date) && areaOk(l.habit, l.task, l.occ?.date) && tagOk(l.task);
 	const habitOnlyOk = (h: DsHabit, on?: ISODate | 'ever') => habitOk(h) && areaOk(h, null, on) && (!tags.length || habitTasks(h).some(tagOk));
-	return { habitOk, areaOk, tagOk, logOk, habitOnlyOk };
+	/** A routine's day worked out from the habits inside it is only counted when the routine is picked, as a group's is. */
+	const dayOk = (h: DsHabit, o: DsOcc) => !o.rollup || picked(h);
+	return { habitOk, areaOk, tagOk, logOk, habitOnlyOk, dayOk };
 }
 
 /** The fields a field card reads, all in one unit (the first one found). */
@@ -653,6 +664,7 @@ function splitTags(card: StatCard, P: Prepared, ctx: Ctx, l: { habit: DsHabit; t
 			return one(lv, LEVEL_LABEL[lv], LEVEL_ORDER[lv]);
 		}
 		case 'weekday': {
+			if (l.occ?.byPeriod) return one('none', 'Any day', 1e9);
 			const w = weekday(l.date);
 			return one(String(w), WEEKDAYS[w], w);
 		}
@@ -733,13 +745,17 @@ const metOf = (r: number | null): number | null => (r === null ? null : r === 1 
 /** A Yes or no Task: nothing to fill in and no steps, so a tick is its whole target. */
 const isYesNo = (P: Prepared, taskId: string) => !(P.metricsByTask.get(taskId)?.length) && !P.partsOf.has(taskId);
 
+/** Part of the Target: not an extra only a Stretch day has. */
+const inTarget = (s: DsSlot | null) => s?.fromLevel !== 'stretch';
+
 /**
  * Whether a day met its target: 1 when every Slot reached its Target (every number and set,
  * every sub-task, every Yes or no tick), 0 when not, null when it had nothing to aim for.
+ * An extra only a Stretch day has is left out, logged or not: the Target doesn't ask for it.
  */
 export function targetMetOfOcc(o: DsOcc, P: Prepared): number | null {
-	const logs = (P.logs as Log[]).filter((l) => l.occ.id === o.id);
-	const slots = P.slotsOf(o);
+	const logs = (P.logsByOcc.get(o.id) ?? []).filter((l) => inTarget(l.slot));
+	const slots = P.slotsOf(o).filter(inTarget);
 	const rs: number[] = [];
 	for (const l of logs) {
 		const r = targetMetOfLog(l, P);
@@ -865,11 +881,12 @@ export function pointsFor(card: StatCard, P: Prepared, ctx: Ctx, range: Range): 
 		for (const h of P.ds.habits) {
 			if (h.direction !== 'build' || !counts(h) || !sc.habitOnlyOk(h, 'ever')) continue;
 			for (const o of P.occsByHabit.get(h.id) ?? []) {
-				if (!inRange(o.date) || o.status === 'due' || !sc.areaOk(h, null, o.date)) continue;
+				if (!inRange(o.date) || o.status === 'due' || !sc.dayOk(h, o) || !sc.areaOk(h, null, o.date)) continue;
 				let v: number | null = null;
 				if (card.perLog === 'done') v = o.status === 'done' ? 1 : null;
 				else if (card.perLog === 'rate') v = o.status === 'done' ? 1 : o.status === 'missed' ? 0 : null;
-				else if (card.perLog === 'targetMet') v = o.status === 'done' ? targetMetOfOcc(o, P) : null;
+				// A day logged short and marked missed didn't meet it; a missed day with nothing logged is Consistency's to say.
+				else if (card.perLog === 'targetMet') v = o.status === 'done' || (o.status === 'missed' && P.logsByOcc.has(o.id)) ? targetMetOfOcc(o, P) : null;
 				if (v === null) continue;
 				out.push({ date: o.date, value: v, series: tagsFor({ habit: h, task: null, occ: o, date: o.date, time: o.time }), occId: o.id, habitId: h.id, taskId: null, time: o.time });
 			}
@@ -934,17 +951,19 @@ export function pointsFor(card: StatCard, P: Prepared, ctx: Ctx, range: Range): 
 						} else if (card.perLog === 'option') {
 							// Grouped by the option's name now: a renamed option keeps its past logs, and an
 							// archived option and a new one of the same name count together.
-							const name = optionName(m.choices, raw)?.toLowerCase();
-							// Shown as the option offered now, when one has that name.
-							const at = name ? (m.choices ?? []).findIndex((o) => !o.archived && o.name.toLowerCase() === name) : -1;
-							const label = at >= 0 ? m.choices![at].name : optionName(m.choices, raw);
-							if (name && label)
-								push(
-									1,
-									card.split === 'option' || card.split === 'none'
-										? [{ key: `o:${name}`, label, w: 1, order: at >= 0 ? at : (m.choices ?? []).findIndex((o) => o.id === raw) }]
-										: tagsFor(base)
-								);
+							// A log of several parts counts for each option it holds, once.
+							const seen = new Set<string>();
+							for (const id of Object.keys(heldParts(row, m.id))) {
+								const name = optionName(m.choices, id)?.toLowerCase();
+								if (!name || seen.has(name)) continue;
+								seen.add(name);
+								// Shown as the option offered now, when one has that name.
+								const at = (m.choices ?? []).findIndex((o) => !o.archived && o.name.toLowerCase() === name);
+								const label = at >= 0 ? m.choices![at].name : optionName(m.choices, id)!;
+								if (card.split === 'option' || card.split === 'none')
+									push(1, [{ key: `o:${name}`, label, w: 1, order: at >= 0 ? at : (m.choices ?? []).findIndex((o) => o.id === id) }]);
+							}
+							if (seen.size && card.split !== 'option' && card.split !== 'none') push(1, tagsFor(base));
 						} else if (card.perLog === 'score') {
 							const sc = typeof raw === 'string' ? scoresOn(m.scores, m.earlierScores, l.occ.date)[raw] : undefined;
 							if (typeof sc === 'number') push(sc, series);
@@ -1564,7 +1583,7 @@ export function describeLog(l: Log, P: Prepared): string {
 		if (!filled(v)) return null;
 		// A text field can hold a whole journal entry: its start is enough here.
 		if (m.type === 'text' && typeof v === 'string') return excerpt(v, 80);
-		if (m.type === 'choice') return optionName(m.choices, v);
+		if (m.type === 'choice') return partsSaid(l.single, m.id, (id) => optionName(m.choices, id), (m.choices ?? []).map((o) => o.id)) ?? optionName(m.choices, v);
 		return `${v}${m.unit ? ` ${m.unit}` : ''}`;
 	};
 	const parts: string[] = [];
