@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { firstError, taskForm, type TaskForm } from '#lib/forms.ts';
 import { TASK_CHILDREN, withAddedElsewhere } from '#lib/child-sets.ts';
+import { same } from '#lib/known.ts';
 import { checkTask } from '#lib/rules/task.ts';
 import type { UnitChoice } from '#lib/units.ts';
 import { emit } from './core/events';
@@ -20,11 +21,7 @@ export const taskPatch = z.object({
 	keep: z.boolean().default(false)
 });
 export type TaskPatch = z.infer<typeof taskPatch>;
-export type TaskPatchResult = { form: TaskForm; undo?: string } | { error: string; status: 400 | 404 } | { moved: Record<string, unknown>; form: TaskForm };
-
-const ordered = (v: unknown): string =>
-	JSON.stringify(v ?? null, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
-const same = (a: unknown, b: unknown) => ordered(a) === ordered(b);
+export type TaskPatchResult = { form: TaskForm; /** What it was just before. */ before: TaskForm; undo?: string } | { error: string; status: 400 | 404 } | { moved: Record<string, unknown>; form: TaskForm };
 
 export function patchTask(actor: Actor, id: string, p: TaskPatch): TaskPatchResult {
 	const accountId = actor.accountId;
@@ -59,7 +56,7 @@ export function patchTask(actor: Actor, id: string, p: TaskPatch): TaskPatchResu
 			emit(actor, 'metric.unit_changed', {
 				data: { taskId: id, metricId: u.metricId, from: u.from, to: u.to, converted: u.choice === 'convert', factor: u.choice === 'convert' && u.change.kind === 'convertible' ? u.change.factor : 1 }
 			});
-		return { form: getTaskForm(accountId, id)!, undo };
+		return { form: getTaskForm(accountId, id)!, before: now, undo };
 	} catch (e) {
 		if (e instanceof PastEditError) return { error: e.message, status: 400 };
 		throw e;

@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { firstError, habitForm, type HabitForm } from '#lib/forms.ts';
 import { HABIT_CHILDREN, withAddedElsewhere } from '#lib/child-sets.ts';
+import { same } from '#lib/known.ts';
 import { checkHabitEdit, checkHabitForm, checkLinks, getHabitForm, saveHabit, type ScheduleApplies } from './repo/habits';
 import { PastEditError } from './history';
 import { withSnapshot } from './snapshot';
@@ -25,11 +26,7 @@ export const habitPatch = z.object({
 });
 export type HabitPatch = z.infer<typeof habitPatch>;
 
-export type PatchResult = { form: HabitForm; undo?: string; /** Another habit it changed, in words. */ said?: string } | { error: string; status: 400 | 404 } | { moved: Record<string, unknown>; form: HabitForm };
-
-const ordered = (v: unknown): string =>
-	JSON.stringify(v ?? null, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
-const same = (a: unknown, b: unknown) => ordered(a) === ordered(b);
+export type PatchResult = { form: HabitForm; /** What it was just before. */ before: HabitForm; undo?: string; /** Another habit it changed, in words. */ said?: string } | { error: string; status: 400 | 404 } | { moved: Record<string, unknown>; form: HabitForm };
 
 /** The habit as its page has it: what can't apply is cleared the same way on both sides. */
 export function currentForm(accountId: string, id: string): HabitForm | null {
@@ -69,7 +66,7 @@ export function patchHabit(accountId: string, id: string, p: HabitPatch, today: 
 		const undo = p.keep || turn ? withSnapshot(accountId, id, save, Date.now(), into).undo : (save(), undefined);
 		const todayNow = keys.includes('schedule') ? todaySaid(id, now, parsed.data, today) : null;
 		const said = [turn?.said, todayNow].filter(Boolean).join(' ');
-		return { form: currentForm(accountId, id)!, undo, ...(said ? { said } : {}) };
+		return { form: currentForm(accountId, id)!, before: now, undo, ...(said ? { said } : {}) };
 	} catch (e) {
 		if (e instanceof PastEditError) return { error: e.message, status: 400 };
 		throw e;

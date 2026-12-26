@@ -26,6 +26,7 @@
 	import { deleteHere, goneAt } from '#lib/undelete.ts';
 	import { noteDefaults, rowWords, sameDayFor, type MetricForm, type TaskForm } from '#lib/forms.ts';
 	import { TASK_CHILDREN, takeAddedElsewhere } from '#lib/child-sets.ts';
+	import { knownAfter, ordered } from '#lib/known.ts';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import OptionList from '#lib/OptionList.svelte';
 	import { defaultStep, fixedType, freshFields, metricsFromType, typeFromTask, typeSaveTarget, type TaskType } from '#lib/task-types.ts';
@@ -330,8 +331,6 @@
 		area: { label: 'Area', fields: ['areaId'] },
 		collections: { label: 'Collections', fields: ['collectionIds'] }
 	};
-	const ordered = (v: unknown): string =>
-		JSON.stringify(v ?? null, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 	const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v ?? null));
 	let base = $state.raw(untrack(() => copy(data.task)));
 	/** A new Task, or a saved one with no fields and nothing logged, can start from a type. */
@@ -375,7 +374,7 @@
 
 	/** Its own, read once: an Undo in the band is pressed on other pages too, where `data` is theirs. */
 	const TASK = untrack(() => data.taskId);
-	async function send(body: object): Promise<{ status: number; r: { form?: TaskForm; undo?: string; error?: string; moved?: Partial<TaskForm> } } | null> {
+	async function send(body: object): Promise<{ status: number; r: { form?: TaskForm; before?: TaskForm; undo?: string; error?: string; moved?: Partial<TaskForm> } } | null> {
 		const res = await fetch(`/api/tasks/${TASK}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true }).catch(() => null);
 		return res && { status: res.status, r: await res.json().catch(() => ({})) };
 	}
@@ -399,10 +398,10 @@
 		saving[id] = false;
 		if (!a) return void (problems[id] = 'Not saved: the app can’t be reached. It is tried again when you change something here.');
 		if (a.status === 409 && a.r.moved) return void (elsewhere = { id, moved: a.r.moved });
-		if (!a.r.form) return void (problems[id] = a.r.error ?? 'Not saved.');
+		if (!a.r.form || !a.r.before) return void (problems[id] = a.r.error ?? 'Not saved.');
 		problems[id] = '';
 		base = { ...base, ...set };
-		onServer = a.r.form;
+		onServer = knownAfter(onServer, set, { before: a.r.before, form: a.r.form }, TASK_CHILDREN);
 		keepTheirs(a.r.form, set);
 		tell(id, was, a.r.undo);
 		if (held) {

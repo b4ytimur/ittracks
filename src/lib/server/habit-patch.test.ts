@@ -13,7 +13,9 @@ import { saveTask } from './repo/tasks';
 import { currentForm, habitPatch, patchHabit } from './habit-patch';
 import { restoreSnapshot, withSnapshot } from './snapshot';
 import { settle } from './today';
-import { habitForm, taskForm, type ScheduleForm } from '#lib/forms.ts';
+import { HABIT_CHILDREN } from '#lib/child-sets.ts';
+import { habitForm, taskForm, type HabitForm, type ScheduleForm } from '#lib/forms.ts';
+import { knownAfter } from '#lib/known.ts';
 
 let me: string;
 let other: string;
@@ -40,7 +42,7 @@ describe('a change to one line', () => {
 	it('sets its fields and leaves the rest', () => {
 		const before = form();
 		const r = patch({ reframe: 'I get to read' }, { reframe: before.reframe });
-		expect(r).toMatchObject({ form: { reframe: 'I get to read' } });
+		expect(r).toMatchObject({ form: { reframe: 'I get to read' }, before });
 		expect({ ...form(), reframe: before.reframe }).toEqual(before);
 	});
 
@@ -93,6 +95,20 @@ describe('a change to one line', () => {
 		patch({ variants: [{ ...now[0], name: 'Evening' }, now[1]] }, { variants: now });
 		expect(patch({ variants: [{ ...now[0], name: 'Night' }, now[1]] }, { variants: now })).toHaveProperty('moved');
 		expect(form().variants[0].name).toBe('Evening');
+	});
+
+	it('is still asked about from a page that has saved another line since, which can take away what it shows', () => {
+		const t = saveTask(me, null, taskForm.parse({ name: `Pages ${id}`, restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [], parts: [] }))!;
+		const page = structuredClone(form());
+		const there = structuredClone(page.variants);
+		there[0].slots.push({ id: crypto.randomUUID(), taskId: t, fillRule: null, sets: null, targets: {}, minTargets: {}, stretchTargets: {} });
+		patch({ name: 'Read more', variants: there }, { name: page.name, variants: page.variants });
+		const set = { reframe: 'I get to read' };
+		const known = knownAfter(page, set, patch(set, { reframe: page.reframe }) as { before: HabitForm; form: HabitForm }, HABIT_CHILDREN);
+		expect(patch({ name: 'Read less' }, { name: known.name })).toMatchObject({ moved: { name: 'Read more' } });
+		// The Slot is on the page now, and taken away there it goes.
+		expect(patch({ variants: page.variants }, { variants: known.variants })).toHaveProperty('form');
+		expect(form()).toEqual({ ...page, ...set, name: 'Read more' });
 	});
 });
 
