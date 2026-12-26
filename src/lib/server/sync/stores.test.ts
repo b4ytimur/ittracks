@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { httpStore, Refused } from '#lib/sync/http-store.ts';
+import { httpStore, SyncError } from '#lib/sync/http-store.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
 import { fileName } from '#lib/sync/names.ts';
 import { serveFiles, type Serving } from '#lib/sync/serve.ts';
@@ -121,7 +121,7 @@ describe('a folder', () => {
 });
 
 describe('a server', () => {
-	const why = (run: Promise<unknown>) => run.then(() => 'fine', (e) => (e instanceof Refused ? e.why : e));
+	const why = (run: Promise<unknown>) => run.then(() => 'fine', (e) => (e instanceof SyncError ? e.why : e));
 	it('lets a device read everything, and write and remove only its own', async () => {
 		const { as, store } = server();
 		await as(A).put(name(1), bytes(1));
@@ -186,6 +186,6 @@ describe('a server', () => {
 		// Nothing there answers for files.
 		expect(await why(says(() => new Response('Not found', { status: 404 })).list(''))).toBe('no-sync');
 		const away = httpStore({ url: 'https://x', key: '', fetch: () => Promise.reject(new TypeError('fetch failed')) });
-		await expect(away.get(name(1))).rejects.toThrow('fetch failed');
+		expect(await why(away.get(name(1)))).toBe('unreachable');
 	});
 });

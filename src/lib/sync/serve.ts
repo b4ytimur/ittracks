@@ -16,7 +16,7 @@ export interface Serving {
 }
 
 const say = (status: number, body: unknown) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
-/** A no, with the word for it that the device's half gives on (`Refused`). */
+/** A no, with the word for it that the device's half gives on (`SyncError`). */
 export const refusal = (status: number, code: string) => say(status, { code });
 
 /** Null when it is longer than `max`, whatever its header says. */

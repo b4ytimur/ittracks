@@ -3,12 +3,13 @@
 // did and they see what it did. Boot makes one where the config says so (`syncServer`).
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import type { SignedIn } from '#lib/sync/http-store.ts';
 import { refusal, serveFiles } from '#lib/sync/serve.ts';
 import { checkPassword } from '../auth';
 import type { Conn } from '../db';
 import { PASSWORD_TRIES, throttle } from '../throttle';
-import { addComputer, computerFrom, freeDevice, mayWriteAs, removeComputer } from './device-keys';
-import { createGroup } from './groups';
+import { addComputer, computerFrom, computers, freeDevice, mayWriteAs, removeComputer, type Computer } from './device-keys';
+import { createGroup, isEmpty } from './groups';
 import { isAlone, memberOf, type Sync, type SyncConfig } from './service';
 
 /** Where the groups' files are, beside the database. */
@@ -20,6 +21,10 @@ export interface Hub {
 	enroll(request: Request): Promise<Response>;
 	/** Takes a computer's own key away, as it asks: it left. */
 	leave(request: Request): Response;
+	/** The computers signed in here, the first first. */
+	computers(): Computer[];
+	/** Accepts one no more: it keeps what it has. False when it isn't there. */
+	remove(id: string): boolean;
 	/** The group's files, for a computer that is signed in. `name`: '' for the list of them. */
 	files(request: Request, name: string): Promise<Response>;
 }
@@ -36,6 +41,8 @@ export function createHub({ conn, schema, sync, restart }: HubParts): Hub {
 	/** One for the whole server: it is one person's. */
 	const tries = throttle(PASSWORD_TRIES);
 	return {
+		computers,
+		remove: removeComputer,
 		async enroll(request) {
 			const asked = form.safeParse(await request.json().catch(() => null));
 			if (!asked.success) return refusal(400, 'form');
@@ -60,7 +67,8 @@ export function createHub({ conn, schema, sync, restart }: HubParts): Hub {
 			if (device) freeDevice(device);
 			// What it starts from, as it is now.
 			await sync()!.snapshot();
-			return Response.json({ key: addComputer(account, name), group: memberOf(conn)!.group }, { headers: { 'cache-control': 'no-store' } });
+			const answer: SignedIn = { key: addComputer(account, name), group: memberOf(conn)!.group, empty: isEmpty(conn) };
+			return Response.json(answer, { headers: { 'cache-control': 'no-store' } });
 		},
 		leave(request) {
 			const computer = computerFrom(request);

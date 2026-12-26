@@ -18,6 +18,10 @@ export interface SyncState {
 	at: Date | null;
 	/** Why the last round didn't. */
 	error: string | null;
+	/** The same in one word, for who has their own words for it (`SyncError`). */
+	why: string | null;
+	/** Something changed here that hasn't gone out. */
+	waiting: boolean;
 	/** The others' files that can't be used yet. */
 	held: Held[];
 }
@@ -37,7 +41,7 @@ export interface RoundsParts {
 }
 
 export function startRounds({ engine, waiting, pace = PACE }: RoundsParts): Rounds {
-	let state: SyncState = { at: null, error: null, held: [] };
+	let state: Omit<SyncState, 'waiting'> = { at: null, error: null, why: null, held: [] };
 	let running: Promise<void> | null = null;
 	let stopped = false;
 
@@ -48,7 +52,7 @@ export function startRounds({ engine, waiting, pace = PACE }: RoundsParts): Roun
 				const error = String((e as Error)?.message ?? e);
 				// Said once, not every round until it is over.
 				if (error !== state.error) console.error('Sync failed', e);
-				state = { ...state, error };
+				state = { ...state, error, why: (e as { why?: string })?.why ?? 'other' };
 			})
 			.finally(() => (running = null)));
 	const send = () =>
@@ -59,7 +63,7 @@ export function startRounds({ engine, waiting, pace = PACE }: RoundsParts): Roun
 		alone(async () => {
 			const { held } = await engine.pull();
 			await engine.publish();
-			state = { at: new Date(), error: null, held };
+			state = { at: new Date(), error: null, why: null, held };
 		});
 
 	// After an error, changes wait for the next round: that one says whether it is over.
@@ -70,7 +74,7 @@ export function startRounds({ engine, waiting, pace = PACE }: RoundsParts): Roun
 	void round();
 
 	return {
-		state: () => state,
+		state: () => ({ ...state, waiting: waiting() }),
 		async now() {
 			await running;
 			await round();

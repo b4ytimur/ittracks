@@ -7,6 +7,7 @@ import type { PastDays } from '#lib/engine/backfill.ts';
 import type { Grouping } from '#lib/groupings.ts';
 import { hintCount } from '#lib/hints.ts';
 import { PACKS } from '#lib/packs.ts';
+import { syncLine, type SyncNow } from './sync.ts';
 import { TIME, type UnitKind } from '#lib/units.ts';
 import { FEATURES, type FeatureKey } from '#lib/views.ts';
 import type { Scheme } from '#lib/themes/model.ts';
@@ -48,6 +49,8 @@ export interface Now {
 	local: boolean;
 	/** Private habits: whether the account has a passcode, and whether the sign-in password can set a new one. */
 	private: { passcode: boolean; canPassword: boolean };
+	/** Syncing with other computers; null where it isn't offered. */
+	sync: SyncNow | null;
 	/** Whether the desktop app checks GitHub for updates; null without the desktop app. */
 	updateCheck: boolean | null;
 	/** The ground's dust is stilled on this device (EL.13). */
@@ -186,6 +189,7 @@ export function settingGroups(s: Now): Group[] {
 				...(s.local ? [{ id: 'erase', label: 'Delete all ittracks data on this computer', words: 'Everything, backups included.', says: 'Deletes your habits, Tasks, logs, notes and settings, every copy of them ittracks made, and its log files, after you confirm. ittracks then closes; open it again to start with no data. Removing the app keeps your data; this deletes it.', also: 'delete erase remove wipe reset clear uninstall privacy' }] : [])
 			]
 		},
+		...(s.sync ? [{ id: 'sync', title: 'Sync', lines: [syncLine(s.sync)] }] : []),
 		{
 			id: 'apps',
 			title: 'Other apps',
