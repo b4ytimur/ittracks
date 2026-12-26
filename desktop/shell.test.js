@@ -16,7 +16,7 @@ import { BUTTONS, FATAL, erasedNotice, eraseConfirm, fatalDialog, newestCopy, re
 import { beforeRestoreName, restoreFiles, nodeFs } from './restore.js';
 import { eraseFiles, isCopy, nodeEraseFs } from './erase.js';
 import { menuRows, toTemplate } from './menu.js';
-import { autostartEntry } from './login-item.js';
+import { autostartEntry, BETA_1_ID, HIDDEN_ARG, moveLoginItem } from './login-item.js';
 import { logLine, openLog } from './log.js';
 import { discoveryJson, removeDiscovery, writeDiscovery } from './discovery.js';
 import { mountTypeOf } from './location-probe.js';
@@ -334,6 +334,15 @@ describe('the menu', () => {
 describe('small formats', () => {
 	it('the autostart entry quotes its command and starts hidden', () => {
 		expect(autostartEntry({ name: 'ittracks', exec: '/opt/it "tracks"/run' })).toContain('Exec="/opt/it \\"tracks\\"/run" --hidden');
+	});
+	it('Start at login set by 1.0.0-beta.1 on Windows moves to this app id, as it was in Task Manager', () => {
+		const run = (/** @type {{ name: string, enabled: boolean }[]} */ launchItems) => {
+			const setLoginItemSettings = vi.fn();
+			moveLoginItem({ getLoginItemSettings: () => /** @type {any} */ ({ launchItems }), setLoginItemSettings });
+			return setLoginItemSettings.mock.calls.map(([s]) => s);
+		};
+		expect(run([{ name: BETA_1_ID, enabled: false }])).toEqual([{ openAtLogin: true, enabled: false, args: [HIDDEN_ARG] }, { openAtLogin: false, name: BETA_1_ID }]);
+		expect(run([{ name: IDENTITY.release.appId, enabled: true }])).toEqual([]);
 	});
 	it('log lines hide the home folder, and the file rolls over', () => {
 		expect(logLine('opened /home/a/x', '/home/a', new Date('2026-12-03T00:00:00Z'))).toBe('2026-12-03T00:00:00.000Z opened ~/x\n');

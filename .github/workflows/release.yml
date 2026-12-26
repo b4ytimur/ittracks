@@ -15,6 +15,7 @@ on:
   pull_request:
     paths:
       - desktop/electron-builder*.yml
+      - desktop/installer.nsh
       - desktop/ci/**
       - desktop/updater.js
       - desktop/mac-*.js
@@ -200,9 +201,23 @@ jobs:
           $app = Join-Path $env:LOCALAPPDATA 'Programs\ittracks'
           Start-Process -FilePath (Get-ChildItem before/ittracks-*).FullName -ArgumentList '/S' -Wait
           node desktop/ci/smoke.mjs --exe (Join-Path $app 'ittracks.exe') --out $env:OUT
+          # Start at login, as 1.0.0-beta.1 wrote it: under the app id it had.
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          if (-not (Test-Path $run)) { New-Item $run -Force | Out-Null }
+          Set-ItemProperty $run 'io.github.b4ytimur.ittracks' "`"$(Join-Path $app 'ittracks.exe')`" --hidden"
           Start-Process -FilePath (Get-ChildItem dist/ittracks-*-${{ matrix.file }}).FullName -ArgumentList '--updated', '/S' -Wait
           node desktop/ci/smoke.mjs --exe (Join-Path $app 'ittracks.exe') --version $env:VERSION --upgraded --out $env:OUT
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # One app installed, not two, and what Windows keys by the app id has the one it has now.
+          $id = node --input-type=module -e "import { IDENTITY } from './desktop/identity.js'; console.log(IDENTITY.release.appId)"
+          $installed = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -like 'ittracks*')
+          $link = (New-Object -ComObject Shell.Application).Namespace([Environment]::GetFolderPath('Programs')).ParseName('ittracks.lnk')
+          $linkId = $link.ExtendedProperty('System.AppUserModel.ID')
+          $logins = @((Get-Item $run).GetValueNames() | Where-Object { $_ -like '*ittracks*' })
+          "Installed: $($installed.DisplayName -join ', '); shortcut: $linkId; start at login: $($logins -join ', ')"
+          if ($installed.Count -ne 1) { throw 'The version before is still installed beside this one' }
+          if ($linkId -ne $id) { throw "The Start Menu shortcut doesn't carry $id, so Windows shows no notifications" }
+          if (($logins -join ',') -ne $id) { throw "Start at login didn't move to $id" }
       - name: Upgrade (Linux)
         if: runner.os == 'Linux'
         run: |

@@ -50,7 +50,7 @@ Tailscale now passes HTTPS requests from your tailnet to port 3000 on the server
 ## 3. Install and start ittracks
 
 ```sh
-git clone https://github.com/b4ytimur/ittracks.git
+git clone https://github.com/ittracks/ittracks.git
 cd ittracks
 mkdir data
 ```

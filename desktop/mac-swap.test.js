@@ -18,7 +18,7 @@ import { createUpdater } from './updater.js';
 const require = createRequire(import.meta.url);
 const unix = process.platform !== 'win32';
 const root = process.getuid?.() === 0;
-const APP_ID = 'io.github.b4ytimur.ittracks';
+const APP_ID = 'io.github.ittracks.desktop';
 /** @type {string[]} */
 const cleanup = [];
 afterEach(() => {

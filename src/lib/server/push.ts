@@ -17,7 +17,7 @@ const KEY = 'vapid';
  * contact is on localhost or a reserved name such as .invalid (403 BadJwtToken). The project's page says nothing of whose
  * server this is.
  */
-const CONTACT = 'https://github.com/b4ytimur/ittracks';
+const CONTACT = 'https://github.com/ittracks/ittracks';
 
 function vapid(): { publicKey: string; privateKey: string } {
 	const row = db.select().from(appValue).where(eq(appValue.key, KEY)).get();

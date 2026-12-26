@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { zip } from '#lib/zip.js';
 
 const SCRIPT = 'server/ittracks-mcp.mjs';
-const SITE = 'https://github.com/b4ytimur/ittracks';
+const SITE = 'https://github.com/ittracks/ittracks';
 
 /**
  * Where the download command (and `make mcp`) puts the script, when this server can know it: the
