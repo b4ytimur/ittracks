@@ -38,7 +38,7 @@ let habit: string;
 let engine: Engine;
 const files = memoryStore();
 const group = 'c'.repeat(32);
-const log = (device: string) => createSyncLog({ store: files, codec: plainCodec, group, device: device.repeat(32) });
+const log = createSyncLog({ store: files, codec: plainCodec, group });
 const read = new Set<string>();
 
 /** What goes out for what `edit` does. */
@@ -46,7 +46,7 @@ async function sent(edit: () => unknown): Promise<Omit<Change, 'hlc'>[]> {
 	await edit();
 	await engine.publish();
 	const out: Omit<Change, 'hlc'>[] = [];
-	for await (const s of log('b').pull(1, (_, seq) => read.has(String(seq)))) {
+	for await (const s of log.pull('b'.repeat(32), 1, (_, seq) => read.has(String(seq)))) {
 		if (s.kind === 'held') throw new Error(s.why);
 		read.add(String(s.seq));
 		out.push(...s.changes.map(({ hlc: _, ...c }) => c));
@@ -72,7 +72,7 @@ beforeAll(async () => {
 	const own = syncDb(sqlite);
 	const capture = createCapture(own, TABLES);
 	capture.install();
-	engine = createEngine({ db: own, capture, tables: TABLES, log: log('a'), accountId: me, schema: 1, clock: Date.now });
+	engine = createEngine({ db: own, capture, tables: TABLES, log, accountId: me, schema: 1, clock: Date.now });
 	begin(own, TABLES, { device: 'a'.repeat(32), group });
 });
 

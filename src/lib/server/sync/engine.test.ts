@@ -5,7 +5,7 @@ import { formatHlc } from '#lib/sync/hlc.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
 import { parseSegmentName } from '#lib/sync/names.ts';
-import { TUNING, type Change } from '#lib/sync/types.ts';
+import { TUNING, type BlobStore, type Change } from '#lib/sync/types.ts';
 import { deviceId, GROUP, HABITS, openReplica, SCHEMA, START, type Replica } from './sim/replica';
 import { registers } from './sim/look';
 
@@ -19,9 +19,9 @@ const nameOf = (r: Replica, id = HABITS[0]) => (r.sqlite.prepare('SELECT name FR
 /** A store with these changes in it, one file each, as another device would have sent them. */
 async function from(changes: Omit<Change, 'hlc'>[], schema = SCHEMA) {
 	const store = memoryStore();
-	const log = createSyncLog({ store, codec: plainCodec, group: GROUP, device: other });
+	const log = createSyncLog({ store, codec: plainCodec, group: GROUP });
 	for (const [i, c] of changes.entries()) {
-		const s = await log.seal(i + 1, schema, [{ hlc: at(i), ...c }]);
+		const s = await log.seal({ device: other, seq: i + 1 }, schema, [{ hlc: at(i), ...c }]);
 		await log.put(s.name, s.bytes);
 	}
 	return store;
@@ -42,6 +42,7 @@ describe('a file the engine cannot take', () => {
 		['a setting that is not one', { table: 'settings', op: 'upd', key: [], cells: { scheme: 'dark' } }],
 		['settings deleted', { table: 'settings', op: 'del', key: [] }],
 		['a day deleted', { table: 'occurrence', op: 'del', key: ['d'] }],
+		['an event deleted', { table: 'event', op: 'del', key: ['e'] }],
 		['a value the database refuses', rename(null)]
 	])('has %s: nothing of it is applied, and the next one is', async (_, bad) => {
 		const r = replica(0, await from([bad, rename('good')]));
@@ -66,6 +67,54 @@ describe('a file the engine cannot take', () => {
 		const r = replica(0, await from([rename('', { op: 'ins', key: ['older'], cells: { ...cells, ...groups, name: 'older', gone_since: 1 } })], SCHEMA - 1));
 		expect(await r.engine.pull()).toEqual({ applied: 1, held: [] });
 		expect(nameOf(r, 'older')).toBe('older');
+	});
+});
+
+describe('a database file', () => {
+	const files = async (store: BlobStore) => (await store.list('')).map((n) => parseSegmentName(n)!);
+	const call = (r: Replica, name: string, id = HABITS[0]) => r.sqlite.prepare('UPDATE habit SET name = ? WHERE id = ?').run(name, id);
+
+	it('put back from a backup gets back what it had sent since, and goes on under a new id', async () => {
+		const store = memoryStore();
+		const r = replica(0, store);
+		call(r, 'first');
+		await r.engine.publish();
+		const backup = r.image();
+		call(r, 'after the backup');
+		await r.engine.publish();
+
+		const again = replica(0, store, START + 1000, { image: backup });
+		call(again, 'on the old copy', HABITS[1]);
+		expect(await again.engine.pull()).toEqual({ applied: 1, held: [] });
+		expect(await again.engine.publish()).toBe(1);
+		expect([nameOf(again), nameOf(again, HABITS[1])]).toEqual(['after the backup', 'on the old copy']);
+		const [first, second, third] = (await files(store)).sort((a, b) => a.seq - b.seq || (a.device === deviceId(0) ? -1 : 1)).map((f) => [f.device === deviceId(0), f.seq]);
+		expect([first, second, third]).toEqual([[true, 1], [false, 1], [true, 2]]);
+	});
+	it('copied to a second computer: both go on, and each has what the other did', async () => {
+		const store = memoryStore();
+		const r = replica(0, store);
+		call(r, 'first');
+		await r.engine.publish();
+		const twin = replica(1, store, START, { image: r.image() });
+		call(r, 'here');
+		call(twin, 'there', HABITS[1]);
+		for (const x of [r, twin, r, twin]) await x.engine.publish().then(x.engine.pull);
+		for (const x of [r, twin]) expect([nameOf(x), nameOf(x, HABITS[1])]).toEqual(['here', 'there']);
+		// One of them kept the id, and no number was used twice.
+		const all = await files(store);
+		expect(new Set(all.map((f) => `${f.device} ${f.seq}`)).size).toBe(all.length);
+		expect(new Set(all.map((f) => f.device)).size).toBe(2);
+	});
+	it('that nobody copied keeps its id', async () => {
+		const store = memoryStore();
+		const r = replica(0, store);
+		for (const name of ['one', 'two']) {
+			call(r, name);
+			await r.engine.publish();
+			await r.engine.pull();
+		}
+		expect((await files(store)).map((f) => [f.device, f.seq])).toEqual([[deviceId(0), 1], [deviceId(0), 2]]);
 	});
 });
 

@@ -262,7 +262,10 @@ function draftDerived(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: 
 	const emptied = (s: Cells): Cells => ({ ...s, ...Object.fromEntries(cells.filter((c) => isFact(t, c)).map((c) => [c, null])) });
 	const seq: Cells[] = [];
 	states.forEach((s, i) => seq.push(s ?? (i === 0 ? rows.kept(r) : empties(r, h.steps[i - 1]) ? emptied(seq[i - 1]) : seq[i - 1])));
-	const [was, now] = [seq[0], seq.at(-1)!];
+	const [was, now] = [seq[0], { ...seq.at(-1)! }];
+	// Written anew as it was: a save of the same log. The plan is news only where a person changed it.
+	if (cells.every((c) => !isFact(t, c) || same(was[c], now[c])))
+		for (const c of cells) if (!isFact(t, c) && !h.steps.some((s, i) => !s.worked && !s.gone && !same(h.states[i]?.[c], h.states[i + 1]?.[c]))) now[c] = was[c] ?? null;
 
 	const ident = Object.fromEntries((t.spec.ident ?? []).map((c) => [c, h.last![c]]));
 	const there = h.states.findLast((s) => s !== null)!;

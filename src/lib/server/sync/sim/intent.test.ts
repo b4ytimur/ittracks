@@ -384,6 +384,10 @@ describe('what is not sent', () => {
 		on(a, { k: 'resave', h: 0 });
 		expect(await a.engine.publish()).toBe(0);
 	});
+	it('is the plan of a day whose log was saved as it was, where this device plans it otherwise by now', async () => {
+		on(a, { k: 'judge', h: 0, d: 0, how: { picks: '{"slot":"judged"}' } }, { k: 'resave', h: 0 });
+		expect(await a.engine.publish()).toBe(0);
+	});
 	it('is a day that was only worked out', async () => {
 		on(a, { k: 'look', h: 1, d: 1 });
 		expect(await a.engine.publish()).toBe(0);

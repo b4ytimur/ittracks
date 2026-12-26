@@ -127,10 +127,12 @@ export interface Held {
 /** The files of a group, over any store. Knows names and formats, never the database. */
 export interface SyncLog {
 	/** Makes a segment's name and bytes. Sealed once per seq: sealing again would give other bytes. */
-	seal(seq: number, schema: number, changes: Change[]): Promise<{ name: string; hash8: string; bytes: Uint8Array }>;
+	seal(by: { device: string; seq: number }, schema: number, changes: Change[]): Promise<{ name: string; hash8: string; bytes: Uint8Array }>;
 	put(name: string, bytes: Uint8Array): Promise<void>;
-	/** Every segment of the other devices that `applied` doesn't know, by device and seq. A held one never holds up another. */
-	pull(schema: number, applied: (device: string, seq: number, hash8: string) => boolean): AsyncIterable<Segment | Held>;
+	/** The segments there are under one device's id, whether they can be read or not. */
+	of(device: string): Promise<{ device: string; seq: number; hash8: string }[]>;
+	/** Every segment of devices other than `self` that `applied` doesn't know, by device and seq. A held one never holds up another. */
+	pull(self: string, schema: number, applied: (device: string, seq: number, hash8: string) => boolean): AsyncIterable<Segment | Held>;
 }
 
 export interface SyncTuning {

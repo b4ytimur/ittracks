@@ -23,6 +23,8 @@ export interface PullReport {
 const readSelf = (db: SyncDb) => JSON.parse(db.all<{ value: string }>("SELECT value FROM sync_meta WHERE key = 'self'")[0].value) as Self;
 const saveSelf = (db: SyncDb, self: Self) => db.run("INSERT INTO sync_meta (key, value) VALUES ('self', ?) ON CONFLICT DO UPDATE SET value = excluded.value", [JSON.stringify(self)]);
 
+const newDevice = () => crypto.randomUUID().replaceAll('-', '');
+
 /** Gives an installed database its device id and starts recording. What it already holds is where every member starts from. */
 export function begin(db: SyncDb, tables: Tables, who: { device: string; group: string }) {
 	db.transaction(() => {
@@ -47,6 +49,8 @@ export interface EngineParts {
 	derive?: Deriver;
 	/** Ids for rows that have none of their own to share. */
 	newId?: () => string;
+	/** An id for this device: 32 hex digits. */
+	newDevice?: () => string;
 	tuning?: SyncTuning;
 }
 
@@ -54,6 +58,18 @@ export function createEngine(p: EngineParts) {
 	const { db, capture, tables, log, schema } = p;
 	const tuning = p.tuning ?? TUNING;
 	const makeRows = () => createRows(db, tables, p.accountId, p.newId ?? (() => crypto.randomUUID()));
+
+	/**
+	 * A file under this device's id that it didn't write: this database is a copy of another that is still in use,
+	 * or an older one that was put back. It goes on under a new id, so the two never number their files alike, and
+	 * reads the files of the old one like any other device's: nothing that was sent is lost to it. What it had
+	 * stamped by then keeps its clocks, since a copy that sends the same change says the same.
+	 */
+	async function ownId() {
+		const { device } = readSelf(db);
+		if ((await log.of(device)).every((f) => isApplied(f.device, f.seq, f.hash8))) return;
+		db.transaction(() => saveSelf(db, { ...readSelf(db), device: (p.newDevice ?? newDevice)(), lastSeq: 0 }));
+	}
 
 	/** Stamps what was recorded, inside an uncaptured transaction. */
 	function stampInto(rows: Rows, self: Self): Change[] {
@@ -115,6 +131,7 @@ export function createEngine(p: EngineParts) {
 
 	async function publish(): Promise<number> {
 		await flush();
+		await ownId();
 		capture.uncaptured(() => {
 			const self = readSelf(db);
 			const rows = makeRows();
@@ -123,15 +140,15 @@ export function createEngine(p: EngineParts) {
 		});
 		let sent = 0;
 		for (let batch = next(); batch.changes.length; batch = next()) {
-			const seq = readSelf(db).lastSeq + 1;
-			const sealed = await log.seal(seq, schema, batch.changes);
+			const { device, lastSeq } = readSelf(db);
+			const seq = lastSeq + 1;
+			const sealed = await log.seal({ device, seq }, schema, batch.changes);
 			// From here the segment exists: if putting it fails, the same bytes go out next time.
 			db.transaction(() => {
 				db.run('INSERT INTO sync_outbox (seq, name, bytes) VALUES (?, ?, ?)', [seq, sealed.name, sealed.bytes]);
 				db.run('DELETE FROM sync_ready WHERE n <= ?', [batch.through]);
-				const self = readSelf(db);
-				markApplied(self.device, seq, sealed.hash8);
-				saveSelf(db, { ...self, lastSeq: seq });
+				markApplied(device, seq, sealed.hash8);
+				saveSelf(db, { ...readSelf(db), lastSeq: seq });
 			});
 			await flush();
 			sent += batch.changes.length;
@@ -159,7 +176,8 @@ export function createEngine(p: EngineParts) {
 
 	async function pull(): Promise<PullReport> {
 		const report: PullReport = { applied: 0, held: [] };
-		for await (const s of log.pull(schema, isApplied)) {
+		await ownId();
+		for await (const s of log.pull(readSelf(db).device, schema, isApplied)) {
 			if (s.kind === 'held') {
 				report.held.push(s);
 				continue;

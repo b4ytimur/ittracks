@@ -1,14 +1,18 @@
 // Simulated devices that share a folder, and one time that passes for all of them.
 import { TUNING } from '#lib/sync/types.ts';
 import { folderSim } from './folder-sim';
-import { Crash, openReplica, START, type CrashPoint, type Replica } from './replica';
+import { Crash, deviceId, openReplica, START, type CrashPoint, type Replica } from './replica';
 
 const DAY = 24 * 3_600_000;
 
 export function openGroup(size: number) {
 	const folder = folderSim(size);
-	const devices = Array.from({ length: size }, (_, i) => openReplica(i, folder.store(i)));
+	/** Ids for databases that find out they are copies. */
+	let ids = 0;
+	const newDevice = () => deviceId(1000 + ids++);
+	const devices = Array.from({ length: size }, (_, i) => openReplica(i, folder.store(i), START, { newDevice }));
 	const skews = devices.map(() => 0);
+	const backups: Buffer[] = devices.map((r) => r.image());
 	let now = START;
 	const turnClocks = () => devices.forEach((r, i) => r.setClock(now + (skews[i] ?? 0)));
 	const group = {
@@ -30,6 +34,22 @@ export function openGroup(size: number) {
 				if (!(e instanceof Crash)) throw e;
 			});
 			r.restart();
+		},
+		/** Keeps a copy of a device's database file. */
+		backUp: (r: Replica) => void (backups[r.i] = r.image()),
+		/** Puts the copy back in place of the database, as if the disk had gone. */
+		putBack(r: Replica): Replica {
+			r.close();
+			return (devices[r.i] = openReplica(r.i, folder.store(r.i), now + skews[r.i], { newDevice, image: backups[r.i] }));
+		},
+		/** A second device from a copy of the first one's disk. Both go on. */
+		clone(r: Replica): Replica {
+			const i = folder.copy(r.i);
+			const twin = openReplica(i, folder.store(i), now + skews[r.i], { newDevice, image: r.image() });
+			devices.push(twin);
+			skews.push(skews[r.i]);
+			backups.push(r.image());
+			return twin;
 		},
 		/** Everyone sends and gets everything, once. Resolves to whether anything moved. */
 		async round(): Promise<boolean> {

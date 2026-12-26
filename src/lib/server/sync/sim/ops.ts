@@ -42,6 +42,8 @@ export type Op = At &
 		| { k: 'sweep' }
 		| { k: 'publish' | 'pull' }
 		| { k: 'crash'; during: 'publish' | 'pull'; at: CrashPoint }
+		/** The database file: copied, an older copy put back, or a second device started from one while the first goes on. */
+		| { k: 'backUp' | 'fromBackup' | 'clone' }
 		| { k: 'deliver'; n: number; how: 'here' | 'evicted' | 'cut' }
 		| { k: 'evict'; n: number }
 		| { k: 'tick'; ms: number }
@@ -74,6 +76,8 @@ const kinds = [
 	[8, fc.record({ k: fc.constant('publish' as const) })],
 	[8, fc.record({ k: fc.constant('pull' as const) })],
 	[3, fc.record({ k: fc.constant('crash' as const), during: fc.constantFrom('publish' as const, 'pull' as const), at: fc.oneof(fc.nat({ max: 30 }), fc.constantFrom('before file' as const, 'after file' as const)) })],
+	[2, fc.record({ k: fc.constant('backUp' as const) })],
+	[1, fc.record({ k: fc.constantFrom('fromBackup' as const, 'clone' as const) })],
 	[12, fc.record({ k: fc.constant('deliver' as const), n: fc.nat({ max: 40 }), how: fc.constantFrom('here' as const, 'here' as const, 'here' as const, 'evicted' as const, 'cut' as const) })],
 	[1, fc.record({ k: fc.constant('evict' as const), n: small })],
 	[3, fc.record({ k: fc.constant('tick' as const), ms: fc.constantFrom(1, 1000, HOUR, 24 * HOUR) })],
@@ -101,7 +105,8 @@ const trash = [
 export const anOp = (devices: number, tables: string[], places: number[]): fc.Arbitrary<Op> =>
 	fc
 		.tuple(
-			fc.nat({ max: devices - 1 }),
+			// One more than there are at first: a copy of one, once there is one.
+			fc.nat({ max: devices }),
 			fc.oneof(...[...kinds, ...trash, ...(tables.length ? onTables(tables) : []), ...(places.length ? settings(places) : [])].map(([weight, arbitrary]) => ({ weight, arbitrary: arbitrary as fc.Arbitrary<Omit<Op, 'r'>> })))
 		)
 		.map(([r, op]) => ({ r, ...op }) as Op);
