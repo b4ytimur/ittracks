@@ -150,7 +150,7 @@ export function keepBand(account: string) {
 		subject: k.subject,
 		under: k.under,
 		replay: k.replay,
-		undo: replayUndo(k.replay),
+		...(k.replay.length ? { undo: replayUndo(k.replay) } : {}),
 		...(k.also ? { also: { label: k.also.label, run: replayUndo(k.also.replay), replay: k.also.replay } } : {}),
 		from: null
 	}));

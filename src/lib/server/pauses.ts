@@ -11,10 +11,12 @@ export type PauseRow = typeof pause.$inferSelect;
 
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
-/** Add a pause (habitId null: a vacation). A pause over past days takes back the misses counted for them. */
-export function addPause(accountId: string, habitId: string | null, start: string, end: string, note: string | null, today: string): { id: string } | { error: string } {
+/** Add a pause (habitId null: a vacation). A pause over past days takes back the misses counted for them.
+ *  `back`: the id a removed one had, taken again when it is free, so whatever points at it still finds it. */
+export function addPause(accountId: string, habitId: string | null, start: string, end: string, note: string | null, today: string, back?: string): { id: string } | { error: string } {
 	if (!isDate(start) || !isDate(end) || end < start) return { error: 'Pick a start and an end date, the end not before the start.' };
-	const id = randomUUID();
+	const free = !!back && !db.select({ id: pause.id }).from(pause).where(eq(pause.id, back)).get();
+	const id = free ? back : randomUUID();
 	db.insert(pause).values({ id, accountId, habitId, start, end, note: note?.slice(0, 120) || null }).run();
 	repaused(accountId, habitId, start, end, today);
 	return { id };

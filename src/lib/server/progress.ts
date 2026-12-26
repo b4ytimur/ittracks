@@ -6,13 +6,14 @@ import { db } from './db';
 import { entry, habit, metric, occurrence, slot, task, type SlotGoals } from './db/schema';
 import { getUnits } from './settings';
 import { positionsFor } from './positions';
-import { slotOfPath } from '#lib/engine/parts.ts';
-import { placesAt } from '#lib/engine/levels.ts';
+import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
+import { isTick } from '#lib/engine/groups.ts';
+import { meetsLevel, ownsLevel, placesAt, type PlaceLog } from '#lib/engine/levels.ts';
 import { amountTarget, easierThan, timeField, isPartial, loggedValue, meets, progressOf, verdict, type Progress, type ProgressMetric, type ProgressSlot, type Verdict } from '#lib/engine/progress.ts';
 import { defaultStep } from '#lib/task-types.ts';
 import { STARTER, TIME_BASE, effectiveUnit, type UnitTable } from '#lib/units.ts';
 import { activeOptions, type ChoiceOption } from '#lib/options.ts';
-import { partsOf, withParts, type Parts } from '#lib/parts.ts';
+import { SPLIT, partsOf, withParts, type Parts } from '#lib/parts.ts';
 import type { Level } from '#lib/engine/streak.ts';
 
 interface OccRow {
@@ -172,42 +173,122 @@ export function verdictsFor(ids: string[]): Map<string, Verdict> {
 	return out;
 }
 
+/** What each place of these logs holds (engine/levels.ts), by Occurrence: its Tasks' numbers, its sets and its ticks. */
+function placeLogs(occs: OccRow[]): Map<string, { places: Position[]; at: (p: { path: string }) => PlaceLog; logged: boolean }> {
+	const positions = positionsFor(occs);
+	const taskIds = [...new Set([...positions.values()].flat().map((p) => p.taskId))];
+	const fields = new Map<string, { id: string; type: string; repeats: boolean; better: string | null }[]>();
+	const entries = new Map<string, { taskId: string; path: string | null; values: Record<string, unknown> }[]>();
+	for (let i = 0; i < taskIds.length; i += 900)
+		for (const m of db
+			.select({ id: metric.id, taskId: metric.taskId, type: metric.type, repeats: metric.repeats, better: metric.better })
+			.from(metric)
+			.where(and(inArray(metric.taskId, taskIds.slice(i, i + 900)), eq(metric.archived, false)))
+			.all())
+			fields.set(m.taskId, [...(fields.get(m.taskId) ?? []), m]);
+	const ids = occs.map((o) => o.id);
+	for (let i = 0; i < ids.length; i += 900)
+		for (const e of db
+			.select({ occurrenceId: entry.occurrenceId, taskId: entry.taskId, path: entry.path, values: entry.values })
+			.from(entry)
+			.where(inArray(entry.occurrenceId, ids.slice(i, i + 900)))
+			.orderBy(asc(entry.sortOrder))
+			.all())
+			entries.set(e.occurrenceId, [...(entries.get(e.occurrenceId) ?? []), e]);
+	return new Map(
+		occs.map((o) => {
+			const places = positions.get(o.id) ?? [];
+			const mine = entries.get(o.id) ?? [];
+			const { at, orphans } = place(places, mine);
+			const byPath = new Map(
+				places.map((p): [string, PlaceLog] => {
+					const here = (at.get(p.path) ?? []).map((e) => e.values);
+					const own = fields.get(p.taskId) ?? [];
+					return [
+						p.path,
+						{
+							fields: own.filter((m) => m.type === 'number' || m.type === 'count' || m.type === 'duration').map((m) => ({ id: m.id, repeats: m.repeats, less: m.better === 'less' })),
+							rows: here.filter((v) => v._summary !== true && !isTick(v)),
+							once: here.find((v) => v._summary === true) ?? {},
+							other: orphans.filter((e) => e.path === p.path && e.values._summary !== true).length,
+							tickOnly: !p.kids && !own.length,
+							ticked: here.length > 0
+						}
+					];
+				})
+			);
+			return [o.id, { places, at: (p: { path: string }) => byPath.get(p.path)!, logged: mine.length > 0 }];
+		})
+	);
+}
+
 /**
- * The level a log's one number reached, for a habit with Levels: Stretch when it reaches the Stretch number, Target
- * at the Target, Minimum at the Minimum. Undefined when that can't be told from the values (no single number with a
- * target, no level numbers, or short of every one), so the level picked stays. Where less is better, each level is a
- * most.
+ * The level a log reached, for a habit with Levels: the highest one whose numbers, sets and ticks it holds all of
+ * (engine/levels.ts), whatever level was picked. Undefined when that can't be told from what is logged (nothing logged,
+ * short of every level, or the level picked is only a name here, with nothing of its own to reach), so the level picked
+ * stays; a Stretch that wasn't reached is never one. Where less is better, each level is a most.
  */
 export function levelReached(occurrenceId: string): Level | undefined {
 	const o = db.select(occCols).from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!o) return undefined;
 	const levels = db.select({ levels: habit.levels }).from(habit).where(eq(habit.id, o.habitId)).get()?.levels;
 	if (!levels?.enabled) return undefined;
-	const mine = db.select({ taskId: entry.taskId, path: entry.path, values: entry.values }).from(entry).where(eq(entry.occurrenceId, o.id)).orderBy(asc(entry.sortOrder)).all();
-	if (!mine.length) return undefined;
-	const at = (lv: Level | null) => progressOf(slotsFor([o], () => lv).get(o.id) ?? [], mine, 'due');
+	const { places, at, logged } = placeLogs([o]).get(o.id)!;
+	if (!logged) return undefined;
+	const own = { minimum: ownsLevel(places, 'minimum'), stretch: ownsLevel(places, 'stretch') };
+	if (!own.minimum && !own.stretch) return undefined;
+	if ((o.level === 'minimum' || o.level === 'stretch') && !own[o.level]) return undefined;
+	const one = amountLevels(o);
+	if (one) {
+		// A Minimum or Stretch that isn't easier or harder than the Target is no level of its own.
+		own.minimum &&= one.minimum;
+		own.stretch &&= one.stretch;
+		if (!own.minimum && !own.stretch) return undefined;
+	}
+	if (own.stretch && meetsLevel(places, 'stretch', at)) return 'stretch';
+	if (meetsLevel(places, null, at)) return 'target';
+	if (own.minimum && meetsLevel(places, 'minimum', at)) return 'minimum';
+	return o.level === 'stretch' ? 'target' : undefined;
+}
+
+/** For a log with one number to reach: whether its Minimum asks less than its Target, and its Stretch more. Null for any other log. */
+function amountLevels(o: OccRow): { minimum: boolean; stretch: boolean } | null {
+	const at = (lv: Level | null) => amountTarget(slotsFor([o], () => lv).get(o.id) ?? []);
 	const t = at(null);
-	if (t?.kind !== 'amount') return undefined;
-	const s = at('stretch');
-	const m = at('minimum');
-	const stretch = s?.kind === 'amount' && easierThan(t.target, s.target, t.less) ? s : null;
-	const minimum = m?.kind === 'amount' && easierThan(m.target, t.target, t.less) ? m : null;
-	if (!stretch && !minimum) return undefined;
-	if (stretch && !isPartial(stretch)) return 'stretch';
-	if (!isPartial(t)) return 'target';
-	if (minimum && !isPartial(minimum)) return 'minimum';
-	return undefined;
+	if (!t) return null;
+	const less = t.metric.better === 'less';
+	const [m, s] = [at('minimum'), at('stretch')];
+	return { minimum: !!m && easierThan(m.target, t.target, less), stretch: !!s && easierThan(t.target, s.target, less) };
+}
+
+/** Of these done logs, the ones that hold values but not all their Target asks for (a day short of its plan). */
+export function shortOfTarget(ids: string[]): Set<string> {
+	const occs: OccRow[] = [];
+	for (let i = 0; i < ids.length; i += 900) occs.push(...db.select(occCols).from(occurrence).where(inArray(occurrence.id, ids.slice(i, i + 900))).all());
+	const out = new Set<string>();
+	for (const [id, l] of placeLogs(occs)) if (l.logged && !meetsLevel(l.places, null, l.at)) out.add(id);
+	return out;
+}
+
+/** Keep the level a done log reached (levelReached) with it, after its values changed. */
+export function keepLevel(occurrenceId: string) {
+	const lv = levelReached(occurrenceId);
+	if (lv !== undefined) db.update(occurrence).set({ level: lv === 'target' ? null : lv }).where(eq(occurrence.id, occurrenceId)).run();
 }
 
 /**
  * A log was finished (Finish, Done, Same as last): it is done when it counts under its
- * habit's rule. One that falls short stays open today, and is missed on a day that is over.
- * Its values stay either way. Returns the status it ends with.
+ * habit's rule, at the level its values reached. One that falls short stays open today, and is
+ * missed on a day that is over. Its values stay either way. Returns the status it ends with.
  */
 export function finishAs(occurrenceId: string, today: string): 'done' | 'due' | 'missed' | 'skipped' {
 	const o = db.select({ status: occurrence.status, date: occurrence.date }).from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!o) return 'due';
-	if (o.status !== 'done' || verdictsFor([occurrenceId]).get(occurrenceId) !== 'short') return o.status;
+	if (o.status !== 'done') return o.status;
+	if (verdictsFor([occurrenceId]).get(occurrenceId) !== 'short') {
+		keepLevel(occurrenceId);
+		return o.status;
+	}
 	const status = o.date < today ? ('missed' as const) : ('due' as const);
 	db.update(occurrence).set({ status, finishedAt: null }).where(eq(occurrence.id, occurrenceId)).run();
 	return status;
@@ -251,11 +332,13 @@ export function stepsOf(metricIds: string[], q: Pick<typeof db, 'select'> = db):
 
 /**
  * Put `value` in a log's once-per-log field (`at`, the log's one Task) and judge the log by it, for +1 and the focus
- * timer. With a `target` (the one number the log counts toward), reaching it finishes the log, and dropping below it on
- * a log that was finished puts it back to due when `reopen` (a step taken back). Where less is better the day stays open
- * (it is judged when it ends), and going over the most puts a finished log back to due. With no target the value only
- * adds up. On a day that is over (before `today`) there is nothing left to wait for: the log is judged by the habit's
- * rule at once, done when it counts and missed when it falls short, as Finish does. Other saved values are kept.
+ * timer. With a `target` (the one number the log counts toward), reaching it finishes the log, and dropping below `keeps`
+ * (the target, or the Minimum of a log finished at its Minimum) on a log that was finished puts it back to due when
+ * `back` (a step taken back). Where less is better the day stays open (it is judged when it ends), and going over the
+ * most puts a finished log back to due. With no target the value only adds up. On a day that is over (before `today`)
+ * there is nothing left to wait for: the log is judged by the habit's rule at once, done when it counts and missed when
+ * it falls short, as Finish does. Other saved values are kept, a done log keeps the level its number reached, and a step
+ * back to 0 takes the value away again, so nothing is left that nobody logged. Whether the log is done now.
  */
 function putLogged(
 	o: typeof occurrence.$inferSelect,
@@ -264,31 +347,44 @@ function putLogged(
 	value: number,
 	target: number | null,
 	mine: (typeof entry.$inferSelect)[],
-	reopen: boolean,
+	back: boolean,
 	today?: string,
-	more?: (values: Record<string, unknown>) => Record<string, unknown>
+	more?: (values: Record<string, unknown>) => Record<string, unknown>,
+	keeps: number | null = target
 ): boolean {
 	const less = m.better === 'less';
 	const ended = !!today && o.date < today;
-	const met = target !== null && meets(value, target, less);
-	const done = target === null ? o.status === 'done' : less ? o.status === 'done' && met : met;
+	const stays = o.status === 'done' && (keeps === null || meets(value, keeps, less) || !(back || less));
+	const done = stays || (target !== null && !less && meets(value, target, less));
 	db.transaction((tx) => {
 		const summary = mine.find((e) => e.taskId === at.taskId && e.values._summary);
 		const values = { ...(summary?.values ?? { _summary: true }), [m.id]: value };
 		const next = more ? more(values) : values;
-		if (summary) tx.update(entry).set({ values: next, path: at.path }).where(eq(entry.id, summary.id)).run();
-		else tx.insert(entry).values({ id: randomUUID(), occurrenceId: o.id, taskId: at.taskId, path: at.path, values: next, sortOrder: mine.length }).run();
-		if (ended || target === null) return;
+		const only = back && value === 0 && !less && Object.entries(next).every(([k, v]) => k === '_summary' || k === m.id || k === SPLIT || v === null || v === undefined || v === '');
+		if (summary && only) tx.delete(entry).where(eq(entry.id, summary.id)).run();
+		else if (summary) tx.update(entry).set({ values: next, path: at.path }).where(eq(entry.id, summary.id)).run();
+		else if (!only) tx.insert(entry).values({ id: randomUUID(), occurrenceId: o.id, taskId: at.taskId, path: at.path, values: next, sortOrder: mine.length }).run();
+		if (ended) return;
 		if (done && o.status !== 'done') tx.update(occurrence).set({ status: 'done', finishedAt: new Date() }).where(eq(occurrence.id, o.id)).run();
-		if (!done && o.status === 'done' && (reopen || less)) tx.update(occurrence).set({ status: 'due', finishedAt: null }).where(eq(occurrence.id, o.id)).run();
+		if (!done && o.status === 'done') tx.update(occurrence).set({ status: 'due', finishedAt: null }).where(eq(occurrence.id, o.id)).run();
 	});
-	if (!ended) return done;
-	// Skipped days (a pause) stay skipped unless the log now counts.
-	const counts = verdictsFor([o.id]).get(o.id) !== 'short';
+	if (!ended) {
+		if (done) keepLevel(o.id);
+		return done;
+	}
+	// Skipped days (a pause) stay skipped unless the log now counts. Nothing left in it is a day nobody logged.
+	const counts = !!db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, o.id)).get() && verdictsFor([o.id]).get(o.id) !== 'short';
 	if (counts && o.status !== 'done') db.update(occurrence).set({ status: 'done', finishedAt: o.finishedAt ?? new Date() }).where(eq(occurrence.id, o.id)).run();
 	if (!counts && (o.status === 'done' || o.status === 'due')) db.update(occurrence).set({ status: 'missed', finishedAt: null }).where(eq(occurrence.id, o.id)).run();
+	if (counts) keepLevel(o.id);
 	return counts;
 }
+
+/** The level a log's number counts toward: the one picked while it is open; a finished one is measured by its Target. */
+const towards = (o: OccRow): Level | null => (o.status === 'due' ? o.level : null);
+/** What a finished log must still hold to stay finished: its Target, or its Minimum when it was finished at that. */
+const keepsAt = (o: OccRow, target: number | null): number | null =>
+	o.status === 'done' && o.level === 'minimum' ? (amountTarget(slotsFor([o], () => 'minimum').get(o.id) ?? [])?.target ?? target) : target;
 
 const entriesOf = (occurrenceId: string) => db.select().from(entry).where(eq(entry.occurrenceId, occurrenceId)).orderBy(asc(entry.sortOrder)).all();
 const accountOf = (o: { habitId: string }) => db.select({ a: habit.accountId }).from(habit).where(eq(habit.id, o.habitId)).get()!.a;
@@ -304,7 +400,7 @@ export function plusOne(
 ): { value: number; target: number; unit: string; done: boolean; less: boolean } | null {
 	const o = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!o) return null;
-	const slots = slotsFor([o]).get(o.id) ?? [];
+	const slots = slotsFor([o], towards).get(o.id) ?? [];
 	const amount = amountTarget(slots);
 	if (!amount) return null;
 	const m = amount.metric;
@@ -312,7 +408,7 @@ export function plusOne(
 	const before = loggedValue(mine, amount.slot.taskId, m.id);
 	const step = plusStep(m, getUnits(accountOf(o)));
 	const value = Math.max(0, Math.round((before + by * step) * 1000) / 1000);
-	const done = putLogged(o, amount.slot, m, value, amount.target, mine, by < 0, today);
+	const done = putLogged(o, amount.slot, m, value, amount.target, mine, by < 0, today, undefined, keepsAt(o, amount.target));
 	const unit = m.unit || (m.type === 'duration' ? 'min' : m.name.toLowerCase());
 	return { value, target: amount.target, unit, done, less: m.better === 'less' };
 }
@@ -372,7 +468,7 @@ function partsAt(choices: ChoiceRow[], taskId: string, summary: Record<string, u
 
 /** The time field of a log whose unit is a time, or null: minutes convert into it. */
 function timedField(o: OccRow & { habitId: string }, units: UnitTable) {
-	const t = timeField(slotsFor([o]).get(o.id) ?? []);
+	const t = timeField(slotsFor([o], towards).get(o.id) ?? []);
 	if (!t) return null;
 	const unit = effectiveUnit(t.metric);
 	return units.convertible(TIME_BASE, unit) ? { ...t, unit } : null;
@@ -399,7 +495,7 @@ export function addMinutes(occurrenceId: string, minutes: number, today?: string
 	const add = field && split ? Object.fromEntries(Object.entries(split).filter(([id, n]) => at.options.some((x) => x.id === id) && Number.isFinite(n)).map(([id, n]) => [id, units.convert(n, TIME_BASE, t.unit)])) : {};
 	const order = field ? (field.choices ?? []).map((c) => c.id) : [];
 	const more = field && Object.keys(add).length ? (v: Record<string, unknown>) => withParts(v, field.id, add, order) : undefined;
-	const done = putLogged(o, t.slot, t.metric, value, t.target, mine, minutes < 0, today, more);
+	const done = putLogged(o, t.slot, t.metric, value, t.target, mine, minutes < 0, today, more, keepsAt(o, t.target));
 	const summary = entriesOf(o.id).find((e) => e.taskId === t.slot.taskId && e.values._summary)?.values;
 	return {
 		value,
@@ -420,7 +516,7 @@ export function timedFor(occs: OccRow[], accountId: string): Map<string, Timed> 
 	const out = new Map<string, Timed>();
 	if (!occs.length) return out;
 	const units = getUnits(accountId);
-	const slots = slotsFor(occs);
+	const slots = slotsFor(occs, towards);
 	const entries = db
 		.select({ occurrenceId: entry.occurrenceId, taskId: entry.taskId, values: entry.values })
 		.from(entry)

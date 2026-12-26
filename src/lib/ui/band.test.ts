@@ -93,22 +93,22 @@ describe('the band is kept for the account across a reload', () => {
 		(globalThis as { document?: unknown }).document = doc;
 		band.entries = [];
 	});
-	it('brings back an Undo that is steps, and leaves one that is only a function', async () => {
+	it('brings back an Undo that is steps, and only the line of one that is a function', async () => {
 		const store = new Map<string, string>();
 		(globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
 		keepBand('acct-1');
 		showToast('Renamed to “Walk”.', undoWith('/habits?/rename', { id: 'h1', name: 'Run' }));
 		showToast('Moved a card.', () => true);
 		const saved = JSON.parse(store.get('ittracks:band:acct-1')!);
-		expect(saved.map((k: { text: string }) => k.text)).toEqual(['Renamed to “Walk”.']);
+		// The newest line stands, so its Undo is never mistaken for the one before it.
+		expect(saved.map((k: { text: string }) => k.text)).toEqual(['Moved a card.', 'Renamed to “Walk”.']);
 		// A reload: the page starts with an empty band and reads it back.
 		band.entries = [];
 		keepBand('acct-2');
 		expect(band.entries).toEqual([]);
 		keepBand('acct-1');
-		expect(band.entries.map((e) => e.text)).toEqual(['Renamed to “Walk”.']);
-		expect(band.entries[0].replay).toEqual([{ action: '/habits?/rename', fields: { id: 'h1', name: 'Run' } }]);
-		expect(typeof band.entries[0].undo).toBe('function');
+		expect(band.entries.map((e) => [e.text, typeof e.undo])).toEqual([['Moved a card.', 'undefined'], ['Renamed to “Walk”.', 'function']]);
+		expect(band.entries[1].replay).toEqual([{ action: '/habits?/rename', fields: { id: 'h1', name: 'Run' } }]);
 	});
 });
 

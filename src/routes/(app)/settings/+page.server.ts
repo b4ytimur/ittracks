@@ -179,10 +179,10 @@ async function fileFrom(request: Request): Promise<{ raw: unknown; form: FormDat
 }
 
 export const actions: Actions = lockActions({
-	/** A vacation pauses every habit for a date range. */
+	/** A vacation pauses every habit for a date range. The Undo of a removed one sends the `id` it had, so earlier Undos still find it. */
 	vacation: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const r = addPause(locals.account!.id, null, String(f.get('start') ?? ''), String(f.get('end') ?? ''), String(f.get('note') ?? ''), userToday(locals.account!.id, cookies.get('tz')));
+		const r = addPause(locals.account!.id, null, String(f.get('start') ?? ''), String(f.get('end') ?? ''), String(f.get('note') ?? ''), userToday(locals.account!.id, cookies.get('tz')), String(f.get('id') ?? '') || undefined);
 		return 'error' in r ? fail(400, r) : r;
 	},
 	/** A vacation's dates or note, changed where it stands. Its Undo sends what it was. */
