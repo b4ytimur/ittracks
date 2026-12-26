@@ -59,6 +59,7 @@ async function play(size: number, ops: Op[], old: boolean[] = [], between: (devi
 				hands.push({ deleted: null, made: 0 });
 				for (const s of [speaks, spoke]) s.push(new Set(speaks[op.r]));
 			} else if (op.k === 'snapshot') await reach(r.snapshot());
+			else if (op.k === 'tidy') await group.tidy();
 			else if (op.k === 'newcomer') {
 				const made = devices.length > size ? null : await group.newcomer(r);
 				if (!made) continue;
@@ -134,9 +135,10 @@ describe('convergence', () => {
 		TIME
 	);
 	it(
-		`holds for ${MIXED} random histories over a server that is often out of reach`,
+		`holds for ${MIXED} random histories over a server that is often out of reach and removes old files`,
 		async () => {
-			const history = about.chain(([n, tables, places]) => fc.tuple(fc.constant(n), fc.array(anOp(n, withParents(tables), places), SIZE)));
+			const tidy = fc.oneof(fc.constant({ k: 'tidy' as const, r: 0 }), fc.nat({ max: 12 }).map((at) => ({ k: 'crash' as const, during: 'tidy' as const, at, r: 0 })), fc.constant({ k: 'tick' as const, ms: 1_000, r: 0 }));
+			const history = about.chain(([n, tables, places]) => fc.tuple(fc.constant(n), fc.array(fc.oneof({ weight: 6, arbitrary: anOp(n, withParents(tables), places) }, { weight: 1, arbitrary: tidy }), SIZE)));
 			await fc.assert(
 				fc.asyncProperty(history, ([n, ops]) => play(n, ops, [], serverSim)),
 				{ ...HOW, numRuns: MIXED }

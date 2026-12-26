@@ -28,12 +28,12 @@ describe('a device on the version before', () => {
 		newer.sqlite.exec(`UPDATE metric SET name = 'weight', quick = '[5]' WHERE id = '${METRIC}'`);
 		pause(newer);
 		set(newer, { scheme: 'dark', theme: 'forest' });
-		expect(await pass(newer, older)).toEqual({ applied: 1, held: [] });
+		expect(await pass(newer, older)).toMatchObject({ applied: 1, held: [] });
 		expect(get(older, 'SELECT name FROM metric WHERE id = ?', METRIC)).toEqual({ name: 'weight' });
 		expect(settings(older).scheme).toBe('dark');
 
 		older.update();
-		expect(await older.engine.pull()).toEqual({ applied: 0, held: [] });
+		expect(await older.engine.pull()).toMatchObject({ applied: 0, held: [] });
 		expect(metric(older)).toEqual({ name: 'weight', quick: '[5]' });
 		expect(get(older, "SELECT habit_id FROM pause WHERE id = 'away'")).toEqual({ habit_id: HABITS[0] });
 		expect(settings(older)).toMatchObject({ scheme: 'dark', theme: 'forest' });
@@ -78,7 +78,7 @@ describe('a device on the version before', () => {
 	it('makes rows that start on a newer one as they would there', async () => {
 		const [newer, older] = pair();
 		older.sqlite.prepare("INSERT INTO slip (id, habit_id, date, created_at) VALUES ('new', ?, '2026-12-01', 1)").run(HABITS[0]);
-		expect(await pass(older, newer)).toEqual({ applied: 1, held: [] });
+		expect(await pass(older, newer)).toMatchObject({ applied: 1, held: [] });
 		expect(get(newer, "SELECT count, feeling FROM slip WHERE id = 'new'")).toEqual({ count: 1, feeling: null });
 	});
 	it('ends up with the same row where both made it, and the older one made it last', async () => {

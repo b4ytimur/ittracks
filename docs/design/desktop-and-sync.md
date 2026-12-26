@@ -276,7 +276,8 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 **Snapshots** hold all one device shares, as a SQLite database of its own: the rows of every table that syncs with their clocks, and which files they come from. It is made only of what the manifest syncs, so no password, key or sign-in can be in it. A snapshot never merges into a database in use. A device takes it in place of what it shared until then, and an older one goes through the migrations first.
 - It holds nothing that hasn't been sent: with a change that is then lost with its device, a new device would have what nobody else ever gets.
 - A device that can't go on by itself (files it needs are gone) sends what it has, starts over from the latest snapshot under a new id, and gets its own old files back like any other device's.
-- A device deletes its own covered segments after `graceDays` (30), and only once another device lists the snapshot (`snapshotsListed`).
+- Old segments go once a snapshot holds them. On a server, which keeps the store and is there all the time, the server does it, `graceMs` (30 days) after they came in. A device that was away for longer starts over as above. In a folder nobody keeps the store: there each device deletes its own, and only once another device lists the snapshot (`snapshotsListed`).
+- A snapshot names the segments it is made of. That is how a device notices that something is gone it never got, and how one that starts from a snapshot knows that it is enough: whatever any snapshot has and it hasn't must still be there.
 - No frontier, tombstone GC, `retireDays`, retirement or rebase in v1. Tombstones are kept; from slice 5a the engine's tombstone purge drops old cell values and keeps keys and clocks. Remove is a synced forget row (`sync_device`) that only changes whom the trash sweep waits for; the removed device keeps syncing.
 
 **Bootstrap:** the latest snapshot that can be read whole, then every segment it doesn't have, then derive.
@@ -529,7 +530,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - Devices on two versions of the app (D8). The older one uses what it knows of a file and sets the rest aside in `sync_parked`; after its update it has the same data as the others and sends nothing again. Of a cell it doesn't know it still keeps when it was written, where any later write brings a row back. In the random histories one version lacks a table, columns and settings, and each device is updated at some point. What is sent as one value (a column group, a day's sets) can't change without raising `MIN_READER`, and a migration can't fill in what syncs; `manifest.test.ts` holds both.
 - The same histories with the whole app on every device (`app.test.ts`): people log, skip, plan, move, pause and open Today, and in the end every device must show the same Today and the same days, with the same Undo (P9). With one device, sync must change nothing at all.
 
-**Still to build.** Status files; Export v2 and field-patch saves; the histories over real folders.
+**Still to build.** Export v2 and field-patch saves; the histories over real folders. Status files wait for 3b: a server does without them.
 
 **Known differences.** Some of what the app does on one device depends on the order things happened in, or on whether Today was opened that day. With sync on, the data alone decides: a routine that ignores unlogged days has a day exactly where something in it was logged, a log that falls short on a day that was paused later is skipped rather than missed, and a day opened again by Undo goes when its plan has moved off it since.
 
@@ -597,6 +598,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - The list of files carries a tag, and a computer that names the tag it has gets the list only when it is another one. So looking for changes every 15 s costs a few hundred bytes while there are none, however long the group has been going.
 - A server's address is a store like a folder is (`StoreConfig`). The key is in `secrets.json` beside the database, never in it, so no backup or export holds one.
 - The random histories run over a server too, on a connection that loses, repeats and delays what is asked of it.
+- Old files go (`tidy` in `engine.ts`, once a day on the server, `keeps` in its config). Every tap is a file, some 15,000 a year, and each new one would have every computer fetch a list of all of them, 1 MB by then. Now there are those of the last 30 days, one snapshot, and at most 500 more. A computer that was away for longer sends what was done there, keeps a copy of its database, and starts over from the snapshot under a new id, by itself. In the random histories files go after a second, so devices start over all the time.
 - `src/lib/server/sync/hub.ts` is the server's side in the app. `POST /api/sync/v1/enroll` takes the server's username and password and a name for the computer, starts the group from what the server has if there is none, puts a fresh snapshot there, and answers with a key and the group. After five wrong passwords whoever tries next waits, from a second up to 15 minutes.
 - A computer's key (`device_key`) is its own table, not a kind of API key: it opens the sync files and nothing else, and an API key doesn't open those. It writes under the ids it was the first to use, so a database that finds out it is a copy goes on with the same key under its new id, and there is no call for swapping keys.
 - `joinServer` (`groups.ts`) is the computer's side: sign in, keep the key, join. When any of it fails nothing has changed and no key is kept.
@@ -754,7 +756,7 @@ Terms and code names used on this page, in alphabetical order.
 - **Codec:** the sealing step, `none` (hub over TLS) or `aead` (folder).
 - **Column group (`TableSpec.groups`):** columns that are written and read together, such as a habit's schedule, earlier schedules and start date. A change to any member logs the whole group as one cell, so per-column LWW never merges two edits into a history neither device wrote; of two concurrent edits to one group, one wins whole. Changing a group's members is a breaking migration.
 - **Column parking:** keeping cells of columns or tables this version lacks in `sync_parked` and replaying them after an update.
-- **Compaction:** writing a snapshot, then deleting the segments it covers once another device lists it.
+- **Compaction:** writing a snapshot, then deleting the segments it covers once the other devices have had time to fetch them (`tidy`).
 - **Compensating-write undo:** an undo that writes the inverse change as a new synced edit; deferred.
 - **Conflict copy:** a duplicate file a sync tool creates on a clash; never treated as data.
 - **Connect again:** see Leave.
@@ -817,7 +819,7 @@ Terms and code names used on this page, in alphabetical order.
 - **Fuses:** Electron build switches fixed in the binary: RunAsNode (`ELECTRON_RUN_AS_NODE`), NODE_OPTIONS, the inspect flags, asar integrity and cookie encryption.
 - **Gatekeeper:** macOS's check that blocks apps that are not notarized, at the first launch of a downloaded app.
 - **GDPR special-category data (Art. 9):** personal data that the EU's General Data Protection Regulation protects more strictly, such as health data; slips and cravings probably count (UNVERIFIED).
-- **`graceDays`:** how long (30 days) a device keeps its own segments after a snapshot covers them.
+- **`graceMs`:** how long (30 days) a segment stays in the store after it came in, also once a snapshot covers it.
 - **Group (sync group):** the set of devices sharing one sync directory and key. Not a habit group, which is a habit whose days come from the habits inside it.
 - **`group.json`:** the group's write-once file: KDF parameters, the data key wrapped by the passphrase and by the recovery key, `check` (which verifies an unwrapped key) and `replaces` (the group this one starts over from).
 - **`groups.ts`:** the module with the group operations (Create, Join, Leave, Start over, Remove); only the app's own cookie session can run them.

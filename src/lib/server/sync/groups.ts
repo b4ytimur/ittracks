@@ -4,12 +4,10 @@ import { createCapture } from '#lib/sync/capture.ts';
 import { begin, join } from '#lib/sync/engine.ts';
 import { serverAddress, signIn, signOut, SyncError, type Holds, type Server, type SignIn } from '#lib/sync/http-store.ts';
 import type { Held } from '#lib/sync/types.ts';
-import { keepBeforeRestore } from '../backups';
 import type { Conn } from '../db';
 import { dayNote, habit, task } from '../db/schema';
 import { secretsBeside } from '../secrets';
 import { keepUncounted, userToday } from '../today';
-import { putSnapshot, upgradeSnapshot } from './snapshot';
 import { checkAlone, configOf, hasLeft, memberOf, partsOf, saveConfig, setLeft, type SyncConfig } from './service';
 import { ownOf, type Own } from './own';
 import { syncDb } from './sync-db';
@@ -35,10 +33,10 @@ export type Keep = 'mine' | 'theirs';
 export const whichGoesOn = (mine: Holds, theirs: Holds, asked?: Keep): Keep | null => (nothing(mine) ? 'theirs' : nothing(theirs) ? 'mine' : (asked ?? null));
 
 /** Starts a group with what this database holds. Returns its id, which the others join by. */
-export function createGroup(conn: Conn, config: SyncConfig, schema: number): string {
+export function createGroup(conn: Conn, config: SyncConfig, schema: number, migrations: string): string {
 	checkFree(conn, config.account);
 	const group = newId();
-	const { db, capture, tables } = partsOf(conn, group, config, schema);
+	const { db, capture, tables } = partsOf(conn, group, config, schema, migrations);
 	db.transaction(() => {
 		keepUncounted(config.account, userToday(config.account));
 		capture.install();
@@ -54,13 +52,11 @@ export function createGroup(conn: Conn, config: SyncConfig, schema: number): str
  */
 export async function joinGroup(conn: Conn, config: SyncConfig, group: string, schema: number, migrations: string): Promise<'joined' | 'none' | Held['why']> {
 	checkFree(conn, config.account);
-	const parts = partsOf(conn, group, config, schema);
-	await keepBeforeRestore().catch((e) => {
-		throw new SyncError('no-copy', 0, e);
-	});
+	const { startOver, ...parts } = partsOf(conn, group, config, schema, migrations);
+	await startOver.before?.();
 	parts.capture.install();
 	const got = await join(parts, { device: newId(), group }, (bytes) => {
-		putSnapshot(conn.sqlite, parts.tables, config.account, bytes, (from) => upgradeSnapshot(from, migrations));
+		startOver.put(bytes);
 		saveConfig(conn, config);
 	});
 	if (got !== 'joined') parts.capture.uninstall();

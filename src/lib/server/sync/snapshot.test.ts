@@ -194,7 +194,7 @@ describe('a new device', () => {
 	});
 	it('does not start from a clock far ahead of its own', async () => {
 		const at = NOW + TUNING.maxFutureMs;
-		const keep = (ms: number) => p.log.putSnapshot({ device: 'a'.repeat(32), seq: 0 }, { schema: 1, hlcTo: formatHlc({ ms, ctr: 0 }, 'a'.repeat(32)), bytes: takeSnapshot(first, TABLES) });
+		const keep = (ms: number) => p.log.putSnapshot({ device: 'a'.repeat(32), seq: 0 }, { schema: 1, hlcTo: formatHlc({ ms, ctr: 0 }, 'a'.repeat(32)), bytes: takeSnapshot(first, TABLES), files: [] });
 		await keep(at + 1);
 		expect(await start(second, p, 'second')).toBe('future');
 		expect(names()).toEqual(['Its own']);

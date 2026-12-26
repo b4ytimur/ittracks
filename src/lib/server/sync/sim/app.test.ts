@@ -12,6 +12,7 @@ import { occurrence } from '../../db/schema';
 import { act, appOp, HISTORIES, open, soloOp, type AppOp } from './app-ops';
 import { MONDAY, openApp, type AppCopy } from './app-copy';
 import { folderSim } from './folder-sim';
+import { serverSim } from './server-sim';
 
 const RUNS = Number(process.env.SIM_RUNS ?? 20);
 /** The same histories every time, so a change never fails for one it has nothing to do with. */
@@ -59,9 +60,10 @@ function setup(a: AppCopy) {
 	return Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.map(({ settledThrough: _, ...row }) => JSON.stringify(row)).sort()]));
 }
 
-function openApps(size: number) {
+/** `server`: the first device keeps the files, and removes the old ones whenever a file would be under way. */
+function openApps(size: number, server = false) {
 	vi.setSystemTime(MONDAY);
-	const folder = folderSim(size);
+	const folder = (server ? serverSim : folderSim)(size);
 	const apps = Array.from({ length: size }, (_, i) => openApp(i, folder.store(i)));
 	/** Devices with Today open since the last thing done on them. */
 	const live = new Set<AppCopy>();
@@ -83,7 +85,7 @@ function openApps(size: number) {
 		const op = { ...planned, r: planned.r % apps.length };
 		pass(60_000);
 		if (op.k === 'pass') pass(op.hours * HOUR);
-		else if (op.k === 'deliver') folder.deliver(op.n);
+		else if (op.k === 'deliver') await (server ? apps[0].tidy() : folder.deliver(op.n));
 		else if (op.k === 'sync') await rest();
 		else if (op.k === 'newcomer') await newcomer(apps[op.r]);
 		else if (op.k === 'publish' || op.k === 'pull') await apps[op.r].engine[op.k]();
@@ -98,11 +100,11 @@ function openApps(size: number) {
 			if (i > 3 * apps.length) throw new Error('Never comes to rest');
 			moved = false;
 			for (const a of apps) moved = (await a.engine.publish()) > 0 || moved;
-			folder.heal();
+			await folder.heal();
 			for (const a of apps) {
-				const { applied, held } = await a.engine.pull();
-				expect(held).toEqual([]);
-				moved = applied > 0 || moved;
+				const { applied, held, startedOver, stuck } = await a.engine.pull();
+				expect([held, stuck]).toEqual([[], null]);
+				moved = applied > 0 || startedOver || moved;
 			}
 		}
 	};
@@ -124,6 +126,21 @@ describe('devices with the whole app', () => {
 		await fc.assert(
 			fc.asyncProperty(fc.array(appOp(size), { minLength: 5, maxLength: 40 }), async (ops) => {
 				const g = openApps(size);
+				try {
+					for (const op of ops) await g.step(op);
+					await g.agree();
+				} finally {
+					g.close();
+				}
+			}),
+			{ ...HOW, numRuns: RUNS }
+		);
+	});
+
+	it('show the same days where old files are removed and who was away starts over', async () => {
+		await fc.assert(
+			fc.asyncProperty(fc.array(fc.oneof({ weight: 5, arbitrary: appOp(3) }, { weight: 1, arbitrary: fc.constant<AppOp>({ r: 0, k: 'deliver', n: 0 }) }), { minLength: 5, maxLength: 40 }), async (ops) => {
+				const g = openApps(3, true);
 				try {
 					for (const op of ops) await g.step(op);
 					await g.agree();
