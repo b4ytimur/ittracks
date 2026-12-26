@@ -1,6 +1,7 @@
 // The "last value" headline: what a habit or tracker logged last in its main field,
 // and for a number how far it moved in a week: "82.4 kg · −0.6 kg in a week". Pure, so Today, the
 // Habits list and the MCP server say it the same way.
+import { dayFormat } from '#lib/day-format.ts';
 import { addDays, daysBetween, type ISODate } from './dates';
 
 export interface LastPoint {
@@ -27,13 +28,14 @@ export function lastOf(points: readonly LastPoint[], days = 7): Last | null {
 	return { ...latest, change };
 }
 
+const dayMonth = dayFormat({ day: 'numeric', month: 'short' });
 /** When it was logged, said for a line: nothing for today, "yesterday", "3 days ago", "12 Oct". */
 export function whenText(date: ISODate, today: ISODate): string {
 	const n = daysBetween(date, today);
 	if (n <= 0) return '';
 	if (n === 1) return 'yesterday';
 	if (n < 14) return `${n} days ago`;
-	return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+	return dayMonth(date);
 }
 
 /**

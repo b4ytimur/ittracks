@@ -1,5 +1,6 @@
 // What a bulk change does, item by item: the preview before it runs and the answer after.
 // Items it can't change are listed with the reason, never changed silently.
+import { dayFormat } from '#lib/day-format.ts';
 
 export interface Line {
 	id: string;
@@ -60,8 +61,7 @@ export class Reporter {
 }
 
 /** "Mon 16 Nov" for a date. */
-export const dayLabel = (d: string) =>
-	new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+export const dayLabel = dayFormat({ weekday: 'short', day: 'numeric', month: 'short' }, 'en-GB');
 
 /** Dates as a short list: "Mon 16 Nov, Tue 17 Nov" or "Mon 16 Nov to Sun 22 Nov (7 days)". */
 export function dayList(dates: string[]): string {

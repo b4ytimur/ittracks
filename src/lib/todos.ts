@@ -3,6 +3,7 @@
 // Later what waits for a day or for Someday. One to do by a day doesn't wait: it stands on the card until then. A long list
 // doesn't become a wall: what has stood there for more than a week with no day folds into one line. Only days passing fold
 // one, never something else being written, and taking some away never puts more than one back.
+import { dayFormat } from '#lib/day-format.ts';
 import { addDays, daysBetween, weekday, weekStart, type ISODate } from './engine/dates';
 
 /**
@@ -279,16 +280,16 @@ export function daysAhead(today: ISODate): { label: string; date: ISODate }[] {
 	];
 }
 
-const at = (d: ISODate) => new Date(`${d}T12:00:00`);
 /** "Fri 15 Jan", as this browser writes it. */
-export const shortDay = (d: ISODate): string => at(d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+export const shortDay: (d: ISODate) => string = dayFormat({ weekday: 'short', day: 'numeric', month: 'short' });
+const farDay = dayFormat({ day: 'numeric', month: 'short', year: 'numeric' });
 /** A day by its name from here: "today", "tomorrow", else its date; the year too once it is far off. */
 export function dayWords(d: ISODate, today: ISODate): string {
 	const n = daysBetween(today, d);
 	if (n === 0) return 'today';
 	if (n === 1) return 'tomorrow';
 	if (n === -1) return 'yesterday';
-	return Math.abs(n) > 300 ? at(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : shortDay(d);
+	return Math.abs(n) > 300 ? farDay(d) : shortDay(d);
 }
 /** The day gone by of one that still waits: "was for yesterday", "was due Tue 12 Jan". Said, never scolded. */
 export const sinceWords = (d: ISODate, today: ISODate, by = false): string => `${by ? 'was due' : 'was for'} ${dayWords(d, today)}`;

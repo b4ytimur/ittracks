@@ -1,5 +1,6 @@
 // Stats: what a card asks of the logs and how it is drawn, and the boards that hold cards.
 // Cards are plain settings (stored in the settings JSON, like views), so nothing here touches the database.
+import { dayFormat } from '#lib/day-format.ts';
 import { z } from 'zod';
 
 // ---------- the parts of a card ----------
@@ -336,10 +337,10 @@ export function perLogLabel(perLog: string, measures: CustomMeasure[]): string {
 	return (PER_LOG as Record<string, string>)[perLog] ?? perLog;
 }
 
+const sinceDay = dayFormat({ day: 'numeric', month: 'short', year: 'numeric' });
 export function rangeLabel(r: string): string {
 	if (r.startsWith('since:')) {
-		const d = r.slice(6);
-		return `Since ${new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+		return `Since ${sinceDay(r.slice(6))}`;
 	}
 	return (RANGES as Record<string, string>)[r] ?? r;
 }

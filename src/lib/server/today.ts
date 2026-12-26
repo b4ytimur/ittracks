@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte,
 import { alias } from 'drizzle-orm/sqlite-core';
 import { chunks, IDS, ROWS } from './chunks';
 import { db } from './db';
+import { whileUnchanged } from './db/unchanged';
 import {
 	craving,
 	entry,
@@ -649,9 +650,9 @@ export const repaused = worksOut(function repaused(accountId: string, habitId: s
 });
 
 /** Settle every build habit of an account, so pages that read the past (Stats, the chain) see every miss. `withToday`: plan today as well, as opening it does. */
-export function settleAll(accountId: string, today: string, withToday = false) {
+export const settleAll = whileUnchanged(function settleAll(accountId: string, today: string, withToday: boolean = false): void {
 	settleTree(accountId, today, withToday);
-}
+});
 
 /**
  * Keeps the past as it counts now, before anything may count it anew: a day that was due, is settled and has no row
@@ -1022,7 +1023,7 @@ export interface BreakItem {
  * A past day reads what was logged and never plans anything: counts and streaks are as they stood that day, and what
  * only means something today (Up next, don't miss twice, Raise?, Start early, when it is due next) is left out.
  */
-export function loadToday(accountId: string, today: string, now = today) {
+export const loadToday = whileUnchanged(function loadToday(accountId: string, today: string, now: string = today) {
 	const past = today < now;
 	const all = db
 		.select()
@@ -1309,7 +1310,7 @@ export function loadToday(accountId: string, today: string, now = today) {
 	for (const b of build)
 		b.upNext = !past && !!b.afterHabitId && doneToday.has(b.afterHabitId) && b.occurrence?.status === 'due';
 	return { build, tracking, resting, paused, breaking, later };
-}
+});
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

@@ -1,5 +1,6 @@
 <script lang="ts">
 	// A calendar of days (W4): darker means more. For one habit, missed days are marked too.
+	import { dayFormat } from '#lib/day-format.ts';
 	import type { CardResult } from '../engine';
 	import { longDate, step, value } from '../format';
 	import { weekday } from '#lib/engine/dates.ts';
@@ -15,11 +16,12 @@
 	const weeks = $derived(Math.ceil((lead + days.length) / 7));
 	const max = $derived(Math.max(0, ...days.map((d) => d.value ?? 0)));
 	const ROWS = ['M', '', 'W', '', 'F', '', ''];
+	const monthName = dayFormat({ month: 'short' });
 	const months = $derived(
 		days
 			.map((d, i) => ({ d, i }))
 			.filter(({ d, i }) => d.date.endsWith('-01') || i === 0)
-			.map(({ d, i }) => ({ col: Math.floor((lead + i) / 7), label: new Date(d.date + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' }) }))
+			.map(({ d, i }) => ({ col: Math.floor((lead + i) / 7), label: monthName(d.date) }))
 			.filter((m, i, all) => i === 0 || m.col - all[i - 1].col >= 3)
 	);
 

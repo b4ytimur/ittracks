@@ -2,6 +2,7 @@
 // (src/lib/server/core/statistics.ts and analysis.ts), in plain sentences. What can be asked about (a habit done or
 // missed, a field, slips), what the address says was asked, and the words for each answer: what it found, how sure it
 // can be, what it is based on and what to keep in mind. Nothing here reads the database; the page's load does.
+import { dayFormat } from '#lib/day-format.ts';
 import { daysBetween } from '../engine/dates';
 import { num, shortDay, value } from './format';
 import type { ValueKind } from './engine';
@@ -207,7 +208,7 @@ function change(v: number | null | undefined, u: Unit, signed = true): string {
 /** "a day" after a level, but not after a share: 80% is already of the days. */
 const per = (u: Unit, bucket: string) => (u.kind === 'percent' ? '' : ` a ${bucket}`);
 /** "Sep 9 to Dec 7", with the years once the two are in different ones. */
-const yearDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const yearDay = dayFormat({ day: 'numeric', month: 'short', year: 'numeric' });
 const span = (from: string, to: string) => (from.slice(0, 4) === to.slice(0, 4) ? `${shortDay(from)} to ${shortDay(to)}` : `${yearDay(from)} to ${yearDay(to)}`);
 /** The days an answer rests on, from its first value to its last, or the range when it has none. */
 const dataSpan = (r: { from: string; to: string; dataFrom?: string | null; dataTo?: string | null }) => span(r.dataFrom ?? r.from, r.dataTo ?? r.to);

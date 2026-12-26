@@ -7,6 +7,7 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import * as schema from './schema';
+import { withStatements } from './statements';
 
 export type Drizzle = BetterSQLite3Database<typeof schema>;
 
@@ -25,7 +26,7 @@ export function openDb(dbPath: string): Conn {
 	sqlite.pragma('foreign_keys = ON');
 	sqlite.pragma('busy_timeout = 5000');
 	return {
-		db: drizzle(sqlite, { schema }),
+		db: drizzle(withStatements(sqlite), { schema }),
 		sqlite,
 		close() {
 			if (!sqlite.open) return;

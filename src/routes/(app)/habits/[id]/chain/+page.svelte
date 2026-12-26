@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { dayFormat } from '#lib/day-format.ts';
 	import { tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { weekdayNames } from '#lib/describe.ts';
@@ -23,8 +24,8 @@
 							? 'before you started'
 							: c.kind;
 	const columns = (n: number) => Array.from({ length: n }, (_, w) => w);
-	const nice = (d: string) =>
-		new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+	const nice = dayFormat({ weekday: 'short', day: 'numeric', month: 'short' });
+	const monthName = dayFormat({ month: 'short' });
 	const breakLabel = (x: { kind: string; count: number }) =>
 		x.kind === 'clean'
 			? 'clean'
@@ -43,7 +44,7 @@
 	const monthLabel = (w: number) => {
 		const d = weekDates[w];
 		if (!d || (w > 0 && weekDates[w - 1].slice(0, 7) === d.slice(0, 7))) return '';
-		return new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short' });
+		return monthName(d);
 	};
 
 	/** One day of the grid: its date, its mark, what it says and where it leads. */

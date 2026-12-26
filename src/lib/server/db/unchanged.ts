@@ -1,0 +1,59 @@
+// What was worked out from the database, kept while nothing in it changes. Most pages are opened to look, again and
+// again, and each time every habit was settled and every log counted anew to say the same.
+import type Database from 'better-sqlite3';
+import { connection } from './index';
+
+type Arg = string | number | boolean | null | undefined;
+
+/** What a connection's data stands at: any write moves it on, its own (total_changes) or another connection's (data_version). */
+interface Watch {
+	own: Database.Statement;
+	others: Database.Statement;
+}
+const watches = new WeakMap<Database.Database, Watch>();
+function standing(sqlite: Database.Database): string {
+	let w = watches.get(sqlite);
+	if (!w) watches.set(sqlite, (w = { own: sqlite.prepare('SELECT total_changes()').pluck(), others: sqlite.prepare('PRAGMA data_version').pluck() }));
+	return `${w.own.get()}.${w.others.get()}`;
+}
+
+/** T, if it is data all the way down. A function anywhere in it makes that part `never`, and so a type error at the caller. */
+type Data<T> = T extends (...args: never[]) => unknown
+	? never
+	: T extends Date
+		? T
+		: T extends ReadonlyMap<infer K, infer V>
+			? ReadonlyMap<Data<K>, Data<V>>
+			: T extends ReadonlySet<infer V>
+				? ReadonlySet<Data<V>>
+				: T extends object
+					? { [K in keyof T]: Data<T[K]> }
+					: T;
+
+/**
+ * Keeps what `run` answers for the same arguments until the database changes. For functions that only follow from the
+ * database and their arguments: what depends on the clock takes the day or the time as one. One that writes as it goes
+ * (settling the days gone by) is kept once a run of it had nothing left to write.
+ *
+ * Each caller gets its own copy, to change as it likes, so the answer must be data, without functions. Inside a
+ * transaction nothing is kept or handed out, since what is read there may be taken back.
+ *
+ * `most`: how many answers are kept; one more, and the oldest goes. Fewer for a function whose answers are big.
+ */
+export function whileUnchanged<A extends Arg[], T>(run: (...args: A) => T & Data<T>, most = 40): (...args: A) => T {
+	const by = new WeakMap<Database.Database, { at: string; kept: Map<string, T> }>();
+	return (...args) => {
+		const { sqlite } = connection();
+		if (sqlite.inTransaction) return run(...args);
+		const at = standing(sqlite);
+		let mine = by.get(sqlite);
+		if (mine?.at !== at) by.set(sqlite, (mine = { at, kept: new Map() }));
+		const key = JSON.stringify(args.map((a) => a ?? null));
+		if (mine.kept.has(key)) return structuredClone(mine.kept.get(key) as T);
+		const out = run(...args);
+		if (standing(sqlite) !== at) return out;
+		if (mine.kept.size >= most) mine.kept.delete(mine.kept.keys().next().value!);
+		mine.kept.set(key, structuredClone(out));
+		return out;
+	};
+}
