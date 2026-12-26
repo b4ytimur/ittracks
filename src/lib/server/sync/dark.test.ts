@@ -16,7 +16,7 @@ describe('the sync engine', () => {
 		const used = files.filter((f) => !inside(f)).flatMap((f) => imports(f).filter((i) => /(^|\/)sync\//.test(i)).map((i) => `${relative(SRC, f).replaceAll('\\', '/')}: ${i}`));
 		// The routes only say no without one.
 		const routes = ['blobs/[...name]', 'enroll'].map((r) => `routes/api/sync/v1/${r}/+server.ts: #lib/sync/serve.ts`);
-		expect(used.sort()).toEqual(['lib/server/boot.ts: ./sync/hub', 'lib/server/boot.ts: ./sync/member', 'lib/server/boot.ts: ./sync/service', ...routes]);
+		expect(used.sort()).toEqual(['lib/server/boot.ts: ./sync/copy', 'lib/server/boot.ts: ./sync/hub', 'lib/server/boot.ts: ./sync/member', 'lib/server/boot.ts: ./sync/service', ...routes]);
 		const makes = files.filter((f) => !f.endsWith('.test.ts') && /\b(createGroup|joinGroup|joinServer)\(/.test(readFileSync(f, 'utf8'))).map((f) => relative(SRC, f).replaceAll('\\', '/'));
 		expect(makes.sort()).toEqual(['lib/server/sync/groups.ts', 'lib/server/sync/hub.ts', 'lib/server/sync/member.ts']);
 	});

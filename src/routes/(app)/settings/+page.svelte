@@ -447,7 +447,7 @@
 	{:else if id === 'download'}
 		<div class="l-cluster"><a class="button" href="/api/v1/export?format=json" download>Everything (JSON)</a><a class="button" href="/api/v1/export?format=csv" download>Tables (CSV)</a></div>
 	{:else if id === 'backups'}
-		<Backups plan={data.backup.plan} last={data.backup.state} container={data.backup.container} copies={data.backup.copies} shell={data.backup.shell} bind:problem={() => problem.backups ?? '', (v) => (problem.backups = v)} />
+		<Backups plan={data.backup.plan} last={data.backup.state} container={data.backup.container} copies={data.backup.copies} shell={data.backup.shell} inGroup={data.backup.inGroup} also={alsoOn(data.sync)} bind:problem={() => problem.backups ?? '', (v) => (problem.backups = v)} />
 	{:else if id === 'restore'}
 		<Restore local={data.client.auth === 'local'} also={alsoOn(data.sync)} bind:problem={() => problem.restore ?? '', (v) => (problem.restore = v)} />
 	{:else if id === 'erase'}
