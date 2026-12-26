@@ -5,7 +5,7 @@
 	import { provideNotices } from '#lib/hints-client.svelte.ts';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { WIDE, WIDE_COOKIE } from '#lib/wide.ts';
-	import { themeCss } from '#lib/themes/css.ts';
+	import { barsOf, themeCss } from '#lib/themes/css.ts';
 	import { live } from '#lib/themes/live.svelte.ts';
 
 	let { data, children } = $props();
@@ -33,9 +33,9 @@
 
 	// The account's theme, painted from the first frame: the server writes it into the head with the page. A theme or a
 	// light or dark just picked, or the theme being edited while in use, paints at once, before the server has it.
-	const themeStyle = $derived(
-		data.look ? themeCss({ id: live.id ?? data.look.id, def: live.def ?? data.look.def, scheme: live.scheme ?? data.look.scheme }) : ''
-	);
+	const look = $derived({ id: live.id ?? data.look.id, def: live.def ?? data.look.def, scheme: live.scheme ?? data.look.scheme });
+	const themeStyle = $derived(themeCss(look));
+	const bars = $derived(barsOf(look));
 
 	// Tell the server the browser's time zone, so "today" matches the user's calendar.
 	$effect(() => {
@@ -57,6 +57,7 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
+	{#each bars as b (b.media)}<meta name="theme-color" content={b.colour} media={b.media} />{/each}
 	<!-- Colours only: #rrggbb from a checked theme, never words (themeCss). -->
 	{@html themeStyle ? `<style id="theme">${themeStyle}</style>` : ''}
 </svelte:head>
