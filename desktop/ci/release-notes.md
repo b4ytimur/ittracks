@@ -9,7 +9,7 @@ A technical preview of the ittracks desktop app: your habits on your own compute
 - **Making habits:** hints and short tours, and what an AI assistant could set up can now be set up by hand.
 - **AI assistants:** many logs at once with one undo, smaller changes to a plan, and clearer answers. The Claude Desktop extension downloads again. If you use your own copy of `ittracks-mcp.mjs`, download it again.
 - **The Mac app installs its own updates**, starting with the version after this one.
-- **Fixed:** many wrong numbers and layouts in logs, Stats, groups and routines. On Linux the app no longer asks Google for a spelling dictionary when it starts. On your own server, reminders now reach iPhones and iPads.
+- **Fixed:** many wrong numbers and layouts in logs, Stats, groups and routines. On Linux the app no longer asks Google for a spelling dictionary when it starts. An app left open overnight shows the new day by itself. On your own server, reminders now reach iPhones and iPads, and the pages keep working while the server doesn't answer.
 
 **Updating from 1.0.0-beta.1:** your data stays where it is, and a copy is kept first. Windows offers the update in the app. On a Mac and on Linux, download it below and install it over the old one; a Mac asks for Open Anyway this one more time.
 
