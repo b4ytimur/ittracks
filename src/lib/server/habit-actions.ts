@@ -4,10 +4,11 @@ import { and, eq } from 'drizzle-orm';
 import { db } from './db';
 import { habit } from './db/schema';
 import { ownedHabit } from './owned';
-import { checkLinks, getHabitForm, parentsAfter, reachBack, setHabitArchived, type ScheduleApplies } from './repo/habits';
-import { settle, syncTree, unarchived, userToday } from './today';
+import { checkLinks, getHabitForm, parentsAfter, reachBack, type ScheduleApplies } from './repo/habits';
+import { settle, syncTree, userToday } from './today';
 import { keepRoutineDays } from './rollup';
 import { withSnapshot } from './snapshot';
+import { backFrom, goneFrom } from '#lib/engine/pause.ts';
 import { parentsEver } from '#lib/engine/tree.ts';
 import { name as habitName, type ScheduleForm } from '#lib/forms.ts';
 
@@ -15,16 +16,18 @@ import { name as habitName, type ScheduleForm } from '#lib/forms.ts';
 export function archiveHabit(accountId: string, id: string, today: string): boolean {
 	const h = ownedHabit(accountId, id);
 	if (!h) return false;
+	if (h.archived) return true;
 	if (h.direction === 'build' && h.schedule) settle(accountId, h.id, h.schedule as ScheduleForm, today);
-	setHabitArchived(accountId, id, true);
+	db.update(habit).set({ archived: true, away: goneFrom(h.away, today) }).where(eq(habit.id, id)).run();
 	return true;
 }
 
 /** Bring a habit back from the archive. Days it spent archived are not counted as missed. */
 export function unarchiveHabit(accountId: string, id: string, today: string): boolean {
-	if (!ownedHabit(accountId, id)) return false;
-	setHabitArchived(accountId, id, false);
-	unarchived(id, today);
+	const h = ownedHabit(accountId, id);
+	if (!h) return false;
+	// It is not about to be deleted any more either.
+	db.update(habit).set({ archived: false, deleteAfter: null, away: backFrom(h.away, today) }).where(eq(habit.id, id)).run();
 	return true;
 }
 

@@ -287,6 +287,32 @@ describe('moving a habit between groups (P0 5)', () => {
 	});
 });
 
+describe('a habit in the archive', () => {
+	it('has no misses for the days there, also once an older day is edited', () => {
+		const v = randomUUID();
+		const start = d(-6);
+		const id = save({ name: 'Piano', direction: 'build', startDate: start, variants: [{ id: v, name: 'Main', slots: [] }], schedule: { kind: 'interval', every: 1, start, variantId: v } });
+		archiveHabit(me, id, d(-4));
+		unarchiveHabit(me, id, d(-1));
+		settleAll(me, today);
+		expect(missed(id)).toEqual([d(-6), d(-5), d(-1)]);
+		run('log_done', { habit: id, date: d(-6) });
+		expect(missed(id)).toEqual([d(-5), d(-1)]);
+	});
+
+	it('that others follow goes on for them', () => {
+		const v = randomUUID();
+		const start = d(-3);
+		const r = save({ name: 'Wind down', direction: 'build', startDate: start, variants: [{ id: v, name: 'Main', slots: [] }], schedule: { kind: 'interval', every: 1, start, variantId: v } });
+		const kid = follower('Tea', r, 3);
+		archiveHabit(me, r, d(-2));
+		settleAll(me, today);
+		expect(missed(kid)).toEqual([d(-3), d(-2), d(-1)]);
+		loadToday(me, today);
+		expect(statusOn(kid, today)).toBe('due');
+	});
+});
+
 describe('routines keep the right misses (P0 2, P0 3)', () => {
 	it('a habit that follows a routine keeps its misses after Archive and Undo before Today loads', () => {
 		const v = randomUUID();

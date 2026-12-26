@@ -90,8 +90,8 @@ export interface Flipped {
 /**
  * Write every group's and routine's days from the habits inside them, deepest first, from the
  * parent's start through today. The habits inside should be settled first (see today.ts), so
- * their past days are final. Archived parents keep the days they had. Archived habits inside
- * still count for the days they were logged. Returns the routines' past days that flipped
+ * their past days are final. A parent keeps the days from before it was archived, and those that
+ * were done since. Archived habits inside still count for the days they were logged. Returns the routines' past days that flipped
  * between done (or skipped) and not, since a plan that carries over moves with them.
  */
 export function syncParents(accountId: string, today: string, pauses: Pause[]): Flipped[] {
@@ -103,6 +103,7 @@ export function syncParents(accountId: string, today: string, pauses: Pause[]): 
 			schedule: habit.schedule,
 			earlierSchedules: habit.earlierSchedules,
 			archived: habit.archived,
+			away: habit.away,
 			direction: habit.direction,
 			earlierParents: habit.earlierParents
 		})
@@ -112,7 +113,7 @@ export function syncParents(accountId: string, today: string, pauses: Pause[]): 
 	// Habits that hold habits now, or held some on days they keep.
 	const withKids = new Set(all.filter((h) => h.direction === 'build').flatMap((h) => parentsEver(h.parentId, h.earlierParents)));
 	const parents = all.filter(
-		(h) => h.direction === 'build' && !h.archived && h.schedule && (isGroup(h.schedule as Schedule) || withKids.has(h.id))
+		(h) => h.direction === 'build' && (!h.archived || h.away) && h.schedule && (isGroup(h.schedule as Schedule) || withKids.has(h.id))
 	);
 	const flipped: Flipped[] = [];
 	for (const g of deepestFirst(parents, all)) {

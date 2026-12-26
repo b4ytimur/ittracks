@@ -4,7 +4,7 @@
 import { and, asc, eq, exists, gte, inArray, isNull, lte, min } from 'drizzle-orm';
 import { addDays } from '#lib/engine/dates.ts';
 import { carriesOver, dependsOnHistory } from '#lib/engine/backfill.ts';
-import { pauseOn } from '#lib/engine/pause.ts';
+import { awayAsPauses, pauseOn } from '#lib/engine/pause.ts';
 import { dueOn, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { parentOn, parentsEver } from '#lib/engine/tree.ts';
 import { recountFrom, sameSchedule } from '#lib/engine/unlogged.ts';
@@ -29,19 +29,22 @@ type Days = Range & Scope;
 type HabitRow = typeof habit.$inferSelect;
 
 /** A habit's plan and place, and since when it has had them. */
-type Plan = Pick<HabitRow, 'schedule' | 'earlierSchedules' | 'startDate' | 'parentId' | 'earlierParents'>;
+type Plan = Pick<HabitRow, 'schedule' | 'earlierSchedules' | 'startDate' | 'parentId' | 'earlierParents' | 'away'>;
 /** The same, from the columns the table held. */
 function planIn(was: News['was']): Plan | null {
 	const json = (v: SqlValue) => (v === null ? null : JSON.parse(v as string));
-	return was && { schedule: json(was.schedule), earlierSchedules: json(was.earlier_schedules), startDate: was.start_date as string, parentId: was.parent_id as string | null, earlierParents: json(was.earlier_parents) };
+	return was && { schedule: json(was.schedule), earlierSchedules: json(was.earlier_schedules), startDate: was.start_date as string, parentId: was.parent_id as string | null, earlierParents: json(was.earlier_parents), away: json(was.away) };
 }
 /** After every day there is. */
 const NEVER = '9999-12-31';
 /** The first day whose plan or place isn't what it was; null: from its first. */
 function firstChange(a: Plan, b: Plan): string | null {
 	if (a.startDate !== b.startDate) return null;
-	const starts = [a, b].flatMap((p) => [...(p.earlierSchedules ?? []), ...(p.earlierParents ?? [])]).map((e) => addDays(e.until, 1));
-	const at = (p: Plan, date: string) => [p.schedule && scheduleAt(p, date), parentOn(p.parentId, p.earlierParents, date)];
+	const starts = [a, b].flatMap((p) => [
+		...[...(p.earlierSchedules ?? []), ...(p.earlierParents ?? [])].map((e) => addDays(e.until, 1)),
+		...(p.away ?? []).flatMap((d) => [d.from, ...(d.until ? [addDays(d.until, 1)] : [])])
+	]);
+	const at = (p: Plan, date: string) => [p.schedule && scheduleAt(p, date), parentOn(p.parentId, p.earlierParents, date), !!pauseOn(awayAsPauses('', p.away), '', date)];
 	const first = [a.startDate, ...new Set(starts)].sort().find((d) => at(a, d).some((v, i) => !sameSchedule(v, at(b, d)[i])));
 	return first === a.startDate ? null : (first ?? NEVER);
 }
@@ -57,8 +60,6 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		const now = today();
 		const out = new Map<string, Days>();
 		const add = (id: string, from: string | null, to: string) => {
-			// Its days stand as they were when it was archived.
-			if (habitOf(id)?.archived) return;
 			const had = out.get(id);
 			const range = had ? { from: from === null || had.from === null ? null : from < had.from ? from : had.from, to: to > had.to ? to : had.to } : { from, to };
 			if (had && had.from === range.from && had.to === range.to) return;

@@ -2,9 +2,11 @@
 // migrations, and after an import, since an export made by an older version brings the old
 // shapes with it. Each step only touches rows still in the old shape, so running it again
 // changes nothing.
-import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, max, or, sql } from 'drizzle-orm';
 import { db } from '.';
-import { entry, habit, metric, slip } from './schema';
+import { entry, habit, metric, occurrence, slip } from './schema';
+import { addDays } from '../../engine/dates';
+import { goneFrom } from '../../engine/pause';
 import { defaultTriggers } from '../../forms';
 import type { ChoiceOption } from '../../options';
 
@@ -82,4 +84,13 @@ export function upgradeOptionIds(q: Db = db): { metrics: number; habits: number 
 		q.update(habit).set({ triggers: options }).where(eq(habit.id, h.id)).run();
 	}
 	return { metrics: metrics.length, habits: habits.length };
+}
+
+/** Habits in the archive (migration 0037): there since the day after the last one counted, which is when they were archived. */
+export function upgradeAway(q: Db = db) {
+	for (const h of q.select({ id: habit.id, settled: habit.settledThrough }).from(habit).where(and(habit.archived, isNull(habit.away))).all()) {
+		// A group has only the days written for it.
+		const last = h.settled ?? q.select({ date: max(occurrence.date) }).from(occurrence).where(eq(occurrence.habitId, h.id)).get()?.date;
+		if (last) q.update(habit).set({ away: goneFrom(null, addDays(last, 1)) }).where(eq(habit.id, h.id)).run();
+	}
 }

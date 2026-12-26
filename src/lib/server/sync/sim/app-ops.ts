@@ -7,11 +7,12 @@ import { ActionError } from '../../core/actor';
 import { logDone, logSkip, logUndo, logValue, plusOcc, writeLogNote } from '../../core/log';
 import { db } from '../../db';
 import { occurrence, pause, variant } from '../../db/schema';
-import { moveHabit } from '../../habit-actions';
+import { archiveHabit, moveHabit, unarchiveHabit } from '../../habit-actions';
 import { PastEditError } from '../../history';
 import { addPause, changePause, removePause } from '../../pauses';
 import { deleteHabit, getHabitForm, saveHabit } from '../../repo/habits';
 import { loadToday, settleAll } from '../../today';
+import { trash, untrash } from '../../trash';
 import { HABIT_NAMES, type AppCopy, type HabitName } from './app-copy';
 import { ACCOUNT } from './world';
 
@@ -33,6 +34,8 @@ export type Act =
 	| { k: 'targets'; min: number | null; target: number }
 	| { k: 'levels'; on: boolean }
 	| { k: 'delete'; h: HabitName }
+	| { k: 'archive'; h: HabitName; on: boolean }
+	| { k: 'trash'; h: HabitName; on: boolean }
 	| { k: 'minimum counts'; h: HabitName; on: boolean }
 	| { k: 'unlogged'; h: HabitName; rule: 'missed' | 'ignore' }
 	| { k: 'rule'; h: 'health' | 'morning'; target: number | null; minimum: number | null }
@@ -106,6 +109,26 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		ends: { 'Today health': { group: { done: 1, total: 2 } } }
 	},
 	{
+		name: 'a habit is archived on one device while the other goes on counting its days',
+		ops: [{ r: 0, k: 'archive', h: 'water', on: true }, { r: 1, k: 'pass', hours: 48 }, { r: 1, k: 'open' }],
+		ends: { '2026-12-13 water': { status: 'missed' }, '2026-12-14 water': null, '2026-12-15 water': null }
+	},
+	{
+		name: 'a habit was in the archive for a day on one device',
+		ops: [{ r: 0, k: 'archive', h: 'water', on: true }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'archive', h: 'water', on: false }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }],
+		ends: { '2026-12-13 water': { status: 'missed' }, '2026-12-14 water': null, '2026-12-15 water': { status: 'missed' } }
+	},
+	{
+		name: 'a group is archived on one device while a habit in it is done on the other',
+		ops: [{ r: 0, k: 'archive', h: 'health', on: true }, { r: 1, k: 'done', h: 'water', ago: 0, level: null }],
+		ends: { '2026-12-14 health': { status: 'done' } }
+	},
+	{
+		name: 'a habit is archived with some of today logged, before the other device counted the days up to then',
+		ops: [{ r: 0, k: 'targets', min: 2, target: 3 }, { r: 0, k: 'open' }, { r: 0, k: 'plus', by: 1 }, { r: 0, k: 'archive', h: 'water', on: true }, { r: 0, k: 'pass', hours: 48 }],
+		ends: { '2026-12-13 water': { status: 'missed' }, '2026-12-14 water': { status: 'skipped' }, '2026-12-15 water': null }
+	},
+	{
 		name: 'a vacation is made shorter',
 		ops: [{ r: 0, k: 'pause', h: null, from: -5, days: 4 }, sync, { r: 1, k: 'change pause', n: 0, from: -2, days: 1 }],
 		ends: { '2026-12-10 water': { status: 'missed' }, '2026-12-13 water': null }
@@ -147,6 +170,8 @@ const acts = [
 	{ weight: 2, arbitrary: one('targets', { min: fc.constantFrom(null, 1, 2), target: fc.integer({ min: 2, max: 4 }) }) },
 	{ weight: 1, arbitrary: one('levels', { on: fc.boolean() }) },
 	{ weight: 1, arbitrary: one('delete', { h: fc.constantFrom('read' as const, 'floss' as const, 'morning' as const, 'meditate' as const, 'health' as const) }) },
+	{ weight: 3, arbitrary: one('archive', { h: fc.constantFrom(...HABIT_NAMES), on: fc.boolean() }) },
+	{ weight: 2, arbitrary: one('trash', { h: fc.constantFrom(...HABIT_NAMES), on: fc.boolean() }) },
 	{ weight: 1, arbitrary: one('minimum counts', { h: fc.constantFrom('water' as const, 'health' as const), on: fc.boolean() }) },
 	{ weight: 1, arbitrary: one('unlogged', { h: fc.constantFrom(...own), rule: fc.constantFrom('missed' as const, 'ignore' as const) }) },
 	{ weight: 1, arbitrary: one('rule', { h: fc.constantFrom('health' as const, 'morning' as const), target: fc.constantFrom(null, 1), minimum: fc.constantFrom(null, 1) }) },
@@ -166,12 +191,14 @@ export const appOp = (size: number): fc.Arbitrary<AppOp> => fc.tuple(fc.nat(size
 /**
  * The same without a second device, less what the app itself settles by the order it happened in, and sync by what is
  * there: a routine that ignores the days nobody logged has a day in the app only where Today was open then; a log that
- * falls short is a miss on a day that was paused later, and skipped on one paused before.
+ * falls short is a miss on a day that was paused later, and skipped on one paused before; a routine marked Done while
+ * nothing in it was due (what follows it is archived) is open again once something in it is, and stays so when that
+ * leaves.
  */
 export const soloOp = fc
 	.oneof(...acts, between[3])
 	.map((op) => ({ r: 0, ...op }) as AppOp)
-	.filter((op) => !(op.k === 'unlogged' && op.h === 'morning') && !op.k.endsWith('pause'));
+	.filter((op) => !(op.k === 'unlogged' && op.h === 'morning') && !((op.k === 'archive' || op.k === 'trash') && op.h === 'meditate') && !op.k.endsWith('pause'));
 
 /** Opening Today, as its page does. */
 export const open = (a: AppCopy) =>
@@ -224,6 +251,10 @@ export function act(a: AppCopy, op: Act) {
 				return edit('water', (f) => ({ levels: { ...f.levels, enabled: op.on } }));
 			case 'delete':
 				return deleteHabit(ACCOUNT, id(op.h));
+			case 'archive':
+				return op.on ? archiveHabit(ACCOUNT, id(op.h), today) : unarchiveHabit(ACCOUNT, id(op.h), today);
+			case 'trash':
+				return op.on ? trash(ACCOUNT, 'habit', id(op.h), today) : untrash(ACCOUNT, 'habit', id(op.h), false, today);
 			case 'minimum counts':
 				return edit(op.h, () => ({ minimumCounts: op.on }));
 			case 'unlogged':
