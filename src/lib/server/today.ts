@@ -1065,12 +1065,11 @@ export function loadToday(accountId: string, today: string, now = today) {
 				todayOf.set(h.id, db.select().from(occurrence).where(and(eq(occurrence.habitId, h.id), eq(occurrence.date, today))).get() ?? null);
 			}
 		}
-	if (groupIds.size || routineIds.size) {
-		syncTree(accountId, now);
-		for (const id of groupIds) todayOf.set(id, groupToday(accountId, id, today));
-		// What the habits inside did today is in the routine's day now.
-		for (const id of routineIds) if (todayOf.get(id)) todayOf.set(id, db.select().from(occurrence).where(eq(occurrence.id, todayOf.get(id)!.id)).get() ?? null);
-	}
+	// Also where the one a habit sits in is in the archive, and so isn't among these: its day counts what is due now too.
+	if (groupIds.size || habits.some((h) => h.parentId)) syncTree(accountId, now);
+	for (const id of groupIds) todayOf.set(id, groupToday(accountId, id, today));
+	// What the habits inside did today is in the routine's day now.
+	for (const id of routineIds) if (todayOf.get(id)) todayOf.set(id, db.select().from(occurrence).where(eq(occurrence.id, todayOf.get(id)!.id)).get() ?? null);
 	const isParent = (id: string | null): id is string => !!id && (groupIds.has(id) || routineIds.has(id));
 	const kidsOf = new Map<string, string[]>();
 	for (const h of habits) if (isParent(h.parentId)) kidsOf.set(h.parentId, [...(kidsOf.get(h.parentId) ?? []), h.id]);

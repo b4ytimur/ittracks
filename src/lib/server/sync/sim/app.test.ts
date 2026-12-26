@@ -52,6 +52,8 @@ function shown(a: AppCopy): Shown {
 	return { ...Object.fromEntries(days), ...Object.fromEntries(cards.map((c) => [`Today ${c.name}`, c])), ...Object.fromEntries(undos) };
 }
 
+const variantToday = (all: Shown, habit: string) => (all[`Today ${habit}`] as { occurrence: { variantName: string | null } | null } | undefined)?.occurrence?.variantName;
+
 const undoOf = (actor: Actor, occ: OccRow) => ({ clears: undoClears(actor, occ), empties: undoFilled(actor, occ) });
 
 /** All that is set up on a device: every table but the days, the log of events and what each device keeps for itself. */
@@ -166,8 +168,8 @@ describe('devices with the whole app', () => {
 						const before = shown(a);
 						await a.engine.publish();
 						const after = shown(a);
-						// Opened again when its plan had moved off today meanwhile: the app keeps the day, by what is there it isn't due.
-						if (op.k === 'undo' && !(`Today ${op.h}` in after)) continue;
+						// Opened again when its plan had moved meanwhile: the app keeps the day as it was, by what is there it isn't due or another Variant is.
+						if (op.k === 'undo' && (!(`Today ${op.h}` in after) || variantToday(after, op.h) !== variantToday(before, op.h))) continue;
 						// Days that count again: by what is there they were finished when they were, which the app forgot as they stopped counting.
 						const again = op.k === 'minimum counts' && op.on;
 						expect(again ? untimed(after) : after, JSON.stringify(op)).toEqual(again ? untimed(before) : before);
@@ -176,7 +178,16 @@ describe('devices with the whole app', () => {
 					g.close();
 				}
 			}),
-			{ ...HOW, numRuns: RUNS }
+			{
+				...HOW,
+				numRuns: RUNS,
+				examples: [
+					// In a group in the trash one habit was done, and another becomes due. Nothing else has habits in it.
+					[[{ r: 0, k: 'delete', h: 'morning' }, { r: 0, k: 'trash', h: 'health', on: true }, { r: 0, k: 'value', h: 'water', ago: 0, n: 3, mode: 'add' }, { r: 0, k: 'schedule', h: 'read', to: 'daily' }]],
+					// The Variant of today is another one by now, from a day logged since.
+					[[{ r: 0, k: 'done', h: 'lift', ago: 0, level: null }, { r: 0, k: 'done', h: 'lift', ago: 2, level: null }, { r: 0, k: 'undo', h: 'lift', ago: 0, clear: false }]]
+				]
+			}
 		);
 	});
 });

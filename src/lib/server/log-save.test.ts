@@ -38,7 +38,7 @@ function minutes(name: string, onlyMondays = false) {
 	const m = randomUUID();
 	const taskId = saveTask(me, null, taskForm.parse({ name: `${name} task`, restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [{ id: m, name: 'Minutes', type: 'duration', unit: 'min', repeats: false }], parts: [] }))!;
 	const [v, slot] = [randomUUID(), randomUUID()];
-	const schedule = onlyMondays ? { kind: 'weekly', days: { 1: v } } : { kind: 'interval', every: 1, start: d(-20), variantId: v };
+	const schedule = onlyMondays ? { kind: 'weekly', days: { 0: v } } : { kind: 'interval', every: 1, start: d(-20), variantId: v };
 	const id = saveHabit(
 		me,
 		null,

@@ -68,6 +68,8 @@ export function openAppGroup<A extends { k: string }, S>(size: number, { server 
 				const { applied, held, startedOver, stuck } = await a.engine.pull();
 				expect([held, stuck]).toEqual([[], null]);
 				moved = applied > 0 || startedOver || moved;
+				// Its days are now as another device had them, up to when that one was last opened.
+				if (startedOver) live.delete(a);
 			}
 		}
 	};

@@ -45,7 +45,8 @@ function installed(account: string): Sqlite {
 }
 function parts(s: Sqlite, account: string, files: ReturnType<typeof memoryStore>, schema = 1) {
 	const db = syncDb(s);
-	const capture = createCapture(db, TABLES);
+	// By the same clock as the engine's, or what is written is from its future.
+	const capture = createCapture(db, TABLES, String(NOW));
 	capture.install();
 	return { db, capture, tables: TABLES, log: createSyncLog({ store: files, codec: plainCodec, group: GROUP }), accountId: account, schema, minReader: MIN_READER, clock: () => NOW };
 }
