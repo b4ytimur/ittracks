@@ -276,7 +276,7 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'log',
 		title: 'Mark a habit done',
 		description:
-			'Mark a build habit done for a day. how: auto (default: copies the last log when the habit has Tasks, else a plain done), targets (logs the targets at a level), same (copies the last log), mark (keeps what is logged). If a required field is empty the log stays due and `missing` lists what to fill in. On a day already done nothing is logged (already: true); a level given that differs changes only its level, values and time stay. Like every log tool it answers the day after the call (status, level, progress, time), before (the same before it) and changed.',
+			'Mark a build habit done for a day. how: auto (default: copies the last log when the habit has Tasks, else a plain done), targets (logs the targets at a level), same (copies the last log; refused when there is none to copy), mark (keeps what is logged). If a required field is empty the log stays due and `missing` lists what to fill in. On a day already done nothing is logged (already: true); a level given that differs changes only its level, values and time stay. Like every log tool it answers the day after the call (status, level, progress, time), before (the same before it) and changed.',
 		input: z.object({ habit: habitRef, date, how: z.enum(['auto', 'targets', 'same', 'mark']).optional(), level, variant: z.string().max(200).optional(), extra }),
 		run: (a, i) => answered(a, i.habit, i.date, () => logDone(a, i))
 	}),

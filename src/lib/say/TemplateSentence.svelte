@@ -233,7 +233,7 @@
 			{/if}
 		{/each}
 		{#if brings}<li>{brings}</li>{/if}
-		{#if tpl.habit.ifThen && stop}<li>A plan <span class="meta muted">· if {tpl.habit.ifThen.when}, then {tpl.habit.ifThen.then}</span></li>{/if}
+		{#if tpl.habit.ifThen && stop}<li>A plan <span class="meta muted">· if I {tpl.habit.ifThen.when}, then I will {tpl.habit.ifThen.then}</span></li>{/if}
 		{#if tplAreas.length && !newAreas.length}<li class="meta muted">{picking ? 'Its Tasks go' : 'It goes'} in your {tplAreas.length === 1 ? 'Area' : 'Areas'} {tplAreas.join(', ')}.</li>{/if}
 	</ul>
 	{#if reused.length}

@@ -477,6 +477,8 @@ export const actions: Actions = lockActions({
 		// of 5 is a Minimum day, whatever chip was left on), else at the chip picked. A log that falls short stays
 		// open today, and is missed on a day that is over. Its values stay either way.
 		const status = p.finish ? finishAs(o.occ.id, today) : o.occ.status;
+		// Corrected to less than counts: the day is open again and aims for its Target, not for the level its old values reached.
+		if (o.occ.status === 'done' && status !== 'done') db.update(occurrence).set({ level: null }).where(eq(occurrence.id, o.occ.id)).run();
 		const level = db.select({ level: occurrence.level }).from(occurrence).where(eq(occurrence.id, o.occ.id)).get()?.level ?? 'target';
 		// The event log: finishing is a habit done; saving a finished log again is an edit.
 		const actor = appActor(locals.account!.id, cookies.get('tz'));

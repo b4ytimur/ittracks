@@ -15,7 +15,7 @@
 	import FocusPin from '#lib/focus/FocusPin.svelte';
 	import FocusScreen from '#lib/focus/FocusScreen.svelte';
 	import FocusAsk from '#lib/focus/FocusAsk.svelte';
-	import { closeFocus, focus, keepFocus, offerFocus, setTimer } from '#lib/focus/focus.svelte.ts';
+	import { closeFocus, focus, keepFocus, offerFocus, renewFocus, setTimer } from '#lib/focus/focus.svelte.ts';
 	import { followTrail } from '#lib/trail.svelte.ts';
 	import { untrack } from 'svelte';
 
@@ -55,12 +55,15 @@
 
 	const waiting = $derived(outbox.items.filter((q) => !q.refused));
 	const refused = $derived(outbox.items.filter((q) => q.refused));
+	/** What waited is in: the page and the timer read their numbers again. */
+	async function synced(n: number) {
+		showToast(`Synced ${n} saved ${n === 1 ? 'change' : 'changes'}.`);
+		void renewFocus();
+		await refreshAll();
+	}
 	async function tryAgain(id: string) {
 		const n = await retry(id);
-		if (n) {
-			showToast(`Synced ${n} saved ${n === 1 ? 'change' : 'changes'}.`);
-			await refreshAll();
-		}
+		if (n) await synced(n);
 	}
 
 	// Private habits shown: the band keeps nothing said meanwhile, and ten minutes with nothing done hide them again.
@@ -81,11 +84,13 @@
 	$effect(sayHidden);
 
 	const account = $derived(data.account!.id);
+	// Their own values, so what starts with them doesn't start over each time the layout loads again.
+	const linkOnly = $derived(data.linkOnly);
 	// The band's Undos that are steps survive a reload, for this account.
 	$effect(() => keepBand(account));
 	// The focus timer: one clock for this account, in step across its tabs and devices, logging each round as it ends on
 	// any page. It starts from the one the layout read on the server, and takes it again when the layout loads again.
-	$effect(() => (data.linkOnly ? undefined : keepFocus(account, untrack(() => data.focus?.held ?? null))));
+	$effect(() => (linkOnly ? undefined : keepFocus(account, untrack(() => data.focus?.held ?? null))));
 	$effect(() => {
 		const held = data.focus?.held ?? null;
 		untrack(() => offerFocus(held));
@@ -101,10 +106,7 @@
 		};
 		say(reachable());
 		const unsubscribe = subscribe(say);
-		const stop = startOutbox(account, (n) => {
-			showToast(`Synced ${n} saved ${n === 1 ? 'change' : 'changes'}.`);
-			refreshAll();
-		});
+		const stop = startOutbox(account, (n) => void synced(n));
 		return () => {
 			unsubscribe();
 			stop();

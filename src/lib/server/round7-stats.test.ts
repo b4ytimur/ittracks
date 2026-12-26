@@ -142,7 +142,8 @@ describe('a weekly target that ended short', () => {
 		const missed = db.select().from(occurrence).where(and(eq(occurrence.habitId, id), eq(occurrence.status, 'missed'))).all().filter((o) => o.date <= end);
 		expect(missed).toHaveLength(3);
 		const measure = { source: 'outcomes', habits: [id], measure: 'rate' };
-		const g = run('stats_groups', { measure, by: 'weekday', from: start, to: end }) as { groups: { label: string; n: number; mean: number | null }[] };
+		const g = run('stats_groups', { measure, by: 'weekday', from: start, to: end }) as { reading: string; groups: { label: string; n: number; mean: number | null }[] };
+		expect(g.reading).toMatch(/the same in every group/);
 		expect(g.groups.filter((x) => x.n).map((x) => [x.label, x.n, x.mean])).toEqual([['Mon', 2, 100], ['Wed', 1, 100]]);
 		const s = run('series', { ...measure, split: 'weekday', bucket: 'all', from: start, to: end }) as { series: { label: string; total: number }[] };
 		expect(s.series.map((x) => [x.label, x.total])).toEqual([['Mon', 100], ['Wed', 100], ['Any day', 0]]);

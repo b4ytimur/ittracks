@@ -258,12 +258,13 @@ export function statsGroups(actor: Actor, input: Omit<Input, 'bucket'> & { by: '
 	const what = labelOf(r);
 	const ranked = [...g.groups].filter((x) => x.mean !== null).sort((x, y) => (y.mean ?? 0) - (x.mean ?? 0));
 	const standOut = g.groups.filter((x) => (x.vsRest.pHolm ?? 1) < 0.05);
+	const shown = (m: number | null) => (d.binary ? `${num((m ?? 0) * 100)}%` : `mean ${num(m)}`);
+	const [top, low] = [ranked[0], ranked.at(-1)];
 	const kw = g.kruskalWallis;
 	const reading =
 		ranked.length < 2
 			? `Not enough data to compare ${input.by === 'month' ? 'months' : 'days of the week'} (n = ${d.n}).`
-			: `${what} by ${input.by === 'weekend' ? 'weekday vs weekend' : input.by}, ${r.range.from} to ${r.range.to} (n = ${plural(d.n, 'day')}): highest ${ranked[0].label} (${d.binary ? `${num((ranked[0].mean ?? 0) * 100)}%` : `mean ${num(ranked[0].mean)}`}), ` +
-				`lowest ${ranked.at(-1)!.label} (${d.binary ? `${num((ranked.at(-1)!.mean ?? 0) * 100)}%` : `mean ${num(ranked.at(-1)!.mean)}`}). ` +
+			: `${what} by ${input.by === 'weekend' ? 'weekday vs weekend' : input.by}, ${r.range.from} to ${r.range.to} (n = ${plural(d.n, 'day')}): ${shown(top.mean) === shown(low!.mean) ? `the same in every group (${shown(top.mean)})` : `highest ${top.label} (${shown(top.mean)}), lowest ${low!.label} (${shown(low!.mean)})`}. ` +
 				`Kruskal-Wallis ${pText(kw?.p)}, ε² = ${num(kw?.epsilon2)} (${kw?.size ?? 'n/a'}): ${(kw?.p ?? 1) < 0.05 ? 'the groups differ' : 'no clear difference between groups'}.` +
 				(standOut.length ? ` Stand out against the rest (Holm-corrected): ${standOut.map((x) => x.label).join(', ')}.` : '');
 	return {

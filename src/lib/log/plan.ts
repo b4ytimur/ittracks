@@ -1,5 +1,6 @@
 // Change the plan, on a log: the plan's numbers and order, changed where they stand.
 import type { HabitForm } from '#lib/forms.ts';
+import { readNumber } from '../number-text';
 import type { RowState } from './run';
 
 export type Plan = HabitForm['variants'];
@@ -24,8 +25,9 @@ export const withTask = (plan: Plan, variant: string, id: string, taskId: string
 
 /** The number in "4 sets", "62,5 kg" or "−3 °C", its sign kept; null when there is none. */
 export function numberIn(text: string): number | null {
-	const m = /(?<![\p{L}\d])-?\d+(?:[.,]\d+)?/u.exec(text.replace(/[−–]/g, '-'));
-	return m ? Number(m[0].replace(',', '.')) : null;
+	const m = /(?<![\p{L}\d])-?\d+(?:[.,]\d+)*/u.exec(text.replace(/[−–]/g, '-'));
+	const n = m ? readNumber(m[0]) : NaN;
+	return Number.isFinite(n) ? n : null;
 }
 
 const UNIT_SECONDS: [RegExp, number][] = [

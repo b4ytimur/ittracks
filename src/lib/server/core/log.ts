@@ -5,8 +5,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
-import { craving, entry, habit, metric, occurrence, slip, slot, task } from '../db/schema';
-import { missingRequired, quickDone, reopen, sameAsLast, timeIn, userToday } from '../today';
+import { craving, entry, habit, metric, occurrence, slip, slot, task, variant } from '../db/schema';
+import { lastTimeOf, missingRequired, quickDone, reopen, sameAsLast, timeIn, userToday } from '../today';
 import { clearDay, kidsDueOn } from '../backfill';
 import { getSettings } from '../settings';
 import { clockOf } from '../stats';
@@ -49,6 +49,8 @@ export interface LogResult {
 	already?: boolean;
 	/** A routine's habits still open after its Done: one waits for its time today, or needs values first. */
 	left?: LeftOpen[];
+	/** What the call did that its words don't say, such as filling in a plan because there was no log to copy. */
+	note?: string;
 }
 
 /** Where an Occurrence stands now, as actions report it. */
@@ -339,9 +341,18 @@ export function logDone(
 			}
 			return resultOf(occ.id, { already: true });
 		}
-		const r = doneOcc(actor, occ, input.how ?? 'auto', input.level ?? null);
+		const how = input.how ?? 'auto';
+		// Same as last needs a last time, as its button on Today does; a plain Done fills in the plan, and says so.
+		const first = (how === 'same' || how === 'auto') && hasSlots(occ) && !hasLog(occ.id) && !isRoutine(occ.habitId, occ.date) && !lastTimeOf(occ.habitId, occ);
+		if (first && how === 'same') {
+			const v = occ.variantId ? db.select({ name: variant.name }).from(variant).where(eq(variant.id, occ.variantId)).get()?.name : null;
+			throw new ActionError('invalid', `${day.habit.name}${v ? ` (${v})` : ''} has no earlier log to copy. Log its values, or use how: targets to log its plan.`);
+		}
+		const r = doneOcc(actor, occ, how, input.level ?? null);
 		if (r === 'gone') throw new ActionError('not_found', `${day.habit.name} has nothing to log.`);
-		if (r !== 'needsInput') return resultOf(occ.id);
+		// A tick is all a tick can say: only numbers it filled in are worth a word.
+		const filledIn = first && db.select({ values: entry.values }).from(entry).where(eq(entry.occurrenceId, occ.id)).all().some((e) => Object.values(e.values as Values).some((v) => typeof v === 'number'));
+		if (r !== 'needsInput') return resultOf(occ.id, filledIn ? { note: "There was no earlier log to copy, so this was filled in from the plan's targets and each Task's own last log." } : {});
 		const left = leftOpen(actor, occ);
 		if (left.length) return resultOf(occ.id, { left });
 		const missing = missingRequired(occ.id);

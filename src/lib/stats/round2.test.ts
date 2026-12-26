@@ -3,7 +3,7 @@
 import { seedMeasures } from './seed';
 import { describe, expect, it } from 'vitest';
 import { computeCard, prepare, unitOf, type Ctx, type Dataset, type DsHabit } from './engine';
-import { duration } from './format';
+import { duration, value } from './format';
 import { emptyStats, makeCard, type StatCardInput } from './model';
 
 const TODAY = '2026-11-21'; // a Saturday; the week started Monday 2026-11-16
@@ -158,5 +158,11 @@ describe('stats cards found wrong in the second swarm test', () => {
 		expect(duration(1.5)).toBe('1 min 30 s');
 		expect(duration(30)).toBe('30 min');
 		expect(duration(125)).toBe('2 h 5 min');
+	});
+});
+
+describe('an amount of money on a card', () => {
+	it('has two decimals or none, as Today writes it', () => {
+		expect([value(79.8, '$', 'number'), value(80, '$', 'number'), value(-4.2, '$', 'number'), value(79.8, 'kg', 'number')]).toEqual(['$79.80', '$80', '−$4.20', '79.8 kg']);
 	});
 });

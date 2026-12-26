@@ -22,8 +22,10 @@
 	import { endRest, startRest } from '#lib/rest.svelte.ts';
 	import { defaultStep } from '#lib/task-types.ts';
 	import { units } from '#lib/units-here.ts';
+	import { unitFor } from '#lib/stats/format.ts';
 	import { effectiveUnit, TIME_BASE } from '#lib/units.ts';
 	import { readerFor } from '#lib/time-text.ts';
+	import { readNumber } from '#lib/number-text.ts';
 	import { enqueue, outbox, save, sendAhead } from '#lib/outbox.svelte.ts';
 	import { trip } from '#lib/queueable.ts';
 	import { waitingSwaps } from '#lib/queue.ts';
@@ -1477,7 +1479,7 @@
 	function addAmount(i: number, m: Metric, unit: string, form: HTMLFormElement) {
 		const box = form.elements.namedItem('add') as HTMLInputElement;
 		const time = readerFor(unit, units());
-		const n = time ? (time(box.value) ?? NaN) : Number(box.value.trim().replace(',', '.').replace(/^[−–]/, '-'));
+		const n = time ? (time(box.value) ?? NaN) : readNumber(box.value);
 		if (!box.value.trim() || !Number.isFinite(n)) return void (said = time ? `Type a time to add to ${m.name}, such as 12:30.` : `Type a number to add to ${m.name}.`);
 		const was = log[i].summary[m.id] as number;
 		const now = Math.round((was + n) * 1000) / 1000;
@@ -1611,7 +1613,7 @@
 				<!-- Only once something was logged in it earlier that day: a first log just types its number. -->
 				{#if m.sameDay === 'add' && stage !== 'read' && typeof (it.saved.find(isSummary) ?? {})[m.id] === 'number' && typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id)}
 					<form class="l-cluster" onsubmit={(e) => (e.preventDefault(), addAmount(i, m, unit, e.currentTarget))}>
-						<label class="meta" for="add-{i}-{m.id}">So far {num(log[i].summary[m.id])} {unit || m.name.toLowerCase()}. Add</label>
+						<label class="meta" for="add-{i}-{m.id}">So far {num(log[i].summary[m.id])} {unitFor(Number(log[i].summary[m.id]), unit || m.name.toLowerCase())}. Add</label>
 						<input id="add-{i}-{m.id}" name="add" class="w-num num" inputmode={readerFor(unit, units()) ? 'text' : 'decimal'} autocomplete="off" enterkeyhint="done" />
 						<button type="submit" class="quiet" aria-label="Add to {m.name} for {it.task?.name}">Add</button>
 					</form>
