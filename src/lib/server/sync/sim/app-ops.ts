@@ -134,6 +134,11 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		ends: { '2026-12-13 water': { status: 'missed' }, '2026-12-14 water': { status: 'skipped' }, '2026-12-15 water': null }
 	},
 	{
+		name: 'a habit in a routine is archived, and an older day of the routine is counted again',
+		ops: [{ r: 0, k: 'done', h: 'floss', ago: 6, level: null }, { r: 0, k: 'archive', h: 'meditate', on: true }, { r: 1, k: 'open' }],
+		ends: { '2026-12-10 meditate': { status: 'missed' }, '2026-12-14 meditate': null }
+	},
+	{
 		name: 'a vacation is made shorter',
 		ops: [{ r: 0, k: 'pause', h: null, from: -5, days: 4 }, sync, { r: 1, k: 'change pause', n: 0, from: -2, days: 1 }],
 		ends: { '2026-12-10 water': { status: 'missed' }, '2026-12-13 water': null }
