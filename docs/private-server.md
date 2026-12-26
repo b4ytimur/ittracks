@@ -101,7 +101,7 @@ With `BIND_ADDRESS=127.0.0.1` the app's port is closed to the internet, but the 
 - On your phone, turn Tailscale off and open the address in a private browser tab: it should not load. (A private tab, because the installed app keeps an offline copy of pages it has shown.)
 - On a VPS, from a device that isn't in your tailnet, `http://<the VPS's public IP>:3000` should not load either.
 
-Every device in your tailnet can reach the sign-in page, and your ittracks password protects the rest. In a personal tailnet those are only your devices. If you share the machine or invite people to your tailnet, Tailscale's [private server guide](https://tailscale.com/docs/solutions/host-private-server-docker) shows how to limit who can reach it.
+Every device in your tailnet can reach the sign-in page, and your ittracks password protects the rest. After five wrong passwords in a row the next try has to wait, longer each time, up to 15 minutes; devices that are signed in stay signed in. In a personal tailnet those are only your devices. If you share the machine or invite people to your tailnet, Tailscale's [private server guide](https://tailscale.com/docs/solutions/host-private-server-docker) shows how to limit who can reach it.
 
 ## Your phone
 

@@ -15,6 +15,7 @@ import {
 	showPrivate,
 	type Tried
 } from '#lib/server/private-lock.ts';
+import { waitWords } from '#lib/server/throttle.ts';
 import { lockable, lockActions } from '#lib/server/withhold.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -31,7 +32,7 @@ function keep(cookies: Cookies, url: URL, token: string) {
 
 /** A refused try, said in place. */
 function refused(tried: Tried & { ok: false }, what = "That isn't it.") {
-	if (tried.wait) return fail(429, { problem: `Too many tries. Try again in ${tried.wait < 60 ? `${tried.wait} seconds` : 'a minute'}.`, wait: tried.wait });
+	if (tried.wait) return fail(429, { problem: `Too many tries. Try again ${waitWords(tried.wait * 1000)}.`, wait: tried.wait });
 	return fail(400, { problem: what });
 }
 
