@@ -50,12 +50,12 @@ export function startEarly(actor: Actor, habitId: string, variantId: string, tod
 
 /**
  * Take back a Start early that nothing was logged in: the day goes, with the days of the habits inside it (a routine)
- * that hold nothing either, so the rotation's turn is as it was. A day with a log keeps it.
+ * that hold nothing either, so the rotation's turn is as it was. A day with a log or a note keeps it.
  */
-export function unstartEarly(actor: Actor, occ: { id: string; habitId: string; date: string; variantId: string | null }): boolean {
-	const empty = (id: string) => !db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, id)).get();
-	if (!empty(occ.id)) return false;
-	const kids = kidsOn(occ.habitId, occ.date).filter((k) => k.occ.status !== 'done' && empty(k.occ.id));
+export function unstartEarly(actor: Actor, occ: { id: string; habitId: string; date: string; variantId: string | null; notes: string | null }): boolean {
+	const empty = (o: { id: string; notes: string | null }) => !o.notes && !db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, o.id)).get();
+	if (!empty(occ)) return false;
+	const kids = kidsOn(occ.habitId, occ.date).filter((k) => k.occ.status !== 'done' && empty(k.occ));
 	db.transaction((tx) => {
 		for (const k of kids) tx.delete(occurrence).where(eq(occurrence.id, k.occ.id)).run();
 		tx.delete(occurrence).where(eq(occurrence.id, occ.id)).run();

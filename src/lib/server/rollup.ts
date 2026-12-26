@@ -140,13 +140,14 @@ const acted = (status: string) => status === 'done' || status === 'skipped';
 /**
  * A routine's days are its own (its schedule, settled like any habit's). On each one, the
  * habits inside that were due that day decide it; a day with none of them due stays as it
- * was logged, like any Yes or no day.
+ * was logged, like any Yes or no day. In a pause nothing was due, so there it is no miss: a
+ * day that would be one goes, or stays open with its note.
  */
 function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[]): string[] {
 	const members = new Map(membersOf(all, r.id).map((h) => [h.id, h]));
 	const kids = [...members.keys()];
 	const own = db
-		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level, rollup: occurrence.rollup, finishedAt: occurrence.finishedAt })
+		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level, rollup: occurrence.rollup, finishedAt: occurrence.finishedAt, notes: occurrence.notes })
 		.from(occurrence)
 		.where(and(eq(occurrence.habitId, r.id), lte(occurrence.date, today)))
 		.all();
@@ -173,6 +174,11 @@ function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[])
 				continue;
 			}
 			const next = written(day, inside, rule);
+			if (next.status === 'missed' && pauseOn(pauses, r.id, row.date)) {
+				if (row.notes) tx.update(occurrence).set({ status: 'due', level: null, rollup: null, finishedAt: null, extra: true }).where(eq(occurrence.id, row.id)).run();
+				else tx.delete(occurrence).where(eq(occurrence.id, row.id)).run();
+				continue;
+			}
 			if (sameDay(row, next)) continue;
 			if (row.date < today && acted(row.status) !== acted(day.status)) flipped.push(row.date);
 			tx.update(occurrence).set(next).where(eq(occurrence.id, row.id)).run();

@@ -242,16 +242,51 @@ function judgeEnded(h: Settling, today: string, paused: (d: string) => boolean) 
 			)
 		)
 		.all();
+	judge(rows, paused);
+}
+
+/** Days that are over, by what is logged in them. One with nothing in it is left. */
+function judge(rows: { id: string; date: string; status: string }[], paused: (d: string) => boolean) {
 	if (!rows.length) return;
 	const v = verdictsFor(rows.map((o) => o.id));
-	const toDone = rows.filter((o) => o.status === 'due' && v.has(o.id) && v.get(o.id) !== 'short').map((o) => o.id);
+	const toDone = rows.filter((o) => o.status !== 'done' && v.has(o.id) && v.get(o.id) !== 'short').map((o) => o.id);
 	const short = rows.filter((o) => v.get(o.id) === 'short');
 	// On a paused day nothing was due, so a log that falls short counts neither way.
 	const toSkipped = short.filter((o) => paused(o.date)).map((o) => o.id);
-	const toMissed = short.filter((o) => !paused(o.date)).map((o) => o.id);
+	const toMissed = short.filter((o) => o.status !== 'missed' && !paused(o.date)).map((o) => o.id);
 	if (toDone.length) db.update(occurrence).set({ status: 'done' }).where(inArray(occurrence.id, toDone)).run();
 	if (toMissed.length) db.update(occurrence).set({ status: 'missed', finishedAt: null }).where(inArray(occurrence.id, toMissed)).run();
 	if (toSkipped.length) db.update(occurrence).set({ status: 'skipped', finishedAt: null }).where(inArray(occurrence.id, toSkipped)).run();
+}
+
+/**
+ * Judge logs again by their habit's rule, after the rule changed: a past log with something in it is done when it
+ * counts and missed when it falls short. `before` limits it to days that are over.
+ */
+export const rejudge = worksOut(function rejudge(accountId: string, habitId: string, before: string) {
+	const rows = db
+		.select({ id: occurrence.id, status: occurrence.status, date: occurrence.date })
+		.from(occurrence)
+		.where(and(eq(occurrence.habitId, habitId), lt(occurrence.date, before), inArray(occurrence.status, ['done', 'missed'])))
+		.all();
+	const pauses = pausesForHabit(accountId, habitId);
+	judge(rows, (d) => !!pauseOn(pauses, habitId, d));
+});
+
+/**
+ * Misses are counted again: those with nothing in them go. One with only a note in it is open again, so that it is
+ * judged like any other day when its habit settles next.
+ */
+export function dropMisses(where: SQL | undefined, q: Pick<typeof db, 'select' | 'update' | 'delete'> = db) {
+	const rows = q
+		.select({ id: occurrence.id, notes: occurrence.notes })
+		.from(occurrence)
+		.where(and(eq(occurrence.status, 'missed'), where))
+		.all()
+		.filter((o) => !hasEntries(o.id));
+	const [noted, empty] = [rows.filter((o) => o.notes), rows.filter((o) => !o.notes)].map((l) => l.map((o) => o.id));
+	if (empty.length) q.delete(occurrence).where(inArray(occurrence.id, empty)).run();
+	if (noted.length) q.update(occurrence).set({ status: 'due' }).where(inArray(occurrence.id, noted)).run();
 }
 
 /**
@@ -291,30 +326,21 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 	const pd = followsAt(h, schedule, today);
 	dayCameBack(h, schedule, today);
 	judgeEnded(h, today, (d) => !!pauseOn(pauses, habitId, d));
-	// Due days that fell in a pause simply go away: they were never due.
-	if (pauses.length) {
-		const old = db
-			.select({ id: occurrence.id, date: occurrence.date })
-			.from(occurrence)
-			.where(and(eq(occurrence.habitId, habitId), eq(occurrence.status, 'due'), lt(occurrence.date, today)))
-			.all()
-			.filter((o) => pauseOn(pauses, habitId, o.date) && !hasEntries(o.id));
-		if (old.length) db.delete(occurrence).where(inArray(occurrence.id, old.map((o) => o.id))).run();
-	}
 	const stale = and(
 		eq(occurrence.habitId, habitId),
 		eq(occurrence.status, 'due'),
 		lt(occurrence.date, today)
 	);
 	// Logs with something in them were judged above, so what is still due here is untouched.
-	// A day whose plan carries over (a weekly target, a waiting rotation) was never missed on
-	// its own: it goes away. Each day by the plan it had, since phases and edits change it.
+	// A day in a pause was never due. One whose plan carries over (a weekly target, a waiting
+	// rotation) was never missed on its own. Both go away. Each day by the plan it had, since
+	// phases and edits change it.
 	const carried = db
 		.select({ id: occurrence.id, date: occurrence.date, notes: occurrence.notes })
 		.from(occurrence)
 		.where(stale)
 		.all()
-		.filter((o) => carriesOver(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), o.date));
+		.filter((o) => pauseOn(pauses, habitId, o.date) || carriesOver(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), o.date));
 	const notDue = carried.filter((o) => o.notes).map((o) => o.id);
 	const over = carried.filter((o) => !o.notes).map((o) => o.id);
 	if (over.length) db.delete(occurrence).where(inArray(occurrence.id, over)).run();
@@ -332,14 +358,14 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 		.filter(
 			(o) =>
 				!notDue.includes(o.id) &&
-				(h.unlogged === 'ignore' ? !o.notes : !dueOn(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), before(o.date), o.date, pd))
+				((h.unlogged === 'ignore' && !o.notes) || !dueOn(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), before(o.date), o.date, pd))
 		);
 	notDue.push(...unplanned.filter((o) => o.notes).map((o) => o.id));
 	const gone = unplanned.filter((o) => !o.notes).map((o) => o.id);
 	if (gone.length) db.delete(occurrence).where(inArray(occurrence.id, gone)).run();
 	// A note is never thrown away: its day stays open with it, as a day the habit wasn't due, and counts as nothing.
 	if (notDue.length) db.update(occurrence).set({ extra: true }).where(inArray(occurrence.id, notDue)).run();
-	db.update(occurrence).set({ status: 'missed' }).where(notDue.length ? and(stale, notInArray(occurrence.id, notDue)) : stale).run();
+	db.update(occurrence).set({ status: 'missed', extra: false }).where(notDue.length ? and(stale, notInArray(occurrence.id, notDue)) : stale).run();
 	if (pd) markExtras(h, schedule, today, pauses, pd);
 	const yesterday = addDays(today, -1);
 	if (h.unlogged === 'missed') fillMisses(h, schedule, yesterday, pauses, pd);
@@ -401,19 +427,12 @@ export function followersOf(parentId: string) {
  * time: the habits that follow it take their days from its days, so they count theirs again
  * from the same day.
  * Misses written for days it may no longer have go, and the rest are written again when they
- * settle next, which is always after it (parents first). Misses with something logged or a
- * note in them stay. A habit following one of these is counted again when it settles in turn.
+ * settle next, which is always after it (parents first). Misses with something logged in them
+ * stay. A habit following one of these is counted again when it settles in turn.
  */
 function recountFollowers(parentId: string, from: string | null, today: string) {
 	for (const f of followersOf(parentId)) {
-		const ids = db
-			.select({ id: occurrence.id })
-			.from(occurrence)
-			.where(and(eq(occurrence.habitId, f.id), eq(occurrence.status, 'missed'), isNull(occurrence.notes), from ? gte(occurrence.date, from) : undefined, lt(occurrence.date, today)))
-			.all()
-			.map((o) => o.id)
-			.filter((id) => !hasEntries(id));
-		if (ids.length) db.delete(occurrence).where(inArray(occurrence.id, ids)).run();
+		dropMisses(and(eq(occurrence.habitId, f.id), from ? gte(occurrence.date, from) : undefined, lt(occurrence.date, today)));
 		if (f.settledThrough && (!from || f.settledThrough >= from)) db.update(habit).set({ settledThrough: from ? addDays(from, -1) : null }).where(eq(habit.id, f.id)).run();
 	}
 }
@@ -546,24 +565,15 @@ function inTree(habitId: string): boolean {
 
 /**
  * A past day changed: count the misses of a schedule that carries over again from where they
- * could have changed (see recountFrom), and settle. Misses with nothing logged and no note
- * in them are the counted ones; anything else stays.
+ * could have changed (see recountFrom), and settle. Misses with nothing logged in them are the
+ * counted ones; anything else stays.
  */
 export const recount = worksOut(function recount(accountId: string, habitId: string, schedule: ScheduleForm, date: string, today: string) {
 	if (isGroup(schedule)) return settleTree(accountId, today, false);
 	const h = settlingOf(habitId);
 	if (!h) return;
 	const from = recountFrom(scheduleOn(schedule as Schedule, h.earlierSchedules, date), date);
-	if (from && h.unlogged === 'missed') {
-		const ids = db
-			.select({ id: occurrence.id })
-			.from(occurrence)
-			.where(and(eq(occurrence.habitId, habitId), eq(occurrence.status, 'missed'), isNull(occurrence.notes), gte(occurrence.date, from), lt(occurrence.date, today)))
-			.all()
-			.map((o) => o.id)
-			.filter((id) => !db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, id)).get());
-		if (ids.length) db.delete(occurrence).where(inArray(occurrence.id, ids)).run();
-	}
+	if (from && h.unlogged === 'missed') dropMisses(and(eq(occurrence.habitId, habitId), gte(occurrence.date, from), lt(occurrence.date, today)));
 	const back = addDays(from ?? date, -1);
 	if (h.settledThrough && h.settledThrough > back) {
 		db.update(habit).set({ settledThrough: back }).where(eq(habit.id, habitId)).run();
@@ -615,7 +625,7 @@ export const restorePartialDays = worksOut(function restorePartialDays(): number
 /**
  * A pause (or a vacation, for every habit) was added or taken away: misses written for its
  * days go, and the days are counted again with the pauses as they are now. Misses with
- * something logged or a note in them stay.
+ * something logged in them stay.
  */
 export const repaused = worksOut(function repaused(accountId: string, habitId: string | null, start: string, end: string, today: string) {
 	// A habit that follows the paused one (or follows one that does) has no days while it is
@@ -634,16 +644,7 @@ export const repaused = worksOut(function repaused(accountId: string, habitId: s
 	const last = end < today ? end : addDays(today, -1);
 	for (const r of rows) {
 		if (!r.schedule) continue;
-		if (start <= last) {
-			const ids = db
-				.select({ id: occurrence.id })
-				.from(occurrence)
-				.where(and(eq(occurrence.habitId, r.id), eq(occurrence.status, 'missed'), isNull(occurrence.notes), gte(occurrence.date, start), lte(occurrence.date, last)))
-				.all()
-				.map((o) => o.id)
-				.filter((id) => !db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, id)).get());
-			if (ids.length) db.delete(occurrence).where(inArray(occurrence.id, ids)).run();
-		}
+		if (start <= last) dropMisses(and(eq(occurrence.habitId, r.id), gte(occurrence.date, start), lte(occurrence.date, last)));
 		recount(accountId, r.id, r.schedule as ScheduleForm, start, today);
 	}
 });

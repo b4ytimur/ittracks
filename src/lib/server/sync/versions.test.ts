@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { memoryStore } from '#lib/sync/memory-store.ts';
 import { occurrenceIdOf } from '../ids';
+import { registers } from './sim/look';
 import { ACCOUNT, DATES, deviceId, HABITS, NEW, OLD, openReplica, START, TASKS, type Replica } from './sim/replica';
 
 const open: Replica[] = [];
@@ -92,6 +93,39 @@ describe('a device on the version before', () => {
 		older.update();
 		await older.engine.pull();
 		for (const r of [newer, older]) expect(get(r, "SELECT level FROM task_tag WHERE task_id = ? AND tag_id = 'tag-from-before-2'", TASKS[0])).toEqual({ level: 2 });
+	});
+	it('has a link again that a newer one changed after it was taken off here, though it knows nothing of what changed', async () => {
+		const [newer, older] = pair();
+		const its = get(newer, 'SELECT task_id AS task, tag_id AS tag FROM task_tag') as { task: string; tag: string };
+		const link = (r: Replica, what = '1 AS there') => get(r, `SELECT ${what} FROM task_tag WHERE task_id = ? AND tag_id = ?`, its.task, its.tag);
+		older.sqlite.prepare('DELETE FROM task_tag WHERE task_id = ? AND tag_id = ?').run(its.task, its.tag);
+		newer.setClock(START + 1000);
+		newer.sqlite.prepare('UPDATE task_tag SET level = 4 WHERE task_id = ? AND tag_id = ?').run(its.task, its.tag);
+		await pass(older, newer);
+		await pass(newer, older);
+		expect([newer, older].map((r) => link(r))).toEqual([{ there: 1 }, { there: 1 }]);
+		older.update();
+		await older.engine.pull();
+		expect([newer, older].map((r) => link(r, 'level'))).toEqual([{ level: 4 }, { level: 4 }]);
+	});
+	it('keeps what a row held that is deleted right after the update, while a link of it waits', async () => {
+		const [newer, older] = pair();
+		const all = 'SELECT * FROM task WHERE id = ?';
+		const task = get(older, 'SELECT id, parent_task_id AS parent, area_id AS area FROM task WHERE area_id IS NOT NULL') as { id: string; parent: string; area: string };
+		// It goes with the one it is a step of.
+		const drop = () => [task.parent, task.id].forEach((id) => older.sqlite.prepare('DELETE FROM task WHERE id = ?').run(id));
+		older.sqlite.prepare('DELETE FROM area WHERE id = ?').run(task.area);
+		// Deleted and put back, as Undo does.
+		const were = [task.parent, task.id].map((id) => get(older, all, id)!);
+		drop();
+		await older.engine.publish();
+		for (const was of were) older.sqlite.prepare(`INSERT INTO task (${Object.keys(was).join(', ')}) VALUES (${Object.keys(was).map(() => '?').join(', ')})`).run(...Object.values(was));
+		await pass(older, newer);
+		older.update();
+		drop();
+		await older.engine.pull();
+		await pass(older, newer);
+		expect(registers(older)).toEqual(registers(newer));
 	});
 	it('does not send what the update filled in', async () => {
 		const [, older] = pair();

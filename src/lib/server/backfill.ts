@@ -142,13 +142,13 @@ export function planOfToday(habitId: string, schedule: ScheduleForm, today: stri
 /**
  * After a past day changes, today may no longer be due, or due with another Variant: a
  * weekly target was met by the late log, or a rotation moved on. Today's Occurrence is
- * planned again, but only if the schedule made it, nothing is logged in it yet, and the
+ * planned again, but only if the schedule made it, nothing is in it yet (no value, no note), and the
  * plan really changed. A rotation started early by hand is left alone.
  */
 export const replanToday = worksOut(function replanToday(accountId: string, habitId: string, schedule: ScheduleForm, today: string, before: string | null) {
 	if (!before || !dependsOnHistory(schedule as Schedule, today)) return;
 	const occ = rowOn(habitId, today);
-	if (!occ || occ.status !== 'due' || occ.variantId !== before || entryCount(occ.id)) return;
+	if (!occ || occ.status !== 'due' || occ.variantId !== before || occ.notes || entryCount(occ.id)) return;
 	const after = dueOn(schedule as Schedule, history(habitId, today), today);
 	if (after === before) return;
 	if (!after) db.delete(occurrence).where(eq(occurrence.id, occ.id)).run();

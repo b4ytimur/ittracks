@@ -16,8 +16,8 @@ const RUNS = Number(process.env.SIM_RUNS ?? 150);
 const MIXED = Math.ceil(RUNS / 2);
 /** The same histories every time, so a change never fails for one it has nothing to do with. */
 const SEED = Number(process.env.SIM_SEED ?? 1);
-/** SIM_FAST: a history that fails is printed as it is. */
-const HOW = { seed: SEED, endOnFailure: !!process.env.SIM_FAST };
+/** SIM_FAST: a history that fails is printed as it is. SIM_PATH: only that one, from the `path` it was printed with. */
+const HOW = { seed: SEED, path: process.env.SIM_PATH, endOnFailure: !!process.env.SIM_FAST };
 const TIME = 300_000 + RUNS * 2_000;
 
 /** `old`: which devices run the version before, until they are updated. */

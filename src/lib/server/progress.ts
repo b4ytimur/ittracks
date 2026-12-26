@@ -1,12 +1,11 @@
 // Progress of logs ("3 of 6 glasses", "2 of 4 steps") for many Occurrences at once,
 // and the +1 button on Today that counts toward a habit's one target.
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { db } from './db';
 import { entry, habit, metric, occurrence, slot, task, type SlotGoals } from './db/schema';
 import { getUnits } from './settings';
 import { positionsFor } from './positions';
-import { worksOut } from './worked-out';
 import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { isTick } from '#lib/engine/groups.ts';
 import { meetsLevel, ownsLevel, placesAt, type PlaceLog } from '#lib/engine/levels.ts';
@@ -297,24 +296,6 @@ export function finishAs(occurrenceId: string, today: string): 'done' | 'due' | 
 	db.update(occurrence).set({ status, finishedAt: null }).where(eq(occurrence.id, occurrenceId)).run();
 	return status;
 }
-
-/**
- * Judge logs again by their habit's rule, after the rule changed: a past log with something
- * in it is done when it counts and missed when it falls short. `before` limits it to days
- * that are over.
- */
-export const rejudge = worksOut(function rejudge(habitId: string, before: string) {
-	const rows = db
-		.select({ id: occurrence.id, status: occurrence.status })
-		.from(occurrence)
-		.where(and(eq(occurrence.habitId, habitId), lt(occurrence.date, before), inArray(occurrence.status, ['done', 'missed'])))
-		.all();
-	const v = verdictsFor(rows.map((r) => r.id));
-	const toDone = rows.filter((r) => r.status === 'missed' && v.has(r.id) && v.get(r.id) !== 'short').map((r) => r.id);
-	const toMissed = rows.filter((r) => r.status === 'done' && v.get(r.id) === 'short').map((r) => r.id);
-	if (toDone.length) db.update(occurrence).set({ status: 'done' }).where(inArray(occurrence.id, toDone)).run();
-	if (toMissed.length) db.update(occurrence).set({ status: 'missed', finishedAt: null }).where(inArray(occurrence.id, toMissed)).run();
-});
 
 /** How much one tap of +1 adds: the Metric's own step, else a sensible one for its type. */
 export const plusStep = (m: { type: string; unit: string | null; step: number | null }, units: UnitTable) =>
