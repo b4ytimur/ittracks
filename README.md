@@ -5,6 +5,7 @@
 # ittracks
 
 **The habit tracker you can change completely.**<br>
+Swimming, running, reading, sleep: build it to track anything.<br>
 Free, open source, and yours to run on your own computer or server.
 
 [![Release](https://img.shields.io/github/v/release/ittracks/ittracks?include_prereleases)](https://github.com/ittracks/ittracks/releases)
@@ -13,11 +14,21 @@ Free, open source, and yours to run on your own computer or server.
 
 [**Download**](https://github.com/ittracks/ittracks/releases) &nbsp;·&nbsp; [Run it on a server](#on-your-own-server) &nbsp;·&nbsp; [User guide](docs/README.md)
 
-<img src="docs/images/today.gif" width="100%" alt="Today in ittracks, sorted by time: Spanish and Drink water are marked done and turn green, then a walk gets five minutes at a time">
+<img src="docs/images/today.gif" width="100%" alt="Today in ittracks, sorted by time: Spanish is marked done and turns green, Drink water gets three glasses one at a time, then Walk is marked done">
 
 </div>
 
 ## Features
+
+### Track anything
+
+Swimming, running, reading, guitar, sleep: the sky is the limit. Each habit logs what you care about, such as laps, kilometres, pages, minutes, mood, or only that you did it.
+
+<img src="docs/images/track-anything.png" width="100%" alt="Today with a swim in laps, a run in kilometres, guitar in minutes, reading in pages, and hours of sleep">
+
+At the gym, it fills in last time’s weight and reps, so a set is one press.
+
+<img src="docs/images/log-gym.png" width="100%" alt="Logging a gym session: set 1 of squats is done, set 2 is filled in with 82.5 kg for 5 reps">
 
 ### Type it the way you’d say it
 
@@ -25,17 +36,25 @@ Free, open source, and yours to run on your own computer or server.
 
 <img src="docs/images/type-a-habit.gif" width="100%" alt="Typing “read 10 pages every evening” and pressing Start tracking puts Read on Today">
 
-### Track anything
+### Keep your streak on low days
 
-Weight and reps, minutes, mood, glasses of water, a few lines, or only that you did it. It fills in last time’s numbers, so a set is one press.
+Give a habit a Minimum, such as one page or five minutes. On a low day, do only that: it counts, and your streak goes on.
 
-<img src="docs/images/log-gym.png" width="100%" alt="Logging a gym session: set 1 of squats is done, set 2 is filled in with 82.5 kg for 5 reps">
+<img src="docs/images/low-day.gif" width="100%" alt="On a low day, Read is logged at its Minimum of one page instead of ten, and its streak goes from 48 to 49">
 
 ### See what’s working
 
 Fill your own boards, and write formulas over what you log, such as `[Pages] / [Minutes] * 60`.
 
 <img src="docs/images/stats.png" width="100%" alt="A Stats board: 26 times done this week, 93% consistency, 82% of targets met, and consistency for each habit">
+
+### Let your assistant find the patterns
+
+Ask Claude, or another AI assistant that supports MCP, what it sees in your stats. It points out trends, the weekdays you struggle with and what goes together, and says how sure it is.
+
+<img src="docs/images/assistant-stats.png" width="100%" alt="An example: asked about the last eight weeks, Claude says swims are getting longer, Fridays are hard for reading, and runs are faster after more sleep">
+
+<p align="center"><sub>An example, with made-up data.</sub></p>
 
 <table>
 <tr>
@@ -61,9 +80,9 @@ Thirteen themes, each light and dark. Or pick four colours of your own, and the 
 <tr>
 <td width="50%" valign="top">
 
-### Ask your assistant
+### Set it up by talking
 
-Connect Claude, Cursor or another MCP app. You choose what it may read and change, and it asks before it saves.
+Tell your assistant what you want to start. You choose what it may read and change, and it asks before it saves.
 
 <img src="docs/images/assistant.png" width="100%" alt="An example: asked for gym every other day, Claude shows the plan and waits for a yes">
 

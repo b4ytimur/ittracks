@@ -38,4 +38,4 @@ After changing `src/lib/server/db/schema.ts`, run `npm run db:generate` to creat
 
 ## Pictures in the README
 
-They are in `docs/images`, taken from the app with the example data from `make seed`, never your own logs. Today is shown **by time**.
+They are in `docs/images`, taken from the app with example data, never your own logs. Today is shown **by time**.
