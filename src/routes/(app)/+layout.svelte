@@ -68,8 +68,11 @@
 	setTimer(() => (page.data.linkOnly ? null : { initial: data.focus, shown: data.privacy.shown }));
 	const shown = $derived(data.privacy.shown);
 	$effect(() => {
-		bandFollows(shown);
 		if (shown) return watchIdle();
+	});
+	$effect(() => {
+		const now = data.privacy;
+		untrack(() => bandFollows(now));
 	});
 	$effect(sayHidden);
 

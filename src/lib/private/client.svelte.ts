@@ -16,6 +16,8 @@ export interface PagePrivacy {
 	shown: boolean;
 	hidden: number;
 	ids: string[];
+	/** Which habits are private, as a mark that changes when they do (server/private-lock.ts privateSet); none while none hides. */
+	set?: string;
 	canPassword: boolean;
 }
 const KEY = Symbol('privacy');
@@ -122,8 +124,10 @@ export function watchIdle(): () => void {
 	};
 }
 
-/** Keep the band in step with what is shown now: hushed while shown, cleared of it once hidden (a reload, another tab). */
-export function bandFollows(shown: boolean) {
-	if (shown) privateNow.shown = true;
-	else if (privateNow.shown) hushed();
+/** Keep the band in step with what is private and shown now: hushed while shown, cleared of it once hidden (a reload, another
+ * tab), and of what it said while other habits were private. */
+export function bandFollows({ shown, set }: Pick<PagePrivacy, 'shown' | 'set'>) {
+	privateNow.shown = shown;
+	privateNow.set = set;
+	hushBand();
 }

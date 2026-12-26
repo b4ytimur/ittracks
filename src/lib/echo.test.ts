@@ -92,6 +92,9 @@ describe("the band's face, which the server draws before the page has read its b
 	});
 	it("is nothing for another account, a newest line gone, or what isn't a face", () => {
 		expect(readFace(cookie(faceOf('a1', lines, 0)), 'a2', now)).toBeNull();
+		// Nor a line from when other habits were private.
+		expect(readFace(cookie(faceOf('a1', lines, 0)), 'a1', now, 'other')).toBeNull();
+		expect(readFace(cookie(faceOf('a1', lines.map((l) => ({ ...l, under: 'other' })), 0)), 'a1', now, 'other')?.text).toBe('Logged Magnesium.');
 		expect(readFace(cookie(faceOf('a1', lines, 0)), 'a1', now + 25 * 3600_000)).toBeNull();
 		for (const junk of [undefined, '', 'junk', '{}', '[]', 'null']) expect(readFace(junk, 'a1', now)).toBeNull();
 	});
