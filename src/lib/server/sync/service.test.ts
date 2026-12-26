@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import { startServer, type Booted } from '../boot';
 import { setConfigForTests } from '../config';
 import { loadServerConfig, type ServerConfig } from '../config-schema';
@@ -20,7 +20,7 @@ import { account, habit, occurrence } from '../db/schema';
 import { saveHabit } from '../repo/habits';
 import { secretsBeside } from '../secrets';
 import { saveSettings } from '../settings';
-import { settleAll, userToday } from '../today';
+import { dropMisses, settleAll, userToday } from '../today';
 import { habitForm } from '#lib/forms.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
@@ -150,6 +150,54 @@ describe('a database in no group', () => {
 	});
 });
 
+describe('starting a group', () => {
+	/** Every day there is, and the days the habit was away. */
+	const days = () => db.select({ habit: habit.name, date: occurrence.date, status: occurrence.status }).from(occurrence).innerJoin(habit, eq(habit.id, occurrence.habitId)).orderBy(habit.name, occurrence.date).all();
+	const countAnew = () => {
+		dropMisses(undefined);
+		db.update(habit).set({ settledThrough: null }).run();
+		settleAll(me(), userToday(me()));
+	};
+	it('keeps days that count for nothing that way, on whichever computer they are counted anew', async () => {
+		const [a, b] = [computer('a'), computer('b')];
+		const { schema } = await start(a);
+		const mine = person();
+		const today = userToday(mine);
+		const ago = (n: number) => addDays(today, -n);
+		const add = (name: string, schedule: (v: string) => object) => {
+			const v = randomUUID();
+			return saveHabit(mine, null, habitForm.parse({ name, direction: 'build', startDate: ago(40), variants: [{ id: v, name: 'Main', slots: [] }], schedule: schedule(v) }), today)!;
+		};
+		const daily = (v: string) => ({ kind: 'interval', every: 1, start: ago(40), variantId: v });
+		const ids = [
+			add('Daily', daily),
+			add('Every third day', (v) => ({ kind: 'interval', every: 3, start: ago(40), variantId: v })),
+			add('Four a week', (v) => ({ kind: 'frequency', times: 4, period: 'week', variantId: v })),
+			add('Waits', (v) => ({ kind: 'rotation', step: 'variant', onMiss: 'wait', weekdays: [], start: ago(40), order: [{ variantId: v, restDays: 1 }] }))
+		];
+		const always = add('Always here', daily);
+		settleAll(mine, today);
+		// In the archive for two weeks and a day, before the app kept when: nothing says why those days have no row.
+		db.delete(occurrence).where(and(inArray(occurrence.habitId, ids), gte(occurrence.date, ago(30)), lte(occurrence.date, ago(16)))).run();
+		db.insert(occurrence).values({ id: randomUUID(), habitId: ids[0], date: ago(20), status: 'done', extra: true }).run();
+		const before = days();
+		createGroup(connection(), storeAt(folder), schema);
+		expect(days()).toEqual(before);
+		expect(db.select({ away: habit.away }).from(habit).where(inArray(habit.id, [ids[0], always])).orderBy(habit.name).all()).toEqual([{ away: null }, { away: [{ from: ago(30), until: ago(21) }, { from: ago(19), until: ago(16) }] }]);
+		const sync = startSync(connection(), schema)!;
+		await sync.snapshot();
+		await sync.stop();
+		countAnew();
+		expect(days()).toEqual(before);
+		const group = memberOf(connection())!.group;
+		await start(b);
+		person();
+		await joinGroup(connection(), storeAt(folder), group, schema, b.migrationsDir);
+		countAnew();
+		expect(days()).toEqual(before);
+	});
+});
+
 describe('two computers in a group', () => {
 	it('send what was done when the app quits, and have it when it starts', async () => {
 		const { a, b, read: id } = await pair();
@@ -167,8 +215,9 @@ describe('two computers in a group', () => {
 		await expect.poll(() => [statusOf(id), statusOf(id, 1), names()]).toEqual(['done', 'skipped', ['Read', 'Walk']]);
 	});
 	it('record what the app judges as its own work, which nobody else hears of', async () => {
-		const { a, read: id } = await pair();
+		const { a } = await pair();
 		await start(a);
+		const id = makeHabit(me(), 'Walk');
 		settleAll(me(), userToday(me()));
 		expect(statusOf(id, 1)).toBe('missed');
 		expect(connection().sqlite.prepare("SELECT DISTINCT worked FROM sync_log WHERE tbl = 'occurrence'").pluck().all()).toEqual([1]);

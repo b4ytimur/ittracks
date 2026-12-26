@@ -23,6 +23,21 @@ export const backFrom = (away: Away[] | null, today: ISODate): Away[] | null => 
 	return days.length ? days : null;
 };
 
+/**
+ * With `days` that turned out to count for nothing, as if it was in the archive on them: those in a row, with none of
+ * the days it has something on (`its`) between them, are one stay.
+ */
+export function awayOnToo(away: Away[] | null, days: ISODate[], its: ISODate[]): Away[] | null {
+	const [all, had] = [[...days].sort(), [...its].sort()];
+	const stays: Away[] = [];
+	for (const d of all) {
+		const last = stays.at(-1);
+		if (last && !had.some((x) => x > last.until! && x < d)) last.until = d;
+		else stays.push({ from: d, until: d });
+	}
+	return stays.length ? [...(away ?? []), ...stays].sort((a, b) => a.from.localeCompare(b.from)) : away;
+}
+
 /** The same days as pauses, which is what they come down to. */
 export const awayAsPauses = (habitId: string, away: Away[] | null): Pause[] => (away ?? []).map((a) => ({ habitId, start: a.from, end: a.until ?? '9999-12-31' }));
 

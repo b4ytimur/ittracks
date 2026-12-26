@@ -46,7 +46,7 @@ import { cueClock, dayOrder, timeIn, todayIn } from '#lib/engine/day.ts';
 
 // Pure clock helpers, kept importable from here.
 export { timeIn, todayIn } from '#lib/engine/day.ts';
-import { awayAsPauses, pauseOn, type Pause } from '#lib/engine/pause.ts';
+import { awayAsPauses, awayOnToo, pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { carriesOver, lastTimeFor } from '#lib/engine/backfill.ts';
 import { missedDaysOver, recountFrom, scheduleOn, type EarlierSchedule, type Unlogged } from '#lib/engine/unlogged.ts';
 import { habitStats, type HabitStats } from '#lib/engine/stats.ts';
@@ -652,6 +652,33 @@ export const repaused = worksOut(function repaused(accountId: string, habitId: s
 /** Settle every build habit of an account, so pages that read the past (Stats, the chain) see every miss. `withToday`: plan today as well, as opening it does. */
 export function settleAll(accountId: string, today: string, withToday = false) {
 	settleTree(accountId, today, withToday);
+}
+
+/**
+ * Keeps the past as it counts now, before anything may count it anew: a day that was due, is settled and has no row
+ * counts for nothing, and only that it was settled says so. The habit was in the archive then, before the app kept when.
+ */
+export function keepUncounted(accountId: string, today: string) {
+	settleAll(accountId, today);
+	for (const { id, schedule, away } of treeOrder(accountId)) {
+		const h = settlingOf(id)!;
+		const through = h.settledThrough;
+		if (!schedule || isGroup(schedule as Schedule) || h.unlogged !== 'missed' || !through) continue;
+		const rows = db
+			.select({ date: occurrence.date, status: occurrence.status, variantId: occurrence.variantId, extra: occurrence.extra })
+			.from(occurrence)
+			.where(eq(occurrence.habitId, id))
+			.all();
+		const [pauses, pd] = [pausesForHabit(accountId, id), followsAt(h, schedule, today)];
+		const off = new Set<string>();
+		// Again without those, for a plan that would ask for the same sessions on the days that are left.
+		for (let more = true; more; ) {
+			const found = missedDaysOver(schedule as Schedule, h.earlierSchedules, rows, h.startDate, h.startDate, through, (d) => off.has(d) || !!pauseOn(pauses, id, d), pd).filter((m) => !off.has(m.date));
+			for (const { date } of found) off.add(date);
+			more = found.length > 0;
+		}
+		if (off.size) db.update(habit).set({ away: awayOnToo(away, [...off], rows.map((r) => r.date)) }).where(eq(habit.id, id)).run();
+	}
 }
 
 /** The account's build habits, each after the habit it sits in, so a routine settles before the habits that follow it. */

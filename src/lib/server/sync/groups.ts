@@ -6,6 +6,7 @@ import type { Held } from '#lib/sync/types.ts';
 import { keepBeforeRestore } from '../backups';
 import type { Conn } from '../db';
 import { secretsBeside } from '../secrets';
+import { keepUncounted, userToday } from '../today';
 import { putSnapshot, upgradeSnapshot } from './snapshot';
 import { checkAlone, configOf, hasLeft, memberOf, partsOf, saveConfig, setLeft, type SyncConfig } from './service';
 import { syncDb } from './sync-db';
@@ -24,6 +25,7 @@ export function createGroup(conn: Conn, config: SyncConfig, schema: number): str
 	const group = newId();
 	const { db, capture, tables } = partsOf(conn, group, config, schema);
 	db.transaction(() => {
+		keepUncounted(config.account, userToday(config.account));
 		capture.install();
 		saveConfig(conn, config);
 		begin(db, tables, { device: newId(), group, schema });
