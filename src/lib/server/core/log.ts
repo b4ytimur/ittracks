@@ -559,6 +559,8 @@ export function logValue(
 		// Without a mode, the field says: a second coffee adds up, a second weigh-in replaces the first.
 		if (numeric(m.type) && (input.mode ?? m.sameDay ?? 'add') === 'add' && typeof before === 'number')
 			value = Math.round((before + (value as number)) * 1000) / 1000;
+		// Taking off more than there is leaves none; only a plain number goes below zero.
+		if (typeof value === 'number' && m.type !== 'number') value = Math.max(0, value);
 		const full = occ.status === 'done' && reached(occ.id);
 		db.transaction((tx) => {
 			if (summary) tx.update(entry).set({ values: { ...(summary.values as Values), [m.id]: value }, path: t.path }).where(eq(entry.id, summary.id)).run();
@@ -687,7 +689,14 @@ export function logTask(
 // ---------- break habits ----------
 
 const clip = (v: string | null | undefined, n: number) => (v ?? '').trim().slice(0, n) || null;
-const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d(?=$|:)/;
+/** A time of day given with a slip or a craving, as HH:MM; none when it is left out. One that isn't a time is refused, not dropped. */
+function timeGiven(given?: string | null): string | null {
+	if (!given?.trim()) return null;
+	const m = CLOCK.exec(given.trim());
+	if (!m) throw new ActionError('invalid', `“${given}” is not a time of day. Use HH:MM, 00:00 to 23:59.`);
+	return m[0];
+}
 
 function breakHabit(actor: Actor, ref: string): HabitRow {
 	const h = findHabit(actor, ref);
@@ -716,7 +725,7 @@ export function addSlip(
 	if (date < h.startDate) throw new ActionError('invalid', `${h.name} started on ${h.startDate}.`);
 	const count = input.count ?? 1;
 	if (!Number.isInteger(count) || count < 1 || count > 1000) throw new ActionError('invalid', 'Count must be a whole number from 1 to 1000.');
-	const time = input.time && CLOCK.test(input.time) ? input.time : date === today && (opts.stampNow ?? true) ? timeIn(actor.tz ?? getSettings(actor.accountId).timeZone) : null;
+	const time = timeGiven(input.time) ?? (date === today && (opts.stampNow ?? true) ? timeIn(actor.tz ?? getSettings(actor.accountId).timeZone) : null);
 	const id = randomUUID();
 	db.insert(slip)
 		.values({
@@ -756,7 +765,8 @@ export function resistCraving(actor: Actor, input: { habit: string; date?: strin
 	const h = breakHabit(actor, input.habit);
 	const { date, today } = dayOf(actor, input.date);
 	const id = randomUUID();
-	const time = input.time && CLOCK.test(input.time) ? input.time : date === today ? timeIn(actor.tz ?? getSettings(actor.accountId).timeZone) : null;
+	if (date < h.startDate) throw new ActionError('invalid', `${h.name} started on ${h.startDate}.`);
+	const time = timeGiven(input.time) ?? (date === today ? timeIn(actor.tz ?? getSettings(actor.accountId).timeZone) : null);
 	db.insert(craving).values({ id, habitId: h.id, date, time }).run();
 	emit(actor, 'craving.resisted', { habitId: h.id, date, data: { cravingId: id } });
 	return { cravingId: id, habitId: h.id, habit: h.name, date };

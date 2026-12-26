@@ -183,7 +183,7 @@
 	<div class="page-main">
 		{#if !data.notesOnly && !data.q && !wide.current}{@render block()}{/if}
 		{#if selecting}
-			<BulkBar kind="day" {selected} bind:outcome visible={days.flatMap((d) => d.occurrences.map((o) => o.id))} today={data.today} />
+			<BulkBar kind="day" {selected} bind:outcome onend={() => (selecting = false)} visible={days.flatMap((d) => d.occurrences.map((o) => o.id))} today={data.today} />
 		{/if}
 
 		{#if data.ready}

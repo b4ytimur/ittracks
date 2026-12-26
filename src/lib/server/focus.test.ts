@@ -195,6 +195,16 @@ describe('the parts of a log’s time', () => {
 		expect(summaryOf(h.occ().id, h.taskId)).toBeUndefined();
 	});
 
+	it('never hold more than the time once a round is undone, whichever part its minutes were moved to', () => {
+		const h = study();
+		const [anki, vocab] = h.options(1);
+		addMinutes(h.occ().id, 5, today, { [anki]: 5 });
+		// Moved to another part on the log page, then the round is undone.
+		const e = db.select().from(entry).where(eq(entry.occurrenceId, h.occ().id)).get()!;
+		db.update(entry).set({ values: { ...e.values, [h.ids[1]]: vocab, _split: { [h.ids[1]]: { [vocab]: 5 } } } }).where(eq(entry.id, e.id)).run();
+		addMinutes(h.occ().id, -3, today, { [anki]: -3 });
+		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 2, [h.ids[1]]: vocab, _split: { [h.ids[1]]: { [vocab]: 2 } } });
+	});
 	it('keep a part picked by hand, and leave time no part had not split', () => {
 		const h = study();
 		const [anki, vocab, listening] = h.options(1);

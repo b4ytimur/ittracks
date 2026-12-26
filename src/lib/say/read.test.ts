@@ -100,6 +100,14 @@ const EN: [string, string][] = [
 	['at most 3 drinks a week', 'Drinks · to stop · at most 3 a week'],
 	['cut down to 5 cigarettes a day', 'Cigarettes · to stop · at most 5 a day'],
 	['no more than 2 coffees', 'Coffees · to stop · at most 2 a day'],
+	['limit coffee to 2 a day', 'Coffee · to stop · at most 2 a day'],
+	['Limit coffee to 2', 'Coffee · to stop · at most 2 a day'],
+	['coffee max 2 a day', 'Coffee · to stop · at most 2 a day'],
+	['Drinks at most 3 a week', 'Drinks · to stop · at most 3 a week'],
+	['fewer than 3 coffees a day', 'Coffees · to stop · at most 2 a day'],
+	['less than 1 hour of TikTok', 'Less than 1 hour of TikTok · to stop'],
+	['limit screen time to 30 min a day', 'Limit screen time to 30 min · to stop'],
+	['bench max 80 kg on Monday', 'Bench max · 80 kg · on Monday · any time'],
 	['meet at 7 in the evening', 'Meet · just done · every day · at 07:00'],
 	['', ' · just done · every day · any time']
 ];
@@ -152,6 +160,7 @@ const DE: [string, string][] = [
 	['Naschen abgewöhnen abends', 'Naschen · to stop'],
 	['Lesen 5 am Abend', 'Lesen · 5 · every day · in the evening'],
 	['höchstens 2 Kaffee am Tag', 'Kaffee · to stop · at most 2 a day'],
+	['Kaffee höchstens 2 am Tag', 'Kaffee · to stop · at most 2 a day'],
 	['Fenster putzen alle 2 Wochen', 'Fenster putzen · just done · every other week · any time']
 ];
 

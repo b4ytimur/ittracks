@@ -101,6 +101,36 @@ export function withParts(values: Record<string, unknown>, fieldId: string, add:
 }
 
 /**
+ * A log's parts brought down to what its time field holds (`total`), for minutes taken off it: an Undo of a round, whose
+ * minutes may have been given to another part since. The part with the most time gives first; one left with none leaves.
+ */
+export function fitParts(p: Parts, total: number): Parts {
+	const out = { ...p };
+	for (let over = round3(partsTotal(out) - Math.max(0, total)); over > 0; ) {
+		const [id, n] = Object.entries(out).sort((a, b) => b[1] - a[1])[0];
+		const off = Math.min(n, over);
+		if (round3(n - off) > 0) out[id] = round3(n - off);
+		else delete out[id];
+		over = round3(over - off);
+	}
+	return out;
+}
+/** The summary values with the parts of each Choice in them fitted (fitParts), and its one value the part with the most time. */
+export function fitSplit(values: Record<string, unknown>, total: number): Record<string, unknown> {
+	const split = splitOf(values);
+	const over = Object.keys(split).filter((f) => partsTotal(split[f]) > Math.max(0, total));
+	if (!over.length) return values;
+	const out: Record<string, unknown> = { ...values };
+	for (const f of over) {
+		split[f] = fitParts(split[f], total);
+		const one = mostTime(split[f], values[f], []);
+		if (one) out[f] = one;
+		else delete out[f];
+	}
+	return { ...out, [SPLIT]: split };
+}
+
+/**
  * A round's minutes shared out by the seconds each part had, in halves of a minute that add up to `minutes`: the largest
  * remainders get the halves left over. `_` is the time no part had (not split). Parts with no share are left out.
  */

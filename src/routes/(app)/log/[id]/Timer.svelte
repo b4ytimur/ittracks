@@ -1,15 +1,17 @@
 <script lang="ts">
 	// A timer for a duration Metric. Stopping it adds the timed minutes to what you logged
 	// so far, or replaces a value that was only prefilled (last time's value or the target).
-	// The start time is kept in this browser, so the timer survives a reload or screen change,
+	// The start time is kept in this browser (log/clocks.svelte.ts), so the timer survives a reload or screen change,
 	// and so are the mode and focus block last used with this field, so the next one starts from them.
 	import { onMount } from 'svelte';
-	import { blockOf, focusAt, USUAL } from '#lib/log/timer.ts';
+	import { clockAt, dropClock, startClock, stopClock, wakeClock } from '#lib/log/clocks.svelte.ts';
+	import { blockOf, focusAt, USUAL, withMinutes, type Running } from '#lib/log/timer.ts';
 
 	let {
 		value = $bindable(),
 		replace = false,
 		target = null,
+		perMinute = 1,
 		storageKey,
 		settingsKey,
 		name,
@@ -18,7 +20,10 @@
 		value: number | null | undefined;
 		/** The value is a prefill, not time logged now: the timed minutes take its place. */
 		replace?: boolean;
+		/** In minutes. */
 		target?: number | null;
+		/** What a minute is in the field's own unit: 1 in minutes, a sixtieth in hours. */
+		perMinute?: number;
 		storageKey: string;
 		/** Where the mode and focus block last used with this field are kept. */
 		settingsKey?: string;
@@ -28,38 +33,14 @@
 		onstop?: () => void;
 	} = $props();
 
-	type Mode = 'stopwatch' | 'countdown' | 'focus';
-	interface Running {
-		mode: Mode;
-		startedAt: number;
-		work: number;
-		rest: number;
-		rounds: number;
-	}
-
-	let running = $state<Running | null>(null);
+	const running = $derived(clockAt(storageKey));
 	let now = $state(Date.now());
-	let mode = $state<Mode>('stopwatch');
+	let mode = $state<Running['mode']>('stopwatch');
 	let work = $state(USUAL.work);
 	let rest = $state(USUAL.rest);
 	let rounds = $state(USUAL.rounds);
 	let chimed = $state(false);
 
-	const read = (): Running | null => {
-		try {
-			return JSON.parse(localStorage.getItem(storageKey) ?? 'null');
-		} catch {
-			return null;
-		}
-	};
-	const write = (r: Running | null) => {
-		try {
-			if (r) localStorage.setItem(storageKey, JSON.stringify(r));
-			else localStorage.removeItem(storageKey);
-		} catch {
-			// Storage blocked: the timer still works until the page is closed.
-		}
-	};
 	function remember() {
 		if (!settingsKey) return;
 		try {
@@ -82,7 +63,7 @@
 
 	onMount(() => {
 		recall();
-		running = read();
+		wakeClock(storageKey);
 		const t = setInterval(() => (now = Date.now()), 500);
 		return () => clearInterval(t);
 	});
@@ -107,26 +88,19 @@
 	function start() {
 		// An emptied box reads as nothing: a focus block of no rounds would end at once and log no time.
 		({ work, rest, rounds } = blockOf({ work, rest, rounds }));
-		running = { mode, startedAt: Date.now(), work, rest, rounds };
+		startClock(storageKey, { mode, startedAt: Date.now(), work, rest, rounds });
 		chimed = false;
-		write(running);
 		remember();
 	}
 
 	function stop() {
-		if (!running) return;
-		// A countdown is over at its end, however long after that it is stopped.
-		const minutes = running.mode === 'focus' ? (focus?.workDone ?? 0) : running.mode === 'countdown' && target ? Math.min(target, elapsedMin) : elapsedMin;
-		value = Math.round(((replace ? 0 : (value ?? 0)) + minutes) * 10) / 10;
-		running = null;
-		write(null);
+		const minutes = stopClock(storageKey, target);
+		if (minutes === null) return;
+		value = withMinutes(replace ? 0 : (value ?? 0), minutes, perMinute);
 		onstop?.();
 	}
 
-	function cancel() {
-		running = null;
-		write(null);
-	}
+	const cancel = () => dropClock(storageKey);
 
 	const clock = (min: number) => {
 		const s = Math.max(0, Math.round(min * 60));

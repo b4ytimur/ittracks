@@ -513,11 +513,28 @@ export const ACTIONS: ActionDef[] = [
 
 const byName = new Map(ACTIONS.map((a) => [a.name, a]));
 
+/** The argument a word was most likely meant as: the same letters but a few, or one inside the other ("habit", "habits"). */
+function closest(word: string, names: string[]): string | undefined {
+	const plain = (x: string) => x.toLowerCase().replace(/[^a-z]/g, '');
+	const w = plain(word);
+	return names.find((n) => plain(n) === w) ?? names.find((n) => w.length > 2 && (plain(n).startsWith(w) || w.startsWith(plain(n))));
+}
+/** An argument the action doesn't take is refused by name: left out without a word, the answer would be for something else. */
+function unknownArgument(a: ActionDef, raw: unknown) {
+	if (!(a.input instanceof z.ZodObject) || !raw || typeof raw !== 'object') return;
+	const names = Object.keys(a.input.shape);
+	const odd = Object.keys(raw).find((k) => !names.includes(k));
+	if (odd === undefined) return;
+	const near = closest(odd, names);
+	throw new ActionError('invalid', `Unknown argument “${odd}”.${near ? ` Did you mean “${near}”?` : ''} ${a.name} takes ${names.length ? names.join(', ') : 'none'}.`);
+}
+
 /** Run an action by name. Input is checked against its schema first. */
 export function runAction(actor: Actor, name: string, raw: unknown): unknown {
 	const a = byName.get(name);
 	if (!a) throw new ActionError('not_found', `No action called “${name}”.`);
 	requireScope(actor, a.scope);
+	unknownArgument(a, raw);
 	const parsed = a.input.safeParse(raw ?? {});
 	if (!parsed.success) {
 		const issue = parsed.error.issues[0];
