@@ -12,8 +12,9 @@ import { createSyncLog } from '#lib/sync/log.ts';
 import { MANIFEST } from '#lib/sync/manifest.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
 import { createRows } from '#lib/sync/rows.ts';
-import { tablesOf } from '#lib/sync/tables.ts';
+import { said } from '#lib/sync/tables.ts';
 import { syncDb } from './sync-db';
+import { TABLES } from './tables';
 
 type Sqlite = Database.Database;
 interface Pair {
@@ -24,7 +25,6 @@ interface Pair {
 }
 
 const GROUP = 'c'.repeat(32);
-const TABLES = tablesOf(MANIFEST);
 /** Tests turn the clock; the engine's stays far ahead of any of them. */
 const realNow = Date.now;
 const LATE = 4000 * 86_400_000;
@@ -71,7 +71,7 @@ function registers(s: Sqlite, accountId: string): Record<string, string> {
 		for (const k of db.all(`SELECT ${t.spec.key.join(', ') || '1'} FROM "${t.name}"`)) {
 			const r = rows.get(t, t.spec.key.map((c) => k[c]));
 			const values = rows.values(r);
-			if (t.spec.existence !== 'derived' || [...t.facts].some((c) => (values[c] ?? null) !== null)) out[r.ref] = canon(values);
+			if (t.spec.existence !== 'derived' || said(t, values)) out[r.ref] = canon(values);
 		}
 	return out;
 }

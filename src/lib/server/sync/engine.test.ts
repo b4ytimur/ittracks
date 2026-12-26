@@ -39,6 +39,8 @@ describe('a file the engine cannot take', () => {
 		['a value that is not one', rename({ a: 1 })],
 		['a new row without all of it', rename('x', { op: 'ins', key: ['new'] })],
 		['a day without its habit', { table: 'occurrence', op: 'upd', key: ['d'], cells: { notes: 'x' } }],
+		['a setting that is not one', { table: 'settings', op: 'upd', key: [], cells: { scheme: 'dark' } }],
+		['settings deleted', { table: 'settings', op: 'del', key: [] }],
 		['a day deleted', { table: 'occurrence', op: 'del', key: ['d'] }],
 		['a value the database refuses', rename(null)]
 	])('has %s: nothing of it is applied, and the next one is', async (_, bad) => {
@@ -64,6 +66,32 @@ describe('a file the engine cannot take', () => {
 		const r = replica(0, await from([rename('', { op: 'ins', key: ['older'], cells: { ...cells, ...groups, name: 'older', gone_since: 1 } })], SCHEMA - 1));
 		expect(await r.engine.pull()).toEqual({ applied: 1, held: [] });
 		expect(nameOf(r, 'older')).toBe('older');
+	});
+});
+
+describe('settings that arrive', () => {
+	const data = (r: Replica) => (r.sqlite.prepare('SELECT data FROM settings').pluck().get() as string | undefined) ?? null;
+	const set = (cells: Record<string, unknown>): Omit<Change, 'hlc'> => ({ table: 'settings', op: 'upd', key: [], cells });
+
+	it('make the row on a device without one', async () => {
+		const r = replica(0, await from([set({ '["dayNote"]': [true] })]));
+		r.sqlite.exec('UPDATE sync_ctl SET capture = 0; DELETE FROM settings; UPDATE sync_ctl SET capture = 1');
+		expect(await r.engine.pull()).toEqual({ applied: 1, held: [] });
+		expect(JSON.parse(data(r)!)).toEqual({ dayNote: true });
+		expect(await r.engine.publish()).toBe(0);
+	});
+	it('are kept where only a newer app knows them, out of the way of this one', async () => {
+		const r = replica(0, await from([set({ '["dayNote"]': [true], '["new","er"]': [{ x: 1 }], '["packs","deeper"]': [2] })]));
+		expect(await r.engine.pull()).toEqual({ applied: 1, held: [] });
+		expect(JSON.parse(data(r)!)).toMatchObject({ dayNote: true, packs: [] });
+		expect(data(r)).not.toMatch(/new|deeper/);
+		expect(r.db.all('SELECT cell, value FROM sync_shadow ORDER BY cell')).toEqual([
+			{ cell: '["new","er"]', value: '[{"x":1}]' },
+			{ cell: '["packs","deeper"]', value: '[2]' }
+		]);
+		r.sqlite.prepare("UPDATE settings SET data = json_set(data, '$.scheme', 'dark')").run();
+		expect(await r.engine.publish()).toBe(1);
+		expect(r.db.all('SELECT count(*) AS n FROM sync_shadow')).toEqual([{ n: 2 }]);
 	});
 });
 

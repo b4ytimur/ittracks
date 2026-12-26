@@ -38,6 +38,8 @@ export interface RowsSpec {
 	groups?: Record<`$${string}`, string[]>;
 	/** Columns that say which row it is, sent with every change so a device without the row can make it. */
 	ident?: string[];
+	/** A column that holds one JSON value with many things in it, and how it is cut into cells (doc.ts). All of them are facts. */
+	doc?: { col: string; rules: Record<string, SettingRule> };
 	/** Cells that are what a person did. A row with none is only worked out, and isn't sent. (existence: derived) */
 	facts?: string[];
 	/** Worked out from the rest on each device, with what a new row starts with where the database has no default. */
@@ -79,6 +81,84 @@ export type SyncManifest = Record<string, TableSpec>;
 const inHabit: Parent = { col: 'habit_id', table: 'habit', onDelete: 'cascade' };
 const inTask: Parent = { col: 'task_id', table: 'task', onDelete: 'cascade' };
 const inArea: Parent = { col: 'area_id', table: 'area', onDelete: 'set null' };
+
+/** How one setting is cut into cells. */
+export type SettingRule =
+	/** One cell: of two changes, the last one stands. */
+	| 'whole'
+	/** An object with one cell per key (a habit, a page). */
+	| 'keys'
+	/** A list of things with a name of their own, under `items`: one cell each, and one for their order. */
+	| { items: string }
+	/** Its parts have rules of their own. */
+	| { parts: Record<string, SettingRule> }
+	/** Kept to this device, and why. */
+	| { local: string };
+
+const byId: SettingRule = { items: 'id' };
+
+/**
+ * Every setting. A new one fails the type check in server/sync/manifest.test.ts until it is here. A rule
+ * never changes once sync has shipped: cells are named by where they are.
+ */
+export const SETTINGS = {
+	timeZone: { local: 'where this device is' },
+	dayStart: 'whole',
+	weightUnit: 'whole',
+	units: byId,
+	groupings: byId,
+	taskTypes: { items: 'key' },
+	themes: byId,
+	theme: 'whole',
+	scheme: 'whole',
+	ranges: 'whole',
+	pinned: 'whole',
+	packs: 'whole',
+	hints: 'whole',
+	areasSeeded: 'whole',
+	pastDays: 'whole',
+	nudgeYesterday: 'whole',
+	dayNote: 'whole',
+	guidedSetup: 'whole',
+	showAllSections: 'whole',
+	groupByArea: 'whole',
+	newLines: 'keys',
+	detail: 'keys',
+	logLayouts: 'keys',
+	views: {
+		parts: {
+			template: 'whole',
+			startPage: 'whole',
+			hidden: 'whole',
+			open: 'keys',
+			active: 'keys',
+			defaults: 'keys',
+			last: 'keys',
+			own: 'keys',
+			saved: byId,
+			habits: 'keys',
+			history: 'keys',
+			today: {
+				parts: { sections: 'whole', done: 'whole', widgets: 'whole', lines: 'whole', timeAware: 'whole', headline: 'whole', headlineFor: 'keys', order: 'whole', folded: 'whole', days: 'whole' }
+			}
+		}
+	},
+	stats: {
+		parts: {
+			boards: byId,
+			measures: byId,
+			habitCards: 'keys',
+			headlines: 'keys',
+			open: 'whole',
+			last: { local: 'the board this device was on' },
+			seeded: 'whole',
+			muscle: 'whole',
+			e1rm: 'whole',
+			e1rmMaxReps: 'whole',
+			offered: 'whole'
+		}
+	}
+} as const satisfies Record<string, SettingRule>;
 
 export const MANIFEST: SyncManifest = {
 	// ---------- Library ----------
@@ -190,7 +270,8 @@ export const MANIFEST: SyncManifest = {
 	event: { sync: 'later', why: 'its key counts up on each device: it needs an id of its own, and a clock to order by' },
 
 	// ---------- The account ----------
-	settings: { sync: 'later', why: 'one value holds every setting: it syncs setting by setting, as SETTINGS says' },
+	// Every device fills in what isn't set, so only what someone set travels.
+	settings: { sync: 'rows', existence: 'derived', key: [], account: true, cells: [], doc: { col: 'data', rules: SETTINGS } },
 	// Private habits sync, so what hides them does too: without it they would show on the next computer.
 	private_lock: {
 		sync: 'rows',
@@ -215,81 +296,3 @@ export const MANIFEST: SyncManifest = {
 	occurrence_alias: { sync: 'local', why: 'old links and queued saves of this device' },
 	rekey_merged: { sync: 'local', why: 'what this device merged once' }
 };
-
-/** How one setting is cut into cells. */
-export type SettingRule =
-	/** One cell: of two changes, the last one stands. */
-	| 'whole'
-	/** An object with one cell per key (a habit, a page). */
-	| 'keys'
-	/** A list of things with a name of their own, under `items`: one cell each, and one for their order. */
-	| { items: string }
-	/** Its parts have rules of their own. */
-	| { parts: Record<string, SettingRule> }
-	/** Kept to this device, and why. */
-	| { local: string };
-
-const byId: SettingRule = { items: 'id' };
-
-/** Every setting. A new one fails the type check in server/sync/manifest.test.ts until it is here. */
-export const SETTINGS = {
-	timeZone: { local: 'where this device is' },
-	dayStart: 'whole',
-	weightUnit: 'whole',
-	units: byId,
-	groupings: byId,
-	taskTypes: { items: 'key' },
-	themes: byId,
-	theme: 'whole',
-	scheme: 'whole',
-	ranges: 'whole',
-	pinned: 'whole',
-	packs: 'whole',
-	hints: 'whole',
-	areasSeeded: 'whole',
-	pastDays: 'whole',
-	nudgeYesterday: 'whole',
-	dayNote: 'whole',
-	guidedSetup: 'whole',
-	showAllSections: 'whole',
-	groupByArea: 'whole',
-	newLines: 'keys',
-	detail: 'keys',
-	logLayouts: 'keys',
-	views: {
-		parts: {
-			template: 'whole',
-			startPage: 'whole',
-			hidden: 'whole',
-			open: 'keys',
-			active: 'keys',
-			defaults: 'keys',
-			last: 'keys',
-			own: 'keys',
-			saved: byId,
-			habits: 'keys',
-			history: 'keys',
-			today: {
-				parts: { sections: 'whole', done: 'whole', widgets: 'whole', lines: 'whole', timeAware: 'whole', headline: 'whole', headlineFor: 'keys', order: 'whole', folded: 'whole', days: 'whole' }
-			}
-		}
-	},
-	stats: {
-		parts: {
-			boards: byId,
-			measures: byId,
-			habitCards: 'keys',
-			headlines: 'keys',
-			open: 'whole',
-			last: { local: 'the board this device was on' },
-			seeded: 'whole',
-			muscle: 'whole',
-			e1rm: 'whole',
-			e1rmMaxReps: 'whole',
-			offered: 'whole'
-		}
-	}
-} as const satisfies Record<string, SettingRule>;
-
-/** Only these tables of a manifest. */
-export const only = (m: SyncManifest, tables: string[]): SyncManifest => Object.fromEntries(tables.map((t) => [t, m[t]]));

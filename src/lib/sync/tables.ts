@@ -1,5 +1,6 @@
 // The manifest, ready to use: for each table that syncs, its columns, cells and parents worked out
 // once, and the children to follow when a row comes or goes.
+import { cut, type Doc } from './doc';
 import type { Cells, SqlValue } from './types';
 import type { FoldedSpec, Parent, RowsSpec, SyncManifest } from './manifest';
 
@@ -15,6 +16,8 @@ export interface Table {
 	cols: string[];
 	/** The columns of each cell, by cell name. A folded table's cell has none. */
 	cells: Map<string, string[]>;
+	/** Its cells are cut from one JSON value instead, so each row has its own. */
+	doc: Doc | null;
 	/** A table folded into this one. `links`: the other rows each of its rows can't be without. */
 	folded: (FoldedSpec & { name: string; links: ParentLink[] }) | null;
 	parents: ParentLink[];
@@ -26,8 +29,11 @@ export type Tables = Map<string, Table>;
 
 export const q = (name: string) => `"${name}"`;
 
-/** Works out the tables a manifest syncs. Parents that aren't among them are left to the database. */
-export function tablesOf(manifest: SyncManifest): Tables {
+/**
+ * Works out the tables a manifest syncs. Parents that aren't among them are left to the database. `read`:
+ * for a table that holds a JSON value, how the app reads it (doc.ts).
+ */
+export function tablesOf(manifest: SyncManifest, read: Record<string, Doc['read']> = {}): Tables {
 	const out: Tables = new Map();
 	for (const [name, spec] of Object.entries(manifest)) {
 		if (spec.sync !== 'rows') continue;
@@ -41,8 +47,9 @@ export function tablesOf(manifest: SyncManifest): Tables {
 		out.set(name, {
 			name,
 			spec,
-			cols: [...new Set([...spec.key, ...(spec.ident ?? []), ...[...cells.values()].flat()])],
+			cols: [...new Set([...spec.key, ...(spec.ident ?? []), ...[...cells.values()].flat(), ...(spec.doc ? [spec.doc.col] : [])])],
 			cells,
+			doc: spec.doc ? { ...spec.doc, read: read[name] ?? ((raw) => raw) } : null,
 			folded,
 			parents: synced(spec.parents).map((p) => ({ ...p, cell: cellOf(p.col) })),
 			children: [],
@@ -56,13 +63,29 @@ export function tablesOf(manifest: SyncManifest): Tables {
 	return out;
 }
 
+/** Whether a table has a cell by this name. The ones of a JSON value are paths, and any path is one. */
+export const hasCell = (t: Table, cell: string) => t.cells.has(cell) || (t.doc !== null && cell.startsWith('['));
+/** The cells of a row, by name: of a JSON value, the ones that any of these have. */
+export const cellsOf = (t: Table, ...from: (Cells | null)[]): string[] => (t.doc ? [...new Set(from.flatMap((c) => Object.keys(c ?? {})))] : [...t.cells.keys()]);
+/** Whether a cell is something a person did (existence: derived). */
+export const isFact = (t: Table, cell: string) => t.doc !== null || t.facts.has(cell);
+/** Whether these cells hold anything a person did. */
+export const said = (t: Table, cells: Cells) => cellsOf(t, cells).some((c) => isFact(t, c) && (cells[c] ?? null) !== null);
+
 /** A row's key as text: what names it in the engine's own tables. */
 export const pkOf = (key: SqlValue[]) => JSON.stringify(key);
 /** A row, across tables. */
 export const refOf = (table: string, key: SqlValue[]) => `${table}:${pkOf(key)}`;
 
+/** The JSON value a row holds. */
+export function rawOf(doc: Doc, row: Record<string, SqlValue>): Record<string, unknown> {
+	const raw = JSON.parse(row[doc.col] as string) as unknown;
+	return typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+}
+
 /** The columns of a row as its cells. `folded` are the rows of the folded table, as they are stored. */
 export function toCells(t: Table, row: Record<string, SqlValue>, folded: Record<string, SqlValue>[]): Cells {
+	if (t.doc) return cut(t.doc, rawOf(t.doc, row));
 	const out: Cells = {};
 	for (const [cell, cols] of t.cells) {
 		if (t.folded?.cell === cell) out[cell] = inOneOrder(t.folded, folded);

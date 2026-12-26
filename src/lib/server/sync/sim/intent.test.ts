@@ -8,6 +8,7 @@ import { openGroup } from './group';
 import { problems, registers } from './look';
 import { act, type Hands, type Op } from './ops';
 import { ACCOUNT, DATES, HABITS, TASKS, type Replica } from './replica';
+import { readSettings } from './settings';
 
 type Edit = Op extends infer O ? (O extends Op ? Omit<O, 'r'> : never) : never;
 let group: ReturnType<typeof openGroup>;
@@ -276,6 +277,61 @@ describe('something taken out of a form', () => {
 		remove(a, 'task', TASKS[0]);
 		await meet();
 		for (const r of [a, b]) expect([archived(r, 'variant', 'v'), archived(r, 'metric', 'm')]).toEqual([undefined, undefined]);
+	});
+});
+
+describe('two devices change settings', () => {
+	const stored = (r: Replica) => JSON.parse(one(r, 'SELECT data FROM settings')!.data as string) as { [k: string]: unknown; views: { saved: { id: string }[]; open: object } };
+	/** A save as the app makes one: everything it reads, written out, with one thing changed. */
+	const set = (r: Replica, change: (s: ReturnType<typeof stored>) => void) => {
+		const s = readSettings(stored(r)) as ReturnType<typeof stored>;
+		change(s);
+		sql(r, 'UPDATE settings SET data = ?', JSON.stringify(s));
+	};
+	const views = (r: Replica) => stored(r).views.saved.map((v) => v.id);
+
+	it('keeps both, though each save writes all of them', async () => {
+		set(a, (s) => (s.dayNote = true));
+		set(b, (s) => (s.scheme = 'dark'));
+		await meet();
+		for (const r of [a, b]) expect(stored(r)).toMatchObject({ dayNote: true, scheme: 'dark' });
+	});
+	it('keeps a view that each of them saved, and the order of the later one', async () => {
+		set(a, (s) => s.views.saved.unshift({ id: 'from a' }));
+		set(b, (s) => s.views.saved.push({ id: 'from b' }));
+		await meet();
+		for (const r of [a, b]) expect(views(r)).toEqual(['k1', 'k2', 'from b', 'from a']);
+	});
+	it('keeps a change to one view while another is deleted', async () => {
+		set(a, (s) => s.views.saved.splice(0, 1));
+		set(b, (s) => Object.assign(s.views.saved[1], { n: 5 }));
+		await meet();
+		for (const r of [a, b]) expect(stored(r).views.saved).toEqual([{ id: 'k2', n: 5 }]);
+	});
+	it('leaves where each of them is alone', async () => {
+		set(a, (s) => (s.timeZone = 'Europe/Berlin'));
+		set(b, (s) => (s.timeZone = 'Asia/Tokyo'));
+		expect(await a.engine.publish()).toBe(0);
+		await meet();
+		expect([stored(a).timeZone, stored(b).timeZone]).toEqual(['Europe/Berlin', 'Asia/Tokyo']);
+	});
+	it('leaves a page set to open a view the other deleted, for when the view comes back', async () => {
+		const gone = stored(a).views.saved[1];
+		set(a, (s) => s.views.saved.pop());
+		set(b, (s) => (s.views.open = { ...s.views.open, today: 'k2' }));
+		await meet();
+		expect(readSettings(stored(b))).toMatchObject({ views: { open: { k1: 'k1' } } });
+		set(b, (s) => (s.scheme = 'dark'));
+		set(a, (s) => s.views.saved.push(gone));
+		await meet();
+		for (const r of [a, b]) expect(stored(r).views.open).toEqual({ k1: 'k1', today: 'k2' });
+	});
+	it('opens no page with a view again that was deleted and is saved anew elsewhere', async () => {
+		set(a, (s) => s.views.saved.splice(0, 1));
+		group.tick(1000);
+		set(b, (s) => Object.assign(s.views.saved[0], { n: 9 }));
+		await meet();
+		for (const r of [a, b]) expect([readSettings(stored(r)).views, views(r)]).toMatchObject([{ open: {} }, ['k2', 'k1']]);
 	});
 });
 
