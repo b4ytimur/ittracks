@@ -33,8 +33,12 @@
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let sending = 0;
 	let leaving = false;
+	// The look as the server last said it, for a save that ends after the page is gone (its data is the next page's then).
+	let last: Required<Pick<SettingsSet, 'theme' | 'scheme' | 'themes'>> = untrack(() => ({ theme: data.theme, scheme: data.scheme, themes: data.themes }));
+	let gone = false;
 	const ahead = () => leaving || timer !== undefined || sending > 0;
 	$effect.pre(() => {
+		last = { theme: data.theme, scheme: data.scheme, themes: data.themes };
 		const s = saved;
 		untrack(() => {
 			if (!ahead()) draft = s && clone(s);
@@ -93,6 +97,7 @@
 		else untrack(() => live.id === data.id && !leaving && paintSaved());
 	});
 	onDestroy(() => {
+		gone = true;
 		// What is still to be saved goes now; the page keeps it painted until the server has it.
 		if (timer !== undefined) void flush().then(() => paintSaved());
 		else if (sending) void queued.then(() => paintSaved());
@@ -105,8 +110,8 @@
 	async function save(set: () => SettingsSet, said: string): Promise<string> {
 		problem = '';
 		const body = set();
-		const now = (): SettingsSet => ({ theme: data.theme, scheme: data.scheme, themes: data.themes });
-		const why = await saveSetting(body, () => Object.fromEntries(Object.keys(body).map((k) => [k, now()[k as keyof SettingsSet]])) as SettingsSet, said);
+		const why = await saveSetting(body, () => Object.fromEntries(Object.keys(body).map((k) => [k, last[k as keyof typeof last]])) as SettingsSet, said);
+		if (!why && gone) last = { ...last, ...body } as typeof last;
 		if (why === NO_ANSWER) showError(why, () => save(set, said));
 		else problem = why;
 		return why;
@@ -125,9 +130,9 @@
 		const d = draft;
 		if (!d) return queued;
 		sending++;
-		queued = save(() => ({ themes: data.themes.map((t) => (t.id === d.id ? d : t)) }), '').finally(() => {
+		queued = save(() => ({ themes: (last.themes ?? []).map((t) => (t.id === d.id ? d : t)) }), '').finally(() => {
 			sending--;
-			if (!ahead()) draft = saved && clone(saved);
+			if (!gone && !ahead()) draft = saved && clone(saved);
 		});
 		return queued;
 	}
@@ -326,6 +331,9 @@
 	const others = GROUPS.map(([g, rows]) => ({ name: g, rows: rows.map((r) => r[0]).filter((c) => !isKey(c)) })).filter((g) => g.rows.length);
 	const otherCount = others.reduce((n, g) => n + g.rows.length, 0);
 </script>
+
+<!-- Closed or reloaded within the moment a change waits: it goes now. -->
+<svelte:window onpagehide={() => timer !== undefined && void flush()} />
 
 {#if !draft || !te || !fails || !colours}
 	<TitleLine title="Not here" back={{ href: '/settings?g=look#theme', label: 'Settings' }} />

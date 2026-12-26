@@ -16,13 +16,16 @@ export interface Limit extends Plan {
 const sameLimit = (a: Pick<Plan, 'max' | 'period' | 'taper'>, b: Pick<Plan, 'max' | 'period' | 'taper'>) =>
 	a.max === b.max && a.period === b.period && a.taper?.by === b.taper?.by && a.taper?.every === b.taper?.every && (a.taper?.floor ?? 0) === (b.taper?.floor ?? 0);
 
-/** A changed limit or taper applies from today; the days before keep the one they had. */
-export function changeLimit(before: Limit | null | undefined, next: Pick<Plan, 'max' | 'period' | 'taper'>, today: ISODate): Limit {
+/**
+ * A changed limit or taper applies from today; the days before keep the one they had. `since`: the day the habit counts
+ * from, which can be before the day its limit was made: those days were judged by that limit too.
+ */
+export function changeLimit(before: Limit | null | undefined, next: Pick<Plan, 'max' | 'period' | 'taper'>, today: ISODate, since: ISODate = today): Limit {
 	const { max, period, taper } = next;
 	if (!before) return { max, period, taper, start: today };
 	if (sameLimit(before, next)) return before;
 	const earlier = before.earlier ?? [];
-	if (before.start < today) {
+	if (before.start < today || (!earlier.length && since < today)) {
 		const { earlier: _, ...was } = before;
 		return { max, period, taper, start: today, earlier: [...earlier, { ...was, through: addDays(today, -1) }] };
 	}
@@ -38,8 +41,11 @@ export function changeLimit(before: Limit | null | undefined, next: Pick<Plan, '
 /** The limit a date goes by: today's, or the one it had then. */
 export const planOn = (l: Limit, date: ISODate): Plan => l.earlier?.find((e) => date <= e.through) ?? l;
 
-/** The limit that applies on a date. */
-export const limitOn = (l: Limit, date: ISODate): number => maxOn(planOn(l, date), date);
+/** The limit that applies on a date. A week has one limit all week: a lower one starts with the next week. */
+export function limitOn(l: Limit, date: ISODate): number {
+	const p = planOn(l, date);
+	return maxOn(p, periodStart(p, date));
+}
 
 function maxOn(l: Plan, date: ISODate): number {
 	if (!l.taper || date < l.start) return l.max;
