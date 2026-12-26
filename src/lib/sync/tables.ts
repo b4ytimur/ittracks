@@ -135,10 +135,12 @@ export const colIn = (cell: string, col: string, value: unknown): SqlValue => ((
  * app has since worked out something else (a Done that falls short). sync_wait says which rows they wait for.
  * sync_parked holds what came from a newer version of the app and this one has no place for.
  *
- * KNOWN: what goes with the data, wherever it is copied. PENDING: what this device hasn't sent yet.
+ * KNOWN: what goes with the data, wherever it is copied. PENDING: what this device hasn't sent yet. SELF: what is
+ * this device's alone.
  */
 export const KNOWN = ['sync_clock', 'sync_shadow', 'sync_wait', 'sync_applied', 'sync_parked'];
 export const PENDING = ['sync_log', 'sync_ready', 'sync_outbox'];
+export const SELF = ['sync_ctl', 'sync_meta'];
 export const BOOKKEEPING = `
 CREATE TABLE IF NOT EXISTS sync_ctl (id INTEGER PRIMARY KEY CHECK (id = 1), capture INTEGER NOT NULL DEFAULT 0);
 INSERT OR IGNORE INTO sync_ctl (id) VALUES (1);

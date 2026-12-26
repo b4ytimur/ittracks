@@ -45,6 +45,10 @@ export interface Change {
 export interface Capture {
 	/** Makes the engine's tables and the triggers, replacing any triggers there were. Nothing is recorded until sync begins. */
 	install(): void;
+	/** Takes the triggers away, for an update of the database's tables. Nothing is recorded until `install`. */
+	remove(): void;
+	/** Takes away everything the engine keeps in the database. */
+	uninstall(): void;
 	/** Runs writes that are not the user's (merges, migrations) without recording them, in one transaction. */
 	uncaptured<T>(fn: () => T): T;
 	/** Runs writes the app works out from the rest (a day judged missed), in one transaction. They are never sent, and what a person said stays on record beside them. */
