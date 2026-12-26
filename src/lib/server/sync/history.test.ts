@@ -68,7 +68,7 @@ describe('the last event about a day', () => {
 		add('h3', 'occurrence.done', { n: 1 }, null);
 		const own = syncDb(sqlite);
 		createCapture(own, TABLES).install();
-		begin(own, TABLES, { device: 'a'.repeat(32), group: 'c'.repeat(32) });
+		begin(own, TABLES, { device: 'a'.repeat(32), group: 'c'.repeat(32), schema: 1 });
 		own.run('UPDATE sync_ctl SET capture = 0');
 		add('h3', 'occurrence.done', { n: 2 }, formatHlc({ ms: 1, ctr: 0 }, 'b'.repeat(32)));
 		expect(lastEventOn(me, 'h3', today, ['occurrence.done'])?.data.n).toBe(2);

@@ -9,6 +9,7 @@ import { createCapture } from '#lib/sync/capture.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
 import { begin, createEngine, join, type Engine } from '#lib/sync/engine.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
+import { MIN_READER } from '#lib/sync/manifest.ts';
 import type { BlobStore, Capture, Change, Deriver, SyncDb } from '#lib/sync/types.ts';
 import { appActor, type Actor } from '../../core/actor';
 import { db as current, setConnection, type Conn } from '../../db';
@@ -148,10 +149,10 @@ export function openApp(i: number, store: BlobStore, { file, joins }: { file?: s
 	const days = daysDeriver(ACCOUNT, () => userToday(ACCOUNT));
 	const derive: Deriver = { complete: (rows) => as(() => days.complete!(rows)), scope: (news) => as(() => days.scope(news)), run: (scopes) => as(() => days.run(scopes as Parameters<typeof days.run>[0])) };
 	const device = deviceId(i);
-	const parts = { db, capture, tables: TABLES, log: createSyncLog({ store, codec: plainCodec, group: GROUP }), accountId: ACCOUNT, schema: 1, clock: Date.now, derive };
+	const parts = { db, capture, tables: TABLES, log: createSyncLog({ store, codec: plainCodec, group: GROUP }), accountId: ACCOUNT, schema: 1, minReader: MIN_READER, clock: Date.now, derive };
 	const engine = createEngine(parts);
 	capture.install();
-	if (!joins) begin(db, TABLES, { device, group: GROUP });
+	if (!joins) begin(db, TABLES, { device, group: GROUP, schema: parts.schema });
 	return {
 		...{ i, world, sqlite, db, capture, engine, actor: appActor(ACCOUNT), said, as, today },
 		setClock: (ms) => sqlite.prepare('UPDATE sim_clock SET ms = ?').run(ms),

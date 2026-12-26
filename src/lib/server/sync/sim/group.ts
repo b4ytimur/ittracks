@@ -2,16 +2,19 @@
 import { parseName } from '#lib/sync/names.ts';
 import { TUNING, type BlobStore } from '#lib/sync/types.ts';
 import { folderSim } from './folder-sim';
-import { ACCOUNT, Crash, deviceId, openReplica, START, type CrashPoint, type Replica } from './replica';
+import { ACCOUNT, Crash, deviceId, NEW, OLD, openReplica, START, type CrashPoint, type Replica } from './replica';
 
 const DAY = 24 * 3_600_000;
 
-export function openGroup(size: number) {
+/** `old`: which of the devices run the version before; none of them, when nobody does. */
+export function openGroup(size: number, old: boolean[] = []) {
 	const folder = folderSim(size);
 	/** Ids for databases that find out they are copies. */
 	let ids = 0;
 	const newDevice = () => deviceId(1000 + ids++);
-	const devices = Array.from({ length: size }, (_, i) => openReplica(i, folder.store(i), START, { newDevice }));
+	const mixed = old.includes(true);
+	const latest = mixed ? NEW : undefined;
+	const devices = Array.from({ length: size }, (_, i) => openReplica(i, folder.store(i), START, { newDevice, version: old[i] ? OLD : latest }));
 	const skews = devices.map(() => 0);
 	const backups: Buffer[] = devices.map((r) => r.image());
 	let now = START;
@@ -41,12 +44,12 @@ export function openGroup(size: number) {
 		/** Puts the copy back in place of the database, as if the disk had gone. */
 		putBack(r: Replica): Replica {
 			r.close();
-			return (devices[r.i] = openReplica(r.i, folder.store(r.i), now + skews[r.i], { newDevice, image: backups[r.i] }));
+			return (devices[r.i] = openReplica(r.i, folder.store(r.i), now + skews[r.i], { newDevice, version: r.version, image: backups[r.i] }));
 		},
 		/** A second device from a copy of the first one's disk. Both go on. */
 		clone(r: Replica): Replica {
 			const i = folder.copy(r.i);
-			const twin = openReplica(i, folder.store(i), now + skews[r.i], { newDevice, image: r.image() });
+			const twin = openReplica(i, folder.store(i), now + skews[r.i], { newDevice, version: r.version, image: r.image() });
 			devices.push(twin);
 			skews.push(skews[r.i]);
 			backups.push(r.image());
@@ -59,7 +62,7 @@ export function openGroup(size: number) {
 		async newcomer(r: Replica): Promise<Replica | null> {
 			const i = folder.copy(r.i);
 			const store = folder.store(i);
-			const made = openReplica(devices.length, store, now + skews[r.i], { newDevice, joins: true });
+			const made = openReplica(devices.length, store, now + skews[r.i], { newDevice, version: r.version, joins: true });
 			made.sqlite.exec(`UPDATE habit SET name = 'its own'; DELETE FROM task; INSERT INTO area (id, account_id, name) VALUES ('own', '${ACCOUNT}', 'its own'); UPDATE settings SET data = '{"scheme":"dark","units":[{"id":"own"}]}'`);
 			if ((await made.join(newDevice())) !== 'joined') {
 				made.close();
@@ -90,7 +93,7 @@ export function openGroup(size: number) {
 		},
 		/** A device that was away all along: it has the data everyone started from, and sees every file at once. */
 		join(): Replica {
-			const r = openReplica(devices.length, folder.store(folder.join()), now);
+			const r = openReplica(devices.length, folder.store(folder.join()), now, { version: latest });
 			devices.push(r);
 			return r;
 		},
@@ -100,7 +103,7 @@ export function openGroup(size: number) {
 			const out: Replica[] = [];
 			for (const name of (await all.list('')).filter((n) => parseName(n)!.kind === 'snap')) {
 				const only: BlobStore = { ...all, list: async (prefix) => (await all.list(prefix)).filter((n) => parseName(n)!.kind !== 'snap' || n === name) };
-				const r = openReplica(devices.length, only, now, { newDevice, joins: true });
+				const r = openReplica(devices.length, only, now, { newDevice, version: latest, joins: true });
 				devices.push(r);
 				const how = await r.join(newDevice());
 				if (how !== 'joined') throw new Error(`${name}: ${how}`);

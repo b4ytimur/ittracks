@@ -9,7 +9,7 @@ import { createCapture } from '#lib/sync/capture.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
 import { begin, createEngine, type Engine } from '#lib/sync/engine.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
-import { MANIFEST } from '#lib/sync/manifest.ts';
+import { MANIFEST, MIN_READER } from '#lib/sync/manifest.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
 import { createRows } from '#lib/sync/rows.ts';
 import { said } from '#lib/sync/tables.ts';
@@ -39,12 +39,12 @@ const isWhole = (s: Sqlite) => Object.keys(MANIFEST).every((t) => hasTable(s, t)
 function record(s: Sqlite, device: string) {
 	const db = syncDb(s);
 	createCapture(db, TABLES).install();
-	begin(db, TABLES, { device: device.repeat(32), group: GROUP });
+	begin(db, TABLES, { device: device.repeat(32), group: GROUP, schema: 1 });
 }
 function engineOf(s: Sqlite, device: string, accountId: string): Engine {
 	const db = syncDb(s);
 	const log = createSyncLog({ store: files, codec: plainCodec, group: GROUP });
-	return createEngine({ db, capture: createCapture(db, TABLES), tables: TABLES, log, accountId, schema: 1, clock: () => realNow() + LATE });
+	return createEngine({ db, capture: createCapture(db, TABLES), tables: TABLES, log, accountId, schema: 1, minReader: MIN_READER, clock: () => realNow() + LATE });
 }
 
 vi.mock('drizzle-orm/better-sqlite3/migrator', async (original) => {

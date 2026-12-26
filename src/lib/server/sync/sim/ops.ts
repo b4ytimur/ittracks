@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { occurrenceIdOf } from '../../ids';
 import { all as allRows, drop, edit, insert as insertRow, nth, put, putBack } from './any-row';
 import { ACCOUNT, DATES, type CrashPoint, type Replica } from './replica';
-import { change, isSynced } from './settings';
+import { change, isIn, isSynced } from './settings';
 
 type At = { r: number };
 export type Op = At &
@@ -25,6 +25,8 @@ export type Op = At &
 		/** Clears a day, by emptying it or by taking its row out. */
 		| { k: 'clear'; h: number; d: number; how: 'empty' | 'remove' }
 		| { k: 'skip'; h: number; d: number }
+		/** The Slots a day keeps, which only the newer version has. */
+		| { k: 'keep'; h: number; d: number; v: number | null }
 		/** The app judges a day, or makes or takes out its row: nobody said anything. */
 		| { k: 'judge'; h: number; d: number; how: (typeof JUDGED)[number] }
 		/** Today is opened: the day's row is worked out if there is none. */
@@ -46,6 +48,8 @@ export type Op = At &
 		| { k: 'backUp' | 'fromBackup' | 'clone' }
 		/** A snapshot goes in the folder; a new device starts from one. */
 		| { k: 'snapshot' | 'newcomer' }
+		/** The app is updated to the newer version, where it runs the one before. */
+		| { k: 'update' }
 		| { k: 'deliver'; n: number; how: 'here' | 'evicted' | 'cut' }
 		| { k: 'evict'; n: number }
 		| { k: 'tick'; ms: number }
@@ -97,6 +101,10 @@ const onTables = (tables: string[]) => {
 		[8, fc.record({ k: fc.constant('putBack' as const) })]
 	] as const;
 };
+const versions = [
+	[2, fc.record({ k: fc.constant('update' as const) })],
+	[4, fc.record({ k: fc.constant('keep' as const), h: small, d: day, v: maybe(small) })]
+] as const;
 /** Few settings at a time, so that edits meet. */
 const settings = (places: number[]) => [[14, fc.record({ k: fc.constant('set' as const), p: fc.constantFrom(...places), id: fc.nat({ max: 3 }), v: maybe(small) })]] as const;
 const trash = [
@@ -104,13 +112,13 @@ const trash = [
 	[2, fc.record({ k: fc.constant('sweep' as const) })]
 ] as const;
 
-/** `tables` and `places` (settings): the ones this history is about, besides habits, days and day notes. */
-export const anOp = (devices: number, tables: string[], places: number[]): fc.Arbitrary<Op> =>
+/** `tables` and `places` (settings): the ones this history is about, besides habits, days and day notes. `mixed`: devices run two versions of the app. */
+export const anOp = (devices: number, tables: string[], places: number[], mixed = false): fc.Arbitrary<Op> =>
 	fc
 		.tuple(
 			// One more than there are at first: a copy of one, once there is one.
 			fc.nat({ max: devices }),
-			fc.oneof(...[...kinds, ...trash, ...(tables.length ? onTables(tables) : []), ...(places.length ? settings(places) : [])].map(([weight, arbitrary]) => ({ weight, arbitrary: arbitrary as fc.Arbitrary<Omit<Op, 'r'>> })))
+			fc.oneof(...[...kinds, ...trash, ...(tables.length ? onTables(tables) : []), ...(places.length ? settings(places) : []), ...(mixed ? versions : [])].map(([weight, arbitrary]) => ({ weight, arbitrary: arbitrary as fc.Arbitrary<Omit<Op, 'r'>> })))
 		)
 		.map(([r, op]) => ({ r, ...op }) as Op);
 
@@ -140,6 +148,7 @@ export function speaksOf(op: Op, hands: Hands): string[] {
 		case 'log':
 		case 'note':
 		case 'skip':
+		case 'keep':
 		case 'clear':
 			return ['occurrence'];
 		case 'dayNote':
@@ -177,6 +186,9 @@ export function act(r: Replica, op: Op, hands: Hands) {
 		run("INSERT INTO occurrence (id, habit_id, date, status, picks, variant_id) VALUES (?, ?, ?, 'due', ?, ?) ON CONFLICT DO NOTHING", id, h, d, JSON.stringify({ slot: `from device ${r.i}` }), plan?.id ?? null);
 		return id;
 	};
+	// A version from before a table or a setting never writes it.
+	const { tables } = r.version;
+	if (('t' in op && !tables.has(op.t)) || (op.k === 'set' && !isIn(tables.get('settings')!.doc!.rules, op.p))) return;
 	s.transaction(() => {
 		if (op.k === 'dayNote') {
 			const d = DATES[op.d];
@@ -258,6 +270,7 @@ export function act(r: Replica, op: Op, hands: Hands) {
 				else run(`UPDATE occurrence SET ${Object.keys(op.how).map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...Object.values(op.how), dayOf(h, DATES[op.d]));
 			});
 		if (op.k === 'skip') run("UPDATE occurrence SET status = 'skipped', finished_at = NULL, level = NULL WHERE id = ?", dayOf(h, DATES[op.d]));
+		if (op.k === 'keep' && tables.get('occurrence')!.cells.has('kept')) run('UPDATE occurrence SET kept = ? WHERE id = ?', op.v === null ? null : `[${op.v}]`, dayOf(h, DATES[op.d]));
 		if (op.k === 'note') run('UPDATE occurrence SET notes = ? WHERE id = ?', op.note === null ? null : `felt ${op.note}`, dayOf(h, DATES[op.d]));
 		if (op.k === 'log') {
 			const id = dayOf(h, DATES[op.d]);

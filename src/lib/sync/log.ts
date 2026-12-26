@@ -9,7 +9,7 @@
 import { canon } from './canon';
 import { parseHlc } from './hlc';
 import { dirOf, fileName, parseName, type FileKind, type FileName } from './names';
-import { TUNING, type BlobStore, type Change, type Codec, type Held, type Hlc, type Segment, type Snapshot, type SyncLog, type SyncTuning } from './types';
+import { TUNING, type BlobStore, type Change, type Codec, type Held, type Hlc, type Segment, type Snapshot, type SyncLog, type SyncTuning, type Version } from './types';
 
 /** Moves when a file could be misread by a version that doesn't know the change. */
 const FMT = 1;
@@ -24,10 +24,8 @@ interface Header {
 	seq: number;
 	part?: number;
 }
-interface SegmentMeta {
+interface SegmentMeta extends Version {
 	count: number;
-	/** The writer's newest migration. */
-	schema: number;
 	hlcFrom: Hlc;
 	hlcTo: Hlc;
 }
@@ -95,7 +93,7 @@ export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string
 		try {
 			const [first, ...lines] = textOf(file).split('\n');
 			const meta = JSON.parse(first) as SegmentMeta;
-			if (meta.schema > schema) return 'newer';
+			if (meta.minReader > schema) return 'newer';
 			if (meta.count !== lines.length || meta.count > limits.changes) return 'damaged';
 			const changes = lines.map((l) => JSON.parse(l) as Change);
 			let last = '';
@@ -136,8 +134,8 @@ export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string
 		});
 
 	return {
-		async seal({ device, seq }, schema, changes) {
-			const meta: SegmentMeta = { count: changes.length, schema, hlcFrom: changes[0].hlc, hlcTo: changes.at(-1)!.hlc };
+		async seal({ device, seq }, { schema, minReader }, changes) {
+			const meta: SegmentMeta = { count: changes.length, schema, minReader, hlcFrom: changes[0].hlc, hlcTo: changes.at(-1)!.hlc };
 			return sealed({ kind: 'seg', device, seq }, bytesOf([meta, ...changes].map(canon).join('\n')));
 		},
 		put: (name, bytes) => store.put(name, bytes),

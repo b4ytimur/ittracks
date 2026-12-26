@@ -9,15 +9,17 @@ import { openGroup } from './group';
 import { problems, registers, restate, seen } from './look';
 import { ANY, withParents } from './any-row';
 import { act, anOp, speaksOf, type Hands, type Op } from './ops';
-import type { Replica } from './replica';
+import { OLD, type Replica } from './replica';
 import { PLACES } from './settings';
 
 const RUNS = Number(process.env.SIM_RUNS ?? 150);
+const MIXED = Math.ceil(RUNS / 2);
 /** The same histories every time, so a change never fails for one it has nothing to do with. */
 const SEED = Number(process.env.SIM_SEED ?? 1);
 
-async function play(size: number, ops: Op[]) {
-	const group = openGroup(size);
+/** `old`: which devices run the version before, until they are updated. */
+async function play(size: number, ops: Op[], old: boolean[] = []) {
+	const group = openGroup(size, old);
 	const { devices, folder } = group;
 	const hands: Hands[] = devices.map(() => ({ deleted: null, made: 0 }));
 	/** By device, the tables its edits since the last time may speak of; and those in its backup. */
@@ -60,6 +62,7 @@ async function play(size: number, ops: Op[]) {
 				for (const s of [speaks, spoke]) s.push(new Set());
 			} else if (op.k === 'deliver') folder.deliver(op.n, op.how);
 			else if (op.k === 'evict') folder.evict(op.r, op.n);
+			else if (op.k === 'update') r.update();
 			else if (op.k === 'tick') group.tick(op.ms);
 			else if (op.k === 'skew') group.skew(op.r, op.ms);
 			else act(r, op, hands[op.r]);
@@ -67,6 +70,14 @@ async function play(size: number, ops: Op[]) {
 		}
 		await group.rest();
 		devices.forEach(check);
+		// What every version knows is the same everywhere. The rest shows once they are updated.
+		if (devices.some((r) => r.version === OLD)) {
+			devices.forEach(restate);
+			for (const r of devices) expect(seen(r, OLD.tables)).toEqual(seen(devices[0], OLD.tables));
+			devices.forEach((r) => r.update());
+			await group.rest();
+			devices.forEach(check);
+		}
 		// What the app made of the days is each device's own here; what people said is not.
 		devices.forEach(restate);
 		const [first, ...others] = devices;
@@ -104,15 +115,29 @@ async function play(size: number, ops: Op[]) {
 }
 
 describe('convergence', () => {
+	const about = fc.tuple(fc.integer({ min: 2, max: 3 }), fc.uniqueArray(fc.constantFrom(...ANY), { maxLength: 3 }), fc.uniqueArray(fc.nat({ max: PLACES.length - 1 }), { maxLength: 3 }));
+	const SIZE = { maxLength: 80, size: 'max' } as const;
 	it(
 		`holds for ${RUNS} random histories`,
 		async () => {
-			const history = fc
-				.tuple(fc.integer({ min: 2, max: 3 }), fc.uniqueArray(fc.constantFrom(...ANY), { maxLength: 3 }), fc.uniqueArray(fc.nat({ max: PLACES.length - 1 }), { maxLength: 3 }))
-				.chain(([n, tables, places]) => fc.tuple(fc.constant(n), fc.array(anOp(n, withParents(tables), places), { maxLength: 80, size: 'max' })));
+			const history = about.chain(([n, tables, places]) => fc.tuple(fc.constant(n), fc.array(anOp(n, withParents(tables), places), SIZE)));
 			await fc.assert(
 				fc.asyncProperty(history, ([n, ops]) => play(n, ops)),
 				{ numRuns: RUNS, seed: SEED }
+			);
+		},
+		600_000
+	);
+	it(
+		`holds for ${MIXED} random histories with devices on two versions of the app`,
+		async () => {
+			const news = fc.uniqueArray(fc.constantFrom('pause', 'collection_task', 'task_tag', 'metric', 'slip', 'task'), { minLength: 1, maxLength: 2 });
+			const history = fc
+				.tuple(about, news)
+				.chain(([[n, tables, places], more]) => fc.tuple(fc.constant(n), fc.array(anOp(n, withParents([...tables.slice(0, 1), ...more]), places, true), SIZE), fc.array(fc.boolean(), { minLength: n, maxLength: n })));
+			await fc.assert(
+				fc.asyncProperty(history, ([n, ops, old]) => play(n, ops, [true, ...old.slice(1)])),
+				{ numRuns: MIXED, seed: SEED }
 			);
 		},
 		600_000
