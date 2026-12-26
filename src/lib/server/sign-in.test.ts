@@ -2,7 +2,7 @@
 // a sign-in once it is over.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { createAccount, dropExpiredSessions, NO_PASSWORD, readSession } from './auth';
+import { checkPassword, createAccount, dropExpiredSessions, NO_PASSWORD, readSession, SESSION_COOKIE, startSession } from './auth';
 import { db } from './db';
 import { account, authSession } from './db/schema';
 import { startJobs } from './jobs';
@@ -79,6 +79,34 @@ describe('the sign-in page', () => {
 		const waits = await post({ username: 'me', password: RIGHT });
 		expect(waits.answer).toMatchObject({ status: 429, data: { error: 'Too many tries. Try again in a second.', username: 'me' } });
 		expect(waits.token).toBeUndefined();
+	});
+});
+
+describe('a new password', () => {
+	async function change(token: string, current: string, next: string) {
+		const { actions } = await import('../../routes/(app)/settings/+page.server');
+		const body = new FormData();
+		body.set('current', current);
+		body.set('next', next);
+		const event = { request: new Request('http://x/settings', { method: 'POST', body }), locals: { account: { id: me, username: 'me' } }, cookies: { get: (name: string) => (name === SESSION_COOKIE ? token : undefined) } };
+		return (actions.password as unknown as (e: unknown) => Promise<unknown>)(event);
+	}
+	const signedIn = (accountId: string) => {
+		const set = vi.fn();
+		startSession(accountId, { set } as never, false);
+		return set.mock.calls[0][1] as string;
+	};
+	it('signs out every other device of that account, and not this one', async () => {
+		db.delete(authSession).run();
+		const other = await createAccount('other', RIGHT);
+		const [here, phone, laptop, theirs] = [me, me, me, other].map(signedIn);
+		const on = () => [here, phone, laptop, theirs].map((t) => !!readSession(t));
+		expect(await change(here, 'wrong', 'a new password')).toMatchObject({ status: 400 });
+		expect(await change(here, RIGHT, 'short')).toMatchObject({ status: 400 });
+		expect(on()).toEqual([true, true, true, true]);
+		expect(await change(here, RIGHT, 'a new password')).toEqual({ signedOut: 2 });
+		expect(on()).toEqual([true, false, false, true]);
+		expect([await checkPassword('me', RIGHT), await checkPassword('me', 'a new password')]).toEqual([null, me]);
 	});
 });
 

@@ -1,9 +1,10 @@
 // Settings: one page of lines. Plain settings are saved one at a time through /api/settings, views
 // through /api/views and Stats through /api/stats; what is an act rather than a setting is here.
 import { fail } from '@sveltejs/kit';
-import { hash, verify } from '@node-rs/argon2';
+import { verify } from '@node-rs/argon2';
 import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { checkViews } from '#lib/rules/views.ts';
+import { changePassword, SESSION_COOKIE } from '#lib/server/auth.ts';
 import { db } from '#lib/server/db/index.ts';
 import { account, habit, metric, slot, tag, task, taskTag, variant } from '#lib/server/db/schema.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
@@ -401,14 +402,14 @@ export const actions: Actions = lockActions({
 		if (!revokeKey(locals.account!.id, id)) return fail(404, { error: 'That key is already gone.' });
 		return { revoked: true };
 	},
-	password: async ({ request, locals }) => {
+	/** Every other device is signed out with it. */
+	password: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
 		const current = String(f.get('current') ?? '');
 		const next = String(f.get('next') ?? '');
 		const row = db.select().from(account).where(eq(account.id, locals.account!.id)).get();
 		if (!row || !(await verify(row.passwordHash, current))) return fail(400, { error: 'Your current password is wrong.' });
 		if (next.length < 8) return fail(400, { error: 'Use at least 8 characters.' });
-		db.update(account).set({ passwordHash: await hash(next) }).where(eq(account.id, row.id)).run();
-		return { changed: true };
+		return { signedOut: await changePassword(row.id, next, cookies.get(SESSION_COOKIE)) };
 	}
 });

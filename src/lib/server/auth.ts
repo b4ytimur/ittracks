@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { newAccountSettings } from './settings';
-import { asc, eq, lt, ne } from 'drizzle-orm';
+import { and, asc, eq, lt, ne } from 'drizzle-orm';
 import { hash, verify } from '@node-rs/argon2';
 import type { Cookies } from '@sveltejs/kit';
 import { db } from './db';
@@ -33,6 +33,18 @@ export async function createAccount(username: string, password: string) {
 
 /** The desktop app's account has no password: this marks it, and no password ever matches it. */
 export const NO_PASSWORD = '!local';
+/**
+ * Gives an account a new password and ends its sign-ins everywhere but here, where `token` is the cookie's: whoever
+ * changes it because a device is lost, or someone else knew the old one, has them out. Resolves to how many ended.
+ */
+export async function changePassword(accountId: string, next: string, token: string | undefined): Promise<number> {
+	const passwordHash = await hash(next);
+	return db.transaction((tx) => {
+		tx.update(account).set({ passwordHash }).where(eq(account.id, accountId)).run();
+		return tx.delete(authSession).where(and(eq(authSession.accountId, accountId), ne(authSession.id, hashToken(token ?? '')))).run().changes;
+	});
+}
+
 /** An account made by the desktop app, which has never had a password. */
 export const hasNoPassword = (passwordHash: string) => !passwordHash.startsWith('$argon2');
 
