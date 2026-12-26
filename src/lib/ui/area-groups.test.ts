@@ -70,6 +70,14 @@ describe('AreaGroups while selecting', () => {
 	});
 });
 
+describe("AreaGroups standing still (a phone's list until it is arranged)", () => {
+	it('names and counts only, with no slot beside the names', () => {
+		const b = byArea({ still: true });
+		expect(b).not.toMatch(/aria-label="(Move|More on) |New Area|slotted/);
+		expect(b).toContain('Fitness</span><span class="tags"><span class="tag count">1</span>');
+	});
+});
+
 describe('AreaGroups not grouped by Area', () => {
 	const groups = [
 		{ key: 'build', label: 'Building', color: null, items: [items[0]] },

@@ -37,6 +37,8 @@
 	let tasks = $derived(data.tasks);
 	/** The page's one second state: a tap ticks a Task instead of opening it, to change several together. Tasks have no order of their own, so no grips. */
 	let selecting = $state(false);
+	/** A phone's other one: each row's ⋯ (Rename, Duplicate, Archive, Delete) and the Areas' grips, which a wider screen has in place. */
+	let arranging = $state(false);
 	/** The Task whose name is a box now (its ⋯ › Rename). */
 	let renaming = $state<string | null>(null);
 	let renamingRow: Element | null = null;
@@ -136,6 +138,12 @@
 	// svelte-ignore state_referenced_locally
 	const wide = wideQuery(data.wide);
 	const phone = readPhone();
+	/** A phone's list as it stands, not being arranged: a name and a line a row, in one card an Area (day-list.css). */
+	const still = $derived(phone.current && !arranging);
+	const select = $derived({ label: 'Select', pressed: selecting, onchange: (on: boolean) => (selecting = on), hint: 'Tick Tasks to change them together.' });
+	const states = $derived(phone.current ? [select, { label: 'Arrange', pressed: arranging, onchange: (on: boolean) => (arranging = on), hint: '⋯ renames, copies or archives a Task; drag ⠿ to move an Area.' }] : select);
+	/** A phone says what the list leaves out, as its sentence is in the ⋯; the search box says its words itself. */
+	const narrowed = $derived(view.tags.length > 0 || view.areas.length > 0 || !!view.collection || view.archived);
 	const sideSays = $derived([data.areas.length ? 'Areas' : '', 'Collections', data.tags.length ? 'Tags' : ''].filter(Boolean).join(', '));
 
 	/** Select mode: tick Tasks, then change them together from the band. */
@@ -222,25 +230,29 @@
 			await refreshAll();
 		});
 	}
+	const tagLine = (t: Task) => ((s) => s.charAt(0).toUpperCase() + s.slice(1))(t.tags.map((x) => x.name).join(', '));
+	/** A row's line; on a phone its tags stand in it by name, for where it is used. */
 	const metaOf = (t: Task) =>
 		t.deleteAfter
 			? `Deleted. It goes for good with its logs on ${goneAt(t.deleteAfter)}.`
-			: [view.group === 'area' || oneArea ? '' : area(t.areaId)?.name, t.usedIn.length ? `In ${t.usedIn.join(', ')}` : ''].filter(Boolean).join(' · ');
+			: [view.group === 'area' || oneArea ? '' : area(t.areaId)?.name, phone.current && t.tags.length ? tagLine(t) : t.usedIn.length ? `In ${t.usedIn.join(', ')}` : ''].filter(Boolean).join(' · ');
 </script>
 
 <svelte:head><title>Library · ittracks</title></svelte:head>
 
 <TitleLine
 	title="Library"
-	hint={phone.current ? undefined : `${shown.length} ${shown.length === 1 ? 'Task' : 'Tasks'}`}
+	hint={phone.current ? (narrowed ? `Shows ${words[0].shown}` : undefined) : `${shown.length} ${shown.length === 1 ? 'Task' : 'Tasks'}`}
 	add={{ label: 'New task', href: `/library/new${oneArea ? `?area=${oneArea}` : view.collection ? `?collection=${view.collection}` : ''}` }}
 	more={[
+		...(phone.current ? [{ label: 'Areas', href: '/settings?g=track#areas' }] : []),
 		{ label: view.archived ? 'Hide archived' : 'Show archived', onselect: () => setView({ ...view, archived: !view.archived }, view.archived ? 'Without archived' : 'With archived') },
 		...(view.collection ? [{ label: `Change ${data.collections.find((c) => c.id === view.collection)?.name ?? 'this Collection'}`, href: `/library/collections/${view.collection}` }] : []),
 		{ label: 'New collection', href: '/library/collections/new' },
 		...(ruled ? [{ label: 'Save this filter as a smart Collection', href: smartHref }] : [])
 	]}
-	state={{ label: 'Select', pressed: selecting, onchange: (on) => (selecting = on), hint: 'Tick Tasks to change them together.' }}
+	view={sentenceOf}
+	state={states}
 />
 <PagePair at="/library" />
 
@@ -250,6 +262,7 @@
 	{#if view.query}<button type="button" class="quiet glyph search-clear focus-inset" aria-label="Clear search" onclick={() => ((view.query = ''), document.getElementById('li-q')?.focus())}>×</button>{/if}
 </div>
 
+{#snippet sentenceOf()}
 <ViewSentence
 	bind:this={sentenceBar}
 	page="library"
@@ -260,10 +273,14 @@
 	reset={fromTemplate(views.template).defaults.library}
 	say={(s) => sentence(libraryWords(s, wordsCtx))}
 />
+{/snippet}
+{#if !phone.current}
+{@render sentenceOf()}
 <!-- One Notice under the sentence: the Library's tour the first time, then the sentence's hints, one at a time. -->
 <Tour id="task-library-tour" when={!selecting} />
 <Hint id={hintIds} when={!selecting && toured} />
 {#if !wide.current}<details class="disclosure side-fold"><summary class="meta"><span class="chev" aria-hidden="true">›</span>{sideSays}</summary><div>{@render side()}</div></details>{/if}
+{/if}
 
 <!-- The side column, beside the list from 64rem and folded under the sentence on a phone (TS.15). -->
 {#snippet side()}
@@ -322,8 +339,9 @@
 			<BulkBar kind="task" {selected} bind:outcome visible={shown.map((t) => t.id)} today={data.today} {sources} />
 		{/if}
 
-		<AreaGroups {groups} areas={data.areas} {byArea} {selecting} {allAreas} slotOpen={selecting}>
+		<AreaGroups {groups} areas={data.areas} {byArea} {selecting} {still} {allAreas} slotOpen={selecting}>
 			{#snippet group(g)}
+			{#snippet rows()}
 			<EditableList
 				items={g.items}
 				key={(t) => t.id}
@@ -331,7 +349,7 @@
 				{selecting}
 				{selected}
 				rowCard
-				slotOpen={byArea}
+				slotOpen={byArea && !still}
 				href={(t) => `/library/${t.id}`}
 				ariaLabel={g.label || 'Tasks'}
 			>
@@ -344,16 +362,16 @@
 					{:else}<a class="name" href="/library/{t.id}">{t.name}</a>{/if}
 					{#if o?.tag}<span class="tags"><span class="tag pending"><span aria-hidden="true">→</span> {o.tag}</span></span>
 					{:else if t.archived}<span class="tags"><StatusTag status="archived" /></span>
-					{:else if !t.usedIn.length && !t.timesLogged}<span class="tags"><StatusTag status="unused" /></span>{/if}
+					{:else if !t.usedIn.length && !t.timesLogged && !phone.current}<span class="tags"><StatusTag status="unused" /></span>{/if}
 					{#if o?.reason || metaOf(t)}<p class="meta-line label">{o?.reason ?? metaOf(t)}</p>{/if}
 				{/snippet}
 				{#snippet lines(t)}
-					{#if t.tags.length}
+					{#if t.tags.length && !phone.current}
 						<span class="row-line tags">{#each t.tags as tg (tg.name)}<span class="tag">{tg.name}: {tagGroups().levelName(tg.name, tg.level)}</span>{/each}</span>
 					{/if}
 				{/snippet}
 				{#snippet actions(t)}
-					<span class="more"
+					{#if !still}<span class="more"
 						><MenuButton
 							class="quiet glyph"
 							label="More on {t.name}"
@@ -365,9 +383,11 @@
 								...(t.deleteAfter ? [] : [{ label: 'Delete', onselect: () => keepFocus(() => remove(t)) }])
 							]}
 						/></span
-					>
+					>{/if}
 				{/snippet}
 			</EditableList>
+			{/snippet}
+			{#if phone.current && g.items.length}<div class="card day-list">{@render rows()}</div>{:else}{@render rows()}{/if}
 			{/snippet}
 		</AreaGroups>
 	</div>

@@ -1,14 +1,16 @@
 <script lang="ts">
 	// What happened, a day at a time, newest first. The Journal is this page with notes only.
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { readPhone, wideQuery } from '#lib/wide.ts';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { enhance } from '#lib/enhance.ts';
 	import ViewSentence from '#lib/ViewSentence.svelte';
 	import DaysBlock from '#lib/days/DaysBlock.svelte';
 	import YearStrip from '#lib/days/YearStrip.svelte';
-	import { historyHref, type Count } from '#lib/days/days.ts';
+	import { datesIn, historyHref, type Count } from '#lib/days/days.ts';
+	import { addDays } from '#lib/engine/dates.ts';
 	import { historyWords, sentence } from '#lib/view-words.ts';
 	import { fromTemplate } from '#lib/views.ts';
 	import Hint from '#lib/ui/Hint.svelte';
@@ -19,6 +21,7 @@
 	import PagePair from '#lib/ui/PagePair.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import FoldLine from '#lib/ui/FoldLine.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import BulkBar from '#lib/bulk/BulkBar.svelte';
 	import DayNote from '#lib/DayNote.svelte';
@@ -32,6 +35,7 @@
 	import { dropLine, giveAsk } from '#lib/focus/focus.svelte.ts';
 
 	let { data } = $props();
+	const phone = readPhone();
 
 	let views = $state(untrack(() => data.views));
 	let view = $state(untrack(() => data.initial));
@@ -53,6 +57,7 @@
 	const fits = (x: { habitId: string; areaId: string | null }) =>
 		(!view.habit || x.habitId === view.habit) && (!view.areas.length || view.areas.includes(x.areaId ?? ''));
 	const filtering = $derived(!!view.habit || view.areas.length > 0 || view.status !== 'all');
+	type Day = (typeof days)[number];
 	/** Days with only what passes the filters; empty days drop out. */
 	const days = $derived.by(() => {
 		const out = data.history
@@ -81,7 +86,6 @@
 	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
 	// svelte-ignore state_referenced_locally
 	const wide = wideQuery(data.wide);
-	const phone = readPhone();
 	const withLogs = $derived(data.history.filter(([, d]) => d.occurrences.some((o) => o.status === 'done')).length);
 
 	/** A tracker's log is a record: it says Logged, never done or missed. */
@@ -91,6 +95,7 @@
 		const values = views.history.values ? (data.values[o.id] ?? []).join(' · ') : data.entryCounts[o.id] ? `${data.entryCounts[o.id]} ${data.entryCounts[o.id] === 1 ? 'entry' : 'entries'}` : '';
 		return [done, o.variant, data.partial[o.id] || null, values].filter(Boolean).join(' · ');
 	}
+	const canLog = (date: string) => data.canBackfill && date < data.today && (!data.windowFrom || date >= data.windowFrom);
 	const hrefOf = (o: Occ, date: string) => (o.status === 'done' || logged(o) ? `/log/${o.id}` : `/?day=${date}`);
 
 	/** Show or hide what each log holds, from the sentence or the ⋯: the line above the tabs says so, with Undo. */
@@ -111,13 +116,45 @@
 		const s = p.toString().replace(/notes=(&|$)/, 'notes$1');
 		return `/history${s ? `?${s}` : ''}`;
 	}
+	// ----- A phone: one day at a time -----
+	// The days block picks the day under it (its address says which, so ‹ and a reload keep it), and the earlier ones are
+	// folded lines. A search, a filter, Notes only and Select days are about many days, so those keep the list.
+	const oneDay = $derived(phone.current && !filtering && !selecting && !data.notesOnly && !data.q && !data.mood && !data.setup);
+	/** Read once the page stands: the server never sees the address's #. */
+	let picked = $state<string | null>(null);
+	$effect(() => {
+		const d = /^#d-(\d{4}-\d\d-\d\d)$/.exec(page.url.hash)?.[1];
+		picked = d && d <= data.today ? d : null;
+	});
+	const dayOn = $derived(picked ?? data.today);
+	const onIt = $derived(days.find((d) => d.date === dayOn));
+	const earlier = $derived(days.filter((d) => d.date !== dayOn));
+	/** Which of the earlier days are open: each visit starts with them folded. */
+	const unfolded = new SvelteSet<string>();
+	const flip = (d: string) => void (unfolded.delete(d) || unfolded.add(d));
+	const foldsOpen = $derived(views.history.phone);
+	function foldPhone(own: Partial<typeof views.history.phone>) {
+		const before = views.history;
+		views.history = { ...before, phone: { ...before.phone, ...own } };
+		saveLayout({ op: 'patch', history: { phone: views.history.phone } }, () => (views.history = before));
+	}
+	let searching = $state(false);
+	let findBox = $state<HTMLInputElement>();
+	async function openSearch() {
+		searching = true;
+		await tick();
+		findBox?.focus();
+	}
+
 	/** The days the list draws now: a day goes to its place in it, else (historyHref) to the list loaded back to it or its page. */
-	const listed = $derived(new Set(days.map((x) => x.date)));
+	const listed = $derived(new Set(oneDay ? datesIn(addDays(data.today, 1 - data.days), data.today) : days.map((x) => x.date)));
 	const dayHref = (d: string, c: Count | undefined) => historyHref(d, data.today, listed, data.days, !!c?.[1], (n) => at({ days: n }));
 	const find = (e: Event) => {
 		e.preventDefault();
 		goto(at({ q: q.trim() }), { reset: false });
 	};
+	/** The search box: on a phone once Search in the ⋯ asked for it, or while something is searched. */
+	const finding = $derived(!phone.current || searching || data.notesOnly || !!data.q || !!data.mood);
 	const wordsCtx = $derived({ areas: data.areas, habits: data.habits, values: views.history.values, setValues });
 	const viewWords = $derived(historyWords(view, wordsCtx));
 	/** Nothing filters the days any more: said in the band, with Undo and Keep as new view, as the sentence's words are. */
@@ -142,30 +179,33 @@
 
 <TitleLine
 	title="History"
-	hint={phone.current ? undefined : data.notesOnly
+	hint={phone.current ? (filtering && !data.notesOnly ? `Shows ${viewWords[0].shown}` : undefined) : data.notesOnly
 		? `${days.length} ${days.length === 1 ? 'day' : 'days'} with something written`
 		: [`${withLogs} ${withLogs === 1 ? 'day' : 'days'} with logs`, yesterday.of ? `${yesterday.done} of ${yesterday.of} done yesterday` : ''].filter(Boolean).join(' · ')}
 	state={data.notesOnly ? undefined : { label: 'Select days', pressed: selecting, onchange: (on) => ((selecting = on), on && retireHint('views-select-days')), hint: 'Tick days to skip them together.' }}
 	add={data.canBackfill ? { label: 'Log a past day', href: '/day' } : undefined}
 	addHidden={!!data.setup}
+	view={!data.notesOnly && data.history.length ? sentenceOf : undefined}
 	more={[
+		...(phone.current && !finding ? [{ label: 'Search', onselect: openSearch }] : []),
+		...(phone.current && data.journal && !data.notesOnly ? [{ label: 'Notes only', onselect: () => void goto('/history?notes') }] : []),
 		{ label: views.history.values ? 'Hide what a log holds' : 'Show what a log holds', onselect: () => setValues(!views.history.values) },
 		...(data.journal ? [{ label: 'Export the journal', href: '/journal/export' }] : [])
 	]}
 />
 <PagePair at="/history" />
 
-<form class="row find page-wide" role="search" onsubmit={find}>
-	<input class="grow" type="search" bind:value={q} placeholder={data.notesOnly ? 'Words in any entry' : 'Search habits and notes'} aria-label="Search" />
+{#if finding}<form class="row find page-wide" role="search" onsubmit={find}>
+	<input class="grow" type="search" bind:this={findBox} bind:value={q} placeholder={data.notesOnly ? 'Words in any entry' : 'Search habits and notes'} aria-label="Search" />
 	{#if data.journal}<button type="button" class="toggle" aria-pressed={data.notesOnly} onclick={() => goto(at({ notes: !data.notesOnly, mood: '' }), { reset: false })}>Notes only</button>{/if}
-	{#if data.q || data.mood}<button type="button" class="link" onclick={() => goto(data.notesOnly ? '/history?notes' : '/history')}>Clear</button>{/if}
-</form>
+	{#if data.q || data.mood}<button type="button" class="link" onclick={() => ((searching = false), goto(data.notesOnly ? '/history?notes' : '/history'))}>Clear</button>{/if}
+</form>{/if}
 {#if data.notesOnly && data.moods.length}
 	<div class="chips" role="group" aria-label="Mood">
 		{#each data.moods as m (m)}<button type="button" class="toggle" aria-pressed={data.mood === m} onclick={() => goto(at({ mood: data.mood === m ? '' : m }) === '/history?notes' ? '/history?notes' : data.mood === m ? `/history?notes${data.q ? `&q=${encodeURIComponent(data.q)}` : ''}` : at({ mood: m }), { reset: false })}>{m}</button>{/each}
 	</div>
 {/if}
-{#if !data.notesOnly && data.history.length}
+{#snippet sentenceOf()}
 	<ViewSentence
 		bind:this={sentenceBar}
 		page="history"
@@ -175,17 +215,21 @@
 		reset={fromTemplate(views.template).defaults.history}
 		say={(s) => sentence(historyWords(s, wordsCtx))}
 	/>
+{/snippet}
+<!-- A phone has it in the ⋯. -->
+{#if !data.notesOnly && data.history.length && !phone.current}
+	{@render sentenceOf()}
 	<Hint id={hintIds} when={!selecting} />
 {/if}
 
 <!-- The last 12 months across the top, folding to its heading; the days block at the top of the side column, or over the
-     days on a phone. It leaves the 12 months to the strip. -->
-{#if !data.notesOnly && !data.q}<YearStrip today={data.today} first={data.block.first} counts={data.year.counts} open={data.year.open} href={dayHref} />{/if}
-{#snippet block()}<DaysBlock {...data.block} twelve={false} href={(d) => dayHref(d, data.year.counts[d])} />{/snippet}
+     days below 64rem. It leaves the 12 months to the strip, which a phone folds into a line under the day. -->
+{#if !data.notesOnly && !data.q && !phone.current}<YearStrip today={data.today} first={data.block.first} counts={data.year.counts} open={data.year.open} href={dayHref} />{/if}
+{#snippet block()}<DaysBlock {...data.block} twelve={false} chosen={oneDay ? dayOn : null} href={(d) => dayHref(d, data.year.counts[d])} />{/snippet}
 
 <div class="page-cols">
 	<div class="page-main">
-		{#if !data.notesOnly && !data.q && !wide.current}{@render block()}{/if}
+		{#if !data.notesOnly && !data.q && !wide.current && !(phone.current && selecting)}{@render block()}{/if}
 		{#if selecting}
 			<BulkBar kind="day" {selected} bind:outcome onend={() => (selecting = false)} visible={days.flatMap((d) => d.occurrences.map((o) => o.id))} today={data.today} />
 		{/if}
@@ -232,99 +276,144 @@
 			</div>
 		{/snippet}
 
-		<div class="hi-days">
-			{#each days as day (day.date)}
-				<!-- Focusable, so a day opened from the days block or the year strip takes focus where the page scrolls to. -->
-				<section class="hi-day" id="d-{day.date}" tabindex="-1">
-					<GroupHeading title={title(day.date)} slotOpen={selecting} foldColumn count={!data.notesOnly && day.count.of ? `${day.count.done} of ${day.count.of}` : undefined} verb={data.canBackfill && day.date < data.today && (!data.windowFrom || day.date >= data.windowFrom) ? verb : undefined} />
-					{#snippet verb()}<a class="quiet verb" href="/?day={day.date}" aria-label="Log {title(day.date)}">Log this day</a>{/snippet}
-					{#each day.notes.day as it, i (i)}{@render note(it, `${day.date}:d${i}`, day.date, it.title)}{/each}
-					{#if day.moods.length}<p class="tags moods">{#each day.moods as m (m.field + m.value)}<span class="tag">{m.field}: {m.value}</span>{/each}</p>{/if}
-					{#if day.occurrences.length}
-						<EditableList
-							items={day.occurrences}
-							key={(o) => o.id}
-							label={(o) => `${o.habit}, ${title(day.date)}`}
-							{selecting}
-							{selected}
-							rowCard
-							density="compact"
-							href={(o) => hrefOf(o, day.date)}
-							itemClass={(o) => (o.status === 'missed' && !logged(o) ? 'hi-missed' : '')}
-							ariaLabel={title(day.date)}
-						>
-							{#snippet row(o)}
-								{@const out = outcome.get(o.id)}
-								{#if !selecting}<a class="name" href={hrefOf(o, day.date)}>{o.habit}</a>{:else}<span class="name">{o.habit}</span>{/if}
-								<!-- The row is the day, so its tag says what happens to it: Skip is the only bulk action on days. -->
-								{#if out?.tag}<span class="tags"><span class="tag pending"><span aria-hidden="true">→</span> Skipped</span></span>{/if}
-								<p class="meta-line">{#if logged(o)}<span class="mark" aria-hidden="true">•</span>{' '}{:else if o.status !== 'missed'}<span class="mark" aria-hidden="true">{o.status === 'done' ? '✓' : '↷'}</span>{' '}{/if}{out?.reason ?? words(o)}</p>
-							{/snippet}
-							{#snippet lines(o)}
-								{#each day.notes.row.get(o.id) ?? [] as it, i (i)}{@render note(it, `${o.id}:${i}`, day.date)}{/each}
-							{/snippet}
-						</EditableList>
-					{/if}
-					{#if day.slips.length}
-						<ul class="elist slips" data-density="compact" aria-label="Slips on {title(day.date)}">
-							{#each day.slips as s, i (i)}
-								<li><div class="card link"><span class="slot"></span><div class="content"><a class="name" href="/?day={day.date}">{s.habit}</a><p class="meta-line">Slip{s.count !== 1 ? ` × ${s.count}` : ''}</p></div><div class="lines">{#each day.notes.slip.get(i) ?? [] as it, n (n)}{@render note(it, `${day.date}:s${i}:${n}`, day.date)}{/each}</div></div></li>
-							{/each}
-						</ul>
-					{/if}
-					{#if day.focus.length}
-						<!-- Focus time: the timer's minutes for no habit, one card for the day, each stretch a line with its ⋯. -->
-						<ul class="elist focus-time" data-density="compact" aria-label="Focus time on {title(day.date)}">
-							<li>
-								<div class="card">
-									<span class="slot"></span>
-									<div class="content"><span class="name"><span class="ft-dot" aria-hidden="true"></span>Focus time</span><p class="meta-line num">{spanSaid(day.focus.reduce((n, l) => n + l.minutes, 0))} · no habit</p></div>
-									<div class="lines">
-										{#each day.focus as l (l.id)}
-											<div class="ft-line">
-												<p class="row-line num">{l.from}–{l.to} · {WHY_SAID[l.why]}</p>
-												<span class="meta num">{l.minutes} min</span>
-												<MenuButton
-													class="quiet glyph lg-more"
-													label="More for {l.from}–{l.to}, {l.minutes} min of focus time"
-													menuLabel="{l.from}–{l.to}"
-													items={[
-														{ label: 'Give it to a habit…', onselect: () => giveAsk(l) },
-														{ label: `Delete these ${l.minutes} min`, onselect: () => void dropLine(l) }
-													]}
-												/>
-											</div>
-										{/each}
+		{#snippet logIt(date: string)}<a class="quiet verb" href="/?day={date}" aria-label="Log {title(date)}">Log this day</a>{/snippet}
+		<!-- What a day holds, under its heading or its folded line. On a phone its rows stand in one card. -->
+		{#snippet inDay(day: Day)}
+			{#each day.notes.day as it, i (i)}{@render note(it, `${day.date}:d${i}`, day.date, it.title)}{/each}
+			{#if day.moods.length}<p class="tags moods">{#each day.moods as m (m.field + m.value)}<span class="tag">{m.field}: {m.value}</span>{/each}</p>{/if}
+			{#if !phone.current}{@render rowsOf(day)}{:else if day.occurrences.length || day.slips.length || day.focus.length || day.todos.length}<div class="card day-list">{@render rowsOf(day)}</div>{/if}
+			{#each day.notes.rest as it, i (i)}{@render note(it, `${day.date}:${i}`, day.date, it.title)}{/each}
+		{/snippet}
+		{#snippet rowsOf(day: Day)}
+			{#if day.occurrences.length}
+				<EditableList
+					items={day.occurrences}
+					key={(o) => o.id}
+					label={(o) => `${o.habit}, ${title(day.date)}`}
+					{selecting}
+					{selected}
+					rowCard
+					density={phone.current ? undefined : 'compact'}
+					href={(o) => hrefOf(o, day.date)}
+					itemClass={(o) => (o.status === 'missed' && !logged(o) ? 'hi-missed' : '')}
+					ariaLabel={title(day.date)}
+				>
+					{#snippet row(o)}
+						{@const out = outcome.get(o.id)}
+						{#if !selecting}<a class="name" href={hrefOf(o, day.date)}>{o.habit}</a>{:else}<span class="name">{o.habit}</span>{/if}
+						<!-- The row is the day, so its tag says what happens to it: Skip is the only bulk action on days. -->
+						{#if out?.tag}<span class="tags"><span class="tag pending"><span aria-hidden="true">→</span> Skipped</span></span>{/if}
+						<p class="meta-line">{#if logged(o)}<span class="mark" aria-hidden="true">•</span>{' '}{:else if o.status !== 'missed'}<span class="mark" aria-hidden="true">{o.status === 'done' ? '✓' : '↷'}</span>{' '}{/if}{out?.reason ?? words(o)}</p>
+					{/snippet}
+					{#snippet lines(o)}
+						{#each day.notes.row.get(o.id) ?? [] as it, i (i)}{@render note(it, `${o.id}:${i}`, day.date)}{/each}
+					{/snippet}
+				</EditableList>
+			{/if}
+			{#if day.slips.length}
+				<ul class="elist slips" data-density={phone.current ? undefined : 'compact'} aria-label="Slips on {title(day.date)}">
+					{#each day.slips as s, i (i)}
+						<li><div class="card link"><span class="slot"></span><div class="content"><a class="name" href="/?day={day.date}">{s.habit}</a><p class="meta-line">Slip{s.count !== 1 ? ` × ${s.count}` : ''}</p></div><div class="lines">{#each day.notes.slip.get(i) ?? [] as it, n (n)}{@render note(it, `${day.date}:s${i}:${n}`, day.date)}{/each}</div></div></li>
+					{/each}
+				</ul>
+			{/if}
+			{#if day.focus.length}
+				<!-- Focus time: the timer's minutes for no habit, one card for the day, each stretch a line with its ⋯. -->
+				<ul class="elist focus-time" data-density={phone.current ? undefined : 'compact'} aria-label="Focus time on {title(day.date)}">
+					<li>
+						<div class="card">
+							<span class="slot"></span>
+							<div class="content"><span class="name"><span class="ft-dot" aria-hidden="true"></span>Focus time</span><p class="meta-line num">{spanSaid(day.focus.reduce((n, l) => n + l.minutes, 0))} · no habit</p></div>
+							<div class="lines">
+								{#each day.focus as l (l.id)}
+									<div class="ft-line">
+										<p class="row-line num">{l.from}–{l.to} · {WHY_SAID[l.why]}</p>
+										<span class="meta num">{l.minutes} min</span>
+										<MenuButton
+											class="quiet glyph lg-more"
+											label="More for {l.from}–{l.to}, {l.minutes} min of focus time"
+											menuLabel="{l.from}–{l.to}"
+											items={[
+												{ label: 'Give it to a habit…', onselect: () => giveAsk(l) },
+												{ label: `Delete these ${l.minutes} min`, onselect: () => void dropLine(l) }
+											]}
+										/>
 									</div>
-								</div>
-							</li>
-						</ul>
-					{/if}
-					{#if day.todos.length}
-						<!-- To-dos ticked that day: one card of their words, no part of the day's count. -->
-						<ul class="elist todos-done" data-density="compact" aria-label="To-dos done on {title(day.date)}">
-							<li>
-								<div class="card">
-									<span class="slot"></span>
-									<div class="content"><span class="name">To-dos</span><p class="meta-line"><span class="mark" aria-hidden="true">✓</span> {day.todos.map((t) => t.text).join(' · ')}</p></div>
-								</div>
-							</li>
-						</ul>
-					{/if}
-					{#each day.notes.rest as it, i (i)}{@render note(it, `${day.date}:${i}`, day.date, it.title)}{/each}
-				</section>
-			{/each}
-		</div>
+								{/each}
+							</div>
+						</div>
+					</li>
+				</ul>
+			{/if}
+			{#if day.todos.length}
+				<!-- To-dos ticked that day: one card of their words, no part of the day's count. -->
+				<ul class="elist todos-done" data-density={phone.current ? undefined : 'compact'} aria-label="To-dos done on {title(day.date)}">
+					<li>
+						<div class="card">
+							<span class="slot"></span>
+							<div class="content"><span class="name">To-dos</span><p class="meta-line"><span class="mark" aria-hidden="true">✓</span> {day.todos.map((t) => t.text).join(' · ')}</p></div>
+						</div>
+					</li>
+				</ul>
+			{/if}
+		{/snippet}
 
-		{#if days.length && !data.q && !data.mood}
-			<div class="hi-end">
-				<a class="button" href={at({ days: data.days * 4 })} data-sveltekit-reset="false">Show older</a>
-				<span class="meta muted">Since {title(days.reduce((m, d) => (d.date < m ? d.date : m), days[0].date))}</span>
+		{#if oneDay}
+			{#if days.length || picked}
+				<section class="hi-day" aria-label={title(dayOn)}>
+					<GroupHeading title={title(dayOn)} foldColumn count={onIt?.count.of ? `${onIt.count.done} of ${onIt.count.of} done` : undefined} verb={canLog(dayOn) ? verb : undefined} />
+					{#snippet verb()}{@render logIt(dayOn)}{/snippet}
+					{#if onIt}{@render inDay(onIt)}
+					{:else}
+						<div class="card hi-none">
+							{#if dayOn === data.today}<p>Nothing logged yet. <a href="/">Log it on Today</a>.</p>
+							{:else if listed.has(dayOn)}<p>Nothing logged.</p>
+							{:else}<p>This day is older than what is loaded here. <a href={dayHref(dayOn, [0, 1])}>Show it</a>.</p>{/if}
+						</div>
+					{/if}
+				</section>
+			{/if}
+			<div class="card fold-lines">
+				<FoldLine title="Last 12 months" open={foldsOpen.year} onfold={() => foldPhone({ year: !foldsOpen.year })}>
+					<YearStrip bare today={data.today} first={data.block.first} counts={data.year.counts} href={dayHref} />
+				</FoldLine>
+				{#if earlier.length}
+					<FoldLine title="Earlier days" open={foldsOpen.earlier} onfold={() => foldPhone({ earlier: !foldsOpen.earlier })}>
+						{#each earlier as day (day.date)}
+							<FoldLine title={title(day.date)} count={day.count.of ? `${day.count.done} of ${day.count.of}` : undefined} open={unfolded.has(day.date)} onfold={() => flip(day.date)}>
+								{@render inDay(day)}
+								{#if canLog(day.date)}<p class="fold-end">{@render logIt(day.date)}</p>{/if}
+							</FoldLine>
+						{/each}
+						{@render older()}
+					</FoldLine>
+				{/if}
 			</div>
+		{:else}
+			<div class="hi-days">
+				{#each days as day (day.date)}
+					<!-- Focusable, so a day opened from the days block or the year strip takes focus where the page scrolls to. -->
+					<section class="hi-day" id="d-{day.date}" tabindex="-1">
+						<GroupHeading title={title(day.date)} slotOpen={selecting} foldColumn count={!data.notesOnly && day.count.of ? `${day.count.done} of ${day.count.of}` : undefined} verb={canLog(day.date) ? verb : undefined} />
+						{#snippet verb()}{@render logIt(day.date)}{/snippet}
+						{@render inDay(day)}
+					</section>
+				{/each}
+			</div>
+			{@render older()}
 		{/if}
-		{#if data.canBackfill && data.windowFrom && days.some((d) => d.date < data.windowFrom!)}
-			<p class="meta muted">Days before {title(data.windowFrom)} can only be looked at. <a href="/settings#past">Change it in Settings</a>.</p>
-		{/if}
+
+		{#snippet older()}
+			{#if days.length && !data.q && !data.mood}
+				<div class="hi-end">
+					<a class="button" href="{at({ days: data.days * 4 })}{picked ? `#d-${picked}` : ''}" data-sveltekit-reset="false">Show older</a>
+					<span class="meta muted">Since {title(days.reduce((m, d) => (d.date < m ? d.date : m), days[0].date))}</span>
+				</div>
+			{/if}
+			{#if data.canBackfill && data.windowFrom && days.some((d) => d.date < data.windowFrom!)}
+				<p class="meta muted">Days before {title(data.windowFrom)} can only be looked at. <a href="/settings#past">Change it in Settings</a>.</p>
+			{/if}
+		{/snippet}
 	</div>
 	{#if !data.notesOnly && !data.q && wide.current}
 		<aside class="page-side">{@render block()}</aside>

@@ -17,11 +17,14 @@
 		card,
 		r,
 		rangeKey,
+		quiet = false,
 		onpick
 	}: {
 		card: StatCard;
 		r: CardResult;
 		rangeKey: string;
+		/** A phone's card: a number says only itself. */
+		quiet?: boolean;
 		/** The logs behind a number: a date range and, optionally, one series. */
 		onpick?: (from: string, to: string, series: string | null) => void;
 	} = $props();
@@ -35,7 +38,7 @@
 </script>
 
 {#if r.chart === 'tile'}
-	<Tile {r} {upIsGood} {rangeKey} />
+	<Tile {r} {upIsGood} {rangeKey} {quiet} />
 {:else if r.chart === 'bars' || r.chart === 'line'}
 	<XY {r} chart={r.chart} stacked={card.look.stacked} onpick={pickBucket} />
 {:else if r.chart === 'calendar'}

@@ -39,6 +39,11 @@
 	let habits = $derived(data.habits);
 	/** The page's one second state: a tap ticks a habit instead of opening it, to change several together. */
 	let selecting = $state(false);
+	/**
+	 * A phone's other one: the grips and each row's ⋯ (Rename, Archive), which a wider screen has in place. Until then its
+	 * rows are a name and a line, in one card an Area (day-list.css).
+	 */
+	let arranging = $state(false);
 	const selected = new SvelteSet<string>();
 	let outcome = $state(new Map<string, { tag?: string; reason?: string }>());
 	/** The row whose name is a box now (its ⋯ › Rename): its group's key and the habit, as grouped by Identity a habit has a row under each. */
@@ -100,8 +105,20 @@
 	/** Grouped by Area with nothing filtering, every Area shows, empty ones too, and New Area ends them. */
 	const allAreas = $derived(keepsEmptyAreas(view));
 	const groups = $derived(groupBy(shown, view.group, { areas: data.areas }, { keepEmpty: allAreas }));
+	const phone = readPhone();
+	/** A phone's list as it stands, not being arranged: no grips, no ⋯, no slot. */
+	const still = $derived(phone.current && !arranging);
 	/** The sentence reads "in my order", so the order you see is yours: each habit has its grip (MO). */
-	const gripped = $derived(habitsInMyOrder(view));
+	const gripped = $derived(habitsInMyOrder(view) && !still);
+	/** Arrange, from a phone's ⋯: the grips move my order, so a list in another one goes back to it, with Undo in the band. */
+	function arrange(on: boolean) {
+		arranging = on;
+		if (on && !habitsInMyOrder(view)) setView({ ...view, sort: 'manual' }, 'is now in my order', 'My order');
+	}
+	const select = $derived({ label: 'Select', pressed: selecting, onchange: (on: boolean) => ((selecting = on), on && retireHint('views-select')), hint: 'Tick habits to change them together.' });
+	const states = $derived(phone.current ? [select, { label: 'Arrange', pressed: arranging, onchange: arrange, hint: 'Drag ⠿ to move a habit; ⋯ renames or archives it.' }] : select);
+	/** A phone says what the list leaves out, as its sentence is in the ⋯. */
+	const narrowed = $derived(view.areas.length > 0 || !!view.identity || view.direction !== 'all' || view.archived);
 	const identityNames = $derived([...new Set(habits.flatMap((h) => h.identities))].sort());
 	const identitiesOn = $derived(!views.hidden.includes('identities'));
 	/** The habits the side column counts: the ones not archived. */
@@ -109,7 +126,6 @@
 	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
 	// svelte-ignore state_referenced_locally
 	const wide = wideQuery(data.wide);
-	const phone = readPhone();
 	const sideSays = $derived([data.areas.length ? 'Areas' : '', identitiesOn ? 'Identities' : '', 'Add from'].filter(Boolean).join(', '));
 	const wordsCtx = $derived({ areas: data.areas, identities: identitiesOn ? identityNames : [], lines: views.habits.lines, setLines, identitiesOn });
 	const words = $derived(habitsWords(view, wordsCtx));
@@ -287,14 +303,15 @@
 
 <TitleLine
 	title="Habits"
-	hint={phone.current ? undefined : `${shown.length} ${shown.length === 1 ? 'habit' : 'habits'}`}
+	hint={phone.current ? (narrowed ? `Shows ${words[0].shown}` : undefined) : `${shown.length} ${shown.length === 1 ? 'habit' : 'habits'}`}
 	add={{ label: 'New habit', href: '/habits/new' }}
-	more={[...(identitiesOn ? [{ label: 'Identities', href: '/identities' }] : []), { label: 'Gallery', href: '/gallery' }, { label: 'Add a template file', href: '/habits/import' }]}
-	state={{ label: 'Select', pressed: selecting, onchange: (on) => ((selecting = on), on && retireHint('views-select')), hint: 'Tick habits to change them together.' }}
+	more={[...(phone.current ? [{ label: 'Areas', href: '/settings?g=track#areas' }] : []), ...(identitiesOn ? [{ label: 'Identities', href: '/identities' }] : []), { label: 'Gallery', href: '/gallery' }, { label: 'Add a template file', href: '/habits/import' }]}
+	view={habits.length ? sentenceOf : undefined}
+	state={states}
 />
 <PagePair at="/habits" />
 
-{#if habits.length}
+{#snippet sentenceOf()}
 	<ViewSentence
 		bind:this={sentenceBar}
 		page="habits"
@@ -304,6 +321,11 @@
 		reset={fromTemplate(views.template).defaults.habits}
 		say={(s) => sentence(habitsWords(s, wordsCtx))}
 	/>
+{/snippet}
+
+<!-- A phone has it in the ⋯, and what the side column holds in the ⋯ and the sentence's own words. -->
+{#if habits.length && !phone.current}
+	{@render sentenceOf()}
 	<!-- Not while selecting: the band's select line has its own. -->
 	<Hint id={hintIds} when={!selecting} />
 	{#if !wide.current}<details class="disclosure side-fold"><summary class="meta"><span class="chev" aria-hidden="true">›</span>{sideSays}</summary><div>{@render side()}</div></details>{/if}
@@ -377,11 +399,12 @@
 			<BulkBar kind="habit" {selected} bind:outcome visible={shown.map((h) => h.id)} today={data.today} sources={{ areas: areaOptions, ranges: rangeOptions }} />
 		{/if}
 
-		<AreaGroups {groups} areas={data.areas} {byArea} {selecting} {allAreas} slotOpen={gripped || selecting}>
+		<AreaGroups {groups} areas={data.areas} {byArea} {selecting} {still} {allAreas} slotOpen={gripped || selecting}>
 			{#snippet group(g)}
 				<!-- A habit inside a group sits in a list of its own under it; one whose group isn't listed sits at the top. -->
 				{@const tree = forest(g.items)}
-				{@render habitList(tree.roots, tree.kids, g.label || 'Habits', null, g.key)}
+				{#snippet rows()}{@render habitList(tree.roots, tree.kids, g.label || 'Habits', null, g.key)}{/snippet}
+				{#if phone.current && g.items.length}<div class="card day-list">{@render rows()}</div>{:else}{@render rows()}{/if}
 			{/snippet}
 		</AreaGroups>
 	</div>
@@ -396,7 +419,7 @@
 		{selecting}
 		{selected}
 		rowCard
-		slotOpen={byArea}
+		slotOpen={byArea && !still}
 		holder={(h) => !!kids.get(h.id)?.length}
 		href={(h) => `/habits/${h.id}`}
 		selectScope={(h) => (kids.get(h.id)?.length ? 'unit' : 'item')}
@@ -421,7 +444,7 @@
 			{#if o?.reason || lineFor(h)}<p class="meta-line label">{o?.reason ?? lineFor(h)}</p>{/if}
 		{/snippet}
 		{#snippet actions(h)}
-			<span class="more"
+			{#if !still}<span class="more"
 				><MenuButton
 					class="quiet glyph"
 					label="More on {h.name}"
@@ -430,7 +453,7 @@
 						{ label: h.deleteAfter ? 'Put back' : h.archived ? 'Unarchive' : 'Archive', onselect: () => keepFocus(() => archive(h)) }
 					]}
 				/></span
-			>
+			>{/if}
 		{/snippet}
 		{#snippet children(h)}
 			{#if kids.get(h.id)?.length}

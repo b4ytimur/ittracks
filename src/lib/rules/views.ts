@@ -62,6 +62,8 @@ export const viewRules = defineRules<ViewSettings, ViewCtx>({
 	'today.phone.group': independent,
 	'today.phone.num': independent,
 	'habits.lines': independent,
+	'history.phone.earlier': independent,
+	'history.phone.year': independent,
 	'history.values': independent,
 	'history.year': independent,
 	// A record of which settings you changed by hand; it blocks nothing.

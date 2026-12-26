@@ -1,6 +1,7 @@
 <script lang="ts">
 	// One of a phone's folded lists: a line with its name and how many it holds, and its rows under it once open
-	// (day-list.css). Several stand in one card, a line between two, so what isn't for now takes one row each.
+	// (day-list.css). Several stand in one card, a line between two, so what isn't for now takes one row each. One can hold
+	// more of them (History's earlier days).
 	import type { Snippet } from 'svelte';
 
 	let {
@@ -11,8 +12,8 @@
 		children
 	}: {
 		title: string;
-		/** How many are in it; none says nothing. */
-		count?: number;
+		/** How many are in it, or how far it is (3 of 4); none says nothing. */
+		count?: number | string;
 		open: boolean;
 		onfold: () => void;
 		children: Snippet;

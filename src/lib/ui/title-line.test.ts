@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createRawSnippet } from 'svelte';
 import { render } from 'svelte/server';
 import TitleLine, { next, refocus } from './TitleLine.svelte';
 import { TIMER, type Timer } from '#lib/focus/focus.svelte.ts';
@@ -135,12 +136,12 @@ describe('TitleLine, a state entered from the hint line', () => {
 
 // On a phone: marks for a thumb, and no more of them than the page needs.
 describe('TitleLine on a phone', () => {
-	const html = (p: Record<string, unknown>) =>
+	const html = (p: Record<string, unknown>, phone = true) =>
 		render(TitleLine, {
 			props: { title: 'Habits', add: { label: 'New habit', href: '/habits/new' }, more: [{ label: 'Gallery', href: '/gallery' }], ...p },
 			context: new Map<unknown, unknown>([
 				[TIMER, () => ({ initial: null, shown: false })],
-				[PHONE_SCREEN, { current: true }]
+				[PHONE_SCREEN, { current: phone }]
 			])
 		}).body.replace(/<!--.*?-->/g, '');
 	const select = (pressed: boolean) => ({ label: 'Select', pressed, onchange: () => {}, hint: 'Tap a habit to tick it.' });
@@ -155,11 +156,26 @@ describe('TitleLine on a phone', () => {
 	it('a page under another keeps its way back', () => {
 		expect(html({ back: { href: '/habits', label: 'Habits' } })).toMatch(/<nav class="title-steps"[^>]*><a class="title-step" href="\/habits" aria-label="Back to Habits"/);
 	});
-	it('the state is entered from the ⋯, with what it does, and its line waits for it', () => {
+	it('the state is entered from the ⋯, before what else is there, and its line waits for it', () => {
 		const b = html({ state: select(false) });
 		expect(b).not.toContain('aria-pressed');
-		expect(b).toMatch(/role="menuitem"[^>]*><span class="menu-label">Select<\/span><span class="menu-note meta">Tap a habit to tick it\.<\/span>/);
+		expect([...b.matchAll(/<span class="menu-label">([^<]*)/g)].map((m) => m[1])).toEqual(['Select', 'Gallery']);
 		expect(b).not.toContain('hint-line');
+	});
+	it('several states stand in the ⋯ each by its name; the one that is on has the line', () => {
+		const arrange = (pressed: boolean) => ({ label: 'Arrange', pressed, onchange: () => {}, hint: 'Drag to move a habit.' });
+		const b = html({ state: [select(false), arrange(false)] });
+		expect([...b.matchAll(/<span class="menu-label">([^<]*)/g)].map((m) => m[1])).toEqual(['Select', 'Arrange', 'Gallery']);
+		const on = html({ state: [select(false), arrange(true)] });
+		expect(on).toMatch(/<span data-hint="state" id="[^"]+">Drag to move a habit\.<\/span>/);
+		expect(on).toContain('>Done</button>');
+	});
+	it('what the page shows stands in the ⋯’s sheet, over the choices, and not on a wider screen', () => {
+		const view = createRawSnippet(() => ({ render: () => '<p class="view-sentence">Shows every habit</p>' }));
+		const b = html({ view, state: select(false) });
+		expect(b).toMatch(/<button type="button" class="icon-button" aria-label="More on Habits" aria-haspopup="dialog"/);
+		expect(b).toMatch(/<dialog class="sheet".*view-sentence.*<div class="ways">.*Select.*Gallery.*<\/dialog>/s);
+		expect(html({ view }, false)).not.toContain('view-sentence');
 	});
 	it('while it is on, Done stands alone in the actions and the line says what a tap does', () => {
 		const b = html({ state: select(true) });

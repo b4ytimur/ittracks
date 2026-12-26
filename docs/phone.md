@@ -19,7 +19,35 @@ What isn't for now is folded into one line each under the list, with its count: 
 
 - **+** adds: a to-do, a habit, a Task, a log of a past day, or a note for today.
 - **⋯** changes how Today looks: **Group habits** in one list or **By Area**, and whether each row says its streak (or the number the view shows). Both are the phone's own, so a wider screen keeps what it has. Under them is the [view's sentence](views-and-edit-mode.md#filters-and-saved-views), here only what it shows and in which order; then **Another day**, which shows the days block, and the focus timer.
-- What a row says under it, a number of its own for one habit and the ⠿ grips are on a wider screen; what you set there holds here too, as does **My order**, which the Habits page sorts.
+- What a row says under it, a number of its own for one habit and the ⠿ grips are on a wider screen; what you set there holds here too, as does **My order**, which the Habits page sorts. When the view leaves habits out, a line under the date says what it shows.
+
+## Habits and the Library
+
+One card for each Area, each habit or Task a row with its name and one line; a tap opens it. The Library keeps its search box. Everything else is in the **⋯**:
+
+- What the page shows, as the [view's sentence](views-and-edit-mode.md#filters-and-saved-views): press a word to change it. While it leaves something out, a line under the title says so.
+- **Select** ticks several at once ([Bulk editing](bulk-editing.md)).
+- **Arrange** brings the ⠿ grips and each row's own **⋯**: drag a habit or an Area to move it, and rename, archive or delete from the ⋯. On Habits it puts the list in **my order** first, with **Undo**. **Done** puts the list back to names and lines.
+- **Areas**, **Identities**, the **Gallery** and what else the page offers on a wider screen.
+
+## Stats
+
+Two buttons, the range and the board, over the board's cards. A card is its title and what it shows; the small ones stand two to a row and say only their number.
+
+- A tap on a card's title, or anywhere on a number, opens its sheet: how it changed since the period before, the words that say what it shows ([Cards](stats.md#cards)), and **Show the logs**, **Rename**, **All settings…**, **Duplicate** and **Remove**. How it is drawn and its size are in **All settings…**.
+- The board's button lists the boards, then makes, copies, renames, moves or deletes one.
+- **⋯** holds **Arrange** (each card gets its ⠿), the board's **Filter**, [Insights](stats.md#insights) and the CSV of every log. While the Filter is on, a line under the title says so.
+
+A habit's own **Stats** tab draws its cards the same way.
+
+## History
+
+The [days block](logging.md#the-days-block), and under it the one day you are on: today, until you tap another. Under that are two lines to open:
+
+- **Last 12 months**: a tile a day, as a picture.
+- **Earlier days**: a line for each day with how much of it was done. Press one to see what it holds; **Show older** goes back further.
+
+**Search**, **Notes only** (the [journal](notes-and-journal.md)), **Select days** and the view's sentence are in the **⋯**. A search or a filter is about many days, so it lists them all.
 
 ## The bar at the bottom
 

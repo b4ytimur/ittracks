@@ -4,11 +4,16 @@
 	// Alt and the left or right arrow on a focused tab, and Move… in the ⋯, which lists the places the board can go (the
 	// one-pointer way, WCAG 2.5.7). Rename this board opens the tab's name as a box in place. Every move and rename posts
 	// one band line with Undo. The drag works as EditableList's grip does, on the tab itself.
+	// On a phone it is one button with the board's name: its sheet holds the boards and the same acts (the page puts it
+	// beside the range).
 	import { goto, refreshAll } from '$app/navigation';
 	import { tick } from 'svelte';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import InlineText from '#lib/ui/InlineText.svelte';
+	import { readPhone } from '#lib/wide.ts';
+	import Sheet from '#lib/ui/Sheet.svelte';
+	import Ways from '#lib/ui/Ways.svelte';
 	import MenuButton, { menuFit, menuKeys, menuNudge, onFloor, type Way } from '#lib/ui/MenuButton.svelte';
 	import { gridDrop, moveKey, pressMoved } from '#lib/ui/list.ts';
 	import { statsOp, undoOp } from '../client';
@@ -31,6 +36,7 @@
 	} = $props();
 
 	const uid = $props.id();
+	const phone = readPhone();
 	/** The tabs as shown: moved at once here, then refreshed from the server. */
 	let shown = $derived(boards);
 	const name = $derived(boards.find((b) => b.id === current)?.name ?? '');
@@ -88,7 +94,7 @@
 		const id = current;
 		// Enter and Esc take the box and the focus with it: the focus goes back to the tab, not to the page.
 		tick().then(() => {
-			if (id && (!document.activeElement || document.activeElement === document.body)) tabOf(id)?.focus();
+			if (id && (!document.activeElement || document.activeElement === document.body)) (tabOf(id) ?? trigger())?.focus();
 		});
 	}
 	async function saveName(v: string) {
@@ -109,7 +115,9 @@
 	const placeItems = () => [...(placeEl?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
 	const trigger = () => more?.querySelector<HTMLElement>('button[aria-haspopup]');
 
+	let placeSheet = $state<Sheet>();
 	async function place() {
+		if (phone.current) return placeSheet?.show();
 		placing = true;
 		await tick();
 		const t = trigger();
@@ -270,61 +278,77 @@
 	}}
 />
 
-<nav class="subtabs boards" aria-label="Boards">
-	<div class="subtabs-row" bind:this={row} {@attach heldScroll}>
-		{#each shown as b (b.id)}
-			{#if naming && b.id === current}
-				<span class="tab" aria-current="page"><InlineText value={b.name} bind:open={() => nameOpen, named} label="Name of this board" maxlength={40} onsave={saveName} /></span>
+{#if phone.current}
+	{#if current}
+		<nav class="board-pick" aria-label="Boards" bind:this={more}>
+			{#if naming}<InlineText value={name} bind:open={() => nameOpen, named} label="Name of this board" maxlength={40} onsave={saveName} />
 			{:else}
-				{@const held = drag?.id === b.id}
-				<a
-					class="tab"
-					class:held
-					href="?board={b.id}"
-					data-id={b.id}
-					data-reserve={b.name}
-					draggable="false"
-					aria-current={b.id === current ? 'page' : undefined}
-					aria-describedby="{uid}-hint"
-					style:--drag-x={held ? `${drag?.dx ?? 0}px` : null}
-					style:--drag-y={held ? `${drag?.dy ?? 0}px` : null}
-					onclick={(e) => open(e, b.id)}
-					onpointerdown={(e) => down(e, b.id)}
-					onpointermove={moved}
-					onpointerup={up}
-					onpointercancel={cancel}
-					onlostpointercapture={up}
-					oncontextmenu={(e) => {
-						if (drag || press?.hold) e.preventDefault();
-					}}
-					onkeydown={(e) => keydown(e, b.id)}
-					>{b.name}{#if drag?.over === b.id}<span class="drop {drag.pos}" aria-hidden="true"></span>{/if}</a
+				<MenuButton class="label drop-box" label="Board: {name}" menuLabel="Boards" items={[...shown.map((b) => ({ label: b.name, checked: b.id === current, onselect: () => b.id !== current && pick(b.id) })), '-', ...menu]}
+					>{#snippet trigger()}<span class="board-now">{name}</span><svg class="board-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>{/snippet}</MenuButton
 				>
 			{/if}
-		{/each}
-	</div>
-	<span class="board-more" bind:this={more}>
-		<MenuButton class="quiet glyph" label="More on boards" menuLabel="Boards" items={menu} />
-		{#if placing}
-			<div
-				class="menu"
-				role="menu"
-				tabindex="-1"
-				aria-label="Move {name}"
-				data-side={placeUp ? 'up' : null}
-				style:--menu-room="{placeRoom}px"
-				style:--menu-nudge="{placeNudge}px"
-				bind:this={placeEl}
-				onkeydown={(e) => menuKeys(e, placeItems(), closePlace)}
-			>
-				{#each places as p, i (i)}
-					<button type="button" role="menuitem" tabindex="-1" onclick={() => (closePlace(), current && reorder(p.order, current))}><span class="menu-label">{p.label}</span></button>
-				{/each}
-			</div>
-		{/if}
-	</span>
-</nav>
-<span id="{uid}-hint" class="vh">Drag it to move this board, or press Alt with the left or right arrow.</span>
+		</nav>
+		<Sheet title="Move {name}" bind:this={placeSheet}>
+			<div class="ways"><Ways items={places.map((p) => ({ label: p.label, onselect: () => current && void reorder(p.order, current) }))} onpick={() => placeSheet?.close()} /></div>
+		</Sheet>
+	{/if}
+{:else}
+	<nav class="subtabs boards" aria-label="Boards">
+		<div class="subtabs-row" bind:this={row} {@attach heldScroll}>
+			{#each shown as b (b.id)}
+				{#if naming && b.id === current}
+					<span class="tab" aria-current="page"><InlineText value={b.name} bind:open={() => nameOpen, named} label="Name of this board" maxlength={40} onsave={saveName} /></span>
+				{:else}
+					{@const held = drag?.id === b.id}
+					<a
+						class="tab"
+						class:held
+						href="?board={b.id}"
+						data-id={b.id}
+						data-reserve={b.name}
+						draggable="false"
+						aria-current={b.id === current ? 'page' : undefined}
+						aria-describedby="{uid}-hint"
+						style:--drag-x={held ? `${drag?.dx ?? 0}px` : null}
+						style:--drag-y={held ? `${drag?.dy ?? 0}px` : null}
+						onclick={(e) => open(e, b.id)}
+						onpointerdown={(e) => down(e, b.id)}
+						onpointermove={moved}
+						onpointerup={up}
+						onpointercancel={cancel}
+						onlostpointercapture={up}
+						oncontextmenu={(e) => {
+							if (drag || press?.hold) e.preventDefault();
+						}}
+						onkeydown={(e) => keydown(e, b.id)}
+						>{b.name}{#if drag?.over === b.id}<span class="drop {drag.pos}" aria-hidden="true"></span>{/if}</a
+					>
+				{/if}
+			{/each}
+		</div>
+		<span class="board-more" bind:this={more}>
+			<MenuButton class="quiet glyph" label="More on boards" menuLabel="Boards" items={menu} />
+			{#if placing}
+				<div
+					class="menu"
+					role="menu"
+					tabindex="-1"
+					aria-label="Move {name}"
+					data-side={placeUp ? 'up' : null}
+					style:--menu-room="{placeRoom}px"
+					style:--menu-nudge="{placeNudge}px"
+					bind:this={placeEl}
+					onkeydown={(e) => menuKeys(e, placeItems(), closePlace)}
+				>
+					{#each places as p, i (i)}
+						<button type="button" role="menuitem" tabindex="-1" onclick={() => (closePlace(), current && reorder(p.order, current))}><span class="menu-label">{p.label}</span></button>
+					{/each}
+				</div>
+			{/if}
+		</span>
+	</nav>
+	<span id="{uid}-hint" class="vh">Drag it to move this board, or press Alt with the left or right arrow.</span>
+{/if}
 
 <style>
 	.boards {
@@ -333,6 +357,23 @@
 	}
 	.boards .subtabs-row {
 		flex-wrap: wrap;
+	}
+	/* A phone's one button: the board's name, cut where it is long, and a ⌄. */
+	.board-pick {
+		display: flex;
+		min-inline-size: 0;
+		margin-inline-start: auto;
+	}
+	.board-now {
+		min-inline-size: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 600;
+	}
+	.board-chev {
+		flex: none;
+		color: var(--ink-muted);
 	}
 	/* The ⋯ glyph on the cards' verb edge (1px edge + card padding, less the glyph's 4px), as every other ⋯ on the screen. */
 	.board-more {

@@ -29,6 +29,7 @@
 		byArea,
 		slotOpen = false,
 		selecting = false,
+		still = false,
 		allAreas = false,
 		group
 	}: {
@@ -40,11 +41,14 @@
 		slotOpen?: boolean;
 		/** The page is selecting: no grips, ⋯ or New Area. */
 		selecting?: boolean;
+		/** A phone's list until it is arranged: names and counts, with no grips, ⋯ or New Area, and no slot. */
+		still?: boolean;
 		/** Every Area shows, empty ones too (keepsEmptyAreas): only then does New Area end the list, so a new one shows where it lands. */
 		allAreas?: boolean;
 		group: Snippet<[Group<T>]>;
 	} = $props();
 
+	const fixed = $derived(selecting || still);
 	const areaOf = (key: string) => (byArea ? areas.find((a) => a.id === key) : undefined);
 	/** The Area whose name is a box now, and the one whose colours are open. */
 	let renaming = $state<string | null>(null);
@@ -137,8 +141,8 @@
 		rowCard
 		ariaLabel="Areas"
 		canDrop={(m) => m.position !== 'inside' && !!areaOf(m.key) && (!!areaOf(m.target) || m.position === 'before')}
-		onmove={selecting ? undefined : (_, keys, text) => (void move(keys, text), true)}
-		onadd={selecting || !allAreas ? undefined : add}
+		onmove={fixed ? undefined : (_, keys, text) => (void move(keys, text), true)}
+		onadd={fixed || !allAreas ? undefined : add}
 		addLabel="New Area"
 		addPlaceholder={ex('area')}
 		addMaxlength={AREA_NAME_MAX}
@@ -149,14 +153,14 @@
 				title={a?.name ?? g.label}
 				color={g.color}
 				icon={a?.icon}
-				slotOpen
+				slotOpen={!still}
 				count={String(g.items.length)}
 				grip={a ? ctx.grip : undefined}
 				onrename={a ? (name) => change(a, { name }) : undefined}
 				bind:renaming={() => renaming === g.key, (v) => (renaming = v ? g.key : null)}
-				more={a && !selecting ? acts(a) : undefined}
+				more={a && !fixed ? acts(a) : undefined}
 			/>
-			{#if a && !selecting && picking === g.key}
+			{#if a && !fixed && picking === g.key}
 				<div class="colors" role="group" aria-label="Colour and icon of {a.name}" bind:this={picker}>
 					{#each [...new Set([a.color, ...AREA_COLORS])] as c (c)}
 						<button type="button" class="pick-color" aria-pressed={c === a.color} aria-label={COLOR_NAMES[c] ?? c} onclick={() => (unpick(g.key), change(a, { color: c }))}

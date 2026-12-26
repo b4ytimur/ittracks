@@ -4,7 +4,8 @@
 	// in focus or under the pointer; Home and End go to its first and last day. On a phone or a touch tablet its tiles are
 	// far under a finger's size, so it is a picture that says how many days went how: the days block and the list are
 	// the way to a day there.
-	// It folds to its heading (GroupHeading's fold), and History remembers it folded.
+	// It folds to its heading (GroupHeading's fold), and History remembers it folded; bare is only the strip, for a page
+	// that folds it itself (a phone's FoldLine).
 	import { untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
@@ -12,7 +13,14 @@
 	import { saveLayout } from '#lib/viewclient.ts';
 	import { markOf, weekDays, wordsOf, yearStart, YEAR_WEEKS, type Count } from './days';
 
-	let { today, first, counts, open: saved, href }: { today: string; first: string | null; counts: Record<string, Count>; open: boolean; href: (d: string, c: Count | undefined) => string | null } = $props();
+	let {
+		today,
+		first,
+		counts,
+		open: saved = true,
+		bare = false,
+		href
+	}: { today: string; first: string | null; counts: Record<string, Count>; open?: boolean; bare?: boolean; href: (d: string, c: Count | undefined) => string | null } = $props();
 	let open = $state(untrack(() => saved));
 	function toggle() {
 		const was = open;
@@ -52,37 +60,42 @@
 	});
 </script>
 
-<section class="year page-wide">
-	<GroupHeading title="Last 12 months" folded={!open} onfold={toggle} />
-	{#if open}
-		<div class="year-card">
-			<div class="year-months note muted" aria-hidden="true"><span></span>{#each weeks as m (m)}<span>{Number(m.slice(8)) <= 7 ? MONTH.format(noon(m)) : ''}</span>{/each}</div>
-			<div
-				class="year-grid"
-				role={wide.current ? 'group' : 'img'}
-				aria-label={wide.current ? 'The last 12 months, a column a week' : summary}
-				bind:this={grid}
-				onpointerleave={() => (shown = null)}
-				onfocusout={(e) => {
-					if (!e.currentTarget.contains(e.relatedTarget as Node)) shown = null;
-				}}
-			>
-				<div class="year-col year-wd" aria-hidden="true">{#each weekDays(weeks[0]) as d, i (d)}<span>{i % 2 ? '' : WD.format(noon(d))}</span>{/each}</div>
-				{#each weeks as m (m)}
-					<div class="year-col">
-						{#each weekDays(m) as d (d)}
-							{@const c = counts[d]}
-							{@const k = markOf(d, c, today, first)}
-							{@const to = wide.current && k !== 'future' && k !== 'before' ? href(d, c) : null}
-							{#if to}<a href={to} data-date={d} tabindex={d === stop ? 0 : -1} aria-label={says(d)} aria-current={d === today ? 'date' : undefined} onkeydown={keys} onfocus={() => ((stop = d), (shown = d))} onpointerenter={() => (shown = d)}><i data-day={k}></i></a>
-							{:else}<span aria-current={d === today ? 'date' : undefined}><i data-day={k}></i></span>{/if}
-						{/each}
-					</div>
-				{/each}
-			</div>
-			<p class="year-key meta muted">
-				{#if shown}{says(shown)}{:else}<span><i data-day="done"></i>All done</span><span><i data-day="partial"></i>Some</span><span><i data-day="missed"></i>None done</span><span><i data-day="rest"></i>Nothing due</span>{/if}
-			</p>
+{#if bare}<div class="year">{@render strip()}</div>
+{:else}
+	<section class="year page-wide">
+		<GroupHeading title="Last 12 months" folded={!open} onfold={toggle} />
+		{#if open}{@render strip()}{/if}
+	</section>
+{/if}
+
+{#snippet strip()}
+	<div class="year-card">
+		<div class="year-months note muted" aria-hidden="true"><span></span>{#each weeks as m (m)}<span>{Number(m.slice(8)) <= 7 ? MONTH.format(noon(m)) : ''}</span>{/each}</div>
+		<div
+			class="year-grid"
+			role={wide.current ? 'group' : 'img'}
+			aria-label={wide.current ? 'The last 12 months, a column a week' : summary}
+			bind:this={grid}
+			onpointerleave={() => (shown = null)}
+			onfocusout={(e) => {
+				if (!e.currentTarget.contains(e.relatedTarget as Node)) shown = null;
+			}}
+		>
+			<div class="year-col year-wd" aria-hidden="true">{#each weekDays(weeks[0]) as d, i (d)}<span>{i % 2 ? '' : WD.format(noon(d))}</span>{/each}</div>
+			{#each weeks as m (m)}
+				<div class="year-col">
+					{#each weekDays(m) as d (d)}
+						{@const c = counts[d]}
+						{@const k = markOf(d, c, today, first)}
+						{@const to = wide.current && k !== 'future' && k !== 'before' ? href(d, c) : null}
+						{#if to}<a href={to} data-date={d} tabindex={d === stop ? 0 : -1} aria-label={says(d)} aria-current={d === today ? 'date' : undefined} onkeydown={keys} onfocus={() => ((stop = d), (shown = d))} onpointerenter={() => (shown = d)}><i data-day={k}></i></a>
+						{:else}<span aria-current={d === today ? 'date' : undefined}><i data-day={k}></i></span>{/if}
+					{/each}
+				</div>
+			{/each}
 		</div>
-	{/if}
-</section>
+		<p class="year-key meta muted">
+			{#if shown}{says(shown)}{:else}<span><i data-day="done"></i>All done</span><span><i data-day="partial"></i>Some</span><span><i data-day="missed"></i>None done</span><span><i data-day="rest"></i>Nothing due</span>{/if}
+		</p>
+	</div>
+{/snippet}

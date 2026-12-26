@@ -13,28 +13,33 @@
              [<div class="fold-body">a .day-list, or what the list is</div>]</section> … </div> */
 
 /* ---------- One card for the rows ---------- */
-.card.day-list { padding: 0; }
+.card.day-list, .elist > li > .card.day-list { display: block; padding: 0; }
 .day-list .elist { --gap: 0px; }
 /* 64 tall: 8 + 24 + 20 + 8 and the air a row of one line gets; a longer name or line grows it. */
 .day-list .elist > li > .card {
 	--indent-x: calc(var(--space-group) + (var(--depth, 1) - 1) * var(--space-indent));
 	position: relative; align-items: stretch; min-height: calc(16 * var(--pitch));
 	padding: 0; padding-inline-start: var(--indent-x);
-	border: 0; border-radius: 0; background: none; --elev: 0 0 transparent;
 }
-.day-list .elist > li:not(:first-child) > .card, .day-list .shelf > .elist > li > .card { border-block-start: 1px solid var(--line); }
-.day-list .elist > li > .card > .slot { display: none; }
+/* A day's lists one after another (its habits, its slips, its to-dos) read as one. */
+.day-list > .elist + .elist { margin-block-start: 0; border-block-start: 1px solid var(--line); }
+/* A held row keeps the look of any held one (drag-handle.css). */
+.day-list .elist > li:not(.dragging) > .card { border: 0; border-radius: 0; background: none; --elev: 0 0 transparent; }
+.day-list .elist > li:not(:first-child, .dragging) > .card, .day-list .shelf > .elist > li > .card { border-block-start: 1px solid var(--line); }
+.day-list .elist > li > .card > .slot { align-items: center; }
 .day-list .elist > li > .card > .content { align-content: center; padding-block: var(--space-inline); margin-inline-end: 0; }
+/* With nothing at its end the words keep the row's own edge. */
+.day-list .elist > li > .card:not(:has(> .verb)) > .content { padding-inline-end: var(--space-group); }
 .day-list .elist > li > .card > .verb { align-self: stretch; align-items: stretch; }
 /* A verb that is words (Change, Start from this day) keeps the row's end. */
 .day-list .elist > li > .card > .verb:not(:has(> .log-circle)) { align-items: center; padding-inline-end: var(--space-group); }
 /* What hangs under a row: a form it opened, a note, what went wrong. */
 .day-list .elist > li > .card > .lines { padding: 0 var(--space-group) var(--space-inline) 0; }
 /* The name is the way in, and its box is the whole row; the circle stands over it. */
-.day-list .content > button.name { min-height: 0; padding: 0; border: 0; background: none; color: var(--ink); text-align: start; font-weight: 600; line-height: 1.5rem; }
-.day-list .content > button.name::after { content: ''; position: absolute; inset: 0; }
-.day-list .content > button.name:focus-visible { outline: none; }
-.day-list .content > button.name:focus-visible::after { outline: var(--focus-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
+.day-list .content > :is(button, a).name { min-height: 0; padding: 0; border: 0; background: none; color: var(--ink); text-align: start; font-weight: 600; line-height: 1.5rem; }
+.day-list .content > :is(button, a).name::after { content: ''; position: absolute; inset: 0; }
+.day-list .content > :is(button, a).name:focus-visible { outline: none; }
+.day-list .content > :is(button, a).name:focus-visible::after { outline: var(--focus-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
 .day-list .elist > li > .card > :is(.verb, .lines) { position: relative; z-index: 1; }
 .day-list .meta-line { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .day-list .meta-line > .warn { color: var(--warn); }
@@ -87,6 +92,12 @@ button.fold-line {
 .fold-body { border-block-start: 1px solid var(--line); }
 /* In it a list is only its rows: the card is the lines'. */
 .fold-body .day-list.card, .fold-body .day-list { border: 0; border-radius: 0; background: none; --elev: 0 0 transparent; }
+/* A line can hold lines of its own (History's days): one step in, and what closes it at its foot. */
+.fold-body > .fold-part > h2 > .fold-line { padding-inline-start: calc(var(--space-group) + var(--space-indent)); }
+/* A picture in it (History's 12 months) is the line's, not a card in a card. */
+.fold-body > .year > .year-card { padding: var(--space-inline) var(--space-group) var(--space-group); border: 0; background: none; box-shadow: none; }
+.fold-end { display: flex; align-items: center; min-block-size: var(--target-touch); margin: 0; padding: 0 var(--space-group); border-block-start: 1px solid var(--line); }
+.fold-end > .quiet { margin-inline-start: calc(-1 * var(--space-tight)); }
 
 @media (forced-colors: active) {
 	.log-disc { border-color: ButtonText; }

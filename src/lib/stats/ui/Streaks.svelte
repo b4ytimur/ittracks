@@ -51,6 +51,11 @@
 		color: inherit;
 		text-decoration: none;
 	}
+	@media (max-width: 40rem) {
+		.row-link {
+			min-height: var(--target-touch);
+		}
+	}
 	.head {
 		display: flex;
 		justify-content: space-between;

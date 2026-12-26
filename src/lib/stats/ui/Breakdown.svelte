@@ -66,6 +66,11 @@
 	button::before {
 		content: none;
 	}
+	@media (max-width: 40rem) {
+		button {
+			min-height: var(--target-touch);
+		}
+	}
 	i {
 		width: 10px;
 		height: 10px;

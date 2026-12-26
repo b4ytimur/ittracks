@@ -4,6 +4,8 @@ The **Stats** page holds boards of cards. Each card asks one question of your lo
 
 The first time Stats opens with nothing on it yet, a short tour says what a board is, what a card reads and how to start from a suggestion. Settings › Hints brings it back.
 
+On a phone the boards are behind one button and a card's words and **⋯** in the sheet a tap on it opens: see [On a phone](phone.md#stats).
+
 ## Boards
 
 - **⋯ → New board…**, next to the boards, starts one from a template, made from the habits and Tasks you already have, or empty. The templates are plain (Overview, Measures, Time, Numbers, Breaking habits); a [pack](packs.md) you have names its own in place of the plain one (Gym, Reading, Learner). Under **More templates, from packs and in plain words** are the rest: the plain ones a pack of yours replaced (*The plain version of Gym*), and those of packs you haven't added, which say so (*Adds the Gym pack too*): picking one adds the pack first, so the board is made with its measures. Every new board has **Undo**, which takes the board away, and a pack it added with it. When the board changed since (cards added, a new name), the band keeps it as it was, with its own **Undo** that puts it back in its place; a pack that can't go back stays, and the band says why. When a board can't be made after its pack was added, the pack goes back too. **Close** puts the panel away without making a board. With no boards at all, the page shows the templates and the empty board in place.
