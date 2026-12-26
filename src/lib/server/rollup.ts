@@ -13,6 +13,7 @@ import { dueOn, isFollow, isGroup, rollupRuleOf, type Done, type ParentDue, type
 import { rollupDay, rollupFinished, type ChildDay, type GroupDay } from '#lib/engine/rollup.ts';
 import { deepestFirst, parentOn, parentsEver, type EarlierParent } from '#lib/engine/tree.ts';
 import { scheduleOn, type EarlierSchedule } from '#lib/engine/unlogged.ts';
+import { carriesOver } from '#lib/engine/backfill.ts';
 import { pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { markedVia } from './core/events';
 import { occurrenceIdOf } from './ids';
@@ -25,6 +26,7 @@ interface GroupRow {
 	startDate: string;
 	schedule: unknown;
 	earlierSchedules: EarlierSchedule[] | null;
+	unlogged: string;
 	archived: boolean;
 }
 
@@ -81,10 +83,27 @@ export function habitTree(accountId: string) {
 		.all();
 }
 
-/** A routine's past day that became done or skipped, or stopped being either, from the habits inside it. */
+/** A routine's past day that became done or skipped, or stopped being either, from the habits inside it. `gone`: it turned out to have none. */
 export interface Flipped {
 	habitId: string;
 	date: string;
+	gone?: boolean;
+}
+
+/** Whether a day nobody logged is no miss: the habit ignores those, its plan carries over to the next day, or it was paused. */
+export const noMiss = (h: Pick<GroupRow, 'id' | 'schedule' | 'earlierSchedules' | 'unlogged'>, date: string, pauses: Pause[]): boolean =>
+	h.unlogged === 'ignore' || carriesOver(scheduleOn(h.schedule as Schedule, h.earlierSchedules, date), date) || !!pauseOn(pauses, h.id, date);
+
+/** Of these dates, those on which a habit that is or was in this one was done or skipped. */
+export function actedInside(parentId: string, dates: string[]): Set<string> {
+	const members = everInside(parentId, { archived: true }).map((h) => h.id);
+	if (!members.length) return new Set();
+	const rows = db
+		.select({ date: occurrence.date })
+		.from(occurrence)
+		.where(and(inArray(occurrence.habitId, members), inArray(occurrence.date, dates), inArray(occurrence.status, ['done', 'skipped'])))
+		.all();
+	return new Set(rows.map((r) => r.date));
 }
 
 /**
@@ -102,6 +121,7 @@ export function syncParents(accountId: string, today: string, pauses: Pause[]): 
 			startDate: habit.startDate,
 			schedule: habit.schedule,
 			earlierSchedules: habit.earlierSchedules,
+			unlogged: habit.unlogged,
 			archived: habit.archived,
 			away: habit.away,
 			direction: habit.direction,
@@ -118,7 +138,7 @@ export function syncParents(accountId: string, today: string, pauses: Pause[]): 
 	const flipped: Flipped[] = [];
 	for (const g of deepestFirst(parents, all)) {
 		if (isGroup(g.schedule as Schedule)) syncGroup(g, all, today, pauses);
-		else flipped.push(...syncRoutine(g, all, today, pauses).map((date) => ({ habitId: g.id, date })));
+		else flipped.push(...syncRoutine(g, all, today, pauses));
 	}
 	return flipped;
 }
@@ -141,9 +161,10 @@ const acted = (status: string) => status === 'done' || status === 'skipped';
  * A routine's days are its own (its schedule, settled like any habit's). On each one, the
  * habits inside that were due that day decide it; a day with none of them due stays as it
  * was logged, like any Yes or no day. In a pause nothing was due, so there it is no miss: a
- * day that would be one goes, or stays open with its note.
+ * day that would be one goes, or stays open with its note. So does a past day that is still
+ * open because something in it was done or skipped (see settlePast), where that isn't enough.
  */
-function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[]): string[] {
+function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[]): Flipped[] {
 	const members = new Map(membersOf(all, r.id).map((h) => [h.id, h]));
 	const kids = [...members.keys()];
 	const own = db
@@ -151,7 +172,7 @@ function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[])
 		.from(occurrence)
 		.where(and(eq(occurrence.habitId, r.id), lte(occurrence.date, today)))
 		.all();
-	const flipped: string[] = [];
+	const flipped: Flipped[] = [];
 	if (!own.length) return flipped;
 	const days = new Map<string, Inside[]>();
 	if (kids.length) {
@@ -169,6 +190,11 @@ function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[])
 			const inside = days.get(row.date) ?? [];
 			const rule = ruleOn(r, row.date);
 			const day = rollupDay(inside, rule, { past: row.date < today });
+			if (row.status === 'due' && row.date < today && !row.notes && (!day || day.status === 'missed') && noMiss(r, row.date, pauses)) {
+				tx.delete(occurrence).where(eq(occurrence.id, row.id)).run();
+				flipped.push({ habitId: r.id, date: row.date, gone: true });
+				continue;
+			}
 			if (!day) {
 				if (row.rollup) tx.update(occurrence).set({ rollup: null }).where(eq(occurrence.id, row.id)).run();
 				continue;
@@ -180,7 +206,7 @@ function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[])
 				continue;
 			}
 			if (sameDay(row, next)) continue;
-			if (row.date < today && acted(row.status) !== acted(day.status)) flipped.push(row.date);
+			if (row.date < today && acted(row.status) !== acted(day.status)) flipped.push({ habitId: r.id, date: row.date });
 			tx.update(occurrence).set(next).where(eq(occurrence.id, row.id)).run();
 		}
 	});
@@ -189,10 +215,12 @@ function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[])
 
 /**
  * After a habit left (deleted, or moved elsewhere): a day of these routines that only it decided has nothing left to
- * follow from. It stays as it came out, and from now on that is what was logged on the routine itself.
+ * follow from. It stays as it came out, and from now on that is what was logged on the routine itself. A group has no
+ * such days: nothing is logged on it.
  */
-export function keepRoutineDays(tx: Pick<typeof db, 'select' | 'update'>, routines: string[]) {
-	for (const id of routines) {
+export function keepRoutineDays(tx: Pick<typeof db, 'select' | 'update'>, parents: string[]) {
+	const routines = tx.select({ id: habit.id, schedule: habit.schedule }).from(habit).where(inArray(habit.id, parents)).all().filter((h) => !isGroup(h.schedule as Schedule | null));
+	for (const { id } of routines) {
 		const kids = tx.select({ id: habit.id, parentId: habit.parentId, earlierParents: habit.earlierParents }).from(habit).all().filter((h) => parentsEver(h.parentId, h.earlierParents).includes(id));
 		const alone = tx
 			.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level, finishedAt: occurrence.finishedAt })

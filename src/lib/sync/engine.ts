@@ -1,6 +1,7 @@
 // The sync engine: one database in one group. Out: what was recorded is stamped, sealed into a segment
 // and put in the store. In: each segment of the other devices is merged in one transaction. It keeps
 // nothing in memory between calls that it couldn't read again, so a crash at any point is made good by the next one.
+import { ALL } from './capture';
 import { EPOCH, formatHlc, parseHlc, receive, type ClockState } from './hlc';
 import { Invalid, merge, type Writer } from './kernel';
 import { idOf } from './log';
@@ -115,6 +116,12 @@ export function createEngine(p: EngineParts) {
 		return s.changes;
 	}
 
+	/**
+	 * Whether other data was put in place of all there was, and isn't stamped yet. The days in it are as the app had
+	 * them when it was made, which can be from before it had worked out what follows from the rest.
+	 */
+	const replaced = () => db.all('SELECT 1 FROM sync_log WHERE tbl = ? LIMIT 1', [ALL]).length > 0;
+
 	/** Stamps what a person did here. Returns it as news for the app to work with. */
 	function stampOwn(rows: Rows, self: Self): News[] {
 		const own = db
@@ -128,13 +135,13 @@ export function createEngine(p: EngineParts) {
 
 	/**
 	 * Has the app work out what follows from this device's own changes and from those that came in. Both, so
-	 * that every device works the same rows out from the same data, whoever changed them.
+	 * that every device works the same rows out from the same data, whoever changed them. `all`: all there is, whatever is new.
 	 */
-	function workOut(rows: Rows, own: News[], self: Self) {
+	function workOut(rows: Rows, own: News[], self: Self, all = false) {
 		if (!p.derive) return;
 		const news = [...rows.touched(), ...own];
-		if (!news.length) return;
-		const scopes = p.derive.scope(news);
+		if (!news.length && !all) return;
+		const scopes = p.derive.scope(all ? 'all' : news);
 		if (!scopes.length) return;
 		const again = makeRows();
 		for (const s of scopes) again.restate(s);
@@ -168,7 +175,8 @@ export function createEngine(p: EngineParts) {
 	/** Stamps everything there is to stamp. */
 	function settle(self: Self) {
 		const rows = makeRows();
-		workOut(rows, stampOwn(rows, self), self);
+		const all = replaced();
+		workOut(rows, stampOwn(rows, self), self, all);
 		saveSelf(db, self);
 	}
 
@@ -295,9 +303,10 @@ export function createEngine(p: EngineParts) {
 	function take(rows: Rows, self: Self, changes: Change[], by: Writer) {
 		// Rows of one batch may arrive in any order. The check comes at the end of the transaction.
 		db.run('PRAGMA defer_foreign_keys = ON');
+		const all = replaced();
 		const own = stampOwn(rows, self);
 		for (const c of merge(tables, rows, changes, by)) db.run('INSERT INTO sync_parked (rec) VALUES (?)', [JSON.stringify(c)]);
-		workOut(rows, own, self);
+		workOut(rows, own, self, all);
 	}
 
 	/** Merges one segment, all of it or none. */

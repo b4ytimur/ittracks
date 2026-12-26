@@ -9,7 +9,7 @@ import { exportJson } from '../../core/export';
 import type { OccRow } from '../../core/day';
 import { db } from '../../db';
 import { occurrence } from '../../db/schema';
-import { act, appOp, HISTORIES, open, soloOp, type Act, type AppOp } from './app-ops';
+import { act, appOp, HISTORIES, open, routineDay, soloOp, type Act, type AppOp } from './app-ops';
 import type { AppCopy } from './app-copy';
 import { openAppGroup } from './app-group';
 import { boardsOf, saveStats, statsContext } from '../../stats';
@@ -99,7 +99,7 @@ describe('devices with the whole app', () => {
 			fc.asyncProperty(ops(15), ops(25), fc.nat(1), async (before, since, r) => {
 				const g = openApps(2);
 				try {
-					for (const op of [...before, { r: 0, k: 'sync' }, { r, k: 'back up' }, ...since, { r: 0, k: 'sync' }, { r, k: 'restore' }] as AppOp[]) await g.step(op);
+					for (const op of [...before, { r: 0, k: 'sync' }, { r, k: 'back up' }, ...since, { r: 0, k: 'sync' }, { r, k: 'restore' }, { r, k: 'publish' }] as AppOp[]) await g.step(op);
 					const [days, rest] = [shown(g.apps[r]), setup(g.apps[r])];
 					expect(await g.agree()).toEqual(days);
 					for (const a of g.apps) expect(setup(a)).toEqual(rest);
@@ -113,6 +113,21 @@ describe('devices with the whole app', () => {
 				// Out of a group it was moved into since, also where the group itself went meanwhile.
 				examples: [[[], [{ r: 0, k: 'move', h: 'run', into: 'health', applies: 'today' }, { r: 0, k: 'sync' }, { r: 1, k: 'delete', h: 'health' }], 0]]
 			}
+		);
+	});
+
+	it('show the same routine, whatever was done and paused in it', async () => {
+		await fc.assert(
+			fc.asyncProperty(routineDay, async (ops) => {
+				const g = openApps(2);
+				try {
+					for (const op of ops) await g.step(op);
+					await g.agree();
+				} finally {
+					g.close();
+				}
+			}),
+			{ ...HOW, numRuns: RUNS }
 		);
 	});
 

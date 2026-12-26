@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte, max, notExists, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
+import { chunks, IDS, ROWS } from './chunks';
 import { db } from './db';
 import {
 	craving,
@@ -19,7 +20,7 @@ import {
 	variant
 } from './db/schema';
 import { dueOn, historyOn, isFollow, isGroup, isPhases, nextInRotation, phaseSpans, planOn, rollupRuleOf, type Done, type ParentDue, type Phases, type Schedule } from '#lib/engine/schedule.ts';
-import { followDue, markedBy, parentDueFor, syncParents } from './rollup';
+import { actedInside, followDue, markedBy, noMiss, parentDueFor, syncParents } from './rollup';
 import { depthOf, parentOn, parentsEver } from '#lib/engine/tree.ts';
 import { areaOn } from '#lib/engine/dated.ts';
 import { pickTask, seededTie, type Candidate, type FillRule } from '#lib/engine/fill.ts';
@@ -335,12 +336,11 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 	// A day in a pause was never due. One whose plan carries over (a weekly target, a waiting
 	// rotation) was never missed on its own. Both go away. Each day by the plan it had, since
 	// phases and edits change it.
-	const carried = db
-		.select({ id: occurrence.id, date: occurrence.date, notes: occurrence.notes })
-		.from(occurrence)
-		.where(stale)
-		.all()
-		.filter((o) => pauseOn(pauses, habitId, o.date) || carriesOver(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), o.date));
+	const left = db.select({ id: occurrence.id, date: occurrence.date, notes: occurrence.notes }).from(occurrence).where(stale).all();
+	// A routine's day that would go while something in it was done or skipped: that says what it was (see syncRoutine).
+	const acted = left.length ? actedInside(habitId, left.map((o) => o.date)) : new Set<string>();
+	const asks = left.filter((o) => !o.notes && acted.has(o.date) && noMiss({ ...h, schedule }, o.date, pauses)).map((o) => o.id);
+	const carried = left.filter((o) => !asks.includes(o.id) && (pauseOn(pauses, habitId, o.date) || carriesOver(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), o.date)));
 	const notDue = carried.filter((o) => o.notes).map((o) => o.id);
 	const over = carried.filter((o) => !o.notes).map((o) => o.id);
 	if (over.length) db.delete(occurrence).where(inArray(occurrence.id, over)).run();
@@ -357,7 +357,7 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 		.all()
 		.filter(
 			(o) =>
-				!notDue.includes(o.id) &&
+				![...notDue, ...asks].includes(o.id) &&
 				((h.unlogged === 'ignore' && !o.notes) || !dueOn(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), before(o.date), o.date, pd))
 		);
 	notDue.push(...unplanned.filter((o) => o.notes).map((o) => o.id));
@@ -365,7 +365,8 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 	if (gone.length) db.delete(occurrence).where(inArray(occurrence.id, gone)).run();
 	// A note is never thrown away: its day stays open with it, as a day the habit wasn't due, and counts as nothing.
 	if (notDue.length) db.update(occurrence).set({ extra: true }).where(inArray(occurrence.id, notDue)).run();
-	db.update(occurrence).set({ status: 'missed', extra: false }).where(notDue.length ? and(stale, notInArray(occurrence.id, notDue)) : stale).run();
+	const open = [...notDue, ...asks];
+	db.update(occurrence).set({ status: 'missed', extra: false }).where(open.length ? and(stale, notInArray(occurrence.id, open)) : stale).run();
 	if (pd) markExtras(h, schedule, today, pauses, pd);
 	const yesterday = addDays(today, -1);
 	if (h.unlogged === 'missed') fillMisses(h, schedule, yesterday, pauses, pd);
@@ -459,28 +460,26 @@ function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, paus
 		if (!pickers.has(variantId)) pickers.set(variantId, pickerFor(h.accountId, variantId));
 		return pickers.get(variantId)!({ habitId: h.id, date });
 	};
-	db.transaction((tx) => {
-		for (const m of misses) {
+	const held = misses.flatMap((m) => noted.get(m.date) ?? []);
+	const added = misses
+		.filter((m) => !noted.has(m.date))
+		.map((m) => {
 			const variantId = m.variantId && variants.has(m.variantId) ? m.variantId : null;
-			const held = noted.get(m.date);
-			if (held) {
-				tx.update(occurrence).set({ status: 'missed', extra: false }).where(eq(occurrence.id, held)).run();
-				continue;
-			}
-			tx.insert(occurrence)
-				.values({
-					id: occurrenceIdOf(h.id, m.date),
-					habitId: h.id,
-					variantId,
-					date: m.date,
-					status: 'missed',
-					picks: variantId ? picksFor(variantId, m.date) : null,
-					notes: null,
-					finishedAt: null,
-					level: null
-				})
-				.run();
-		}
+			return {
+				id: occurrenceIdOf(h.id, m.date),
+				habitId: h.id,
+				variantId,
+				date: m.date,
+				status: 'missed' as const,
+				picks: variantId ? picksFor(variantId, m.date) : null,
+				notes: null,
+				finishedAt: null,
+				level: null
+			};
+		});
+	db.transaction((tx) => {
+		for (const ids of chunks(held, IDS)) tx.update(occurrence).set({ status: 'missed', extra: false }).where(inArray(occurrence.id, ids)).run();
+		for (const rows of chunks(added, ROWS)) tx.insert(occurrence).values(rows).run();
 	});
 }
 
@@ -719,7 +718,8 @@ let rejudging = 0;
  * Write every group's and routine's days from the habits inside them (see rollup.ts). A past
  * day of a routine that became done (or stopped being done) because of the habits inside it
  * moves a plan that carries over, such as a waiting rotation: its later days are counted
- * again from that day, and so are the habits that follow it.
+ * again from that day, and so are the habits that follow it. So are those of a day it turned
+ * out not to have.
  */
 export const syncTree = worksOut(function syncTree(accountId: string, today: string) {
 	const flipped = syncParents(accountId, today, pausesOf(accountId));
@@ -728,9 +728,10 @@ export const syncTree = worksOut(function syncTree(accountId: string, today: str
 	try {
 		const first = new Map<string, string>();
 		for (const f of flipped) if (!first.has(f.habitId) || f.date < first.get(f.habitId)!) first.set(f.habitId, f.date);
+		const gone = new Set(flipped.filter((f) => f.gone).map((f) => f.habitId));
 		for (const [habitId, date] of first) {
 			const r = db.select({ schedule: habit.schedule, earlierSchedules: habit.earlierSchedules }).from(habit).where(eq(habit.id, habitId)).get();
-			if (r?.schedule && carriesOver(scheduleOn(r.schedule as Schedule, r.earlierSchedules, date), date))
+			if (r?.schedule && (gone.has(habitId) || carriesOver(scheduleOn(r.schedule as Schedule, r.earlierSchedules, date), date)))
 				recount(accountId, habitId, r.schedule as ScheduleForm, date, today);
 		}
 	} finally {

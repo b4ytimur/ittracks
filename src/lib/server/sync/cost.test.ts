@@ -3,6 +3,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join as path } from 'node:path';
+import Database from 'better-sqlite3';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addDays } from '#lib/engine/dates.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
@@ -10,8 +11,27 @@ import { occurrenceIdOf } from '../ids';
 import { act, type Act } from './sim/app-ops';
 import { MONDAY, openApp, type AppCopy } from './sim/app-copy';
 
-/** The budgets are for a computer people use. The machines tests run on are slower, and share their time. */
-const SLOWER = 2;
+/**
+ * The budgets are for a computer people use. The machines tests run on are at least twice as slow, and not all alike:
+ * one that takes longer over some plain work in a database gets as much longer here, up to twice.
+ */
+const [PLAIN_MS, SLOWER, SLOWEST] = [45, 2, 4];
+function slower(): number {
+	const db = new Database(':memory:');
+	db.exec('CREATE TABLE t (id TEXT PRIMARY KEY, n INTEGER, data TEXT)');
+	const [put, get] = [db.prepare('INSERT OR REPLACE INTO t VALUES (?, ?, ?)'), db.prepare('SELECT * FROM t WHERE id = ?')];
+	const work = () => {
+		for (let n = 0; n < 10_000; n++) {
+			put.run(`row ${n}`, n, JSON.stringify({ n, date: '2026-01-01', cells: ['a', 'b', n] }));
+			JSON.parse((get.get(`row ${n}`) as { data: string }).data);
+		}
+	};
+	const took = median(Array.from({ length: 9 }, () => ms(work)));
+	db.close();
+	const times = Math.min(SLOWEST, Math.max(SLOWER, (SLOWER * took) / PLAIN_MS));
+	console.log(`Plain work: ${took.toFixed(1)} ms, so ${times.toFixed(1)} times the budgets`);
+	return times;
+}
 const DAY = 86_400_000;
 const YEAR = 365;
 let folder: string;
@@ -96,6 +116,7 @@ describe.runIf(process.env.SYNC_COST)('what sync costs', () => {
 
 	// The days that follow are worked out again too, and these changes reach back over two and a half years.
 	it('is a moment for what changed, on ten years of days', async () => {
+		const times = slower();
 		const store = memoryStore();
 		const [a, b] = [used('a', 10 * YEAR, store), used('b', 10 * YEAR, store)];
 		const note = (n: number, text: string) => a.sqlite.prepare('UPDATE occurrence SET notes = ? WHERE id IN (SELECT id FROM occurrence ORDER BY date DESC, id LIMIT ?)').run(text, n);
@@ -104,7 +125,7 @@ describe.runIf(process.env.SYNC_COST)('what sync costs', () => {
 			await fn();
 			const took = performance.now() - from;
 			console.log(`${name}: ${Math.round(took)} ms (at most ${budget})`);
-			return took <= budget * SLOWER ? null : name;
+			return took <= budget * times ? null : name;
 		};
 		// Works out the days of the groups, which the fixture leaves out.
 		note(1, 'the first');
