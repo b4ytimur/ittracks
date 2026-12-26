@@ -5,7 +5,7 @@ import { begin, join } from '#lib/sync/engine.ts';
 import { serverAddress, signIn, signOut, SyncError, type Holds, type Server, type SignIn } from '#lib/sync/http-store.ts';
 import type { Held } from '#lib/sync/types.ts';
 import type { Conn } from '../db';
-import { dayNote, habit, task } from '../db/schema';
+import { dayNote, habit, task, todo } from '../db/schema';
 import { secretsBeside } from '../secrets';
 import { keepUncounted, userToday } from '../today';
 import { checkAlone, configOf, hasLeft, memberOf, partsOf, saveConfig, setLeft, type SyncConfig } from './service';
@@ -22,8 +22,8 @@ function checkFree(conn: Conn, account: string) {
 
 /** What is here of a person's own. What every account starts with, such as Areas, doesn't count. */
 export function holds({ db }: Conn): Holds {
-	const rows = (of: typeof habit | typeof task | typeof dayNote) => db.select({ n: count() }).from(of).get()!.n;
-	return { habits: rows(habit), tasks: rows(task), notes: rows(dayNote) };
+	const rows = (of: typeof habit | typeof task | typeof dayNote | typeof todo) => db.select({ n: count() }).from(of).get()!.n;
+	return { habits: rows(habit), tasks: rows(task), notes: rows(dayNote), todos: rows(todo) };
 }
 const nothing = (h: Holds) => !Object.values(h).some(Boolean);
 

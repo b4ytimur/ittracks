@@ -74,7 +74,7 @@ export const syncLine = ({ member, computers, held }: SyncNow): Line => ({
 });
 
 /** "12 habits and 3 day notes". */
-export function heldWords({ habits, tasks, notes }: { habits: number; tasks: number; notes: number }): string {
-	const all = ([[habits, 'habit'], [tasks, 'Task'], [notes, 'day note']] as const).filter(([n]) => n).map(([n, one]) => `${n} ${one}${n === 1 ? '' : 's'}`);
+export function heldWords({ habits, tasks, notes, todos }: { habits: number; tasks: number; notes: number; todos: number }): string {
+	const all = ([[habits, 'habit'], [tasks, 'Task'], [notes, 'day note'], [todos, 'to-do']] as const).filter(([n]) => n).map(([n, one]) => `${n} ${one}${n === 1 ? '' : 's'}`);
 	return all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
 }

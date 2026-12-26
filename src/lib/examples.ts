@@ -91,6 +91,8 @@ export const EXAMPLES = {
 	question: ['Your starting weight', 'Minutes a day to start with', 'Pages a day to start with', 'Glasses a day to aim for', 'Your usual pace'],
 	/** A whole habit said in one line, as the box on an empty Today reads it. */
 	say: ['Read 10 pages every evening', 'Walk 20 minutes on weekdays', 'Drink 8 glasses of water a day', 'Stretch 3 times a week', 'Practise guitar 15 minutes daily', 'Journal every night', 'Less phone in bed', 'Track my weight'],
+	/** A to-do in one line, with or without when, as the To-dos box reads it. */
+	todo: ['call the dentist mon 15:00', 'return the parcel by friday', 'new bulb for the hall', 'water the plants every sunday', 'renew the passport 1 march', 'Shopping: milk, bread'],
 	/** A Variant's name. */
 	variant: ['Day A', 'Short', 'Easy', 'Weekend', 'Full', 'Indoors'],
 	/** A note on a log. */

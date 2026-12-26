@@ -93,6 +93,8 @@ function areaChoices(s: ViewState, areas: Named[], value: (id: string) => string
 
 const SCOPES = {
 	all: 'everything',
+	/** Everything but the To-dos card. */
+	habits: 'habits only',
 	now: 'what fits now',
 	due: 'only what to build',
 	/** What fits now goes with what to build: both narrow the habits to build, so they are one choice too. */
@@ -108,12 +110,13 @@ const scopeOf = (s: ViewState): Scope[] => {
 	else if (s.direction === 'build') on.push('due');
 	if (s.direction === 'break') on.push('brk');
 	if (s.status === 'done') on.push('done');
-	return on.length ? on : ['all'];
+	return on.length ? on : [s.todos ? 'all' : 'habits'];
 };
 const scopeState = (k: Scope): Partial<ViewState> => ({
 	fits: k === 'now' || k === 'nowdue',
 	status: k === 'done' ? 'done' : 'all',
-	direction: k === 'due' || k === 'nowdue' ? 'build' : k === 'brk' ? 'break' : 'all'
+	direction: k === 'due' || k === 'nowdue' ? 'build' : k === 'brk' ? 'break' : 'all',
+	todos: k !== 'habits'
 });
 
 export interface TodayCtx {
@@ -123,6 +126,8 @@ export interface TodayCtx {
 	parts: boolean;
 	/** There is something to break or limit. */
 	breaking: boolean;
+	/** To-dos are switched on: "habits only" leaves them out. */
+	todos?: boolean;
 	/** Identities are switched on: with none yet, "by Identity" says where to say one. */
 	identitiesOn?: boolean;
 }
@@ -136,7 +141,7 @@ export function whatWord(s: ViewState, c: TodayCtx): Word {
 	const scope = scopeOf(s);
 	const label = todayLabel(s, c);
 	const pure = scope.length === 1 && !s.areas.length && !s.identity;
-	const scopes = (Object.keys(SCOPES) as Scope[]).filter((k) => ((k !== 'now' && k !== 'nowdue') || c.parts) && ((k !== 'due' && k !== 'nowdue' && k !== 'brk') || c.breaking));
+	const scopes = (Object.keys(SCOPES) as Scope[]).filter((k) => ((k !== 'now' && k !== 'nowdue') || c.parts) && ((k !== 'due' && k !== 'nowdue' && k !== 'brk') || c.breaking) && (k !== 'habits' || c.todos || !s.todos));
 	// Break habits have no part of the day, so what fits now can't narrow them: their choice says so, where it could.
 	const why = (k: Scope) => (k === 'brk' && c.parts ? 'Break habits have no part of the day, so what fits now can’t narrow them.' : undefined);
 	const areas = areaChoices(s, c.areas, (id) => `area:${id}`);
@@ -357,6 +362,8 @@ export interface HabitsCtx {
 	/** The lines on each habit, kept for the account. */
 	lines: HabitLine[];
 	setLines: (lines: HabitLine[], said: string) => void;
+	/** To-dos are switched on: "habits only" leaves them out. */
+	todos?: boolean;
 	/** Identities are switched on: with none yet, "by Identity" says where to say one. */
 	identitiesOn?: boolean;
 }

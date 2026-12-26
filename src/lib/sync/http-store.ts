@@ -59,6 +59,7 @@ export interface Holds {
 	habits: number;
 	tasks: number;
 	notes: number;
+	todos: number;
 }
 export interface SignedIn {
 	key: string;
@@ -70,9 +71,10 @@ export interface SignedIn {
 export async function signIn(server: Server, who: SignIn): Promise<SignedIn> {
 	const answer = await askOf(server, SIGN_IN_PATH, { method: 'POST', body: JSON.stringify(who), headers: { 'content-type': 'application/json' } });
 	const said = (await answer!.json().catch(() => null)) as Partial<SignedIn> | null;
-	const { habits, tasks, notes } = said?.holds ?? {};
-	if (typeof said?.key !== 'string' || typeof said.group !== 'string' || ![habits, tasks, notes].every(Number.isInteger)) throw new SyncError('not-ittracks');
-	return { key: said.key, group: said.group, holds: { habits, tasks, notes } as Holds };
+	// A server from before there were to-dos says nothing of them: it has none.
+	const { habits, tasks, notes, todos = 0 } = said?.holds ?? {};
+	if (typeof said?.key !== 'string' || typeof said.group !== 'string' || ![habits, tasks, notes, todos].every(Number.isInteger)) throw new SyncError('not-ittracks');
+	return { key: said.key, group: said.group, holds: { habits, tasks, notes, todos } as Holds };
 }
 
 const bearer = (key: string) => ({ authorization: `Bearer ${key}` });

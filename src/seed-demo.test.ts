@@ -21,6 +21,7 @@ it('seeds a database whose path holds "--" and a space, with --flag value and --
 		// Its days have the ids the app gives them: a running server would make those days again under theirs.
 		const seeded = new Database(path, { readonly: true });
 		const days = seeded.prepare('SELECT id, habit_id AS habit, date FROM occurrence').all() as { id: string; habit: string; date: string }[];
+		expect(seeded.prepare('SELECT count(*) AS n FROM todo').get()).toEqual({ n: 7 });
 		seeded.close();
 		expect(days.length).toBeGreaterThan(20);
 		expect(days.map((d) => d.id)).toEqual(days.map((d) => occurrenceIdOf(d.habit, d.date)));

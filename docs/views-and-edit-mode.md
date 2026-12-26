@@ -107,7 +107,7 @@ Stats has no Edit. Every card shows its ⠿, a board's tab drags to move the boa
 
 ## Switch features off
 
-**Settings → Features** hides whole features app-wide: Identities, Levels, Rewards and paired treats, Cost and money saved, Prepare the day before, If-then plans, Reframe lines, Raise targets suggestions, and the Journal. Data is kept: only buttons and sections go away, and switching a feature back on brings everything back.
+**Settings → Features** hides whole features app-wide: Identities, Levels, Rewards and paired treats, Cost and money saved, Prepare the day before, If-then plans, Reframe lines, Raise targets suggestions, [To-dos](todos.md), and the Journal. Data is kept: only buttons and sections go away, and switching a feature back on brings everything back.
 
 ## Day and parts of the day
 

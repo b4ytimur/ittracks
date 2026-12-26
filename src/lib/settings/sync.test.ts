@@ -32,8 +32,9 @@ describe('Settings › Sync, in words', () => {
 		expect([null, { member: { ...on, server: null }, computers: null, held: [], os: 'mac' as const }, { member: null, computers: [], held: [], os: 'linux' as const }].map(alsoOn)).toEqual([null, null, null]);
 	});
 	it('says what is here, and which server, as typed', () => {
-		expect(heldWords({ habits: 1, tasks: 0, notes: 0 })).toBe('1 habit');
-		expect(heldWords({ habits: 12, tasks: 3, notes: 1 })).toBe('12 habits, 3 Tasks and 1 day note');
+		expect(heldWords({ habits: 1, tasks: 0, notes: 0, todos: 0 })).toBe('1 habit');
+		expect(heldWords({ habits: 12, tasks: 3, notes: 1, todos: 0 })).toBe('12 habits, 3 Tasks and 1 day note');
+		expect(heldWords({ habits: 0, tasks: 0, notes: 0, todos: 2 })).toBe('2 to-dos');
 		expect(['https://a.org/settings', ' a.org:3000 ', ''].map(hostOf)).toEqual(['a.org', 'a.org:3000', 'the server']);
 	});
 });

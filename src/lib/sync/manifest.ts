@@ -289,6 +289,18 @@ export const MANIFEST: SyncManifest = {
 	day_note: { sync: 'rows', existence: 'last-wins', key: ['date'], account: true, cells: ['text', 'updated_at'] },
 	// Its id is the timer round's, so a round kept on two devices is one row.
 	focus_time: { sync: 'rows', existence: 'delete-wins', key: ['id'], account: true, cells: ['date', 'end', 'minutes', 'why', 'created_at'] },
+	todo: {
+		sync: 'rows',
+		existence: 'delete-wins',
+		key: ['id'],
+		account: true,
+		cells: ['text', 'list', 'done_on', 'created_at'],
+		// Moving a to-do writes its day, its time, how it repeats and where it waits together.
+		groups: { $when: ['date', 'due_by', 'time', 'someday', 'since', 'kept_on', 'repeat'] },
+		local: { reminded: 'the reminder this device sent' }
+	},
+	// Line by line, so two people in a shop can tick one list.
+	todo_item: { sync: 'rows', existence: 'delete-wins', key: ['id'], cells: ['todo_id', 'text', 'done', 'sort_order'], parents: [{ col: 'todo_id', table: 'todo', onDelete: 'cascade' }] },
 	event: {
 		sync: 'rows',
 		existence: 'grow-only',

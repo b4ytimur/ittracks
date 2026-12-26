@@ -25,6 +25,7 @@ import { yearStart } from '#lib/days/days.ts';
 import type { PageServerLoad } from './$types';
 import { lockable } from '#lib/server/withhold.ts';
 import { focusDays } from '#lib/server/focus-time.ts';
+import { todosDone } from '#lib/server/todos.ts';
 import { timeIn } from '#lib/engine/day.ts';
 
 const DAYS = 90;
@@ -115,6 +116,9 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	// Focus time (the timer's, for no habit) is a day's too.
 	const focus = focusDays(accountId, from, today);
 	for (const d of focus.keys()) day(d);
+	// So are the to-dos ticked on it, by their words alone.
+	const todos = isHidden(getViews(accountId), 'todos') ? {} : todosDone(accountId, from, today);
+	for (const d of Object.keys(todos)) day(d);
 
 	// A search keeps the days whose writing or habits hold every word.
 	const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -208,6 +212,8 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 		block: daysData(accountId, today, views.today.days),
 		year: { open: views.history.year, counts: dayCounts(accountId, yearStart(today), today) },
 		history: shown,
+		/** The to-dos ticked on each shown day. */
+		todos: Object.fromEntries(shown.flatMap(([d]) => (todos[d] ? [[d, todos[d].map((t) => ({ id: t.id, text: t.text }))]] : []))) as Record<string, { id: string; text: string }[]>,
 		/** Each shown day's focus time, earliest first, with when it ran ("09:10", "09:35") in the user's time zone. */
 		focus: Object.fromEntries(
 			shown

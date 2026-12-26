@@ -51,7 +51,7 @@ describe('the words of a setting', () => {
 		expect(words('past', { pastDays: 0, nudgeYesterday: false })).toBe('Off. Only today can be logged.');
 		expect(words('daynote', { dayNote: true, journalOff: true })).toBe('On, and hidden while the Journal is off.');
 		expect(words('units')).toBe('Time, Weight in kg, Distance in km.');
-		expect(words('features', { hidden: ['levels', 'journal'] })).toBe('7 in use. Off: Levels, Journal.');
+		expect(words('features', { hidden: ['levels', 'journal'] })).toBe('8 in use. Off: Levels, Journal.');
 		expect(words('logout', { waiting: 1 })).toBe('1 change on this device is not saved yet.');
 		expect(words('private')).toBe('No passcode: they show on every page.');
 		expect(words('private', { private: { passcode: true, canPassword: true } })).toBe('A passcode hides them on every page.');

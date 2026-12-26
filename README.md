@@ -1,10 +1,10 @@
 # ittracks
 
-A fully customizable, self-hostable habit tracker. Build a habit out of your own Variants and Tasks, choose what to log (weight, sets, reps, minutes, words, yes or no), and schedule it with weekdays, rotations with rest days, or intervals. It also tracks bad habits with a slip counter and has a built-in timer.
+A fully customizable, self-hostable habit tracker. Build a habit out of your own Variants and Tasks, choose what to log (weight, sets, reps, minutes, words, yes or no), and schedule it with weekdays, rotations with rest days, or intervals. It also tracks bad habits with a slip counter, keeps to-dos beside your habits, and has a built-in timer.
 
 Status: MVP in progress. You can set up habits, log them day to day, track slips, and share habits as template files.
 
-The user guide is in [docs/](docs/README.md): habits, schedules, Tasks, logging, streaks, units, bulk editing, views, templates, notes, stats and integrations.
+The user guide is in [docs/](docs/README.md): habits, schedules, Tasks, logging, to-dos, streaks, units, bulk editing, views, templates, notes, stats and integrations.
 
 ## Concepts
 
@@ -18,6 +18,7 @@ The user guide is in [docs/](docs/README.md): habits, schedules, Tasks, logging,
 | Schedule | Weekly, frequency, rotation (by Variant or by week) or interval |
 | Occurrence / Log / Entry | A Variant on a date, what you did, and one row of values (e.g. one set) |
 | Slip | A logged lapse of a break habit; resets its counter to 0. Can record time, place, feeling and company |
+| To-do | Something to do once or now and then, beside the habits on Today and never in their count: with a day, a time, a repeat or lines to tick if you say so |
 | Identity | Who you want to be ("I am a runner"). Each done Occurrence of a linked habit is a vote for it |
 | Cue | When and where a habit happens, and what it is stacked after |
 | Level | Minimum (the two-minute version), Target and Stretch |

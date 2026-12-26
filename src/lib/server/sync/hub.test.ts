@@ -22,6 +22,7 @@ import { saveHabit } from '../repo/habits';
 import { secretsBeside } from '../secrets';
 import { saveSettings } from '../settings';
 import { userToday } from '../today';
+import { changeTodo } from '../todos';
 import { setMarks } from '../worked-out';
 import { habitForm } from '#lib/forms.ts';
 import { createCapture } from '#lib/sync/capture.ts';
@@ -398,7 +399,7 @@ describe('a computer signed in at a server', () => {
 			setConfigForTests(hub.cfg);
 			hub.server = await startServer(hub.cfg);
 			hub.conn = connection();
-			expect(await pc.join()).toEqual({ theirs: { habits: 1, tasks: 0, notes: 0 } });
+			expect(await pc.join()).toEqual({ theirs: { habits: 1, tasks: 0, notes: 0, todos: 0 } });
 			expect([pc.key(), await onHub(computers)]).toEqual([null, []]);
 			await pc.on(() => forgetGroup(pc.own));
 			expect(pc.own.sqlite.prepare("SELECT count(*) FROM sqlite_master WHERE name LIKE 'sync%'").pluck().get()).toBe(0);
@@ -422,7 +423,7 @@ describe('what Settings does on a computer', () => {
 	it('asks which goes on when both have data, and changes nothing until then', async () => {
 		const pc = await laptop();
 		try {
-			const one = { habits: 1, tasks: 0, notes: 0 };
+			const one = { habits: 1, tasks: 0, notes: 0, todos: 0 };
 			expect(await pc.connect({ keep: undefined })).toEqual({ asks: { mine: one, theirs: one } });
 			expect([await pc.on(names), await onHub(names), await onHub(computers), pc.key(), memberOf(pc.own)]).toEqual([['Mine alone'], ['Read'], [], null, null]);
 			const reach = globalThis.fetch;
@@ -481,6 +482,19 @@ describe('what Settings does on a computer', () => {
 			}
 		}
 	});
+	it('asks where a computer has nothing but to-dos: they are a person’s own too', async () => {
+		const pc = await laptop();
+		try {
+			await pc.on(() => {
+				db.delete(habit).run();
+				changeTodo(pc.mine, { do: 'add', todo: { id: randomUUID(), text: 'Buy stamps', date: null, by: false, time: null, someday: false, repeat: null, items: [], at: Date.now() } }, userToday(pc.mine));
+			});
+			expect(await pc.connect({ keep: undefined })).toEqual({ asks: { mine: { habits: 0, tasks: 0, notes: 0, todos: 1 }, theirs: { habits: 1, tasks: 0, notes: 0, todos: 0 } } });
+			expect(memberOf(pc.own)).toBe(null);
+		} finally {
+			pc.close();
+		}
+	});
 	it('asks nothing where one of them is empty: the other goes on, whatever was chosen', async () => {
 		await onHub(() => void db.delete(habit).run());
 		const [pc, bare] = [await laptop(), await laptop('bare')];
@@ -533,7 +547,7 @@ describe('what Settings does on a computer', () => {
 			hub.server = await startServer(hub.cfg);
 			hub.conn = connection();
 			await onHub(() => void makeHabit(me, 'Newer'));
-			expect(await pc.connect({ keep: undefined })).toEqual({ asks: { mine: { habits: 2, tasks: 0, notes: 0 }, theirs: { habits: 3, tasks: 0, notes: 0 } } });
+			expect(await pc.connect({ keep: undefined })).toEqual({ asks: { mine: { habits: 2, tasks: 0, notes: 0, todos: 0 }, theirs: { habits: 3, tasks: 0, notes: 0, todos: 0 } } });
 			expect(await pc.on(names)).toEqual(['Read', 'Walk']);
 			// It could still go back to the one it left.
 			expect(memberOf(pc.own)).not.toBe(null);

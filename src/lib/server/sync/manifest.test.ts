@@ -110,6 +110,7 @@ describe('the manifest', () => {
 			'habit.$area': 'area_id earlier_areas',
 			'habit.$archived': 'archived away',
 			'occurrence.$did': 'status finished_at level',
+			'todo.$when': 'date due_by time someday since kept_on repeat',
 			'private_lock.$passcode': 'passcode_hash recovery_hash created_at',
 			'occurrence.$entries': 'path sort_order task_id values'
 		});
