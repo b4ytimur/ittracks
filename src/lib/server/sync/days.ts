@@ -3,17 +3,18 @@
 // the same days without sending them: what is done, missed and skipped, and the days of groups and routines.
 import { and, asc, eq, exists, gte, inArray, isNotNull, isNull, lte, min, notExists } from 'drizzle-orm';
 import { addDays } from '#lib/engine/dates.ts';
-import { carriesOver, dependsOnHistory } from '#lib/engine/backfill.ts';
+import { dependsOnHistory } from '#lib/engine/backfill.ts';
 import { awayAsPauses, pauseOn } from '#lib/engine/pause.ts';
 import { dueOn, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { parentOn, parentsEver } from '#lib/engine/tree.ts';
 import { recountFrom, sameSchedule } from '#lib/engine/unlogged.ts';
 import type { Capture, Deriver, News, Scope, SqlValue } from '#lib/sync/types.ts';
+import { chunks, IDS } from '../chunks';
 import { db } from '../db';
 import { entry, habit, occurrence, pause, slot, variant } from '../db/schema';
 import { goalsNow } from '../progress';
 import { followDue } from '../rollup';
-import { createOccurrence, history, keepUncounted, pausesOf, scheduleAt, settleAll, userToday } from '../today';
+import { createOccurrence, followersOf, history, keepUncounted, scheduleAt, settleAll, userToday } from '../today';
 import type { Marks } from '../worked-out';
 
 /** How the app's marked writes are recorded. A backup's past counts as it did when it was made, as it does where a group starts. */
@@ -66,6 +67,13 @@ function firstChange(a: Plan, b: Plan): string | null {
 	return first === a.startDate ? null : (first ?? NEVER);
 }
 
+/** All that is reached from a habit, one step after the other. */
+function reached(id: string, next: (id: string) => string[]): string[] {
+	const seen = new Set([id]);
+	for (const at of seen) for (const n of next(at)) seen.add(n);
+	return [...seen].slice(1);
+}
+
 const readHabit = (id: string) => db.select().from(habit).where(eq(habit.id, id)).get();
 /** Whether a habit has days of its own to work out: a group's come from the habits in it. */
 const hasDays = (h: HabitRow | undefined): h is HabitRow => !!h && h.direction === 'build' && !!h.schedule && !isGroup(h.schedule as Schedule);
@@ -74,7 +82,7 @@ const inRange = (s: Range) => and(eq(occurrence.habitId, s.id), s.from === null 
 
 /** `today`: the day it is for this account. */
 export function daysDeriver(accountId: string, today: () => string): Deriver<Days> {
-	function scope(news: News[]): Days[] {
+	function scope(news: News[] | 'all'): Days[] {
 		const now = today();
 		const out = new Map<string, Days>();
 		// Many days of few habits may have changed.
@@ -98,6 +106,10 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 			const carries = plans.some((s) => dependsOnHistory(s, date!));
 			add(id, date && carries ? (recountFrom(plans[0], date) ?? date) : date, carries ? now : to);
 		};
+		if (news === 'all') {
+			for (const { id } of db.select({ id: habit.id }).from(habit).where(eq(habit.accountId, accountId)).all()) if (hasDays(habitOf(id))) add(id, null, now);
+			return [...out.values()];
+		}
 		for (const n of news) {
 			const [key] = n.key as string[];
 			if (n.table === DAYS) {
@@ -123,12 +135,11 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 						for (const id of s.id ? [s.id] : db.select({ id: habit.id }).from(habit).where(eq(habit.direction, 'build')).all().map((h) => h.id)) from(id, s.start, s.end < now ? s.end : now);
 			}
 		}
-		// A routine's days follow from those of the habits in it, as deep as they go: judged anew too, from what was said about them.
-		const above = (id: string, seen: string[]): string[] => {
-			const h = habitOf(id);
-			return parentsEver(h?.parentId ?? null, h?.earlierParents).filter((p) => !seen.includes(p)).flatMap((p) => [p, ...above(p, [...seen, p])]);
-		};
-		for (const s of [...out.values()]) for (const id of above(s.id, [s.id])) if (hasDays(habitOf(id))) from(id, s.from, s.to);
+		// A routine's days follow from those of the habits in it, as deep as they go, and those of the habits that follow it from
+		// its own: judged anew too, from what was said about them.
+		const above = (id: string) => parentsEver(habitOf(id)?.parentId ?? null, habitOf(id)?.earlierParents);
+		const below = (id: string) => followersOf(id).map((f) => f.id);
+		for (const next of [above, below]) for (const s of [...out.values()]) for (const id of reached(s.id, next)) if (hasDays(habitOf(id))) from(id, s.from, s.to);
 		return [...out.values()];
 	}
 
@@ -141,14 +152,16 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 			.get()!.date;
 
 	/** The rows in a range that hold nothing a person did. Read after the engine has put back what they said. */
-	function untouched(s: Range, ...status: ('due' | 'missed')[]): { id: string; date: string }[] {
+	function untouched(s: Range): { id: string }[] {
 		return db
-			.select({ id: occurrence.id, date: occurrence.date })
+			.select({ id: occurrence.id })
 			.from(occurrence)
-			.where(and(inRange(s), inArray(occurrence.status, status), isNull(occurrence.finishedAt), isNull(occurrence.level), isNull(occurrence.notes), isNull(occurrence.goals), isNull(occurrence.kept), notExists(entriesOf())))
+			.where(and(inRange(s), inArray(occurrence.status, ['due', 'missed']), isNull(occurrence.finishedAt), isNull(occurrence.level), isNull(occurrence.notes), isNull(occurrence.goals), isNull(occurrence.kept), notExists(entriesOf())))
 			.all();
 	}
-	const remove = (rows: { id: string }[]) => rows.forEach(({ id }) => db.delete(occurrence).where(eq(occurrence.id, id)).run());
+	const remove = (rows: { id: string }[]) => {
+		for (const some of chunks(rows, IDS)) db.delete(occurrence).where(inArray(occurrence.id, some.map((r) => r.id))).run();
+	};
 
 	/** A habit's days from `from` on are to be settled again: its misses are counted from there, and so are those of the habits that follow it. */
 	function unsettle(id: string, from: string | null) {
@@ -169,7 +182,7 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 
 	/**
 	 * A routine has a day where its schedule says so and something inside it was logged, also where Today was never
-	 * opened on it here. Written as a miss: the habits inside then say what it was.
+	 * opened on it here. It is open until it settles: the habits inside then say what it was.
 	 */
 	function addDaysOf({ routine, inside, from, to }: ReturnType<typeof routinesOf>[number], now: string) {
 		const acted = db
@@ -185,9 +198,8 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 			const schedule = scheduleAt(routine, date);
 			const due = dueOn(schedule, history(routine.id, date), date, followDue(routine.id, schedule, now));
 			if (!due) continue;
-			const { id } = createOccurrence(accountId, routine.id, due, date);
+			createOccurrence(accountId, routine.id, due, date);
 			its.add(date);
-			if (date < now) db.update(occurrence).set({ status: 'missed' }).where(eq(occurrence.id, id)).run();
 			unsettle(routine.id, date);
 		}
 	}
@@ -199,7 +211,7 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		for (const s of scopes) {
 			const h = readHabit(s.id);
 			if (!hasDays(h)) continue;
-			remove(untouched(s, 'due', 'missed'));
+			remove(untouched(s));
 			// Judged anew, from what is in it.
 			db.update(occurrence).set({ status: 'due' }).where(and(inRange(s), eq(occurrence.status, 'missed'))).run();
 			unsettle(h.id, s.from);
@@ -209,12 +221,6 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		for (const s of scopes) if (hasDays(readHabit(s.id)) && !routines.some((r) => r.id === s.id)) db.update(occurrence).set({ rollup: null }).where(and(inRange(s), isNotNull(occurrence.rollup))).run();
 		for (const r of routines) addDaysOf(r, now);
 		settleAll(accountId, now, planned);
-		// Not enough was done in it: where an untouched day of the routine is no miss, it had no day.
-		const pauses = pausesOf(accountId);
-		const noMiss = (h: HabitRow, date: string) => h.unlogged === 'ignore' || carriesOver(scheduleAt(h, date), date) || !!pauseOn(pauses, h.id, date);
-		const none = routines.map((r) => ({ id: r.id, days: untouched(r, 'missed').filter((d) => noMiss(r.routine, d.date)) }));
-		for (const { id, days } of none) if (days.length) (remove(days), unsettle(id, days.map((d) => d.date).sort()[0]));
-		if (none.some((n) => n.days.length)) settleAll(accountId, now, planned);
 	}
 
 	/** A Done goes with the plan it was done against, so that a plan changed meanwhile on another device doesn't judge it. */

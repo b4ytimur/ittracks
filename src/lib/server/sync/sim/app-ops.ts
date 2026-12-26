@@ -209,8 +209,51 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		name: 'the same, all before anything is sent, with a pause of that habit too',
 		ops: [sync, { r: 0, k: 'back up' }, { r: 0, k: 'done', h: 'floss', ago: 1, level: null }, sync, { r: 0, k: 'pause', h: 'floss', from: -4, days: 2 }, { r: 0, k: 'delete', h: 'floss' }, { r: 0, k: 'restore' }],
 		ends: { '2026-12-13 floss': { status: 'missed' }, '2026-12-11 floss': { status: 'missed' } }
+	},
+	{
+		name: 'the day turns in a routine that ignores unlogged days, where all that was due in it was done',
+		ops: [{ r: 1, k: 'unlogged', h: 'morning', rule: 'ignore' }, { r: 1, k: 'done', h: 'meditate', ago: 0, level: null }, { r: 1, k: 'schedule', h: 'floss', to: 'twice a week' }, { r: 1, k: 'publish' }, { r: 0, k: 'pass', hours: 24 }],
+		ends: { '2026-12-14 morning': { status: 'done', rollup: '{"done":1,"total":1}' }, '2026-12-14 floss': null }
+	},
+	{
+		name: 'a habit is skipped in a paused routine, and the backup restored has the pause again',
+		ops: [{ r: 1, k: 'pause', h: 'morning', from: 0, days: 1 }, { r: 1, k: 'skip', h: 'meditate', ago: 0 }, sync, { r: 0, k: 'back up' }, { r: 0, k: 'end pause', n: 0 }, { r: 0, k: 'publish' }, { r: 0, k: 'restore' }],
+		ends: { '2026-12-14 meditate': { status: 'skipped', extra: 1 }, '2026-12-14 morning': null }
+	},
+	{
+		name: 'a backup is restored from before the app had worked out a day of a routine',
+		ops: [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'today' }, { r: 0, k: 'pause', h: null, from: 0, days: 1 }, { r: 0, k: 'pass', hours: 48 }, { r: 0, k: 'skip', h: 'water', ago: 1 }, { r: 0, k: 'back up' }, { r: 0, k: 'publish' }, { r: 0, k: 'restore' }],
+		ends: { '2026-12-15 water': { status: 'skipped' }, '2026-12-15 morning': { status: 'skipped' } }
+	},
+	{
+		name: 'the same, and it gets something from the other device first',
+		ops: [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'today' }, { r: 0, k: 'pause', h: null, from: 0, days: 1 }, { r: 0, k: 'pass', hours: 48 }, { r: 0, k: 'skip', h: 'water', ago: 1 }, { r: 0, k: 'back up' }, { r: 0, k: 'publish' }, { r: 1, k: 'note', h: 'run', ago: 5, text: 'a' }, { r: 1, k: 'publish' }, { r: 0, k: 'deliver', n: 1 }, { r: 0, k: 'restore' }, { r: 0, k: 'pull' }],
+		ends: { '2026-12-15 water': { status: 'skipped' }, '2026-12-15 morning': { status: 'skipped' } }
+	},
+	{
+		name: 'a group loses its only habit on one device, and gets it back from a backup on the other',
+		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 3, mode: 'add' }, { r: 0, k: 'back up' }, { r: 0, k: 'restore' }, { r: 0, k: 'move', h: 'water', into: null, applies: 'today' }, { r: 1, k: 'open' }, sync, { r: 0, k: 'restore' }],
+		ends: { '2026-12-14 water': { status: 'done' }, '2026-12-14 health': { status: 'done', rollup: '{"done":1,"total":1}' } }
 	}
 ];
+
+/** One day of a routine: how it counts, what was done in it, and whether it was paused. `each`: the other device follows step by step, not at the end. */
+export const routineDay = fc
+	.record({
+		rules: fc.subarray<Act>([{ k: 'unlogged', h: 'morning', rule: 'ignore' }, { k: 'schedule', h: 'morning', to: 'twice a week' }, { k: 'schedule', h: 'floss', to: 'twice a week' }]),
+		ago: fc.nat(3),
+		did: fc.shuffledSubarray(['morning', 'meditate', 'floss'] as const, { minLength: 1 }).chain((hs) => fc.tuple(...hs.map((h) => fc.constantFrom<'done' | 'skip'>('done', 'skip').map((k) => ({ h, k }))))),
+		pause: fc.constantFrom('none', 'before', 'after', 'ended'),
+		paused: fc.constantFrom<HabitName | null>('morning', null),
+		later: fc.boolean(),
+		each: fc.boolean()
+	})
+	.map(({ rules, ago, did, pause, paused, later, each }) => {
+		const rest: Act = { k: 'pause', h: paused, from: -ago, days: 1 };
+		const logs = did.map(({ h, k }): Act => (k === 'done' ? { k, h, ago, level: null } : { k, h, ago }));
+		const all: Act[] = [...rules, ...(pause === 'before' || pause === 'ended' ? [rest] : []), ...logs, ...(pause === 'after' ? [rest] : []), ...(pause === 'ended' ? [{ k: 'end pause', n: 0 } as const] : [])];
+		return [...all.map((a): AppOp => ({ r: 0, ...a })), ...(later ? [{ r: 0, k: 'pass', hours: 24 } as const] : [])].flatMap((op): AppOp[] => (each ? [op, { r: 0, k: 'open' }, sync, { r: 1, k: 'open' }] : [op]));
+	});
 
 const own = HABIT_NAMES.filter((h) => h !== 'health');
 const on = { h: fc.constantFrom(...own), ago: fc.oneof({ weight: 3, arbitrary: fc.constant(0) }, { weight: 4, arbitrary: fc.nat(7) }) };

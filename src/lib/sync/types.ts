@@ -97,8 +97,8 @@ export interface Scope {
 export interface Deriver<S extends Scope = Scope> {
 	/** Rows that a person changed here, before they are sent: fills in what has to go with them. Its writes count as the person's. */
 	complete?(rows: Pick<News, 'table' | 'key'>[]): void;
-	/** What to work out again after this news. The rows in it are put back to what people said. */
-	scope(news: News[]): S[];
+	/** What to work out again after this news, or all there is. The rows in it are put back to what people said. */
+	scope(news: News[] | 'all'): S[];
 	/** Works it out. */
 	run(scopes: S[]): void;
 }
