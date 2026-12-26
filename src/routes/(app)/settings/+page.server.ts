@@ -413,7 +413,7 @@ export const actions: Actions = lockActions({
 		const ended = logOutElsewhere(locals.account.id, cookies.get(SESSION_COOKIE), id === null ? undefined : String(id));
 		if (!ended && id !== null) return fail(404, { error: 'That device is already logged out.' });
 	},
-	/** Every other device is logged out with it. */
+	/** Every other device is logged out with it, and with `keys` every key is revoked. */
 	password: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
 		const current = String(f.get('current') ?? '');
@@ -421,6 +421,6 @@ export const actions: Actions = lockActions({
 		const row = db.select().from(account).where(eq(account.id, locals.account!.id)).get();
 		if (!row || !(await verify(row.passwordHash, current))) return fail(400, { error: 'Your current password is wrong.' });
 		if (next.length < 8) return fail(400, { error: 'Use at least 8 characters.' });
-		return { signedOut: await changePassword(row.id, next, cookies.get(SESSION_COOKIE)) };
+		return changePassword(row.id, next, cookies.get(SESSION_COOKIE), { keys: f.has('keys') });
 	}
 });

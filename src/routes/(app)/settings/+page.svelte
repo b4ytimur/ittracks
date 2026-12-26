@@ -19,7 +19,7 @@
 	import Copy from '#lib/settings/Copy.svelte';
 	import Groupings from '#lib/settings/Groupings.svelte';
 	import Keys from '#lib/settings/Keys.svelte';
-	import { ELSEWHERE, FEATURE_HIDES, featureName, matches, menuNames, passwordChanged, settingGroups, type Line } from '#lib/settings/lines.ts';
+	import { ELSEWHERE, FEATURE_HIDES, featureName, matches, menuNames, passwordChanged, revokeOffer, settingGroups, type Line } from '#lib/settings/lines.ts';
 	import LogOut from '#lib/settings/LogOut.svelte';
 	import SignedIn from '#lib/settings/SignedIn.svelte';
 	import Private from '#lib/settings/Private.svelte';
@@ -264,18 +264,23 @@
 		const form = e.target as HTMLFormElement;
 		if (busy) return;
 		busy = true;
+		let changed = false;
 		try {
 			const res = await fetch('/settings?/password', { method: 'POST', body: new FormData(form), headers: { 'x-sveltekit-action': 'true' } });
 			const r = deserialize(await res.text());
 			problem.password = r.type === 'success' ? '' : ((r.type === 'failure' && (r.data as { error?: string })?.error) || 'Not changed.');
 			if (r.type === 'success') {
+				changed = true;
 				form.reset();
-				showToast(passwordChanged((r.data as { signedOut: number }).signedOut));
+				const ended = r.data as Parameters<typeof passwordChanged>[0];
+				if (ended.revoked) made = null;
+				showToast(passwordChanged(ended));
 			}
 		} catch {
 			problem.password = 'Not changed: ittracks can’t be reached, so your password is as it was. Try again.';
 		}
 		busy = false;
+		if (changed) await refreshAll();
 	}
 </script>
 
@@ -484,6 +489,13 @@
 			<input class="vh" name="username" value={data.username} autocomplete="username" tabindex="-1" aria-hidden="true" readonly />
 			<div class="field"><label class="label" for="pw-now">Current password</label><input id="pw-now" name="current" type="password" autocomplete="current-password" required /></div>
 			<div class="field"><label class="label" for="pw-new">New password</label><p class="field-hint meta" id="pw-h">{groups.flatMap((g) => g.lines).find((l) => l.id === 'password')?.says}</p><input id="pw-new" name="next" type="password" autocomplete="new-password" minlength="8" required aria-describedby="pw-h" /></div>
+			{#if data.keys.length}
+				{@const offer = revokeOffer(data.keys.map((k) => k.name))}
+				<div class="option-row">
+					<label class="check"><input type="checkbox" class="pick" name="keys" aria-describedby="pw-keys" /> {offer.label}</label>
+					<p class="field-hint meta" id="pw-keys">{offer.says}</p>
+				</div>
+			{/if}
 			<div><button aria-disabled={busy}>Change password</button></div>
 		</form>
 	{:else if id === 'private'}

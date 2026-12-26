@@ -5,6 +5,7 @@ import { hash, verify } from '@node-rs/argon2';
 import type { Cookies } from '@sveltejs/kit';
 import { db } from './db';
 import { account, authSession, pushSubscription, settings } from './db/schema';
+import { revokeKeys } from './core/tokens';
 import { LOCAL_SESSION_MS } from '#lib/host/protocol.ts';
 import { deviceName } from '#lib/device-name.ts';
 
@@ -72,13 +73,14 @@ export const logOutElsewhere = (accountId: string, token: string | undefined, id
 
 /**
  * Gives an account a new password and ends its sign-ins everywhere but here, where `token` is the cookie's: whoever
- * changes it because a device is lost, or someone else knew the old one, has them out. Resolves to how many ended.
+ * changes it because a device is lost, or someone else knew the old one, has them out. Its keys go on, unless `keys`
+ * says to revoke them too. Resolves to how many of each ended.
  */
-export async function changePassword(accountId: string, next: string, token: string | undefined): Promise<number> {
+export async function changePassword(accountId: string, next: string, token: string | undefined, { keys = false } = {}): Promise<{ signedOut: number; revoked: number }> {
 	const passwordHash = await hash(next);
 	return db.transaction((tx) => {
 		tx.update(account).set({ passwordHash }).where(eq(account.id, accountId)).run();
-		return end(othersOf(accountId, token));
+		return { signedOut: end(othersOf(accountId, token)), revoked: keys ? revokeKeys(accountId) : 0 };
 	});
 }
 

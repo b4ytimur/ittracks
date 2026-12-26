@@ -233,8 +233,14 @@ export function settingGroups(s: Now): Group[] {
 	return s.local ? groups.map((g) => (g.id === 'account' ? { ...g, lines: g.lines.filter((l) => l.id === 'private') } : g)) : groups;
 }
 
+/** What a new password offers for the account's keys, by their names. */
+export const revokeOffer = (keys: string[]) => ({
+	label: keys.length === 1 ? 'Also revoke my key' : `Also revoke my ${keys.length} keys`,
+	says: `${names(keys)}. Unticked, ${keys.length === 1 ? 'it goes' : 'they go'} on working. What uses a revoked key stops, and the key can't be brought back.`
+});
 /** Said once a new password is set. */
-export const passwordChanged = (signedOut: number) => `Password changed.${signedOut ? ` ${signedOut === 1 ? 'One other device is' : `${signedOut} other devices are`} logged out.` : ''}`;
+export const passwordChanged = ({ signedOut, revoked }: { signedOut: number; revoked: number }) =>
+	['Password changed.', signedOut && `${signedOut === 1 ? 'One other device is' : `${signedOut} other devices are`} logged out.`, revoked && `${revoked === 1 ? 'Your key is' : `Your ${revoked} keys are`} revoked.`].filter(Boolean).join(' ');
 
 /** What is set where it acts: the place, and the way there. */
 export const ELSEWHERE: { label: string; place: string; href: string; also: string }[] = [

@@ -23,7 +23,7 @@ A key lets something other than the app use your account: a Shortcut, a quick-lo
 
 For a Shortcut, Read and Log are enough. For an AI assistant, Read lets it analyse; add Log if it may log for you, Edit if it may set up and change habits with you, and Notes only if it may read your notes and journal.
 
-The key list shows when each key was made and last used. **Revoke** stops a key at once.
+The key list shows when each key was made and last used. **Revoke** stops a key at once. Changing your password can revoke them all with it ([Changing your password](settings.md#changing-your-password)).
 
 ### Private habits
 
