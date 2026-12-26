@@ -133,7 +133,7 @@ While they show, an open padlock sits after the **⋯** at the top of each page:
 
 Making the passcode shows a recovery phrase of eight words, once: write it down. If you forget the passcode, **Forgot it?** under **Settings → Account → Private habits** sets a new one with the phrase, or on your own server with your sign-in password (the desktop app has none, so only the phrase works there). Either way you get a new phrase, and private habits hide on every other device.
 
-The server holds what is hidden: while a habit is hidden, the page never gets its name, notes or figures, so the page's source can't give it away. Pages a phone or a browser kept to open offline from before a habit was made private are deleted there the next time it reaches the server. Some totals, such as how many of today's habits are done, still count it.
+The server holds what is hidden: while a habit is hidden, the page never gets its name, notes or figures, so the page's source can't give it away. Pages a phone or a browser kept to open offline from before a habit was made private are deleted there the next time it reaches the server. Until then a habit you made private on another device can still show there, also for a moment as the app opens on a slow connection. Some totals, such as how many of today's habits are done, still count it.
 
 ### Today's button
 

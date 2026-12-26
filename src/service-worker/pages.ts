@@ -1,6 +1,7 @@
 // Which requests are pages, which pages keep a copy on this device, and under what address. No service worker in here, so
 // it can be tested.
 import { COPY } from '#lib/copy.ts';
+import { dayIsOver } from '#lib/fresh.ts';
 
 /**
  * Pages worth keeping a copy of for offline use. Never a quick log's: its address can hold a key, and a copy of its answer
@@ -26,3 +27,19 @@ export function addressOf(path: string, search: URLSearchParams) {
 
 /** A page's HTML as a copy says it is one. */
 export const asCopy = (html: string) => html.replace('<html', `<html ${COPY}`);
+
+/**
+ * Whether the app may open on this copy at once, by what the server said with it (DAY_HEADER): Today's, while the day it
+ * lists lasts. After that its Done would count for yesterday, so the server is waited for as on any page.
+ */
+export function opensAtOnce(said: string | null, now?: Date): boolean {
+	const [, day, dayStart] = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d)$/.exec(said ?? '') ?? [];
+	return !!day && !dayIsOver(day, dayStart, now);
+}
+
+/** What a quick link did is said on the next page, once and within this time (server/flash.ts): that page comes from the server. */
+export const SAID_MS = 60_000;
+
+/** The app being opened (its icon, a bookmark, a typed address): not from another page, no reload, nor Today with something to say. */
+export const isOpening = (r: Pick<Request, 'referrer' | 'cache'>, url: URL, sinceLink: number) =>
+	(!r.referrer || r.referrer === 'about:client') && r.cache !== 'reload' && r.cache !== 'no-cache' && !url.search && sinceLink > SAID_MS;

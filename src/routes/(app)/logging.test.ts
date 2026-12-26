@@ -41,7 +41,7 @@ async function post(name: string, fields: Record<string, string>) {
 async function load(day = today) {
 	const { load } = await import('./+page.server');
 	const cookies = { get: () => undefined, set: () => {}, delete: () => {}, getAll: () => [] };
-	return (await (load as (e: unknown) => unknown)({ locals: { account: { id: me } }, cookies, url: new URL(`http://x/${day === today ? '' : `?day=${day}`}`), request: new Request('http://x/') })) as Record<string, unknown>;
+	return (await (load as (e: unknown) => unknown)({ locals: { account: { id: me } }, cookies, setHeaders: () => {}, url: new URL(`http://x/${day === today ? '' : `?day=${day}`}`), request: new Request('http://x/') })) as Record<string, unknown>;
 }
 
 function breakHabit(name: string) {

@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { page } from '$app/state';
-	import { onNavigate, refreshAll } from '$app/navigation';
+	import { navigating, page } from '$app/state';
+	import { onNavigate, preloadCode, refreshAll } from '$app/navigation';
 	import { nextTurn, turnNow } from '#lib/turn.svelte.ts';
 	import { quietNow } from '#lib/hints-client.svelte.ts';
 	import { LEFT_COOKIE, leftValue } from '#lib/turn-cookie.ts';
@@ -49,10 +49,21 @@
 		{ href: '/stats', label: 'Stats' },
 		{ href: '/settings', label: 'Settings' }
 	];
-	const active = (href: string) =>
-		href === '/'
-			? page.url.pathname === '/'
-			: page.url.pathname.startsWith(href) || (href === '/history' && page.url.pathname.startsWith('/journal'));
+	/** Where the tabs say you are: the page being opened, from the tap on, before its data has come. */
+	const at = $derived((navigating.to?.url ?? page.url).pathname);
+	const active = (href: string) => (href === '/' ? at === '/' : at.startsWith(href) || (href === '/history' && at.startsWith('/journal')));
+
+	// The scripts of the pages a tap opens from here, fetched and read once this one has settled, so the first tap on each
+	// waits only for its data.
+	const NEXT = ['/(app)', '/(app)/habits', '/(app)/library', '/(app)/history', '/(app)/stats', '/(app)/settings', '/(app)/log/[id]', '/(app)/habits/[id]'] as const;
+	const SETTLED_MS = 1500;
+	$effect(() => {
+		const t = setTimeout(async () => {
+			// One at a time, so a tap meanwhile is answered between two of them.
+			for (const route of NEXT) await preloadCode(route).catch(() => undefined);
+		}, SETTLED_MS);
+		return () => clearTimeout(t);
+	});
 
 	const waiting = $derived(outbox.items.filter((q) => !q.refused));
 	const refused = $derived(outbox.items.filter((q) => q.refused));

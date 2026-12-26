@@ -1,14 +1,16 @@
 // Caches the app's built files so it starts fast and installs as an app, and keeps a copy
 // of the pages you open so Today and your logs still open with no signal. Pages always
 // come from the server first; the copy is used when the network fails or the server doesn't
-// answer (#lib/patience.ts). A page drawn with private habits shown is never copied.
+// answer (#lib/patience.ts), and for Today as the app is opened, when the server takes more than
+// a moment. A page drawn with private habits shown is never copied.
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self as sw } from '$app/service-worker';
 import { isDown, isUp, NoAnswer, whileUp } from '#lib/patience.ts';
+import { DAY_HEADER } from '#lib/copy.ts';
 import { PRIVATE_SET_HEADER, SHOWN_HEADER } from '#lib/private/shown.ts';
 import { awayPage } from './away.ts';
-import { addressOf, asCopy, DATA, isFile, keepsCopy, pageOf, staleAfter } from './pages.ts';
+import { addressOf, asCopy, DATA, isFile, isOpening, keepsCopy, opensAtOnce, pageOf, staleAfter } from './pages.ts';
 
 const CACHE = `ittracks-${version}`;
 /** The pages' copies, by version: a page needs the files of the version it was drawn by, and an update replaces those. */
@@ -108,18 +110,30 @@ async function fromServer(request: Request, soon: Parameters<typeof whileUp>[1] 
 	}
 }
 
+/** How long the server gets, as the app is opened, before it opens on this device's copy of Today. */
+const AT_ONCE_MS = 250;
+/** When a quick link was last opened (isOpening). */
+let linked = 0;
+
 async function openPage(event: FetchEvent, url: URL): Promise<Response> {
+	const { request } = event;
 	const address = addressOf(url.pathname, url.searchParams);
 	const asked = signIn;
+	const opening = isOpening(request, url, Date.now() - linked);
+	if (url.pathname.startsWith('/q/')) linked = Date.now();
 	const copy = keepsCopy(url.pathname) ? await caches.open(PAGES).then((c) => c.match(address)) : undefined;
-	try {
-		// With a copy at hand there is less to lose: it reads anew by itself if the server answers after all.
-		const res = await fromServer(event.request, copy && { first: 1000, up: () => isUp(1500) });
+	// With a copy at hand there is less to lose: it reads anew by itself if the server answers after all.
+	const answer = fromServer(request, copy && { first: 1000, up: () => isUp(1500) }).then((res) => {
 		event.waitUntil(keepsCopy(url.pathname) ? keep(address, res.clone(), asked) : follow(res));
 		return res;
-	} catch {
-		return copy ?? awayPage();
+	});
+	// A phone's way to the server can take a second to wake, and the app is opened many times a day: past a moment it
+	// opens on what it last showed. The answer still comes, as the next copy.
+	if (copy && opening && opensAtOnce(copy.headers.get(DAY_HEADER))) {
+		event.waitUntil(answer.catch(() => undefined));
+		return Promise.race([answer.catch(() => copy), new Promise<Response>((r) => setTimeout(r, AT_ONCE_MS, copy))]);
 	}
+	return answer.catch(() => copy ?? awayPage());
 }
 
 /** A page's data. With no answer it fails, and the app opens the page itself instead, which has a copy or says why not. */
