@@ -43,14 +43,32 @@ interface One {
 	habitId: string;
 	habit: string;
 	date: string;
+	/** Why it can't be logged: no such habit, a date that isn't one or is ahead, or two things that don't go together. */
+	wrong?: string;
 }
 
-/** Each entry on each of its days, in order, with the habit found and the date read. */
+/** What an entry asks for that doesn't go together: one of the two would be left out without a word. */
+const clash = (e: Entry): string | null =>
+	e.dates && e.date ? 'Give date or dates, not both.' : e.value !== undefined && e.level ? 'level is for a day marked done: with a value, the level is the one the value reaches.' : null;
+
+/** Each entry on each of its days, in order, with the habit found and the date read; one that can't be says why. */
 function expand(actor: Actor, entries: Entry[]): One[] {
 	const out: One[] = [];
+	const said = <T,>(read: () => T): T | string => {
+		try {
+			return read();
+		} catch (e) {
+			if (e instanceof ActionError) return e.message;
+			throw e;
+		}
+	};
 	entries.forEach((entry, i) => {
-		const h = findHabit(actor, entry.habit);
-		for (const d of entry.dates ?? [entry.date]) out.push({ i, entry, habitId: h.id, habit: h.name, date: dayOf(actor, d).date });
+		const h = said(() => findHabit(actor, entry.habit));
+		for (const d of entry.dates ?? [entry.date]) {
+			const day = said(() => dayOf(actor, d));
+			const wrong = typeof h === 'string' ? h : typeof day === 'string' ? day : clash(entry);
+			out.push({ i, entry, habitId: typeof h === 'string' ? '' : h.id, habit: typeof h === 'string' ? entry.habit : h.name, date: typeof day === 'string' ? (d ?? '') : day.date, ...(wrong ? { wrong } : {}) });
+		}
 	});
 	if (out.length > MOST) throw new ActionError('invalid', `That is ${out.length} logs; one call takes at most ${MOST}.`);
 	return out;
@@ -73,7 +91,7 @@ const where = (o: One) => `Entry ${o.i + 1} (${o.habit}, ${o.date})`;
 export function logMany(actor: Actor, input: z.infer<typeof logManyInput>) {
 	requireScope(actor, 'log');
 	const ones = expand(actor, input.entries);
-	const days = ones.map((o) => ({ habitId: o.habitId, date: o.date }));
+	const days = ones.filter((o) => !o.wrong).map((o) => ({ habitId: o.habitId, date: o.date }));
 	const check = createHash('sha256')
 		.update(JSON.stringify([actor.accountId, input.entries, [...new Set(days.map(dayKey))].map((k) => snapshot(k.split('@')[0], k.split('@')[1]))]))
 		.digest('base64url')
@@ -85,10 +103,11 @@ export function logMany(actor: Actor, input: z.infer<typeof logManyInput>) {
 		// Each entry on its own, so one that can't be logged says why and the others still show.
 		const rows = dryRun(() =>
 			ones.map((o) => {
+				if (o.wrong) return { entry: o.i + 1, habit: o.habit, date: o.date, error: o.wrong };
 				try {
 					return dryRunOne(actor, o);
 				} catch (e) {
-					if (e instanceof ActionError) return { habit: o.habit, date: o.date, error: e.message };
+					if (e instanceof ActionError) return { entry: o.i + 1, habit: o.habit, date: o.date, error: e.message };
 					throw e;
 				}
 			})
@@ -104,6 +123,9 @@ export function logMany(actor: Actor, input: z.infer<typeof logManyInput>) {
 				: 'Nothing is saved yet. Show the user what changes and ask. To save, call log_many again with the same entries, apply: true and this check.'
 		};
 	}
+
+	const bad = ones.find((o) => o.wrong);
+	if (bad) throw new ActionError('invalid', `Entry ${bad.i + 1} (${bad.habit}${bad.date ? `, ${bad.date}` : ''}): ${bad.wrong} Nothing was logged.`);
 
 	return db.transaction(() => {
 		if (input.check && input.check !== check) throw new ActionError('conflict', 'Something changed since the preview (or the entries are not the same). Preview again.');

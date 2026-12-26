@@ -4,6 +4,7 @@ import { apiActor, bearer, fail, unauthorized } from '#lib/server/core/http.ts';
 import { exportCsvZip, exportJson } from '#lib/server/core/export.ts';
 import type { RequestHandler } from './$types';
 import { gateDownload } from '#lib/server/withhold.ts';
+import { ActionError } from '#lib/server/core/actor.ts';
 
 export const GET: RequestHandler = (event) => {
 	const actor = apiActor(event);
@@ -11,7 +12,9 @@ export const GET: RequestHandler = (event) => {
 	// Downloaded from Settings with private habits locked: it waits until they are shown.
 	if (!bearer(event.request)) gateDownload(event.locals);
 	try {
-		if (event.url.searchParams.get('format') === 'csv') {
+		const format = event.url.searchParams.get('format') ?? 'json';
+		if (format !== 'csv' && format !== 'json') throw new ActionError('invalid', `Unknown format “${format}”. Use json (a full backup) or csv (tables in a zip).`);
+		if (format === 'csv') {
 			const { body, today } = exportCsvZip(actor);
 			return new Response(body as unknown as BodyInit, {
 				headers: { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="ittracks-export-${today}.zip"`, 'cache-control': 'no-store' }

@@ -47,11 +47,15 @@ export function preparedFor(actor: Actor): Prepared {
 	return prepare(limitDataset(actor, ds));
 }
 
+/** Before any day a log can have: a range that begins earlier begins here, so no week of it falls off the calendar. */
+const FIRST_DAY = '1900-01-01';
+
 /** A range of days: `from`/`to` (YYYY-MM-DD), or the last `days` days, ending today. */
 export function rangeOf(actor: Actor, input: { from?: string | null; to?: string | null; days?: number | null }, fallbackDays = 30) {
 	const today = userToday(actor.accountId, actor.tz);
 	const to = input.to ? dayOf(actor, input.to).date : today;
-	const from = input.from ? dayOf(actor, input.from).date : addDays(to, -((input.days ?? fallbackDays) - 1));
+	const asked = input.from ? dayOf(actor, input.from).date : addDays(to, -((input.days ?? fallbackDays) - 1));
+	const from = asked < FIRST_DAY ? FIRST_DAY : asked;
 	if (from > to) throw new ActionError('invalid', `from (${from}) is after to (${to}).`);
 	return { from, to, today };
 }
@@ -441,7 +445,8 @@ export function listLogs(
 
 /** A page of rows. `all` (only from inside the server, e.g. the export) returns every row. */
 function page<T>(rows: T[], input: { limit?: number; cursor?: string | null; all?: boolean }, extra: Record<string, unknown>, max = 2000) {
-	const offset = Math.max(0, Number(input.cursor ?? 0) || 0);
+	if (input.cursor && !/^\d+$/.test(input.cursor)) throw new ActionError('invalid', `“${input.cursor}” is no cursor: use \`next\` from the page before as it is.`);
+	const offset = Number(input.cursor ?? 0);
 	const limit = input.all ? Math.max(rows.length, 1) : Math.min(Math.max(input.limit ?? 200, 1), max);
 	const slice = rows.slice(offset, offset + limit);
 	return { ...extra, total: rows.length, returned: slice.length, next: offset + limit < rows.length ? String(offset + limit) : null, rows: slice };

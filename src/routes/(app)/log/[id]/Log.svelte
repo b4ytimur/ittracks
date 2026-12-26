@@ -22,7 +22,7 @@
 	import { endRest, startRest } from '#lib/rest.svelte.ts';
 	import { defaultStep } from '#lib/task-types.ts';
 	import { units } from '#lib/units-here.ts';
-	import { effectiveUnit } from '#lib/units.ts';
+	import { effectiveUnit, TIME_BASE } from '#lib/units.ts';
 	import { readerFor } from '#lib/time-text.ts';
 	import { enqueue, outbox, save, sendAhead } from '#lib/outbox.svelte.ts';
 	import { trip } from '#lib/queueable.ts';
@@ -38,7 +38,9 @@
 	import { starterFor, untouched } from '#lib/journal.ts';
 	import { saveSetting } from '#lib/settings/save.ts';
 	import { hasLog, isSuggestion, keepsSuggestions, onlySuggested, setByHand, type PlaceStart } from '#lib/prefill.ts';
-	import { addParts, mostTime, partsTotal, splitOf, SPLIT, type Parts } from '#lib/parts.ts';
+	import { clockKey, stopClock } from '#lib/log/clocks.svelte.ts';
+	import { withMinutes } from '#lib/log/timer.ts';
+	import { addParts, fitParts, mostTime, partsTotal, splitOf, SPLIT, type Parts } from '#lib/parts.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
 	import { hintNow, type HintId } from '#lib/hints.ts';
@@ -593,6 +595,27 @@
 		const least = partsFloor(i, m);
 		if (least > 0 && (v === null || v < least)) said = `${m.name} can't go below its parts: ${least} ${m.unit || 'min'}.`;
 		setOnce(i, m.id, least > 0 && (v === null || v < least) ? least : v);
+	}
+	/** What a minute is in a time field's own unit, and its target in minutes, for its timer. */
+	const perMinute = (m: Metric) => (units().convertible(TIME_BASE, effectiveUnit(m)) ? units().convert(1, TIME_BASE, effectiveUnit(m)) : 1);
+	const targetMinutes = (it: Item, m: Metric) => {
+		const t = targetAt(it, m.id);
+		return typeof t === 'number' ? Math.round((t / perMinute(m)) * 10) / 10 : null;
+	};
+	/** Stop every timer of this log and put its time in, as Stop does. Whether any ran. */
+	function stopClocks(): boolean {
+		let any = false;
+		items.forEach((it, i) => {
+			for (const m of it.task?.metrics ?? []) {
+				if (m.type !== 'duration' || m.repeats) continue;
+				const minutes = stopClock(clockKey(data.occurrence.id, m.id), targetMinutes(it, m));
+				if (minutes === null) continue;
+				const now = log[i].summary[m.id];
+				setOnce(i, m.id, withMinutes(isPrefill(i, m.id) || typeof now !== 'number' ? 0 : now, minutes, perMinute(m)));
+				any = true;
+			}
+		});
+		return any;
 	}
 	const notSplitHere = (i: number, m: Metric, t: Metric) => {
 		const v = log[i].summary[t.id];
@@ -1412,10 +1435,14 @@
 			const quiet = correcting && saveTimer === undefined && onTheWay === undefined;
 			const next = typeof now === 'number' && !isPrefill(i, f.metricId) && !quiet ? Math.max(0, Math.round((now + f.added) * 1000) / 1000) : f.value;
 			// Each part's minutes come the same way: onto the parts picked here, or as the server has them.
-			const field = f.parts && Object.keys(f.addedParts ?? {}).length ? items[i].task?.metrics.find((x) => x.id === f.parts!.metricId) : undefined;
+			// Minutes taken off leave no part with more than what is left, whichever part they went to since.
+			const field = f.parts && (Object.keys(f.addedParts ?? {}).length || f.added < 0) ? items[i].task?.metrics.find((x) => x.id === f.parts!.metricId) : undefined;
 			if (next === now && !field) return;
 			mirrored = quiet;
-			if (field) setParts(i, field, quiet ? f.parts!.split : addParts(partsHere(i, field), f.addedParts!));
+			if (field) {
+				const parts = quiet ? f.parts!.split : addParts(partsHere(i, field), f.addedParts ?? {});
+				setParts(i, field, f.added < 0 && typeof next === 'number' ? fitParts(parts, next) : parts);
+			}
 			if (next !== now) setOnce(i, f.metricId, next);
 		};
 		addEventListener(LOGGED_EVENT, heard);
@@ -1582,8 +1609,9 @@
 					<Timer
 						bind:value={() => log[i].summary[m.id] as number | null, (v) => setOnce(i, m.id, v)}
 						replace={isPrefill(i, m.id)}
-						target={targetAt(it, m.id) ?? null}
-						storageKey="timer:{data.occurrence.id}:{m.id}"
+						target={targetMinutes(it, m)}
+						perMinute={perMinute(m)}
+						storageKey={clockKey(data.occurrence.id, m.id)}
 						settingsKey="timer-settings:{m.id}"
 						name="{m.name} for {it.task?.name}"
 						onstop={() => retireHint('log-timer')}
@@ -1894,8 +1922,10 @@
 		action="?/save"
 		class="lg-form"
 		bind:this={finishForm}
-		use:enhance={async ({ cancel, controller }) => {
+		use:enhance={async ({ cancel, controller, formData }) => {
 			problem = '';
+			// A timer still running gives its time to the log it is in.
+			if (stopClocks()) formData.set('payload', payload(true));
 			// A box holding text that can't be read ("1o", "-3") holds no number: Finish waits until it is fixed or cleared.
 			const unread = document.querySelector<HTMLInputElement>('input.num[aria-invalid="true"]');
 			if (unread) {

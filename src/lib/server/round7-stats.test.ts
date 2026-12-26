@@ -205,7 +205,7 @@ describe('a log of several parts', () => {
 		expect(pointsFor(makeCard({ ...field, split: 'habit' } as StatCardInput), P, ctx, { from: d(-5), to: today })).toHaveLength(3);
 		const said = (P.logsByTask.get(t) ?? []).map((l) => describeLog(l, P));
 		expect(said).toEqual(['60 min · Anki 20 · Vocabulary 20 · Listening 20', '25 min · Anki 10½ · Vocabulary 14½', '15 min · Vocabulary']);
-		const rows = (run('values', { habit: h.id, from: d(-3), to: d(-1) }).rows as { field: string; date: string; value: unknown; parts?: Record<string, number> }[]).filter((r) => r.field === 'What');
+		const rows = (run('values', { habits: [h.id], from: d(-3), to: d(-1) }).rows as { field: string; date: string; value: unknown; parts?: Record<string, number> }[]).filter((r) => r.field === 'What');
 		expect(rows.find((r) => r.date === d(-2))).toMatchObject({ value: 'Vocabulary', parts: { Anki: 10.5, Vocabulary: 14.5 } });
 		expect(rows.find((r) => r.date === d(-1))!.parts).toBeUndefined();
 	});

@@ -37,7 +37,8 @@
 		today,
 		sources = {},
 		outcome = $bindable(new Map()),
-		onchanged = () => refreshAll()
+		onchanged = () => refreshAll(),
+		onend
 	}: {
 		kind: TargetKind;
 		/** Ticked ids, owned by the page (a SvelteSet shared with its lists). */
@@ -51,6 +52,8 @@
 		outcome?: Map<string, { tag?: string; reason?: string }>;
 		/** After a change or its Undo. */
 		onchanged?: () => unknown;
+		/** Leaves Select: what Cancel does where there is one action, which has nothing to go back to. */
+		onend?: () => void;
 	} = $props();
 
 	const t = $derived(TARGETS[kind]);
@@ -312,7 +315,7 @@
 					{#if changing.length && (offView || held)}<button class="link meta" type="button" onclick={jump} onfocus={() => (held = true)} onblur={() => (held = false)} inert={busy}>Jump to next</button>{/if}
 					<span class="selbar-go" inert={busy}>
 						<button class="small primary" aria-disabled={!ready}>{busy ? 'Applying…' : preview?.count ? `Apply ${preview.count} ${preview.count === 1 ? 'change' : 'changes'}` : 'Apply'}</button>
-						<button class="small" type="button" onclick={close}>Cancel</button>
+						<button class="small" type="button" onclick={() => (only && onend ? onend() : close())}>Cancel</button>
 					</span>
 				</div>
 			</form>

@@ -13,7 +13,7 @@ import { getContext, setContext, untrack } from 'svelte';
 import { enqueue } from '#lib/outbox.svelte.ts';
 import { online } from '#lib/reachability.ts';
 import { scrambleOf } from '#lib/private/scramble.ts';
-import { keptAs, privateNow, runAction, showError, showToast, undoWith, type Replayable } from '#lib/toast.svelte.ts';
+import { answerHere, keptAs, privateNow, runAction, showError, showToast, undoHere, undoWith, type Replayable } from '#lib/toast.svelte.ts';
 import * as C from './clock';
 import { halves } from '#lib/parts.ts';
 
@@ -353,6 +353,8 @@ export function keepFocus(account: string, server: C.Held | null = null) {
 	addEventListener('online', look);
 	addEventListener('pointerdown', press, true);
 	addEventListener('keydown', press, true);
+	const told = (e: MessageEvent<Logged>) => heard(e.data);
+	tabs?.addEventListener('message', told);
 	if (untrack(pastDay)) void renewFocus();
 	const t = setInterval(tick, 250);
 	const p = setInterval(look, 15_000);
@@ -362,6 +364,7 @@ export function keepFocus(account: string, server: C.Held | null = null) {
 		removeEventListener('online', look);
 		removeEventListener('pointerdown', press, true);
 		removeEventListener('keydown', press, true);
+		tabs?.removeEventListener('message', told);
 		clearInterval(t);
 		clearInterval(p);
 		if (ourTitle && document.title === ourTitle) document.title = ownTitle;
@@ -479,9 +482,16 @@ function noneCounts(t: C.Thrown) {
 /** What the server holds now: the clock knows the habit's total, and a page open on the log is told. */
 function known(f: Logged) {
 	if (focus.clock) write(C.known(focus.clock, { ...f, parts: f.parts ? named(f.parts) : f.parts }), false);
+	heard(f);
+	tabs?.postMessage($state.snapshot(f));
+}
+/** The page shown here takes the minutes: an open log adds them, Today reads its rows again. */
+function heard(f: Logged) {
 	window.dispatchEvent(new CustomEvent<Logged>(LOGGED_EVENT, { detail: f }));
 	if (location.pathname === '/') void invalidateAll();
 }
+/** This sign-in's other tabs: whichever logs a round tells the rest. None where the browser has no channels. */
+const tabs = !browser || typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('ittracks:focus-logged');
 
 /**
  * Undo of logged minutes: they come off the log, which reopens if that takes it below its target. The break that round
@@ -710,11 +720,16 @@ export function throwAway() {
 	const t = thrown as C.Thrown | null;
 	if (!t) return;
 	noneCounts(t);
-	showToast(`Threw away ${C.minutesOf(t.seconds)} min${t.aim ? ` of ${nameOf(t.aim)}` : ''}.`, () => {
-		step((c, now) => C.unthrow(c, t, now));
-		return true;
-	});
+	const minutes = C.minutesOf(t.seconds);
+	showToast(`Threw away ${minutes ? `${minutes} min` : 'less than a minute'}${t.aim ? ` of ${nameOf(t.aim)}` : ''}.`, undoHere(UNTHROW, { thrown: JSON.stringify(t) }));
 }
+/** The Undo of Throw away, as a step the band keeps through a reload: the time is in this browser's clock, not on the server. */
+const UNTHROW = 'focus:unthrow';
+answerHere(UNTHROW, ({ thrown }) => {
+	const t = JSON.parse(thrown) as C.Thrown;
+	step((c, now) => C.unthrow(c, t, now));
+	return true;
+});
 
 /**
  * Focus on a habit (a row's ⋯, a log page): it is picked, and the full screen opens. Already on it, the clock goes on

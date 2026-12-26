@@ -115,7 +115,8 @@ export function niceTicks(min: number, max: number, count = 4): number[] {
 	return out;
 }
 
-export const seriesColor = (i: number, key: string) => (key === 'other' ? 'var(--ink-muted)' : `var(--series-${(i % 8) + 1})`);
+/** A series' colour in a chart of `of` of them. One alone is told apart from nothing, so it takes the theme's accent, as a sparkline does. */
+export const seriesColor = (i: number, key: string, of = 2) => (key === 'other' ? 'var(--ink-muted)' : of === 1 ? 'var(--accent)' : `var(--series-${(i % 8) + 1})`);
 
 /** One of five steps of the amount ramp, 0 for nothing. */
 export function step(v: number | null, max: number): number {

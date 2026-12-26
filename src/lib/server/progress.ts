@@ -13,7 +13,7 @@ import { amountTarget, easierThan, timeField, isPartial, loggedValue, meets, pro
 import { defaultStep } from '#lib/task-types.ts';
 import { STARTER, TIME_BASE, effectiveUnit, type UnitTable } from '#lib/units.ts';
 import { activeOptions, type ChoiceOption } from '#lib/options.ts';
-import { SPLIT, partsOf, withParts, type Parts } from '#lib/parts.ts';
+import { SPLIT, fitSplit, partsOf, withParts, type Parts } from '#lib/parts.ts';
 import type { Level } from '#lib/engine/streak.ts';
 
 interface OccRow {
@@ -359,7 +359,9 @@ function putLogged(
 	db.transaction((tx) => {
 		const summary = mine.find((e) => e.taskId === at.taskId && e.values._summary);
 		const values = { ...(summary?.values ?? { _summary: true }), [m.id]: value };
-		const next = more ? more(values) : values;
+		const put = more ? more(values) : values;
+		// Time taken off leaves no part with more than what is left.
+		const next = back && m.type === 'duration' ? fitSplit(put, value) : put;
 		const only = back && value === 0 && !less && Object.entries(next).every(([k, v]) => k === '_summary' || k === m.id || k === SPLIT || v === null || v === undefined || v === '');
 		if (summary && only) tx.delete(entry).where(eq(entry.id, summary.id)).run();
 		else if (summary) tx.update(entry).set({ values: next, path: at.path }).where(eq(entry.id, summary.id)).run();

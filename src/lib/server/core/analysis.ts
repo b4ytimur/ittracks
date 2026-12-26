@@ -131,6 +131,8 @@ function rangeFor(actor: Actor, P: Prepared, spec: SeriesSpec) {
 		const today = rangeOf(actor, {}).today;
 		if (!/^(week|7d|month|30d|90d|year|12m|all|since:\d{4}-\d{2}-\d{2})$/.test(spec.range))
 			throw new ActionError('invalid', `Unknown range “${spec.range}”. Use ${Object.keys(RANGES).join(', ')}, since:YYYY-MM-DD, or from/to.`);
+		// The day named has to be one, and starts no earlier than a from does.
+		if (spec.range.startsWith('since:')) return rangeOf(actor, { from: spec.range.slice(6) });
 		return { ...resolveRange(spec.range, today, P.earliest), today };
 	}
 	return rangeOf(actor, spec, 30);

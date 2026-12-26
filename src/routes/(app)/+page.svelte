@@ -27,6 +27,7 @@
 	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
 	import { askPasscode, askPasscodeFor, privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
 	import { LOCKED_NAME, spoken } from '#lib/private/scramble.ts';
+	import { dropClocksOf } from '#lib/log/clocks.svelte.ts';
 	import { ex, exFill, turnNow } from '#lib/turn.svelte.ts';
 	import { pick } from '#lib/examples.ts';
 	import { EMPTY_TODAY_LINES } from '#lib/hints/start.ts';
@@ -1042,6 +1043,7 @@
 			const c = result.type === 'success' ? (result.data?.cleared as { occurrence: string; habit: string; snapshot: string; after: string } | undefined) : undefined;
 			if (!c) return;
 			dismissAbout(c.occurrence);
+			dropClocksOf(c.occurrence);
 			// Refused when the day was logged again since: the band says so, and what is logged now stays.
 			showToast(`Cleared the log of ${c.habit}. It is open again.`, keptAs(async () => {
 				const r = await runAction('/?/restore', { snapshot: c.snapshot, after: c.after });
