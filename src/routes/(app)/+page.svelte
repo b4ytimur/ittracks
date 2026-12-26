@@ -8,7 +8,7 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { outbox } from '#lib/outbox.svelte.ts';
-	import { money } from '#lib/stats/format.ts';
+	import { money, unitFor } from '#lib/stats/format.ts';
 	import { plainText } from '#lib/markdown.ts';
 	import { waitingOn } from '#lib/queue.ts';
 	import ViewSentence from '#lib/ViewSentence.svelte';
@@ -442,7 +442,7 @@
 	}
 	const stepLabel = (p: { type: string; unit: string; step: number | null }) => {
 		const step = p.step ?? defaultStep(p.type, p.unit, units());
-		return `+${step}${p.type === 'duration' || (p.type === 'number' && p.unit) ? ` ${p.unit}` : ''}`;
+		return `+${step}${p.unit ? ` ${unitFor(step, p.unit)}` : ''}`;
 	};
 
 	// Asked the first time it matters: does a log after midnight still count for yesterday?
@@ -993,7 +993,7 @@
 		const n = result.data.notToday as { habit: string; variant: string; name: string };
 		showToast(`${n.name} isn't started early any more.`, undoWith('/?/early', { habit: n.habit, variant: n.variant }));
 	};
-	/** Its step toward its one number ("+1", "+5 min"), or null. */
+	/** Its step toward its one number ("+1 glass", "+5 min"), or null. */
 	const stepOf = (item: Item): Way | null => {
 		const p = item.progress?.kind === 'amount' && !pending[item.occurrence!.id] ? item.progress : null;
 		return p && { label: stepLabel(p), action: '?/plus', fields: { occurrence: item.occurrence!.id }, submit: plus(item.occurrence!.id, item.name) };
