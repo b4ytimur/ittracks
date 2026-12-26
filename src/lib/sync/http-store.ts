@@ -47,6 +47,8 @@ export interface SignIn {
 	password: string;
 	/** What this computer calls itself there. */
 	name: string;
+	/** The id it writes under, when it comes back to its group: an earlier key of its own may still hold that there. */
+	device?: string;
 }
 /** Signs this computer in. The password goes there once and is kept nowhere; the key is what it is known by from then on. */
 export async function signIn(server: Server, who: SignIn): Promise<{ key: string; group: string }> {
@@ -54,11 +56,21 @@ export async function signIn(server: Server, who: SignIn): Promise<{ key: string
 	return answer!.json();
 }
 
+const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
+/** Has the server take a key of this computer's away. Fine too when it did that already. */
+export async function signOut(server: Server, key: string): Promise<void> {
+	try {
+		await askOf(server, SIGN_IN_PATH, { method: 'DELETE', headers: { ...bearer(key), 'content-type': 'application/json' } });
+	} catch (e) {
+		if (!(e instanceof Refused && e.why === 'revoked')) throw e;
+	}
+}
+
 /** `key`: this computer's, on that server. */
 export function httpStore({ key, ...server }: Server & { key: string }): BlobStore {
 	serverAddress(server.url);
 	// What says nothing of its kind is taken for a form by the server's framework, and refused.
-	const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/octet-stream' };
+	const headers = { ...bearer(key), 'content-type': 'application/octet-stream' };
 	const ask = (method: string, path: string, body?: Uint8Array) => askOf(server, FILES_PATH + path, { method, headers, body: body as Uint8Array<ArrayBuffer> | undefined });
 	return {
 		async list(prefix) {

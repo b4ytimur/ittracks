@@ -39,6 +39,7 @@ export interface SyncConfig {
 }
 
 const CONFIG = 'config';
+const LEFT = 'left';
 /** Whether the engine's tables are here. */
 const installed = ({ sqlite }: Conn) => !!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_meta'").get();
 function metaOf(conn: Conn, key: string) {
@@ -48,7 +49,16 @@ function metaOf(conn: Conn, key: string) {
 }
 /** Which group this database is in, and as which device. Null: none. */
 export const memberOf = (conn: Conn): { device: string; group: string } | null => metaOf(conn, 'self');
-export const saveConfig = (conn: Conn, config: SyncConfig) => void conn.sqlite.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run(CONFIG, JSON.stringify(config));
+const setMeta = (conn: Conn, key: string, value: unknown) => void conn.sqlite.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run(key, JSON.stringify(value));
+export const configOf = (conn: Conn): SyncConfig | null => metaOf(conn, CONFIG);
+export const saveConfig = (conn: Conn, config: SyncConfig) => setMeta(conn, CONFIG, config);
+
+/**
+ * Whether it has left its group for now. It still records what changes and when, so that it can come back to the same
+ * group and nothing done meanwhile, here or there, is lost to what is older.
+ */
+export const hasLeft = (conn: Conn): boolean => metaOf(conn, LEFT) ?? false;
+export const setLeft = (conn: Conn, left: boolean) => setMeta(conn, LEFT, left);
 
 /** A file of the group holds one person's data, so there may be nobody else's here. */
 export function isAlone(conn: Conn, accountId: string): boolean {
@@ -85,6 +95,9 @@ export function pauseRecording(conn: Conn) {
 	if (installed(conn)) createCapture(syncDb(conn.sqlite), TABLES).remove();
 }
 
+/** Of a database that has left its group: it records, and nothing goes out or comes in. */
+const RESTING: Rounds = { state: () => ({ at: null, error: null, held: [] }), now: async () => {}, stop: async () => {} };
+
 export interface Sync extends Rounds {
 	/** The group's files as they are kept, for a server that passes them on. */
 	files: Pick<Serving, 'store' | 'check'>;
@@ -100,7 +113,7 @@ export function startSync(conn: Conn, schema: number, pace?: Pace): Sync | null 
 	const self = memberOf(conn);
 	// Joining was cut off, by a crash say, before anything changed.
 	if (!self && installed(conn)) createCapture(syncDb(conn.sqlite), TABLES).uninstall();
-	const config = metaOf(conn, CONFIG) as SyncConfig | null;
+	const config = configOf(conn);
 	// The two are written together. Without the second, something else runs the engine here: the replay of the app's tests.
 	if (!self || !config) return null;
 	const parts = partsOf(conn, self.group, config, schema);
@@ -114,7 +127,7 @@ export function startSync(conn: Conn, schema: number, pace?: Pace): Sync | null 
 	};
 	const snapshot = alone(engine.putSnapshot);
 	const waiting = () => db.all('SELECT 1 FROM sync_log UNION ALL SELECT 1 FROM sync_ready UNION ALL SELECT 1 FROM sync_outbox LIMIT 1').length > 0;
-	const rounds = startRounds({ engine: { publish: alone(engine.publish), pull: alone(engine.pull) }, waiting, pace });
+	const rounds = hasLeft(conn) ? RESTING : startRounds({ engine: { publish: alone(engine.publish), pull: alone(engine.pull) }, waiting, pace });
 	return {
 		...rounds,
 		files: { store: parts.store, check: parts.log.check },

@@ -7,17 +7,19 @@ import { refusal, serveFiles } from '#lib/sync/serve.ts';
 import { checkPassword } from '../auth';
 import type { Conn } from '../db';
 import { PASSWORD_TRIES, throttle } from '../throttle';
-import { addComputer, computerFrom, mayWriteAs } from './device-keys';
+import { addComputer, computerFrom, freeDevice, mayWriteAs, removeComputer } from './device-keys';
 import { createGroup } from './groups';
 import { isAlone, memberOf, type Sync, type SyncConfig } from './service';
 
 /** Where the groups' files are, beside the database. */
 const GROUPS = 'ittracks-sync';
-const form = z.object({ username: z.string().max(200), password: z.string().max(1000), name: z.string().max(200) });
+const form = z.object({ username: z.string().max(200), password: z.string().max(1000), name: z.string().max(200), device: z.string().max(100).optional() });
 
 export interface Hub {
 	/** Signs a computer in with this server's password: it gets a key of its own, and which group to join. The first one starts the group, with what is here. */
 	enroll(request: Request): Promise<Response>;
+	/** Takes a computer's own key away, as it asks: it left. */
+	leave(request: Request): Response;
 	/** The group's files, for a computer that is signed in. `name`: '' for the list of them. */
 	files(request: Request, name: string): Promise<Response>;
 }
@@ -44,7 +46,7 @@ export function createHub({ conn, schema, sync, restart }: HubParts): Hub {
 				return later;
 			}
 			tries.started();
-			const { username, password, name } = asked.data;
+			const { username, password, name, device } = asked.data;
 			const account = await checkPassword(username.trim(), password);
 			if (!account) return refusal(401, 'password');
 			tries.passed();
@@ -55,9 +57,16 @@ export function createHub({ conn, schema, sync, restart }: HubParts): Hub {
 				createGroup(conn, config, schema);
 				await restart();
 			}
+			if (device) freeDevice(device);
 			// What it starts from, as it is now.
 			await sync()!.snapshot();
 			return Response.json({ key: addComputer(account, name), group: memberOf(conn)!.group }, { headers: { 'cache-control': 'no-store' } });
+		},
+		leave(request) {
+			const computer = computerFrom(request);
+			if (!computer) return refusal(401, 'revoked');
+			removeComputer(computer.id);
+			return new Response(null, { status: 204 });
 		},
 		async files(request, name) {
 			const computer = computerFrom(request);
