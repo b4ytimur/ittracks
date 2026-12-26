@@ -109,6 +109,21 @@ describe('a day in a pause', () => {
 		expect(of()).toEqual(['missed', 'skipped']);
 	});
 
+	it('of a routine shows the same on every load, once a habit in it is done', () => {
+		const routine = make(daily);
+		const own = make(daily, { parentId: routine });
+		const follows = make(follow, { parentId: routine });
+		loadToday(me, today);
+		logSkip(actor, { habit: own });
+		pause(routine, today, d(3));
+		const seen = [1, 2, 3].map(() => {
+			loadToday(me, today);
+			return [rowOn(routine, today)?.status, rowOn(follows, today)?.status];
+		});
+		// What follows a paused routine isn't due.
+		expect(seen).toEqual([1, 2, 3].map(() => ['skipped', undefined]));
+	});
+
 	it('is no miss of a routine whose log is only opened', () => {
 		const routine = make(daily);
 		make(daily, { parentId: routine });

@@ -141,7 +141,12 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 	{
 		name: 'a routine is done on one device and paused on the other',
 		ops: [{ r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'morning', ago: 0, level: null }, { r: 1, k: 'pause', h: 'morning', from: 0, days: 6 }, { r: 0, k: 'open' }],
-		ends: { '2026-12-15 morning': { status: 'done', rollup: '{"done":2,"total":2}' }, '2026-12-15 meditate': { status: 'done' } }
+		ends: { '2026-12-15 morning': { status: 'done', rollup: '{"done":1,"total":1}' }, '2026-12-15 meditate': { status: 'done', extra: 1 } }
+	},
+	{
+		name: 'a habit of its own days is done in a routine that is paused on the other device',
+		ops: [{ r: 0, k: 'done', h: 'floss', ago: 1, level: null }, { r: 1, k: 'pause', h: 'morning', from: -1, days: 5 }],
+		ends: { '2026-12-13 morning': { status: 'done', rollup: '{"done":1,"total":1}' }, '2026-12-13 meditate': null }
 	},
 	{
 		name: 'a vacation is made shorter',
