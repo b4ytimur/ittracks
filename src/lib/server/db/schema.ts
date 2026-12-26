@@ -9,6 +9,7 @@ import type { Progression } from '../../engine/progression';
 import type { EarlierSchedule } from '../../engine/unlogged';
 import type { EarlierParent } from '../../engine/tree';
 import type { EarlierArea } from '../../engine/dated';
+import type { Away } from '../../engine/pause';
 import type { ShareForm } from '../../share';
 import { SAME_DAY, SCORINGS } from '../../engine/scoring';
 import type { ChoiceOption, EarlierScores, Scores } from '../../options';
@@ -374,6 +375,8 @@ export const habit = sqliteTable('habit', {
 	 * in up to its `until` (see engine/dated.ts), as an Area change applies from that day on.
 	 */
 	earlierAreas: text('earlier_areas', { mode: 'json' }).$type<EarlierArea[]>(),
+	/** The days it was in the archive, oldest first: nothing was due then (see engine/pause.ts). */
+	away: text('away', { mode: 'json' }).$type<Away[]>(),
 	/** What the Share page last sent (its name, description and questions), so the next version starts from it. */
 	shared: text('shared', { mode: 'json' }).$type<ShareForm>(),
 	/** Kept from keys without private access (core/private.ts): to them it, what is inside it and its logs aren't there. */

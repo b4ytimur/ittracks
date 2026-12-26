@@ -1,6 +1,7 @@
 // Turns Schedules into today's Occurrences, and gathers what the Today screen shows.
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte, max, notInArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte, max, notExists, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import { db } from './db';
 import {
 	craving,
@@ -45,7 +46,7 @@ import { cueClock, dayOrder, timeIn, todayIn } from '#lib/engine/day.ts';
 
 // Pure clock helpers, kept importable from here.
 export { timeIn, todayIn } from '#lib/engine/day.ts';
-import { pauseOn, type Pause } from '#lib/engine/pause.ts';
+import { awayAsPauses, pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { carriesOver, lastTimeFor } from '#lib/engine/backfill.ts';
 import { missedDaysOver, recountFrom, scheduleOn, type EarlierSchedule, type Unlogged } from '#lib/engine/unlogged.ts';
 import { habitStats, type HabitStats } from '#lib/engine/stats.ts';
@@ -67,21 +68,35 @@ export function userToday(accountId: string, tz?: string | undefined): string {
 	return todayIn(tz || s.timeZone, s.dayStart ?? '00:00');
 }
 
-/** Every pause of an account (vacations and per-habit pauses). */
+/** Every pause of an account: vacations, those of one habit, and the days habits were in the archive. */
 export function pausesOf(accountId: string): Pause[] {
-	return db
-		.select({ habitId: pause.habitId, start: pause.start, end: pause.end })
-		.from(pause)
-		.where(eq(pause.accountId, accountId))
-		.all();
+	return [
+		...db.select({ habitId: pause.habitId, start: pause.start, end: pause.end }).from(pause).where(eq(pause.accountId, accountId)).all(),
+		...awayDays(eq(habit.accountId, accountId))
+	];
 }
 
 function pausesForHabit(accountId: string, habitId: string): Pause[] {
+	return [
+		...db
+			.select({ habitId: pause.habitId, start: pause.start, end: pause.end })
+			.from(pause)
+			.where(and(eq(pause.accountId, accountId), or(isNull(pause.habitId), eq(pause.habitId, habitId))))
+			.all(),
+		...awayDays(eq(habit.id, habitId))
+	];
+}
+
+/** The days habits were in the archive. Not a routine's that others still follow: its days go on for them. */
+function awayDays(which: SQL): Pause[] {
+	const kid = alias(habit, 'kid');
+	const followed = db.select({ id: kid.id }).from(kid).where(and(eq(kid.parentId, habit.id), sql`json_extract(${kid.schedule}, '$.kind') = 'follow'`));
 	return db
-		.select({ habitId: pause.habitId, start: pause.start, end: pause.end })
-		.from(pause)
-		.where(and(eq(pause.accountId, accountId), or(isNull(pause.habitId), eq(pause.habitId, habitId))))
-		.all();
+		.select({ id: habit.id, away: habit.away })
+		.from(habit)
+		.where(and(which, isNotNull(habit.away), notExists(followed)))
+		.all()
+		.flatMap((h) => awayAsPauses(h.id, h.away));
 }
 
 /** Library Tasks as Fill-rule candidates: their Tags and when each was last done. */
@@ -597,17 +612,6 @@ export const restorePartialDays = worksOut(function restorePartialDays(): number
 });
 
 /**
- * A habit comes back from the archive: the days it spent there were not due, so counting
- * starts again from today. (It was settled when it was archived.)
- */
-export function unarchived(habitId: string, today: string) {
-	const yesterday = addDays(today, -1);
-	const h = settlingOf(habitId);
-	if (h && (!h.settledThrough || h.settledThrough < yesterday))
-		db.update(habit).set({ settledThrough: yesterday }).where(eq(habit.id, habitId)).run();
-}
-
-/**
  * A pause (or a vacation, for every habit) was added or taken away: misses written for its
  * days go, and the days are counted again with the pauses as they are now. Misses with
  * something logged or a note in them stay.
@@ -649,14 +653,16 @@ export function settleAll(accountId: string, today: string, withToday = false) {
 }
 
 /** The account's build habits, each after the habit it sits in, so a routine settles before the habits that follow it. */
-function treeOrder(accountId: string) {
+function treeOrder(accountId: string, today: string) {
 	const rows = db
-		.select({ id: habit.id, schedule: habit.schedule, parentId: habit.parentId, archived: habit.archived })
+		.select({ id: habit.id, schedule: habit.schedule, parentId: habit.parentId, archived: habit.archived, away: habit.away, settledThrough: habit.settledThrough })
 		.from(habit)
 		.where(and(eq(habit.accountId, accountId), eq(habit.direction, 'build')))
 		.all();
 	const depth = new Map(rows.map((r) => [r.id, depthOf(rows, r.id)]));
-	return rows.filter((r) => !r.archived).sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
+	// An archived one has nothing due any more, but the days before may not all be counted yet: it was archived today, or on another device.
+	const open = (r: (typeof rows)[number]) => !r.archived || (r.away && (r.settledThrough ?? '') < addDays(today, -1));
+	return rows.filter(open).sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
 }
 
 /**
@@ -665,7 +671,7 @@ function treeOrder(accountId: string) {
  * parents' today is counted too.
  */
 const settleTree = worksOut(function settleTree(accountId: string, today: string, withToday: boolean) {
-	for (const r of treeOrder(accountId)) {
+	for (const r of treeOrder(accountId, today)) {
 		if (!r.schedule || isGroup(r.schedule as Schedule)) continue;
 		if (withToday) ensureOwnToday(accountId, r.id, r.schedule as ScheduleForm, today);
 		else {

@@ -46,15 +46,6 @@ async function stop() {
 	running = null;
 	setConnection(null);
 }
-/** The bundled migrations without the newest: a build one update older. */
-function olderMigrations() {
-	const older = join(dir, 'older-drizzle');
-	cpSync('./drizzle', older, { recursive: true });
-	const j = JSON.parse(readFileSync(join(older, 'meta', '_journal.json'), 'utf8'));
-	j.entries.pop();
-	writeFileSync(join(older, 'meta', '_journal.json'), JSON.stringify(j));
-	return older;
-}
 const rows = (file: string, sql: string) => {
 	const d = new Database(file, { readonly: true });
 	try {
@@ -93,10 +84,8 @@ describe('a new database', () => {
 
 describe('an update', () => {
 	it('keeps a copy before migrating, and names it in last.json', async () => {
-		const older = serverConfig({ migrationsDir: olderMigrations() });
-		await boot(older);
-		await stop();
 		const c = serverConfig();
+		databaseAt(last.idx - 1, c.dbPath);
 		await boot(c, new Date('2026-12-03T10:00:00Z'));
 		await stop();
 		const pre = join(c.backupsDir, 'pre-update');
@@ -108,13 +97,12 @@ describe('an update', () => {
 		expect(rows(c.dbPath, 'select count(*) as n from __drizzle_migrations')).toEqual([{ n: journal.length }]);
 	});
 	it('stops before migrating when the copy can\'t be made', async () => {
-		const older = serverConfig({ migrationsDir: olderMigrations() });
-		await boot(older);
-		await stop();
+		const c = serverConfig({ backupsDir: join(dir, 'not-a-folder') });
+		databaseAt(last.idx - 1, c.dbPath);
 		writeFileSync(join(dir, 'not-a-folder'), 'x');
-		const e = await refused(serverConfig({ backupsDir: join(dir, 'not-a-folder') }));
+		const e = await refused(c);
 		expect(e).toMatchObject({ stage: 'migrate', code: 'snapshot' });
-		expect(rows(older.dbPath, 'select count(*) as n from __drizzle_migrations')).toEqual([{ n: journal.length - 1 }]);
+		expect(rows(c.dbPath, 'select count(*) as n from __drizzle_migrations')).toEqual([{ n: journal.length - 1 }]);
 	});
 	it('keeps the three newest copies, and never the one last.json names', () => {
 		const files = ['ittracks-s0020-to-s0021-2026-01-01T00-00-00Z.db', 'ittracks-s0021-to-s0022-2026-02-01T00-00-00Z.db', 'ittracks-s0022-to-s0023-2026-03-01T00-00-00Z.db', 'ittracks-s0023-to-s0024-2026-04-01T00-00-00Z.db', 'last.json', 'other.db'];
@@ -196,25 +184,26 @@ describe('the desktop\'s sign-in', () => {
 	});
 });
 
+/** The bundled migrations up to and including `idx`: a build from that version. */
+function migrationsUpTo(idx: number) {
+	const to = join(dir, `drizzle-${idx}`);
+	cpSync('./drizzle', to, { recursive: true });
+	const j = JSON.parse(readFileSync(join(to, 'meta', '_journal.json'), 'utf8'));
+	j.entries = j.entries.filter((e: { idx: number }) => e.idx <= idx);
+	writeFileSync(join(to, 'meta', '_journal.json'), JSON.stringify(j));
+	return to;
+}
+/** A database file as that version left it, with nothing in it but its tables. */
+function databaseAt(idx: number, file: string) {
+	const d = new Database(file);
+	try {
+		migrate(drizzle(d), { migrationsFolder: migrationsUpTo(idx) });
+	} finally {
+		d.close();
+	}
+}
+
 describe('one row per habit per day (the rekey)', () => {
-	/** The bundled migrations up to and including `idx`: a build from that version. */
-	function migrationsUpTo(idx: number) {
-		const to = join(dir, `drizzle-${idx}`);
-		cpSync('./drizzle', to, { recursive: true });
-		const j = JSON.parse(readFileSync(join(to, 'meta', '_journal.json'), 'utf8'));
-		j.entries = j.entries.filter((e: { idx: number }) => e.idx <= idx);
-		writeFileSync(join(to, 'meta', '_journal.json'), JSON.stringify(j));
-		return to;
-	}
-	/** A database file as that version left it, with nothing in it but its tables. */
-	function databaseAt(idx: number, file: string) {
-		const d = new Database(file);
-		try {
-			migrate(drizzle(d), { migrationsFolder: migrationsUpTo(idx) });
-		} finally {
-			d.close();
-		}
-	}
 	const DAY = '2026-11-30';
 	/** The version before the rekey, with two rows for one habit's day, as a sync or an import could leave. */
 	function twoRowsForOneDay(file: string) {
@@ -287,4 +276,26 @@ describe('one row per habit per day (the rekey)', () => {
 		await stop();
 		expect(dump(copy)).toEqual(once);
 	});
+});
+
+it('an update counts a habit that is in the archive as there since its last day', async () => {
+	const c = serverConfig();
+	databaseAt(journal.findIndex((e) => e.tag.endsWith('habit_away')) - 1, c.dbPath);
+	const d = new Database(c.dbPath);
+	d.exec(`
+		insert into account (id, username, password_hash, created_at) values ('a1', 'me', 'x', 0);
+		insert into habit (id, account_id, name, direction, start_date, created_at, archived, settled_through) values
+			('old', 'a1', 'Read', 'build', '2026-11-01', 0, 1, '2026-11-30'), ('here', 'a1', 'Walk', 'build', '2026-11-01', 0, 0, '2026-11-30'),
+			('group', 'a1', 'Morning', 'build', '2026-11-01', 0, 1, null), ('empty', 'a1', 'Evening', 'build', '2026-11-01', 0, 1, null);
+		insert into occurrence (id, habit_id, date, status) values ('o1', 'group', '2026-11-19', 'done'), ('o2', 'group', '2026-11-20', 'missed');
+	`);
+	d.close();
+	await boot(c);
+	await stop();
+	expect(rows(c.dbPath, 'select id, away from habit order by id')).toEqual([
+		{ id: 'empty', away: null },
+		{ id: 'group', away: '[{"from":"2026-11-21","until":null}]' },
+		{ id: 'here', away: null },
+		{ id: 'old', away: '[{"from":"2026-12-01","until":null}]' }
+	]);
 });

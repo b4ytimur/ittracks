@@ -260,6 +260,13 @@
       "when": 1797497677516,
       "tag": "0036_focus_time",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1798249704315,
+      "tag": "0037_habit_away",
+      "breakpoints": true
     }
   ]
 }

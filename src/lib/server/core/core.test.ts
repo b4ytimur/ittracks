@@ -395,6 +395,18 @@ describe('export and import', () => {
 		expect(text).toContain('ref,date,weekday,habit,status,variant,level,task,set,round,field,type,unit,value,score');
 	});
 
+	it('knows since when a habit in an older backup is archived', async () => {
+		const { exportJson, importReplace } = await import('./export');
+		const file = JSON.parse(JSON.stringify(exportJson(app)));
+		for (const h of file.tables.habit) delete h.away;
+		const h = file.tables.habit.find((x: { id: string }) => x.id === ids.water);
+		Object.assign(h, { archived: true, settledThrough: '2026-11-10' });
+		const other = await createAccount('archived-backup', 'another long password');
+		importReplace(appActor(other), file);
+		const rows = db.select({ name: habit.name, away: habit.away }).from(habit).where(eq(habit.accountId, other)).all();
+		expect(rows.filter((x) => x.away)).toEqual([{ name: h.name, away: [{ from: '2026-11-11', until: null }] }]);
+	});
+
 	it("reads an older backup's One-tap Done as the Done button", async () => {
 		const { exportJson, importReplace } = await import('./export');
 		const file = JSON.parse(JSON.stringify(exportJson(app)));

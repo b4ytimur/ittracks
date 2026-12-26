@@ -676,14 +676,6 @@ const followersEver = (id: string) =>
 const hasSlots = (habitId: string) =>
 	!!db.select({ id: slot.id }).from(slot).innerJoin(variant, eq(slot.variantId, variant.id)).where(and(eq(variant.habitId, habitId), eq(variant.archived, false))).get();
 
-export function setHabitArchived(accountId: string, id: string, archived: boolean) {
-	// Brought back, however: it is not about to be deleted any more.
-	db.update(habit)
-		.set(archived ? { archived } : { archived, deleteAfter: null })
-		.where(and(eq(habit.id, id), eq(habit.accountId, accountId)))
-		.run();
-}
-
 /**
  * A Habit form copied with fresh ids, for "copy one of my habits" and Duplicate.
  * Slots keep their Tasks, so the copy prefills from the same last values.

@@ -212,7 +212,7 @@ export const MANIFEST: SyncManifest = {
 		key: ['id'],
 		account: true,
 		cells: [
-			...['name', 'direction', 'scoring', 'notes', 'archived', 'delete_after', 'sort_order', 'created_at', 'cue', 'streak_rule', 'minimum_counts', 'levels', 'log_button'],
+			...['name', 'direction', 'scoring', 'notes', 'delete_after', 'sort_order', 'created_at', 'cue', 'streak_rule', 'minimum_counts', 'levels', 'log_button'],
 			...['remind', 'reminder', 'if_then', 'slip_means', 'triggers', 'reframe', 'bundle', 'prep', 'reward', 'cost', 'limit', 'unlogged', 'shared', 'private'],
 			...['progression', 'progression_from']
 		],
@@ -221,7 +221,8 @@ export const MANIFEST: SyncManifest = {
 		groups: {
 			$schedule: ['schedule', 'earlier_schedules', 'start_date'],
 			$parent: ['parent_id', 'earlier_parents'],
-			$area: ['area_id', 'earlier_areas']
+			$area: ['area_id', 'earlier_areas'],
+			$archived: ['archived', 'away']
 		},
 		local: { settled_through: 'how far this device has checked for missed days' },
 		parents: [{ col: 'parent_id', table: 'habit', onDelete: 'set null' }, inArea],
