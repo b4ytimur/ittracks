@@ -588,6 +588,12 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 
 ### Slice 4 · Self-hosted hub, with phones through the PWA
 **Goal.** A self-hosted server becomes a full sync peer and serves phones.
+
+**Built so far.** Both halves of keeping files on a server, with no route that answers yet:
+- `src/lib/sync/http-store.ts` asks, `src/lib/sync/serve.ts` answers. Every device reads all files of the group and writes only its own; a file is taken when it is whole and what its name says, whichever version wrote it. The address must be https (or this computer), a redirect is never followed, and a refusal carries a word (`revoked`, `too-big`) that the app gives on.
+- A server's address is a store like a folder is (`StoreConfig`). The key is in `secrets.json` beside the database, never in it, so no backup or export holds one.
+- The random histories run over a server too, on a connection that loses, repeats and delays what is asked of it.
+
 **Scope.**
 - `/api/sync/v1/*`, `HttpStore`, device keys, in-app enrolment, rotate and Remove, group creation at the hub, rate limit.
 - The hub's own hardening: the `enroll` throttle, the session list with Sign out everywhere, "Also disconnect every computer" on a password change, and the device list.

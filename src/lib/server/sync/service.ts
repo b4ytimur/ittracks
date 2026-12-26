@@ -5,11 +5,13 @@
 import { createCapture } from '#lib/sync/capture.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
 import { createEngine, type EngineParts } from '#lib/sync/engine.ts';
+import { httpStore } from '#lib/sync/http-store.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
 import { MIN_READER } from '#lib/sync/manifest.ts';
 import type { BlobStore } from '#lib/sync/types.ts';
 import type { Conn } from '../db';
 import { account } from '../db/schema';
+import { secretsBeside } from '../secrets';
 import { userToday } from '../today';
 import { setWorkedOut } from '../worked-out';
 import { daysDeriver } from './days';
@@ -19,10 +21,12 @@ import { takeSnapshot } from './snapshot';
 import { syncDb } from './sync-db';
 import { TABLES } from './tables';
 
-/** Where a group's files are kept, as data: each kind makes a store from its own settings. */
+/** Where a group's files are kept, as data: each kind makes a store from its own settings, and the secrets they name. */
 const STORES = {
 	/** `path`: the group's own folder. */
-	folder: (c: { path: string }): BlobStore => folderStore(c.path)
+	folder: (c: { path: string }): BlobStore => folderStore(c.path),
+	/** `url`: a server's address. `key`: the secret with this device's key on it. */
+	server: (c: { url: string; key: string }, secret: (name: string) => string | null): BlobStore => httpStore({ url: c.url, key: secret(c.key) ?? '' })
 };
 type StoreKind = keyof typeof STORES;
 export type StoreConfig = { [K in StoreKind]: { kind: K } & Parameters<(typeof STORES)[K]>[0] }[StoreKind];
@@ -57,7 +61,7 @@ export function partsOf(conn: Conn, group: string, { account: accountId, store }
 		db,
 		capture: createCapture(db, TABLES),
 		tables: TABLES,
-		log: createSyncLog({ store: STORES[store.kind](store as never), codec: plainCodec, group }),
+		log: createSyncLog({ store: STORES[store.kind](store as never, secretsBeside(conn.sqlite.name).read), codec: plainCodec, group }),
 		accountId,
 		schema,
 		minReader: MIN_READER,
