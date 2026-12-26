@@ -32,7 +32,7 @@ A row that is half made, such as a kind with no unit yet or a grouping with no n
 
 ## Theme
 
-**Look → Theme** sets the colours of the whole app, in light and in dark. They are saved with your account, so every device you sign in on gets them, and each page is painted in them from its first frame, with no flash of other colours as it loads.
+**Look → Theme** sets the colours of the whole app, in light and in dark. They are saved with your account, so every device you sign in on gets them, and each page is painted in them from its first frame, with no flash of other colours as it loads. A phone's status bar over the app takes the page's colour.
 
 - **Light or dark**: **As this device** follows the device's own setting; **Light** and **Dark** keep the app one way whatever the device says.
 - **Theme**: thirteen themes, each a tile showing it light on the left and dark on the right: Stone (the app's own colours), Graphite, Mono, Paper, Sepia, Sage, Forest, Tide, Night, Dusk, Rose, Neon and High contrast. Press one and the whole app takes it, with Undo in the band. These never change. In High contrast, words read at 7 to 1 or more, on a plain ground with no dots or grain.

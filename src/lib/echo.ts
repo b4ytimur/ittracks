@@ -20,6 +20,8 @@ export interface Entry {
 	replay?: Replay;
 	/** When it was posted (ms): a kept entry goes after a day. */
 	at?: number;
+	/** Which habits were private then (server/private-lock.ts privateSet's mark); left out while none hides. */
+	under?: string;
 	/** What it is about, such as a day's log: where that stands, its own Undo leaves while this one shows. */
 	subject?: string;
 	/** The change shows its own way back where it is, so the band offers no Undo for it yet. */
@@ -32,7 +34,7 @@ export interface Entry {
 }
 
 /** What the band keeps of an entry across a reload: its words and steps, never a function. Entries with no steps go. */
-export type Kept = Pick<Entry, 'text' | 'subject' | 'at'> & { replay: Replay; also?: { label: string; replay: Replay } };
+export type Kept = Pick<Entry, 'text' | 'subject' | 'at' | 'under'> & { replay: Replay; also?: { label: string; replay: Replay } };
 
 const CAP = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -45,6 +47,7 @@ export function keepable(entries: Entry[]): Kept[] {
 			text: e.text,
 			at: e.at,
 			replay: e.replay!,
+			...(e.under ? { under: e.under } : {}),
 			...(e.subject ? { subject: e.subject } : {}),
 			...(e.also?.replay?.length ? { also: { label: e.also.label, replay: e.also.replay } } : {})
 		}));
@@ -63,7 +66,8 @@ export function readKept(raw: unknown, now: number): Kept[] {
 /**
  * The band as a reload brings it back, in a cookie the server reads, so the server draws the band the browser will
  * show rather than none: whose it is (u), the newest kept line (t) and its other way (o), when each kept line was
- * posted, newest first (a), and when the band was hidden (h, 0 while it shows). Kept beside the entries (toast.svelte.ts).
+ * posted, newest first (a), when the band was hidden (h, 0 while it shows), and which habits were private as it was
+ * posted (p). Kept beside the entries (toast.svelte.ts).
  */
 export interface BandFace {
 	u: string;
@@ -71,6 +75,7 @@ export interface BandFace {
 	o?: string;
 	a: number[];
 	h: number;
+	p?: string;
 }
 export const BAND_COOKIE = 'band';
 
@@ -78,18 +83,21 @@ export const BAND_COOKIE = 'band';
 export function faceOf(account: string, entries: Entry[], hidden: number): BandFace | null {
 	const kept = keepable(entries);
 	if (!kept.length) return null;
-	return { u: account, t: kept[0].text, ...(kept[0].also ? { o: kept[0].also.label } : {}), a: kept.map((k) => k.at ?? 0), h: hidden };
+	return { u: account, t: kept[0].text, ...(kept[0].also ? { o: kept[0].also.label } : {}), a: kept.map((k) => k.at ?? 0), h: hidden, ...(kept[0].under ? { p: kept[0].under } : {}) };
 }
 
-/** What the server draws from the cookie: this account's band, its lines as readKept keeps them, else none. */
-export function readFace(raw: string | undefined, account: string, now: number): { text: string; also: string | null; count: number; hidden: boolean } | null {
+/**
+ * What the server draws from the cookie: this account's band, its lines as readKept keeps them, else none. None either
+ * for a line from when other habits were private (`under`): it may name one that is now.
+ */
+export function readFace(raw: string | undefined, account: string, now: number, under?: string): { text: string; also: string | null; count: number; hidden: boolean } | null {
 	let f: Partial<BandFace>;
 	try {
 		f = JSON.parse(raw ?? '');
 	} catch {
 		return null;
 	}
-	if (!f || f.u !== account || typeof f.t !== 'string' || !Array.isArray(f.a)) return null;
+	if (!f || f.u !== account || f.p !== under || typeof f.t !== 'string' || !Array.isArray(f.a)) return null;
 	const alive = (at: unknown) => typeof at === 'number' && now - at < DAY_MS && at <= now + 60_000;
 	// The newest line is the one shown: if it went, the older ones went before it.
 	if (!alive(f.a[0])) return null;

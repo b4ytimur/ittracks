@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { checksOf, coloursOf, contrast, COLOURS, DEPS, GROUND, groundOf, HARMONIES, KEYS, MODES, otherKeys, suggest, toneOf, worstGround, type Key, type Mode, type ThemeDef } from './model.ts';
 import { PRESETS, STONE, presetOf } from './presets.ts';
-import { tokensOf, themeCss } from './css.ts';
+import { barsOf, tokensOf, themeCss } from './css.ts';
 import { copyOf, defOf, isKept, keptOf, lookOf, merged, readableColour, themeById, unique, wellFormed, withBack, withColour, withGround, withLock, withSuggestion, withWorkedOut, type CustomTheme } from './custom.ts';
 
 // tokens.css's light :root and its dark block, as name → value.
@@ -66,6 +66,18 @@ describe('a theme always light or always dark', () => {
 	it('High contrast has a plain ground', () => {
 		const t = tokensOf(coloursOf(presetOf('contrast')!, 'light'), 'light', groundOf(presetOf('contrast')!));
 		expect([t['--ground-dots'], t['--ground-grain'], t['--ground-vignette']]).toEqual(['none', 'none', 'none']);
+	});
+});
+
+describe('the bar over the page', () => {
+	it('is the page’s colour, for the device’s light and dark or the one it always is', () => {
+		const def = presetOf('tide')!;
+		const [light, dark] = MODES.map((m) => coloursOf(def, m).page);
+		expect(barsOf({ scheme: 'device', def })).toEqual([
+			{ colour: light, media: '(prefers-color-scheme: light)' },
+			{ colour: dark, media: '(prefers-color-scheme: dark)' }
+		]);
+		expect(barsOf({ scheme: 'dark', def })).toEqual([{ colour: dark }]);
 	});
 });
 

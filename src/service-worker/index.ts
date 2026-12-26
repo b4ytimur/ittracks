@@ -6,7 +6,7 @@ import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self as sw } from '$app/service-worker';
 import { isDown, isUp, NoAnswer, whileUp } from '#lib/patience.ts';
-import { SHOWN_HEADER } from '#lib/private/shown.ts';
+import { PRIVATE_SET_HEADER, SHOWN_HEADER } from '#lib/private/shown.ts';
 import { awayPage } from './away.ts';
 import { addressOf, asCopy, DATA, isFile, keepsCopy, pageOf, renews, staleAfter } from './pages.ts';
 
@@ -39,11 +39,27 @@ sw.addEventListener('activate', (event) => {
 /** Counts who is signed in here: a page asked for before signing out is never kept after it. */
 let signIn = 0;
 
+/** Which habits were private at the server's last answer (its mark, #lib/private/shown.ts); null before the first. */
+let privateSet: string | null = null;
+/**
+ * Let go of the copies drawn while other habits were private: a habit made private since, here or on another device, may
+ * stand in one with its name. Today's is drawn anew.
+ */
+async function follow(res: Response) {
+	const now = res.headers.get(PRIVATE_SET_HEADER);
+	if (!now || now === privateSet) return;
+	privateSet = now;
+	const pages = await caches.open(PAGES);
+	const dropped = await Promise.all((await pages.keys()).map(async (k) => (await pages.match(k))?.headers.get(PRIVATE_SET_HEADER) !== now && pages.delete(k)));
+	if (dropped.some(Boolean)) void renew('/');
+}
+
 /**
  * Keep a page as the server just drew it, marked as a copy, so once opened it reads anew when it can (#lib/fresh.ts).
  * One drawn with private habits shown never is: only what anyone at the screen may see.
  */
 async function keep(address: string, res: Response, asked: number) {
+	await follow(res);
 	if (!res.ok || res.redirected || res.type !== 'basic' || res.headers.has(SHOWN_HEADER)) return;
 	const html = asCopy(await res.text());
 	const headers = new Headers(res.headers);
@@ -97,7 +113,7 @@ async function openPage(event: FetchEvent, url: URL): Promise<Response> {
 	try {
 		// With a copy at hand there is less to lose: it reads anew by itself if the server answers after all.
 		const res = await fromServer(event.request, copy && { first: 1000, up: () => isUp(1500) });
-		if (keepsCopy(url.pathname)) event.waitUntil(keep(address, res.clone(), asked));
+		event.waitUntil(keepsCopy(url.pathname) ? keep(address, res.clone(), asked) : follow(res));
 		return res;
 	} catch {
 		return copy ?? awayPage();
@@ -109,6 +125,7 @@ async function getData(event: FetchEvent, url: URL): Promise<Response> {
 	const path = pageOf(url.pathname);
 	try {
 		const res = await fromServer(event.request);
+		event.waitUntil(follow(res));
 		if (res.ok && renews(path)) event.waitUntil(renew(addressOf(path, url.searchParams)));
 		return res;
 	} catch {

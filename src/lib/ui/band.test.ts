@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { compileModule } from 'svelte/compiler';
 import { transformWithOxc } from 'vite';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { refocus, TUCKED } from './Band.svelte';
-import { announce, band, bandHidden, dismiss, hideBand, keepBand, showBand, showToast, undoWith } from '#lib/toast.svelte.ts';
+import { announce, band, bandHidden, dismiss, hideBand, keepBand, privateNow, showBand, showToast, undoWith } from '#lib/toast.svelte.ts';
+import { bandFollows } from '#lib/private/client.svelte.ts';
 
 // A page whose focus moves to whatever takes it; `takes: false` is a place that is inert or hidden.
 const page = () => {
@@ -108,6 +109,50 @@ describe('the band is kept for the account across a reload', () => {
 		expect(band.entries.map((e) => e.text)).toEqual(['Renamed to “Walk”.']);
 		expect(band.entries[0].replay).toEqual([{ action: '/habits?/rename', fields: { id: 'h1', name: 'Run' } }]);
 		expect(typeof band.entries[0].undo).toBe('function');
+	});
+});
+
+describe('the band names no habit that is private now', () => {
+	const store = new Map<string, string>();
+	const kept = (account: string) => JSON.parse(store.get(`ittracks:band:${account}`)!).map((k: { text: string }) => k.text);
+	const said = () => band.entries.map((e) => e.text);
+	const undo = () => undoWith('/log?/undo', { id: 'l1' });
+	beforeEach(() => {
+		store.clear();
+		(globalThis as { localStorage?: unknown }).localStorage = {
+			getItem: (k: string) => store.get(k) ?? null,
+			setItem: (k: string, v: string) => void store.set(k, v),
+			removeItem: (k: string) => void store.delete(k)
+		};
+	});
+	afterEach(() => {
+		band.entries = [];
+		privateNow.shown = false;
+		privateNow.set = undefined;
+	});
+	it('made private while shown, what was said before stays until they hide, and is not kept', () => {
+		keepBand('acct-private-1');
+		showToast('Logged Water.', undo());
+		showToast('Changed Water: Private.', undo());
+		expect(kept('acct-private-1')).toHaveLength(2);
+		bandFollows({ shown: true, set: 'water' });
+		expect(said()).toHaveLength(2);
+		expect(kept('acct-private-1')).toEqual([]);
+		bandFollows({ shown: false, set: 'water' });
+		expect(said()).toEqual([]);
+	});
+	it('made private on another device, it goes when the band is read back, and what is said since stays', () => {
+		keepBand('acct-private-2');
+		showToast('Logged Water.', undo());
+		band.entries = [];
+		bandFollows({ shown: false, set: 'water' });
+		keepBand('acct-private-other');
+		keepBand('acct-private-2');
+		expect(said()).toEqual([]);
+		showToast('Logged Gym.', undo());
+		bandFollows({ shown: false, set: 'water' });
+		expect(said()).toEqual(['Logged Gym.']);
+		expect(kept('acct-private-2')).toEqual(['Logged Gym.']);
 	});
 });
 
