@@ -2,7 +2,7 @@
 	// What happened, a day at a time, newest first. The Journal is this page with notes only.
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { wideQuery } from '#lib/wide.ts';
+	import { readPhone, wideQuery } from '#lib/wide.ts';
 	import { goto } from '$app/navigation';
 	import { enhance } from '#lib/enhance.ts';
 	import ViewSentence from '#lib/ViewSentence.svelte';
@@ -16,6 +16,7 @@
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
+	import PagePair from '#lib/ui/PagePair.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
@@ -80,6 +81,7 @@
 	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
 	// svelte-ignore state_referenced_locally
 	const wide = wideQuery(data.wide);
+	const phone = readPhone();
 	const withLogs = $derived(data.history.filter(([, d]) => d.occurrences.some((o) => o.status === 'done')).length);
 
 	/** A tracker's log is a record: it says Logged, never done or missed. */
@@ -140,7 +142,7 @@
 
 <TitleLine
 	title="History"
-	hint={data.notesOnly
+	hint={phone.current ? undefined : data.notesOnly
 		? `${days.length} ${days.length === 1 ? 'day' : 'days'} with something written`
 		: [`${withLogs} ${withLogs === 1 ? 'day' : 'days'} with logs`, yesterday.of ? `${yesterday.done} of ${yesterday.of} done yesterday` : ''].filter(Boolean).join(' · ')}
 	state={data.notesOnly ? undefined : { label: 'Select days', pressed: selecting, onchange: (on) => ((selecting = on), on && retireHint('views-select-days')), hint: 'Tick days to skip them together.' }}
@@ -151,6 +153,7 @@
 		...(data.journal ? [{ label: 'Export the journal', href: '/journal/export' }] : [])
 	]}
 />
+<PagePair at="/history" />
 
 <form class="row find page-wide" role="search" onsubmit={find}>
 	<input class="grow" type="search" bind:value={q} placeholder={data.notesOnly ? 'Words in any entry' : 'Search habits and notes'} aria-label="Search" />

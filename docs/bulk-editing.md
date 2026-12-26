@@ -4,7 +4,7 @@ Change many habits, Tasks or days in one go: skip a sick week, pause habits for 
 
 ## Select
 
-1. On the **Habits** page or the **Library**, press **Select** in the title line; on **History**, press **Select days**.
+1. On the **Habits** page or the **Library**, press **Select** in the title line; on **History**, press **Select days**. On a phone both are in the title line's **⋯**.
 2. Tick rows. A tap anywhere on a row ticks it, and Shift-click ticks a range. **Select all N** ticks everything the current filter shows, so filter first to select "all Fitness habits".
 3. Pick an action on the bar and fill in its form (on History the bar opens on **Skip**, its only action). The preview runs by itself a moment after each change, once the form has what it needs.
 4. Each row says what will happen to it: a row that changes shows the change, and a row left as it is says why (a reminder needs a time, a group can't be paused). The bar counts what changes and what stays, and **Jump to next** brings the next row that changes into view. Press **Apply N changes**, or **Cancel**.
@@ -12,7 +12,7 @@ Change many habits, Tasks or days in one go: skip a sick week, pause habits for 
 
 Undo puts back everything the change did. Items you changed again since are kept as they are now, and the message says how many. While **Select** is on, the bar stands where the message would be, so **Undo the last change** beside **Select all** takes back the latest bulk change, until another one is made or it is undone. Undoing it on the bar takes its message away too; if the undo fails, for example with no connection, both stay so you can try again. The first time you press **Select**, a line on the bar says how it works.
 
-While **Select** is on, a tap ticks a row instead of opening it, the title line stays at the top and its other buttons step aside. **Apply** keeps you in Select, with the rows still ticked. Esc, or a second press of **Select** (on History, **Select days**), leaves. The Journal has no Select, so going there leaves it.
+While **Select** is on, a tap ticks a row instead of opening it, the title line stays at the top and its other buttons step aside. **Apply** keeps you in Select, with the rows still ticked. Esc, or a second press of **Select** (on History, **Select days**), leaves; on a phone, **Done** does. The Journal has no Select, so going there leaves it.
 
 ## Actions on habits
 

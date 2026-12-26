@@ -10,11 +10,13 @@
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { ex, turnNow } from '#lib/turn.svelte.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import { readPhone } from '#lib/wide.ts';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import Hint from '#lib/ui/Hint.svelte';
 
 	let { data } = $props();
+	const phone = readPhone();
 
 	let q = $state('');
 	let days = $state<'' | 'few' | 'most'>('');
@@ -89,7 +91,7 @@
 
 <svelte:head><title>Gallery · ittracks</title></svelte:head>
 
-<TitleLine title="Gallery" back={{ href: '/habits', label: 'Habits' }} hint={line} />
+<TitleLine title="Gallery" back={phone.current ? { href: '/settings', label: 'More' } : { href: '/habits', label: 'Habits' }} hint={line} />
 <Hint id="gallery-yours" when={!data.yours.length && data.habitCount > 0 && !data.pack} />
 
 {#if data.pack}

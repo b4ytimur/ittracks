@@ -14,10 +14,13 @@
 	import CardGrid from '#lib/stats/ui/CardGrid.svelte';
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
+	import PagePair from '#lib/ui/PagePair.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
+	import { readPhone } from '#lib/wide.ts';
 
 	let { data } = $props();
+	const phone = readPhone();
 
 	// No Edit: a card's words, chart and size change where they stand, its grip moves it, and the board's own acts
 	// (rename, copy, move, delete) are in the Boards ⋯, with its tabs dragged to move them (BoardTabs).
@@ -272,11 +275,12 @@
 <div class="stats-page page-wide">
 	<TitleLine
 		title="Stats"
-		hint={board ? `${board.cards.length} ${board.cards.length === 1 ? 'card' : 'cards'}` : ''}
+		hint={phone.current ? undefined : board ? `${board.cards.length} ${board.cards.length === 1 ? 'card' : 'cards'}` : ''}
 		add={board ? { label: 'New card', onclick: () => (adding = true) } : undefined}
 		addHidden={adding}
 		{more}
 	/>
+	<PagePair at="/stats" />
 
 	<Tour id="stats-tour" when={tourWhen} />
 

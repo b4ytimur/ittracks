@@ -2,11 +2,13 @@
 	// Settings: one page of lines. Each opens where it stands and is saved as it is left, with Undo. A first visit has a
 	// short tour; after it, each group shows one hint at a time, beside the line it is about.
 	import { tick, untrack } from 'svelte';
-	import { wideQuery } from '#lib/wide.ts';
+	import { readPhone, wideQuery } from '#lib/wide.ts';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { page } from '$app/state';
 	import { goto, refreshAll } from '$app/navigation';
 	import { deserialize } from '$app/forms';
+	import { openFocus } from '#lib/focus/focus.svelte.ts';
+	import { privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
 	import { LINES_FOR } from '#lib/detail/sections.ts';
 	import { PAST_DAYS_CHOICES } from '#lib/engine/backfill.ts';
@@ -139,6 +141,7 @@
 	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
 	// svelte-ignore state_referenced_locally
 	const wide = wideQuery(data.wide);
+	const phone = readPhone();
 	const ofLine = (id: string) => groups.find((g) => g.lines.some((l) => l.id === id))?.id;
 	const chosen = $derived.by(() => {
 		const g = page.url.searchParams.get('g');
@@ -147,6 +150,18 @@
 	});
 	const group = $derived(groups.find((g) => g.id === chosen));
 	const searching = $derived(!!q.trim());
+
+	// ----- More: this page on a phone (#lib/tabs.ts) -----
+	// The pages without a tab stand over the groups, and finding a setting opens from its mark in the title line.
+	const privacyOf = readPrivacy();
+	const pages = $derived([...(views.hidden.includes('identities') ? [] : [{ href: '/identities', label: 'Identities' }]), { href: '/gallery', label: 'Gallery' }]);
+	let finding = $state(false);
+	async function find() {
+		finding = !finding;
+		q = '';
+		await tick();
+		if (finding) document.getElementById('se-q')?.focus();
+	}
 
 	let problem = $state<Record<string, string>>({});
 	/** The lines opened, by id. They stay open across groups and searches, as they were left. */
@@ -284,19 +299,24 @@
 	}
 </script>
 
-<svelte:head><title>{chosen && !wide.current ? `${group?.title ?? 'Set where they act'} · Settings` : 'Settings'} · ittracks</title></svelte:head>
+<svelte:head><title>{chosen && !wide.current ? `${group?.title ?? 'Set where they act'} · Settings` : phone.current ? 'More' : 'Settings'} · ittracks</title></svelte:head>
 
 {#if chosen && !wide.current}
 	<!-- A phone: a group is a page of its own. -->
-	<TitleLine title={group?.title ?? 'Set where they act'} back={{ href: '/settings', label: 'Settings' }} hint={group ? `${group.lines.length} ${group.lines.length === 1 ? 'setting' : 'settings'}` : `${ELSEWHERE.length} places, each on its own page`} />
+	<TitleLine title={group?.title ?? 'Set where they act'} back={{ href: '/settings', label: phone.current ? 'More' : 'Settings' }} hint={group ? `${group.lines.length} ${group.lines.length === 1 ? 'setting' : 'settings'}` : `${ELSEWHERE.length} places, each on its own page`} />
 {:else}
-	<TitleLine title="Settings" hint={`${data.client.auth === 'local' ? '' : `Signed in as ${data.username}. `}${Object.keys(FEATURES).length - views.hidden.length} of ${Object.keys(FEATURES).length} features in use.`} />
-	<div class="search se-find page-wide" role="search">
+	{#snippet findMark()}
+		<button type="button" class="icon-button" aria-label="Find a setting" aria-expanded={finding} onclick={find}
+			><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l5 5" /></svg></button
+		>
+	{/snippet}
+	<TitleLine title={phone.current ? 'More' : 'Settings'} actions={phone.current ? findMark : undefined} more={phone.current ? privateWays(privacyOf?.()) : []} hint={phone.current ? undefined : `${data.client.auth === 'local' ? '' : `Signed in as ${data.username}. `}${Object.keys(FEATURES).length - views.hidden.length} of ${Object.keys(FEATURES).length} features in use.`} />
+	{#if finding || !phone.current}<div class="search se-find page-wide" role="search">
 		<label class="vh" for="se-q">Find a setting</label>
 		<input id="se-q" type="search" placeholder="Find a setting" bind:value={q} autocomplete="off" />
 		{#if q}<button type="button" class="quiet glyph search-clear focus-inset" aria-label="Clear search" onclick={() => ((q = ''), document.getElementById('se-q')?.focus())}>×</button>{/if}
 		{#if searching}<p class="result-line meta" role="status">{found} {found === 1 ? 'setting' : 'settings'}</p>{/if}
-	</div>
+	</div>{/if}
 {/if}
 <!-- Outside the branches above, so it stays where it was when a step's link opens a group as a page of its own on a phone. -->
 {#if hintNow(seenHints(), ['settings-tour'])}<div class="page-wide se-tour"><Tour id="settings-tour" when={!searching} /></div>{/if}
@@ -313,6 +333,13 @@
 		{:else if group}
 			{@render groupLines(group.title, group.lines, wide.current)}
 		{:else}
+			{#if phone.current}
+				<nav class="card se-groups se-pages" aria-label="More pages">
+					<button type="button" class="se-group" aria-haspopup="dialog" onclick={openFocus}><span class="se-group-name">Focus timer</span></button>
+					{#each pages as p (p.href)}<a class="se-group" href={p.href}><span class="se-group-name">{p.label}</span></a>{/each}
+				</nav>
+				<GroupHeading title="Settings" />
+			{/if}
 			<!-- A phone: the groups, each with what it is set to. -->
 			<nav class="card se-groups" aria-label="Settings groups">
 				{#each groups as g (g.id)}

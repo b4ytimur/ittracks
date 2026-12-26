@@ -1,5 +1,5 @@
 /* Chip: two shapes for two jobs. A choice you can press (.toggle), which sits in a track, and a square tag that only
-   states a fact (.tag). Owns .chips, .toggle, .tags, .tag, .tag.strong, .tag.pending, .tag.count.
+   states a fact (.tag). Owns .chips, .page-pair, .toggle, .tags, .tag, .tag.strong, .tag.pending, .tag.count.
    Both use the chip type style (0.8rem / 1rem); weight is set here so a tag inside a 700 heading stays 400.
    A press that does something (insert a field, add a preset, take a word off) is a button, not a toggle (Button).
    Segmented is this track with radios in it: there is one choice look in the app. */
@@ -42,7 +42,7 @@
 @media (hover: hover) {
 	.toggle:where(:not(:disabled, [aria-disabled='true'], :has(> input:disabled))):hover { color: var(--ink); border-color: var(--line); }
 }
-.toggle:is(.on, [aria-pressed='true'], :has(> input:checked)) {
+.toggle:is(.on, [aria-pressed='true'], [aria-current='page'], :has(> input:checked)) {
 	color: var(--ink); font-weight: 600;
 	background: var(--surface-lifted); border-color: var(--line); box-shadow: var(--shadow-tile);
 }
@@ -53,6 +53,11 @@
 .toggle:is(:disabled, [aria-disabled='true'], :has(> input:disabled), [inert], [inert] *):is(.on, [aria-pressed='true'], :has(> input:checked)) { box-shadow: none; }
 /* Choice: the radio is visually hidden, so the toggle draws its focus ring. */
 .toggle:has(> input:focus-visible) { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-width); }
+
+/* ---------- Two pages under one tab on a phone (PagePair): the track as wide as the page, its choices links for a thumb ---------- */
+/* <nav class="chips page-pair" aria-label="Pages here"> <a class="toggle" href="/habits" aria-current="page"><span data-reserve="Habits">Habits</span></a> … </nav> */
+.page-pair.chips { display: flex; flex-wrap: nowrap; inline-size: 100%; margin-block: var(--space-inline) var(--space-group); }
+.page-pair > .toggle { flex: 1 1 0; min-width: 0; min-height: var(--target-touch); font-size: var(--font-size-label); line-height: 1.25rem; }
 
 /* ---------- A toggle on its own (Select in a title line, Notes only): its own track of one ---------- */
 /* Out of a .chips it carries the track itself: sunken, its line edge, the control's radius, a track's 32px. On, it is

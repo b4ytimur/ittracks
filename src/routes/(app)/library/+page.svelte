@@ -2,10 +2,11 @@
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { wideQuery } from '#lib/wide.ts';
+	import { readPhone, wideQuery } from '#lib/wide.ts';
 	import ViewSentence from '#lib/ViewSentence.svelte';
 	import { libraryWords, sentence } from '#lib/view-words.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
+	import PagePair from '#lib/ui/PagePair.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
 	import { backToMore, focusBox, keepFocus, pressedRow } from '#lib/ui/row-more.ts';
@@ -134,6 +135,7 @@
 	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
 	// svelte-ignore state_referenced_locally
 	const wide = wideQuery(data.wide);
+	const phone = readPhone();
 	const sideSays = $derived([data.areas.length ? 'Areas' : '', 'Collections', data.tags.length ? 'Tags' : ''].filter(Boolean).join(', '));
 
 	/** Select mode: tick Tasks, then change them together from the band. */
@@ -230,7 +232,7 @@
 
 <TitleLine
 	title="Library"
-	hint="{shown.length} {shown.length === 1 ? 'Task' : 'Tasks'}"
+	hint={phone.current ? undefined : `${shown.length} ${shown.length === 1 ? 'Task' : 'Tasks'}`}
 	add={{ label: 'New task', href: `/library/new${oneArea ? `?area=${oneArea}` : view.collection ? `?collection=${view.collection}` : ''}` }}
 	more={[
 		{ label: view.archived ? 'Hide archived' : 'Show archived', onselect: () => setView({ ...view, archived: !view.archived }, view.archived ? 'Without archived' : 'With archived') },
@@ -240,6 +242,7 @@
 	]}
 	state={{ label: 'Select', pressed: selecting, onchange: (on) => (selecting = on), hint: 'Tick Tasks to change them together.' }}
 />
+<PagePair at="/library" />
 
 <div class="search page-wide" role="search">
 	<label class="vh" for="li-q">Search Tasks and tags</label>

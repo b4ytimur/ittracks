@@ -11,6 +11,10 @@
 .se-group-name { font-weight: 600; }
 .se-group-says { color: var(--ink-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .se-group > .chev { color: var(--ink-muted); }
+/* On a phone this page is More: the pages without a tab stand over the groups, each one word tall for a thumb. The focus
+   timer among them is a button, drawn as the links beside it. */
+.se-pages > .se-group { min-block-size: calc(13 * var(--pitch)); }
+.se-pages > button.se-group { border-width: 0; border-radius: 0; background: none; justify-content: stretch; text-align: start; }
 .se-sec > .group-heading { margin-block: 0 var(--space-inline); }
 /* A group's lines, closed until one is opened where it stands (SE.1). The card is their container, so from 28rem a name
    stands beside its words; 10rem keeps each name on one line (Restore from a backup is the longest). An open line's body starts

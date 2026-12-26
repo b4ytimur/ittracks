@@ -66,15 +66,20 @@
 </script>
 
 <script lang="ts">
-	// A button that opens a menu: arrow keys, Home, End, Esc; it opens upward where there is no room below.
+	// A button that opens a menu: arrow keys, Home, End, Esc; it opens upward where there is no room below. On a phone the
+	// same menu is a sheet from the bottom, each choice a row for a thumb (Sheet, sheet.css).
 	import { enhance } from '#lib/enhance.ts';
+	import { readPhone } from '#lib/wide.ts';
 	import { tick } from 'svelte';
+	import Sheet from './Sheet.svelte';
 
 	// `trigger` draws the button's face (a word of a sentence); without it the button is ⋯.
 	// `align` start hangs the menu from the trigger's start edge (a word in a sentence), end from its end (⋯ at a row's end).
 	let { label, menuLabel, items, class: klass = '', trigger, align = 'end' }: { label: string; menuLabel?: string; items: (Way | '-')[]; class?: string; trigger?: import('svelte').Snippet; align?: 'start' | 'end' } = $props();
 
 	const uid = $props.id();
+	const phone = readPhone();
+	let sheet = $state<Sheet>();
 	const formOf = (i: number) => `${uid}-f${i}`;
 	let open = $state(false);
 	let up = $state(false);
@@ -85,6 +90,10 @@
 	const all = () => [...(menu?.querySelectorAll<HTMLElement>('[role^=menuitem]') ?? [])];
 
 	async function show(last = false) {
+		if (sheet) {
+			sheet.show();
+			return all().at(last ? -1 : 0)?.focus();
+		}
 		open = true;
 		await tick();
 		const tall = menu?.scrollHeight ?? 0;
@@ -102,18 +111,20 @@
 		all().at(last ? -1 : 0)?.focus();
 	}
 	function close(refocus = true) {
+		// A sheet puts the focus back itself.
+		if (sheet) return sheet.close();
 		open = false;
 		if (refocus) more?.focus();
 	}
 	onFloor(
-		() => open,
+		() => open && !sheet,
 		(floor) => more && menu && ({ up, room } = menuFit(more.getBoundingClientRect(), menu.scrollHeight, floor))
 	);
 </script>
 
 <svelte:window
 	onpointerdown={(e) => {
-		if (open && !menu?.contains(e.target as Node) && !more?.contains(e.target as Node)) close(false);
+		if (open && !sheet && !menu?.contains(e.target as Node) && !more?.contains(e.target as Node)) close(false);
 	}}
 />
 
@@ -142,18 +153,27 @@
 		}
 	}}>{#if trigger}{@render trigger()}{:else}<span aria-hidden="true">⋯</span>{/if}</button
 >
-<div class="menu" class:start={align === 'start'} role="menu" tabindex="-1" aria-label={menuLabel ?? label} data-side={up ? 'up' : null} style:--menu-room="{room}px" style:--menu-nudge="{nudge}px" hidden={!open} bind:this={menu} onkeydown={(e) => menuKeys(e, all(), close)}>
+{#snippet rows()}
 	{#each items as w, i (i)}
 		{#if w === '-'}
 			<hr />
 		{:else if w.heading}
 			<div class="menu-head" aria-hidden="true">{w.label}</div>
 		{:else if w.href}
-			<a role="menuitem" tabindex="-1" href={w.href} download={w.download ? '' : undefined}><span class="menu-label">{w.label}</span></a>
+			<a role="menuitem" tabindex="-1" href={w.href} download={w.download ? '' : undefined} onclick={() => sheet?.close()}><span class="menu-label">{w.label}</span></a>
 		{:else}
 			<button type={w.action ? 'submit' : 'button'} class:menu-ghost={w.ghost} role={w.checked === undefined ? 'menuitem' : w.multi ? 'menuitemcheckbox' : 'menuitemradio'} aria-checked={w.checked} tabindex="-1" form={w.action ? formOf(i) : undefined} onclick={() => (close(), w.onselect?.())}
 				>{#if w.checked !== undefined || w.ghost}<span class="menu-check" aria-hidden="true">{w.ghost ? '+' : '✓'}</span>{/if}<span class="menu-label">{w.label}</span>{#if w.value}<span class="menu-note meta">{w.value}</span>{/if}</button
 			>
 		{/if}
 	{/each}
-</div>
+{/snippet}
+{#if phone.current}
+	<Sheet title={menuLabel ?? label} bind:this={sheet} bind:open>
+		<div class="ways" role="menu" tabindex="-1" aria-label={menuLabel ?? label} bind:this={menu} onkeydown={(e) => menuKeys(e, all(), close)}>{@render rows()}</div>
+	</Sheet>
+{:else}
+	<div class="menu" class:start={align === 'start'} role="menu" tabindex="-1" aria-label={menuLabel ?? label} data-side={up ? 'up' : null} style:--menu-room="{room}px" style:--menu-nudge="{nudge}px" hidden={!open} bind:this={menu} onkeydown={(e) => menuKeys(e, all(), close)}>
+		{@render rows()}
+	</div>
+{/if}

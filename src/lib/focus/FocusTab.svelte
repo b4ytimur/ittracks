@@ -11,7 +11,16 @@
 	import { aimWords, awayKind, focus, myKind, openFocus } from './focus.svelte';
 
 	type Face = { held: Held | null; away: Kind | null; now: number } | null;
-	let { initial = null, shown = false }: { initial?: Face; shown?: boolean } = $props();
+	let {
+		initial = null,
+		shown = false,
+		running = false
+	}: {
+		initial?: Face;
+		shown?: boolean;
+		/** Only while it runs, is paused or waits to start: a phone's title line, whose ⋯ opens it otherwise. */
+		running?: boolean;
+	} = $props();
 
 	const clock = $derived(focus.read ? focus.clock : (initial?.held?.clock ?? null));
 	const now = $derived(focus.read ? focus.now : (initial?.now ?? 0));
@@ -45,7 +54,7 @@
 	});
 </script>
 
-<button type="button" class="focus-tab" class:ready class:rest class:paused aria-label={spoken(label)} title={on || ready ? undefined : label} aria-haspopup="dialog" aria-expanded={focus.open} onclick={openFocus}>
+{#if on || ready || !running}<button type="button" class="focus-tab" class:ready class:rest class:paused aria-label={spoken(label)} title={on || ready ? undefined : label} aria-haspopup="dialog" aria-expanded={focus.open} onclick={openFocus}>
 	{#if on}
 		<span class="focus-ring" aria-hidden="true"
 			><svg viewBox="0 0 24 24"
@@ -61,4 +70,4 @@
 			><circle cx="8" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M8 6.5V9l1.75 1.25M6.5 2h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg
 		>
 	{/if}
-</button>
+</button>{/if}

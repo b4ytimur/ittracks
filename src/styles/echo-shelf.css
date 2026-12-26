@@ -18,6 +18,7 @@
              <nav class="tabbar" aria-label="Main">                ← not on link-only pages, which have no tabs
                <a class="tab label" href="/" data-reserve="Today" aria-current="page">Today</a> …
              </nav>
+             or, on a phone, <nav class="tabbar tabbar-large" aria-label="Main"> <a class="tab" href="/" aria-current="page"><svg 24px aria-hidden="true">…</svg>Today</a> … </nav>
            </div>
    In select mode SelectionBar's .selbar takes the place of .echo; the status <p> stays, so changes are still announced.
    .tucked: Band's scroll listener adds it on scroll down and drops it on scroll up, after 900ms at rest and on
@@ -34,7 +35,8 @@
    or on a link-only page the dock's bottom. Open menus re-place on it (MenuButton, EditableList's Move menu, BoardTabs).
    Band.svelte's TUCKED is the tuck rule's selector below, word for word: the floor asks it whether the band is tucked.
 
-   Three widths, measured on the six tabs (0.9rem, 600: 280px of labels in Inter) and kept in rem, so they follow the
+   A phone's four tabs (.tabbar-large, #lib/tabs.ts) share the dock's whole width, each a mark over its label, 60 tall.
+   Three widths of the pill with a tab for each page, measured on the six tabs (0.9rem, 600: 280px of labels in Inter) and kept in rem, so they follow the
    reader's text size; a system font a little wider than Inter spends some of the 16px inset, evenly:
      roomy pill from 30.5rem (488px)    12px inline padding on each tab, 4px gaps: a 454px pill inside the inset
      tight pill from 23.25rem (372px)   4px padding, no gap: a 338px pill (375 and 390px phones)
@@ -52,6 +54,7 @@ html:has(.dock) {
 	--dock-bottom: calc(var(--space-group) + env(safe-area-inset-bottom)); /* the dock over the bottom edge; 0 where the bar is flush */
 	--tabbar-height: 0px; /* until the layout's observer measures the dock: its inline style on <html> wins */
 	--tabs-height: 0px; /* the tab pill's (the flush bar's) height, from the same observer; 0 on a link-only page */
+	--tab-height: var(--target-touch); /* one tab's: 44, and 60 for a phone's large ones */
 	--peek-width: 4.5rem; /* the hidden band's tab: 72 by 28, as wide as Undo and its gaps, a target-min and a pitch tall */
 	--peek-height: 1.75rem;
 	--tabbar-clear: max(calc(var(--space-tabbar-clear) + var(--band-height) + var(--dock-gap) + var(--dock-bottom)), calc(var(--tabbar-height) + var(--dock-bottom) + var(--space-section)));
@@ -60,7 +63,8 @@ html:has(.dock) {
 
 /* Until the observer measures it (the first paint of a load, before the scripts run), the tab pill's height is its
    one row of tabs: a touch target, the pill's padding and its edges. A hidden band's tab stands on it from the start. */
-html:has(.dock > .tabbar) { --tabs-height: calc(var(--target-touch) + 2 * var(--space-tight) + 2px); }
+html:has(.dock > .tabbar) { --tabs-height: calc(var(--tab-height) + 2 * var(--space-tight) + 2px); }
+html:has(.dock > .tabbar-large) { --tab-height: calc(15 * var(--pitch)); }
 
 /* Hidden, the band reserves no line of its own: only the tab over the tab pill, so the page's end can scroll lower. */
 html:has(.dock > .band.folded) {
@@ -101,8 +105,13 @@ html:has(.dock > .band.folded) {
 }
 /* The tabs are Tab (a.tab.label), which owns their look: 44px at every pointer, the current tab's 2px bar on the
    top edge, the pill facing the page. */
-.tabbar > .tab { flex: none; min-height: var(--target-touch); padding-inline: var(--dock-gap); }
+.tabbar > .tab { flex: none; min-height: var(--tab-height); padding-inline: var(--dock-gap); }
 .tabbar > .tab::before { inset-block: 0 auto; }
+/* On a phone: four tabs across the whole dock, each a quarter of it, its mark over its label. The current tab's 2px bar
+   stands on the pill's own top edge, the pill's padding over the tab. */
+.tabbar-large { align-self: stretch; gap: 0; }
+.tabbar-large > .tab { flex: 1 1 0; min-width: 0; row-gap: var(--space-tight); padding-inline: 0; font-size: var(--font-size-meta); line-height: 1rem; }
+.tabbar-large > .tab::before { inset-block-start: calc(-1 * var(--space-tight)); inset-inline: 22%; }
 
 /* The band's clip, an edge at a time: registered, so each one slides (a length) rather than jumping. */
 @property --band-clip-top { syntax: '<length-percentage>'; inherits: false; initial-value: 0px; }
@@ -240,19 +249,20 @@ html:has(.focus-screen) .dock > .tabbar { display: none; }
 /* Where the roomy pill would not fit inside the 16px inset: 4px on each tab and no gap. */
 @media (max-width: 30.49rem) {
 	.tabbar { gap: 0; }
-	.tabbar > .tab { padding-inline: var(--space-tight); }
+	.tabbar:not(.tabbar-large) > .tab { padding-inline: var(--space-tight); }
 }
 /* Where even that would not fit: today's flush bar, full width on the bottom edge, its top line and the safe area
    under the tabs, no radius, side edges or shadow; the tabs share the width and wrap rather than clip. The band pill
    still floats 3 pitches over its top line. A link-only page has no bar, so its band pill keeps the inset. */
 @media (max-width: 23.24rem) {
-	html:has(.dock > .tabbar) { --dock-bottom: 0px; --tabs-height: calc(var(--target-touch) + 1px + env(safe-area-inset-bottom)); }
+	html:has(.dock > .tabbar) { --dock-bottom: 0px; --tabs-height: calc(var(--tab-height) + 1px + env(safe-area-inset-bottom)); }
 	.dock { inset-inline: 0; }
 	.tabbar {
 		align-self: stretch; flex-wrap: wrap; padding: 0 0 env(safe-area-inset-bottom);
 		border-width: 1px 0 0; border-radius: 0; box-shadow: none;
 	}
-	.tabbar > .tab { flex: 1 1 auto; padding-inline: calc(var(--space-tight) / 2); }
+	.tabbar:not(.tabbar-large) > .tab { flex: 1 1 auto; padding-inline: calc(var(--space-tight) / 2); }
+	.tabbar-large > .tab::before { inset-block-start: 0; }
 }
 
 /* ---------- Touch: the band is 44px, so Undo, Retry and the count get 44px hit areas ---------- */

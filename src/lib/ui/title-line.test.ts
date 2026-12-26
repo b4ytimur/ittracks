@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import TitleLine, { next, refocus } from './TitleLine.svelte';
 import { TIMER, type Timer } from '#lib/focus/focus.svelte.ts';
+import { PHONE_SCREEN } from '#lib/wide.ts';
 
 // A key pressed inside `within` (a part of next's selector: textarea, dialog, [popover]), or on the page.
 const key = (k: string, { prevented = false, within = '' } = {}) => ({
@@ -129,5 +130,42 @@ describe('TitleLine, a state entered from the hint line', () => {
 		expect(b.match(/primary/g)).toHaveLength(1);
 		expect(b).toMatch(/<span data-hint="use" inert[^>]*>Push day A · Saved<span class="hint-tools">/);
 		expect(b).toMatch(/<span data-hint="state" id="[^"]+">Changing Push day A, from now on\. Esc also leaves\.<\/span>/);
+	});
+});
+
+// On a phone: marks for a thumb, and no more of them than the page needs.
+describe('TitleLine on a phone', () => {
+	const html = (p: Record<string, unknown>) =>
+		render(TitleLine, {
+			props: { title: 'Habits', add: { label: 'New habit', href: '/habits/new' }, more: [{ label: 'Gallery', href: '/gallery' }], ...p },
+			context: new Map<unknown, unknown>([
+				[TIMER, () => ({ initial: null, shown: false })],
+				[PHONE_SCREEN, { current: true }]
+			])
+		}).body.replace(/<!--.*?-->/g, '');
+	const select = (pressed: boolean) => ({ label: 'Select', pressed, onchange: () => {}, hint: 'Tap a habit to tick it.' });
+
+	it('the add and the ⋯ are marks named in words; a page with a tab has no arrows, and a timer that isn’t running no button', () => {
+		const b = html({});
+		expect(b).toMatch(/<a class="icon-button" data-add="" href="\/habits\/new" aria-label="New habit"><svg/);
+		expect(b).toMatch(/<button type="button" class="icon-button" aria-label="More on Habits" aria-haspopup="menu"/);
+		expect(b).not.toContain('title-steps');
+		expect(b).not.toContain('focus-tab');
+	});
+	it('a page under another keeps its way back', () => {
+		expect(html({ back: { href: '/habits', label: 'Habits' } })).toMatch(/<nav class="title-steps"[^>]*><a class="title-step" href="\/habits" aria-label="Back to Habits"/);
+	});
+	it('the state is entered from the ⋯, with what it does, and its line waits for it', () => {
+		const b = html({ state: select(false) });
+		expect(b).not.toContain('aria-pressed');
+		expect(b).toMatch(/role="menuitem"[^>]*><span class="menu-label">Select<\/span><span class="menu-note meta">Tap a habit to tick it\.<\/span>/);
+		expect(b).not.toContain('hint-line');
+	});
+	it('while it is on, Done stands alone in the actions and the line says what a tap does', () => {
+		const b = html({ state: select(true) });
+		const id = b.match(/<span data-hint="state" id="([^"]+)">Tap a habit to tick it\.<\/span>/)?.[1];
+		expect(id).toBeTruthy();
+		expect(b).toContain(`<div class="title-actions" data-done=""><button type="button" class="primary" aria-describedby="${id}">Done</button></div>`);
+		expect(b).not.toContain('icon-button" aria-label="More on Habits"');
 	});
 });
