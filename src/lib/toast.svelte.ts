@@ -2,19 +2,21 @@
 // covers the end of a list. Quick actions happen at once and offer Undo, instead of asking first.
 import type { Snippet } from 'svelte';
 import { deserialize } from '$app/forms';
+import { ask } from './reachability';
 import { BAND_COOKIE, dropEntry, faceOf, keepable, oneStop, pushEntry, readKept, setHeld, type Entry, type Kept, type Replay, type Step } from './echo';
 
 let next = 1;
 
 /**
  * An entry, with what had focus when it was posted: its Undo goes with it, and focus goes back there (Band). `hush`: posted
- * while private habits were shown, so it may name one: never kept (not in this browser's storage, not in the cookie) and
- * gone from the band once they hide (hushBand).
+ * while private habits were shown, or while others were private, so it may name one: never kept (not in this browser's
+ * storage, not in the cookie) and gone from the band once they hide (hushBand).
  */
 export type Posted = Entry & { from?: Element | null; hush?: boolean };
 
-/** Private habits are shown on this sign-in (the app's layout says so): what the band says now is hushed. */
-export const privateNow = { shown: false };
+/** Private habits are shown on this sign-in (the app's layout says so): what the band says now is hushed. `set`: which habits
+ * are private, as a mark (Entry `under`). */
+export const privateNow: { shown: boolean; set?: string } = { shown: false };
 
 /**
  * `select` is what a page's select mode shows in the band instead. `note` is said without a line of its own. `hidden`:
@@ -101,7 +103,7 @@ const post = (e: Omit<Entry, 'id'>) => {
 	const doc = globalThis.document;
 	const replay = e.replay ?? (e.undo as Partial<Replayable> | undefined)?.replay;
 	const also = e.also && !e.also.replay && (e.also.run as Partial<Replayable>).replay ? { ...e.also, replay: (e.also.run as Replayable).replay } : e.also;
-	const entry: Posted = { id, ...e, also, replay, at: Date.now(), text: oneStop(e.text), from: doc?.activeElement === doc?.body ? null : doc.activeElement, ...(privateNow.shown ? { hush: true } : {}) };
+	const entry: Posted = { id, ...e, also, replay, at: Date.now(), text: oneStop(e.text), from: doc?.activeElement === doc?.body ? null : doc.activeElement, under: privateNow.set, ...(privateNow.shown ? { hush: true } : {}) };
 	set(pushEntry(band.entries, entry));
 	return id;
 };
@@ -110,9 +112,15 @@ const post = (e: Omit<Entry, 'id'>) => {
 export const showToast = (text: string, undo?: Entry['undo'], subject?: string, also?: Entry['also']) => post({ text, undo, subject, also });
 /** A save that failed, and how to send it again. */
 export const showError = (text: string, retry?: Entry['retry']) => post({ text, error: true, retry });
+/** Hushed as privateNow has it: an entry from while other habits were private too, and none left while they are hidden. */
+const hushed = (entries: Posted[]) =>
+	entries.map((e) => (e.hush || e.under === privateNow.set ? e : { ...e, hush: true })).filter((e) => !e.hush || privateNow.shown);
+/** Private habits hid again, or others are private now: what the band said that may name one goes, or goes once they hide. */
+export function hushBand() {
+	const next = hushed(band.entries);
+	if (next.length !== band.entries.length || next.some((e, i) => e.hush !== band.entries[i].hush)) set(next);
+}
 /** What these are about was taken back elsewhere, such as on its row. */
-/** Private habits hid again: what the band said while they showed goes too. */
-export const hushBand = () => band.entries.some((e) => e.hush) && set(kept());
 export const dismissAbout = (subject: string) => set(band.entries.filter((e) => e.subject !== subject));
 export const dismiss = (id: number) => set(dropEntry(band.entries, id));
 /** The row shows its own way back for now, so the band doesn't. */
@@ -140,12 +148,13 @@ export function keepBand(account: string) {
 		text: k.text,
 		at: k.at,
 		subject: k.subject,
+		under: k.under,
 		replay: k.replay,
 		undo: replayUndo(k.replay),
 		...(k.also ? { also: { label: k.also.label, run: replayUndo(k.also.replay), replay: k.also.replay } } : {}),
 		from: null
 	}));
-	set([...band.entries, ...back].slice(0, 10));
+	set(hushed([...band.entries, ...back]).slice(0, 10));
 	try {
 		band.hidden = Number(localStorage.getItem(`${key}:hidden`)) || 0;
 	} catch {
@@ -158,7 +167,7 @@ export function keepBand(account: string) {
 /** Send one step: whether it worked, or a sentence that says why not. */
 async function send(step: Step): Promise<boolean | string> {
 	if ('action' in step) return (await runAction(step.action, step.fields)).ok;
-	const r = await fetch(step.api, { method: step.method ?? 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(step.body) }).catch(() => null);
+	const r = await ask(step.api, { method: step.method ?? 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(step.body) }).catch(() => null);
 	if (r?.ok) return true;
 	return (r && step.says?.[r.status]) || false;
 }
@@ -194,7 +203,7 @@ export const undoSteps = (...undos: Replayable[]) => replayUndo(undos.flatMap((u
 export async function postAction(action: string, fields: Record<string, string>) {
 	const body = new FormData();
 	for (const [k, v] of Object.entries(fields)) body.set(k, v);
-	return fetch(action, { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
+	return ask(action, { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
 }
 
 /** Post a form action from code and say whether it worked, with what it returned. Offline counts as not. */

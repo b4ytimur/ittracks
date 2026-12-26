@@ -2,7 +2,7 @@
 // one always light or always dark, is a <style> the root layout writes into the head, so the page is painted in it from
 // its first frame. Its rules are :root:root, so they hold over tokens.css's own wherever the browser puts that, and the
 // device's forced colours, More contrast and Reduced transparency take the ground away after them as tokens.css does.
-import { coloursOf, CORNERS, DOTS, GRID, GROUND, groundOf, rgba, toneOf, type Colours, type Ground, type Mode, type Scheme, type ThemeDef } from './model.ts';
+import { coloursOf, CORNERS, DOTS, GRID, GROUND, groundOf, MODES, rgba, toneOf, type Colours, type Ground, type Mode, type Scheme, type ThemeDef } from './model.ts';
 import { STONE } from './presets.ts';
 
 /** tokens.css's shadows, each with its colour taken out (a theme gives it: shadow): soft as light's, deep as dark's. */
@@ -114,6 +114,13 @@ export function themeCss(look: { id: string; scheme: Scheme; def: ThemeDef }): s
 			? block(':root:root', of('light')) + `@media (prefers-color-scheme: dark){${block(':root:root', of('dark'))}}`
 			: block(':root:root', { ...of(look.scheme), 'font-palette': look.scheme === 'dark' ? '--pixels-dark' : 'normal' });
 	return css + PREFERENCES;
+}
+
+/** What the bar over the page takes (theme-color: a phone's status bar, a browser's own): the page's colour, so it reads as
+ * one with it, in each mode the page can be in. */
+export function barsOf(look: { scheme: Scheme; def: ThemeDef }): { colour: string; media?: string }[] {
+	if (look.scheme !== 'device') return [{ colour: coloursOf(look.def, look.scheme).page }];
+	return MODES.map((mode) => ({ colour: coloursOf(look.def, mode).page, media: `(prefers-color-scheme: ${mode})` }));
 }
 
 /** tokens.css's tokens made of other colours. On :root they are worked out there, so an element painted in another

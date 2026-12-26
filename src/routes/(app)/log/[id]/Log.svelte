@@ -24,7 +24,8 @@
 	import { units } from '#lib/units-here.ts';
 	import { effectiveUnit } from '#lib/units.ts';
 	import { readerFor } from '#lib/time-text.ts';
-	import { enqueue, isOffline, outbox, save, sendAhead } from '#lib/outbox.svelte.ts';
+	import { enqueue, outbox, save, sendAhead } from '#lib/outbox.svelte.ts';
+	import { trip } from '#lib/queueable.ts';
 	import { waitingSwaps } from '#lib/queue.ts';
 	import { keptAs as keptUndo, postAction, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { inSentence } from '#lib/echo.ts';
@@ -1887,7 +1888,7 @@
 		action="?/save"
 		class="lg-form"
 		bind:this={finishForm}
-		use:enhance={async ({ cancel }) => {
+		use:enhance={async ({ cancel, controller }) => {
 			problem = '';
 			// A box holding text that can't be read ("1o", "-3") holds no number: Finish waits until it is fixed or cleared.
 			const unread = document.querySelector<HTMLInputElement>('input.num[aria-invalid="true"]');
@@ -1908,22 +1909,20 @@
 			endRest();
 			dropAutosave();
 			// Offline, or behind what still waits from offline (a swap): it waits too, so it comes after.
-			if (!reachable() || !(await sendAhead(saveUrl(), []))) {
-				cancel();
-				enqueue(saveUrl(), [['payload', payload(true, true)]], data.habitName);
+			const fields: [string, string][] = [['payload', payload(true, true)]];
+			const later = () => {
 				clearDraft();
 				showToast(`Logged ${data.habitName}. It will sync when you're back online.`);
 				goto(data.back);
-				return;
+			};
+			if (!reachable() || !(await sendAhead(saveUrl(), []))) {
+				cancel();
+				enqueue(saveUrl(), fields, data.habitName);
+				return later();
 			}
+			const sent = trip({ url: saveUrl(), fields, label: data.habitName }, controller, later);
 			return async ({ result, update }) => {
-				if (result.type === 'error' && isOffline(result.error)) {
-					enqueue(saveUrl(), [['payload', payload(true, true)]], data.habitName);
-					clearDraft();
-					showToast(`Logged ${data.habitName}. It will sync when you're back online.`);
-					goto(data.back);
-					return;
-				}
+				if (!sent.answered(result)) return;
 				if (result.type === 'failure' && result.data?.stale) return changedElsewhere(result.data.stale, 'finish');
 				if (result.type === 'redirect' || result.type === 'success') {
 					clearDraft();

@@ -18,6 +18,7 @@ import {
 	makePasscode,
 	passcodeProblem,
 	privacyOf,
+	privateSet,
 	readShown,
 	resetPasscode,
 	showPrivate,
@@ -191,6 +192,17 @@ describe('a page while they are locked', () => {
 		if (!shown.ok) throw new Error('not shown');
 		expect(planOf(locals(shown.token))).toBeNull();
 		hidePrivate(shown.token);
+	});
+});
+
+describe('the mark of which habits are private', () => {
+	it('is the same whatever order they come in, and another once one more is', () => {
+		const of = (...ids: string[]) => privateSet({ passcode: true, all: new Set(ids) });
+		expect(of('a', 'b')).toBe(of('b', 'a'));
+		expect(of('a', 'b')).not.toBe(of('a'));
+	});
+	it('is none while nothing hides them', () => {
+		expect(privateSet({ passcode: false, all: new Set(['a']) })).toBeUndefined();
 	});
 });
 
