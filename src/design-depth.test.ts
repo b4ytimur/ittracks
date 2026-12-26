@@ -716,6 +716,7 @@ const FLOAT_FILES = [
 	'tokens.css',
 	'styles/list-row.css',
 	'styles/nested-row.css',
+	'styles/day-list.css',
 	'styles/days.css',
 	'styles/page-frame.css',
 	'styles/echo-shelf.css',

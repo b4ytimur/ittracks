@@ -12,7 +12,7 @@
 </script>
 
 {#if pages.length}
-	<nav class="chips page-pair" aria-label="Pages here">
+	<nav class="chips even page-pair" aria-label="Pages here">
 		{#each pages as p (p.href)}<a class="toggle" href={p.href} aria-current={p.href === at ? 'page' : undefined}><span data-reserve={p.label}>{p.label}</span></a>{/each}
 	</nav>
 {/if}

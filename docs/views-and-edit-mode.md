@@ -54,7 +54,7 @@ A page has at most one other state, a pressed button in the title line: **Select
 
 ### Today
 
-Today has no Edit: everything changes where it stands, and each change says so in the line above the tabs, with **Undo**.
+Today has no Edit: everything changes where it stands, and each change says so in the line above the tabs, with **Undo**. On a phone Today is one quiet list, and its view is in the **⋯**: see [On a phone](phone.md#today).
 
 The sentence at the top of Today is its view: what it shows (everything, what fits now, only what to build, only what to build that fits now, only breaking, only what is done), how it is sorted or grouped, how rows look, the number on a row (streaks, consistency, this week's count, times done, the last value or none) and where done habits go. Press a word to change it.
 

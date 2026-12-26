@@ -312,6 +312,24 @@ export function todayWords(s: ViewState, c: TodayCtx): Word[] {
 	return [whatWord(s, c), byWord(s, c), ...(grouped(s) ? [orderWord(s, c)] : []), rows, ...(s.rows === 'names' ? [] : [num]), done].map((w) => ({ ...w, options: w.options.map(noted) }));
 }
 
+/** Today's sentence on a phone: what the view shows and in which order. How rows look there is the phone's own (onPhone). */
+export function phoneWords(s: ViewState, c: TodayCtx): Word[] {
+	const now = orderOf(s);
+	const order: Word = {
+		key: 'order',
+		what: 'Its order',
+		value: now,
+		shown: BY[now].label + breakingSaid(s, c),
+		after: '.',
+		options: [...(Object.keys(ORDERS) as Order[]).map((k) => opt(k, BY[k].label, `is now ${BY[k].label}`)), ...breakingItem(s, c)],
+		pick: (v) => (v === 'breaking:first' ? { ...s, first: !s.first } : { ...s, sort: ORDERS[v as Order] })
+	};
+	return [whatWord(s, c), order].map((w) => ({ ...w, options: w.options.map(noted) }));
+}
+/** A phone's two questions about its rows: how they are grouped (in one list they keep the view's order), and which number each says. */
+export const phoneOrder = (s: ViewState) => cap(BY[orderOf(s)].label);
+export const phoneNumber = (s: ViewState) => `${cap(NUMS[s.num] || NUMS.streak)} on each row`;
+
 /** The shown words of a sentence, as one line of text ("everything, by time, short rows with streaks, done at the end."). */
 export const sentence = (words: Word[]) =>
 	words

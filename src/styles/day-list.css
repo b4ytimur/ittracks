@@ -1,0 +1,95 @@
+/* DayList: a phone's lists. Rows stand in one card, a line between two, not a card each; a row is its name, one line under
+   it and one circle that logs it, and a tap anywhere else on it opens its sheet. What isn't for now is folded into lines of
+   one more card. Owns .day-list, .log-circle with its .log-disc and .log-ring, .fold-lines with .fold-part, .fold-line,
+   .fold-name and .fold-body.
+   Markup: <div class="card day-list"><ul class="elist" aria-label="Today"> … EditableList's rows (list-row.css), each
+             <li data-key="…" class="[done] [just-done]"><div class="card"><div class="slot"></div>
+               <div class="content"><button type="button" class="name" aria-haspopup="dialog">Spanish</button>
+                 <p class="meta-line">20 min · 07:30</p></div>
+               <div class="verb"><button class="log-circle log-act" aria-label="Done: Spanish"><span class="log-disc" aria-hidden="true">…</span></button></div>
+             </div></li> … </ul></div>
+           <div class="card fold-lines"><section class="fold-part"><h2><button class="fold-line" aria-expanded="false">
+             <span class="chev" aria-hidden="true">›</span><span class="fold-name">To-dos</span><span class="meta num">2</span></button></h2>
+             [<div class="fold-body">a .day-list, or what the list is</div>]</section> … </div> */
+
+/* ---------- One card for the rows ---------- */
+.card.day-list { padding: 0; }
+.day-list .elist { --gap: 0px; }
+/* 64 tall: 8 + 24 + 20 + 8 and the air a row of one line gets; a longer name or line grows it. */
+.day-list .elist > li > .card {
+	--indent-x: calc(var(--space-group) + (var(--depth, 1) - 1) * var(--space-indent));
+	position: relative; align-items: stretch; min-height: calc(16 * var(--pitch));
+	padding: 0; padding-inline-start: var(--indent-x);
+	border: 0; border-radius: 0; background: none; --elev: 0 0 transparent;
+}
+.day-list .elist > li:not(:first-child) > .card, .day-list .shelf > .elist > li > .card { border-block-start: 1px solid var(--line); }
+.day-list .elist > li > .card > .slot { display: none; }
+.day-list .elist > li > .card > .content { align-content: center; padding-block: var(--space-inline); margin-inline-end: 0; }
+.day-list .elist > li > .card > .verb { align-self: stretch; align-items: stretch; }
+/* A verb that is words (Change, Start from this day) keeps the row's end. */
+.day-list .elist > li > .card > .verb:not(:has(> .log-circle)) { align-items: center; padding-inline-end: var(--space-group); }
+/* What hangs under a row: a form it opened, a note, what went wrong. */
+.day-list .elist > li > .card > .lines { padding: 0 var(--space-group) var(--space-inline) 0; }
+/* The name is the way in, and its box is the whole row; the circle stands over it. */
+.day-list .content > button.name { min-height: 0; padding: 0; border: 0; background: none; color: var(--ink); text-align: start; font-weight: 600; line-height: 1.5rem; }
+.day-list .content > button.name::after { content: ''; position: absolute; inset: 0; }
+.day-list .content > button.name:focus-visible { outline: none; }
+.day-list .content > button.name:focus-visible::after { outline: var(--focus-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
+.day-list .elist > li > .card > :is(.verb, .lines) { position: relative; z-index: 1; }
+.day-list .meta-line { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.day-list .meta-line > .warn { color: var(--warn); }
+.day-list .content > .tags { position: relative; }
+/* Logged: plain and muted, from the tap on. */
+.day-list .elist > li:is(.done, .skipped) > .card > .content > .name { color: var(--ink-muted); }
+/* A group's rows stand under it, one step in; the group is one of the list's rows, not a card of its own. */
+.day-list .elist > .holder { border: 0; border-radius: 0; --elev: 0 0 transparent; }
+.day-list .shelf { border-radius: 0; background: none; }
+.day-list .shelf > .elist { --depth: 2; --divider: transparent; }
+.day-list .shelf .card .name { font-weight: 400; }
+
+/* ---------- The circle ---------- */
+/* 36 across, in a box as tall as its row and 76 wide, so a thumb that misses it still logs. In large text the box goes
+   under the name and keeps 8 over and under the circle. */
+.log-circle, button.log-circle {
+	flex: none; display: inline-grid; align-content: center; justify-content: end; box-sizing: border-box;
+	min-inline-size: calc(19 * var(--pitch)); min-block-size: calc(13 * var(--pitch)); padding: 0 var(--space-group) 0 var(--space-inline);
+	border: 0; border-radius: var(--radius-control); background: none; color: var(--ink); text-decoration: none;
+}
+button.log-circle::before, a.log-circle::before { content: none; }
+.log-circle:focus-visible { outline: none; }
+.log-circle:focus-visible > .log-disc { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-width); }
+.log-disc {
+	position: relative; display: grid; place-items: center; box-sizing: border-box;
+	inline-size: calc(9 * var(--pitch)); block-size: calc(9 * var(--pitch));
+	border: 1.5px solid var(--line-control); border-radius: 50%; color: var(--ink-muted);
+}
+.log-disc.full { background: var(--good); border-color: var(--line-good); color: var(--on-good); }
+.log-disc > .mark { display: block; }
+.log-ring { position: absolute; inset: -1.5px; rotate: -90deg; stroke: var(--good); }
+/* A word: what one tap can't finish. A small button of its own. */
+.log-disc.word { inline-size: auto; min-inline-size: calc(13 * var(--pitch)); padding-inline: var(--space-inline); border-width: 1px; border-radius: var(--radius-control); color: var(--ink); font-size: var(--font-size-label); line-height: 1.25rem; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) {
+	.elist > li.just-done .log-disc > .mark { animation: row-pop var(--duration-pop) var(--ease-settle); }
+}
+
+/* ---------- The folded lists: one card, a line each ---------- */
+.card.fold-lines { --elev: var(--shadow-float-low); padding: 0; }
+.fold-part + .fold-part { border-block-start: 1px solid var(--line); }
+.fold-part > h2 { margin: 0; font: inherit; }
+button.fold-line {
+	display: flex; align-items: center; justify-content: flex-start; gap: var(--space-inline); inline-size: 100%; min-block-size: calc(13 * var(--pitch)); padding: 0 var(--space-group);
+	border: 0; border-radius: var(--radius-card); background: none; color: var(--ink); font-weight: 400; text-align: start; cursor: pointer;
+}
+.fold-line:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
+.fold-line > .chev { flex: none; }
+.fold-line > .fold-name { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.fold-line > .meta { color: var(--ink-muted); }
+.fold-body { border-block-start: 1px solid var(--line); }
+/* In it a list is only its rows: the card is the lines'. */
+.fold-body .day-list.card, .fold-body .day-list { border: 0; border-radius: 0; background: none; --elev: 0 0 transparent; }
+
+@media (forced-colors: active) {
+	.log-disc { border-color: ButtonText; }
+	.log-disc.full { border-width: 4px; }
+	.log-ring { stroke: Highlight; }
+}

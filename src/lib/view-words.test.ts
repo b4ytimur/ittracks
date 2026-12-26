@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { habitsInMyOrder, habitsWords, historyWords, inMyOrder, libraryWords, ownNumber, sentence, todayWords, type TodayCtx } from './view-words';
+import { habitsInMyOrder, habitsWords, historyWords, inMyOrder, libraryWords, ownNumber, phoneNumber, phoneOrder, phoneWords, sentence, todayWords, type TodayCtx } from './view-words';
 import { viewState } from './views';
 
 const ctx: TodayCtx = { areas: [{ id: 'a1', name: 'Fitness' }, { id: 'a2', name: 'Focus' }], identities: ['I am a non-smoker.'], parts: true, breaking: true };
@@ -117,6 +117,23 @@ describe("Today's sentence (TS.1)", () => {
 	});
 	it('nothing to break, no Breaking item', () => {
 		expect(word({}, 'by', { ...ctx, breaking: false }).options.map((o) => o.value)).not.toContain('breaking:first');
+	});
+});
+
+describe("Today's sentence on a phone", () => {
+	const said = (o: object) => phoneWords(viewState.parse(o), ctx);
+	it('says what is shown and in which order, and nothing of how rows look', () => {
+		expect(sentence(said({ group: 'area', rows: 'full', done: 'collapse' }))).toBe('everything, by time.');
+		expect(sentence(said({ areas: ['a1'], sort: 'manual', first: true }))).toBe('everything in Fitness, in my order, breaking first.');
+	});
+	it('a pick changes the order and leaves the grouping a wider screen has', () => {
+		const order = said({ group: 'area' }).find((w) => w.key === 'order')!;
+		expect(order.pick('mine')).toMatchObject({ sort: 'manual', group: 'area' });
+		expect(order.pick('breaking:first')).toMatchObject({ first: true });
+	});
+	it("names the two answers after the view's own order and number", () => {
+		expect(phoneOrder(viewState.parse({}))).toBe('By time');
+		expect(phoneNumber(viewState.parse({}))).toBe('Streaks on each row');
 	});
 });
 

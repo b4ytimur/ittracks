@@ -122,6 +122,12 @@ export function progressText(p: Progress): string {
 	return `${fmt(p.value)} of ${p.less ? 'at most ' : ''}${fmt(p.target)}${p.unit ? ` ${p.unit}` : ''}`;
 }
 
+/** As much as a short row says: the target alone while nothing is logged ("20 min"), then how far it is ("3 of 8 glasses"). */
+export function amountText(p: Progress): string {
+	if (p.kind === 'steps' || p.value) return progressText(p);
+	return `${p.less ? 'at most ' : ''}${fmt(p.target)}${p.unit ? ` ${p.unit}` : ''}`;
+}
+
 /** A value meets its target: at least it, or at most it where less is better. */
 export const meets = (value: number, target: number, less: boolean) => (less ? value <= target : value >= target);
 
