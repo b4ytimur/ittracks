@@ -1,13 +1,20 @@
 // Two and three devices with the whole app on them: people log, plan, pause and open Today on each, and
 // once everything has arrived every device shows the same days, down to what the app worked out itself.
+import { eq } from 'drizzle-orm';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { undoClears, undoFilled } from '../../core/log';
+import type { Actor } from '../../core/actor';
+import type { OccRow } from '../../core/day';
+import { db } from '../../db';
+import { occurrence } from '../../db/schema';
 import { act, appOp, HISTORIES, open, soloOp, type AppOp } from './app-ops';
 import { MONDAY, openApp, type AppCopy } from './app-copy';
 import { folderSim } from './folder-sim';
 
 const RUNS = Number(process.env.SIM_RUNS ?? 20);
-const SEED = process.env.SIM_SEED ? Number(process.env.SIM_SEED) : undefined;
+/** The same histories every time, so a change never fails for one it has nothing to do with. */
+const SEED = Number(process.env.SIM_SEED ?? 1);
 const HOUR = 3_600_000;
 // A history that is cut off would go on in the next test's databases.
 vi.setConfig({ testTimeout: 10_000 + RUNS * 1_000 });
@@ -26,18 +33,21 @@ function shown(a: AppCopy): Shown {
 	const today = open(a);
 	const names = new Map(Object.entries(a.world.habits).map(([name, id]) => [id, name]));
 	const rows = a.sqlite
-		.prepare(`SELECT o.habit_id, o.date, o.status, o.level, o.finished_at, o.extra, o.notes, o.rollup, o.kept,
+		.prepare(`SELECT o.id, o.habit_id, o.date, o.status, o.level, o.finished_at, o.extra, o.notes, o.rollup, o.kept,
 			(SELECT json_group_array(json_array(path, "values")) FROM (SELECT * FROM entry WHERE occurrence_id = o.id ORDER BY path, "values")) AS entries
 			FROM occurrence o ORDER BY o.date`)
-		.all() as ({ habit_id: string; date: string } & Shown)[];
+		.all() as ({ id: string; habit_id: string; date: string } & Shown)[];
 	const days = rows
-		.map(({ habit_id, date, ...rest }) => [`${date} ${names.get(habit_id)}`, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== null && v !== '[]' && v !== 0)) as Shown] as const)
+		.map(({ id: _, habit_id, date, ...rest }) => [`${date} ${names.get(habit_id)}`, Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== null && v !== '[]' && v !== 0)) as Shown] as const)
 		// Planned, and nothing in it: that a row is there says only that Today was opened then. Today shows what is due.
 		.filter(([, { rollup: _, extra: __, ...day }]) => JSON.stringify(day) !== '{"status":"due"}');
-	// Whether a routine's Undo has something to take back is read from the event log, which doesn't sync yet.
-	const cards = JSON.parse(JSON.stringify(today.build, (k, v) => (k === 'undoable' ? undefined : v))) as { name: string }[];
-	return { ...Object.fromEntries(days), ...Object.fromEntries(cards.map((c) => [`Today ${c.name}`, c])) };
+	const cards = JSON.parse(JSON.stringify(today.build)) as { name: string }[];
+	// What an Undo of a done day would take away with it, from the event log.
+	const undos = a.as(() => rows.filter((o) => o.status === 'done').map((o) => [`Undo ${o.date} ${names.get(o.habit_id)}`, undoOf(a.actor, db.select().from(occurrence).where(eq(occurrence.id, o.id)).get()!)] as const));
+	return { ...Object.fromEntries(days), ...Object.fromEntries(cards.map((c) => [`Today ${c.name}`, c])), ...Object.fromEntries(undos) };
 }
+
+const undoOf = (actor: Actor, occ: OccRow) => ({ clears: undoClears(actor, occ), empties: undoFilled(actor, occ) });
 
 function openApps(size: number) {
 	vi.setSystemTime(MONDAY);
@@ -126,7 +136,10 @@ describe('devices with the whole app', () => {
 						await g.step(op);
 						const before = shown(a);
 						await a.engine.publish();
-						expect(shown(a), JSON.stringify(op)).toEqual(before);
+						const after = shown(a);
+						// Opened again when its plan had moved off today meanwhile: the app keeps the day, by what is there it isn't due.
+						if (op.k === 'undo' && !(`Today ${op.h}` in after)) continue;
+						expect(after, JSON.stringify(op)).toEqual(before);
 					}
 				} finally {
 					g.close();

@@ -1,6 +1,7 @@
 // Database schema. Terms follow the vocabulary doc:
 // Habit > Variant > Slot > Task (from the Library) > Metric,
 // Schedule -> Occurrence -> Log -> Entry, and Slips for break habits.
+import { randomUUID } from 'node:crypto';
 import { sqliteTable, text, integer, real, primaryKey, index, uniqueIndex, type AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Level, StreakRule } from '../../engine/streak';
 import type { Limit } from '../../engine/limit';
@@ -738,9 +739,13 @@ export const event = sqliteTable(
 		/** app, key, link, mcp, reminder or import. */
 		source: text('source').notNull(),
 		tokenId: text('token_id'),
-		data: text('data', { mode: 'json' }).notNull().$type<Record<string, unknown>>()
+		data: text('data', { mode: 'json' }).notNull().$type<Record<string, unknown>>(),
+		/** What names it on every device: `seq` counts up on each. */
+		uid: text('uid').$defaultFn(() => randomUUID()),
+		/** When it was, among those of other devices (src/lib/sync/hlc.ts). Null until this device has sent it, and where nothing syncs. */
+		hlc: text('hlc')
 	},
-	(t) => [index('event_account_seq').on(t.accountId, t.seq)]
+	(t) => [index('event_account_seq').on(t.accountId, t.seq), uniqueIndex('event_account_uid').on(t.accountId, t.uid), index('event_habit_date').on(t.habitId, t.date)]
 );
 
 // ---------- Bulk editing ----------

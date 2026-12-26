@@ -105,7 +105,7 @@ export function openReplica(i: number, store: BlobStore, now = START, o: { schem
 		sqlite.prepare('UPDATE sim_clock SET ms = ?').run(ms);
 	};
 	capture.install();
-	begin(db, { device, group: GROUP });
+	begin(db, TABLES, { device, group: GROUP });
 	setClock(now);
 	const r: Replica = {
 		i,

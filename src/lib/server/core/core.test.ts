@@ -407,6 +407,19 @@ describe('export and import', () => {
 		expect(rows.filter((x) => x.away)).toEqual([{ name: h.name, away: [{ from: '2026-11-11', until: null }] }]);
 	});
 
+	it('gives the events of an older backup the ids an update gives them, and takes a clock from nobody', async () => {
+		const { exportJson, importReplace, olderEventId } = await import('./export');
+		const file = JSON.parse(JSON.stringify(exportJson(app)));
+		const events = file.tables.event as { at: string; seq: number; uid?: string; hlc?: string }[];
+		const [old, newer] = events;
+		delete old.uid;
+		newer.hlc = 'ffff';
+		const them = await createAccount('older-events', 'another long password');
+		importReplace(appActor(them), file);
+		const rows = db.select({ uid: event.uid, hlc: event.hlc }).from(event).where(eq(event.accountId, them)).orderBy(event.seq).all().slice(0, -1);
+		expect(rows).toEqual([olderEventId(old), ...events.slice(1).map((e) => e.uid)].map((uid) => ({ uid, hlc: null })));
+	});
+
 	it("reads an older backup's One-tap Done as the Done button", async () => {
 		const { exportJson, importReplace } = await import('./export');
 		const file = JSON.parse(JSON.stringify(exportJson(app)));

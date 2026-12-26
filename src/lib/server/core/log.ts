@@ -2,8 +2,8 @@
 // Today, the Day page, reminder buttons, quick-log links, keys and the MCP server all call
 // these, so the rules (one-tap targets, "Same as last time", required fields, the past-day
 // window) live in one place, and every change lands in the event log.
-import { randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { craving, entry, habit, metric, occurrence, slip, slot, task, variant } from '../db/schema';
 import { lastTimeOf, missingRequired, quickDone, reopen, sameAsLast, timeIn, userToday } from '../today';
@@ -112,7 +112,7 @@ function doneOne(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null): 
 	// Nothing logged yet: all the log holds after this came from this one tap, which Undo takes away.
 	const fresh = how !== 'mark' && !hasLog(occ.id);
 	// What one tap wrote into a log that had something already: the Undo takes away those, and keeps the rest.
-	const filled: string[] = [];
+	const filled: number[] = [];
 	if (how === 'mark') {
 		db.update(occurrence)
 			.set({ status: 'done', finishedAt: new Date(), level: level === 'target' ? null : level })
@@ -126,7 +126,7 @@ function doneOne(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null): 
 	if (r === 'done' && finishAs(occ.id, userToday(actor.accountId, actor.tz)) !== 'done') return 'done';
 	if (r === 'done') {
 		const now = db.select({ level: occurrence.level }).from(occurrence).where(eq(occurrence.id, occ.id)).get();
-		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: now?.level ?? null, how, fresh, ...(!fresh && filled.length ? { filled } : {}), ...via() } });
+		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: now?.level ?? null, how, fresh, ...(!fresh && filled.length ? { filled } : {}), ...(fresh || filled.length ? { log: fingerprint(occ.id) } : {}), ...via() } });
 	}
 	return r;
 }
@@ -141,16 +141,31 @@ export function undoClears(actor: Actor, occ: OccRow): boolean {
 	return e?.data.fresh === true;
 }
 
-/** The day's last change, when it was a Done of this log with nothing saved since. */
+/** What a log holds, in short: the same on every device that has the same log. */
+function fingerprint(occurrenceId: string): string {
+	const held = db
+		.select({ path: entry.path, order: entry.sortOrder, task: entry.taskId, values: sql<string>`${entry.values}` })
+		.from(entry)
+		.where(eq(entry.occurrenceId, occurrenceId))
+		.orderBy(asc(entry.path), asc(entry.sortOrder), asc(entry.taskId), asc(entry.values))
+		.all();
+	return createHash('sha256').update(JSON.stringify(held)).digest('hex').slice(0, 16);
+}
+
+/**
+ * The day's last change, when it was a Done of this log with nothing saved since. A log that isn't as that Done left it
+ * was changed by something the event log doesn't tell of here, such as another device: an Undo leaves what it holds.
+ */
 function lastDone(actor: Actor, occ: OccRow) {
 	const e = lastEventOn(actor.accountId, occ.habitId, occ.date, ['occurrence.done', 'log.saved', 'sets.logged', 'value.logged', 'occurrence.reopened', 'occurrence.restored']);
-	return e?.type === 'occurrence.done' && e.data.occurrenceId === occ.id ? e : null;
+	if (e?.type !== 'occurrence.done' || e.data.occurrenceId !== occ.id) return null;
+	return e.data.log === undefined || e.data.log === fingerprint(occ.id) ? e : null;
 }
 
 /** What one tap wrote into a started log, when that was the day's last change: an Undo takes away those. */
-export function undoFilled(actor: Actor, occ: OccRow): string[] {
+export function undoFilled(actor: Actor, occ: OccRow): number[] {
 	const f = lastDone(actor, occ)?.data.filled;
-	return Array.isArray(f) ? f.filter((x): x is string => typeof x === 'string') : [];
+	return Array.isArray(f) ? f.filter((x) => typeof x === 'number') : [];
 }
 
 /**

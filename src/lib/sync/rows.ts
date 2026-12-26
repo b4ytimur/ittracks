@@ -68,13 +68,15 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		const had = seen.get(ref);
 		if (had) return had;
 		const pk = pkOf(key);
+		const at = t.spec.clock;
+		const there = db.all<{ ins: Hlc | null }>(`SELECT ${at ? q(at) : 'NULL'} AS ins FROM ${q(t.name)} WHERE ${where(t)}`, args({ t, key }))[0];
 		const row: Row = {
 			t,
 			key,
 			pk,
 			ref,
-			live: db.all(`SELECT 1 FROM ${q(t.name)} WHERE ${where(t)}`, args({ t, key })).length > 0,
-			clocks: new Map(db.all<{ cell: string; hlc: Hlc }>('SELECT cell, hlc FROM sync_clock WHERE tbl = ? AND pk = ?', [t.name, pk]).map((c) => [c.cell, c.hlc])),
+			live: !!there,
+			clocks: new Map([...(there?.ins ? [[INS, there.ins] as const] : []), ...db.all<{ cell: string; hlc: Hlc }>('SELECT cell, hlc FROM sync_clock WHERE tbl = ? AND pk = ?', [t.name, pk]).map((c) => [c.cell, c.hlc] as const)]),
 			shadow: new Map(db.all<{ cell: string; value: string }>('SELECT cell, value FROM sync_shadow WHERE tbl = ? AND pk = ?', [t.name, pk]).map((c) => [c.cell, JSON.parse(c.value)])),
 			next: new Map()
 		};
@@ -114,6 +116,8 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 
 	function setClock(r: Row, cell: string, hlc: Hlc) {
 		r.clocks.set(cell, hlc);
+		// Kept on the row itself, where the app reads it. One that isn't there yet gets it as it comes (`enter`).
+		if (cell === INS && r.t.spec.clock) return void (r.live && db.run(`UPDATE ${q(r.t.name)} SET ${q(r.t.spec.clock)} = ? WHERE ${where(r.t)}`, [hlc, ...args(r)]));
 		db.run('INSERT INTO sync_clock (tbl, pk, cell, hlc) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET hlc = excluded.hlc', [r.t.name, r.pk, cell, hlc]);
 	}
 	/** An `ins` at `hlc`: clocks of cells it is later than are no longer needed. */
@@ -276,6 +280,7 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		touch(r, cellsOf(r.t, now));
 		const cols: Part = { ...r.t.spec.derived, ...r.t.spec.starts };
 		if (r.t.spec.account) cols.account_id = accountId;
+		if (r.t.spec.clock) cols[r.t.spec.clock] = r.clocks.get(INS)!;
 		for (const c of r.t.spec.ident ?? []) cols[c] = column(r, c);
 		r.t.spec.key.forEach((c, i) => (cols[c] = r.key[i]));
 		dropShadow(r);

@@ -165,12 +165,12 @@ CI fails on any unclassified table or column.
 
 ```ts
 type TableSpec =                                  // abridged: src/lib/sync/manifest.ts
-  | { sync: 'rows'; existence: 'delete-wins' | 'last-wins' | 'derived'; key: string[]; cells: string[];
+  | { sync: 'rows'; existence: 'delete-wins' | 'last-wins' | 'derived' | 'grow-only'; key: string[]; cells: string[];
       groups?: Record<string, string[]>;          // columns that compete as one, such as $schedule
       ident?: string[]; facts?: string[];         // derived rows: how to make one, and what a person did to it
       derived?: …; local?: Record<string, string>; parents?: { col: string; table: string; onDelete: 'cascade' | 'set null' }[] }
   | { sync: 'folded'; into: 'occurrence'; via: 'occurrence_id'; cell: '$entries'; … }
-  | { sync: 'local' | 'later'; why: string };
+  | { sync: 'local'; why: string };
 type SyncManifest = Record<string, TableSpec>;    // and SETTINGS, the same for the keys of settings.data
 ```
 
@@ -512,16 +512,17 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - The manifest for every table, column and setting. `manifest.test.ts` compares it with the migrated schema, so a migration that adds a column fails CI until it says how the column syncs.
 - Capture for every table that syncs, stamper, HLC, kernel, outbox, applied set and codec `none`. Applying 10,000 changes takes about 0.4 s.
 - Every table that syncs row by row, with Trash, Undo, archive instead of delete, and sets whose Task is gone. The operations on them are made from the manifest, so a table that joins it is in the harness with no code of its own.
-- The proof harness. Random histories on two or three devices with delays, reordering, cut and unreadable files, clocks up to a day wrong and crashes must end equal on every device, and equal on one that reads every file at the end (P1, P6, P7). A device may also send only what someone did there: a change nobody made fails the run. `SIM_RUNS=2000 npx vitest run src/lib/server/sync/sim` runs more of them, and `SIM_SEED` repeats one.
+- The proof harness. Random histories on two or three devices with delays, reordering, cut and unreadable files, clocks up to a day wrong and crashes must end equal on every device, and equal on one that reads every file at the end (P1, P6, P7). A device may also send only what someone did there: a change nobody made fails the run. `SIM_RUNS=2000 npx vitest run src/lib/server/sync/sim` runs more of them, and `SIM_SEED` others.
 - `npm run test:sync`, in CI: every server test of the app runs again with capture on and a second database that follows, and after each test the two must hold the same. This is capture checked against a diff, over whatever the app's own tests write (acceptance 3).
 - What a person said about a day apart from what the app judged. `status`, `finished_at` and `level` travel as one cell, `$did`, and only as a person set them: a Done, a skip, and that an Undo took them back. Writes that follow from other data (a missed day, a group's day, today's plan) go through functions marked with `worksOut` (`worked-out.ts`), and are never sent. A new function that judges or plans days has to be marked too; the replay above fails when it isn't.
 - The deriver (`days.ts`). After a change here or a merge it puts the days that may come out differently back to what people said, and settles them with the app's own rules (`today.ts`, `rollup.ts`). It goes back no further than the first day whose plan, pause or log differs, so on ten years of data a log takes 0.3 s and a vacation 0.2 s. A Done goes with the plan it was done against, so a target changed meanwhile elsewhere doesn't judge it again.
 - The days a habit was in the archive (`habit.away`). They count as a pause, so a device that hears later that a habit was archived takes back the misses it had counted since.
-- The same histories with the whole app on every device (`app.test.ts`): people log, skip, plan, move, pause and open Today, and in the end every device must show the same Today and the same days (P9). With one device, sync must change nothing at all.
+- The event log. Rows are only added (`existence: 'grow-only'`): while sync is on a delete does nothing, so a restored backup adds the events it has and takes none away. Each event has an id of its own (`uid`, which migration 0038 and the import of an older backup work out alike) and the clock it was sent with (`hlc`). What came last on a day goes by that clock, and by `seq` among events not sent yet. Undo looks at the log too: a one-tap Done keeps a fingerprint of the log it left, and an Undo that isn't told how the day was logged empties the log only while it still matches.
+- The same histories with the whole app on every device (`app.test.ts`): people log, skip, plan, move, pause and open Today, and in the end every device must show the same Today and the same days, with the same Undo (P9). With one device, sync must change nothing at all.
 
-**Still to build.** `event` (it needs a `uid` and an HLC), `later` in the manifest; the settings `homeTimeZone` and `remindOn`; the same ids on every device for the boards Stats starts with; forks, snapshots and status files; Export v2 and field-patch saves; the nightlies.
+**Still to build.** The settings `homeTimeZone` and `remindOn`; the same ids on every device for the boards Stats starts with; forks, snapshots and status files; Export v2 and field-patch saves; the nightlies.
 
-**Known differences.** Some of what the app does on one device depends on the order things happened in, or on whether Today was opened that day. With sync on, the data alone decides: a routine that ignores unlogged days has a day exactly where something in it was logged, and a log that falls short on a day that was paused later stays open rather than missed.
+**Known differences.** Some of what the app does on one device depends on the order things happened in, or on whether Today was opened that day. With sync on, the data alone decides: a routine that ignores unlogged days has a day exactly where something in it was logged, a log that falls short on a day that was paused later stays open rather than missed, and a day opened again by Undo goes when its plan has moved off it since.
 
 **Depends on** 2a; **Effort** 40–60 days, the least certain estimate.
 **Proves.** One engine is correct on its own and behind any store.

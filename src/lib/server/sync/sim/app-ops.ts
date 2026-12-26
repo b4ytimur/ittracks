@@ -193,12 +193,12 @@ export const appOp = (size: number): fc.Arbitrary<AppOp> => fc.tuple(fc.nat(size
  * there: a routine that ignores the days nobody logged has a day in the app only where Today was open then; a log that
  * falls short is a miss on a day that was paused later, and skipped on one paused before; a routine marked Done while
  * nothing in it was due (what follows it is archived) is open again once something in it is, and stays so when that
- * leaves.
+ * leaves; a routine that counts as skipped because all in it is keeps that day when its schedule moves off it.
  */
 export const soloOp = fc
 	.oneof(...acts, between[3])
 	.map((op) => ({ r: 0, ...op }) as AppOp)
-	.filter((op) => !(op.k === 'unlogged' && op.h === 'morning') && !((op.k === 'archive' || op.k === 'trash') && op.h === 'meditate') && !op.k.endsWith('pause'));
+	.filter((op) => !((op.k === 'unlogged' || op.k === 'schedule') && op.h === 'morning') && !((op.k === 'archive' || op.k === 'trash') && op.h === 'meditate') && !op.k.endsWith('pause'));
 
 /** Opening Today, as its page does. */
 export const open = (a: AppCopy) =>

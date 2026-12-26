@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LOCAL_SESSION_MS } from '#lib/host/protocol.ts';
 import { BootError, startServer, type Booted } from './boot';
+import { olderEventId } from './core/export';
 import { loadServerConfig, type ServerConfig } from './config-schema';
 import { setConfigForTests } from './config';
 import { setConnection } from './db';
@@ -298,4 +299,19 @@ it('an update counts a habit that is in the archive as there since its last day'
 		{ id: 'here', away: null },
 		{ id: 'old', away: '[{"from":"2026-12-01","until":null}]' }
 	]);
+});
+
+it('an update gives every event the id that an import of an older backup gives it', async () => {
+	const c = serverConfig();
+	databaseAt(journal.findIndex((e) => e.tag.endsWith('event_uid')) - 1, c.dbPath);
+	const at = Date.parse('2026-11-30T20:00:00.123Z');
+	const d = new Database(c.dbPath);
+	d.exec(`
+		insert into account (id, username, password_hash, created_at) values ('a1', 'me', 'x', 0);
+		insert into event (seq, account_id, at, type, source, data) values (4, 'a1', ${at}, 'note.saved', 'app', '{}'), (7, 'a1', ${at}, 'note.saved', 'app', '{}');
+	`);
+	d.close();
+	await boot(c);
+	await stop();
+	expect(rows(c.dbPath, 'select uid, hlc from event order by seq')).toEqual([4, 7].map((seq) => ({ uid: olderEventId({ at: new Date(at).toISOString(), seq }), hlc: null })));
 });

@@ -39,7 +39,7 @@ const isWhole = (s: Sqlite) => Object.keys(MANIFEST).every((t) => hasTable(s, t)
 function record(s: Sqlite, device: string) {
 	const db = syncDb(s);
 	createCapture(db, TABLES).install();
-	begin(db, { device: device.repeat(32), group: GROUP });
+	begin(db, TABLES, { device: device.repeat(32), group: GROUP });
 }
 function engineOf(s: Sqlite, device: string, accountId: string): Engine {
 	const db = syncDb(s);
