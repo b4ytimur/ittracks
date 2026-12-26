@@ -178,8 +178,8 @@ type SyncManifest = Record<string, TableSpec>;    // and SETTINGS, the same for 
 
 **Decision.**
 
-**Device id.** `sync_meta` stores a random 128-bit `deviceId` and the `installId` it was minted under; the shell config holds its own `installId`.
-- **Fork (rotate) before publishing** when the installIds differ (a copied DB), when the store shows this device's id ahead (a restored backup, a rollback or a clone), when a status under this device's id carries a session this DB never used, or after a corrected wrong date. The old id becomes a peer, so nothing that reached the store is lost; stamped rows keep their place and the old id's `remindOn` key is copied.
+**Device id.** `sync_meta` stores a random 128-bit `deviceId`.
+- **Fork (rotate) before stamping** when the store holds a file under this device's id that this database didn't write: it is a copy of one still in use, or an older one put back. The old id becomes a peer, so nothing that reached the store is lost. Changes stamped by then keep their clocks and their old id in them, so a copy that sends the same change says the same. An `installId` isn't needed for this: of two copies, the second one to publish sees the first one's file. (A corrected wrong date and the `remindOn` key of the old id come with 3a.)
 
 **Row ids.** Entities the user creates keep random UUIDv4. UUIDv5 (one constant ittracks namespace, the same for every account and group) is used **only for immutable natural keys:**
 - occurrence `habit_id|date`, plus `UNIQUE(habit_id, date)`;
@@ -382,7 +382,7 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 | `sync_meta`, `sync_ctl`, `sync_log`, `sync_clock`, `sync_shadow`, `sync_wait`, `sync_applied`, `sync_ready`, `sync_outbox`, `sync_device` | Ids, config and cursors; the capture flag; captured changes; register clocks; values that can't be in the app's tables now (deleted rows, orphans, waiting links and sets); the rows those wait for; applied files; stamped changes not yet sealed; sealed files not yet put; forget rows |
 | `$entries` (`tally` deferred) | An occurrence's entries register |
 | `group.json`, `devices/`, `changes/`, `snapshots/` | Folder files under `ittracks-sync/<groupId>/` |
-| Device id, install id, group id, fork | Replica; installation; group; rotating to a new device id |
+| Device id, group id, fork | Replica; group; rotating to a new device id |
 | HLC, register, tombstone (`_del`), applied set, forget row | Clock; (value, hlc, device) cell; existence register; files a replica has applied; the synced record behind Remove |
 | `fmt`, `schema`, `minReader`, expand-then-contract | Envelope version; journal index; oldest allowed reader; how breaking formats ship |
 | Derived; proof harness (`FolderSim`, P1–P9 and D) | Recomputable, never captured; the gate before sync ships |
@@ -518,9 +518,10 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - The deriver (`days.ts`). After a change here or a merge it puts the days that may come out differently back to what people said, and settles them with the app's own rules (`today.ts`, `rollup.ts`). It goes back no further than the first day whose plan, pause or log differs, so on ten years of data a log takes 0.3 s and a vacation 0.2 s. A Done goes with the plan it was done against, so a target changed meanwhile elsewhere doesn't judge it again.
 - The days a habit was in the archive (`habit.away`). They count as a pause, so a device that hears later that a habit was archived takes back the misses it had counted since.
 - The event log. Rows are only added (`existence: 'grow-only'`): while sync is on a delete does nothing, so a restored backup adds the events it has and takes none away. Each event has an id of its own (`uid`, which migration 0038 and the import of an older backup work out alike) and the clock it was sent with (`hlc`). What came last on a day goes by that clock, and by `seq` among events not sent yet. Undo looks at the log too: a one-tap Done keeps a fingerprint of the log it left, and an Undo that isn't told how the day was logged empties the log only while it still matches.
+- Copied databases. In the random histories a device's database is also copied to a second one, or an older copy is put back; each goes on under an id of its own and ends up with everything that was sent.
 - The same histories with the whole app on every device (`app.test.ts`): people log, skip, plan, move, pause and open Today, and in the end every device must show the same Today and the same days, with the same Undo (P9). With one device, sync must change nothing at all.
 
-**Still to build.** The settings `homeTimeZone` and `remindOn`; the same ids on every device for the boards Stats starts with; forks, snapshots and status files; Export v2 and field-patch saves; the nightlies.
+**Still to build.** The settings `homeTimeZone` and `remindOn`; the same ids on every device for the boards Stats starts with; snapshots and status files; Export v2 and field-patch saves; the nightlies.
 
 **Known differences.** Some of what the app does on one device depends on the order things happened in, or on whether Today was opened that day. With sync on, the data alone decides: a routine that ignores unlogged days has a day exactly where something in it was logged, a log that falls short on a day that was paused later stays open rather than missed, and a day opened again by Undo goes when its plan has moved off it since.
 

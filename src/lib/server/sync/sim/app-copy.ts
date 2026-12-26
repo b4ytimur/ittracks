@@ -143,7 +143,7 @@ export function openApp(i: number, store: BlobStore, file?: string): AppCopy {
 	const days = daysDeriver(ACCOUNT, () => userToday(ACCOUNT));
 	const derive: Deriver = { complete: (rows) => as(() => days.complete!(rows)), scope: (news) => as(() => days.scope(news)), run: (scopes) => as(() => days.run(scopes as Parameters<typeof days.run>[0])) };
 	const device = deviceId(i);
-	const engine = createEngine({ db, capture, tables: TABLES, log: createSyncLog({ store, codec: plainCodec, group: GROUP, device }), accountId: ACCOUNT, schema: 1, clock: Date.now, derive });
+	const engine = createEngine({ db, capture, tables: TABLES, log: createSyncLog({ store, codec: plainCodec, group: GROUP }), accountId: ACCOUNT, schema: 1, clock: Date.now, derive });
 	capture.install();
 	begin(db, TABLES, { device, group: GROUP });
 	return { i, world, sqlite, db, capture, engine, actor: appActor(ACCOUNT), said, as, today, setClock: (ms) => sqlite.prepare('UPDATE sim_clock SET ms = ?').run(ms), close: () => c.close() };

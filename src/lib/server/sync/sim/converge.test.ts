@@ -20,16 +20,18 @@ async function play(size: number, ops: Op[]) {
 	const group = openGroup(size);
 	const { devices, folder } = group;
 	const hands: Hands[] = devices.map(() => ({ deleted: null, made: 0 }));
-	/** By device, the tables its edits since the last time may speak of. */
+	/** By device, the tables its edits since the last time may speak of; and those in its backup. */
 	const speaks = devices.map(() => new Set<string>());
+	const spoke = devices.map(() => new Set<string>());
 	const check = (r: Replica) => {
 		const unasked = r.said.filter((c) => !speaks[r.i].has(c.table));
 		expect(unasked).toEqual([]);
 		r.said.length = 0;
 	};
 	try {
-		for (const op of ops) {
-			const r = devices[op.r];
+		for (const planned of ops) {
+			const op = { ...planned, r: planned.r % devices.length };
+			let r = devices[op.r];
 			for (const t of speaksOf(op, hands[op.r])) speaks[op.r].add(t);
 			if (op.k === 'publish' || op.k === 'pull') {
 				await r.engine[op.k]();
@@ -38,7 +40,18 @@ async function play(size: number, ops: Op[]) {
 				if (op.k === 'publish') speaks[op.r].clear();
 			}
 			else if (op.k === 'crash') await group.crash(r, op.during, op.at);
-			else if (op.k === 'deliver') folder.deliver(op.n, op.how);
+			else if (op.k === 'backUp') {
+				group.backUp(r);
+				spoke[op.r] = new Set(speaks[op.r]);
+			} else if (op.k === 'fromBackup') {
+				r = group.putBack(r);
+				speaks[op.r] = new Set(spoke[op.r]);
+			} else if (op.k === 'clone') {
+				if (devices.length > size) continue;
+				r = group.clone(r);
+				hands.push({ deleted: null, made: 0 });
+				for (const s of [speaks, spoke]) s.push(new Set(speaks[op.r]));
+			} else if (op.k === 'deliver') folder.deliver(op.n, op.how);
 			else if (op.k === 'evict') folder.evict(op.r, op.n);
 			else if (op.k === 'tick') group.tick(op.ms);
 			else if (op.k === 'skew') group.skew(op.r, op.ms);

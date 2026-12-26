@@ -68,11 +68,14 @@ export interface Replica {
 	crashAt(point: CrashPoint | null): void;
 	/** Starts the app again on the same database. */
 	restart(): void;
+	/** The database file, as a backup or a copy of the disk has it. */
+	image(): Buffer;
 	close(): void;
 }
 
-export function openReplica(i: number, store: BlobStore, now = START, o: { schema?: number; tuning?: SyncTuning } = {}): Replica {
-	const sqlite = new Database(made());
+/** `image`: a database that was in the group already, under the id in it. */
+export function openReplica(i: number, store: BlobStore, now = START, { image, ...o }: { schema?: number; tuning?: SyncTuning; newDevice?: () => string; image?: Buffer } = {}): Replica {
+	const sqlite = new Database(image ?? made());
 	sqlite.pragma('foreign_keys = ON');
 	let clock = now;
 	let crash: CrashPoint | null = null;
@@ -97,15 +100,14 @@ export function openReplica(i: number, store: BlobStore, now = START, o: { schem
 			reach('after file');
 		}
 	};
-	const device = deviceId(i);
 	const capture = createCapture(db, TABLES, '(SELECT ms FROM sim_clock)');
-	const start = () => createEngine({ db, capture, tables: TABLES, log: createSyncLog({ store: crashing, codec: plainCodec, group: GROUP, device }), accountId: ACCOUNT, schema: SCHEMA, clock: () => clock, ...o });
+	const start = () => createEngine({ db, capture, tables: TABLES, log: createSyncLog({ store: crashing, codec: plainCodec, group: GROUP }), accountId: ACCOUNT, schema: SCHEMA, clock: () => clock, ...o });
 	const setClock = (ms: number) => {
 		clock = ms;
 		sqlite.prepare('UPDATE sim_clock SET ms = ?').run(ms);
 	};
 	capture.install();
-	begin(db, TABLES, { device, group: GROUP });
+	if (!image) begin(db, TABLES, { device: deviceId(i), group: GROUP });
 	setClock(now);
 	const r: Replica = {
 		i,
@@ -121,6 +123,7 @@ export function openReplica(i: number, store: BlobStore, now = START, o: { schem
 			capture.install();
 			r.engine = start();
 		},
+		image: () => sqlite.serialize(),
 		close: () => sqlite.close()
 	};
 	return r;

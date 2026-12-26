@@ -43,7 +43,7 @@ function record(s: Sqlite, device: string) {
 }
 function engineOf(s: Sqlite, device: string, accountId: string): Engine {
 	const db = syncDb(s);
-	const log = createSyncLog({ store: files, codec: plainCodec, group: GROUP, device: device.repeat(32) });
+	const log = createSyncLog({ store: files, codec: plainCodec, group: GROUP });
 	return createEngine({ db, capture: createCapture(db, TABLES), tables: TABLES, log, accountId, schema: 1, clock: () => realNow() + LATE });
 }
 

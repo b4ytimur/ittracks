@@ -14,17 +14,17 @@ const group = 'c'.repeat(32);
 let files: Map<string, Uint8Array>;
 beforeEach(() => void (files = new Map()));
 
-const logOf = (device: string, over: { group?: string; tuning?: SyncTuning } = {}) => createSyncLog({ store: memoryStore(files), codec: plainCodec, group, device, ...over });
+const logOf = (over: { group?: string; tuning?: SyncTuning } = {}) => createSyncLog({ store: memoryStore(files), codec: plainCodec, group, ...over });
 const change = (ms: number, device = A, name = 'x'): Change => ({ hlc: formatHlc({ ms, ctr: 0 }, device), table: 'habit', op: 'upd', key: ['h'], cells: { name } });
 async function send(seq: number, changes: Change[], o: { device?: string; schema?: number; group?: string } = {}) {
-	const log = logOf(o.device ?? A, o);
-	const { name, bytes } = await log.seal(seq, o.schema ?? 1, changes);
+	const log = logOf(o.group ? { group: o.group } : {});
+	const { name, bytes } = await log.seal({ device: o.device ?? A, seq }, o.schema ?? 1, changes);
 	await log.put(name, bytes);
 	return name;
 }
-async function read(log = logOf(B), schema = 1, applied: Parameters<typeof log.pull>[1] = () => false) {
+async function read(log = logOf(), schema = 1, applied: Parameters<typeof log.pull>[2] = () => false) {
 	const out: (Segment | Held)[] = [];
-	for await (const s of log.pull(schema, applied)) out.push(s);
+	for await (const s of log.pull(B, schema, applied)) out.push(s);
 	return out;
 }
 const why = async (...args: Parameters<typeof read>) => (await read(...args)).map((s) => (s.kind === 'held' ? s.why : 'ok'));
@@ -41,7 +41,7 @@ describe('a segment', () => {
 	it("is passed over when it is the reader's own, or applied already", async () => {
 		const name = parseSegmentName(await send(1, [change(10)]))!;
 		await send(1, [change(10, B)], { device: B });
-		expect(await why(logOf(B), 1, (device, seq, hash8) => device === A && seq === 1 && hash8 === name.hash8)).toEqual([]);
+		expect(await why(logOf(), 1, (device, seq, hash8) => device === A && seq === 1 && hash8 === name.hash8)).toEqual([]);
 	});
 	it('starts with a line that says what it is and nothing of what is in it', async () => {
 		const name = await send(1, [change(10, A, 'a secret habit')]);
@@ -71,18 +71,18 @@ describe('a file that is held', () => {
 	it('is one from a newer ittracks, until this one is as new', async () => {
 		await send(1, [change(10)], { schema: 2 });
 		expect(await why()).toEqual(['newer']);
-		expect(await why(logOf(B), 2)).toEqual(['ok']);
+		expect(await why(logOf(), 2)).toEqual(['ok']);
 	});
-	it("is one whose changes aren't the writer's own, or are out of order", async () => {
-		await send(1, [change(10, B)]);
-		await send(2, [change(30), change(20)]);
+	it('is one whose changes are out of order, or have no clock', async () => {
+		await send(1, [change(30), change(20)]);
+		await send(2, [{ ...change(40), hlc: 'x' }]);
 		expect(await why()).toEqual(['damaged', 'damaged']);
 	});
 	it('is one that opens to more than a reader takes', async () => {
 		await send(1, [change(10, A, 'x'.repeat(5000))]);
 		const small = (read: Partial<SyncTuning['limits']['read']>): SyncTuning => ({ ...TUNING, limits: { ...TUNING.limits, read: { ...TUNING.limits.read, ...read } } });
-		expect(await why(logOf(B, { tuning: small({ plainBytes: 1000 }) }))).toEqual(['damaged']);
-		expect(await why(logOf(B, { tuning: small({ storedBytes: 100 }) }))).toEqual(['damaged']);
+		expect(await why(logOf({ tuning: small({ plainBytes: 1000 }) }))).toEqual(['damaged']);
+		expect(await why(logOf({ tuning: small({ storedBytes: 100 }) }))).toEqual(['damaged']);
 		expect(await why()).toEqual(['ok']);
 	});
 });

@@ -36,7 +36,7 @@ async function sha256(b: Uint8Array): Promise<string> {
 	return [...h].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
-export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string; device: string; tuning?: SyncTuning }): SyncLog {
+export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string; tuning?: SyncTuning }): SyncLog {
 	const { store, codec, group } = p;
 	const limits = (p.tuning ?? TUNING).limits.read;
 
@@ -61,7 +61,8 @@ export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string
 			const changes = lines.map((l) => JSON.parse(l) as Change);
 			let last = '';
 			for (const c of changes) {
-				if (parseHlc(c.hlc)?.device !== name.device || c.hlc <= last) return 'damaged';
+				// A change keeps the clock it was made with, also where its device has had to take a new id since.
+				if (!parseHlc(c.hlc) || c.hlc <= last) return 'damaged';
 				last = c.hlc;
 			}
 			if (meta.hlcFrom !== changes[0]?.hlc || meta.hlcTo !== last) return 'damaged';
@@ -71,9 +72,11 @@ export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string
 		}
 	}
 
+	const named = async (prefix: string) => (await store.list(prefix)).sort().flatMap((file) => parseSegmentName(file) ?? []);
+
 	return {
-		async seal(seq, schema, changes) {
-			const header: Header = { fmt: FMT, kind: 'seg', codec: codec.name, group, device: p.device, seq };
+		async seal({ device, seq }, schema, changes) {
+			const header: Header = { fmt: FMT, kind: 'seg', codec: codec.name, group, device, seq };
 			const meta: Meta = { count: changes.length, schema, hlcFrom: changes[0].hlc, hlcTo: changes.at(-1)!.hlc };
 			const body = await codec.seal(bytesOf(canon(header)), bytesOf([meta, ...changes].map(canon).join('\n')));
 			const sum = await sha256(body);
@@ -82,14 +85,14 @@ export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string
 			bytes.set(line);
 			bytes.set(body, line.length);
 			const hash8 = sum.slice(0, 8);
-			return { name: segmentName({ device: p.device, seq, hash8 }), hash8, bytes };
+			return { name: segmentName({ device, seq, hash8 }), hash8, bytes };
 		},
 		put: (name, bytes) => store.put(name, bytes),
-		async *pull(schema, applied) {
+		of: (device) => named(`${CHANGES}${device}/`),
+		async *pull(self, schema, applied) {
 			// Names sort by device, then seq.
-			for (const file of (await store.list(CHANGES)).sort()) {
-				const name = parseSegmentName(file);
-				if (!name || name.device === p.device || applied(name.device, name.seq, name.hash8)) continue;
+			for (const name of await named(CHANGES)) {
+				if (name.device === self || applied(name.device, name.seq, name.hash8)) continue;
 				const got = await open(name, schema);
 				yield typeof got === 'string' ? { kind: 'held', ...name, why: got } : got;
 			}
