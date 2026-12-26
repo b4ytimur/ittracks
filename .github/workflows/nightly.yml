@@ -1,0 +1,53 @@
+# Sync, tested longer than a pull request can wait for: random histories nobody has run before, and what
+# it costs. The seeds follow from the run's number, so a run again repeats them. To repeat one at home:
+#   SIM_SEED=<the seed of the job> SIM_RUNS=1000 npx vitest run src/lib/server/sync/sim
+name: Nightly
+
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+
+jobs:
+  histories:
+    name: Random histories, seed ${{ github.run_number }}${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run src/lib/server/sync/sim
+        env:
+          SIM_RUNS: 1000
+          SIM_SEED: ${{ github.run_number }}${{ matrix.shard }}
+          # Says what failed without looking for a shorter history first, which can take longer than the job has.
+          SIM_FAST: 1
+
+  cost:
+    name: What sync costs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run src/lib/server/sync/cost.test.ts --silent=false
+        env:
+          SYNC_COST: 1
