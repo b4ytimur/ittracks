@@ -1,7 +1,7 @@
 // The days that follow from what people did, worked out again with the app's own rules (today.ts,
 // rollup.ts) after a change here or a merge. Every device runs this for the same rows, so they end with
 // the same days without sending them: what is done, missed and skipped, and the days of groups and routines.
-import { and, asc, eq, exists, gte, inArray, isNull, lte, min } from 'drizzle-orm';
+import { and, asc, eq, exists, gte, inArray, isNotNull, isNull, lte, min } from 'drizzle-orm';
 import { addDays } from '#lib/engine/dates.ts';
 import { carriesOver, dependsOnHistory } from '#lib/engine/backfill.ts';
 import { awayAsPauses, pauseOn } from '#lib/engine/pause.ts';
@@ -178,6 +178,8 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 			unsettle(h.id, s.from);
 		}
 		const routines = routinesOf(scopes);
+		// A habit nothing is in any more counts nothing.
+		for (const s of scopes) if (hasDays(habitOf(s.id)) && !routines.some((r) => r.id === s.id)) db.update(occurrence).set({ rollup: null }).where(and(inRange(s), isNotNull(occurrence.rollup))).run();
 		for (const r of routines) addDaysOf(r, now);
 		settleAll(accountId, now, planned);
 		// Not enough was done in it: where an untouched day of the routine is no miss, it had no day.

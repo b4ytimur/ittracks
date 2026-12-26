@@ -4,7 +4,7 @@ import { plainCodec } from '#lib/sync/codec.ts';
 import { formatHlc } from '#lib/sync/hlc.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
-import { parseSegmentName } from '#lib/sync/names.ts';
+import { parseName } from '#lib/sync/names.ts';
 import { TUNING, type BlobStore, type Change } from '#lib/sync/types.ts';
 import { deviceId, GROUP, HABITS, openReplica, SCHEMA, START, type Replica } from './sim/replica';
 import { registers } from './sim/look';
@@ -71,7 +71,7 @@ describe('a file the engine cannot take', () => {
 });
 
 describe('a database file', () => {
-	const files = async (store: BlobStore) => (await store.list('')).map((n) => parseSegmentName(n)!);
+	const files = async (store: BlobStore) => (await store.list('')).map((n) => parseName(n)!);
 	const call = (r: Replica, name: string, id = HABITS[0]) => r.sqlite.prepare('UPDATE habit SET name = ? WHERE id = ?').run(name, id);
 
 	it('put back from a backup gets back what it had sent since, and goes on under a new id', async () => {
@@ -147,14 +147,14 @@ describe('settings that arrive', () => {
 describe('more than one file holds', () => {
 	it('goes out as several, numbered without a gap, and arrives whole', async () => {
 		const files = new Map<string, Uint8Array>();
-		const tuning = { ...TUNING, limits: { ...TUNING.limits, write: { changes: 10, plainBytes: 1500 } } };
+		const tuning = { ...TUNING, limits: { ...TUNING.limits, write: { ...TUNING.limits.write, changes: 10, plainBytes: 1500 } } };
 		const a = replica(0, memoryStore(files), START, { tuning });
 		const b = replica(1, memoryStore(files));
 		a.sqlite.transaction(() => {
 			for (let i = 0; i < 25; i++) a.sqlite.prepare('INSERT INTO day_note (account_id, date, text, updated_at) VALUES (?, ?, ?, 0)').run('account-1', `2025-01-${String(i + 1).padStart(2, '0')}`, i === 7 ? 'long '.repeat(1000) : 'short');
 		})();
 		expect(await a.engine.publish()).toBe(25);
-		const seqs = [...files.keys()].map((f) => parseSegmentName(f)!.seq).sort((x, y) => x - y);
+		const seqs = [...files.keys()].map((f) => parseName(f)!.seq).sort((x, y) => x - y);
 		expect(seqs.length).toBeGreaterThan(3);
 		expect(seqs).toEqual(seqs.map((_, i) => i + 1));
 		expect(await b.engine.pull()).toEqual({ applied: seqs.length, held: [] });

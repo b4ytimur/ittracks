@@ -61,11 +61,21 @@ function openApps(size: number) {
 		for (const a of apps) a.setClock(Date.now());
 		if (apps[0].today() !== day) live.clear();
 	};
-	const step = async (op: AppOp) => {
+	const newcomer = async (from: AppCopy) => {
+		if (apps.length > size) return;
+		await from.snapshot();
+		const made = openApp(apps.length, folder.store(folder.copy(apps.indexOf(from))), { joins: true });
+		made.setClock(Date.now());
+		expect(await made.join()).toBe('joined');
+		apps.push(made);
+	};
+	const step = async (planned: AppOp) => {
+		const op = { ...planned, r: planned.r % apps.length };
 		pass(60_000);
 		if (op.k === 'pass') pass(op.hours * HOUR);
 		else if (op.k === 'deliver') folder.deliver(op.n);
 		else if (op.k === 'sync') await rest();
+		else if (op.k === 'newcomer') await newcomer(apps[op.r]);
 		else if (op.k === 'publish' || op.k === 'pull') await apps[op.r].engine[op.k]();
 		else {
 			act(apps[op.r], op);
@@ -75,7 +85,7 @@ function openApps(size: number) {
 	/** Everyone sends and gets everything until nothing moves. */
 	const rest = async () => {
 		for (let i = 0, moved = true; moved; i++) {
-			if (i > 3 * size) throw new Error('Never comes to rest');
+			if (i > 3 * apps.length) throw new Error('Never comes to rest');
 			moved = false;
 			for (const a of apps) moved = (await a.engine.publish()) > 0 || moved;
 			folder.heal();

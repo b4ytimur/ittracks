@@ -269,15 +269,17 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 - `group.json`: written once by the creator (fmt, group, codec, createdAt, kdf, wraps for passphrase and recovery key, `check`, `replaces`; no accountId). Any member may put back a lost or damaged copy with identical bytes, and nothing is written while it is missing.
 - `devices/<device>.json`: sealed status (`DeviceStatus`: lastSeq, schema, app, seen, stuck, snapshotsListed, …).
 - `changes/<device>/<seq>-<hash8>.seg`: plaintext envelope + AEAD(gzip(SegmentMeta line + NDJSON)).
-- `snapshots/<device>/<seq>-<hash8>.snap` (sealed manifest; `covered` lists files) and `<seq>-<part>-<hash8>.snp` parts of at most 12 MiB of plaintext.
+- `snapshots/<device>/<seq>-<hash8>.snap` (sealed; names its parts) and `<seq>-<part>-<hash8>.snp` parts of at most 12 MiB of plaintext, written first.
 
 **Rules:** write to a temp file outside the folder, then rename it in. Unparseable names (conflict copies) are never data; two hashes at one seq signal a fork. Segments close after `idleMs` (10 s), on quit, or at 5,000 changes or 4 MiB; every writer and reader cap comes from the engine's one limits record. Pull on watch, focus and every 60 s; the server bumps `syncVersion` and the client's existing 30 s timer calls `invalidateAll()` (`refreshAll` from Kit 3, slice 1b).
 
-**Snapshots** are the engine's chunked record stream (a sealed manifest plus parts, parts written first and read back), not export v2. A snapshot merges like a big batch.
+**Snapshots** hold all one device shares, as a SQLite database of its own: the rows of every table that syncs with their clocks, and which files they come from. It is made only of what the manifest syncs, so no password, key or sign-in can be in it. A snapshot never merges into a database in use. A device takes it in place of what it shared until then, and an older one goes through the migrations first.
+- It holds nothing that hasn't been sent: with a change that is then lost with its device, a new device would have what nobody else ever gets.
+- A device that can't go on by itself (files it needs are gone) sends what it has, starts over from the latest snapshot under a new id, and gets its own old files back like any other device's.
 - A device deletes its own covered segments after `graceDays` (30), and only once another device lists the snapshot (`snapshotsListed`).
 - No frontier, tombstone GC, `retireDays`, retirement or rebase in v1. Tombstones are kept; from slice 5a the engine's tombstone purge drops old cell values and keeps keys and clocks. Remove is a synced forget row (`sync_device`) that only changes whom the trash sweep waits for; the removed device keeps syncing.
 
-**Bootstrap:** the widest snapshot, then the later segments, then derive.
+**Bootstrap:** the latest snapshot that can be read whole, then every segment it doesn't have, then derive.
 
 **The hub** is the ittracks server itself and a **full peer**.
 - `/api/sync/v1/blobs/:key` serves a FolderStore on its disk.
@@ -291,6 +293,7 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 **Rejected alternatives.**
 - *One whole-state file per device:* rewrites a growing file every few minutes, and has no tombstone GC.
 - *A higher-level store per adapter:* duplicated layout code.
+- *Snapshots as a stream of records that merges like a big batch:* a new device would compare every register of ten years one by one and work out every day again, and a second way for data to come in needs a second proof.
 - *A ciphertext relay as the hub:* nothing for phones, the web or AI (possible later as `hub.role: 'relay'`).
 
 ### D8 Schema evolution
@@ -353,7 +356,7 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 - (2a) tap-time op ids as idempotency keys, fixing doubled offline +1s (`tally` deferred);
 - (2b) a `derive` module;
 - (2b) manifest, triggers, stamper, kernel and the ALS-backed `db` seam (`context()`), with `capture=0`;
-- (2b) field-patch form saves, chunked snapshots and the stale-replay guard.
+- (2b) field-patch form saves, snapshots and the stale-replay guard.
 
 **Slice 2b's exit gate is the proof harness.** fast-check in Vitest runs N in-memory replicas (real schema, triggers, kernel, v1 actions) over an adversarial `FolderSim` that delays, reorders, duplicates, truncates, evicts, conflict-copies, rolls back, clones, skews clocks, crashes between steps and mixes schemas. Properties:
 - The harness properties P1–P9 and D (equal projections; snapshot plus tail equals replay; no fact lost; no apply aborts; monotonic HLCs; idempotence; integrity; no duplicate natural keys; stable default picks; equal derived rows at one instant). It must be green on every PR and on seven nightlies in a row.
@@ -497,7 +500,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 **Goal.** The engine converges under adversarial conditions before anyone can switch it on.
 **Scope.**
 - A spike capped at 8 days: two replicas over `MemoryStore`, then a minimal `FolderStore`, on three tables, against P1. It freezes `SyncDb`, `Capture`, `SyncLog` and `Codec`.
-- Manifest, triggers, stamper, HLC, kernel, deriver, forks, outbox, chunked snapshots, Export v2, field-patch saves and the stale-replay guard.
+- Manifest, triggers, stamper, HLC, kernel, deriver, forks, outbox, snapshots, Export v2, field-patch saves and the stale-replay guard.
 - The proof harness (`FolderSim`, P1–P9 and D, named scenarios), and capture checked against a diff.
 
 **Out of scope.** UI, keys, the hub, the tombstone purge (5a), `tally`. **Deliverables.** The engine, shipped with `capture = 0`.
@@ -519,9 +522,10 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - The days a habit was in the archive (`habit.away`). They count as a pause, so a device that hears later that a habit was archived takes back the misses it had counted since.
 - The event log. Rows are only added (`existence: 'grow-only'`): while sync is on a delete does nothing, so a restored backup adds the events it has and takes none away. Each event has an id of its own (`uid`, which migration 0038 and the import of an older backup work out alike) and the clock it was sent with (`hlc`). What came last on a day goes by that clock, and by `seq` among events not sent yet. Undo looks at the log too: a one-tap Done keeps a fingerprint of the log it left, and an Undo that isn't told how the day was logged empties the log only while it still matches.
 - Copied databases. In the random histories a device's database is also copied to a second one, or an older copy is put back; each goes on under an id of its own and ends up with everything that was sent.
+- Snapshots, and joining from one. In the random histories devices keep snapshots and new ones start from them halfway; each must end with what a device has that read every file (P2). 58,000 days with 234,000 entries take 1.7 s to put in one and 4 s to start from.
 - The same histories with the whole app on every device (`app.test.ts`): people log, skip, plan, move, pause and open Today, and in the end every device must show the same Today and the same days, with the same Undo (P9). With one device, sync must change nothing at all.
 
-**Still to build.** The settings `homeTimeZone` and `remindOn`; the same ids on every device for the boards Stats starts with; snapshots and status files; Export v2 and field-patch saves; the nightlies.
+**Still to build.** The settings `homeTimeZone` and `remindOn`; the same ids on every device for the boards Stats starts with; status files; Export v2 and field-patch saves; the nightlies.
 
 **Known differences.** Some of what the app does on one device depends on the order things happened in, or on whether Today was opened that day. With sync on, the data alone decides: a routine that ignores unlogged days has a day exactly where something in it was logged, a log that falls short on a day that was paused later stays open rather than missed, and a day opened again by Undo goes when its plan has moved off it since.
 
@@ -769,7 +773,7 @@ Terms and code names used on this page, in alphabetical order.
 - **ESM:** ECMAScript modules (`import` and `export`); slice 0 checks that Electron loads them from the asar.
 - **Event:** a row of the append-only `event` log of what happened (a habit done, a value logged, a slip) and through which source. Events sync grow-only, with a new `uid` and an HLC; their `seq` stays local, and `markedVia` (the read that finds which routine day's Done or Skip marked a day) orders them by HLC.
 - **Expand-then-contract:** a breaking format ships as a release that reads both formats (expand), then one that writes the new one (contract).
-- **Export v2:** version 2 of the JSON export format (slice 2b). A snapshot is the engine's record stream, not this format.
+- **Export v2:** version 2 of the JSON export format (slice 2b). A snapshot is a database of its own, not this format.
 - **fast-check:** a property-based testing library: it generates random operation sequences and shrinks a failing one to a small case. The proof harness runs on it, in Vitest.
 - **`FaultyFs`:** a fault-injecting file system that replaces `node:fs/promises` inside `FolderStore` in tests: busy or denied renames, full disks, a crash between write and rename, leftover temp files, files that vanish between listing and reading, and placeholders that throw on read.
 - **Field-patch saves:** form saves that send (field, was, set) triples, as the PATCH endpoints already do, so a stale form changes only the fields the user edited (slice 2b).
@@ -919,7 +923,7 @@ Terms and code names used on this page, in alphabetical order.
 - **Slip, craving:** a slip is a logged lapse of a break habit; a craving is a logged urge of a break habit that the user resisted. Both sync as delete-wins rows.
 - **Smart App Control:** a Windows 11 feature that blocks unsigned apps, and unsigned DLLs and native modules inside signed ones, with no per-app override; it can be off or in evaluation mode.
 - **SmartScreen:** Windows' check on unrecognized apps; it warns before an unsigned installer runs (More info › Run anyway, [UW–Madison KB](https://kb.wisc.edu/hd-cps/144696)).
-- **Snapshot:** a sealed manifest plus parts holding a replica's whole state; its `covered` list names the segments it covers.
+- **Snapshot:** all one device shares, as a database in sealed parts, with the list of segments it holds; a new device starts from it.
 - **`snapshotsListed`:** the snapshots a device's status says it has seen; a device deletes its own covered segments only once another device lists the snapshot.
 - **Soak, soak checklist:** a manual test on two physical machines per provider, run before slice 3b ships and before any release that changes `SyncLog`, `FolderStore` or the file format. A provider that fails is not offered as a quick pick.
 - **`spctl`:** the macOS command-line tool that asks Gatekeeper whether it would allow an app.

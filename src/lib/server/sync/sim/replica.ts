@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { createCapture } from '#lib/sync/capture.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
-import { begin, createEngine, type Engine } from '#lib/sync/engine.ts';
+import { begin, createEngine, join, type Engine } from '#lib/sync/engine.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
 import { MANIFEST } from '#lib/sync/manifest.ts';
 import { tablesOf } from '#lib/sync/tables.ts';
@@ -13,6 +13,7 @@ import type { BlobStore, Capture, Change, SyncDb, SyncTuning } from '#lib/sync/t
 import * as schema from '../../db/schema';
 import { occurrenceIdOf } from '../../ids';
 import { rekeyOccurrences } from '../../rekey';
+import { putSnapshot, takeSnapshot } from '../snapshot';
 import { syncDb } from '../sync-db';
 import { ANY, put } from './any-row';
 import { readSettings, START_SETTINGS } from './settings';
@@ -70,11 +71,15 @@ export interface Replica {
 	restart(): void;
 	/** The database file, as a backup or a copy of the disk has it. */
 	image(): Buffer;
+	/** Puts a snapshot in the store. */
+	snapshot(): Promise<void>;
+	/** Starts from the latest snapshot in the store, under this id. */
+	join(device: string): ReturnType<typeof join>;
 	close(): void;
 }
 
-/** `image`: a database that was in the group already, under the id in it. */
-export function openReplica(i: number, store: BlobStore, now = START, { image, ...o }: { schema?: number; tuning?: SyncTuning; newDevice?: () => string; image?: Buffer } = {}): Replica {
+/** `image`: a database that was in the group already, under the id in it. `joins`: one that isn't in it yet. */
+export function openReplica(i: number, store: BlobStore, now = START, { image, joins, ...o }: { schema?: number; tuning?: SyncTuning; newDevice?: () => string; image?: Buffer; joins?: boolean } = {}): Replica {
 	const sqlite = new Database(image ?? made());
 	sqlite.pragma('foreign_keys = ON');
 	let clock = now;
@@ -101,13 +106,14 @@ export function openReplica(i: number, store: BlobStore, now = START, { image, .
 		}
 	};
 	const capture = createCapture(db, TABLES, '(SELECT ms FROM sim_clock)');
-	const start = () => createEngine({ db, capture, tables: TABLES, log: createSyncLog({ store: crashing, codec: plainCodec, group: GROUP }), accountId: ACCOUNT, schema: SCHEMA, clock: () => clock, ...o });
+	const parts = { db, capture, tables: TABLES, log: createSyncLog({ store: crashing, codec: plainCodec, group: GROUP, tuning: o.tuning }), accountId: ACCOUNT, schema: SCHEMA, clock: () => clock, ...o };
+	const start = () => createEngine(parts);
 	const setClock = (ms: number) => {
 		clock = ms;
 		sqlite.prepare('UPDATE sim_clock SET ms = ?').run(ms);
 	};
 	capture.install();
-	if (!image) begin(db, TABLES, { device: deviceId(i), group: GROUP });
+	if (!image && !joins) begin(db, TABLES, { device: deviceId(i), group: GROUP });
 	setClock(now);
 	const r: Replica = {
 		i,
@@ -124,6 +130,8 @@ export function openReplica(i: number, store: BlobStore, now = START, { image, .
 			r.engine = start();
 		},
 		image: () => sqlite.serialize(),
+		snapshot: () => r.engine.putSnapshot(() => takeSnapshot(sqlite, TABLES)),
+		join: (device) => join(parts, { device, group: GROUP }, (bytes) => putSnapshot(sqlite, TABLES, ACCOUNT, bytes, () => {})),
 		close: () => sqlite.close()
 	};
 	return r;

@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { db } from '../db';
 import { getConfig } from '../config';
 import * as s from '../db/schema';
-import { upgradeAway, upgradeOptionIds } from '../db/upgrade';
+import { upgradeRows } from '../db/upgrade';
 import { getSettings } from '../settings';
 import { zip } from '#lib/zip.js';
 import { describeSchedule } from '#lib/describe.ts';
@@ -546,8 +546,7 @@ export function importReplace(actor: Actor, raw: unknown): { counts: Record<stri
 		for (const m of days.merged)
 			tx.insert(s.rekeyMerged).values({ oldId: m.from, newId: m.into, habitId: String(m.day.habitId), date: String(m.day.date), row: m.day, entries: m.entries, mergedAt: new Date() }).onConflictDoNothing().run();
 		// An export from an older version brings older shapes (choice options as words, no days in the archive).
-		upgradeOptionIds(tx);
-		upgradeAway(tx);
+		upgradeRows(tx);
 	});
 	emit(actor, 'data.imported', { data: { counts, renumbered } });
 	return { counts, renumbered };

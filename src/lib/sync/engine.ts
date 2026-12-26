@@ -1,7 +1,7 @@
 // The sync engine: one database in one group. Out: what was recorded is stamped, sealed into a segment
 // and put in the store. In: each segment of the other devices is merged in one transaction. It keeps
 // nothing in memory between calls, so a crash at any point is made good by the next one.
-import { EPOCH, parseHlc, receive, type ClockState } from './hlc';
+import { EPOCH, formatHlc, parseHlc, receive, type ClockState } from './hlc';
 import { Invalid, merge } from './kernel';
 import { createRows, type Rows } from './rows';
 import { stamp } from './stamper';
@@ -32,6 +32,24 @@ export function begin(db: SyncDb, tables: Tables, who: { device: string; group: 
 		saveSelf(db, { ...who, clock: { ms: 0, ctr: 0 }, lastSeq: 0 });
 		db.run('UPDATE sync_ctl SET capture = 1');
 	});
+}
+
+/**
+ * Has an installed database start from what its group shares, and starts recording. `put` replaces what this one
+ * shared until then, so the caller keeps a copy of it first. Resolves to why nothing could be read, if so: then
+ * nothing changed.
+ */
+export async function join(p: Pick<EngineParts, 'db' | 'capture' | 'log' | 'schema' | 'clock' | 'tuning'>, who: { device: string; group: string }, put: (bytes: Uint8Array) => void): Promise<'joined' | 'none' | Held['why']> {
+	const got = await p.log.snapshot(p.schema);
+	if (typeof got === 'string') return got;
+	const seen = parseHlc(got.hlcTo)!;
+	if (seen.ms - p.clock() > (p.tuning ?? TUNING).maxFutureMs) return 'future';
+	p.db.transaction(() => {
+		p.capture.uncaptured(() => put(got.bytes));
+		saveSelf(p.db, { ...who, clock: receive({ ms: 0, ctr: 0 }, seen, p.clock()), lastSeq: 0 });
+		p.db.run('UPDATE sync_ctl SET capture = 1');
+	});
+	return 'joined';
 }
 
 export interface EngineParts {
@@ -129,15 +147,17 @@ export function createEngine(p: EngineParts) {
 		}
 	}
 
+	/** Stamps everything there is to stamp. */
+	function settle(self: Self) {
+		const rows = makeRows();
+		workOut(rows, stampOwn(rows, self), self);
+		saveSelf(db, self);
+	}
+
 	async function publish(): Promise<number> {
 		await flush();
 		await ownId();
-		capture.uncaptured(() => {
-			const self = readSelf(db);
-			const rows = makeRows();
-			workOut(rows, stampOwn(rows, self), self);
-			saveSelf(db, self);
-		});
+		capture.uncaptured(() => settle(readSelf(db)));
 		let sent = 0;
 		for (let batch = next(); batch.changes.length; batch = next()) {
 			const { device, lastSeq } = readSelf(db);
@@ -154,6 +174,25 @@ export function createEngine(p: EngineParts) {
 			sent += batch.changes.length;
 		}
 		return sent;
+	}
+
+	/**
+	 * Puts everything this device shares in the store, for a new device to start from. Only once all of it has
+	 * been sent: with a change that is lost with this device, the new one would hold what nobody else ever gets.
+	 */
+	async function putSnapshot(take: () => Uint8Array) {
+		for (;;) {
+			await publish();
+			const at = capture.uncaptured(() => {
+				const self = readSelf(db);
+				settle(self);
+				return next().changes.length ? null : { self, bytes: take() };
+			});
+			// Someone edited while the last ones went out.
+			if (!at) continue;
+			const { device, clock, lastSeq } = at.self;
+			return log.putSnapshot({ device, seq: lastSeq }, { schema, hlcTo: formatHlc(clock, device), bytes: at.bytes });
+		}
 	}
 
 	const markApplied = (device: string, seq: number, hash8: string) => db.run('INSERT INTO sync_applied (device, seq, hash8) VALUES (?, ?, ?)', [device, seq, hash8]);
@@ -199,8 +238,8 @@ export function createEngine(p: EngineParts) {
 
 	/** One at a time, in the order asked for: a publish and a pull never cross. */
 	let last: Promise<unknown> = Promise.resolve();
-	const inTurn = <T>(fn: () => Promise<T>) => () => {
-		const run = last.then(fn, fn);
+	const inTurn = <A extends unknown[], T>(fn: (...args: A) => Promise<T>) => (...args: A) => {
+		const run = last.then(() => fn(...args));
 		last = run.catch(() => {});
 		return run;
 	};
@@ -208,7 +247,9 @@ export function createEngine(p: EngineParts) {
 		/** Sends what changed here since the last time. Resolves to how many changes went out. */
 		publish: inTurn(publish),
 		/** Merges what the other devices sent. */
-		pull: inTurn(pull)
+		pull: inTurn(pull),
+		/** Puts a snapshot of what this device shares in the store, for `join`. `take` reads it from the database. */
+		putSnapshot: inTurn(putSnapshot)
 	};
 }
 export type Engine = ReturnType<typeof createEngine>;

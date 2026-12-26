@@ -43,8 +43,8 @@ export type Act =
 	| { k: 'pause'; h: HabitName | null; from: number; days: number }
 	| { k: 'change pause'; n: number; from: number; days: number }
 	| { k: 'end pause'; n: number };
-/** `r`: on which device. `sync`: everyone sends and gets everything. */
-export type AppOp = { r: number } & (Act | { k: 'publish' } | { k: 'pull' } | { k: 'deliver'; n: number } | { k: 'pass'; hours: number } | { k: 'sync' });
+/** `r`: on which device. `sync`: everyone sends and gets everything. `newcomer`: a new device starts from what this one shares. */
+export type AppOp = { r: number } & (Act | { k: 'publish' } | { k: 'pull' } | { k: 'newcomer' } | { k: 'deliver'; n: number } | { k: 'pass'; hours: number } | { k: 'sync' });
 
 const sync: AppOp = { r: 0, k: 'sync' };
 /** Histories that once ended with devices that didn't agree, or with days nobody would expect. `ends`: how some days end, on every device. */
@@ -99,6 +99,11 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		ops: [{ r: 0, k: 'done', h: 'meditate', ago: 1, level: null }, { r: 0, k: 'open' }, { r: 1, k: 'delete', h: 'meditate' }, { r: 1, k: 'delete', h: 'floss' }]
 	},
 	{
+		name: 'a routine loses every habit in it and is done, while it still counts them on the other',
+		ops: [{ r: 1, k: 'open' }, { r: 0, k: 'delete', h: 'meditate' }, { r: 0, k: 'delete', h: 'floss' }, { r: 0, k: 'done', h: 'morning', ago: 0, level: null }],
+		ends: { '2026-12-14 morning': { status: 'done' } }
+	},
+	{
 		name: 'a habit changes on one device while its group is open on the other',
 		ops: [{ r: 0, k: 'pass', hours: 24 }, { r: 1, k: 'unlogged', h: 'read', rule: 'ignore' }, { r: 0, k: 'done', h: 'water', ago: 0, level: null }, { r: 0, k: 'open' }],
 		ends: { 'Today health': { group: { done: 1, total: 2 } } }
@@ -151,6 +156,11 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		name: 'a value set lower on a past day, and undone on the other device',
 		ops: [{ r: 0, k: 'done', h: 'water', ago: 1, level: null }, sync, { r: 0, k: 'value', h: 'water', ago: 1, n: 0, mode: 'set' }, sync, { r: 1, k: 'undo', h: 'water', ago: 1, clear: true }],
 		ends: { '2026-12-13 water': { status: 'missed' } }
+	},
+	{
+		name: 'a new device starts while the others go on, and an older day is changed on it',
+		ops: [{ r: 0, k: 'done', h: 'water', ago: 2, level: null }, { r: 1, k: 'done', h: 'floss', ago: 1, level: null }, { r: 0, k: 'open' }, { r: 0, k: 'newcomer' }, { r: 1, k: 'publish' }, { r: 0, k: 'skip', h: 'water', ago: 1 }, { r: 2, k: 'undo', h: 'water', ago: 2, clear: true }],
+		ends: { '2026-12-12 water': { status: 'missed' }, '2026-12-13 water': { status: 'skipped' }, '2026-12-13 floss': { status: 'done' } }
 	}
 ];
 
@@ -184,10 +194,11 @@ const between = [
 	{ weight: 9, arbitrary: one('publish', {}) },
 	{ weight: 9, arbitrary: one('pull', {}) },
 	{ weight: 5, arbitrary: one('deliver', { n: fc.nat(20) }) },
+	{ weight: 1, arbitrary: one('newcomer', {}) },
 	{ weight: 5, arbitrary: one('pass', { hours: fc.constantFrom(1, 14, 24, 48) }) }
 ];
-/** One step on one of `size` devices; `only` leaves out what is not in it. */
-export const appOp = (size: number): fc.Arbitrary<AppOp> => fc.tuple(fc.nat(size - 1), fc.oneof(...acts, ...between)).map(([r, op]) => ({ r, ...op }) as AppOp);
+/** One step on one of `size` devices, or on one that came later. */
+export const appOp = (size: number): fc.Arbitrary<AppOp> => fc.tuple(fc.nat(size), fc.oneof(...acts, ...between)).map(([r, op]) => ({ r, ...op }) as AppOp);
 /**
  * The same without a second device, less what the app itself settles by the order it happened in, and sync by what is
  * there: a routine that ignores the days nobody logged has a day in the app only where Today was open then; a log that
@@ -196,7 +207,7 @@ export const appOp = (size: number): fc.Arbitrary<AppOp> => fc.tuple(fc.nat(size
  * leaves; a routine that counts as skipped because all in it is keeps that day when its schedule moves off it.
  */
 export const soloOp = fc
-	.oneof(...acts, between[3])
+	.oneof(...acts, between.at(-1)!)
 	.map((op) => ({ r: 0, ...op }) as AppOp)
 	.filter((op) => !((op.k === 'unlogged' || op.k === 'schedule') && op.h === 'morning') && !((op.k === 'archive' || op.k === 'trash') && op.h === 'meditate') && !op.k.endsWith('pause'));
 

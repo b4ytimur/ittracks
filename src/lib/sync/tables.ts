@@ -133,7 +133,11 @@ export const colIn = (cell: string, col: string, value: unknown): SqlValue => ((
  * last set. sync_shadow holds the values that can't be in the app's tables right now: those of a deleted
  * row, of a row whose parent is deleted or hasn't arrived, of a link to one, and what a person said where the
  * app has since worked out something else (a Done that falls short). sync_wait says which rows they wait for.
+ *
+ * KNOWN: what goes with the data, wherever it is copied. PENDING: what this device hasn't sent yet.
  */
+export const KNOWN = ['sync_clock', 'sync_shadow', 'sync_wait', 'sync_applied'];
+export const PENDING = ['sync_log', 'sync_ready', 'sync_outbox'];
 export const BOOKKEEPING = `
 CREATE TABLE IF NOT EXISTS sync_ctl (id INTEGER PRIMARY KEY CHECK (id = 1), capture INTEGER NOT NULL DEFAULT 0);
 INSERT OR IGNORE INTO sync_ctl (id) VALUES (1);

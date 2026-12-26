@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { BlobStore } from '#lib/sync/types.ts';
-import { parseSegmentName } from '#lib/sync/names.ts';
+import { parseName } from '#lib/sync/names.ts';
 
 /** Files not in place yet. Its name is in no grammar, so no reader takes one for data. */
 const STAGING = '.staging';
@@ -21,7 +21,7 @@ export function folderStore(folder: string): BlobStore {
 	const root = resolve(folder);
 	/** Only names of the grammar become paths, so none can lead out of the folder. */
 	const pathOf = (name: string) => {
-		if (!parseSegmentName(name)) throw new Error(`Not a sync file: ${name}`);
+		if (!parseName(name)) throw new Error(`Not a sync file: ${name}`);
 		return join(root, ...name.split('/'));
 	};
 	async function* walk(dir: string, prefix: string): AsyncGenerator<string> {
@@ -41,7 +41,7 @@ export function folderStore(folder: string): BlobStore {
 	return {
 		async list(prefix) {
 			const out: string[] = [];
-			for await (const name of walk(root, '')) if (name.startsWith(prefix) && parseSegmentName(name)) out.push(name);
+			for await (const name of walk(root, '')) if (name.startsWith(prefix) && parseName(name)) out.push(name);
 			return out;
 		},
 		async get(name) {

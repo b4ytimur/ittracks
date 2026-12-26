@@ -379,6 +379,29 @@ describe('two devices change settings', () => {
 	});
 });
 
+describe('a new device that starts from a snapshot', () => {
+	it('changes what it got there, also where its clock is behind', async () => {
+		on(a, { k: 'rename', h: 0, name: 1 });
+		await a.snapshot();
+		group.folder.heal();
+		group.skew(1, -60_000);
+		const c = (await group.newcomer(b))!;
+		sql(c, "UPDATE habit SET name = 'on the new one' WHERE id = ?", HABITS[0]);
+		await meet();
+		expect(habit(a, HABITS[0])!.name).toBe('on the new one');
+	});
+	it('brings back nothing that was deleted before, and hears of what is deleted after', async () => {
+		on(a, { k: 'delete', h: 0, within: false });
+		await a.snapshot();
+		group.folder.heal();
+		const c = (await group.newcomer(a))!;
+		on(b, { k: 'rename', h: 0, name: 1 }, { k: 'delete', h: 1, within: false });
+		await meet();
+		expect(registers(c)).toEqual(registers(a));
+		for (const r of [a, b, c]) for (const id of [HABITS[0], HABITS[1]]) expect(habit(r, id)).toBeUndefined();
+	});
+});
+
 describe('what is not sent', () => {
 	it('is a save that changed nothing', async () => {
 		on(a, { k: 'resave', h: 0 });

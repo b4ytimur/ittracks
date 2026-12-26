@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { memoryStore } from '#lib/sync/memory-store.ts';
-import { segmentName } from '#lib/sync/names.ts';
+import { fileName } from '#lib/sync/names.ts';
 import type { BlobStore } from '#lib/sync/types.ts';
 import { folderStore } from './folder-store';
 
@@ -15,7 +15,7 @@ const folder = () => {
 };
 afterAll(() => made.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-const name = (seq: number, device = 'a'.repeat(32)) => segmentName({ device, seq, hash8: '0123abcd' });
+const name = (seq: number, device = 'a'.repeat(32)) => fileName({ kind: 'seg', device, seq, hash8: '0123abcd' });
 const bytes = (...b: number[]) => new Uint8Array(b);
 
 describe.each<[string, () => BlobStore]>([

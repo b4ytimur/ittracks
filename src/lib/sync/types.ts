@@ -124,6 +124,15 @@ export interface Held {
 	why: 'unavailable' | 'damaged' | 'newer' | 'future';
 }
 
+/** Everything a device shared at one time, as bytes only the database side can read. */
+export interface Snapshot {
+	/** The writer's newest migration. */
+	schema: number;
+	/** The writer's clock then: no change in it is later. */
+	hlcTo: Hlc;
+	bytes: Uint8Array;
+}
+
 /** The files of a group, over any store. Knows names and formats, never the database. */
 export interface SyncLog {
 	/** Makes a segment's name and bytes. Sealed once per seq: sealing again would give other bytes. */
@@ -133,14 +142,18 @@ export interface SyncLog {
 	of(device: string): Promise<{ device: string; seq: number; hash8: string }[]>;
 	/** Every segment of devices other than `self` that `applied` doesn't know, by device and seq. A held one never holds up another. */
 	pull(self: string, schema: number, applied: (device: string, seq: number, hash8: string) => boolean): AsyncIterable<Segment | Held>;
+	/** Puts a snapshot in parts, and last the file that names them, so whoever sees that one can wait for the rest. */
+	putSnapshot(by: { device: string; seq: number }, snapshot: Snapshot): Promise<void>;
+	/** The latest snapshot there is, or why there is none to read. */
+	snapshot(schema: number): Promise<Snapshot | Held['why'] | 'none'>;
 }
 
 export interface SyncTuning {
 	/** A file stamped further ahead of this device's clock than this waits until it isn't. */
 	maxFutureMs: number;
 	limits: {
-		/** What a writer puts in one segment. Below what a reader takes. */
-		write: { changes: number; plainBytes: number };
+		/** What a writer puts in one segment, and in one part of a snapshot. Below what a reader takes. */
+		write: { changes: number; plainBytes: number; partBytes: number };
 		read: { changes: number; plainBytes: number; storedBytes: number };
 	};
 }
@@ -148,7 +161,7 @@ const MiB = 2 ** 20;
 export const TUNING: SyncTuning = {
 	maxFutureMs: 5 * 60_000,
 	limits: {
-		write: { changes: 5_000, plainBytes: 4 * MiB },
+		write: { changes: 5_000, plainBytes: 4 * MiB, partBytes: 12 * MiB },
 		read: { changes: 10_000, plainBytes: 64 * MiB, storedBytes: 16 * MiB }
 	}
 };

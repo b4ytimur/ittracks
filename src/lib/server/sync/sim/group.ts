@@ -1,7 +1,8 @@
 // Simulated devices that share a folder, and one time that passes for all of them.
-import { TUNING } from '#lib/sync/types.ts';
+import { parseName } from '#lib/sync/names.ts';
+import { TUNING, type BlobStore } from '#lib/sync/types.ts';
 import { folderSim } from './folder-sim';
-import { Crash, deviceId, openReplica, START, type CrashPoint, type Replica } from './replica';
+import { ACCOUNT, Crash, deviceId, openReplica, START, type CrashPoint, type Replica } from './replica';
 
 const DAY = 24 * 3_600_000;
 
@@ -27,10 +28,10 @@ export function openGroup(size: number) {
 			skews[i] = ms;
 			turnClocks();
 		},
-		/** Publishes or pulls until the power goes, and starts the app again. */
-		async crash(r: Replica, during: 'publish' | 'pull', at: CrashPoint) {
+		/** Publishes, pulls or keeps a snapshot until the power goes, and starts the app again. */
+		async crash(r: Replica, during: 'publish' | 'pull' | 'snapshot', at: CrashPoint) {
 			r.crashAt(at);
-			await r.engine[during]().catch((e) => {
+			await (during === 'snapshot' ? r.snapshot() : r.engine[during]()).catch((e) => {
 				if (!(e instanceof Crash)) throw e;
 			});
 			r.restart();
@@ -50,6 +51,25 @@ export function openGroup(size: number) {
 			skews.push(skews[r.i]);
 			backups.push(r.image());
 			return twin;
+		},
+		/**
+		 * A new device in the place of `r`, with data of its own that gives way to the group's. It starts from a
+		 * snapshot in the folder as `r` sees it, if there is a whole one.
+		 */
+		async newcomer(r: Replica): Promise<Replica | null> {
+			const i = folder.copy(r.i);
+			const store = folder.store(i);
+			const made = openReplica(devices.length, store, now + skews[r.i], { newDevice, joins: true });
+			made.sqlite.exec(`UPDATE habit SET name = 'its own'; DELETE FROM task; INSERT INTO area (id, account_id, name) VALUES ('own', '${ACCOUNT}', 'its own'); UPDATE settings SET data = '{"scheme":"dark","units":[{"id":"own"}]}'`);
+			if ((await made.join(newDevice())) !== 'joined') {
+				made.close();
+				folder.forget(i);
+				return null;
+			}
+			devices.push(made);
+			skews.push(skews[r.i]);
+			backups.push(made.image());
+			return made;
 		},
 		/** Everyone sends and gets everything, once. Resolves to whether anything moved. */
 		async round(): Promise<boolean> {
@@ -73,6 +93,20 @@ export function openGroup(size: number) {
 			const r = openReplica(devices.length, folder.store(folder.join()), now);
 			devices.push(r);
 			return r;
+		},
+		/** For each snapshot there is, a device that starts from it now. */
+		async fromSnapshots(): Promise<Replica[]> {
+			const all = folder.store(folder.join());
+			const out: Replica[] = [];
+			for (const name of (await all.list('')).filter((n) => parseName(n)!.kind === 'snap')) {
+				const only: BlobStore = { ...all, list: async (prefix) => (await all.list(prefix)).filter((n) => parseName(n)!.kind !== 'snap' || n === name) };
+				const r = openReplica(devices.length, only, now, { newDevice, joins: true });
+				devices.push(r);
+				const how = await r.join(newDevice());
+				if (how !== 'joined') throw new Error(`${name}: ${how}`);
+				out.push(r);
+			}
+			return out;
 		},
 		close: () => devices.forEach((r) => r.close())
 	};

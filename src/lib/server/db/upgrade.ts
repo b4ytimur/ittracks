@@ -86,6 +86,12 @@ export function upgradeOptionIds(q: Db = db): { metrics: number; habits: number 
 	return { metrics: metrics.length, habits: habits.length };
 }
 
+/** Every step here. */
+export function upgradeRows(q: Db = db) {
+	upgradeOptionIds(q);
+	upgradeAway(q);
+}
+
 /** Habits in the archive (migration 0037): there since the day after the last one counted, which is when they were archived. */
 export function upgradeAway(q: Db = db) {
 	for (const h of q.select({ id: habit.id, settled: habit.settledThrough }).from(habit).where(and(habit.archived, isNull(habit.away))).all()) {
