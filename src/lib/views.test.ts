@@ -9,6 +9,7 @@ import {
 	keepsEmptyAreas,
 	manualOrder,
 	movedPart,
+	onPhone,
 	sameSide,
 	partAt,
 	passes,
@@ -557,5 +558,24 @@ describe('an identity in a view, by id or by sentence', () => {
 		expect(identityIdIn(viewState.parse({ identity: 'i1' }), who).identity).toBe('i1');
 		expect(identityIdIn(viewState.parse({}), who).identity).toBeNull();
 		expect(identityIdIn(viewState.parse({ identity: 'I am a swimmer' }), who).identity).toBe('I am a swimmer');
+	});
+});
+
+describe('a view on a phone (onPhone)', () => {
+	const own = viewSettings.parse({}).today.phone;
+	it('keeps what the view shows and its order, and draws short rows in one list', () => {
+		const v = viewState.parse({ group: 'area', sort: 'name', rows: 'full', num: 'week', done: 'keep', areas: ['a1'] });
+		expect(onPhone(v, own)).toMatchObject({ sort: 'name', areas: ['a1'], group: 'none', rows: 'short', num: 'none', done: 'collapse' });
+	});
+	it("groups by Area and says the view's own number once asked, and a streak where the view has none", () => {
+		expect(onPhone(viewState.parse({ num: 'week' }), { group: 'area', num: true })).toMatchObject({ group: 'area', num: 'week' });
+		expect(onPhone(viewState.parse({ num: 'none' }), { group: 'none', num: true }).num).toBe('streak');
+	});
+	it('still hides what is done where the view hides it', () => {
+		expect(onPhone(viewState.parse({ done: 'hide' }), own).done).toBe('hide');
+	});
+	it('keeps the phone as it was through another layout', () => {
+		const now = viewSettings.parse({ today: { phone: { group: 'area', num: true } } });
+		expect(switchTemplate(now, 'standard').today.phone).toEqual({ group: 'area', num: true });
 	});
 });

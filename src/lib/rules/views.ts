@@ -59,6 +59,8 @@ export const viewRules = defineRules<ViewSettings, ViewCtx>({
 	'today.folded': independent,
 	'today.days.show': independent,
 	'today.days.habit': independent,
+	'today.phone.group': independent,
+	'today.phone.num': independent,
 	'habits.lines': independent,
 	'history.values': independent,
 	'history.year': independent,

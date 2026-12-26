@@ -183,7 +183,9 @@ export const viewSettings = z.object({
 			/** Section and group keys that are folded. */
 			folded: z.array(str(64)).max(100).default(['done', 'focus:later', 'blocks:later']),
 			/** The days block on Today, the Day page and History: what it shows, and one habit or all (null). */
-			days: z.object({ show: z.enum(DAYS_SHOWS).default('week'), habit: str(64).nullable().default(null) }).prefault({})
+			days: z.object({ show: z.enum(DAYS_SHOWS).default('week'), habit: str(64).nullable().default(null) }).prefault({}),
+			/** Today on a phone (onPhone): its rows in one list or by Area, and whether each says its number. */
+			phone: z.object({ group: z.enum(['none', 'area']).default('none'), num: z.boolean().default(false) }).prefault({})
 		})
 		.prefault({}),
 	habits: z
@@ -199,6 +201,18 @@ export const viewSettings = z.object({
 	own: z.record(z.string().max(64), z.unknown()).optional()
 });
 export type ViewSettings = z.infer<typeof viewSettings>;
+
+/**
+ * A Today view as a phone draws it: what it shows and its order are the view's; the rows stay short, what is done folds
+ * away (or hides, where the view hides it), and grouping and the number are the phone's own.
+ */
+export const onPhone = (v: ViewState, own: ViewSettings['today']['phone']): ViewState => ({
+	...v,
+	group: own.group,
+	rows: 'short',
+	num: !own.num ? 'none' : v.num === 'none' ? 'streak' : v.num,
+	done: v.done === 'hide' ? 'hide' : 'collapse'
+});
 
 /** Every section, in order, with the ones a list leaves out added at the end. */
 export function sectionOrder(v: ViewSettings): { key: SectionKey; show: boolean }[] {
@@ -595,7 +609,7 @@ export function switchTemplate(current: ViewSettings, id: string, opts: { keep?:
 		open: current.open,
 		active: current.active,
 		last: current.last,
-		today: { ...next.today, order: current.today.order, folded: current.today.folded, headlineFor: current.today.headlineFor, days: current.today.days },
+		today: { ...next.today, order: current.today.order, folded: current.today.folded, headlineFor: current.today.headlineFor, days: current.today.days, phone: current.today.phone },
 		history: { ...next.history, year: current.history.year },
 		own: {}
 	};

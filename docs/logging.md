@@ -12,13 +12,13 @@ Below it are the [starter packs](packs.md), each opening the Gallery on its habi
 
 ### The days block
 
-The days block shows how your days went: on Today at the top of the side column (on a phone, press the date under the title), on a day's page, and in History's side column (on a phone, over the days). Each day is a mark: full when everything due was done, half when some of it was, a ring when none was, a small square for today while something is still due, and nothing on a day with nothing due. Press a day to go to it. **‹** and **›** step back and on, the title picks a week or a month, and **This week** (or **This month**) comes back.
+The days block shows how your days went: on Today at the top of the side column (in a narrower window, press the date under the title; on a phone, **Another day** in the **⋯**), on a day's page, and in History's side column (on a phone, over the days). Each day is a mark: full when everything due was done, half when some of it was, a ring when none was, a small square for today while something is still due, and nothing on a day with nothing due. Press a day to go to it. **‹** and **›** step back and on, the title picks a week or a month, and **This week** (or **This month**) comes back.
 
 Its **⋯** chooses what it shows: **A week**, **Last seven days**, **A month** (a tile a day) or **Last 12 months** (a column a week), and whether it counts **All habits** or one. The choice is one for every page, and the line above the tabs says so, with **Undo**. History draws the last 12 months across the page, so there the block shows a week instead.
 
 ### Logging a habit
 
-Each habit that is due has one control: the usual way to log it on the button, and the others behind **⋯**. The habit that is up next stands out. A habit with Tasks can pick its own button under **Today’s button** on its page (see [Habits](habits.md#todays-button)); without a pick, the button is the usual one below.
+Each habit that is due has one control: the usual way to log it on the button, and the others behind **⋯**. The habit that is up next stands out. On a phone the button is a circle and **⋯** is the sheet a tap on the row opens: see [On a phone](phone.md#today). A habit with Tasks can pick its own button under **Today’s button** on its page (see [Habits](habits.md#todays-button)); without a pick, the button is the usual one below.
 
 | Button | Does |
 | --- | --- |

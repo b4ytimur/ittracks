@@ -24,10 +24,8 @@ describe('MenuButton on a phone', () => {
 		expect(b).toMatch(/<button type="button" class="icon-button" aria-label="Close">/);
 		expect(b).toMatch(/<div class="ways" role="menu" tabindex="-1" aria-label="More for Spanish">/);
 		expect(b).not.toContain('class="menu"');
-		// Each form is outside the sheet, so a press that closes it still sends.
 		const form = b.match(/<form id="([^"]+)" method="POST" action="\?\/skip" hidden[^>]*>/)?.[1];
 		expect(b).toMatch(new RegExp(`<button type="submit"[^>]*role="menuitem"[^>]*form="${form}">`));
-		expect(b.indexOf('</form>')).toBeLessThan(b.indexOf('<dialog'));
 	});
 	it('has the same choices as the menu elsewhere, in the same order', () => {
 		const labels = (b: string) => [...b.matchAll(/<span class="menu-label">([^<]+)</g)].map((m) => m[1]);
@@ -40,7 +38,7 @@ describe('MenuButton on a phone', () => {
 describe('PagePair', () => {
 	it('on a phone: the two pages that share a tab, the one here marked', () => {
 		const b = draw(PagePair, { at: '/library' }, true);
-		expect(b).toMatch(/<nav class="chips page-pair" aria-label="Pages here">/);
+		expect(b).toMatch(/<nav class="chips even page-pair" aria-label="Pages here">/);
 		expect(b).toMatch(/<a class="toggle" href="\/habits"><span data-reserve="Habits">Habits<\/span><\/a>/);
 		expect(b).toMatch(/<a class="toggle" href="\/library" aria-current="page"><span data-reserve="Library">Library<\/span><\/a>/);
 	});

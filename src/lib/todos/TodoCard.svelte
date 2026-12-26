@@ -14,11 +14,12 @@
 		done,
 		today,
 		reminds,
-		folded,
+		folded = false,
 		onfold,
 		later,
 		onlater,
-		slotOpen = false
+		slotOpen = false,
+		bare = false
 	}: {
 		/** As they are now: the page's, with what was changed here (sync `shown`). */
 		todos: Todo[];
@@ -26,12 +27,14 @@
 		done: Todo[];
 		today: string;
 		reminds: boolean;
-		folded: boolean;
-		onfold: () => void;
+		folded?: boolean;
+		onfold?: () => void;
 		/** Later is open. */
 		later: boolean;
 		onlater: () => void;
 		slotOpen?: boolean;
+		/** Under a line that says To-dos already (a phone's folded lists): no heading and no card of its own. */
+		bare?: boolean;
 	} = $props();
 
 	const id = $props.id();
@@ -98,9 +101,9 @@
 
 <!-- Focusable from the count in the page's title line, which leads here past the habits. -->
 <section class="todos" aria-label="To-dos" id="todos" tabindex="-1">
-	<GroupHeading title="To-dos" {slotOpen} count={folded && left ? String(left) : undefined} {folded} {onfold} />
+	{#if !bare}<GroupHeading title="To-dos" {slotOpen} count={folded && left ? String(left) : undefined} {folded} {onfold} />{/if}
 	{#if !folded}
-		<div class="card" bind:this={card}>
+		<div class="todo-body" class:card={!bare} bind:this={card}>
 			{#if s.today.length}
 				<h3 class="meta muted">Today</h3>
 				{@render rows(s.today, 'Today')}
@@ -166,13 +169,16 @@
 		padding: 0;
 		list-style: none;
 	}
-	.card {
+	.todo-body {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-tight);
 		padding-block: var(--space-inline) var(--space-group);
 	}
-	.card > .ghost-slot {
+	.todo-body:not(.card) {
+		padding-inline: var(--space-group);
+	}
+	.todo-body > .ghost-slot {
 		margin-block-start: var(--space-tight);
 	}
 	.shelf-fold {
@@ -184,7 +190,7 @@
 	h3 {
 		margin-block-start: var(--space-inline);
 	}
-	.card > h3:first-child {
+	.todo-body > h3:first-child {
 		margin-block-start: 0;
 	}
 	/* A done one: its tick over the others', and nothing more to do with it. */

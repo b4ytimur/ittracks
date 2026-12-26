@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPartial, progressOf, progressText, type ProgressSlot } from './progress';
+import { amountText, isPartial, progressOf, progressText, type ProgressSlot } from './progress';
 
 const water: ProgressSlot = {
 	path: 's-water',
@@ -20,6 +20,11 @@ describe('progress', () => {
 
 	it('shows 0 of the target before anything is logged, so +1 can start', () => {
 		expect(progressOf([water], [], 'due')).toMatchObject({ kind: 'amount', value: 0, target: 6 });
+	});
+
+	it('a short row says only the target until something is logged', () => {
+		expect(amountText(progressOf([water], [], 'due')!)).toBe('6 glasses');
+		expect(amountText(progressOf([water], [{ taskId: 'water', values: { glasses: 3, _summary: true } }], 'due')!)).toBe('3 of 6 glasses');
 	});
 
 	it('uses the unit when there is one', () => {

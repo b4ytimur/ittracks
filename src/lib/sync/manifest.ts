@@ -155,7 +155,7 @@ export const SETTINGS = {
 			habits: 'keys',
 			history: 'keys',
 			today: {
-				parts: { sections: 'whole', done: 'whole', widgets: 'whole', lines: 'whole', timeAware: 'whole', headline: 'whole', headlineFor: 'keys', order: 'whole', folded: 'whole', days: 'whole' }
+				parts: { sections: 'whole', done: 'whole', widgets: 'whole', lines: 'whole', timeAware: 'whole', headline: 'whole', headlineFor: 'keys', order: 'whole', folded: 'whole', days: 'whole', phone: 'whole' }
 			}
 		}
 	},

@@ -35,16 +35,17 @@
 .icon-button > svg { display: block; }
 
 /* ---------- The list in it: what a menu holds, each a row for a thumb ---------- */
-/* 52 tall, a line between two; the words that explain one under its name; the ✓ of a set in a column before the names. */
+/* 52 tall, a line between two; what one comes to at the end of its line, or under its name where both don't fit; the ✓ of a
+   set in a column before the names. */
 .ways { display: grid; margin-block-start: calc(-1 * var(--space-inline)); }
-.ways > [role^='menuitem'] {
-	display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-content: stretch; gap: 0 var(--space-inline);
+.ways > :is(a, button) {
+	display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: space-between; gap: 0 var(--space-group);
 	min-block-size: calc(13 * var(--pitch)); padding: var(--space-inline) 0;
 	border: 0; border-block-start: 1px solid var(--line); border-radius: 0; background: none;
 	color: var(--ink); font-weight: 400; text-align: start; text-decoration: none; cursor: pointer;
 }
-.ways > [role^='menuitem']:first-child, .ways > .menu-head + [role^='menuitem'], .ways > hr + [role^='menuitem'] { border-block-start-color: transparent; }
-.ways > [aria-checked], .ways > .menu-ghost { grid-template-columns: 1rem minmax(0, 1fr); }
+.ways > :is(a, button):first-child, .ways > .menu-head + :is(a, button), .ways > hr + :is(a, button) { border-block-start-color: transparent; }
+.ways > [aria-checked], .ways > .menu-ghost { display: grid; grid-template-columns: 1rem minmax(0, 1fr); column-gap: var(--space-inline); }
 .ways > [aria-checked='false'] > .menu-check { visibility: hidden; }
 .ways > [aria-checked='true'] > .menu-label { font-weight: 600; }
 .ways > .menu-ghost { color: var(--ink-muted); }
@@ -52,6 +53,16 @@
 .ways > .menu-head { padding-block: var(--space-inline) 0; color: var(--ink-muted); font-size: var(--font-size-meta); line-height: 1.25rem; }
 /* Between two groups: a line with 8 on each side, where one between two rows has none. */
 .ways > hr { inline-size: 100%; margin: var(--space-inline) 0; border: 0; border-block-start: 1px solid var(--line-inset); }
+
+/* What its row does, as one large button. */
+.sheet-body > .sheet-act { inline-size: 100%; min-block-size: var(--target-act); font-size: var(--font-size-body); font-weight: 600; }
+
+/* What the thing has to say about itself, a line each. */
+.sheet-says { display: grid; gap: var(--space-tight); }
+.sheet-says > p { margin: 0; }
+
+/* A question with its answers side by side (Choice). */
+.sheet-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-tight); }
 
 /* ---------- Motion: it comes up a little as it opens; it goes at once ---------- */
 @media (prefers-reduced-motion: no-preference) {

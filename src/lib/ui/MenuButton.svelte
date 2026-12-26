@@ -1,28 +1,6 @@
 <script lang="ts" module>
-	import type { SubmitFunction } from '$app/forms';
+	export type { Way } from './Ways.svelte';
 	import { dockFloor } from './Band.svelte';
-
-	/** One thing to choose: a form action with its fields, a page to open, or something this page does. */
-	export interface Way {
-		label: string;
-		/** What it comes to, under its name ("45 min"). */
-		value?: string;
-		action?: string;
-		fields?: Record<string, string>;
-		submit?: SubmitFunction;
-		href?: string;
-		onselect?: () => void;
-		/** One of a set, and whether it is the one now. */
-		checked?: boolean;
-		/** With checked: one of several that can be on together (a checklist), not the one of a set. */
-		multi?: boolean;
-		/** The ghost slot at the end of a list, as a menu row: dashed, with + in the ✓ column (TS.10). */
-		ghost?: boolean;
-		/** A group's name over the rows after it (the Stats range's Calendar, Rolling, Other). Not a row: the keys pass it,
-		 *  and a screen reader skips it, as each row's own name says what it is. */
-		heading?: boolean;
-		download?: boolean;
-	}
 
 	// Placement (R2.6) and keys, shared with EditableList's Move menu, which hangs from the grip's row, and BoardTabs.
 	/** Below `from` where a menu `tall` px tall fits, else on the side with more room, and how tall it may grow (it scrolls
@@ -68,19 +46,17 @@
 <script lang="ts">
 	// A button that opens a menu: arrow keys, Home, End, Esc; it opens upward where there is no room below. On a phone the
 	// same menu is a sheet from the bottom, each choice a row for a thumb (Sheet, sheet.css).
-	import { enhance } from '#lib/enhance.ts';
 	import { readPhone } from '#lib/wide.ts';
 	import { tick } from 'svelte';
 	import Sheet from './Sheet.svelte';
+	import Ways, { type Way } from './Ways.svelte';
 
 	// `trigger` draws the button's face (a word of a sentence); without it the button is ⋯.
 	// `align` start hangs the menu from the trigger's start edge (a word in a sentence), end from its end (⋯ at a row's end).
 	let { label, menuLabel, items, class: klass = '', trigger, align = 'end' }: { label: string; menuLabel?: string; items: (Way | '-')[]; class?: string; trigger?: import('svelte').Snippet; align?: 'start' | 'end' } = $props();
 
-	const uid = $props.id();
 	const phone = readPhone();
 	let sheet = $state<Sheet>();
-	const formOf = (i: number) => `${uid}-f${i}`;
 	let open = $state(false);
 	let up = $state(false);
 	let room = $state(0);
@@ -128,16 +104,6 @@
 	}}
 />
 
-{#each items as w, i (i)}
-	{#if w !== '-' && w.action}
-		<!-- Drawn anew when it is about another log or does something else, so what it does after is about that. -->
-		{#key `${w.action} ${w.fields?.occurrence ?? ''}`}
-			<form id={formOf(i)} method="POST" action={w.action} use:enhance={w.submit ?? (() => {})} hidden>
-				{#each Object.entries(w.fields ?? {}) as [k, v] (k)}<input type="hidden" name={k} value={v} />{/each}
-			</form>
-		{/key}
-	{/if}
-{/each}
 <button
 	type="button"
 	class={klass}
@@ -153,27 +119,12 @@
 		}
 	}}>{#if trigger}{@render trigger()}{:else}<span aria-hidden="true">⋯</span>{/if}</button
 >
-{#snippet rows()}
-	{#each items as w, i (i)}
-		{#if w === '-'}
-			<hr />
-		{:else if w.heading}
-			<div class="menu-head" aria-hidden="true">{w.label}</div>
-		{:else if w.href}
-			<a role="menuitem" tabindex="-1" href={w.href} download={w.download ? '' : undefined} onclick={() => sheet?.close()}><span class="menu-label">{w.label}</span></a>
-		{:else}
-			<button type={w.action ? 'submit' : 'button'} class:menu-ghost={w.ghost} role={w.checked === undefined ? 'menuitem' : w.multi ? 'menuitemcheckbox' : 'menuitemradio'} aria-checked={w.checked} tabindex="-1" form={w.action ? formOf(i) : undefined} onclick={() => (close(), w.onselect?.())}
-				>{#if w.checked !== undefined || w.ghost}<span class="menu-check" aria-hidden="true">{w.ghost ? '+' : '✓'}</span>{/if}<span class="menu-label">{w.label}</span>{#if w.value}<span class="menu-note meta">{w.value}</span>{/if}</button
-			>
-		{/if}
-	{/each}
-{/snippet}
 {#if phone.current}
 	<Sheet title={menuLabel ?? label} bind:this={sheet} bind:open>
-		<div class="ways" role="menu" tabindex="-1" aria-label={menuLabel ?? label} bind:this={menu} onkeydown={(e) => menuKeys(e, all(), close)}>{@render rows()}</div>
+		<div class="ways" role="menu" tabindex="-1" aria-label={menuLabel ?? label} bind:this={menu} onkeydown={(e) => menuKeys(e, all(), close)}><Ways {items} menu onpick={() => close()} /></div>
 	</Sheet>
 {:else}
 	<div class="menu" class:start={align === 'start'} role="menu" tabindex="-1" aria-label={menuLabel ?? label} data-side={up ? 'up' : null} style:--menu-room="{room}px" style:--menu-nudge="{nudge}px" hidden={!open} bind:this={menu} onkeydown={(e) => menuKeys(e, all(), close)}>
-		{@render rows()}
+		<Ways {items} menu onpick={() => close()} />
 	</div>
 {/if}
