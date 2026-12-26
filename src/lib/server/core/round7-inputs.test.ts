@@ -124,3 +124,13 @@ describe('Done on a Variant never logged', () => {
 		expect(run('log_done', { habit: 'Drink water', how: 'same' })).not.toHaveProperty('note');
 	});
 });
+
+describe('a part of the day in setup', () => {
+	it('is one Settings has, in any case, and any other is refused', () => {
+		const add = (name: string, range: string) => ({ op: 'add_habit', habit: { name, startDate: today, schedule: { kind: 'interval', every: 1 }, cue: { range } } });
+		expect(() => run('setup', { changes: [add('Tea', 'Zzz')] })).toThrow(/no part of the day “Zzz”/);
+		run('setup', { apply: true, changes: [{ op: 'settings', set: { ranges: [{ name: 'Evening', start: '18:00', end: '22:00' }] } }, add('Tea', 'evening')] });
+		expect((run('setup_read', { ref: 'habit:Tea' }) as { form: { cue: { range: string } } }).form.cue.range).toBe('Evening');
+		expect(() => run('setup', { changes: [add('Milk', 'Morning')] })).toThrow(/There are: Evening\./);
+	});
+});

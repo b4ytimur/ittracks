@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canUndo, dropEntry, faceOf, inSentence, keepable, oneStop, pushEntry, readFace, readKept, setHeld, undoShows, type Entry } from './echo';
+import { canUndo, dropEntry, faceOf, followed, inSentence, keepable, oneStop, pushEntry, readFace, readKept, setHeld, undoShows, type Entry } from './echo';
 
 const e = (id: number, o: Partial<Entry> = {}): Entry => ({ id, text: `change ${id}`, ...o });
 
@@ -107,5 +107,27 @@ describe("the band's face, which the server draws before the page has read its b
 		expect(readFace(cookie(faceOf('a1', lines.map((l) => ({ ...l, under: 'other' })), 0)), 'a1', now, 'other')?.text).toBe('Logged Magnesium.');
 		expect(readFace(cookie(faceOf('a1', lines, 0)), 'a1', now + 25 * 3600_000)).toBeNull();
 		for (const junk of [undefined, '', 'junk', '{}', '[]', 'null']) expect(readFace(junk, 'a1', now)).toBeNull();
+	});
+});
+
+describe('the band in two tabs', () => {
+	const step = { action: '/?/undo' as const, fields: { occurrence: 'o1' } };
+	const line = (id: number, text: string, at: number, o: Partial<Entry> = {}) => e(id, { text, at, undo: () => {}, replay: [step], ...o });
+	const make = (k: { text: string; at?: number }): Entry => e(99, { text: k.text, at: k.at });
+	const texts = (l: Entry[]) => l.map((x) => x.text);
+	it('shows what the other posted, in its place by time, and keeps its own line of what both have', () => {
+		const own = [line(2, 'Logged Water.', 200), e(3, { text: 'Not saved.', at: 150, error: true }), line(1, 'Logged German.', 100)];
+		const was = keepable(own);
+		const now = keepable([line(7, 'Added 1 min to Chemistry.', 300), ...own]);
+		const next = followed(own, was, now, make);
+		expect(texts(next)).toEqual(['Added 1 min to Chemistry.', 'Logged Water.', 'Not saved.', 'Logged German.']);
+		expect(next[1]).toBe(own[0]);
+		expect(texts(followed(next, now, now, make))).toEqual(texts(next));
+	});
+	it('lets go of what the other took back, and of nothing the other never had', () => {
+		const own = [line(3, 'Skipped Walk.', 300), line(2, 'Logged Water.', 200), line(1, 'Logged German.', 100)];
+		const was = keepable(own.slice(1));
+		expect(texts(followed(own, was, keepable(own.slice(2)), make))).toEqual(['Skipped Walk.', 'Logged German.']);
+		expect(texts(followed(own, was, [], make))).toEqual(['Skipped Walk.']);
 	});
 });
