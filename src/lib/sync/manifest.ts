@@ -86,6 +86,14 @@ export type TableSpec =
 	| { sync: 'local'; why: string; emptied?: true };
 export type SyncManifest = Record<string, TableSpec>;
 
+/**
+ * The oldest version, by its newest migration, that can use what this one sends. A new table, column or setting
+ * needs nothing: an older version uses the rest, and keeps this for when it is updated. Raise it to the migration
+ * that has a value mean something an older version would get wrong, such as a new kind of schedule, or that puts
+ * another column in a group; older versions then wait for the update with everything from this one.
+ */
+export const MIN_READER = 0;
+
 const inHabit: Parent = { col: 'habit_id', table: 'habit', onDelete: 'cascade' };
 const inTask: Parent = { col: 'task_id', table: 'task', onDelete: 'cascade' };
 const inArea: Parent = { col: 'area_id', table: 'area', onDelete: 'set null' };

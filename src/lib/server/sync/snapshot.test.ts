@@ -12,7 +12,7 @@ import { cut } from '#lib/sync/doc.ts';
 import { begin, createEngine, join } from '#lib/sync/engine.ts';
 import { formatHlc } from '#lib/sync/hlc.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
-import { MANIFEST } from '#lib/sync/manifest.ts';
+import { MANIFEST, MIN_READER } from '#lib/sync/manifest.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
 import { TUNING } from '#lib/sync/types.ts';
 import { rekeyOccurrences } from '../rekey';
@@ -47,7 +47,7 @@ function parts(s: Sqlite, account: string, files: ReturnType<typeof memoryStore>
 	const db = syncDb(s);
 	const capture = createCapture(db, TABLES);
 	capture.install();
-	return { db, capture, tables: TABLES, log: createSyncLog({ store: files, codec: plainCodec, group: GROUP }), accountId: account, schema, clock: () => NOW };
+	return { db, capture, tables: TABLES, log: createSyncLog({ store: files, codec: plainCodec, group: GROUP }), accountId: account, schema, minReader: MIN_READER, clock: () => NOW };
 }
 const all = (s: Sqlite, sql: string) => s.prepare(sql).all() as Record<string, unknown>[];
 const settingsOf = (s: Sqlite) => JSON.parse(s.prepare('SELECT data FROM settings').pluck().get() as string) as Record<string, unknown>;
@@ -80,7 +80,7 @@ beforeEach(() => {
 	keepSecrets(first);
 	const p = parts(first, 'first', files);
 	engine = createEngine(p);
-	begin(p.db, TABLES, { device: 'a'.repeat(32), group: GROUP });
+	begin(p.db, TABLES, { device: 'a'.repeat(32), group: GROUP, schema: p.schema });
 });
 const snapshot = () => engine.putSnapshot(() => takeSnapshot(first, TABLES));
 const start = (s: Sqlite, p: Parameters<typeof join>[0], account: string, upgrade: (from: Sqlite) => void = () => {}) => join(p, { device: 'b'.repeat(32), group: GROUP }, (bytes) => putSnapshot(s, TABLES, account, bytes, upgrade));

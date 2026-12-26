@@ -302,11 +302,11 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 - **Envelope fields:**
   - `fmt`: an unknown major means refuse the file.
   - `schema`: the writer's journal index.
-  - `minReader`: moves only for migrations marked `sync: 'breaking'` in a data table beside the journal; the same table marks `migrationCompat: 'additive' | 'breaking'` for rollbacks.
-- **Reader ≥ `minReader`:** apply known columns, park unknown tables and columns in a table of their own (`sync_parked`), replay them after the upgrade. Cells are independent registers, so this converges. Until this is built, a file from a newer version is held whole and applied after the update.
+  - `minReader`: `MIN_READER` beside the manifest, raised only by a breaking migration. A data table beside the journal marks `migrationCompat: 'additive' | 'breaking'` for rollbacks.
+- **Reader ≥ `minReader`:** apply known columns, park unknown tables and columns in a table of their own (`sync_parked`), replay them after the upgrade. Cells are independent registers, so this converges. A new row from another version may lack a cell; it starts there as the database has it, on every device alike.
 - **Reader < `minReader`:** park that device's segments, keep syncing everyone else, and show "Update ittracks to keep syncing with {device}". Nothing is dropped.
 - **Older writers:** no upcasters in v1. Breaking formats ship as expand, then contract: an expand release reads both, writers switch only when every device's status (a hub's included) reports that release, and the Updater's `holdUpdate` holds a contract release while a self-hosted hub is older.
-- **Data migrations** are deterministic (no `randomUUID`, no clock reads); backfills run captured, after parked cells are replayed against their own clocks, and changing a column group's members is breaking (CI). CI checks that migrate-then-merge equals merge-then-migrate.
+- **Data migrations** never fill in a column that syncs (CI): each device would fill it from its own data, and rows from a device that isn't updated yet come without it. The app reads an empty value as what it stands for, or a column says how it is worked out (`derived`). Changing a column group's members is breaking (CI). CI checks that migrate-then-merge equals merge-then-migrate.
 - **Downgrade guard:** refuse a DB whose journal holds migrations the binary lacks (Drizzle 0.45.4 skips silently), take a `pre-update/` `sqlite.backup` snapshot (named in `last.json`) before migrating, where a failed copy aborts the boot, and read `migrationsDir` from config (which fixes export.ts's `schema: 'unknown'`). Pruning keeps the three newest snapshots and never the one `last.json` names; that is safe while synced, because a restored copy forks and everything it published is in the store. The guard is per preset: the `desktop` preset stays strict (a binary refuses any newer DB); the `server` preset (Docker, hub, Cloud) may open a DB whose extra migrations are all `migrationCompat: 'additive'` and at most one release ahead, for Cloud rollbacks and the N−1 CI boot.
 - **Order:** no update order is assumed; expand-then-contract and `holdUpdate` keep mixed versions safe. Sync needs the rekey version (2a).
 
@@ -382,7 +382,7 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 | `SyncManifest`, `TableSpec` | Classification data that generates the triggers |
 | Capture, stamper, kernel, deriver | Triggers → `sync_log`; HLC assignment; merge and apply; recompute derived rows |
 | `SyncLog`, `BlobStore` (`MemoryStore`, `FolderStore`, `HttpStore`), codec | Shared layout; per-mode adapter; `none`/`aead` |
-| `sync_meta`, `sync_ctl`, `sync_log`, `sync_clock`, `sync_shadow`, `sync_wait`, `sync_applied`, `sync_ready`, `sync_outbox`, `sync_device` | Ids, config and cursors; the capture flag; captured changes; register clocks; values that can't be in the app's tables now (deleted rows, orphans, waiting links and sets); the rows those wait for; applied files; stamped changes not yet sealed; sealed files not yet put; forget rows |
+| `sync_meta`, `sync_ctl`, `sync_log`, `sync_clock`, `sync_shadow`, `sync_wait`, `sync_parked`, `sync_applied`, `sync_ready`, `sync_outbox`, `sync_device` | Ids, config and cursors; the capture flag; captured changes; register clocks; values that can't be in the app's tables now (deleted rows, orphans, waiting links and sets); the rows those wait for; what only a newer version knows; applied files; stamped changes not yet sealed; sealed files not yet put; forget rows |
 | `$entries` (`tally` deferred) | An occurrence's entries register |
 | `group.json`, `devices/`, `changes/`, `snapshots/` | Folder files under `ittracks-sync/<groupId>/` |
 | Device id, group id, fork | Replica; group; rotating to a new device id |
@@ -523,6 +523,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - The event log. Rows are only added (`existence: 'grow-only'`): while sync is on a delete does nothing, so a restored backup adds the events it has and takes none away. Each event has an id of its own (`uid`, which migration 0038 and the import of an older backup work out alike) and the clock it was sent with (`hlc`). What came last on a day goes by that clock, and by `seq` among events not sent yet. Undo looks at the log too: a one-tap Done keeps a fingerprint of the log it left, and an Undo that isn't told how the day was logged empties the log only while it still matches.
 - Copied databases. In the random histories a device's database is also copied to a second one, or an older copy is put back; each goes on under an id of its own and ends up with everything that was sent.
 - Snapshots, and joining from one. In the random histories devices keep snapshots and new ones start from them halfway; each must end with what a device has that read every file (P2). 58,000 days with 234,000 entries take 1.7 s to put in one and 4 s to start from.
+- Devices on two versions of the app (D8). The older one uses what it knows of a file and sets the rest aside in `sync_parked`; after its update it has the same data as the others and sends nothing again. In the random histories one version lacks a table, columns and settings, and each device is updated at some point. What is sent as one value (a column group, a day's sets) can't change without raising `MIN_READER`, and a migration can't fill in what syncs; `manifest.test.ts` holds both.
 - The same histories with the whole app on every device (`app.test.ts`): people log, skip, plan, move, pause and open Today, and in the end every device must show the same Today and the same days, with the same Undo (P9). With one device, sync must change nothing at all.
 
 **Still to build.** The settings `homeTimeZone` and `remindOn`; the same ids on every device for the boards Stats starts with; status files; Export v2 and field-patch saves; the nightlies.
@@ -836,7 +837,7 @@ Terms and code names used on this page, in alphabetical order.
 - **MessagePort:** the message channel between Electron's main process and the utility process; it carries the wrapper protocol.
 - **Metric:** a value a Task logs: number, count, duration, checkbox, choice or text. An option id names one option of a choice Metric.
 - **`migrationCompat` flag:** marks a migration `additive` or `breaking`, so a server can roll back over additive ones.
-- **`minReader`:** the oldest schema allowed to read a file; raised only by breaking migrations.
+- **`minReader`, `MIN_READER`:** the oldest schema allowed to read a file; raised only by breaking migrations.
 - **Move:** one sync group continuing from one store to another (folder to hub or back) without saving a file (slice 4).
 - **`movedTo`:** the field that tells a group's devices which transport kind the group moved to; the `moved` problem code shows it.
 - **N−1 boot:** a CI check that release N−1 still opens a database that release N migrated, when N's migrations are all additive.

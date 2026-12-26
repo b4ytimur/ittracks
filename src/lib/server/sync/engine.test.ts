@@ -5,8 +5,8 @@ import { formatHlc } from '#lib/sync/hlc.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
 import { parseName } from '#lib/sync/names.ts';
-import { TUNING, type BlobStore, type Change } from '#lib/sync/types.ts';
-import { deviceId, GROUP, HABITS, openReplica, SCHEMA, START, type Replica } from './sim/replica';
+import { TUNING, type BlobStore, type Change, type Version } from '#lib/sync/types.ts';
+import { deviceId, GROUP, HABITS, NEW, openReplica, START, type Replica } from './sim/replica';
 import { registers } from './sim/look';
 
 const open: Replica[] = [];
@@ -17,11 +17,11 @@ const other = deviceId(9);
 const at = (n: number) => formatHlc({ ms: START - 1000, ctr: n }, other);
 const nameOf = (r: Replica, id = HABITS[0]) => (r.sqlite.prepare('SELECT name FROM habit WHERE id = ?').get(id) as { name: string } | undefined)?.name;
 /** A store with these changes in it, one file each, as another device would have sent them. */
-async function from(changes: Omit<Change, 'hlc'>[], schema = SCHEMA) {
+async function from(changes: Omit<Change, 'hlc'>[], version: Partial<Version> = {}) {
 	const store = memoryStore();
 	const log = createSyncLog({ store, codec: plainCodec, group: GROUP });
 	for (const [i, c] of changes.entries()) {
-		const s = await log.seal({ device: other, seq: i + 1 }, schema, [{ hlc: at(i), ...c }]);
+		const s = await log.seal({ device: other, seq: i + 1 }, { ...NEW, ...version }, [{ hlc: at(i), ...c }]);
 		await log.put(s.name, s.bytes);
 	}
 	return store;
@@ -52,11 +52,11 @@ describe('a file the engine cannot take', () => {
 		expect(r.db.all('SELECT count(*) AS n FROM sync_clock')[0].n).toBe((before[0].n as number) + 1);
 	});
 	it('is tried again each time, and applied once it can be', async () => {
-		const store = await from([rename('from a newer app')], SCHEMA + 1);
+		const store = await from([rename('from a newer app')], { schema: NEW.schema + 1, minReader: NEW.schema + 1 });
 		const r = replica(0, store);
 		expect((await r.engine.pull()).held).toMatchObject([{ why: 'newer' }]);
 		expect((await r.engine.pull()).held).toMatchObject([{ why: 'newer' }]);
-		const updated = replica(1, store, START, { schema: SCHEMA + 1 });
+		const updated = replica(1, store, START, { schema: NEW.schema + 1 });
 		expect(await updated.engine.pull()).toEqual({ applied: 1, held: [] });
 		expect(nameOf(updated)).toBe('from a newer app');
 	});
@@ -64,7 +64,7 @@ describe('a file the engine cannot take', () => {
 		const [made] = replica(1, memoryStore()).db.all('SELECT * FROM habit WHERE id = ?', [HABITS[0]]);
 		const { id: _, account_id: __, settled_through: ___, streak_rule: ____, schedule, earlier_schedules, start_date, parent_id, earlier_parents, area_id, earlier_areas, ...cells } = made;
 		const groups = { $schedule: { schedule, earlier_schedules, start_date }, $parent: { parent_id, earlier_parents }, $area: { area_id, earlier_areas } };
-		const r = replica(0, await from([rename('', { op: 'ins', key: ['older'], cells: { ...cells, ...groups, name: 'older', gone_since: 1 } })], SCHEMA - 1));
+		const r = replica(0, await from([rename('', { op: 'ins', key: ['older'], cells: { ...cells, ...groups, name: 'older', gone_since: 1 } })], { schema: NEW.schema - 1 }));
 		expect(await r.engine.pull()).toEqual({ applied: 1, held: [] });
 		expect(nameOf(r, 'older')).toBe('older');
 	});

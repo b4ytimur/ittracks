@@ -69,7 +69,7 @@ export function stamp(p: { db: SyncDb; tables: Tables; rows: Rows; clock: ClockS
 	const came: Row[] = [];
 	for (const { t, key, log } of byRow.values()) {
 		const r = rows.get(t, key);
-		const h = historyOf(t, rows.physical(r), log);
+		const h = historyOf(t, rows.physical(r), log, rows.defaults(t));
 		const d = t.spec.existence === 'derived' ? draftDerived(rows, r, h) : draftRow(rows, r, h);
 		drafts.push(...d.drafts);
 		after.push(d.then);
@@ -94,8 +94,8 @@ export function stamp(p: { db: SyncDb; tables: Tables; rows: Rows; clock: ClockS
 	return { changes, clock };
 }
 
-/** Goes back from the row as it is now, one recorded step at a time. */
-function historyOf(t: Table, now: Physical | null, log: LogRow[]): History {
+/** Goes back from the row as it is now, one recorded step at a time. `defaults`: for columns there weren't yet when a step was recorded. */
+function historyOf(t: Table, now: Physical | null, log: LogRow[], defaults: Record<string, SqlValue>): History {
 	let row = now?.row ?? null;
 	const parts = new Map((now?.folded ?? []).map((x) => [x[t.folded!.id], x]));
 	const at = (): Cells | null => row && toCells(t, row, [...parts.values()]);
@@ -104,7 +104,7 @@ function historyOf(t: Table, now: Physical | null, log: LogRow[]): History {
 	let last = row;
 	for (let i = log.length - 1; i >= 0; i--) {
 		const { tbl, op, before, gone, worked, n, at: when } = log[i];
-		const was = before === null ? null : (JSON.parse(before) as Record<string, SqlValue>);
+		const was = before === null ? null : { ...(tbl === t.name ? defaults : {}), ...(JSON.parse(before) as Record<string, SqlValue>) };
 		const after = tbl === t.name ? row : null;
 		const wrote = was && after ? [...t.cells].filter(([, cols]) => cols.some((c) => was[c] !== after[c])).map(([c]) => c) : [];
 		if (tbl === t.name) row = was;

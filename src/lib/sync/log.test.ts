@@ -16,9 +16,9 @@ beforeEach(() => void (files = new Map()));
 
 const logOf = (over: { group?: string; tuning?: SyncTuning } = {}) => createSyncLog({ store: memoryStore(files), codec: plainCodec, group, ...over });
 const change = (ms: number, device = A, name = 'x'): Change => ({ hlc: formatHlc({ ms, ctr: 0 }, device), table: 'habit', op: 'upd', key: ['h'], cells: { name } });
-async function send(seq: number, changes: Change[], o: { device?: string; schema?: number; group?: string } = {}) {
+async function send(seq: number, changes: Change[], o: { device?: string; schema?: number; minReader?: number; group?: string } = {}) {
 	const log = logOf(o.group ? { group: o.group } : {});
-	const { name, bytes } = await log.seal({ device: o.device ?? A, seq }, o.schema ?? 1, changes);
+	const { name, bytes } = await log.seal({ device: o.device ?? A, seq }, { schema: o.schema ?? 1, minReader: o.minReader ?? 0 }, changes);
 	await log.put(name, bytes);
 	return name;
 }
@@ -68,10 +68,11 @@ describe('a file that is held', () => {
 		await send(1, [change(10)], { group: 'e'.repeat(32) });
 		expect(await why()).toEqual(['damaged']);
 	});
-	it('is one from a newer ittracks, until this one is as new', async () => {
-		await send(1, [change(10)], { schema: 2 });
-		expect(await why()).toEqual(['newer']);
-		expect(await why(logOf(), 2)).toEqual(['ok']);
+	it('is one that only a newer ittracks can use, until this one is as new', async () => {
+		await send(1, [change(10)], { schema: 2, minReader: 2 });
+		await send(2, [change(20)], { schema: 2 });
+		expect(await why()).toEqual(['newer', 'ok']);
+		expect(await why(logOf(), 2)).toEqual(['ok', 'ok']);
 	});
 	it('is one whose changes are out of order, or have no clock', async () => {
 		await send(1, [change(30), change(20)]);
