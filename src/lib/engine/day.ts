@@ -20,10 +20,27 @@ export function logicalDate(calendarDate: ISODate, clock: string, dayStart = '00
 	return minutesOf(clock) < minutesOf(dayStart) ? addDays(calendarDate, -1) : calendarDate;
 }
 
+/**
+ * A clock or a calendar for each time zone asked for, kept: making one takes far longer than asking it, and Stats asks
+ * for every log there is. With no zone it is this device's own, which can change while a page is open, so that isn't kept.
+ */
+function perZone(locale: string, how: Intl.DateTimeFormatOptions) {
+	const kept = new Map<string, Intl.DateTimeFormat>();
+	return (timeZone: string | undefined): Intl.DateTimeFormat => {
+		const known = timeZone && kept.get(timeZone);
+		if (known) return known;
+		const made = new Intl.DateTimeFormat(locale, { ...how, timeZone });
+		if (timeZone) kept.set(timeZone, made);
+		return made;
+	};
+}
+const clockIn = perZone('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const calendarIn = perZone('en-CA', {});
+
 /** The time now in a time zone, as HH:MM. */
 export function timeIn(timeZone: string | undefined, at = new Date()): string {
 	try {
-		return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+		return clockIn(timeZone).format(at);
 	} catch {
 		return at.toISOString().slice(11, 16);
 	}
@@ -36,7 +53,7 @@ export function timeIn(timeZone: string | undefined, at = new Date()): string {
 export function todayIn(timeZone: string | undefined, dayStart = '00:00', at = new Date()): string {
 	let date: string;
 	try {
-		date = new Intl.DateTimeFormat('en-CA', { timeZone }).format(at);
+		date = calendarIn(timeZone).format(at);
 	} catch {
 		date = at.toISOString().slice(0, 10);
 	}

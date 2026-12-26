@@ -16,7 +16,7 @@ import { catalogOf } from '#lib/stats/catalog-of.ts';
 import { checkCard } from '#lib/rules/stats.ts';
 import { DEFAULT_STREAK_RULE } from '#lib/engine/streak.ts';
 import { inReadingOrder } from '#lib/rowtext.ts';
-import { logicalDate } from '#lib/engine/day.ts';
+import { todayIn } from '#lib/engine/day.ts';
 import { appActor } from './core/actor';
 import { uuidv5 } from './ids';
 import { cardSeen, limitDataset } from './core/limit';
@@ -156,19 +156,7 @@ function partsOfTasks(taskIds: string[]): DsPart[] {
 
 /** The time of day a log was finished (HH:MM in the user's zone), or null when it was finished on another day. */
 export const clockOf = (at: Date | null, date: string, zone: string | undefined, dayStart = '00:00'): string | null =>
-	at && sameDay(at, date, zone, dayStart) ? timeIn(zone, at) : null;
-
-/** Did `at` fall on `date` in the user's zone, counting the day from `dayStart` as Today does? */
-function sameDay(at: Date, date: string, zone: string | undefined, dayStart = '00:00'): boolean {
-	let d: string;
-	try {
-		d = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(at);
-	} catch {
-		d = at.toISOString().slice(0, 10);
-	}
-	// A log at 01:00 for a day that starts at 04:00 belongs to the day before.
-	return logicalDate(d, timeIn(zone, at), dayStart) === date;
-}
+	at && todayIn(zone, dayStart, at) === date ? timeIn(zone, at) : null;
 
 /** The account's fields, for the measures it starts from. */
 export const seedFields = (accountId: string): SeedField[] =>
