@@ -104,6 +104,7 @@ Run it on a server and add it to your phone’s Home Screen. Logs you make offli
 - **Habits to stop.** Count slips, set a limit, and plan what to do instead.
 - **Schedules that fit.** Weekdays, times a week, every few days, or rotations with rest days.
 - **Streaks that forgive.** Never miss twice, grace days, and pauses for vacations.
+- **A focus timer.** Work in rounds with breaks, and the minutes go straight into your habit’s log.
 - **To-dos, notes and a journal**, beside your habits. Switch off what you don’t use.
 - **A Gallery** of 20 ready-made habits, and templates to share your own.
 - **Your data stays yours.** One file on your machine, no tracking, and export to JSON or CSV.
