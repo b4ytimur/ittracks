@@ -388,6 +388,8 @@
 		slipDate = data.today;
 		slipNote = !!sl?.notes;
 		feeling = sl?.feeling && b.triggers.some((t) => t.id === sl.feeling) ? sl.feeling : '';
+		// Into view, and read by its name: the form is under the row, on a phone often behind the tab bar.
+		void focusOn('form.slip').then(() => document.querySelector('form.slip')?.scrollIntoView({ block: 'nearest' }));
 	}
 	/** Open the slip form of a habit that was hidden until just now: its row holds its feelings only now. */
 	function openSlipOf(habitId: string) {
@@ -1507,6 +1509,8 @@
 								method="POST"
 								action="?/slip"
 								class="stack slip"
+								tabindex="-1"
+								aria-label="{slipEdit ? 'Change' : 'Log'} {b.limit ? 'one' : 'a slip'}: {b.name}"
 								use:enhance={({ formData }) => {
 									// Something past Count, Date and Time filled in: the hint about them has done its work.
 									const told = ['place', 'withWhom', 'feeling', 'notes'].some((k) => String(formData.get(k) ?? '').trim());

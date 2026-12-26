@@ -761,7 +761,8 @@
 			retireHint('habit-held');
 			keepOtherHeld(id);
 			flush();
-			onreset(Object.keys(opened).filter((k) => opened[k] && k !== id));
+			// Its Save goes with the old page: focus goes to the line it saved.
+			onreset(Object.keys(opened).filter((k) => opened[k] && k !== id), null, [`#line-${id} button`, '#habit-name']);
 			return true;
 		}
 		// Changed while it was being saved.

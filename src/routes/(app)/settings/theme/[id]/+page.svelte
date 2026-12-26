@@ -23,6 +23,7 @@
 	import { copyOf, defOf, inBase, isKept, isMine, keptOf, MAX_THEMES, NAME_MAX, otherMode, readableColour, shownName, themeById, unique, withBack, withColour, withGround, withLock, withSuggestion, withWorkedOut, type CustomTheme } from '#lib/themes/custom.ts';
 	import { live, paintSaved, paintTheme } from '#lib/themes/live.svelte.ts';
 	import { wideQuery } from '#lib/wide.ts';
+	import { keepFocus } from '#lib/ui/focus.ts';
 
 	let { data } = $props();
 
@@ -146,7 +147,8 @@
 	function useIt() {
 		if (!draft) return;
 		paintTheme(draft.id, defOf(draft));
-		void act(() => ({ theme: data.id }), `${name} is in use.`);
+		// The button goes: focus goes to what says so in its place.
+		void act(() => ({ theme: data.id }), `${name} is in use.`).then(() => keepFocus('.te-in-use'));
 	}
 	async function duplicate() {
 		if (!draft) return;
@@ -309,6 +311,11 @@
 			hexWrong = false;
 		}
 	}
+	/** Done with a colour: focus goes back to the swatch that opened it. */
+	function donePicking(c: Colour) {
+		pick = null;
+		void keepFocus(`.te-swatch[data-colour="${c}"]`);
+	}
 	function choose(hex: string) {
 		if (!pick) return;
 		hexText = hex.toUpperCase();
@@ -381,7 +388,7 @@
 					<input id="te-name" type="text" value={draft.name} maxlength={NAME_MAX} spellcheck="false" autocomplete="off" oninput={(e) => draft && change({ ...draft, name: e.currentTarget.value.slice(0, NAME_MAX) })} />
 				</div>
 				{#if inUse}
-					<p class="te-in-use"><span class="te-tick" aria-hidden="true">✓</span>In use</p>
+					<p class="te-in-use" tabindex="-1"><span class="te-tick" aria-hidden="true">✓</span>In use</p>
 				{:else}
 					<button type="button" class="primary te-use" onclick={useIt}>Use this theme</button>
 				{/if}
@@ -460,7 +467,7 @@
 	{@const note = noteOf(d, c)}
 	{@const picking = pick?.c === c && pick.at === at}
 	<div class="te-row">
-		<button type="button" class="te-swatch" style:background={hex} aria-label="{NAME[c]}, {hex.toUpperCase()}. Change" aria-expanded={picking} onclick={() => open(c, at)}></button>
+		<button type="button" class="te-swatch" data-colour={c} style:background={hex} aria-label="{NAME[c]}, {hex.toUpperCase()}. Change" aria-expanded={picking} onclick={() => open(c, at)}></button>
 		<span class="te-what"><span class="te-name">{NAME[c]}</span><span class="te-hex meta"><span>{hex.toUpperCase()}</span>{#if note}<span>· {note}</span>{/if}</span></span>
 		{#if isMine(d, edit, c)}<button type="button" class="quiet te-back" onclick={() => back(c)}>{inBase(d, edit, c) ? `Back to ${d.fromName}’s` : 'Put it back'}</button>{/if}
 		{#if at === 'keys' && isKey(c)}
@@ -477,7 +484,7 @@
 			<div class="te-pick-top">
 				<input type="color" class="te-any" value={hex} aria-label="{NAME[c]}: any colour" oninput={(e) => choose(e.currentTarget.value)} />
 				<label class="te-hexf"><span class="meta">Hex</span><input type="text" value={hexText} spellcheck="false" autocomplete="off" maxlength="7" aria-invalid={hexWrong ? 'true' : undefined} aria-describedby={hexWrong ? 'te-hex-wrong' : undefined} oninput={(e) => typed(e.currentTarget.value)} onchange={() => (hexWrong = !HEX.test(hexOf(hexText)))} /></label>
-				<button type="button" class="te-done" onclick={() => (pick = null)}>Done</button>
+				<button type="button" class="te-done" onclick={() => donePicking(c)}>Done</button>
 			</div>
 			{#if hexWrong}<p class="error meta" id="te-hex-wrong" role="alert">Not a colour: a hex has six digits, such as #2563EB. {NAME[c]} stays {hex.toUpperCase()}.</p>{/if}
 			<p class="te-pick-label meta">Lighter and darker</p>
