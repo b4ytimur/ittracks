@@ -259,6 +259,8 @@ export function copyPath(file: string): string | null {
  */
 export async function keepBeforeRestore(now = new Date()): Promise<string> {
 	const folder = defaultFolder();
+	// Two in the same second are two copies.
+	while (existsSync(join(folder, beforeRestoreName(now)))) now = new Date(now.getTime() + 1000);
 	const file = beforeRestoreName(now);
 	const part = join(folder, `${file}.partial`);
 	try {
