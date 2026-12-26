@@ -375,11 +375,13 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 	 * update gave them to the rows that are. And what the app couldn't read in a JSON value may have a place now.
 	 */
 	function updated() {
+		// Whether a row changed since the last time was in its table then: its registers were there, and only links wait here.
+		const first = new Map(db.all<{ tbl: string; pk: string; op: string }>('SELECT tbl, pk, op FROM sync_log WHERE n IN (SELECT min(n) FROM sync_log GROUP BY tbl, pk)').map((l) => [l.tbl + l.pk, l.op !== 'ins']));
 		for (const { tbl, pk } of db.all<{ tbl: string; pk: string }>('SELECT DISTINCT tbl, pk FROM sync_shadow')) {
 			const t = tables.get(tbl);
 			const r = t && get(t, JSON.parse(pk) as SqlValue[]);
 			if (t?.doc) pending.add(r!);
-			else if (r && !r.live && r.clocks.has(INS)) for (const [cell, value] of Object.entries(unset(r.t))) if (!r.shadow.has(cell)) setShadow(r, cell, value);
+			else if (r && !(first.get(tbl + pk) ?? r.live) && r.clocks.has(INS)) for (const [cell, value] of Object.entries(unset(r.t))) if (!r.shadow.has(cell)) setShadow(r, cell, value);
 		}
 	}
 

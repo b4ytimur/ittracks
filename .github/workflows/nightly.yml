@@ -1,6 +1,7 @@
 # Sync, tested longer than a pull request can wait for: random histories nobody has run before, and what
 # it costs. The seeds follow from the run's number, so a run again repeats them. To repeat one at home:
 #   SIM_SEED=<the seed of the job> SIM_RUNS=1000 npx vitest run src/lib/server/sync/sim
+# A failure prints a `path`: SIM_PATH=<it> starts there, and without SIM_FAST the history is made shorter first.
 name: Nightly
 
 on:

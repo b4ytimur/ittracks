@@ -15,8 +15,8 @@ import { folderSim } from './folder-sim';
 const RUNS = Number(process.env.SIM_RUNS ?? 20);
 /** The same histories every time, so a change never fails for one it has nothing to do with. */
 const SEED = Number(process.env.SIM_SEED ?? 1);
-/** SIM_FAST: a history that fails is printed as it is. */
-const HOW = { seed: SEED, endOnFailure: !!process.env.SIM_FAST };
+/** SIM_FAST: a history that fails is printed as it is. SIM_PATH: only that one, from the `path` it was printed with. */
+const HOW = { seed: SEED, path: process.env.SIM_PATH, endOnFailure: !!process.env.SIM_FAST };
 const HOUR = 3_600_000;
 // A history that is cut off would go on in the next test's databases.
 vi.setConfig({ testTimeout: 10_000 + RUNS * 3_000 });

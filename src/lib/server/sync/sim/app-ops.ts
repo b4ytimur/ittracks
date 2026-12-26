@@ -161,6 +161,26 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		name: 'a new device starts while the others go on, and an older day is changed on it',
 		ops: [{ r: 0, k: 'done', h: 'water', ago: 2, level: null }, { r: 1, k: 'done', h: 'floss', ago: 1, level: null }, { r: 0, k: 'open' }, { r: 0, k: 'newcomer' }, { r: 1, k: 'publish' }, { r: 0, k: 'skip', h: 'water', ago: 1 }, { r: 2, k: 'undo', h: 'water', ago: 2, clear: true }],
 		ends: { '2026-12-12 water': { status: 'missed' }, '2026-12-13 water': { status: 'skipped' }, '2026-12-13 floss': { status: 'done' } }
+	},
+	{
+		name: 'a note on a day of a routine that ignores unlogged days on the other device',
+		ops: [{ r: 0, k: 'unlogged', h: 'morning', rule: 'ignore' }, { r: 0, k: 'publish' }, { r: 1, k: 'note', h: 'meditate', ago: 1, text: 'a' }],
+		ends: { '2026-12-13 morning': null, '2026-12-13 meditate': { status: 'due', notes: 'a' } }
+	},
+	{
+		name: 'the log of a paused routine is opened',
+		ops: [{ r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'pause', h: 'morning', from: -2, days: 1 }, { r: 0, k: 'note', h: 'morning', ago: 2, text: '' }],
+		ends: { '2026-12-13 morning': null, '2026-12-13 floss': { status: 'missed' } }
+	},
+	{
+		name: 'a noted day is paused on one device',
+		ops: [{ r: 0, k: 'note', h: 'water', ago: 2, text: 'b' }, sync, { r: 1, k: 'pause', h: null, from: -3, days: 3 }],
+		ends: { '2026-12-12 water': { status: 'due', notes: 'b' }, '2026-12-13 water': null }
+	},
+	{
+		name: 'the one habit logged in a routine is undone after the other device worked out the routine',
+		ops: [{ r: 0, k: 'skip', h: 'floss', ago: 1 }, { r: 0, k: 'pause', h: null, from: -1, days: 2 }, sync, { r: 0, k: 'undo', h: 'floss', ago: 1, clear: true }],
+		ends: { '2026-12-13 floss': null, '2026-12-13 morning': null }
 	}
 ];
 
