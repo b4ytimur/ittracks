@@ -60,7 +60,7 @@ async function habit(origin, token) {
 			headers: { cookie: `${SESSION_COOKIE}=${token}`, origin, 'content-type': 'application/json' },
 			body: JSON.stringify(input)
 		}).then((r) => ({ status: r.status, json: JSON.parse(r.body || '{}') }));
-	const before = await action('logs', { habit: PROBE_HABIT });
+	const before = await action('logs', { habits: [PROBE_HABIT] });
 	const fresh = !(before.json.result?.total >= 1);
 	/** @type {Record<string, unknown>} */
 	const out = { phase: fresh ? 'first' : 'relaunch' };
@@ -69,7 +69,7 @@ async function habit(origin, token) {
 		const logged = await action('log_done', { habit: PROBE_HABIT });
 		Object.assign(out, { added: added.json.ok === true, logged: logged.json.result?.status === 'done', addStatus: added.status });
 	}
-	out.logsFound = (await action('logs', { habit: PROBE_HABIT })).json.result?.total ?? 0;
+	out.logsFound = (await action('logs', { habits: [PROBE_HABIT] })).json.result?.total ?? 0;
 	return out;
 }
 
