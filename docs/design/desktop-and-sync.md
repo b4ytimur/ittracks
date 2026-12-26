@@ -235,7 +235,7 @@ type SyncManifest = Record<string, TableSpec>;    // and SETTINGS, the same for 
 | Ordered lists | Integer positions LWW, read by (position, id): converge, may interleave. Settings id arrays: one register, unknown ids appended |
 | Undo | Device-local, just new writes; existing guards (snapshot.ts row check, bulk compare-and-set) refuse it after a remote edit |
 | Unit conversion, renames | Ordinary writes; may miss a concurrent edit; warn |
-| Import while synced | One captured replace batch in the same group (`engine.replace`), after `keepBackup('restore')`; never merged, and not Start over |
+| Import while synced | One captured replace batch in the same group (`Capture.replaced`), after `keepBackup('restore')`; never merged, and not Start over |
 
 **Residual flaw:** a stale form's whole-row save reverts remote edits it was showing. **Fix:** form saves send the (field, was, set) triples the PATCH endpoints already use (slice 2b).
 
@@ -544,6 +544,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - The engine inside the app (`service.ts`). A database in a group holds the engine's tables, and in them which group it is, whose data syncs and where the group's files are. Boot stops recording before an update changes the tables and starts it again after, so what a migration writes is nobody's change; then the engine runs until the server stops. In a database that is in no group there is no table, no trigger and no timer.
 - When it runs (`rounds.ts`): a second after a change, every 15 s for the others' files, and once more as the app quits, which waits 2 s for it at most. Trouble with the files never stops the app from starting or saving: it is kept as a state, said once and tried again.
 - Starting a group and joining one (`groups.ts`). Joining keeps a copy of the whole database first. A database with more than one account can't sync, since a group's files hold one person's data. Starting one first keeps the past as it counts there: days that were due and count for nothing, from before the app kept when a habit was in the archive, are kept as such days, so no other device makes misses of them.
+- Restoring a backup in a group. The import is marked in the log as one that replaces everything (`replacesAll`, `Capture.replaced`), so what the backup doesn't have is said to be gone, also what waited outside the tables for a habit the backup brings back. Every device ends as the one that restored it, with its past counted as it did when the backup was made. What another device did that hadn't arrived yet still comes in, by its own clock. With 12,000 days the import takes 2.6 s in a group and 0.6 s elsewhere, on the machine the tests run on.
 
 **Scope.** Full `FolderStore` on a plain local folder, `names.ts`, `groups.ts` (Create, Join, Leave, Start over, Remove), the shell's `call`/`reply` (`pickFolder`, and `applySync` with the secrets it writes to `secrets.json` and the refs it drops, read back through `SecretReader`; with the secrets in `secrets.json` (D9) there is no `credential` message unless safeStorage is swapped in later; `revealPath` already arrives in slice 1 with the Backups line, and `saveFile` in 1c with Report a problem and Add to Claude Desktop), the server writing the target to `sync_meta.config` (a lost shell config shows `reconnect`), the Settings › Sync line, the step renderer, and the `SYNC_PROBLEMS` surfaces with the codes marked `3a` there. The first-run flow is `zeroQuestion` (D3); `askDevices` stays available as onboarding data. **Out of scope.** The `aead` codec, key wraps, passphrase and recovery-key screens, `ProviderProfile`, the soak, phones. **Deliverables.** Merged and dark: no user can pick a sync mode yet; tests run it with codec `none` on a local folder.
 **Acceptance.**
@@ -924,7 +925,7 @@ Terms and code names used on this page, in alphabetical order.
 - **Remote MCP:** MCP served by a hub over the network to AI assistants elsewhere, rather than through the local script; out of scope for slice 5b.
 - **Remove:** see Forget row.
 - **Renovate, Dependabot:** bots that open pull requests for dependency updates.
-- **Replace batch (`engine.replace`):** a restore or import while synced, logged as one batch that every device applies.
+- **Replace batch (`Capture.replaced`):** a restore or import while synced, logged as one batch that every device applies.
 - **Replica:** one device's, or the hub's, copy of the data, which the sync engine keeps in step with the others.
 - **Report a problem:** the slice 1c feature that offers a report zip (versions, OS, the two newest redacted logs) after a crash; crash dumps go only through GitHub private vulnerability reporting.
 - **Retired hub:** a server whose last computer left; its web app says it no longer syncs.

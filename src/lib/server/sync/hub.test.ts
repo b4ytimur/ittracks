@@ -18,7 +18,7 @@ import { saveHabit } from '../repo/habits';
 import { secretsBeside } from '../secrets';
 import { saveSettings } from '../settings';
 import { userToday } from '../today';
-import { setWorkedOut } from '../worked-out';
+import { setMarks } from '../worked-out';
 import { habitForm } from '#lib/forms.ts';
 import { createCapture } from '#lib/sync/capture.ts';
 import { createEngine } from '#lib/sync/engine.ts';
@@ -41,7 +41,7 @@ let hub: { cfg: ServerConfig; conn: Conn; server: Booted };
 async function as<T>(conn: Conn, cfg: ServerConfig, run: () => T | Promise<T>): Promise<T> {
 	setConnection(conn);
 	setConfigForTests(cfg);
-	setWorkedOut(memberOf(conn) && createCapture(syncDb(conn.sqlite), TABLES).workedOut);
+	setMarks(memberOf(conn) && createCapture(syncDb(conn.sqlite), TABLES));
 	return run();
 }
 const onHub = <T>(run: () => T | Promise<T>) => as(hub.conn, hub.cfg, run);

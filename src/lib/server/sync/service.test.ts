@@ -1,6 +1,6 @@
 // Sync inside the app, on real files: boot leaves a database in no group as it is, and for one in a group the engine
 // starts and stops with the app, records everything but an update, and never stops the app from starting.
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -14,6 +14,7 @@ import { startServer, type Booted } from '../boot';
 import { setConfigForTests } from '../config';
 import { loadServerConfig, type ServerConfig } from '../config-schema';
 import { appActor } from '../core/actor';
+import { exportJson, importReplace, keepTimeZone } from '../core/export';
 import { logDone, logSkip } from '../core/log';
 import { connection, db, setConnection } from '../db';
 import { account, habit, occurrence } from '../db/schema';
@@ -193,6 +194,30 @@ describe('starting a group', () => {
 		await start(b);
 		person();
 		await joinGroup(connection(), storeAt(folder), group, schema, b.migrationsDir);
+		countAnew();
+		expect(days()).toEqual(before);
+	});
+
+	it('or restoring a backup in one keeps them, too', async () => {
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date().setUTCHours(12) });
+		onTestFinished(() => void vi.useRealTimers());
+		const { schema } = await start(computer('a'));
+		const mine = person();
+		const today = userToday(mine);
+		makeHabit(mine, 'Read');
+		settleAll(mine, today);
+		db.delete(occurrence).where(eq(occurrence.date, addDays(today, -2))).run();
+		const [before, backup] = [days(), JSON.parse(JSON.stringify(exportJson(appActor(mine))))];
+		// Made far ahead of here, where it is tomorrow already.
+		backup.tables.settings[0].data.timeZone = 'Pacific/Kiritimati';
+		countAnew();
+		expect(days().length).toBeGreaterThan(before.length);
+		createGroup(connection(), storeAt(folder), schema);
+		const sync = startSync(connection(), schema)!;
+		importReplace(appActor(mine), backup);
+		keepTimeZone(mine, 'UTC');
+		expect(days()).toEqual(before);
+		await sync.stop();
 		countAnew();
 		expect(days()).toEqual(before);
 	});

@@ -2,7 +2,7 @@
 // whatever else it wrote, and looking at a page sends nothing.
 import { randomUUID } from 'node:crypto';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { addDays } from '#lib/engine/dates.ts';
 import { habitForm, taskForm } from '#lib/forms.ts';
 import { createCapture } from '#lib/sync/capture.ts';
@@ -11,11 +11,11 @@ import { begin, createEngine, type Engine } from '#lib/sync/engine.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
 import { MIN_READER } from '#lib/sync/manifest.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
-import type { Change } from '#lib/sync/types.ts';
+import type { Capture, Change } from '#lib/sync/types.ts';
 import { createAccount } from '../auth';
 import { appActor } from '../core/actor';
 import { exportJson, importReplace } from '../core/export';
-import { writeDayNote } from '../core/log';
+import { writeDayNote, writeLogNote } from '../core/log';
 import { db, sqlite } from '../db';
 import { renameHabit } from '../habit-actions';
 import { occurrenceIdOf } from '../ids';
@@ -26,6 +26,8 @@ import { deleteTask, getTaskForm, saveTask } from '../repo/tasks';
 import { getSettings, getViews, saveSettings, saveViews } from '../settings';
 import { getStats, saveStats } from '../stats';
 import { loadToday, quickDone, reopen, settleAll, userToday } from '../today';
+import { setMarks } from '../worked-out';
+import { marksOf } from './days';
 import { syncDb } from './sync-db';
 import { TABLES } from './tables';
 
@@ -37,6 +39,7 @@ let task: string;
 let circuit: string;
 let habit: string;
 let engine: Engine;
+let capture: Capture;
 const files = memoryStore();
 const group = 'c'.repeat(32);
 const log = createSyncLog({ store: files, codec: plainCodec, group });
@@ -71,7 +74,7 @@ beforeAll(async () => {
 	const slots = [{ id: randomUUID(), taskId: task, fillRule: null, sets: null, targets: {}, minTargets: {}, stretchTargets: {} }];
 	habit = saveHabit(me, null, habitForm.parse({ name: 'Train', direction: 'build', startDate: start, variants: [{ id: v, name: 'Main', slots }], schedule: { kind: 'interval', every: 1, start, variantId: v } }), today)!;
 	const own = syncDb(sqlite);
-	const capture = createCapture(own, TABLES);
+	capture = createCapture(own, TABLES);
 	capture.install();
 	engine = createEngine({ db: own, capture, tables: TABLES, log, accountId: me, schema: 1, minReader: MIN_READER, clock: Date.now });
 	begin(own, TABLES, { device: 'a'.repeat(32), group, schema: 1 });
@@ -121,6 +124,14 @@ describe('what the app sends', () => {
 	});
 	it('is only that it was done for the whole account put back from its own export', async () => {
 		const actor = appActor(me);
+		// With what was logged on a habit that is gone, which waits for it.
+		const v = randomUUID();
+		const made = { id: '' };
+		await sent(() => (made.id = saveHabit(me, null, habitForm.parse({ name: 'Gone', direction: 'build', startDate: start, variants: [{ id: v, name: 'Main', slots: [] }], schedule: { kind: 'interval', every: 1, start, variantId: v } }), today)!));
+		await sent(() => writeLogNote(actor, { habit: made.id, date: today, text: 'So long' }));
+		await sent(() => deleteHabit(me, made.id));
+		setMarks(marksOf(capture, me));
+		onTestFinished(() => setMarks(null));
 		const events = () => sqlite.prepare('SELECT uid, hlc FROM event ORDER BY seq').all();
 		const before = events();
 		expect(await sent(() => importReplace(actor, JSON.parse(JSON.stringify(exportJson(actor)))))).toEqual([{ table: 'event', op: 'ins', key: [expect.any(String)], cells: expect.objectContaining({ type: 'data.imported' }) }]);

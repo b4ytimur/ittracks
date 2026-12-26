@@ -5,6 +5,7 @@ import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { undoClears, undoFilled } from '../../core/log';
 import type { Actor } from '../../core/actor';
+import { exportJson } from '../../core/export';
 import type { OccRow } from '../../core/day';
 import { db } from '../../db';
 import { occurrence } from '../../db/schema';
@@ -51,6 +52,12 @@ function shown(a: AppCopy): Shown {
 }
 
 const undoOf = (actor: Actor, occ: OccRow) => ({ clears: undoClears(actor, occ), empties: undoFilled(actor, occ) });
+
+/** All that is set up on a device: every table but the days, the log of events and what each device keeps for itself. */
+function setup(a: AppCopy) {
+	const { occurrence: _, entry: __, event: ___, ...tables } = JSON.parse(JSON.stringify(a.as(() => exportJson(a.actor)).tables)) as Record<string, Record<string, unknown>[]>;
+	return Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.map(({ settledThrough: _, ...row }) => JSON.stringify(row)).sort()]));
+}
 
 function openApps(size: number) {
 	vi.setSystemTime(MONDAY);
@@ -125,6 +132,29 @@ describe('devices with the whole app', () => {
 				}
 			}),
 			{ ...HOW, numRuns: RUNS }
+		);
+	});
+
+	it('go back with the one that restores a backup, whatever they did since', async () => {
+		const ops = (max: number) => fc.array(appOp(2), { minLength: 3, maxLength: max });
+		await fc.assert(
+			fc.asyncProperty(ops(15), ops(25), fc.nat(1), async (before, since, r) => {
+				const g = openApps(2);
+				try {
+					for (const op of [...before, { r: 0, k: 'sync' }, { r, k: 'back up' }, ...since, { r: 0, k: 'sync' }, { r, k: 'restore' }] as AppOp[]) await g.step(op);
+					const [days, rest] = [shown(g.apps[r]), setup(g.apps[r])];
+					expect(await g.agree()).toEqual(days);
+					for (const a of g.apps) expect(setup(a)).toEqual(rest);
+				} finally {
+					g.close();
+				}
+			}),
+			{
+				...HOW,
+				numRuns: RUNS,
+				// Out of a group it was moved into since, also where the group itself went meanwhile.
+				examples: [[[], [{ r: 0, k: 'move', h: 'run', into: 'health', applies: 'today' }, { r: 0, k: 'sync' }, { r: 1, k: 'delete', h: 'health' }], 0]]
+			}
 		);
 	});
 

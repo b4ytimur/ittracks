@@ -6,7 +6,8 @@
 	import Ask from '#lib/ui/Ask.svelte';
 	import { showToast } from '#lib/toast.svelte.ts';
 
-	let { problem = $bindable(''), local = false }: { problem?: string; local?: boolean } = $props();
+	/** `also`: where else the data is replaced, with sync on. */
+	let { problem = $bindable(''), local = false, also = null }: { problem?: string; local?: boolean; also?: string | null } = $props();
 
 	interface Preview {
 		username: string | null;
@@ -86,7 +87,7 @@
 		<p class="meta">
 			Made{preview.username ? ` by ${preview.username}` : ''}{preview.exportedAt ? ` on ${new Date(preview.exportedAt).toLocaleString()}` : ''}. It holds {summary(preview.counts)}.{preview.includesNotes ? '' : ' It has no notes and no journal.'}
 		</p>
-		<Ask label="Replace my data" text="Everything in this account is replaced by what is in the file, and this can't be undone here. A copy of what is here now is kept in the backups folder first." act="Replace" keep="Keep what is here" onact={replace} />
+		<Ask label="Replace my data" text="Everything in this account is replaced by what is in the file{also ? `, ${also} too` : ''}, and this can't be undone here. A copy of what is here now is kept in the backups folder first." act="Replace" keep="Keep what is here" onact={replace} />
 	</div>
 {/if}
 

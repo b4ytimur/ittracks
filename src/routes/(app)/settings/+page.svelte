@@ -32,6 +32,7 @@
 	import Restore from '#lib/settings/Restore.svelte';
 	import DeleteAll from '#lib/settings/DeleteAll.svelte';
 	import Sync from '#lib/settings/Sync.svelte';
+	import { alsoOn } from '#lib/settings/sync.ts';
 	import UpdateCheck from '#lib/settings/UpdateCheck.svelte';
 	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
 	import { hintCount, hintNow, HINTS_OFF, type HintId } from '#lib/hints.ts';
@@ -448,7 +449,7 @@
 	{:else if id === 'backups'}
 		<Backups plan={data.backup.plan} last={data.backup.state} container={data.backup.container} copies={data.backup.copies} shell={data.backup.shell} bind:problem={() => problem.backups ?? '', (v) => (problem.backups = v)} />
 	{:else if id === 'restore'}
-		<Restore local={data.client.auth === 'local'} bind:problem={() => problem.restore ?? '', (v) => (problem.restore = v)} />
+		<Restore local={data.client.auth === 'local'} also={alsoOn(data.sync)} bind:problem={() => problem.restore ?? '', (v) => (problem.restore = v)} />
 	{:else if id === 'erase'}
 		<DeleteAll bind:problem={() => problem.erase ?? '', (v) => (problem.erase = v)} />
 	{:else if id === 'sync'}
