@@ -17,6 +17,7 @@ import { restorePartialDays } from './today';
 import { startJobs } from './jobs';
 import { tellShell } from './shell-prefs';
 import { rekeyOccurrences } from './rekey';
+import { createHub, type Hub } from './sync/hub';
 import { pauseRecording, startSync, type Sync } from './sync/service';
 
 export class BootError extends Error {
@@ -144,7 +145,9 @@ function repair(now: Date) {
 export interface Booted {
 	schema: number;
 	/** For a database that is in a group. */
-	sync: Sync | null;
+	readonly sync: Sync | null;
+	/** For a server that others sync through. */
+	hub: Hub | null;
 	/** Stops the jobs, waits for a backup being written, folds the WAL back and closes the database. */
 	stop(): Promise<void>;
 }
@@ -198,5 +201,16 @@ export async function startServer(cfg: ServerConfig, now = new Date()): Promise<
 		host.send({ type: 'ready', origin: cfg.origin ?? '', schema });
 		tellShell(host);
 	}
-	return { schema, sync, stop };
+	const restart = async () => {
+		await sync?.stop();
+		sync = startSync(conn, schema);
+	};
+	return {
+		schema,
+		get sync() {
+			return sync;
+		},
+		hub: cfg.syncServer ? createHub({ conn, schema, sync: () => sync, restart }) : null,
+		stop
+	};
 }

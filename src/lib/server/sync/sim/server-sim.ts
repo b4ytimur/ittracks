@@ -5,7 +5,6 @@ import { plainCodec } from '#lib/sync/codec.ts';
 import { FILES_PATH, httpStore } from '#lib/sync/http-store.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
 import { memoryStore } from '#lib/sync/memory-store.ts';
-import { parseName } from '#lib/sync/names.ts';
 import { serveFiles } from '#lib/sync/serve.ts';
 import { writtenOnce, type Between } from './folder-sim';
 import { GROUP } from './world';
@@ -26,7 +25,7 @@ export function serverSim(devices: number): Between {
 			const request = new Request(url as string, init);
 			const name = new URL(request.url).pathname.slice(FILES_PATH.length + 1);
 			// Whose key it is has its own tests: here a database that takes a new id has it at once.
-			return serveFiles({ store: files, device: parseName(name)?.device ?? '', check }, request, name);
+			return serveFiles({ store: files, own: () => true, check }, request, name);
 		};
 		const fate = fates.shift();
 		if (fate === 'late') late.push(ask);

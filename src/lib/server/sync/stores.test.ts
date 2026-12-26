@@ -33,7 +33,7 @@ function server(over: Partial<Serving> = {}) {
 			fetch: async (url, init) => {
 				const request = new Request(url as string, { ...init, duplex: 'half' } as RequestInit);
 				asked.push(request);
-				return serveFiles({ store, device, check: async () => true, ...over }, request, new URL(request.url).pathname.split('/blobs/')[1] ?? '');
+				return serveFiles({ store, own: (d) => d === device, check: async () => true, ...over }, request, new URL(request.url).pathname.split('/blobs/')[1] ?? '');
 			}
 		});
 	return { store, asked, as };
@@ -140,12 +140,12 @@ describe('a server', () => {
 	it('counts what comes, whatever the request says of its length', async () => {
 		const body = new ReadableStream({ pull: (c) => c.enqueue(new Uint8Array(1000)) });
 		const request = new Request(`https://x/blobs/${name(1)}`, { method: 'PUT', body, duplex: 'half' } as RequestInit);
-		const answer = await serveFiles({ store: memoryStore(), device: A, check: async () => true, maxBytes: 5000 }, request, name(1));
+		const answer = await serveFiles({ store: memoryStore(), own: () => true, check: async () => true, maxBytes: 5000 }, request, name(1));
 		expect([answer.status, await answer.json()]).toEqual([413, { code: 'too-big' }]);
 	});
 	it('takes no name that is not of a file of ours, and nothing but reading, writing and removing', async () => {
 		const { store } = server();
-		const ask = (path: string, method = 'GET') => serveFiles({ store, device: A, check: async () => true }, new Request('https://x/', { method }), path);
+		const ask = (path: string, method = 'GET') => serveFiles({ store, own: () => true, check: async () => true }, new Request('https://x/', { method }), path);
 		for (const bad of ['../x', '/etc/passwd', 'changes/../../x', `changes/${A}/../x.seg`, `changes/${A}/%2e%2e/x`, `changes\\${A}`, `${name(1)}\0`, 'devices/x.json'])
 			for (const method of ['GET', 'PUT', 'DELETE']) expect((await ask(bad, method)).status, `${method} ${bad}`).toBe(400);
 		expect((await ask('', 'PUT')).status).toBe(405);
@@ -154,8 +154,10 @@ describe('a server', () => {
 	it('gets the key with every request, never goes on to another address, and is asked over https', async () => {
 		const { as, asked } = server();
 		await as(A).list('changes/');
-		await as(A).get(name(1));
+		await as(A).put(name(1), bytes(1));
 		expect(asked.map((r) => [r.headers.get('authorization'), r.redirect])).toEqual([[`Bearer key of ${A}`, 'error'], [`Bearer key of ${A}`, 'error']]);
+		// Without one a SvelteKit server takes it for a form from another site.
+		expect(asked[1].headers.get('content-type')).toBe('application/octet-stream');
 		for (const url of ['http://habits.example.org', 'http://localhost.example.org', 'ftp://localhost']) expect(() => httpStore({ url, key: '' }), url).toThrow('https://');
 		for (const url of ['https://habits.example.org/some/page', 'http://localhost:3000', 'http://127.0.0.1:3000', 'http://[::1]:3000']) expect(() => httpStore({ url, key: '' }), url).not.toThrow();
 	});

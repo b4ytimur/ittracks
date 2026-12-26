@@ -2,12 +2,14 @@
 // data syncs and where the group's files are kept. For one that isn't, nothing here does anything. Boot uses it:
 // recording stops before an update changes the tables and starts again after it, and the engine runs from then on
 // until the server stops.
+import { join } from 'node:path';
 import { createCapture } from '#lib/sync/capture.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
 import { createEngine, type EngineParts } from '#lib/sync/engine.ts';
 import { httpStore } from '#lib/sync/http-store.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
 import { MIN_READER } from '#lib/sync/manifest.ts';
+import type { Serving } from '#lib/sync/serve.ts';
 import type { BlobStore } from '#lib/sync/types.ts';
 import type { Conn } from '../db';
 import { account } from '../db/schema';
@@ -23,10 +25,10 @@ import { TABLES } from './tables';
 
 /** Where a group's files are kept, as data: each kind makes a store from its own settings, and the secrets they name. */
 const STORES = {
-	/** `path`: the group's own folder. */
-	folder: (c: { path: string }): BlobStore => folderStore(c.path),
+	/** `path`: where groups are kept, each in a folder of its own. */
+	folder: (c: { path: string }, group: string): BlobStore => folderStore(join(c.path, group)),
 	/** `url`: a server's address. `key`: the secret with this device's key on it. */
-	server: (c: { url: string; key: string }, secret: (name: string) => string | null): BlobStore => httpStore({ url: c.url, key: secret(c.key) ?? '' })
+	server: (c: { url: string; key: string }, _: string, secret: (name: string) => string | null): BlobStore => httpStore({ url: c.url, key: secret(c.key) ?? '' })
 };
 type StoreKind = keyof typeof STORES;
 export type StoreConfig = { [K in StoreKind]: { kind: K } & Parameters<(typeof STORES)[K]>[0] }[StoreKind];
@@ -49,19 +51,24 @@ export const memberOf = (conn: Conn): { device: string; group: string } | null =
 export const saveConfig = (conn: Conn, config: SyncConfig) => void conn.sqlite.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run(CONFIG, JSON.stringify(config));
 
 /** A file of the group holds one person's data, so there may be nobody else's here. */
+export function isAlone(conn: Conn, accountId: string): boolean {
+	const all = conn.db.select({ id: account.id }).from(account).all();
+	return all.length === 1 && all[0].id === accountId;
+}
 export function checkAlone(conn: Conn, accountId: string) {
-	const [own, ...others] = conn.db.select({ id: account.id }).from(account).all().sort((a) => (a.id === accountId ? -1 : 1));
-	if (own?.id !== accountId || others.length) throw new Error('Sync needs a database with one account.');
+	if (!isAlone(conn, accountId)) throw new Error('Sync needs a database with one account.');
 }
 
 /** The engine's parts for this database. `schema`: its newest migration. */
-export function partsOf(conn: Conn, group: string, { account: accountId, store }: SyncConfig, schema: number): EngineParts {
+export function partsOf(conn: Conn, group: string, { account: accountId, store: at }: SyncConfig, schema: number): EngineParts & { store: BlobStore } {
 	const db = syncDb(conn.sqlite);
+	const store = STORES[at.kind](at as never, group, secretsBeside(conn.sqlite.name).read);
 	return {
 		db,
 		capture: createCapture(db, TABLES),
 		tables: TABLES,
-		log: createSyncLog({ store: STORES[store.kind](store as never, secretsBeside(conn.sqlite.name).read), codec: plainCodec, group }),
+		store,
+		log: createSyncLog({ store, codec: plainCodec, group }),
 		accountId,
 		schema,
 		minReader: MIN_READER,
@@ -79,6 +86,8 @@ export function pauseRecording(conn: Conn) {
 }
 
 export interface Sync extends Rounds {
+	/** The group's files as they are kept, for a server that passes them on. */
+	files: Pick<Serving, 'store' | 'check'>;
 	/** Puts all this database shares in the store, for a new device to start from. */
 	snapshot(): Promise<void>;
 }
@@ -108,6 +117,7 @@ export function startSync(conn: Conn, schema: number, pace?: Pace): Sync | null 
 	const rounds = startRounds({ engine: { publish: alone(engine.publish), pull: alone(engine.pull) }, waiting, pace });
 	return {
 		...rounds,
+		files: { store: parts.store, check: parts.log.check },
 		snapshot: () => snapshot(() => takeSnapshot(conn.sqlite, tables)),
 		async stop() {
 			await rounds.stop();

@@ -1,12 +1,12 @@
-// Files kept by a server, as it answers for them to one device. http-store.ts is the half that asks. It
+// Files kept by a server, as it answers for them to one computer. http-store.ts is the half that asks. It
 // looks at names and never at what is in a file, so a server passes on what a newer version wrote.
 import { parseName, type FileName } from './names';
 import { TUNING, type BlobStore } from './types';
 
 export interface Serving {
 	store: BlobStore;
-	/** Who asks. Everyone in the group reads everything, and writes and removes only its own. */
-	device: string;
+	/** Whether who asks may write as this device. Everyone in the group reads everything, and writes and removes only its own. */
+	own: (device: string) => boolean;
 	/** Whether these bytes are the file this name says. */
 	check: (name: FileName, bytes: Uint8Array) => Promise<boolean>;
 	/** A file came in. */
@@ -42,7 +42,7 @@ async function bodyOf(request: Request, max: number): Promise<Uint8Array | null>
 }
 
 /** `name`: the file asked for, '' for the list of them. */
-export async function serveFiles({ store, device, check, came, maxBytes = TUNING.limits.read.storedBytes }: Serving, request: Request, name: string): Promise<Response> {
+export async function serveFiles({ store, own, check, came, maxBytes = TUNING.limits.read.storedBytes }: Serving, request: Request, name: string): Promise<Response> {
 	const { method } = request;
 	if (!name) return method === 'GET' ? say(200, { names: await store.list(new URL(request.url).searchParams.get('prefix') ?? '') }) : refusal(405, 'method');
 	// Only names of the grammar get to the store, so none can lead out of it.
@@ -54,7 +54,7 @@ export async function serveFiles({ store, device, check, came, maxBytes = TUNING
 		return new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
 	}
 	if (method !== 'PUT' && method !== 'DELETE') return refusal(405, 'method');
-	if (file.device !== device) return refusal(403, 'not-yours');
+	if (!own(file.device)) return refusal(403, 'not-yours');
 	if (method === 'DELETE') await store.remove(name);
 	else {
 		const bytes = await bodyOf(request, maxBytes);

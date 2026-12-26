@@ -32,6 +32,8 @@ export const serverConfigSchema = z
 		auth,
 		/** How reminders reach a person: the shell's own notifications, or Web Push to browsers. */
 		notify: z.enum(['host', 'webpush']),
+		/** Whether other computers may sign in here and sync through this server (routes/api/sync). Nothing sets it yet. */
+		syncServer: z.boolean(),
 		/** Whether pages register the service worker that keeps them working offline. */
 		offlineCache: z.boolean(),
 		/** How a page knows whether the server can be reached: the browser's online flag, or always (a server on this computer). */
@@ -61,6 +63,7 @@ export const PRESETS = {
 		fetchSite: 'strict',
 		bodySizeLimit: '50M',
 		notify: 'host',
+		syncServer: false,
 		offlineCache: false,
 		reachability: 'loopback',
 		onboarding: 'zeroQuestion'
@@ -70,6 +73,7 @@ export const PRESETS = {
 		checkIntegrity: false,
 		fetchSite: 'unsafe',
 		notify: 'webpush',
+		syncServer: false,
 		offlineCache: true,
 		reachability: 'navigator',
 		onboarding: null,

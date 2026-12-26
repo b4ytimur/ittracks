@@ -26,7 +26,6 @@ import { addDays } from '#lib/engine/dates.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
 import { FILES_PATH } from '#lib/sync/http-store.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
-import { parseName } from '#lib/sync/names.ts';
 import { refusal, serveFiles } from '#lib/sync/serve.ts';
 import { folderStore } from './folder-store';
 import { createGroup, joinGroup } from './groups';
@@ -91,14 +90,14 @@ const storeAt = (path: string): SyncConfig => ({ account: me(), store: { kind: '
 
 /** Answers over HTTP for the files in `folder`, to who sends the key. Until the test is over. */
 async function serve(group: string, key: string) {
-	const store = folderStore(folder);
+	const store = folderStore(join(folder, group));
 	const { check } = createSyncLog({ store, codec: plainCodec, group });
 	const refusing = { with: null as string | null };
 	const http = createServer(async (req, res) => {
 		const request = new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, ...(req.method === 'PUT' && { body: Readable.toWeb(req), duplex: 'half' }) } as RequestInit);
 		const name = new URL(request.url).pathname.slice(FILES_PATH.length + 1);
 		const known = request.headers.get('authorization') === `Bearer ${key}` && !refusing.with;
-		const answer = known ? await serveFiles({ store, device: parseName(name)?.device ?? '', check }, request, name) : refusal(401, refusing.with ?? 'revoked');
+		const answer = known ? await serveFiles({ store, own: () => true, check }, request, name) : refusal(401, refusing.with ?? 'revoked');
 		res.writeHead(answer.status, Object.fromEntries(answer.headers)).end(Buffer.from(await answer.arrayBuffer()));
 	});
 	await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok));
