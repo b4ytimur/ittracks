@@ -8,7 +8,6 @@
 	// device it says so, and any press here moves it here.
 	import { tick } from 'svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
-	import Segmented from '#lib/ui/Segmented.svelte';
 	import { deviceWords, elapsed, face, GRACE, lengthOf, minutesOf, notSplit, partMinutes, partName, roundNo, spanSaid, STILL, stillThere, underway, unlogged, USUAL, type Aim, type Lengths } from './clock';
 	import {
 		asked as focusAsked,
@@ -33,6 +32,7 @@
 		throwAway,
 		setLengths
 	} from './focus.svelte';
+	import Said from '#lib/private/Said.svelte';
 	import { scrambleOf } from '#lib/private/scramble.ts';
 
 	let { shown = false, privateIds = [] }: { shown?: boolean; privateIds?: string[] } = $props();
@@ -289,7 +289,7 @@
 				><svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></button
 			>
 			<button type="button" class="focus-pick" aria-haspopup="dialog" aria-expanded={picking} bind:this={opener} onclick={openPicker}
-				><span class="focus-name">{name}</span>{#if progress}<span class="meta num">{progress}</span>{/if}<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"
+				><span class="focus-name"><Said text={name} /></span>{#if progress}<span class="meta num">{progress}</span>{/if}<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"
 					><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg
 				></button
 			>
@@ -301,7 +301,10 @@
 				<p class="focus-away">On {away}: its rounds log there. <button type="button" class="link" onclick={moveHere}>Run it here</button></p>
 			{/if}
 			{#if rounds}
-				<Segmented label="Phase" options={phases} value={phase} onchange={toPhase} />
+				<!-- Buttons, not one choice the arrow keys move: picking one ends the round or break that runs. -->
+				<div class="chips" role="group" aria-label="Phase">
+					{#each phases as p (p.value)}<button type="button" class="toggle" aria-pressed={p.value === phase} onclick={() => toPhase(p.value)}>{p.label}</button>{/each}
+				</div>
 			{:else}
 				<p class="meta focus-mode">Counting up · no rounds</p>
 			{/if}
@@ -372,7 +375,7 @@
 				{:else}
 					{#each aims as a (a.occurrence)}
 						<button type="button" class="focus-option" aria-pressed={aim?.occurrence === a.occurrence} onclick={() => choose(a)}
-							><span class="focus-radio" aria-hidden="true"></span><span class="focus-option-words"><b>{nameOf(a, shown)}</b><span class="meta">{meta(a)}</span></span></button
+							><span class="focus-radio" aria-hidden="true"></span><span class="focus-option-words"><b><Said text={nameOf(a, shown)} /></b><span class="meta">{meta(a)}</span></span></button
 						>
 					{/each}
 					{#if !aims.length}<p class="meta">None of today’s habits logs time yet. A habit with a time field (in minutes) shows here.</p>{/if}
@@ -665,7 +668,9 @@
 		max-block-size: 80dvh;
 		overflow-y: auto;
 		box-sizing: border-box;
-		padding: var(--space-group) var(--space-group) calc(var(--space-section) + env(safe-area-inset-bottom));
+		/* Its end clears the band, which lies over it on a phone. */
+		padding: var(--space-group) var(--space-group) var(--tabbar-clear);
+		scroll-padding-block-end: var(--tabbar-clear);
 		background: var(--surface-raised);
 		border: 1px solid var(--line);
 		border-block-end: 0;
@@ -680,6 +685,7 @@
 			border-block-end: 1px solid var(--line);
 			border-radius: var(--radius-card);
 			padding-block-end: var(--space-group);
+			scroll-padding-block-end: 0;
 		}
 	}
 	.focus-sheet > p {

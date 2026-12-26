@@ -270,7 +270,7 @@ function tick() {
 	if (over) chime();
 }
 
-// ----- The page's title while a round or a break runs: "18:42 · ittracks", never a habit's name -----
+// ----- The page's title while a round or a break runs: "18:42 · History · ittracks", never the timer's habit -----
 
 let ownTitle = '';
 let ourTitle = '';
@@ -278,7 +278,7 @@ function title() {
 	const words = C.faceWords(focus.clock, focus.now);
 	const now = document.title;
 	if (now !== ourTitle) ownTitle = now;
-	ourTitle = words ? `${words} · ittracks` : ownTitle;
+	ourTitle = words ? `${words} · ${ownTitle || 'ittracks'}` : ownTitle;
 	if (now !== ourTitle) document.title = ourTitle;
 }
 

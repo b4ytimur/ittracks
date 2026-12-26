@@ -6,6 +6,7 @@
 	// a panel in the middle on a wide screen, as the timer's picker is; focus goes back where it came from.
 	import { tick } from 'svelte';
 	import { timeIn } from '#lib/engine/day.ts';
+	import Said from '#lib/private/Said.svelte';
 	import type { Aim } from './clock';
 	import { aimsOn, answerStop, asked, giveTo, nameOf, type Asked } from './focus.svelte';
 
@@ -94,7 +95,7 @@
 			{:else}
 				{#each aims as h (h.occurrence)}
 					<button type="button" class="fa-option" onclick={() => pick(h)}
-						><span class="fa-words"><b>{nameOf(h, shown)}</b><span class="meta">{metaOf(h)}</span></span></button
+						><span class="fa-words"><b><Said text={nameOf(h, shown)} /></b><span class="meta">{metaOf(h)}</span></span></button
 					>
 				{/each}
 				{#if !aims.length}<p class="meta">None of {today ? 'today’s' : 'that day’s'} habits logs time. A habit with a time field (in minutes) shows here.</p>{/if}

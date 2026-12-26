@@ -20,6 +20,7 @@
 		if (busy) return;
 		const form = e.target as HTMLFormElement;
 		busy = true;
+		problem[action] = ''; // the same words again are said again
 		const sent = await sendPrivate(action, Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, String(v)])));
 		busy = false;
 		if (!sent.ok) {

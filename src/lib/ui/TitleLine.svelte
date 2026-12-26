@@ -40,7 +40,7 @@
 	import { readTimer } from '#lib/focus/focus.svelte.ts';
 	import { nameStep, step, stepTo } from '#lib/trail.svelte.ts';
 	import PrivateLock from './PrivateLock.svelte';
-	import { ask, askedBy, hidePrivate, privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
+	import { ask, askedBy, hidePrivate, nowShown, privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
 
 	let {
 		title,
@@ -103,7 +103,7 @@
 	// Shown: focus goes to the padlock that hides them again; left unanswered, back to what asked.
 	const closeAsk = () => {
 		ask.open = false;
-		void tick().then(() => (shownNow ? hider : askedBy())?.focus());
+		void tick().then(() => (shownNow ? nowShown() || hider?.focus() : askedBy()?.focus()));
 	};
 	// The page loads afresh once they hide; only a refusal stays here.
 	const hide = () => void hidePrivate();

@@ -4,7 +4,7 @@
 	import { undoShows } from '#lib/echo.ts';
 	import { announce, band, bandHidden, dismiss, dismissAbout, hold, keptAs, release, runAction, showError, showToast, undoWith, viewStep } from '#lib/toast.svelte.ts';
 	import type { ActionResult, SubmitFunction } from '$app/forms';
-	import { onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { outbox } from '#lib/outbox.svelte.ts';
@@ -25,7 +25,8 @@
 	import Tour from '#lib/ui/Tour.svelte';
 	import { hintNow, type HintId } from '#lib/hints.ts';
 	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
-	import { askPasscode, privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
+	import { askPasscode, askPasscodeFor, privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
+	import { LOCKED_NAME, spoken } from '#lib/private/scramble.ts';
 	import { ex, exFill, turnNow } from '#lib/turn.svelte.ts';
 	import { pick } from '#lib/examples.ts';
 	import { EMPTY_TODAY_LINES } from '#lib/hints/start.ts';
@@ -88,6 +89,8 @@
 	 */
 	const just = new SvelteMap<string, { words: string; undo?: () => void }>();
 	const HOLD_MS = 4500;
+	let left = false;
+	onDestroy(() => (left = true));
 	function celebrate(habitId: string, entry?: number, undo?: () => Promise<unknown>) {
 		const item = data.build.find((b) => b.habitId === habitId);
 		const jar = item?.reward?.jar;
@@ -115,8 +118,9 @@
 		});
 		if (entry) hold(entry);
 		setTimeout(() => {
-			just.delete(habitId);
 			if (entry) release(entry);
+			if (left) return; // another page by now: its band has the Undo, and there are no rows to land
+			just.delete(habitId);
 			// In the same tick the hold ends, a row still finished lands, so one remounted in Done mounts landing. An Undo
 			// in the hold reopened it, so it doesn't.
 			const now = data.build.find((b) => b.habitId === habitId);
@@ -237,7 +241,7 @@
 		`It counts once it reaches ${short === 'target' ? 'the full target' : 'the Minimum'}, ${data.past ? 'and that day counts as missed until it does' : 'and stays open until the day ends'}.`;
 	type Did = { occurrence: string; habit: string; clear: boolean; undo?: string; skipped?: boolean; short?: 'minimum' | 'target'; left?: LeftOpen[]; nothing?: boolean };
 	/** A row's name: it stays put while the row's controls change, so focus waits there. */
-	const nameOf = (habitId: string) => `${rowOf(habitId)} a.name`;
+	const nameOf = (habitId: string) => `${rowOf(habitId)} :is(a, button).name`;
 	/** The group or routine row a row sits in on Today, if any. */
 	const parentRow = (b: Item) => (b.parentId ? data.build.find((x) => x.habitId === b.parentId && x.group) : undefined);
 	/** A tap that finished the group or routine a row sits in: that one's celebration too, up the tree. */
@@ -383,6 +387,11 @@
 		slipDate = data.today;
 		slipNote = !!sl?.notes;
 		feeling = sl?.feeling && b.triggers.some((t) => t.id === sl.feeling) ? sl.feeling : '';
+	}
+	/** Open the slip form of a habit that was hidden until just now: its row holds its feelings only now. */
+	function openSlipOf(habitId: string) {
+		const b = data.breaking.find((x) => x.habitId === habitId);
+		if (b) openSlip(b);
 	}
 	/** Close the slip form. Given its row, focus waits on the row's name, as the form's own buttons go with it. */
 	function closeSlip(habitId?: string) {
@@ -540,7 +549,9 @@
 	});
 	const partNames = $derived(data.ranges.map((r) => r.name));
 	const currentPart = $derived(partAt(data.ranges, now));
-	const partOf = (b: Item) => b.cue.range ?? (b.cue.time ? partAt(data.ranges, b.cue.time) : null);
+	/** The part of the day it is for. A routine with no time of its own goes by the first habit in it that has one, as by time. */
+	const partOf = (b: Item): string | null =>
+		b.cue.range ?? (b.cue.time ? partAt(data.ranges, b.cue.time) : ((b.group?.routine && kidsOf(b.habitId).map(partOf).find(Boolean)) || null));
 	let showAll = $state(false);
 
 	/** Every habit the view lets through, groups and the habits inside them alike. */
@@ -802,7 +813,7 @@
 	/** A shown private habit's name: the moment they show, it decodes from its scramble (#lib/private/decode.ts). */
 	const decodes = (habitId: string) => (privateShown.has(habitId) ? '' : undefined);
 	/** What a control or a screen reader calls a row: a hidden private habit is "Private habit", never its scramble. */
-	const calledAs = (item: { name: string }) => (isLocked(item) ? 'Private habit' : item.name);
+	const calledAs = (item: { name: string }) => (isLocked(item) ? LOCKED_NAME : item.name);
 	/** A hidden habit to break: whether it keeps a limit, so its ⋯ says Log one… (lockedBreakRow keeps only that). */
 	const limitedOf = (b: Breaking) => ('limited' in b ? b.limited : !!b.limit);
 	/** The focus timer on this log (#lib/focus): what its clock is doing, while a session is under way on it. */
@@ -1220,7 +1231,7 @@
      the row (opens); a Breaking row's only while the row says less than all, or while this view hides a line it has. -->
 {#snippet fold1(id: string, name: string, always: boolean)}
 	{#if always || opened.has(id) || rankOf(id) < 3}
-		<button type="button" class="fold row-fold" aria-expanded={opened.has(id)} aria-label="{opened.has(id) ? 'Less' : 'More'} about {name}" onclick={() => (opened.has(id) ? opened.delete(id) : (opened.add(id), retire('views-open-row')))}><span class="chev" aria-hidden="true">›</span></button>
+		<button type="button" class="fold row-fold" aria-expanded={opened.has(id)} aria-label="{opened.has(id) ? 'Less' : 'More'} about {spoken(name)}" onclick={() => (opened.has(id) ? opened.delete(id) : (opened.add(id), retire('views-open-row')))}><span class="chev" aria-hidden="true">›</span></button>
 	{/if}
 {/snippet}
 
@@ -1232,7 +1243,7 @@
 	<p class="meta">
 		<span>Number</span>
 		<span class="number-word"
-			><MenuButton class="word-button" label="Number on {item.name}: {n.shown}" menuLabel="Number on {item.name}" items={n.items}
+			><MenuButton class="word-button" label="Number on {calledAs(item)}: {n.shown}" menuLabel="Number on {calledAs(item)}" items={n.items}
 				>{#snippet trigger()}<span class="shown">{n.shown}</span>{/snippet}</MenuButton
 			></span
 		>
@@ -1569,7 +1580,7 @@
 			<LogControl
 				name={calledAs(b)}
 				act={{ label: 'Resisted', action: '?/craving', fields: { habit: b.habitId, ...(data.past ? { date: data.today } : {}) }, submit: resisted(b.name, b.habitId) }}
-				ways={isLocked(b) ? [{ label: limitedOf(b) ? 'Log one…' : 'Log a slip…', onselect: askPasscode }] : breakWays(b)}
+				ways={isLocked(b) ? [{ label: limitedOf(b) ? 'Log one…' : 'Log a slip…', onselect: () => askPasscodeFor(() => openSlipOf(b.habitId)) }] : breakWays(b)}
 			/>
 		{/snippet}
 	</EditableList>
