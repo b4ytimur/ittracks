@@ -12,6 +12,7 @@ import { backupNow, changePlan, copyPath, getBackupState, getPlan, inContainer, 
 import { hostPort, type CallResult } from '#lib/host/protocol.ts';
 import { importReplace, keepTimeZone, readExport } from '#lib/server/core/export.ts';
 import { finishFirstRun } from '#lib/server/onboarding.ts';
+import { boot } from '#lib/server/boot.ts';
 import { getConfig } from '#lib/server/config.ts';
 import { createKey, listKeys, revokeKey } from '#lib/server/core/tokens.ts';
 import { deviceTarget, notifier, osName } from '#lib/server/notify.ts';
@@ -27,6 +28,7 @@ import { suggestions } from '#lib/stats/seed.ts';
 import { userToday } from '#lib/server/today.ts';
 import { ownTypes } from '#lib/server/settings-patch.ts';
 import { quickLogs } from '#lib/settings/lines.ts';
+import { hostOf, whyWords, type SyncNow } from '#lib/settings/sync.ts';
 import { PLAIN_TASK_TYPES } from '#lib/task-types.ts';
 import { STONE } from '#lib/themes/presets.ts';
 import { unitWord } from '#lib/units.ts';
@@ -101,7 +103,19 @@ function tagsWithUses(accountId: string) {
 		.map((t) => ({ ...t, levels: uses.filter((x) => x.tagId === t.id).map((x) => x.level) }));
 }
 
-export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
+/** Syncing with other computers, where the config has any of it. No config does yet. */
+async function syncing() {
+	const cfg = getConfig();
+	return cfg.syncServer || cfg.syncVia.length ? boot(cfg) : null;
+}
+/** What Settings shows of it. */
+async function syncNow(): Promise<SyncNow | null> {
+	const has = await syncing();
+	if (!has) return null;
+	return { member: has.member?.state() ?? null, computers: has.hub?.computers().map(({ id, name, createdAt, lastUsedAt }) => ({ id, name, createdAt, lastUsedAt })) ?? null, held: [...new Set(has.sync?.state().held.map((h) => h.why))], os: osName() };
+}
+
+export const load: PageServerLoad = lockable(async ({ locals, cookies, url }) => {
 	const accountId = locals.account!.id;
 	const all = getSettings(accountId);
 	const { dayStart, ranges, pastDays, nudgeYesterday, dayNote, guidedSetup, hints } = all;
@@ -149,8 +163,11 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 			copies: listCopies(),
 			folder: getConfig().backupsDir,
 			/** The desktop app runs this server: it can restore a copy and show the folder. */
-			shell: hostPort() ? osName() : null
+			shell: hostPort() ? osName() : null,
+			/** In a group: a copy's data is restored here, as the file itself can't be put back. */
+			inGroup: !!(await syncing())?.readCopy
 		},
+		sync: await syncNow(),
 		/** Whether the desktop app checks GitHub for updates; null without the desktop app. */
 		updateCheck: hostPort() ? updateCheckOn() : null,
 		origin: url.origin,
@@ -163,12 +180,24 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 /** Plenty for years of logs; the server's BODY_SIZE_LIMIT has to allow it too. */
 const MAX_IMPORT = 50 * 1024 * 1024;
 
+/** What to restore: a file sent along, or a `copy` in the backups folder, by its name. */
 async function fileFrom(request: Request): Promise<{ raw: unknown; form: FormData } | { error: string }> {
 	let form: FormData;
 	try {
 		form = await request.formData();
 	} catch {
 		return { error: 'The file is too big for this server. Raise BODY_SIZE_LIMIT (see the README) and try again.' };
+	}
+	const copy = form.get('copy');
+	if (typeof copy === 'string') {
+		const read = (await syncing())?.readCopy;
+		const path = copyPath(copy);
+		if (!read || !path) return { error: 'That copy is not there any more.' };
+		try {
+			return { raw: read(path), form };
+		} catch (e) {
+			return { error: e instanceof ActionError ? e.message : `That copy could not be read. ${(e as Error).message}` };
+		}
 	}
 	const file = form.get('file');
 	if (!(file instanceof File) || !file.size) return { error: 'Pick a backup file first.' };
@@ -239,7 +268,8 @@ export const actions: Actions = lockActions({
 		return fail(400, { error: targets ? 'Only the desktop app shows reminders.' : 'Reminders are off on this computer.' });
 	},
 	/** Say what a file holds, without changing anything. */
-	preview: async ({ request }) => {
+	preview: async ({ request, locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
 		const got = await fileFrom(request);
 		if ('error' in got) return fail(400, got);
 		const r = readExport(got.raw);
@@ -247,6 +277,7 @@ export const actions: Actions = lockActions({
 		return { preview: r.preview };
 	},
 	import: async ({ request, locals, cookies }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
 		const got = await fileFrom(request);
 		if ('error' in got) return fail(400, { error: got.error });
 		if (got.form.get('confirm') !== 'yes') return fail(400, { error: 'This replaces your data, and that was not confirmed.' });
@@ -260,8 +291,8 @@ export const actions: Actions = lockActions({
 			return fail(500, { error: `ittracks couldn't keep a copy of your current data, so nothing was replaced. ${(e as Error).message}` });
 		}
 		try {
-			const r = importReplace(appActor(locals.account!.id, cookies.get('tz')), got.raw);
-			keepTimeZone(locals.account!.id, cookies.get('tz'));
+			const r = importReplace(appActor(locals.account.id, cookies.get('tz')), got.raw);
+			keepTimeZone(locals.account.id, cookies.get('tz'));
 			// Data brought in from a server: the first-run greeting has done its job.
 			finishFirstRun();
 			return { imported: r.counts, renumbered: r.renumbered, kept };
@@ -313,6 +344,30 @@ export const actions: Actions = lockActions({
 		if (!port) return fail(400, { error: 'Only the desktop app can show the folder.' });
 		await port.call({ name: 'revealPath', path: getPlan().folder }).catch(() => null);
 		return {};
+	},
+	/** Signs this computer in at a server, to sync through it. It says what that would replace here, and does it once that is confirmed. */
+	syncConnect: async ({ request, locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		const member = (await syncing())?.member;
+		if (!member) return fail(400, { error: 'This computer can’t sync.' });
+		const f = await request.formData();
+		const [url, username, password, name] = ['url', 'username', 'password', 'name'].map((k) => String(f.get(k) ?? ''));
+		const r = await member.connect(locals.account.id, { url, username, password, name, replace: f.get('replace') === 'yes' });
+		return 'why' in r ? fail(400, { error: whyWords(r.why, hostOf(url)) }) : r;
+	},
+	syncAgain: async ({ locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		await (await syncing())?.member?.now();
+	},
+	syncLeave: async ({ locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		await (await syncing())?.member?.leave();
+	},
+	/** On a server that computers sync through: accepts one no more. */
+	syncRemove: async ({ request, locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		const id = String((await request.formData()).get('id') ?? '');
+		if (!(await syncing())?.hub?.remove(id)) return fail(404, { error: 'That computer is already gone.' });
 	},
 	/** Whether the desktop app checks GitHub for updates. */
 	updateCheck: async ({ request, locals }) => {

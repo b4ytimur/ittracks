@@ -144,7 +144,7 @@ describe('a new device', () => {
 		await start(second, p, 'second');
 		expect(all(second, 'SELECT id, password_hash FROM account')).toEqual([{ id: 'second', password_hash: 'password of second' }]);
 		const left = Object.entries(MANIFEST).flatMap(([t, spec]) => (spec.sync === 'local' && all(second, `SELECT * FROM "${t}"`).length ? [t] : []));
-		expect(left.sort()).toEqual(['account', 'api_token', 'app_value', 'auth_session', 'focus_clock', 'op_applied', 'push_subscription']);
+		expect(left.sort()).toEqual(['account', 'api_token', 'app_value', 'auth_session', 'device_key', 'focus_clock', 'op_applied', 'push_subscription']);
 	});
 	it('goes on from there: what either does next reaches the other', async () => {
 		await snapshot();

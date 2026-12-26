@@ -2,12 +2,14 @@
 // about sync and none can be forgotten: a form, a key, the seed script. A trigger writes down the row
 // as it was before the change; what changed, and whether anything did, is worked out later (stamper.ts).
 import type { Capture, SyncDb } from './types';
-import { BOOKKEEPING, q, type Table, type Tables } from './tables';
+import { BOOKKEEPING, KNOWN, PENDING, q, SELF, type Table, type Tables } from './tables';
 
 /** The time a change is recorded with, in ms. */
 export const NOW_SQL = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 
 const PREFIX = 'sync_on_';
+/** Stands in sync_log for every row there is: all of it was taken out, for other data to be put in. */
+export const ALL = '*';
 /** What sync_ctl.capture says: nothing is recorded, what a person does is, or what the app works out is. */
 const [OFF, SAID, WORKED] = [0, 1, 2];
 const MODE = '(SELECT capture FROM sync_ctl)';
@@ -82,15 +84,30 @@ export function createCapture(db: SyncDb, tables: Tables, now = NOW_SQL): Captur
 			db.run('UPDATE sync_ctl SET capture = ?', [was]);
 			return out;
 		});
+	const remove = () =>
+		db.transaction(() => {
+			for (const t of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'trigger' AND substr(name, 1, ?) = ?", [PREFIX.length, PREFIX])) db.run(`DROP TRIGGER ${q(t.name)}`);
+		});
 	return {
+		remove,
 		install: () =>
 			db.transaction(() => {
 				for (const sql of BOOKKEEPING.split(/;\s*\n/)) if (sql.trim()) db.run(sql);
-				for (const t of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'trigger' AND substr(name, 1, ?) = ?", [PREFIX.length, PREFIX])) db.run(`DROP TRIGGER ${q(t.name)}`);
+				remove();
 				for (const t of tables.values()) for (const w of watched(t)) for (const sql of triggersOf(w, now)) db.run(sql);
+			}),
+		uninstall: () =>
+			db.transaction(() => {
+				remove();
+				for (const t of [...PENDING, ...KNOWN, ...SELF]) db.run(`DROP TABLE IF EXISTS ${t}`);
 			}),
 		uncaptured: (fn) => as(OFF, fn),
 		workedOut: (fn) => as(WORKED, fn),
-		said: (fn) => as(SAID, fn)
+		said: (fn) => as(SAID, fn),
+		replaced: (fn) =>
+			as(SAID, () => {
+				db.run(`INSERT INTO sync_log (tbl, pk, op, worked, at) VALUES (?, '[]', 'del', 0, ${now})`, [ALL]);
+				return fn();
+			})
 	};
 }

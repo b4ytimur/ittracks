@@ -61,6 +61,7 @@ credentials.json
 service-account*.json
 .netrc
 secrets/
+secrets.json
 .envrc
 .direnv/
 # electron-builder reads signing and publishing tokens from this file

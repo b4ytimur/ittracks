@@ -140,13 +140,14 @@ const acted = (status: string) => status === 'done' || status === 'skipped';
 /**
  * A routine's days are its own (its schedule, settled like any habit's). On each one, the
  * habits inside that were due that day decide it; a day with none of them due stays as it
- * was logged, like any Yes or no day.
+ * was logged, like any Yes or no day. In a pause nothing was due, so there it is no miss: a
+ * day that would be one goes, or stays open with its note.
  */
 function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[]): string[] {
 	const members = new Map(membersOf(all, r.id).map((h) => [h.id, h]));
 	const kids = [...members.keys()];
 	const own = db
-		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level, rollup: occurrence.rollup, finishedAt: occurrence.finishedAt })
+		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level, rollup: occurrence.rollup, finishedAt: occurrence.finishedAt, notes: occurrence.notes })
 		.from(occurrence)
 		.where(and(eq(occurrence.habitId, r.id), lte(occurrence.date, today)))
 		.all();
@@ -173,6 +174,11 @@ function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[])
 				continue;
 			}
 			const next = written(day, inside, rule);
+			if (next.status === 'missed' && pauseOn(pauses, r.id, row.date)) {
+				if (row.notes) tx.update(occurrence).set({ status: 'due', level: null, rollup: null, finishedAt: null, extra: true }).where(eq(occurrence.id, row.id)).run();
+				else tx.delete(occurrence).where(eq(occurrence.id, row.id)).run();
+				continue;
+			}
 			if (sameDay(row, next)) continue;
 			if (row.date < today && acted(row.status) !== acted(day.status)) flipped.push(row.date);
 			tx.update(occurrence).set(next).where(eq(occurrence.id, row.id)).run();
@@ -210,8 +216,9 @@ export function keepRoutineDays(tx: Pick<typeof db, 'select' | 'update'>, routin
 /**
  * For a habit that follows its parent: what the parent has due each day. Up to today, the
  * parent's own Occurrences say (a day logged when nothing was due doesn't count, and neither
- * does a paused day left open); after today, its schedule does. A parent that is gone, a
- * group, or a break habit has nothing due, so neither does the habit that follows it.
+ * does a paused one, whatever was done on it: that comes from the habits inside, so what
+ * follows can't come from that again); after today, its schedule does. A parent that is gone,
+ * a group, or a break habit has nothing due, so neither does the habit that follows it.
  */
 export function parentDueFor(childId: string, today: string): ParentDue {
 	const child = db.select({ parentId: habit.parentId, earlierParents: habit.earlierParents }).from(habit).where(eq(habit.id, childId)).get();
@@ -243,7 +250,7 @@ function dueOf(parentId: string, today: string): ParentDue {
 		.all();
 	const byDate = new Map<string, string>();
 	for (const r of rows)
-		if (!r.extra && !(r.status === 'due' && pauseOn(pauses, parent.id, r.date))) byDate.set(r.date, r.variantId ?? '');
+		if (!r.extra && !pauseOn(pauses, parent.id, r.date)) byDate.set(r.date, r.variantId ?? '');
 	const acted = rows.filter((r) => r.status === 'done' || r.status === 'skipped') as (Done & { extra: boolean })[];
 	return (date) => {
 		if (date <= today) return byDate.get(date) ?? null;

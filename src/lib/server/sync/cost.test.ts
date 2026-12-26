@@ -51,7 +51,7 @@ function used(name: string, days: number, store = memoryStore()): AppCopy {
 /** The same app without sync: no triggers, and nothing told apart. */
 function without(a: AppCopy): AppCopy {
 	for (const name of a.sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync_on_%'").pluck().all()) a.sqlite.exec(`DROP TRIGGER "${name}"`);
-	a.capture.workedOut = (fn) => fn();
+	a.capture.workedOut = a.capture.replaced = (fn) => fn();
 	return a;
 }
 

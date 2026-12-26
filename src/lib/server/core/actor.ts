@@ -31,12 +31,17 @@ export interface Actor {
 	tz?: string;
 	/** The bulk change this is part of: every event written meanwhile carries it, so Undo finds them. */
 	batch?: string;
+	/** When it was tapped (ms), for one that waited on a device without a connection (core/waited.ts). Unset: just now. */
+	madeAt?: number;
 }
 
 /** The signed-in person using the app: every scope, every habit. */
 export function appActor(accountId: string, tz?: string, source: Source = 'app'): Actor {
 	return { accountId, source, tokenId: null, scopes: new Set(ALL_SCOPES), habitIds: null, tz };
 }
+
+/** When what this actor does happened. */
+export const timeOf = (a: Pick<Actor, 'madeAt'>) => new Date(a.madeAt ?? Date.now());
 
 export const canSeeHabit = (a: Actor, habitId: string) => (!a.habitIds || a.habitIds.has(habitId)) && !a.hidden?.has(habitId);
 /** It sees every habit: not limited to some, and nothing private kept from it. */
@@ -53,14 +58,14 @@ export const accessOf = (a: Actor) => ({
 /** A failure an action reports to its caller: a code a program can check and a sentence a person can read. */
 export class ActionError extends Error {
 	constructor(
-		public code: 'unauthorized' | 'forbidden' | 'not_found' | 'invalid' | 'conflict' | 'not_due',
+		public code: 'unauthorized' | 'forbidden' | 'not_found' | 'invalid' | 'conflict' | 'stale' | 'not_due',
 		message: string,
 		public details?: unknown
 	) {
 		super(message);
 	}
 	get status() {
-		return { unauthorized: 401, forbidden: 403, not_found: 404, invalid: 400, conflict: 409, not_due: 409 }[this.code];
+		return { unauthorized: 401, forbidden: 403, not_found: 404, invalid: 400, conflict: 409, stale: 409, not_due: 409 }[this.code];
 	}
 }
 

@@ -50,6 +50,17 @@ describe('a segment', () => {
 	});
 });
 
+describe('checking a file for someone else', () => {
+	it('takes what is whole and what its name says, also what only a newer version can read', async () => {
+		const [name, other] = [await send(1, [change(10)]), await send(2, [change(20)])];
+		const bytes = files.get(name)!;
+		const newer = new TextEncoder().encode('{"fmt":2,"new":"here"}\nwhatever that is');
+		const check = (n: string, b: Uint8Array, group?: string) => logOf(group ? { group } : {}).check(parseName(n)!, b);
+		expect([await check(name, bytes), await check(name, newer)]).toEqual([true, true]);
+		expect([await check(name, bytes.slice(0, -1)), await check(other, bytes), await check(name, new Uint8Array()), await check(name, bytes, 'd'.repeat(32))]).toEqual([false, false, false, false]);
+	});
+});
+
 describe('a file that is held', () => {
 	const cases: [string, Held['why'], (name: string, bytes: Uint8Array) => void][] = [
 		['cut short', 'damaged', (n, b) => files.set(n, b.slice(0, -3))],

@@ -31,6 +31,8 @@
 	import Reminders from '#lib/settings/Reminders.svelte';
 	import Restore from '#lib/settings/Restore.svelte';
 	import DeleteAll from '#lib/settings/DeleteAll.svelte';
+	import Sync from '#lib/settings/Sync.svelte';
+	import { alsoOn } from '#lib/settings/sync.ts';
 	import UpdateCheck from '#lib/settings/UpdateCheck.svelte';
 	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
 	import { hintCount, hintNow, HINTS_OFF, type HintId } from '#lib/hints.ts';
@@ -91,6 +93,7 @@
 			waiting: outbox.items.length,
 			local: data.client.auth === 'local',
 			private: { passcode: data.privacy.passcode, canPassword: data.privacy.canPassword },
+			sync: data.sync,
 			updateCheck: data.updateCheck,
 			still: isStill(data.still),
 			lessMotion,
@@ -444,11 +447,13 @@
 	{:else if id === 'download'}
 		<div class="l-cluster"><a class="button" href="/api/v1/export?format=json" download>Everything (JSON)</a><a class="button" href="/api/v1/export?format=csv" download>Tables (CSV)</a></div>
 	{:else if id === 'backups'}
-		<Backups plan={data.backup.plan} last={data.backup.state} container={data.backup.container} copies={data.backup.copies} shell={data.backup.shell} bind:problem={() => problem.backups ?? '', (v) => (problem.backups = v)} />
+		<Backups plan={data.backup.plan} last={data.backup.state} container={data.backup.container} copies={data.backup.copies} shell={data.backup.shell} inGroup={data.backup.inGroup} also={alsoOn(data.sync)} bind:problem={() => problem.backups ?? '', (v) => (problem.backups = v)} />
 	{:else if id === 'restore'}
-		<Restore local={data.client.auth === 'local'} bind:problem={() => problem.restore ?? '', (v) => (problem.restore = v)} />
+		<Restore local={data.client.auth === 'local'} also={alsoOn(data.sync)} bind:problem={() => problem.restore ?? '', (v) => (problem.restore = v)} />
 	{:else if id === 'erase'}
 		<DeleteAll bind:problem={() => problem.erase ?? '', (v) => (problem.erase = v)} />
+	{:else if id === 'sync'}
+		<Sync now={data.sync!} bind:problem={() => problem.sync ?? '', (v) => (problem.sync = v)} />
 	{:else if id === 'updates'}
 		<UpdateCheck on={data.updateCheck ?? true} bind:problem={() => problem.updates ?? '', (v) => (problem.updates = v)} />
 	{:else if id === 'journal'}

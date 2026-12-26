@@ -329,6 +329,7 @@ export const MANIFEST: SyncManifest = {
 	auth_session: { sync: 'local', why: 'sign-ins on this device' },
 	private_shown: { sync: 'local', why: 'private habits shown on one sign-in here', emptied: true },
 	api_token: { sync: 'local', why: 'keys reach one server' },
+	device_key: { sync: 'local', why: 'computers that sync through this server' },
 	push_subscription: { sync: 'local', why: 'browsers this server sends to' },
 	reminder_sent: { sync: 'local', why: 'what this device sent', emptied: true },
 	focus_clock: { sync: 'local', why: 'the timer running now, shared by the browsers of one server' },

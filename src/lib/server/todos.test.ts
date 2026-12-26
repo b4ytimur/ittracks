@@ -247,6 +247,16 @@ it('the page makes of a change what the server saves', () => {
 	both({ do: 'unline', id: a.id, item: a.items[1].id });
 });
 
+it('leaves another account’s lists alone when a file replaces everything', () => {
+	const list = { do: 'add', todo: fresh({ text: 'Shopping', items: ['milk', 'bread'] }) };
+	run(list, TODAY, other);
+	add({ text: 'Packing', items: ['socks'] });
+	const file = JSON.parse(JSON.stringify(exportJson(appActor(me))));
+	importReplace(appActor(me), file);
+	expect(getTodo(other, list.todo.id)?.items.map((i) => i.text)).toEqual(['milk', 'bread']);
+	expect(loadTodos(me, TODAY).map((t) => t.items.map((i) => i.text))).toEqual([['socks']]);
+});
+
 it('is in an export and comes back from it, and is left out of one without notes', () => {
 	const t = add({ text: 'groceries', date: '2027-01-15', items: ['oats', 'milk'] });
 	const file = JSON.parse(JSON.stringify(exportJson(appActor(me))));

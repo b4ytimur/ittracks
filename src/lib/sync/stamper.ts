@@ -2,6 +2,7 @@
 // last time, when, and with a clock. A form that writes a whole row back, or deletes and re-inserts the
 // same rows, comes to nothing here.
 import { same } from './canon';
+import { ALL } from './capture';
 import { formatHlc, send, type ClockState } from './hlc';
 import { BACK, DEL, FINAL, INS, isDue, type Physical, type Row, type Rows } from './rows';
 import { cellsOf, hasCell, inOneOrder, isFact, refOf, said, toCells, type Table, type Tables } from './tables';
@@ -29,6 +30,8 @@ interface Step {
 	part?: Record<string, SqlValue>;
 	/** The app worked it out from the rest: nobody said it. */
 	worked: boolean;
+	/** Part of putting other data in place of all there was. */
+	anew: boolean;
 	/** The cells whose columns it wrote, also where that says the same thing as before (a day judged missed, opened again). */
 	wrote: string[];
 }
@@ -63,13 +66,29 @@ export function stamp(p: { db: SyncDb; tables: Tables; rows: Rows; clock: ClockS
 		byRow.get(ref)!.log.push(l);
 	}
 
+	/** Everything there was made way for other data here. */
+	const all = log.findLast((l) => l.tbl === ALL);
+	/** Has a row that waited outside the app's tables go when everything there did. */
+	const waited = (r: Row, h: History): History => {
+		h.steps.unshift({ n: all!.n, at: all!.at, op: 'del', gone: null, worked: false, anew: true, wrote: [] });
+		h.states.unshift(rows.kept(r));
+		return h;
+	};
 	const drafts: Draft[] = [];
 	const after: (() => void)[] = [];
 	/** Rows put in, or put back: others may wait for them. */
 	const came: Row[] = [];
-	for (const { t, key, log } of byRow.values()) {
+	const todo = [...byRow.values()].map(({ t, key, log }) => {
 		const r = rows.get(t, key);
-		const h = historyOf(t, rows.physical(r), log, rows.defaults(t));
+		const h = historyOf(t, rows.physical(r), log, rows.defaults(t), all?.n);
+		// The app worked this day out anew from the other data. What waited for its habit went before that.
+		if (all && t.spec.existence === 'derived' && !h.states[0] && h.steps[0].anew && r.shadow.size) waited(r, h);
+		return { r, h };
+	});
+	// What waited for a row that is back now, and isn't in the other data.
+	if (all) for (const r of rows.due()) if (!byRow.has(r.ref)) todo.push({ r, h: waited(r, { steps: [], states: [null], last: rows.identsOf(r) }) });
+	for (const { r, h } of todo) {
+		const { t } = r;
 		const d = t.spec.existence === 'derived' ? draftDerived(rows, r, h) : draftRow(rows, r, h);
 		drafts.push(...d.drafts);
 		after.push(d.then);
@@ -94,8 +113,11 @@ export function stamp(p: { db: SyncDb; tables: Tables; rows: Rows; clock: ClockS
 	return { changes, clock };
 }
 
-/** Goes back from the row as it is now, one recorded step at a time. `defaults`: for columns there weren't yet when a step was recorded. */
-function historyOf(t: Table, now: Physical | null, log: LogRow[], defaults: Record<string, SqlValue>): History {
+/**
+ * Goes back from the row as it is now, one recorded step at a time. `defaults`: for columns there weren't yet when a
+ * step was recorded. `all`: the step that took everything out, if there was one.
+ */
+function historyOf(t: Table, now: Physical | null, log: LogRow[], defaults: Record<string, SqlValue>, all = Infinity): History {
 	let row = now?.row ?? null;
 	const parts = new Map((now?.folded ?? []).map((x) => [x[t.folded!.id], x]));
 	const at = (): Cells | null => row && toCells(t, row, [...parts.values()]);
@@ -117,10 +139,13 @@ function historyOf(t: Table, now: Physical | null, log: LogRow[], defaults: Reco
 		// Parts deleted with their row went in the same step as the row.
 		if (tbl !== t.name && gone === t.name) states[0] = at();
 		else {
-			steps.unshift({ n, at: when, op: tbl === t.name ? op : 'upd', gone, worked: !!worked, wrote, ...(tbl !== t.name && gone ? { part: was! } : {}) });
+			steps.unshift({ n, at: when, op: tbl === t.name ? op : 'upd', gone, worked: !!worked, anew: n > all, wrote, ...(tbl !== t.name && gone ? { part: was! } : {}) });
 			states.unshift(at());
 		}
 	}
+	// Whatever wasn't there any more when everything was taken out isn't waiting for anything after that.
+	const out = states.findIndex((s, i) => s === null && i > 0 && steps[i - 1].n < all && (steps[i]?.n ?? Infinity) > all);
+	if (all < Infinity && out > 0) steps[out - 1] = { ...steps[out - 1], gone: null, worked: false };
 	return { steps, states, last };
 }
 
@@ -170,6 +195,8 @@ function registersOf(rows: Rows, r: Row, h: History): (Cells | null)[] {
 		if (was && !is) {
 			left = empties(r, step) ? { there: emptied(was), registers: emptied(before!) } : { there: was, registers: before! };
 			[over, held] = [new Map(), []];
+		} else if (!was && is && step.anew && !derived) {
+			// Other data put in its place: all of it is news.
 		} else if (!was && is && (left || step.worked)) {
 			const { there, registers } = left ?? { there: {}, registers: {} };
 			const silent = (c: string) => step.worked || same(is[c], there[c]) || (isFact(t, c) && (is[c] ?? null) === null);

@@ -8,12 +8,26 @@ import { awayAsPauses, pauseOn } from '#lib/engine/pause.ts';
 import { dueOn, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { parentOn, parentsEver } from '#lib/engine/tree.ts';
 import { recountFrom, sameSchedule } from '#lib/engine/unlogged.ts';
-import type { Deriver, News, Scope, SqlValue } from '#lib/sync/types.ts';
+import type { Capture, Deriver, News, Scope, SqlValue } from '#lib/sync/types.ts';
 import { db } from '../db';
 import { entry, habit, occurrence, pause, slot, variant } from '../db/schema';
 import { goalsNow } from '../progress';
 import { followDue } from '../rollup';
-import { createOccurrence, history, pausesOf, scheduleAt, settleAll } from '../today';
+import { createOccurrence, history, keepUncounted, pausesOf, scheduleAt, settleAll, userToday } from '../today';
+import type { Marks } from '../worked-out';
+
+/** How the app's marked writes are recorded. A backup's past counts as it did when it was made, as it does where a group starts. */
+export const marksOf = (capture: Capture, account: string): Marks => ({
+	workedOut: capture.workedOut,
+	replaced: (write) =>
+		capture.replaced(() => {
+			// The backup may bring another time zone, and its today.
+			const today = userToday(account);
+			const out = write();
+			keepUncounted(account, today);
+			return out;
+		})
+});
 
 const DAYS = 'occurrence';
 /** Cells of a habit that every one of its days is judged by. */
@@ -108,6 +122,12 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 						for (const id of s.id ? [s.id] : db.select({ id: habit.id }).from(habit).where(eq(habit.direction, 'build')).all().map((h) => h.id)) from(id, s.start, s.end < now ? s.end : now);
 			}
 		}
+		// A routine's days follow from those of the habits in it, as deep as they go: judged anew too, from what was said about them.
+		const above = (id: string, seen: string[]): string[] => {
+			const h = habitOf(id);
+			return parentsEver(h?.parentId ?? null, h?.earlierParents).filter((p) => !seen.includes(p)).flatMap((p) => [p, ...above(p, [...seen, p])]);
+		};
+		for (const s of [...out.values()]) for (const id of above(s.id, [s.id])) if (hasDays(habitOf(id))) from(id, s.from, s.to);
 		return [...out.values()];
 	}
 
@@ -136,16 +156,13 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		if (h.settledThrough && (back === null || back < h.settledThrough)) db.update(habit).set({ settledThrough: back }).where(eq(habit.id, id)).run();
 	}
 
-	/** The routines whose days may come out differently: those in `scopes`, and those that hold a habit in them. */
+	/** The routines in `scopes`, with the habits that are or were in them. */
 	function routinesOf(scopes: Range[]) {
 		const rows = db.select().from(habit).where(eq(habit.accountId, accountId)).all();
 		return scopes.flatMap((s) => {
-			const own = rows.find((h) => h.id === s.id);
-			return [s.id, ...parentsEver(own?.parentId ?? null, own?.earlierParents ?? null)].flatMap((id) => {
-				const routine = rows.find((h) => h.id === id);
-				const inside = rows.filter((h) => parentsEver(h.parentId, h.earlierParents).includes(id));
-				return hasDays(routine) && inside.length ? [{ ...s, id, routine, inside }] : [];
-			});
+			const routine = rows.find((h) => h.id === s.id);
+			const inside = rows.filter((h) => parentsEver(h.parentId, h.earlierParents).includes(s.id));
+			return hasDays(routine) && inside.length ? [{ ...s, routine, inside }] : [];
 		});
 	}
 

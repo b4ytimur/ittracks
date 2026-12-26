@@ -1,0 +1,139 @@
+// A note never goes with its day, whatever makes the day go: a pause, a plan that moved on, a routine that was away. And a
+// day in a pause is never a miss, also when the habit's rule changes later or the day is of a routine.
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { db } from './db';
+import { occurrence } from './db/schema';
+import { createAccount } from './auth';
+import { appActor, type Actor } from './core/actor';
+import { logSkip, logValue, writeLogNote } from './core/log';
+import { startEarly, unstartEarly } from './day-plan';
+import { addPause, removePause } from './pauses';
+import { getHabitForm, saveHabit } from './repo/habits';
+import { saveTask } from './repo/tasks';
+import { saveSettings } from './settings';
+import { loadToday, settleAll, userToday } from './today';
+import { habitForm, taskForm, type ScheduleForm } from '#lib/forms.ts';
+import { addDays } from '#lib/engine/dates.ts';
+
+let me: string;
+let actor: Actor;
+let today: string;
+let n = 0;
+const d = (k: number) => addDays(today, k);
+const rowOn = (habitId: string, date: string) => db.select().from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, date))).get();
+const make = (schedule: (variantId: string) => ScheduleForm, more: Record<string, unknown> = {}, slots: unknown[] = []) => {
+	const id = randomUUID();
+	return saveHabit(me, null, habitForm.parse({ name: `Habit ${n++}`, direction: 'build', startDate: d(-6), variants: [{ id, name: 'Main', slots }], schedule: schedule(id), ...more }), today)!;
+};
+const daily = (variantId: string): ScheduleForm => ({ kind: 'interval', every: 1, start: d(-6), variantId });
+const follow = (variantId: string): ScheduleForm => ({ kind: 'follow', variantId, on: null });
+/** Trains a day, rests one, and waits when it is missed. */
+const waits = (variantId: string): ScheduleForm => ({ kind: 'rotation', step: 'variant', order: [{ variantId, restDays: 1 }], onMiss: 'wait', weekdays: [], start: d(-6) });
+const note = (habit: string, date: string, text = 'Shoulder hurts') => writeLogNote(actor, { habit, date, text, extra: true });
+const pause = (habit: string | null, from: string, to: string) => {
+	const p = addPause(me, habit, from, to, null, today);
+	if ('error' in p) throw new Error(p.error);
+	return p.id;
+};
+
+beforeAll(() => migrate(db, { migrationsFolder: './drizzle' }));
+beforeEach(async () => {
+	me = await createAccount(`paused-notes-${n++}`, 'correct horse battery');
+	saveSettings(me, { timeZone: 'UTC', dayStart: '00:00' });
+	actor = appActor(me);
+	today = userToday(me);
+});
+
+describe('a note', () => {
+	it('stays when its missed day is paused, which is no miss any more, and is one again without the pause', () => {
+		const id = make(daily);
+		settleAll(me, today);
+		note(id, d(-2));
+		expect(rowOn(id, d(-2))).toMatchObject({ status: 'missed', notes: 'Shoulder hurts' });
+		const p = pause(id, d(-3), d(-1));
+		settleAll(me, today);
+		expect(rowOn(id, d(-2))).toMatchObject({ status: 'due', extra: true, notes: 'Shoulder hurts' });
+		expect([d(-3), d(-1)].map((date) => rowOn(id, date))).toEqual([undefined, undefined]);
+		removePause(me, p, today);
+		settleAll(me, today);
+		expect(rowOn(id, d(-2))).toMatchObject({ status: 'missed', extra: false, notes: 'Shoulder hurts' });
+	});
+
+	it('stays on the day of a habit that follows a routine, when the routine is paused', () => {
+		const routine = make(daily);
+		const id = make(follow, { parentId: routine });
+		settleAll(me, today);
+		note(id, d(-2));
+		pause(routine, d(-3), d(-1));
+		settleAll(me, today);
+		expect(rowOn(id, d(-2))).toMatchObject({ status: 'due', extra: true, notes: 'Shoulder hurts' });
+	});
+
+	it('stays today when a past day moves the plan off today', () => {
+		const id = make(waits);
+		loadToday(me, today);
+		note(id, today);
+		logSkip(actor, { habit: id, date: d(-1), extra: true });
+		loadToday(me, today);
+		expect(rowOn(id, today)).toMatchObject({ status: 'due', notes: 'Shoulder hurts' });
+	});
+
+	it('keeps a day that was started early', () => {
+		const id = make(waits);
+		logSkip(actor, { habit: id, date: d(-1), extra: true });
+		const variantId = rowOn(id, d(-1))!.variantId!;
+		const early = () => startEarly(actor, id, variantId, today);
+		expect(unstartEarly(actor, early())).toBe(true);
+		early();
+		note(id, today);
+		expect(unstartEarly(actor, rowOn(id, today)!)).toBe(false);
+		expect(rowOn(id, today)).toMatchObject({ notes: 'Shoulder hurts' });
+	});
+});
+
+describe('a day in a pause', () => {
+	it('is no miss when the habit counts by another rule from now on', () => {
+		const m = randomUUID();
+		const taskId = saveTask(me, null, taskForm.parse({ name: `Water ${n++}`, restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [{ id: m, name: 'Glasses', type: 'number', repeats: false }], parts: [] }))!;
+		const id = make(daily, {}, [{ id: randomUUID(), taskId, fillRule: null, sets: null, targets: { [m]: 4 }, minTargets: { [m]: 1 } }]);
+		for (const date of [d(-4), d(-2)]) logValue(actor, { habit: id, date, value: 2, mode: 'set', extra: true });
+		pause(id, d(-2), d(-1));
+		settleAll(me, today);
+		const of = () => [d(-4), d(-2)].map((date) => rowOn(id, date)!.status);
+		expect(of()).toEqual(['done', 'done']);
+		saveHabit(me, id, { ...getHabitForm(me, id)!, minimumCounts: false }, today);
+		settleAll(me, today);
+		expect(of()).toEqual(['missed', 'skipped']);
+	});
+
+	it('of a routine shows the same on every load, once a habit in it is done', () => {
+		const routine = make(daily);
+		const own = make(daily, { parentId: routine });
+		const follows = make(follow, { parentId: routine });
+		loadToday(me, today);
+		logSkip(actor, { habit: own });
+		pause(routine, today, d(3));
+		const seen = [1, 2, 3].map(() => {
+			loadToday(me, today);
+			return [rowOn(routine, today)?.status, rowOn(follows, today)?.status];
+		});
+		// What follows a paused routine isn't due.
+		expect(seen).toEqual([1, 2, 3].map(() => ['skipped', undefined]));
+	});
+
+	it('is no miss of a routine whose log is only opened', () => {
+		const routine = make(daily);
+		make(daily, { parentId: routine });
+		pause(routine, d(-2), d(-1));
+		settleAll(me, today);
+		note(routine, d(-2), '');
+		settleAll(me, today);
+		expect(rowOn(routine, d(-2))).toBeUndefined();
+		note(routine, d(-1));
+		settleAll(me, today);
+		expect(rowOn(routine, d(-1))).toMatchObject({ status: 'due', extra: true, notes: 'Shoulder hurts' });
+	});
+});

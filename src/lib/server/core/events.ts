@@ -4,7 +4,7 @@
 import { and, asc, desc, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { event } from '../db/schema';
-import type { Actor } from './actor';
+import { timeOf, type Actor } from './actor';
 
 /**
  * Every event type, with what its data holds. Bump the version when a type's data changes shape.
@@ -53,7 +53,7 @@ export function emit(
 	db.insert(event)
 		.values({
 			accountId: actor.accountId,
-			at: new Date(),
+			at: timeOf(actor),
 			type,
 			v: EVENT_TYPES[type].v,
 			habitId: e.habitId ?? null,

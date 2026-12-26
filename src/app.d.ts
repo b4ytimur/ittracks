@@ -18,6 +18,8 @@ declare global {
 			quiet?: boolean;
 			/** What this page may show of private habits: none of them while they are locked (#lib/server/withhold.ts). */
 			privacy?: Privacy;
+			/** When this save was made (ms), for one that waited on a device without a connection (#lib/waited.ts). */
+			madeAt?: number;
 		}
 	}
 }

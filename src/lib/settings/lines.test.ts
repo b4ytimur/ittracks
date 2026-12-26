@@ -33,6 +33,7 @@ const now: Now = {
 	waiting: 0,
 	local: false,
 	private: { passcode: false, canPassword: true },
+	sync: null,
 	updateCheck: null,
 	still: false,
 	lessMotion: false,

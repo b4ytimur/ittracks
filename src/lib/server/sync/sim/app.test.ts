@@ -5,6 +5,7 @@ import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { undoClears, undoFilled } from '../../core/log';
 import type { Actor } from '../../core/actor';
+import { exportJson } from '../../core/export';
 import type { OccRow } from '../../core/day';
 import { db } from '../../db';
 import { occurrence } from '../../db/schema';
@@ -15,8 +16,8 @@ import { folderSim } from './folder-sim';
 const RUNS = Number(process.env.SIM_RUNS ?? 20);
 /** The same histories every time, so a change never fails for one it has nothing to do with. */
 const SEED = Number(process.env.SIM_SEED ?? 1);
-/** SIM_FAST: a history that fails is printed as it is. */
-const HOW = { seed: SEED, endOnFailure: !!process.env.SIM_FAST };
+/** SIM_FAST: a history that fails is printed as it is. SIM_PATH: only that one, from the `path` it was printed with. */
+const HOW = { seed: SEED, path: process.env.SIM_PATH, endOnFailure: !!process.env.SIM_FAST };
 const HOUR = 3_600_000;
 // A history that is cut off would go on in the next test's databases.
 vi.setConfig({ testTimeout: 10_000 + RUNS * 3_000 });
@@ -31,6 +32,7 @@ const rowsOf = (a: AppCopy) =>
 	a.sqlite.prepare(`SELECT habit_id, date, status, level, finished_at, rollup, extra FROM occurrence WHERE NOT (date = ? AND status = 'due') ORDER BY date, habit_id`).all(a.today());
 
 /** What Today shows, and every day as its page shows it, by date and habit. */
+const untimed = (all: Shown) => Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v && typeof v === 'object' && !Array.isArray(v) ? { ...v, finished_at: undefined } : v]));
 function shown(a: AppCopy): Shown {
 	const today = open(a);
 	const names = new Map(Object.entries(a.world.habits).map(([name, id]) => [id, name]));
@@ -50,6 +52,12 @@ function shown(a: AppCopy): Shown {
 }
 
 const undoOf = (actor: Actor, occ: OccRow) => ({ clears: undoClears(actor, occ), empties: undoFilled(actor, occ) });
+
+/** All that is set up on a device: every table but the days, the log of events and what each device keeps for itself. */
+function setup(a: AppCopy) {
+	const { occurrence: _, entry: __, event: ___, ...tables } = JSON.parse(JSON.stringify(a.as(() => exportJson(a.actor)).tables)) as Record<string, Record<string, unknown>[]>;
+	return Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.map(({ settledThrough: _, ...row }) => JSON.stringify(row)).sort()]));
+}
 
 function openApps(size: number) {
 	vi.setSystemTime(MONDAY);
@@ -127,6 +135,29 @@ describe('devices with the whole app', () => {
 		);
 	});
 
+	it('go back with the one that restores a backup, whatever they did since', async () => {
+		const ops = (max: number) => fc.array(appOp(2), { minLength: 3, maxLength: max });
+		await fc.assert(
+			fc.asyncProperty(ops(15), ops(25), fc.nat(1), async (before, since, r) => {
+				const g = openApps(2);
+				try {
+					for (const op of [...before, { r: 0, k: 'sync' }, { r, k: 'back up' }, ...since, { r: 0, k: 'sync' }, { r, k: 'restore' }] as AppOp[]) await g.step(op);
+					const [days, rest] = [shown(g.apps[r]), setup(g.apps[r])];
+					expect(await g.agree()).toEqual(days);
+					for (const a of g.apps) expect(setup(a)).toEqual(rest);
+				} finally {
+					g.close();
+				}
+			}),
+			{
+				...HOW,
+				numRuns: RUNS,
+				// Out of a group it was moved into since, also where the group itself went meanwhile.
+				examples: [[[], [{ r: 0, k: 'move', h: 'run', into: 'health', applies: 'today' }, { r: 0, k: 'sync' }, { r: 1, k: 'delete', h: 'health' }], 0]]
+			}
+		);
+	});
+
 	it.each(HISTORIES)('$name', async ({ ops, ends = {} }) => {
 		const g = openApps(2);
 		try {
@@ -151,7 +182,9 @@ describe('devices with the whole app', () => {
 						const after = shown(a);
 						// Opened again when its plan had moved off today meanwhile: the app keeps the day, by what is there it isn't due.
 						if (op.k === 'undo' && !(`Today ${op.h}` in after)) continue;
-						expect(after, JSON.stringify(op)).toEqual(before);
+						// Days that count again: by what is there they were finished when they were, which the app forgot as they stopped counting.
+						const again = op.k === 'minimum counts' && op.on;
+						expect(again ? untimed(after) : after, JSON.stringify(op)).toEqual(again ? untimed(before) : before);
 					}
 				} finally {
 					g.close();

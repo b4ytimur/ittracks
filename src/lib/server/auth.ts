@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { newAccountSettings } from './settings';
-import { asc, eq, ne } from 'drizzle-orm';
+import { asc, eq, lt, ne } from 'drizzle-orm';
 import { hash, verify } from '@node-rs/argon2';
 import type { Cookies } from '@sveltejs/kit';
 import { db } from './db';
@@ -99,6 +99,9 @@ export function readSession(token: string | undefined) {
 	if (!row || row.expiresAt.getTime() < Date.now()) return null;
 	return { id: row.id, username: row.username };
 }
+
+/** Forgets the sign-ins that are over. They opened nothing any more. */
+export const dropExpiredSessions = (now = new Date()) => db.delete(authSession).where(lt(authSession.expiresAt, now)).run().changes;
 
 export function endSession(token: string | undefined, cookies: Cookies) {
 	if (token) db.delete(authSession).where(eq(authSession.id, hashToken(token))).run();

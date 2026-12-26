@@ -70,8 +70,11 @@ export function merge(tables: Tables, rows: Rows, changes: Change[], by: Writer 
 		if (others.length) unknown.push({ hlc: c.hlc, table: c.table, op: 'upd', key: c.key, cells: Object.fromEntries(others), ...(c.ident && { ident: c.ident }) });
 		// Cells first: they are compared with the clocks from before this change.
 		for (const [cell, value] of Object.entries(cells)) {
-			if (!hasCell(t, cell) || !wins(rows, r, cell, c.hlc, value, by)) continue;
-			r.next.set(cell, value);
+			if (hasCell(t, cell)) {
+				if (!wins(rows, r, cell, c.hlc, value, by)) continue;
+				r.next.set(cell, value);
+			} else if (t.spec.existence !== 'last-wins' || rows.clockOf(r, cell) >= c.hlc) continue;
+			// Where any later write brings a row back, so does one to a cell only another version has: its clock is kept.
 			if (c.op !== 'ins') rows.setClock(r, cell, c.hlc);
 		}
 		if (c.op === 'ins' && later(r.clocks.get(INS), c.hlc) === c.hlc) rows.setInserted(r, c.hlc);
@@ -87,7 +90,7 @@ export function merge(tables: Tables, rows: Rows, changes: Change[], by: Writer 
 function wins(rows: Rows, r: Row, cell: string, hlc: Hlc, value: unknown, by: Writer): boolean {
 	const cur = rows.clockOf(r, cell);
 	if (hlc !== cur) return hlc > cur;
-	// The rest of a new row whose other cells are here: what this one holds until now is the database's guess.
-	if (by === 'parked' && !r.clocks.has(cell)) return true;
+	// The rest of a change whose other cells are here: what this one holds until now is the database's guess.
+	if (by === 'parked' && !r.next.has(cell)) return true;
 	return canon(value ?? null) > canon(rows.values(r)[cell] ?? null);
 }

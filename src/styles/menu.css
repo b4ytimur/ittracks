@@ -43,6 +43,8 @@
    later rows only if its whole row rises. Keyed on any open menu trigger in the row's own card or block bar (LogControl's ⋯,
    DragHandle's grip), or on a bare row's open grip (DragHandle's .move-at). */
 .elist > li:has(> :is(.card, .head) [aria-haspopup='menu'][aria-expanded='true'], .move-at > [aria-expanded='true']) { z-index: var(--z-drop); }
+/* So does a field, a stacking context of its own on a touch screen (Field), over the lines after it. */
+.field:has([aria-haspopup='menu'][aria-expanded='true']) { z-index: var(--z-drop); }
 
 /* ---------- Items ---------- */
 /* The label at the start, a note under it. 4 + 24 (+ 16 for a note) + 4: 32px, 48 with a

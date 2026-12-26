@@ -22,8 +22,8 @@ export const nodeEraseFs = {
 	removeDir: (dir) => rmdirSync(dir)
 };
 
-/** The database and the files beside it while it is open. */
-const DB_FILES = new Set(['ittracks.db', 'ittracks.db-wal', 'ittracks.db-shm', 'ittracks.db.lock', 'ittracks.db.partial']);
+/** The database, the files beside it while it is open, and the keys kept beside it. */
+const DB_FILES = new Set(['ittracks.db', 'ittracks.db-wal', 'ittracks.db-shm', 'ittracks.db.lock', 'ittracks.db.partial', 'secrets.json', 'secrets.json.partial']);
 /** A copy of the database: automatic, from before a restore or an update, with its WAL files or half written. */
 export const isCopy = (/** @type {string} */ name) => /^ittracks-.+\.db(-wal|-shm)?(\.partial)?$/.test(name);
 /** What the pre-update folder holds besides copies: the record naming the newest one. */

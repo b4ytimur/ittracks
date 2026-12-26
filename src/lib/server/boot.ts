@@ -1,5 +1,5 @@
 // Starting the server, in order: open the database, check it, keep a copy before an update changes
-// it, migrate, repair, seed the desktop's sign-in, start the jobs, tell the desktop shell it is
+// it, migrate, repair, seed the desktop's sign-in, start sync where it is on, start the jobs, tell the desktop shell it is
 // ready, and stop them all cleanly at quit. Each step that can fail throws a BootError naming its
 // stage, which the desktop shell turns into a dialog a person can act on (Docker logs it and stops).
 import { mkdirSync, renameSync, rmSync, readdirSync, writeFileSync } from 'node:fs';
@@ -17,6 +17,10 @@ import { restorePartialDays } from './today';
 import { startJobs } from './jobs';
 import { tellShell } from './shell-prefs';
 import { rekeyOccurrences } from './rekey';
+import { readCopy } from './sync/copy';
+import { createHub, type Hub } from './sync/hub';
+import { createMember, type Member } from './sync/member';
+import { pauseRecording, startSync, type Sync } from './sync/service';
 
 export class BootError extends Error {
 	constructor(
@@ -107,6 +111,7 @@ async function upToDate(conn: Conn, cfg: ServerConfig, now: Date): Promise<numbe
 	if (state.edited !== null) throw new BootError('migrate', 'edited-migration', `The data was updated by a migration this version doesn't have (recorded at ${state.edited}).`);
 	if (state.pending.length && state.applied > 0) await keepPreUpdate(conn, cfg, state.from, state.to, now);
 	try {
+		pauseRecording(conn);
 		migrate(conn.db, { migrationsFolder: cfg.migrationsDir });
 	} catch (e) {
 		if (isFull(e)) throw new BootError('migrate', 'no-space', 'The disk filled up while updating your data. Nothing was changed.');
@@ -141,6 +146,14 @@ function repair(now: Date) {
 
 export interface Booted {
 	schema: number;
+	/** For a database that is in a group. */
+	readonly sync: Sync | null;
+	/** Reads the data in a copy of the database, to restore it in a group: the file itself can't be put back there. */
+	readonly readCopy: ((path: string) => unknown) | null;
+	/** For a server that others sync through. */
+	hub: Hub | null;
+	/** For a computer that is offered to sync. */
+	member: Member | null;
 	/** Stops the jobs, waits for a backup being written, folds the WAL back and closes the database. */
 	stop(): Promise<void>;
 }
@@ -157,11 +170,13 @@ export function boot(cfg: ServerConfig, now = new Date()): Promise<Booted> {
 export async function startServer(cfg: ServerConfig, now = new Date()): Promise<Booted> {
 	const conn = open(cfg);
 	let schema: number;
+	let sync: Sync | null;
 	try {
 		schema = await upToDate(conn, cfg, now);
 		setConnection(conn);
 		repair(now);
 		if (cfg.auth.mode === 'local') seedLocalSession(cfg.auth.sessionHash, now);
+		sync = startSync(conn, schema);
 	} catch (e) {
 		setConnection(null);
 		if (conn.sqlite.open) conn.sqlite.close();
@@ -177,6 +192,7 @@ export async function startServer(cfg: ServerConfig, now = new Date()): Promise<
 		(stopping ??= (async () => {
 			process.off('sveltekit:shutdown' as never, onShutdown);
 			await stopJobs();
+			await sync?.stop();
 			try {
 				conn.close();
 			} catch (e) {
@@ -191,5 +207,20 @@ export async function startServer(cfg: ServerConfig, now = new Date()): Promise<
 		host.send({ type: 'ready', origin: cfg.origin ?? '', schema });
 		tellShell(host);
 	}
-	return { schema, stop };
+	const restart = async () => {
+		await sync?.stop();
+		sync = startSync(conn, schema);
+	};
+	return {
+		schema,
+		get sync() {
+			return sync;
+		},
+		get readCopy() {
+			return sync && ((path: string) => readCopy(path, cfg.migrationsDir));
+		},
+		hub: cfg.syncServer ? createHub({ conn, schema, sync: () => sync, restart }) : null,
+		member: cfg.syncVia.length ? createMember({ conn, schema, migrations: cfg.migrationsDir, sync: () => sync, restart }) : null,
+		stop
+	};
 }

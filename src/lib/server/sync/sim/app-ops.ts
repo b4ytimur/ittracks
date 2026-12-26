@@ -4,6 +4,7 @@ import { addDays } from '#lib/engine/dates.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
 import { and, asc, eq } from 'drizzle-orm';
 import { ActionError } from '../../core/actor';
+import { exportJson, importReplace, type ExportFile } from '../../core/export';
 import { logDone, logSkip, logUndo, logValue, plusOcc, writeLogNote } from '../../core/log';
 import { db } from '../../db';
 import { occurrence, pause, variant } from '../../db/schema';
@@ -42,7 +43,9 @@ export type Act =
 	| { k: 'move'; h: HabitName; into: HabitName | null; applies: 'today' | 'past' }
 	| { k: 'pause'; h: HabitName | null; from: number; days: number }
 	| { k: 'change pause'; n: number; from: number; days: number }
-	| { k: 'end pause'; n: number };
+	| { k: 'end pause'; n: number }
+	| { k: 'back up' }
+	| { k: 'restore' };
 /** `r`: on which device. `sync`: everyone sends and gets everything. `newcomer`: a new device starts from what this one shares. */
 export type AppOp = { r: number } & (Act | { k: 'publish' } | { k: 'pull' } | { k: 'newcomer' } | { k: 'deliver'; n: number } | { k: 'pass'; hours: number } | { k: 'sync' });
 
@@ -134,6 +137,21 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		ends: { '2026-12-13 water': { status: 'missed' }, '2026-12-14 water': { status: 'skipped' }, '2026-12-15 water': null }
 	},
 	{
+		name: 'a habit in a routine is archived, and an older day of the routine is counted again',
+		ops: [{ r: 0, k: 'done', h: 'floss', ago: 6, level: null }, { r: 0, k: 'archive', h: 'meditate', on: true }, { r: 1, k: 'open' }],
+		ends: { '2026-12-10 meditate': { status: 'missed' }, '2026-12-14 meditate': null }
+	},
+	{
+		name: 'a routine is done on one device and paused on the other',
+		ops: [{ r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'morning', ago: 0, level: null }, { r: 1, k: 'pause', h: 'morning', from: 0, days: 6 }, { r: 0, k: 'open' }],
+		ends: { '2026-12-15 morning': { status: 'done', rollup: '{"done":1,"total":1}' }, '2026-12-15 meditate': { status: 'done', extra: 1 } }
+	},
+	{
+		name: 'a habit of its own days is done in a routine that is paused on the other device',
+		ops: [{ r: 0, k: 'done', h: 'floss', ago: 1, level: null }, { r: 1, k: 'pause', h: 'morning', from: -1, days: 5 }],
+		ends: { '2026-12-13 morning': { status: 'done', rollup: '{"done":1,"total":1}' }, '2026-12-13 meditate': null }
+	},
+	{
 		name: 'a vacation is made shorter',
 		ops: [{ r: 0, k: 'pause', h: null, from: -5, days: 4 }, sync, { r: 1, k: 'change pause', n: 0, from: -2, days: 1 }],
 		ends: { '2026-12-10 water': { status: 'missed' }, '2026-12-13 water': null }
@@ -161,6 +179,36 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		name: 'a new device starts while the others go on, and an older day is changed on it',
 		ops: [{ r: 0, k: 'done', h: 'water', ago: 2, level: null }, { r: 1, k: 'done', h: 'floss', ago: 1, level: null }, { r: 0, k: 'open' }, { r: 0, k: 'newcomer' }, { r: 1, k: 'publish' }, { r: 0, k: 'skip', h: 'water', ago: 1 }, { r: 2, k: 'undo', h: 'water', ago: 2, clear: true }],
 		ends: { '2026-12-12 water': { status: 'missed' }, '2026-12-13 water': { status: 'skipped' }, '2026-12-13 floss': { status: 'done' } }
+	},
+	{
+		name: 'a note on a day of a routine that ignores unlogged days on the other device',
+		ops: [{ r: 0, k: 'unlogged', h: 'morning', rule: 'ignore' }, { r: 0, k: 'publish' }, { r: 1, k: 'note', h: 'meditate', ago: 1, text: 'a' }],
+		ends: { '2026-12-13 morning': null, '2026-12-13 meditate': { status: 'due', notes: 'a' } }
+	},
+	{
+		name: 'the log of a paused routine is opened',
+		ops: [{ r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'pause', h: 'morning', from: -2, days: 1 }, { r: 0, k: 'note', h: 'morning', ago: 2, text: '' }],
+		ends: { '2026-12-13 morning': null, '2026-12-13 floss': { status: 'missed' } }
+	},
+	{
+		name: 'a noted day is paused on one device',
+		ops: [{ r: 0, k: 'note', h: 'water', ago: 2, text: 'b' }, sync, { r: 1, k: 'pause', h: null, from: -3, days: 3 }],
+		ends: { '2026-12-12 water': { status: 'due', notes: 'b' }, '2026-12-13 water': null }
+	},
+	{
+		name: 'the one habit logged in a routine is undone after the other device worked out the routine',
+		ops: [{ r: 0, k: 'skip', h: 'floss', ago: 1 }, { r: 0, k: 'pause', h: null, from: -1, days: 2 }, sync, { r: 0, k: 'undo', h: 'floss', ago: 1, clear: true }],
+		ends: { '2026-12-13 floss': null, '2026-12-13 morning': null }
+	},
+	{
+		name: 'a backup from before a habit was logged, then deleted on the other device, is restored',
+		ops: [{ r: 0, k: 'back up' }, { r: 0, k: 'done', h: 'floss', ago: 1, level: null }, { r: 0, k: 'done', h: 'floss', ago: 0, level: null }, sync, { r: 1, k: 'delete', h: 'floss' }, sync, { r: 0, k: 'restore' }],
+		ends: { '2026-12-13 floss': { status: 'missed' }, '2026-12-14 floss': null }
+	},
+	{
+		name: 'the same, all before anything is sent, with a pause of that habit too',
+		ops: [sync, { r: 0, k: 'back up' }, { r: 0, k: 'done', h: 'floss', ago: 1, level: null }, sync, { r: 0, k: 'pause', h: 'floss', from: -4, days: 2 }, { r: 0, k: 'delete', h: 'floss' }, { r: 0, k: 'restore' }],
+		ends: { '2026-12-13 floss': { status: 'missed' }, '2026-12-11 floss': { status: 'missed' } }
 	}
 ];
 
@@ -188,7 +236,9 @@ const acts = [
 	{ weight: 2, arbitrary: one('move', { h: fc.constantFrom('water' as const, 'read' as const, 'run' as const, 'lift' as const, 'floss' as const), into: fc.constantFrom(null, 'health' as const, 'morning' as const), applies: fc.constantFrom('today' as const, 'past' as const) }) },
 	{ weight: 2, arbitrary: one('pause', { h: fc.constantFrom(null, ...own), ...range }) },
 	{ weight: 1, arbitrary: one('change pause', { n: fc.nat(3), ...range }) },
-	{ weight: 1, arbitrary: one('end pause', { n: fc.nat(3) }) }
+	{ weight: 1, arbitrary: one('end pause', { n: fc.nat(3) }) },
+	{ weight: 2, arbitrary: one('back up', {}) },
+	{ weight: 2, arbitrary: one('restore', {}) }
 ];
 const between = [
 	{ weight: 9, arbitrary: one('publish', {}) },
@@ -204,12 +254,13 @@ export const appOp = (size: number): fc.Arbitrary<AppOp> => fc.tuple(fc.nat(size
  * there: a routine that ignores the days nobody logged has a day in the app only where Today was open then; a log that
  * falls short is a miss on a day that was paused later, and skipped on one paused before; a routine marked Done while
  * nothing in it was due (what follows it is archived) is open again once something in it is, and stays so when that
- * leaves; a routine that counts as skipped because all in it is keeps that day when its schedule moves off it.
+ * leaves; a routine that counts as skipped because all in it is keeps that day when its schedule moves off it; a
+ * routine in the archive counts days for what still follows it, and keeps them when the last of those is deleted.
  */
 export const soloOp = fc
 	.oneof(...acts, between.at(-1)!)
 	.map((op) => ({ r: 0, ...op }) as AppOp)
-	.filter((op) => !((op.k === 'unlogged' || op.k === 'schedule') && op.h === 'morning') && !((op.k === 'archive' || op.k === 'trash') && op.h === 'meditate') && !op.k.endsWith('pause'));
+	.filter((op) => !((op.k === 'unlogged' || op.k === 'schedule') && op.h === 'morning') && !((op.k === 'archive' || op.k === 'trash' || op.k === 'delete') && op.h === 'meditate') && !op.k.endsWith('pause'));
 
 /** Opening Today, as its page does. */
 export const open = (a: AppCopy) =>
@@ -225,6 +276,9 @@ const plan = (to: Extract<Act, { k: 'schedule' }>['to'], variantId: string, star
 	if (to === 'twice a week') return { kind: 'frequency', times: 2, period: 'week', variantId };
 	return { kind: 'weekly', days: { 6: variantId, 0: variantId } };
 };
+
+/** The last backup made on each device. */
+const backups = new WeakMap<AppCopy, ExportFile>();
 
 export function act(a: AppCopy, op: Act) {
 	const today = a.today();
@@ -254,6 +308,10 @@ export function act(a: AppCopy, op: Act) {
 			}
 			case 'open':
 				return open(a);
+			case 'back up':
+				return backups.set(a, JSON.parse(JSON.stringify(exportJson(a.actor))));
+			case 'restore':
+				return backups.has(a) && importReplace(a.actor, backups.get(a));
 			case 'schedule':
 				return edit(op.h, () => ({ schedule: plan(op.to, db.select({ id: variant.id }).from(variant).where(eq(variant.habitId, id(op.h))).orderBy(asc(variant.sortOrder)).get()!.id, today) }));
 			case 'targets':

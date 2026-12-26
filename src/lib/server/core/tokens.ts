@@ -9,9 +9,9 @@ import { ALL_SCOPES, type Actor, type Scope, type Source } from './actor';
 import { privateHabitIds } from './private';
 
 export const KEY_PREFIX = 'itk_';
-const hashKey = (secret: string) => createHash('sha256').update(secret).digest('hex');
+export const hashKey = (secret: string) => createHash('sha256').update(secret).digest('hex');
 /** Last used is saved at most once a minute, so a busy Shortcut doesn't write on every call. */
-const TOUCH_MS = 60_000;
+export const TOUCH_MS = 60_000;
 export const MAX_KEYS = 50;
 
 export interface KeySummary {

@@ -1,0 +1,98 @@
+// Signing in: a wait after a few wrong passwords, for the username and for where they come from, and what is left of
+// a sign-in once it is over.
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { createAccount, dropExpiredSessions, NO_PASSWORD, readSession } from './auth';
+import { db } from './db';
+import { account, authSession } from './db/schema';
+import { startJobs } from './jobs';
+import { createSignIn } from './sign-in';
+
+const RIGHT = 'correct horse battery';
+let me: string;
+beforeAll(async () => {
+	migrate(db, { migrationsFolder: './drizzle' });
+	me = await createAccount('me', RIGHT);
+});
+
+describe('signing in', () => {
+	/** Answers for the password without a database, and with a clock turned by hand. */
+	function door() {
+		const at = { now: 0, asked: 0 };
+		const signIn = createSignIn(
+			async (name, password) => (at.asked++, name === 'app' ? 'no-password' : password === RIGHT ? name : null),
+			() => at.now
+		);
+		return { at, signIn, wrong: async (n: number, name: string, address: string | null = null) => { for (let i = 0; i < n; i++) await signIn(name, 'guess', address); } };
+	}
+	it('has the sixth try after five wrong passwords wait, also with the right one, and then takes it', async () => {
+		const { at, signIn, wrong } = door();
+		await wrong(4, 'me');
+		expect(await signIn('me', 'guess', null)).toEqual({ refused: 'password' });
+		expect(await signIn('me', RIGHT, null)).toEqual({ wait: 1000 });
+		// Nothing was looked up for it.
+		expect(at.asked).toBe(5);
+		expect(await signIn('you', RIGHT, null)).toEqual({ account: 'you' });
+		at.now = 1000;
+		expect(await signIn('me', RIGHT, null)).toEqual({ account: 'me' });
+		await wrong(4, 'me');
+		expect(await signIn('me', RIGHT, null)).toEqual({ account: 'me' });
+	});
+	it('doesn’t let many at once in before the first is judged', async () => {
+		const { signIn } = door();
+		const all = await Promise.all(Array.from({ length: 8 }, () => signIn('me', 'guess', null)));
+		expect(all.filter((r) => 'wait' in r)).toHaveLength(3);
+	});
+	it('has an address wait that tries many names, and nobody else', async () => {
+		const { signIn, wrong } = door();
+		for (let i = 0; i < 19; i++) await wrong(1, `name ${i}`, '10.0.0.1');
+		expect(await signIn('name 19', 'guess', '10.0.0.1')).toEqual({ refused: 'password' });
+		expect(await signIn('me', RIGHT, '10.0.0.1')).toEqual({ wait: 1000 });
+		expect(await signIn('me', RIGHT, '10.0.0.2')).toEqual({ account: 'me' });
+	});
+	it('never waits for an account that has no password yet', async () => {
+		const { signIn } = door();
+		for (let i = 0; i < 12; i++) expect(await signIn('app', 'anything', '10.0.0.1')).toEqual({ refused: 'no-password' });
+	});
+});
+
+describe('the sign-in page', () => {
+	async function post(fields: Record<string, string>, getClientAddress: () => string = () => '10.0.0.9') {
+		const { actions } = await import('../../routes/login/+page.server');
+		const body = new FormData();
+		for (const [k, v] of Object.entries(fields)) body.set(k, v);
+		const set = vi.fn();
+		const event = { request: new Request('http://x/login', { method: 'POST', body }), cookies: { set }, url: new URL('http://x/login'), getClientAddress };
+		const answer = await (actions.default as unknown as (e: unknown) => Promise<unknown>)(event).catch((e: unknown) => e);
+		return { answer, token: set.mock.calls[0]?.[1] as string | undefined };
+	}
+	it('says how long to wait, and signs in where the address isn’t known', async () => {
+		const unknown = () => {
+			throw new Error('no such header');
+		};
+		const { answer, token } = await post({ username: 'me', password: RIGHT }, unknown);
+		expect(answer).toMatchObject({ status: 303, location: '/' });
+		expect(readSession(token)?.id).toBe(me);
+		db.insert(account).values({ id: 'app', username: 'app', passwordHash: NO_PASSWORD }).run();
+		expect((await post({ username: 'app', password: 'x' })).answer).toMatchObject({ status: 400, data: { forgot: false } });
+		for (let i = 0; i < 5; i++) expect((await post({ username: 'me', password: 'guess' })).answer).toMatchObject({ status: 400, data: { error: 'Wrong username or password.', forgot: true } });
+		const waits = await post({ username: 'me', password: RIGHT });
+		expect(waits.answer).toMatchObject({ status: 429, data: { error: 'Too many tries. Try again in a second.', username: 'me' } });
+		expect(waits.token).toBeUndefined();
+	});
+});
+
+describe('a sign-in that is over', () => {
+	const at = (id: string, ms: number) => db.insert(authSession).values({ id, accountId: me, expiresAt: new Date(Date.now() + ms) }).run();
+	const left = () => db.select({ id: authSession.id }).from(authSession).all().map((s) => s.id).filter((id) => id.startsWith('s-'));
+	it('is forgotten, and no other', async () => {
+		at('s-over', -60_000);
+		at('s-on', 60_000);
+		expect(dropExpiredSessions()).toBe(1);
+		expect(left()).toEqual(['s-on']);
+		at('s-over', -60_000);
+		const stop = startJobs();
+		expect(left()).toEqual(['s-on']);
+		await stop();
+	});
+});

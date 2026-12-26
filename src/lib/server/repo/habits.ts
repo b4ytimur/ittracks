@@ -19,7 +19,7 @@ import { keepValue, type EarlierArea } from '#lib/engine/dated.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { startFrom } from '../backfill';
-import { followPlan, keepGoals, keepSlots, rejudge, type LogsFollow } from '../progress';
+import { followPlan, keepGoals, keepSlots, type LogsFollow } from '../progress';
 import type { StreakRule } from '#lib/engine/streak.ts';
 import { checkHabit, checkHabitPast, removedTriggers, type HabitCheck, type HabitCtx } from '#lib/rules/habit.ts';
 import { keepRoutineDays } from '../rollup';
@@ -27,6 +27,7 @@ import { feelingsUsed, habitLogged, PastEditError } from '../history';
 import { activeOptions, mergeOptions } from '#lib/options.ts';
 import { mapSchedule } from '#lib/template.ts';
 import { routineTurnFor, type RoutineTurn } from '../routine-start';
+import { dropMisses, rejudge } from '../today';
 import { byName } from '../db/order';
 
 /** What the habit rules need to know from the database. */
@@ -402,22 +403,8 @@ export function settledAfter(
 	after: { startDate: string; unlogged: 'missed' | 'ignore' },
 	recountAll = false
 ): { settledThrough?: null } {
-	// A miss with nothing logged and no note in it is one the app wrote for an unlogged day.
-	const unloggedMisses = (where: ReturnType<typeof and>) =>
-		tx
-			.select({ id: occurrence.id })
-			.from(occurrence)
-			.where(where)
-			.all()
-			.map((o) => o.id)
-			.filter((oid) => !tx.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, oid)).get());
-	const drop = (ids: string[]) => {
-		if (ids.length) tx.delete(occurrence).where(inArray(occurrence.id, ids)).run();
-	};
-	if ((after.unlogged === 'ignore' && before.unlogged !== 'ignore') || recountAll)
-		drop(unloggedMisses(and(eq(occurrence.habitId, id), eq(occurrence.status, 'missed'), isNull(occurrence.notes))));
-	else if (after.startDate > before.startDate)
-		drop(unloggedMisses(and(eq(occurrence.habitId, id), eq(occurrence.status, 'missed'), isNull(occurrence.notes), lt(occurrence.date, after.startDate))));
+	if ((after.unlogged === 'ignore' && before.unlogged !== 'ignore') || recountAll) dropMisses(eq(occurrence.habitId, id), tx);
+	else if (after.startDate > before.startDate) dropMisses(and(eq(occurrence.habitId, id), lt(occurrence.date, after.startDate)), tx);
 	return after.unlogged === 'missed' && (before.unlogged !== 'missed' || after.startDate < before.startDate || recountAll)
 		? { settledThrough: null }
 		: {};
@@ -628,7 +615,7 @@ export function saveHabit(
 		if (opts.logsFollow && opts.logsFollow !== 'open') followPlan(tx, variants.map((v) => v.id), opts.logsFollow, today);
 		return habitId;
 	});
-	if (saved && judgeAgain) rejudge(saved, today);
+	if (saved && judgeAgain) rejudge(accountId, saved, today);
 	return saved;
 }
 

@@ -2,6 +2,7 @@
 // the database go out through a log of files, files from other devices come in and are merged. What
 // varies is passed in: the database (SyncDb), where files are kept (BlobStore), how they are sealed
 // (Codec), the clock and the table data (SyncManifest). Nothing here knows Node, Drizzle or a page.
+import type { FileName } from './names';
 
 export type SqlValue = string | number | null;
 /** What a statement takes: a value, or the bytes of a file. */
@@ -45,12 +46,18 @@ export interface Change {
 export interface Capture {
 	/** Makes the engine's tables and the triggers, replacing any triggers there were. Nothing is recorded until sync begins. */
 	install(): void;
+	/** Takes the triggers away, for an update of the database's tables. Nothing is recorded until `install`. */
+	remove(): void;
+	/** Takes away everything the engine keeps in the database. */
+	uninstall(): void;
 	/** Runs writes that are not the user's (merges, migrations) without recording them, in one transaction. */
 	uncaptured<T>(fn: () => T): T;
 	/** Runs writes the app works out from the rest (a day judged missed), in one transaction. They are never sent, and what a person said stays on record beside them. */
 	workedOut<T>(fn: () => T): T;
 	/** Runs writes as the user's, in one transaction. */
 	said<T>(fn: () => T): T;
+	/** Runs writes that take everything out and put other data in, in one transaction. What isn't there after it is said to be gone, also what waited for a row that is back. */
+	replaced<T>(fn: () => T): T;
 }
 
 /** A row that changed, for the app to work out what follows from it. */
@@ -84,10 +91,10 @@ export interface Deriver<S extends Scope = Scope> {
 	run(scopes: S[]): void;
 }
 
-/** Where files are kept. Every name has one writer, the device in it, and a written file never changes. */
+/** Where files are kept. Every name has one writer, the device in it, and a written file never changes. Throws when it can't be reached at all, or says no. */
 export interface BlobStore {
 	list(prefix: string): Promise<string[]>;
-	/** 'unavailable' when the file isn't there or can't be read yet: never an error. */
+	/** 'unavailable' when the file isn't there or can't be read yet. */
 	get(name: string): Promise<Uint8Array | 'unavailable'>;
 	/** A reader sees the whole file or none of it. The same file put again changes nothing. */
 	put(name: string, bytes: Uint8Array): Promise<void>;
@@ -122,6 +129,8 @@ export interface Held {
 	hash8: string;
 	/** unavailable: not here yet. damaged: not what was written, or not what the database takes. newer: from a newer ittracks. future: stamped ahead of this clock. */
 	why: 'unavailable' | 'damaged' | 'newer' | 'future';
+	/** What the database said, when it wouldn't take it. */
+	cause?: unknown;
 }
 
 /** Everything a device shared at one time, as bytes only the database side can read. */
@@ -144,6 +153,8 @@ export interface SyncLog {
 	/** Makes a segment's name and bytes. Sealed once per seq: sealing again would give other bytes. */
 	seal(by: { device: string; seq: number }, version: Version, changes: Change[]): Promise<{ name: string; hash8: string; bytes: Uint8Array }>;
 	put(name: string, bytes: Uint8Array): Promise<void>;
+	/** Whether bytes are the file of this group that the name says, whole. Not whether this version can read it. */
+	check(name: FileName, bytes: Uint8Array): Promise<boolean>;
 	/** The segments there are under one device's id, whether they can be read or not. */
 	of(device: string): Promise<{ device: string; seq: number; hash8: string }[]>;
 	/** Every segment of devices other than `self` that `applied` doesn't know, by device and seq. A held one never holds up another. `schema`: the reader's. */
