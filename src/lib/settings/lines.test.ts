@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { starterGroupings } from '#lib/groupings.ts';
 import { STARTER_KINDS } from '#lib/units.ts';
 import { FEATURES } from '#lib/views.ts';
-import { ELSEWHERE, FEATURE_HIDES, matches, MAX_PINS, menuNames, settingGroups, type Now } from './lines';
+import { ELSEWHERE, FEATURE_HIDES, matches, MAX_PINS, menuNames, passwordChanged, revokeOffer, settingGroups, type Now } from './lines';
 
 const now: Now = {
 	today: '2026-11-25',
@@ -80,6 +80,12 @@ describe('the words of a setting', () => {
 		expect(groups.flatMap((g) => g.lines).find((l) => l.id === 'private')!.says).not.toMatch(/sign-in password sets/);
 		expect(groups.flatMap((g) => g.lines).find((l) => l.id === 'backups')!.says).toMatch(/on this computer/);
 		expect(settingGroups(now).flatMap((g) => g.lines).find((l) => l.id === 'backups')!.says).toMatch(/on the server/);
+	});
+	it('a new password names the keys it can revoke, and says what it ended', () => {
+		expect(revokeOffer(['Phone'])).toEqual({ label: 'Also revoke my key', says: expect.stringMatching(/^Phone\. Unticked, it goes on/) });
+		expect(revokeOffer(['a', 'b', 'c', 'd', 'e', 'f'])).toEqual({ label: 'Also revoke my 6 keys', says: expect.stringMatching(/^a, b, c, d and 2 more\. Unticked, they go on/) });
+		expect(passwordChanged({ signedOut: 0, revoked: 0 })).toBe('Password changed.');
+		expect(passwordChanged({ signedOut: 1, revoked: 2 })).toBe('Password changed. One other device is logged out. Your 2 keys are revoked.');
 	});
 	it('only the desktop app has the update check', () => {
 		expect(settingGroups(now).map((g) => g.id)).not.toContain('app');

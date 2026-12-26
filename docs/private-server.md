@@ -55,15 +55,14 @@ cd ittracks
 mkdir data
 ```
 
-In that folder, make a file named `.env` (for example with `nano .env`) holding these two lines, with the address from section 2 and no slash at the end:
+In that folder, make a file named `.env` (for example with `nano .env`) holding this line, with the address from section 2 and no slash at the end:
 
 ```sh
-BIND_ADDRESS=127.0.0.1
 ORIGIN=https://habits.tail1234.ts.net
 ```
 
-- `BIND_ADDRESS=127.0.0.1` makes Docker open the app's port on the server itself only, where Tailscale reaches it. Without it, Docker opens port 3000 on every network the machine is on. On a VPS that is the internet, and Docker's ports get past firewalls such as ufw.
 - `ORIGIN` is the address you open the app at. Signing in, links and the AI assistant setup use it.
+- Leave `BIND_ADDRESS` out. Docker then opens the app's port on the server itself only, where Tailscale reaches it. `BIND_ADDRESS=0.0.0.0` opens port 3000 on every network the machine is on. On a VPS that is the internet, and Docker's ports get past firewalls such as ufw.
 - Optional: `ALLOWED_HOSTS=habits.tail1234.ts.net` makes the server answer only to that host name (and `ORIGIN`'s), which protects it against DNS rebinding: a web page that points its own name at your server. List several with commas, with a port where it isn't 80 or 443. Behind nginx or another proxy, pass the original host on (`proxy_set_header Host $host;`). A refused host gets "This ittracks server doesn't answer to that address", and the server log names the host to add.
 
 Then start it:
@@ -91,11 +90,11 @@ AI assistants on the same machine can keep `http://localhost:3000`: they use a k
 
 ### On a VPS
 
-With `BIND_ADDRESS=127.0.0.1` the app's port is closed to the internet, but the VPS still answers SSH there. In your provider's firewall, allow nothing in except SSH. Once Tailscale runs on the VPS, you can SSH to its tailnet name instead (`ssh you@habits`) and close SSH to the internet too. Keep the provider's web console as a way back in, in case Tailscale stops.
+The app's port is closed to the internet, but the VPS still answers SSH there. In your provider's firewall, allow nothing in except SSH. Once Tailscale runs on the VPS, you can SSH to its tailnet name instead (`ssh you@habits`) and close SSH to the internet too. Keep the provider's web console as a way back in, in case Tailscale stops.
 
 ## 4. Check that nothing is public
 
-- `docker compose ps` shows the port as `127.0.0.1:3000->3000/tcp`. If it shows `0.0.0.0:3000`, `.env` wasn't read: check its name and folder, then run `docker compose up -d`.
+- `docker compose ps` shows the port as `127.0.0.1:3000->3000/tcp`. If it shows `0.0.0.0:3000`, take `BIND_ADDRESS` out of `.env` and run `docker compose up -d`. If `.env` doesn't set it, your copy is from before that was the default: [update](#updates) it, or put `BIND_ADDRESS=127.0.0.1` in `.env`.
 - `tailscale serve status` shows your address and the proxy to `http://127.0.0.1:3000`.
 - Never run `tailscale funnel` for this app. Funnel is the Tailscale feature that puts a service on the public internet; Serve keeps it in your tailnet.
 - On your phone, turn Tailscale off and open the address in a private browser tab: it should not load. (A private tab, because the installed app keeps an offline copy of pages it has shown.)
@@ -209,6 +208,8 @@ docker compose up -d --build
 docker compose logs --tail 20 ittracks
 ```
 
+If you open the app at the machine's address on your home network (`http://192.168.1.20:3000`, say), put `BIND_ADDRESS=0.0.0.0` in `.env` before you update: Docker used to open the port on every network, and now opens it on the machine itself only.
+
 Database changes run by themselves when the app starts. `docker image prune` frees the space old builds take.
 
 An update can change the database so that an older version can't read it. To go back, use both the older code and the backup from before the update: `git checkout <the version you noted>`, [restore](#restore) the backup, and run `docker compose up -d --build`. `git checkout main` returns to the latest version later.
@@ -223,7 +224,7 @@ docker compose exec ittracks node scripts/set-password.mjs --reset <username>
 
 1. Put the name you sign in with in place of `<username>`. A name that isn't there is refused, and the names that are there are listed.
 2. Type the new password, at least 8 characters, then type it again. Neither shows as you type, and it is never printed or written to a log.
-3. Every device signed in as that account is signed out. Sign in on each with the new password; what was logged offline on a phone waits there and is sent once it is signed in again.
+3. Every device signed in as that account is signed out. Sign in on each with the new password; what was logged offline on a phone waits there and is sent once it is signed in again. Keys for other apps keep working: revoke those in the app, under **Settings → Other apps → Keys**.
 
 Without a terminal to type in (a script, say), put the new password in the `ITTRACKS_NEW_PASSWORD` environment variable instead, for example with `docker compose exec -e ITTRACKS_NEW_PASSWORD ittracks …` after setting it in the shell. A command line with the password written in it stays in the shell's history, so prefer typing it when you can.
 
@@ -239,6 +240,7 @@ Data that came from the ittracks desktop app has no password at all. Run the sam
 | What you see | What to do |
 | --- | --- |
 | Signing in does nothing, or "Cross-site POST form submissions are forbidden" | You opened the app at an address other than `ORIGIN`. Use the `ts.net` address, or correct `.env` and run `docker compose up -d` |
+| The app opens on the server, but not at its home network address from another device | Docker opens the port on the server itself only. Use the `ts.net` address, or put `BIND_ADDRESS=0.0.0.0` in `.env` and run `docker compose up -d` |
 | The address doesn't load at all | Check Tailscale is on, on that device, and that MagicDNS is on in the admin console |
 | The address answers with an error | Check the app runs: `docker compose ps`, then `docker compose logs ittracks` |
 | A certificate warning | Check **Enable HTTPS** on the admin console's DNS page |

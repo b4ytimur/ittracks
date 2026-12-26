@@ -2,6 +2,7 @@
 // a sign-in once it is over.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { actorForKey, createKey } from './core/tokens';
 import { changePassword, checkPassword, createAccount, dropExpiredSessions, endSession, logOutElsewhere, NO_PASSWORD, readSession, SESSION_COOKIE, sessionIdOf, signedInElsewhere, startSession } from './auth';
 import { db } from './db';
 import { account, authSession, pushSubscription } from './db/schema';
@@ -148,11 +149,12 @@ describe('reminders of a device', () => {
 });
 
 describe('a new password', () => {
-	async function change(token: string, current: string, next: string) {
+	async function change(token: string, current: string, next: string, more: Record<string, string> = {}) {
 		const { actions } = await import('../../routes/(app)/settings/+page.server');
 		const body = new FormData();
 		body.set('current', current);
 		body.set('next', next);
+		for (const [k, v] of Object.entries(more)) body.set(k, v);
 		const event = { request: new Request('http://x/settings', { method: 'POST', body }), locals: { account: { id: me, username: 'me' } }, cookies: { get: (name: string) => (name === SESSION_COOKIE ? token : undefined) } };
 		return (actions.password as unknown as (e: unknown) => Promise<unknown>)(event);
 	}
@@ -164,9 +166,22 @@ describe('a new password', () => {
 		expect(await change(here, 'wrong', 'a new password')).toMatchObject({ status: 400 });
 		expect(await change(here, RIGHT, 'short')).toMatchObject({ status: 400 });
 		expect(on()).toEqual([true, true, true, true]);
-		expect(await change(here, RIGHT, 'a new password')).toEqual({ signedOut: 2 });
+		expect(await change(here, RIGHT, 'a new password')).toEqual({ signedOut: 2, revoked: 0 });
 		expect(on()).toEqual([true, false, false, true]);
 		expect([await checkPassword('me', RIGHT), await checkPassword('me', 'a new password')]).toEqual([null, me]);
+	});
+	it('revokes the account’s keys only when asked to, and only once it is changed', async () => {
+		const other = await createAccount('someone', RIGHT);
+		const [mine, second, theirs] = [me, me, other].map((id) => createKey(id, { name: 'Phone', scopes: ['log'], habitIds: null }) as { secret: string });
+		const work = () => [mine, second, theirs].map((k) => !!actorForKey(k.secret));
+		const here = signedIn(me);
+		await changePassword(me, RIGHT, here);
+		expect(await change(here, 'wrong', 'a new password', { keys: 'on' })).toMatchObject({ status: 400 });
+		expect(await change(here, RIGHT, 'short', { keys: 'on' })).toMatchObject({ status: 400 });
+		expect(await change(here, RIGHT, 'a new password')).toMatchObject({ revoked: 0 });
+		expect(work()).toEqual([true, true, true]);
+		expect(await change(here, 'a new password', RIGHT, { keys: 'on' })).toEqual({ signedOut: 0, revoked: 2 });
+		expect(work()).toEqual([false, false, true]);
 	});
 });
 

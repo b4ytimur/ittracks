@@ -103,7 +103,7 @@ Only in the desktop app. **Check for updates** is on at first: ittracks asks Git
 
 ## Changing your password
 
-**Account → Password** takes your current password and a new one of at least 8 characters. Every other device is logged out, so do this too when you lose one. What was logged offline there waits on it and is sent once you sign in on it again. Keys for other apps keep working: remove those under **Other apps → Keys**.
+**Account → Password** takes your current password and a new one of at least 8 characters. Every other device is logged out, so do this too when you lose one. What was logged offline there waits on it and is sent once you sign in on it again. Keys for other apps keep working, unless you tick **Also revoke my keys**, which is there once you have one: then every Shortcut, link, assistant and script that uses a key stops working and needs a new one. To revoke only some, use **Other apps → Keys**.
 
 ## Logging out
 

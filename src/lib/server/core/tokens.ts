@@ -77,6 +77,9 @@ export function revokeKey(accountId: string, id: string): boolean {
 	return db.delete(apiToken).where(and(eq(apiToken.id, id), eq(apiToken.accountId, accountId))).run().changes > 0;
 }
 
+/** Every key of the account. Resolves to how many there were. */
+export const revokeKeys = (accountId: string): number => db.delete(apiToken).where(eq(apiToken.accountId, accountId)).run().changes;
+
 /** The actor for a secret, or null when it is unknown (revoked, mistyped). */
 export function actorForKey(secret: string | null | undefined, source: Source = 'key'): Actor | null {
 	if (!secret || !secret.startsWith(KEY_PREFIX) || secret.length > 200) return null;

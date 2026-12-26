@@ -90,7 +90,7 @@ A technical preview runs ittracks as an app on macOS, Windows and Linux, with yo
 docker compose up -d
 ```
 
-The app listens on port 3000 and keeps its database in `./data`. Set `ORIGIN` to the address you open it at (links and the MCP setup in Settings → AI assistants use it), in a `.env` file next to `docker-compose.yml` (`ORIGIN=https://…`) or in `docker-compose.yml` itself. `BIND_ADDRESS=127.0.0.1` in `.env` keeps the port on the machine itself. On first visit you create the account for your server.
+The app listens on port 3000 of the machine it runs on, and keeps its database in `./data`. Set `ORIGIN` to the address you open it at (links and the MCP setup in Settings → AI assistants use it), in a `.env` file next to `docker-compose.yml` (`ORIGIN=https://…`) or in `docker-compose.yml` itself. Other devices can't reach the port itself: to open the app at the machine's address on your home network, put `BIND_ADDRESS=0.0.0.0` in `.env` too, with that address as `ORIGIN` (`http://192.168.1.20:3000`). That opens it on every network the machine is on, so not on a server with a public address. On first visit you create the account for your server.
 
 To install it on your phone, open it in the browser and choose "Add to Home Screen". Phones only offer this over HTTPS. [Private server with Tailscale](docs/private-server.md) walks through HTTPS for your own devices only, on a Mac, a home server or a small VPS, with nothing open to the internet. A reverse proxy with a certificate (for example Caddy or Traefik) also works.
 

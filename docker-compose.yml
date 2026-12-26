@@ -2,9 +2,10 @@ services:
   ittracks:
     build: .
     ports:
-      # BIND_ADDRESS=127.0.0.1 in a .env file next to this one keeps the app on this computer
-      # only, for a private server behind Tailscale (docs/private-server.md).
-      - "${BIND_ADDRESS:-0.0.0.0}:3000:3000"
+      # Only this computer reaches the app, and what runs on it, such as Tailscale
+      # (docs/private-server.md) or a reverse proxy. BIND_ADDRESS=0.0.0.0 in a .env file next to
+      # this one opens it on every network the computer is on; Docker's ports get past firewalls.
+      - "${BIND_ADDRESS:-127.0.0.1}:3000:3000"
     volumes:
       - ./data:/data
       # Automatic backups on another drive: mount its folder, then set /backups in
