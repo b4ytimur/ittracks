@@ -132,7 +132,7 @@ const FLOWS: Record<string, Step[]> = {
 **Decision.** The unit is a **cell change**: a register (value, HLC, device) keyed by (table, rowKey, column).
 - Row existence is up to four registers: when the row was last put in (`_ins`), deleted (`_del`), put back by Undo (`_back`) and let go because its time in the trash was up (`_final`). Each keeps the latest it has seen, so the order changes arrive in never matters. Which one counts is per table (`existence`): on a delete-wins table only a later `_ins` or `_back` beats `_del`; on a last-wins table a later edit does too.
 - An Undo that inserts the row again sends `_back` and only the cells that differ from what the row held when it left here, so it doesn't undo what other devices changed on it meanwhile.
-- `settings.data` has one register per key path, cut by the manifest's rules (`doc.ts`): a setting whole, one per key, or one per thing in a list plus one for their order. `homeTimeZone` (set only by an explicit choice) and `remindOn.<deviceId>` sync, once they exist; the device's own `timeZone` and the Stats board it was on stay local.
+- `settings.data` has one register per key path, cut by the manifest's rules (`doc.ts`): a setting whole, one per key, or one per thing in a list plus one for their order. The device's own `timeZone` and the Stats board it was on stay local. Days need no shared time zone: each device takes the one its browser is in, and what a day became by itself (missed, paused) is worked out on every device from data that is the same.
 - A settings save writes out everything, also what the app only assumed. So a register holds what differs from what the app starts with, as the app itself reads it: a default written out is no change, and can't undo a setting made elsewhere.
 - A setting only a newer version knows is kept in `sync_shadow`, out of the way of this one.
 - An occurrence's entries are **one register, `$entries`**: canonical JSON without ids. Sets have no natural key, and saves replace the whole day.
@@ -150,7 +150,7 @@ const FLOWS: Record<string, Step[]> = {
 
 **The stamper** assigns HLCs in log order and writes `sync_clock`. It runs before every publish, and in the same transaction before every remote apply. It goes back through the before images from the row as it is now, so a no-op delete-and-reinsert vanishes, and each cell gets the time it was last changed, not the time of the publish.
 
-**Excluded:** the tables auth_session, api_token, push_subscription, reminder_sent, app_value, undo_snapshot, bulk_batch, op_applied (a new table for applied op ids, slice 2a) and account; the columns `account_id` (injected on apply), `habit.settled_through` and the settings keys `timeZone` and `stats.last` (`homeTimeZone` syncs); derived writes (due, content-free missed and group rows, rollups, routine status, default picks, add-up totals).
+**Excluded:** the tables auth_session, api_token, push_subscription, reminder_sent, app_value, undo_snapshot, bulk_batch, op_applied (a new table for applied op ids, slice 2a) and account; the columns `account_id` (injected on apply), `habit.settled_through` and the settings keys `timeZone` and `stats.last`; derived writes (due, content-free missed and group rows, rollups, routine status, default picks, add-up totals).
 
 CI fails on any unclassified table or column.
 
@@ -179,7 +179,7 @@ type SyncManifest = Record<string, TableSpec>;    // and SETTINGS, the same for 
 **Decision.**
 
 **Device id.** `sync_meta` stores a random 128-bit `deviceId`.
-- **Fork (rotate) before stamping** when the store holds a file under this device's id that this database didn't write: it is a copy of one still in use, or an older one put back. The old id becomes a peer, so nothing that reached the store is lost. Changes stamped by then keep their clocks and their old id in them, so a copy that sends the same change says the same. An `installId` isn't needed for this: of two copies, the second one to publish sees the first one's file. (A corrected wrong date and the `remindOn` key of the old id come with 3a.)
+- **Fork (rotate) before stamping** when the store holds a file under this device's id that this database didn't write: it is a copy of one still in use, or an older one put back. The old id becomes a peer, so nothing that reached the store is lost. Changes stamped by then keep their clocks and their old id in them, so a copy that sends the same change says the same. An `installId` isn't needed for this: of two copies, the second one to publish sees the first one's file. (A corrected wrong date comes with 3a.)
 
 **Row ids.** Entities the user creates keep random UUIDv4. UUIDv5 (one constant ittracks namespace, the same for every account and group) is used **only for immutable natural keys:**
 - occurrence `habit_id|date`, plus `UNIQUE(habit_id, date)`;
@@ -219,7 +219,7 @@ type SyncManifest = Record<string, TableSpec>;    // and SETTINGS, the same for 
 | Data class | Policy |
 |---|---|
 | Plain columns | Per-column LWW; only changed columns compete |
-| `settings.data` | Register per key path (manifest path patterns); `homeTimeZone` and `remindOn.<deviceId>` synced; `timeZone` device-local |
+| `settings.data` | Register per key path (manifest path patterns); `timeZone` device-local |
 | Other JSON (picks, schedule, goals, choices) | Whole-value register |
 | A day's entries | One `$entries` register; of two concurrent saves of a day, one wins (a known limitation) |
 | Existence | Per table (`existence` in the manifest). On delete-wins tables `_del` beats concurrent edits and `_ins`; only an explicit re-insert or Undo with a higher HLC revives. Deleted rows leave app tables (reads unchanged); their cells stay in `sync_shadow`, kept in v1; from slice 5a a hub or Cloud drops old tombstones' cell values (the engine's tombstone purge) |
@@ -352,7 +352,7 @@ interface Envelope { fmt: 1; kind: 'seg' | 'snap' | 'part' | 'status'; codec: 'n
 
 **Slice 2 splits in two.** 2a, deterministic data, ships to Docker at once (it fixes today's duplicate days) behind migration tests. 2b, the engine, ships dark, opening with a time-boxed sync spike (three tables, `MemoryStore` then a minimal `FolderStore`, P1 only):
 - (2a) `UNIQUE(habit_id, date)` plus the three-step rekey;
-- (2a) option ids, seeded picks and the `homeTimeZone` prompt;
+- (2a) option ids and seeded picks;
 - (2a) tap-time op ids as idempotency keys, fixing doubled offline +1s (`tally` deferred);
 - (2b) a `derive` module;
 - (2b) manifest, triggers, stamper, kernel and the ALS-backed `db` seam (`context()`), with `capture=0`;
@@ -483,7 +483,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 **Goal.** End duplicate days and doubled offline +1s for every user, with no sync code.
 **Scope.**
 - An additive `0024`, then the three-step rekey: `occurrence_alias`, `rekey_merged`, then `UNIQUE(habit_id, date)`.
-- UUIDv5 keys in one constant namespace, tap-time op ids, child-set saves that send the ids they loaded, seeded picks, the `homeTimeZone` prompt.
+- UUIDv5 keys in one constant namespace, tap-time op ids, child-set saves that send the ids they loaded, seeded picks.
 
 **Out of scope.** Triggers, HLC, `tally`. **Deliverables.** One release for Docker and desktop.
 **Acceptance.**
@@ -529,7 +529,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - Devices on two versions of the app (D8). The older one uses what it knows of a file and sets the rest aside in `sync_parked`; after its update it has the same data as the others and sends nothing again. Of a cell it doesn't know it still keeps when it was written, where any later write brings a row back. In the random histories one version lacks a table, columns and settings, and each device is updated at some point. What is sent as one value (a column group, a day's sets) can't change without raising `MIN_READER`, and a migration can't fill in what syncs; `manifest.test.ts` holds both.
 - The same histories with the whole app on every device (`app.test.ts`): people log, skip, plan, move, pause and open Today, and in the end every device must show the same Today and the same days, with the same Undo (P9). With one device, sync must change nothing at all.
 
-**Still to build.** The settings `homeTimeZone` and `remindOn`; status files; Export v2 and field-patch saves; the histories over real folders.
+**Still to build.** Status files; Export v2 and field-patch saves; the histories over real folders.
 
 **Known differences.** Some of what the app does on one device depends on the order things happened in, or on whether Today was opened that day. With sync on, the data alone decides: a routine that ignores unlogged days has a day exactly where something in it was logged, a log that falls short on a day that was paused later is skipped rather than missed, and a day opened again by Undo goes when its plan has moved off it since.
 
@@ -546,6 +546,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - Starting a group and joining one (`groups.ts`). Joining keeps a copy of the whole database first. A database with more than one account can't sync, since a group's files hold one person's data. Starting one first keeps the past as it counts there: days that were due and count for nothing, from before the app kept when a habit was in the archive, are kept as such days, so no other device makes misses of them.
 - Restoring a backup in a group. The import is marked in the log as one that replaces everything (`replacesAll`, `Capture.replaced`), so what the backup doesn't have is said to be gone, also what waited outside the tables for a habit the backup brings back. Every device ends as the one that restored it, with its past counted as it did when the backup was made. What another device did that hadn't arrived yet still comes in, by its own clock. With 12,000 days the import takes 2.6 s in a group and 0.6 s elsewhere, on the machine the tests run on.
 - Restoring a copy under Settings › Backups in a group. The file itself isn't put back: everything sent since would come in again, and nothing would have changed. Its data is read on the side (`readCopy`: a copy of the file, brought up to date there, in `Booted.readCopy`) and restored like any backup, so every device goes back to it. It works on a server too, where a copy could only be put back by hand. Copies of a newer version, or with more than one person's data, are refused.
+- Files that can't be used yet, said where it matters: the log names each once, with what the database said, and Settings › Sync says why some changes wait instead of "Up to date.", on a computer and on a server.
 
 **Scope.** Full `FolderStore` on a plain local folder, `names.ts`, `groups.ts` (Create, Join, Leave, Start over, Remove), the shell's `call`/`reply` (`pickFolder`, and `applySync` with the secrets it writes to `secrets.json` and the refs it drops, read back through `SecretReader`; with the secrets in `secrets.json` (D9) there is no `credential` message unless safeStorage is swapped in later; `revealPath` already arrives in slice 1 with the Backups line, and `saveFile` in 1c with Report a problem and Add to Claude Desktop), the server writing the target to `sync_meta.config` (a lost shell config shows `reconnect`), the Settings › Sync line, the step renderer, and the `SYNC_PROBLEMS` surfaces with the codes marked `3a` there. The first-run flow is `zeroQuestion` (D3); `askDevices` stays available as onboarding data. **Out of scope.** The `aead` codec, key wraps, passphrase and recovery-key screens, `ProviderProfile`, the soak, phones. **Deliverables.** Merged and dark: no user can pick a sync mode yet; tests run it with codec `none` on a local folder.
 **Acceptance.**
@@ -619,11 +620,11 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 4. A Done in the PWA reaches a synced desktop within one pull. A Done queued at 08:00 and replayed at 18:00, after a desktop Skip at 12:00, is refused until Keep mine.
 5. A synthetic breaking migration ships as expand, then contract. Desktops on the expand release keep writing the old format until every `devices/*.json`, the hub's included, reports that release. The Updater holds the contract release while the hub's `info.version` is older ("An update is ready. It waits until habits.example.org runs ittracks {version}."). While the hub is behind, the desktop shows `hub-older`, the hub sends no reminder, and nothing is lost.
 6. A harness `leave` on the last computer retires the hub. A PWA write afterwards is kept, the retired notice shows, the one last push goes out, and `dueBetween` sends nothing after it.
-7. Once its group is created, the hub's own `remindOn.<deviceId>` is set and a phone still gets its Web Push reminder; after the hub's Settings › Reminders switch is turned off, the hub sends none (a harness case checks both).
+7. A phone that had reminders from the server still gets them once its group is created and computers have joined, whatever their own Reminders switch says; a Done on a computer that has arrived ends them for that day.
 8. The 6th wrong password at `/login` within a minute has to wait, a password change ends every other session, and an expired session is gone after the sweep.
 9. FolderSim's mid-stream move to a second store, with one device lagging 31 days, holds P1 and P3, and a desktop moved from its folder to the hub keeps its group without saving a file.
 
-**Depends on** 2b, 3a and H, and 3b for Move; **Effort** 23–39 days: the hub 18–30, the public hardening 1–2, and Move 4–7 (estimate: `knownPeers` and the wait set, the shell dialog and `moved`, the FolderSim scenario). Reminder senders follow the synced `remindOn.<deviceId>` keys; the hub's own key is set when its group is created, so phones keep their reminders.
+**Depends on** 2b, 3a and H, and 3b for Move; **Effort** 23–39 days: the hub 18–30, the public hardening 1–2, and Move 4–7 (estimate: `knownPeers` and the wait set, the shell dialog and `moved`, the FolderSim scenario). Which devices remind stays with each device, as it is without sync: a computer has its switch, a phone its Web Push subscription on the server. So nothing about it is synced, phones keep their reminders, and a Done stops the others once it arrives.
 **Proves.** The hub works as a full peer, and phones work through the web.
 **Stop and rethink if** applying changes pushes request p99 on the hub above 250 ms.
 
@@ -823,7 +824,6 @@ Terms and code names used on this page, in alphabetical order.
 - **H (slice):** the HTTPS go-live slice: today's Docker server answers over HTTPS inside the user's tailnet, so phones get the PWA and Web Push. It runs in parallel and finishes before slice 4.
 - **HLC (hybrid logical clock):** wall-clock milliseconds plus a counter plus the device id; orders edits even when clocks drift.
 - **`holdUpdate`:** a message from the server that makes the desktop Updater hold a release that raises `minReader` while a self-hosted hub runs an older version that cannot read its format.
-- **`homeTimeZone`:** the synced time zone for days and reminders, set only by an explicit choice; the `homeTimeZone` prompt asks for that choice (for example after Join, when the group's zone differs). The device's own `timeZone` stays local, for display.
 - **Host sender (`notify: 'host'`):** the desktop's reminder sender: the shell shows OS notifications itself, with no HTTPS or Web Push. The other value, `webpush`, sends Web Push from a server.
 - **`HttpStore`:** the `BlobStore` adapter that talks to a hub over `/api/sync/v1/*`.
 - **Hub:** an ittracks server acting as a full sync peer; Cloud is a hub with tenants and billing.
@@ -922,7 +922,6 @@ Terms and code names used on this page, in alphabetical order.
 - **Register:** a synced cell: a value, its HLC and the device that wrote it.
 - **Re-home:** moving a replica into a group that replaces its own, carrying its data as a snapshot.
 - **Rekey (`rekey.ts`, `rekey_merged`):** the one-time migration in slice 2a that gives occurrences their deterministic ids and merges duplicate days, keeping every fact; dropped rows go to `rekey_merged`.
-- **`remindOn.<deviceId>`:** synced settings keys naming the devices that send reminders.
 - **Remote MCP:** MCP served by a hub over the network to AI assistants elsewhere, rather than through the local script; out of scope for slice 5b.
 - **Remove:** see Forget row.
 - **Renovate, Dependabot:** bots that open pull requests for dependency updates.

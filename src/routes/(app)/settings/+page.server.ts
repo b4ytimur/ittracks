@@ -112,7 +112,7 @@ async function syncing() {
 async function syncNow(): Promise<SyncNow | null> {
 	const has = await syncing();
 	if (!has) return null;
-	return { member: has.member?.state() ?? null, computers: has.hub?.computers().map(({ id, name, createdAt, lastUsedAt }) => ({ id, name, createdAt, lastUsedAt })) ?? null, os: osName() };
+	return { member: has.member?.state() ?? null, computers: has.hub?.computers().map(({ id, name, createdAt, lastUsedAt }) => ({ id, name, createdAt, lastUsedAt })) ?? null, held: [...new Set(has.sync?.state().held.map((h) => h.why))], os: osName() };
 }
 
 export const load: PageServerLoad = lockable(async ({ locals, cookies, url }) => {

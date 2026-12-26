@@ -259,7 +259,7 @@ export function createEngine(p: EngineParts) {
 				report.held.push(s);
 				continue;
 			}
-			const held = (why: Held['why']) => report.held.push({ kind: 'held', device: s.device, seq: s.seq, hash8: s.hash8, why });
+			const held = (why: Held['why'], cause?: unknown) => report.held.push({ kind: 'held', device: s.device, seq: s.seq, hash8: s.hash8, why, cause });
 			// A clock from the future is never taken over: it would drag every device's along.
 			if (parseHlc(s.hlcTo)!.ms - p.clock() > tuning.maxFutureMs) held('future');
 			else
@@ -268,7 +268,7 @@ export function createEngine(p: EngineParts) {
 					report.applied++;
 				} catch (e) {
 					if (!(e instanceof Invalid) && !db.refused(e)) throw e;
-					held('damaged');
+					held('damaged', e);
 				}
 		}
 		return report;

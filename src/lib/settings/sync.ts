@@ -5,6 +5,8 @@ import type { Line } from './lines.ts';
 export interface SyncNow {
 	member: { server: string | null; /** When it last went through. */ at: Date | null; why: string | null; waiting: boolean } | null;
 	computers: { id: string; name: string; createdAt: Date; lastUsedAt: Date | null }[] | null;
+	/** Why some changes that came in can't be used yet, by the engine's words (`Held`). */
+	held: string[];
 	os: 'mac' | 'windows' | 'linux';
 }
 
@@ -34,14 +36,25 @@ const WHY: Record<string, (host: string) => string> = {
 };
 export const whyWords = (why: string, host: string) => (WHY[why] ?? ((h: string) => `Something went wrong with ${h}. Try again.`))(host);
 
+/** The one that needs someone first. */
+const HELD: [why: string, words: string][] = [
+	['newer', 'Some changes come from a newer ittracks. Update this one to get them.'],
+	['future', 'Some changes wait, as the clock of the computer they come from is ahead. Check the date and time there and here.'],
+	['damaged', 'Some changes from another computer can’t be used here. They are tried again now and then.'],
+	['unavailable', 'Some changes aren’t here yet.']
+];
+/** What is said of changes that came in and can't be used yet. */
+export const waitingWords = (held: string[]): string | null => HELD.find(([why]) => held.includes(why))?.[1] ?? null;
+
 const list = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', '));
 
 /** How it stands on a computer, in a sentence. */
-export function memberWords({ server, at, why, waiting }: NonNullable<SyncNow['member']>): string {
+export function memberWords({ server, at, why, waiting }: NonNullable<SyncNow['member']>, held: string[] = []): string {
 	if (!server) return 'Only on this computer.';
 	const host = hostOf(server);
 	if (why) return `Not syncing. ${whyWords(why, host)}`;
-	return `Through ${host}. ${waiting ? 'Changes wait to be sent.' : at ? 'Up to date.' : 'Looking for changes.'}`;
+	const up = at ? 'Up to date.' : 'Looking for changes.';
+	return `Through ${host}. ${waiting ? 'Changes wait to be sent.' : (waitingWords(held) ?? up)}`;
 }
 
 /** Where else the data here is, where it is anywhere else: "on habits.example.org and every computer that syncs through it". */
@@ -50,10 +63,10 @@ export function alsoOn(now: SyncNow | null): string | null {
 	return now?.computers?.length ? 'on every computer that syncs through this server' : null;
 }
 
-export const syncLine = ({ member, computers }: SyncNow): Line => ({
+export const syncLine = ({ member, computers, held }: SyncNow): Line => ({
 	id: 'sync',
 	label: member ? 'Sync' : 'Computers that sync',
-	words: member ? memberWords(member) : computers!.length ? `${list(computers!.map((c) => c.name))}.` : 'None yet.',
+	words: member ? memberWords(member, held) : [computers!.length ? `${list(computers!.map((c) => c.name))}.` : 'None yet.', waitingWords(held)].filter(Boolean).join(' '),
 	says: member
 		? 'This computer and your server each keep all your data, and what you do on one is on the other a moment later. This computer works without a connection too.'
 		: 'A computer that signs in here keeps a full copy of your data and stays the same as this server, also after working without a connection. Phones use this server’s pages.',

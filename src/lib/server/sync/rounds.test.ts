@@ -1,5 +1,6 @@
 // When the engine runs, with the clock turned by hand.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { Held } from '#lib/sync/types.ts';
 import { startRounds, type Pace } from './rounds';
 
 const pace: Pace = { send: 1_000, take: 15_000, quit: 2_000 };
@@ -14,6 +15,7 @@ function fake() {
 		/** What the next calls wait for, or fail with. */
 		until: null as Promise<void> | null,
 		error: null as Error | null,
+		held: [] as Held[],
 		at: async (what: string) => {
 			calls.push(what);
 			await f.until;
@@ -21,7 +23,7 @@ function fake() {
 		},
 		engine: {
 			publish: async () => (await f.at('publish'), (f.waits = false), 0),
-			pull: async () => (await f.at('pull'), { held: [] })
+			pull: async () => (await f.at('pull'), { held: f.held })
 		},
 		asked: () => calls.splice(0)
 	};
@@ -61,6 +63,28 @@ it('never does two things at once', async () => {
 	await pass(0);
 	expect(f.asked()).toEqual(['publish']);
 	await r.stop();
+});
+
+it('says each file that can’t be used yet once, with what the database said, for as long as it waits', async () => {
+	const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+	const file = (seq: number, why: Held['why']): Held => ({ kind: 'held', device: 'd1', seq, hash8: 'abcd1234', why, cause: why === 'damaged' ? 'UNIQUE' : undefined });
+	const f = fake();
+	f.held = [file(1, 'damaged')];
+	const r = startRounds({ engine: f.engine, waiting: () => f.waits, pace });
+	await pass(31_000);
+	expect(said.mock.calls).toEqual([["Sync: changes from another computer can't be used yet: d1/1-abcd1234 damaged", 'UNIQUE']]);
+	expect(r.state()).toMatchObject({ error: null, held: [{ seq: 1 }] });
+	f.held = [file(1, 'damaged'), file(2, 'newer')];
+	await r.now();
+	expect(said).toHaveBeenCalledTimes(2);
+	f.held = [];
+	await r.now();
+	expect(r.state().held).toEqual([]);
+	f.held = [file(1, 'damaged')];
+	await r.now();
+	expect(said).toHaveBeenCalledTimes(3);
+	await r.stop();
+	said.mockRestore();
 });
 
 it('goes on after an error: it is said once, and tried again at the next round, not at every change', async () => {
