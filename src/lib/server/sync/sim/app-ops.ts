@@ -15,6 +15,7 @@ import { deleteHabit, getHabitForm, saveHabit } from '../../repo/habits';
 import { loadToday, settleAll } from '../../today';
 import { trash, untrash } from '../../trash';
 import { HABIT_NAMES, type AppCopy, type HabitName } from './app-copy';
+import type { Step } from './app-group';
 import { ACCOUNT } from './world';
 
 type Level = 'minimum' | 'target' | 'stretch';
@@ -46,8 +47,7 @@ export type Act =
 	| { k: 'end pause'; n: number }
 	| { k: 'back up' }
 	| { k: 'restore' };
-/** `r`: on which device. `sync`: everyone sends and gets everything. `newcomer`: a new device starts from what this one shares. */
-export type AppOp = { r: number } & (Act | { k: 'publish' } | { k: 'pull' } | { k: 'newcomer' } | { k: 'deliver'; n: number } | { k: 'pass'; hours: number } | { k: 'sync' });
+export type AppOp = Step<Act>;
 
 const sync: AppOp = { r: 0, k: 'sync' };
 /** Histories that once ended with devices that didn't agree, or with days nobody would expect. `ends`: how some days end, on every device. */
@@ -215,7 +215,7 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 const own = HABIT_NAMES.filter((h) => h !== 'health');
 const on = { h: fc.constantFrom(...own), ago: fc.oneof({ weight: 3, arbitrary: fc.constant(0) }, { weight: 4, arbitrary: fc.nat(7) }) };
 const range = { from: fc.integer({ min: -6, max: 2 }), days: fc.integer({ min: 1, max: 6 }) };
-const one = <K extends string, S extends Record<string, fc.Arbitrary<unknown>>>(k: K, more: S) => fc.record({ k: fc.constant(k), ...more });
+export const one = <K extends string, S extends Record<string, fc.Arbitrary<unknown>>>(k: K, more: S) => fc.record({ k: fc.constant(k), ...more });
 const acts = [
 	{ weight: 10, arbitrary: one('done', { ...on, level: fc.constantFrom(null, null, 'minimum' as const, 'target' as const) }) },
 	{ weight: 4, arbitrary: one('skip', on) },
@@ -240,7 +240,7 @@ const acts = [
 	{ weight: 2, arbitrary: one('back up', {}) },
 	{ weight: 2, arbitrary: one('restore', {}) }
 ];
-const between = [
+export const between = [
 	{ weight: 9, arbitrary: one('publish', {}) },
 	{ weight: 9, arbitrary: one('pull', {}) },
 	{ weight: 5, arbitrary: one('deliver', { n: fc.nat(20) }) },

@@ -19,6 +19,7 @@ import type { Marks } from '../worked-out';
 /** How the app's marked writes are recorded. A backup's past counts as it did when it was made, as it does where a group starts. */
 export const marksOf = (capture: Capture, account: string): Marks => ({
 	workedOut: capture.workedOut,
+	carried: capture.carried,
 	replaced: (write) =>
 		capture.replaced(() => {
 			// The backup may bring another time zone, and its today.

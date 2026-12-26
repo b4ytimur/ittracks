@@ -228,17 +228,32 @@ export function nextDay(r: Repeat, date: ISODate, done: ISODate): ISODate {
 	if (r.every % 7) return addDays(after, r.every);
 	return addDays(date, (Math.floor(daysBetween(date, after) / r.every) + 1) * r.every);
 }
+/** The last day a repeat fell on, up to `to` (that day too). */
+function lastDay(r: Exclude<Repeat, { kind: 'every' }>, to: ISODate): ISODate {
+	if (r.kind === 'days') return Array.from({ length: 7 }, (_, i) => addDays(to, -i)).find((d) => r.days.includes(weekday(d))) ?? to;
+	const [y, m] = to.split('-').map(Number);
+	const now = monthDay(y, r.kind === 'year' ? r.month : m, r.day);
+	if (now <= to) return now;
+	return r.kind === 'year' ? monthDay(y - 1, r.month, r.day) : monthDay(m === 1 ? y - 1 : y, m === 1 ? 12 : m - 1, r.day);
+}
 /** The last day it fell on up to `today`, from its own `date`: a week nobody ticked it is over, and it stands for this one. */
 export function latestDay(r: Repeat, date: ISODate, today: ISODate): ISODate {
-	let d = date;
-	// Two thousand steps are five years of days: further back, it stands where it got to.
-	for (let i = 0; i < 2000; i++) {
-		const next = r.kind === 'every' ? addDays(d, r.every) : firstDay(r, addDays(d, 1));
-		if (next > today) break;
-		d = next;
-	}
-	return d;
+	if (today <= date) return date;
+	if (r.kind === 'every') return addDays(date, Math.floor(daysBetween(date, today) / r.every) * r.every);
+	const last = lastDay(r, today);
+	return last > date ? last : date;
 }
+/**
+ * One as it stands today. A repeating one nobody ticked stands for its latest day, not for each it missed; a ticked one,
+ * for the day it was ticked on. That is worked out and never saved: a device that hasn't heard of a tick would save it
+ * for a day that was done.
+ */
+export function standing(t: Todo, today: ISODate): Todo {
+	const date = t.repeat && t.date && latestDay(t.repeat, t.date, t.doneOn ?? today);
+	return !date || date === t.date ? t : { ...t, date, since: date, kept: t.kept && t.kept >= date ? t.kept : null };
+}
+/** Whether two say the same about when. */
+export const sameWhen = (a: Todo, b: Todo): boolean => (['date', 'by', 'time', 'someday', 'since', 'kept', 'repeat'] as const).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 /** So often that it is a habit by its nature: every day or two, or on three days of the week and more. */
 export const oftenEnough = (r: Repeat): boolean => (r.kind === 'every' ? r.every < 3 : r.kind === 'days' && r.days.length > 2);
 

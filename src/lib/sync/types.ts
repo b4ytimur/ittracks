@@ -42,6 +42,12 @@ export interface Change {
 	ident?: Record<string, SqlValue>;
 }
 
+/** A row of the app's, by its table and its key there. */
+export interface RowName {
+	table: string;
+	key: SqlValue[];
+}
+
 /** Turns the app's own writes into rows of `sync_log`, by triggers in the database. */
 export interface Capture {
 	/** Makes the engine's tables and the triggers, replacing any triggers there were. Nothing is recorded until sync begins. */
@@ -56,6 +62,12 @@ export interface Capture {
 	workedOut<T>(fn: () => T): T;
 	/** Runs writes as the user's, in one transaction. */
 	said<T>(fn: () => T): T;
+	/**
+	 * Runs writes that every device makes alike from the rows of `from`, once something is due (a to-do that repeats
+	 * comes back), in one transaction. They are sent, but count as made right after what those rows held: whatever a
+	 * person did since stands, also where this device hasn't heard of it.
+	 */
+	carried<T>(from: RowName[], fn: () => T): T;
 	/** Runs writes that take everything out and put other data in, in one transaction. What isn't there after it is said to be gone, also what waited for a row that is back. */
 	replaced<T>(fn: () => T): T;
 }

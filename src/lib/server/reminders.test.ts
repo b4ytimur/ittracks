@@ -7,7 +7,7 @@ import { db } from './db';
 import { habit, reminderSent } from './db/schema';
 import { createAccount } from './auth';
 import { getViews, saveSettings, saveViews } from './settings';
-import { changeTodo } from './todos';
+import { changeTodo, loadTodos } from './todos';
 import { saveHabit } from './repo/habits';
 import { hostNotifier } from './notify';
 import { runReminders, snooze } from './reminders';
@@ -126,6 +126,20 @@ it('a to-do with a time says its words once, on its day, and never late or once 
 	await runReminders(n, at('16:00', day));
 	expect(sent).toHaveLength(2);
 	saveViews(me, { ...getViews(me), hidden: [] });
+});
+
+it('a to-do that repeats says its words on each of its days, ticked the day before or not', async () => {
+	const n = hostNotifier(port);
+	const id = crypto.randomUUID();
+	changeTodo(me, { do: 'add', todo: { id, text: 'Water the plants', date: '2026-11-21', by: false, time: '15:00', someday: false, repeat: { kind: 'every', every: 1 }, items: [], at: 1 } }, '2026-11-21', 1);
+	const days: string[] = [];
+	for (const day of ['2026-11-21', '2026-11-22', '2026-11-23', '2026-11-24']) {
+		for (const time of ['15:00', '15:01']) await runReminders(n, at(time, day));
+		days.push(...sent.splice(0).flatMap((s) => (JSON.stringify(s).includes('Water the plants') ? [day] : [])));
+		if (day === '2026-11-22') for (const t of loadTodos(me, day)) changeTodo(me, { do: 'set', id: t.id, set: { done: true } }, day);
+	}
+	expect(days).toEqual(['2026-11-21', '2026-11-22', '2026-11-23', '2026-11-24']);
+	for (const t of loadTodos(me, '2026-11-24')) changeTodo(me, { do: 'drop', id: t.id }, '2026-11-24');
 });
 
 it('without a shell nothing is sent, and turning off tells the shell it may quit with its window', async () => {

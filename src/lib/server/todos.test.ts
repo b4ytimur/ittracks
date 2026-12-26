@@ -198,6 +198,35 @@ describe('one that comes back', () => {
 		expect(loadTodos(me, '2027-01-20')).toMatchObject([{ id: t.id, date: TODAY }]);
 		expect(loadTodos(me, '2027-01-30')).toMatchObject([{ id: t.id, date: '2027-01-28' }]);
 	});
+	it('keeps the day it was given until something is said about its day', () => {
+		const t = bins();
+		const day = '2027-01-22';
+		const kept = () => getTodo(me, t.id);
+		expect(loadTodos(me, day)).toMatchObject([{ date: '2027-01-21', since: '2027-01-21' }]);
+		run({ do: 'set', id: t.id, set: { text: 'All bins' } }, day);
+		run({ do: 'tick', id: t.id, item: t.items[0].id, done: true }, day);
+		expect(kept()).toMatchObject({ text: 'All bins', date: TODAY, since: TODAY });
+		// Kept a day late: until its next day comes.
+		run({ do: 'set', id: t.id, set: { kept: true } }, day);
+		expect(kept()).toMatchObject({ date: '2027-01-21', since: '2027-01-21', kept: day });
+		expect(loadTodos(me, day)).toMatchObject([{ date: '2027-01-21', kept: day }]);
+		expect(loadTodos(me, '2027-01-28')).toMatchObject([{ date: '2027-01-28', kept: null }]);
+		run({ do: 'set', id: t.id, set: { when: when({ date: '2027-01-28', time: '20:00', repeat: thursdays }) } }, '2027-01-28');
+		expect(kept()).toMatchObject({ date: '2027-01-28', time: '20:00', kept: null });
+	});
+	it('ticked late, was done for its latest day, and that is what History says and Undo brings back', () => {
+		const t = bins();
+		const day = '2027-01-22';
+		const [stood] = loadTodos(me, day);
+		run({ do: 'set', id: t.id, set: { done: true } }, day);
+		expect(loadTodos(me, day)).toEqual([{ ...stood, doneOn: day }]);
+		expect(todosDone(me, day, day)[day]).toEqual([{ ...stood, doneOn: day }]);
+		run({ do: 'put', todo: stood }, day);
+		expect(loadTodos(me, day)).toEqual([stood]);
+		run({ do: 'set', id: t.id, set: { done: true } }, day);
+		expect(loadTodos(me, '2027-01-23')).toMatchObject([{ date: '2027-01-28', doneOn: null }]);
+		expect(todosDone(me, day, day)[day]).toEqual([{ ...stood, doneOn: day, repeat: null }]);
+	});
 	it('ticked before a long time away, stands for the latest day too', () => {
 		done(bins().id);
 		expect(loadTodos(me, '2027-02-20')).toMatchObject([{ date: '2027-02-18' }]);

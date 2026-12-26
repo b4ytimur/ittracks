@@ -3,10 +3,10 @@
 // same rows, comes to nothing here.
 import { same } from './canon';
 import { ALL } from './capture';
-import { formatHlc, send, type ClockState } from './hlc';
+import { EPOCH, formatHlc, latest, next, parseHlc, send, type ClockState } from './hlc';
 import { BACK, DEL, FINAL, INS, isDue, type Physical, type Row, type Rows } from './rows';
 import { cellsOf, hasCell, inOneOrder, isFact, refOf, said, toCells, type Table, type Tables } from './tables';
-import type { Cells, Change, SqlValue, SyncDb } from './types';
+import type { Cells, Change, RowName, SqlValue, SyncDb } from './types';
 
 interface LogRow {
 	n: number;
@@ -17,6 +17,8 @@ interface LogRow {
 	gone: string | null;
 	/** 1: the app worked it out. */
 	worked: number;
+	/** The rows it was carried over from (Capture.carried), as JSON. */
+	basis: string | null;
 	at: number;
 }
 /** One step in a row's history: what the app or the database did to it. */
@@ -32,6 +34,8 @@ interface Step {
 	worked: boolean;
 	/** Part of putting other data in place of all there was. */
 	anew: boolean;
+	/** The rows it was carried over from. */
+	basis?: RowName[];
 	/** The cells whose columns it wrote, also where that says the same thing as before (a day judged missed, opened again). */
 	wrote: string[];
 }
@@ -42,7 +46,9 @@ interface History {
 	/** The row's columns the last time it was there. */
 	last: Record<string, SqlValue> | null;
 }
-type Draft = Omit<Change, 'hlc'> & { n: number; at: number; row: Row };
+const NEVER: ClockState = parseHlc(EPOCH)!;
+/** `lost`: the last thing a person said that a carried one wrote over before anyone heard of it. */
+type Draft = Omit<Change, 'hlc'> & { n: number; at: number; basis?: RowName[]; lost?: Step; row: Row };
 
 /**
  * Stamps everything recorded since the last time. Returns the changes, in the order they were made, and
@@ -50,7 +56,7 @@ type Draft = Omit<Change, 'hlc'> & { n: number; at: number; row: Row };
  */
 export function stamp(p: { db: SyncDb; tables: Tables; rows: Rows; clock: ClockState; device: string }): { changes: Change[]; clock: ClockState } {
 	const { db, tables, rows } = p;
-	const log = db.all<LogRow>('SELECT n, tbl, pk, op, before, gone, worked, at FROM sync_log ORDER BY n');
+	const log = db.all<LogRow>('SELECT n, tbl, pk, op, before, gone, worked, basis, at FROM sync_log ORDER BY n');
 	if (!log.length) return { changes: [], clock: p.clock };
 
 	// By row; a folded row's changes belong to the row it is part of.
@@ -96,11 +102,29 @@ export function stamp(p: { db: SyncDb; tables: Tables; rows: Rows; clock: ClockS
 	}
 
 	let clock = p.clock;
+	/** The clock after each change a person made. */
+	const past = [{ n: -1, clock }];
+	/** When a change counts as made: now, or right after what it wrote over and all that is known here of the rows it was carried over from. */
+	const reading = ({ n, row, at, basis, lost, op, cells }: Draft): ClockState => {
+		if (!basis) {
+			clock = send(clock, at);
+			past.push({ n, clock });
+			return clock;
+		}
+		const from = basis.map((b) => rows.get(tables.get(b.table)!, b.key));
+		const over = op === 'upd' ? Object.keys(cells!).map((c) => rows.clockOf(row, c)) : [...row.clocks.values()];
+		// What a person did here just before may be gone from the changes. It counts all the same.
+		const said: Pick<Step, 'n' | 'at'>[] = [...from.flatMap((r) => byRow.get(r.ref)?.log ?? []).filter((l) => l.n < n && !l.basis && !l.worked), ...(lost ? [lost] : [])];
+		const last = said.map((l) => send(past.findLast((x) => x.n < l.n)!.clock, l.at)).reduce(latest, NEVER);
+		const made = next(latest(last, [...over, ...from.flatMap((r) => [...r.clocks.values()])].reduce<ClockState>((m, h) => latest(m, parseHlc(h)!), NEVER)));
+		clock = latest(clock, made);
+		return made;
+	};
 	const changes = drafts
 		.sort((a, b) => a.n - b.n)
-		.map(({ n: _, at, row, ...change }): Change => {
-			clock = send(clock, at);
-			const hlc = formatHlc(clock, p.device);
+		.map((draft): Change => {
+			const { n: _, at: __, basis: ___, lost: ____, row, ...change } = draft;
+			const hlc = formatHlc(reading(draft), p.device);
 			if (change.op === 'ins') rows.setInserted(row, hlc);
 			else if (change.op === 'back') rows.setClock(row, BACK, hlc);
 			else if (change.op === 'del') rows.setClock(row, change.final ? FINAL : DEL, hlc);
@@ -125,7 +149,7 @@ function historyOf(t: Table, now: Physical | null, log: LogRow[], defaults: Reco
 	const states = [at()];
 	let last = row;
 	for (let i = log.length - 1; i >= 0; i--) {
-		const { tbl, op, before, gone, worked, n, at: when } = log[i];
+		const { tbl, op, before, gone, worked, basis, n, at: when } = log[i];
 		const was = before === null ? null : { ...(tbl === t.name ? defaults : {}), ...(JSON.parse(before) as Record<string, SqlValue>) };
 		const after = tbl === t.name ? row : null;
 		const wrote = was && after ? [...t.cells].filter(([, cols]) => cols.some((c) => was[c] !== after[c])).map(([c]) => c) : [];
@@ -139,7 +163,7 @@ function historyOf(t: Table, now: Physical | null, log: LogRow[], defaults: Reco
 		// Parts deleted with their row went in the same step as the row.
 		if (tbl !== t.name && gone === t.name) states[0] = at();
 		else {
-			steps.unshift({ n, at: when, op: tbl === t.name ? op : 'upd', gone, worked: !!worked, anew: n > all, wrote, ...(tbl !== t.name && gone ? { part: was! } : {}) });
+			steps.unshift({ n, at: when, op: tbl === t.name ? op : 'upd', gone, worked: !!worked, anew: n > all, wrote, ...(basis ? { basis: JSON.parse(basis) as RowName[] } : {}), ...(tbl !== t.name && gone ? { part: was! } : {}) });
 			states.unshift(at());
 		}
 	}
@@ -233,12 +257,16 @@ function lastChange(states: (Cells | null)[], cell: string, from: number): numbe
 	return from;
 }
 
-const draftOf = (r: Row, s: Step, op: Change['op']): Draft => ({ n: s.n, at: s.at, row: r, table: r.t.name, op, key: r.key });
-/** Changed cells by the step that last changed them, as `upd` drafts. */
-function updates(r: Row, stepOf: Map<string, Step>, now: Cells, ident?: Record<string, SqlValue>): Draft[] {
+/** Whether one of the steps from `seq[0]` on carried a cell over. Every device does that by itself, so taking it back is said, also where nothing differs in the end. */
+const carried = (steps: Step[], seq: (Cells | null)[], cell: string) => steps.some((s, i) => s.basis && !same(seq[i]?.[cell], seq[i + 1]?.[cell]));
+
+const draftOf = (r: Row, s: Step, op: Change['op']): Draft => ({ n: s.n, at: s.at, basis: s.basis, row: r, table: r.t.name, op, key: r.key });
+/** Changed cells by the step that last changed them, as `upd` drafts. `steps[i]` goes from `seq[i]` to the next. */
+function updates(r: Row, stepOf: Map<string, Step>, now: Cells, steps: Step[], seq: (Cells | null)[], ident?: Record<string, SqlValue>): Draft[] {
 	const bySteps = new Map<Step, Cells>();
 	for (const [cell, step] of stepOf) bySteps.set(step, { ...bySteps.get(step), [cell]: now[cell] ?? null });
-	return [...bySteps].map(([step, cells]) => ({ ...draftOf(r, step, 'upd'), cells, ...(ident ? { ident } : {}) }));
+	const lost = (step: Step, cells: Cells) => steps.findLast((s, i) => s.n < step.n && !s.basis && !s.worked && Object.keys(cells).some((c) => !same(seq[i]?.[c], seq[i + 1]?.[c])));
+	return [...bySteps].map(([step, cells]) => ({ ...draftOf(r, step, 'upd'), cells, ...(step.basis && { lost: lost(step, cells) }), ...(ident ? { ident } : {}) }));
 }
 
 /** The changes to a row a person makes. */
@@ -249,8 +277,8 @@ function draftRow(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () =
 	const deleted = out !== null && !wentAlong(r, out);
 	const now = states[end]!;
 	const isNew = states[0] === null;
-	// Put in and deleted since the last time: nobody else hears of it.
-	if (isNew && deleted) return { drafts: [], then: () => {} };
+	// Put in and deleted since the last time: nobody else hears of it, unless they will put it in too.
+	if (isNew && deleted && !h.steps.some((s) => s.basis)) return { drafts: [], then: () => {} };
 
 	const drafts: Draft[] = [];
 	const made = isNew ? states.slice(0, end).lastIndexOf(null) : -1;
@@ -267,8 +295,8 @@ function draftRow(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () =
 	const seq = [from, ...states.slice(isNew && known ? made + 1 : made + 2, end + 1)];
 	const steps = h.steps.slice(isNew && known ? made : made + 1, end);
 	const stepOf = new Map<string, Step>();
-	for (const cell of r.t.cells.keys()) if (!same(from![cell], now[cell])) stepOf.set(cell, steps[lastChange(seq, cell, 0)]);
-	drafts.push(...updates(r, stepOf, now));
+	for (const cell of r.t.cells.keys()) if (!same(from![cell], now[cell]) || carried(steps, seq, cell)) stepOf.set(cell, steps[lastChange(seq, cell, 0)]);
+	drafts.push(...updates(r, stepOf, now, steps, seq));
 	if (deleted) {
 		const until = r.t.spec.trash ? now[r.t.spec.trash] : null;
 		drafts.push({ ...draftOf(r, out, 'del'), ...(typeof until === 'number' && isDue(until, out.at) ? { final: true } : {}) });
@@ -302,8 +330,8 @@ function draftDerived(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: 
 		return { drafts: [], then: () => (r.live ? rows.hold(r, none, there, true) : rows.keep(r, now, ident, there)) };
 	}
 	const stepOf = new Map<string, Step>();
-	for (const c of cells) if (!same(was[c], now[c])) stepOf.set(c, h.steps[lastChange(seq, c, 0)]);
+	for (const c of cells) if (!same(was[c], now[c]) || carried(h.steps, seq, c)) stepOf.set(c, h.steps[lastChange(seq, c, 0)]);
 	const fact = [...stepOf].reduce<Step | null>((m, [c, s]) => (isFact(t, c) && (!m || s.n > m.n) ? s : m), null);
 	if (fact) for (const c of cells) if (!isFact(t, c) && (stepOf.get(c)?.n ?? 0) < fact.n) stepOf.set(c, fact);
-	return { drafts: updates(r, stepOf, now, t.spec.ident && ident), then: () => (r.live ? rows.hold(r, now, there, judged) : rows.keep(r, now, ident, there)) };
+	return { drafts: updates(r, stepOf, now, h.steps, seq, t.spec.ident && ident), then: () => (r.live ? rows.hold(r, now, there, judged) : rows.keep(r, now, ident, there)) };
 }

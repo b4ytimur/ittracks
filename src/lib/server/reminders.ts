@@ -96,7 +96,7 @@ async function remindTodos(n: Notifier, accountId: string, at: Date) {
 	for (const t of loadTodos(accountId, today)) {
 		if (t.doneOn || !t.time || t.date !== today) continue;
 		const late = now - dayOrder(t.time, start);
-		if (late < 0 || late > LATE_LIMIT_MIN || !claimReminder(t.id, t.time)) continue;
+		if (late < 0 || late > LATE_LIMIT_MIN || !claimReminder(t)) continue;
 		await n.send(accountId, { title: t.text, body: t.time, url: '/', tag: `todo-${t.id}` });
 	}
 }

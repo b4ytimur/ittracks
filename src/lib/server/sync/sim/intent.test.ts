@@ -324,8 +324,90 @@ describe('something taken out of a form', () => {
 	});
 });
 
+describe('what every device makes by itself from a row', () => {
+	const [FROM, OTHER] = HABITS;
+	/** As the app does once something is due: written here now, and there whenever that device is next opened. */
+	const carry = (r: Replica, write: () => unknown) => {
+		group.tick(1000);
+		r.capture.carried([{ table: 'habit', key: [FROM] }], write);
+	};
+	const name = (r: Replica, to: string, id = FROM) => r.sqlite.prepare('UPDATE habit SET name = ? WHERE id = ?').run(to, id);
+	/** Another habit made from that one. */
+	const make = (r: Replica, called = 'next') => putBack(r.sqlite, 'habit', { ...find(r.sqlite, 'habit', { id: FROM, account_id: ACCOUNT }), id: 'next', name: called });
+
+	it('reaches the others, and goes by a person who wrote over it', async () => {
+		carry(a, () => name(a, 'carried'));
+		await meet();
+		expect(habit(b, FROM)!.name).toBe('carried');
+		on(b, { k: 'rename', h: 0, name: 1 });
+		await meet();
+		expect(habit(a, FROM)!.name).toBe('name 1');
+	});
+	it('goes over what was known, whoever said it', async () => {
+		on(a, { k: 'rename', h: 0, name: 1 }, { k: 'rename', h: 1, name: 1 });
+		await meet();
+		for (const [i, r] of [a, b, a].entries()) {
+			const to = `carried, ${i}`;
+			carry(r, () => (name(r, to), name(r, to, OTHER)));
+			await meet();
+			for (const x of [a, b]) expect([habit(x, FROM)!.name, habit(x, OTHER)!.name]).toEqual([to, to]);
+		}
+	});
+	it('gives way to what a person did before it, where that was not known yet', async () => {
+		on(b, { k: 'rename', h: 0, name: 1 });
+		carry(a, () => (name(a, 'carried'), make(a)));
+		await meet();
+		expect(habit(a, FROM)!.name).toBe('name 1');
+		on(b, { k: 'schedule', h: 0, every: 2 });
+		sql(b, "UPDATE habit SET name = 'mine' WHERE id = 'next'");
+		sql(a, "DELETE FROM habit WHERE id = 'next'");
+		carry(b, () => name(b, 'carried'));
+		await meet();
+		expect([habit(a, FROM)!.name, habit(a, 'next')]).toEqual(['carried', undefined]);
+	});
+	it.each([[0, 1], [1, 0]])('is taken from the device that knew more, whichever did it last (%i)', async (more, less) => {
+		const [knows, other] = [group.devices[more], group.devices[less]];
+		on(knows, { k: 'rename', h: 0, name: 1 });
+		await knows.engine.publish();
+		carry(knows, () => make(knows, 'from name 1'));
+		carry(other, () => make(other, 'from the old name'));
+		await meet();
+		for (const r of [a, b]) expect(habit(r, 'next')!.name).toBe('from name 1');
+	});
+	it('counts a change that it wrote over before anyone heard of it', async () => {
+		on(b, { k: 'rename', h: 1, name: 2 });
+		on(a, { k: 'rename', h: 1, name: 1 });
+		carry(a, () => name(a, 'carried', OTHER));
+		await meet();
+		expect(habit(b, OTHER)!.name).toBe('carried');
+		// Such a change is one the next goes after, also on a clock that was set back since.
+		on(a, { k: 'rename', h: 1, name: 1 });
+		carry(a, () => name(a, 'again', OTHER));
+		await a.engine.publish();
+		group.tick(-60_000);
+		on(a, { k: 'rename', h: 1, name: 3 });
+		await meet();
+		expect(habit(b, OTHER)!.name).toBe('name 3');
+	});
+	it('counts such a change as made when it was, whatever that person did since', async () => {
+		on(a, { k: 'rename', h: 0, name: 1 });
+		on(b, { k: 'rename', h: 0, name: 2 });
+		on(a, { k: 'rename', h: 1, name: 3 });
+		carry(a, () => name(a, 'carried'));
+		await meet();
+		expect(habit(a, FROM)!.name).toBe('name 2');
+	});
+	it('stays undone when a person took it back, also before anyone heard of it', async () => {
+		carry(a, () => (name(a, 'carried'), make(a)));
+		save(a, () => (name(a, FROM), a.sqlite.exec("DELETE FROM habit WHERE id = 'next'")));
+		carry(b, () => (name(b, 'carried'), make(b)));
+		await meet();
+		for (const r of [a, b]) expect([habit(r, FROM)!.name, habit(r, 'next')]).toEqual([FROM, undefined]);
+	});
+});
+
 describe('two devices change settings', () => {
-	const stored = (r: Replica) => JSON.parse(one(r, 'SELECT data FROM settings')!.data as string) as { [k: string]: unknown; views: { saved: { id: string }[]; open: object } };
+	const stored = (r: Replica) => JSON.parse(one(r, 'SELECT data FROM settings')!.data as string) as { [k: string]: unknown; views: { saved: { id: string; n?: number }[]; open: object } };
 	/** A save as the app makes one: everything it reads, written out, with one thing changed. */
 	const set = (r: Replica, change: (s: ReturnType<typeof stored>) => void) => {
 		const s = readSettings(stored(r)) as ReturnType<typeof stored>;
@@ -345,6 +427,22 @@ describe('two devices change settings', () => {
 		set(b, (s) => s.views.saved.push({ id: 'from b' }));
 		await meet();
 		for (const r of [a, b]) expect(views(r)).toEqual(['k1', 'k2', 'from b', 'from a']);
+	});
+	it('leaves what one of them made of the views both start with', async () => {
+		const start = (r: Replica) => {
+			group.tick(1000);
+			r.capture.carried([], () => {
+				const s = stored(r);
+				s.views.saved = [{ id: 's1' }, { id: 's2' }, { id: 's3' }].map((v) => ({ ...v, n: 1 }));
+				r.sqlite.prepare('UPDATE settings SET data = ?').run(JSON.stringify(s));
+			});
+		};
+		start(a);
+		set(a, (s) => (s.views.saved = [{ id: 's3', n: 1 }, { id: 's1', n: 5 }]));
+		set(b, (s) => (s.dayNote = true));
+		start(b);
+		await meet();
+		for (const r of [a, b]) expect(stored(r).views.saved).toEqual([{ id: 's3', n: 1 }, { id: 's1', n: 5 }]);
 	});
 	it('keeps a change to one view while another is deleted', async () => {
 		set(a, (s) => s.views.saved.splice(0, 1));
