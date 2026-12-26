@@ -65,3 +65,26 @@ it('logs at once when a person opened it, or a page of this server, or with a ke
 	expect(statusOf(read)).toBe('done');
 	expect(db.select().from(slip).all()).toHaveLength(3);
 });
+
+it('has nothing logged by a page elsewhere that asks for the address without opening it, except with a key', async () => {
+	const { GET } = await import('./+server');
+	const ask = (path: string, site: string | null) => {
+		const url = new URL(path, 'http://x');
+		return GET({ locals: { account: { id: me } }, params: { habit: smoke }, url, cookies: { get: () => undefined }, request: new Request(url, { headers: site ? { 'sec-fetch-site': site } : {} }) } as unknown as Parameters<typeof GET>[0]);
+	};
+	const slips = () => db.select().from(slip).all().length;
+	const before = slips();
+	for (const site of ['cross-site', 'same-site']) expect((await ask(`/q/${smoke}?value=1`, site)).status).toBe(403);
+	expect(slips()).toBe(before);
+	expect((await ask(`/q/${smoke}?value=1`, 'same-origin')).status).toBe(200);
+	const { secret } = createKey(me, { name: 'Page', scopes: ['log'], habitIds: null }) as { secret: string };
+	expect((await ask(`/q/${smoke}?value=1&key=${secret}`, 'cross-site')).status).toBe(200);
+	expect(slips()).toBe(before + 2);
+});
+
+it('with a key alone, tells the page nothing of the account', async () => {
+	const { load } = await import('../../+layout.server');
+	const { secret } = createKey(me, { name: 'Sticker', scopes: ['log'], habitIds: null }) as { secret: string };
+	const said = await (load as unknown as (e: unknown) => unknown)({ locals: { account: { id: me, username: 'elsewhere' }, actor: actorForKey(secret, 'link') }, cookies: { get: () => undefined }, params: {}, url: new URL('http://x/'), depends() {} });
+	expect(said).toMatchObject({ linkOnly: true, account: { username: '' }, units: [], groupings: [], tagGroups: {} });
+});

@@ -13,6 +13,7 @@ import { account, authSession, privateLock, privateShown } from './db/schema';
 import { hasNoPassword, sessionIdOf } from './auth';
 import { WORDS } from './private-words';
 import { privateHabitIds } from './core/private';
+import { PASSCODE_TRIES, waitAfter } from './throttle';
 
 /** The cookie holding a shown token. No expiry: the browser drops it when it closes. */
 export const SHOWN_COOKIE = 'ittracks_private';
@@ -20,9 +21,6 @@ export const SHOWN_COOKIE = 'ittracks_private';
 export const SHOWN_IDLE_MS = 10 * 60_000;
 /** The shortest passcode taken. */
 export const PASSCODE_MIN = 4;
-/** After this many wrong tries in a row, each next one waits. */
-const FREE_TRIES = 5;
-const WAIT_MS = 60_000;
 
 export const hasPasscode = (accountId: string) => !!db.select({ id: privateLock.accountId }).from(privateLock).where(eq(privateLock.accountId, accountId)).get();
 
@@ -54,33 +52,41 @@ export async function makePasscode(accountId: string, passcode: string): Promise
 	return phrase;
 }
 
-/** A try that may be refused for waiting: how many seconds are left, or null to go ahead. */
+/** How many seconds the next try waits, or null when it is taken now. */
 function waitLeft(accountId: string, now = Date.now()): number | null {
 	const row = db.select({ waitUntil: privateLock.waitUntil }).from(privateLock).where(eq(privateLock.accountId, accountId)).get();
 	const until = row?.waitUntil?.getTime() ?? 0;
 	return until > now ? Math.ceil((until - now) / 1000) : null;
 }
 
-/** Count a try: a right one clears the count, a wrong one adds to it, and from the fifth on the next one waits. */
-function counted(accountId: string, right: boolean, now = Date.now()) {
+/**
+ * A try starts: how many seconds are left when it has to wait, or null, and it counts as wrong until it has passed, so
+ * that many at once don't get in before the first is judged.
+ */
+function started(accountId: string, now = Date.now()): number | null {
+	const wait = waitLeft(accountId, now);
+	if (wait) return wait;
 	const row = db.select({ wrongTries: privateLock.wrongTries }).from(privateLock).where(eq(privateLock.accountId, accountId)).get();
-	if (!row) return;
-	const wrongTries = right ? 0 : row.wrongTries + 1;
-	const waitUntil = !right && wrongTries >= FREE_TRIES ? new Date(now + WAIT_MS) : null;
-	db.update(privateLock).set({ wrongTries, waitUntil }).where(eq(privateLock.accountId, accountId)).run();
+	const wrongTries = (row?.wrongTries ?? 0) + 1;
+	const next = waitAfter(PASSCODE_TRIES, wrongTries);
+	db.update(privateLock).set({ wrongTries, waitUntil: next ? new Date(now + next) : null }).where(eq(privateLock.accountId, accountId)).run();
+	return null;
 }
+
+/** It was right: the count starts over. */
+const passed = (accountId: string) => db.update(privateLock).set({ wrongTries: 0, waitUntil: null }).where(eq(privateLock.accountId, accountId)).run();
 
 export type Tried = { ok: true } | { ok: false; wait: number | null };
 
-/** Check the passcode, counting the try. */
+/** Check the passcode. */
 export async function checkPasscode(accountId: string, passcode: string): Promise<Tried> {
 	const row = db.select().from(privateLock).where(eq(privateLock.accountId, accountId)).get();
 	if (!row) return { ok: false, wait: null };
-	const wait = waitLeft(accountId);
+	const wait = started(accountId);
 	if (wait) return { ok: false, wait };
-	const right = await verify(row.passcodeHash, passcode).catch(() => false);
-	counted(accountId, right);
-	return right ? { ok: true } : { ok: false, wait: waitLeft(accountId) };
+	if (!(await verify(row.passcodeHash, passcode).catch(() => false))) return { ok: false, wait: waitLeft(accountId) };
+	passed(accountId);
+	return { ok: true };
 }
 
 /** Change the passcode, given the one there is now. */
@@ -103,7 +109,7 @@ export function passwordCanReset(accountId: string) {
 export async function resetPasscode(accountId: string, proof: { phrase: string } | { password: string }, next: string): Promise<{ ok: true; phrase: string } | { ok: false; wait: number | null }> {
 	const row = db.select().from(privateLock).where(eq(privateLock.accountId, accountId)).get();
 	if (!row) return { ok: false, wait: null };
-	const wait = waitLeft(accountId);
+	const wait = started(accountId);
 	if (wait) return { ok: false, wait };
 	let right = false;
 	if ('phrase' in proof) right = await verify(row.recoveryHash, tidyPhrase(proof.phrase)).catch(() => false);
@@ -111,7 +117,6 @@ export async function resetPasscode(accountId: string, proof: { phrase: string }
 		const acc = db.select({ passwordHash: account.passwordHash }).from(account).where(eq(account.id, accountId)).get();
 		right = !!acc && (await verify(acc.passwordHash, proof.password).catch(() => false));
 	}
-	counted(accountId, right);
 	if (!right) return { ok: false, wait: waitLeft(accountId) };
 	const phrase = newPhrase();
 	db.update(privateLock).set({ passcodeHash: await hash(next), recoveryHash: await hash(phrase), wrongTries: 0, waitUntil: null }).where(eq(privateLock.accountId, accountId)).run();

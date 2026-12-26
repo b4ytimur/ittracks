@@ -3,6 +3,7 @@ import { trash } from '#lib/server/trash.ts';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { firstError } from '#lib/forms.ts';
+import { ownPath } from '#lib/own-path.ts';
 import {
 	archivedFields,
 	blankTask,
@@ -130,9 +131,9 @@ export const actions: Actions = lockActions({
 		const r = saveTaskChecked(appActor(accountId, cookies.get('tz')), editing, json, unitChoices);
 		if ('notFound' in r) error(404, 'Task not found');
 		if ('error' in r) return fail(400, { error: r.error });
-		const back = url.searchParams.get('back');
+		const back = ownPath(url.searchParams.get('back'));
 		// A new Task opens on its own page, where every line saves by itself: tags, How to and Collections often come second.
-		redirect(303, back && back.startsWith('/') && !back.startsWith('//') ? back : editing ? '/library' : `/library/${r.id}`);
+		redirect(303, back ?? (editing ? '/library' : `/library/${r.id}`));
 	},
 	/** Keep the history, hide it from the Library and pickers. The page stays, saying so, with Undo in the band. */
 	archive: ({ locals, params }) => {

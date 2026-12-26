@@ -289,6 +289,21 @@ describe('undo order and access', () => {
 		undo(a.batch!);
 	});
 
+	it('a key limited to some habits undoes only what it could have changed', () => {
+		const made = createKey(me, { name: 'Water', scopes: ['log', 'edit'], habitIds: [ids.water] });
+		if ('error' in made) throw new Error(made.error);
+		const key = actorForKey(made.secret)!;
+		const set = (area: string, habits: string[]) => bulk({ action: { name: 'set', set: { areaId: area } }, ids: habits, apply: true }).batch!;
+		const both = set('Fitness', [ids.water, ids.read]);
+		expect(() => undo(both, key)).toThrow(/can’t undo it/);
+		const own = set('Mind', [ids.water]);
+		const later = set('Mind', [ids.read]);
+		expect(() => undo(own, key)).toThrow(/^Undo the later bulk change first\.$/);
+		undo(later);
+		expect(undo(own, key)).toMatchObject({ restored: 1 });
+		undo(both);
+	});
+
 	it('needs edit access for edits, and log access for skips', () => {
 		const logOnly = createKey(me, { name: 'Log', scopes: ['log', 'read'], habitIds: null });
 		if ('error' in logOnly) throw new Error(logOnly.error);

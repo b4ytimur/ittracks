@@ -9,7 +9,7 @@ import { habit, occurrence, undoSnapshot } from '../db/schema';
 import { restore, snapshot, type Snapshot } from '../backfill';
 import { syncTree, userToday } from '../today';
 import type { Level } from '#lib/engine/streak.ts';
-import { ActionError, requireScope, type Actor } from './actor';
+import { ActionError, canSeeHabit, requireScope, type Actor } from './actor';
 import { buildDay, change, dayOf, findHabit } from './day';
 import { emit } from './events';
 import { resultOf } from './log';
@@ -130,7 +130,7 @@ export function restoreLogs(actor: Actor, id: string) {
 	requireScope(actor, 'log');
 	const row = db.select().from(undoSnapshot).where(and(eq(undoSnapshot.id, id), eq(undoSnapshot.accountId, actor.accountId))).get();
 	const b = row?.data as LogBatch | undefined;
-	if (!row || !Array.isArray(b?.logs) || Date.now() - row.createdAt.getTime() > KEEP_MS) throw new ActionError('not_found', 'No logs with that undo id to put back (they are kept for a day).');
+	if (!row || !Array.isArray(b?.logs) || Date.now() - row.createdAt.getTime() > KEEP_MS || !b.logs.every((k) => canSeeHabit(actor, k.before.habitId))) throw new ActionError('not_found', 'No logs with that undo id to put back (they are kept for a day).');
 	if (b.undone) throw new ActionError('conflict', 'Those logs were already put back.');
 	const name = (habitId: string) => db.select({ name: habit.name }).from(habit).where(eq(habit.id, habitId)).get()?.name ?? 'A deleted habit';
 	const today = userToday(actor.accountId, actor.tz);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { throttle, throttles, waitWords } from './throttle';
+import { PASSCODE_TRIES, throttle, throttles, waitAfter, waitWords } from './throttle';
 
 describe('a throttle', () => {
 	const rule = { free: 3, first: 1000, most: 5000 };
@@ -23,6 +23,10 @@ describe('a throttle', () => {
 		t.started();
 		expect(t.wait()).toBe(0);
 	});
+});
+
+it('has a passcode wait a minute after five, and up to fifteen', () => {
+	expect([0, 4, 5, 6, 7, 8, 9, 10, 500].map((wrong) => waitAfter(PASSCODE_TRIES, wrong) / 60_000)).toEqual([0, 0, 1, 2, 4, 8, 15, 15, 15]);
 });
 
 describe('one for each key', () => {

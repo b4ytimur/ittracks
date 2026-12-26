@@ -1073,11 +1073,16 @@ const checkOf = (accountId: string, changes: unknown, before: unknown) =>
 
 const KEEP_MS = 24 * 3600_000;
 
+/** Setting up, and taking it back, can touch any habit. */
+function requireEvery(actor: Actor) {
+	if (actor.habitIds) throw new ActionError('forbidden', 'Setting up needs a key that can see every habit. This one is limited to some.');
+}
+
 /** Preview a setup request, or apply it with `apply: true`. */
 export function runSetup(actor: Actor, input: SetupInput) {
 	requireScope(actor, 'edit');
 	requireScope(actor, 'read');
-	if (actor.habitIds) throw new ActionError('forbidden', 'Setting up needs a key that can see every habit. This one is limited to some.');
+	requireEvery(actor);
 	const today = userToday(actor.accountId, actor.tz);
 	const exec = () => {
 		const start = describe(actor);
@@ -1148,6 +1153,7 @@ interface SetupBatch {
 /** Put back everything one applied setup request changed, newest change first. */
 export function undoSetup(actor: Actor, id: string) {
 	requireScope(actor, 'edit');
+	requireEvery(actor);
 	const row = db.select().from(undoSnapshot).where(and(eq(undoSnapshot.id, id), eq(undoSnapshot.accountId, actor.accountId))).get();
 	const b = row?.data as SetupBatch | undefined;
 	if (!row || !Array.isArray(b?.setup) || Date.now() - row.createdAt.getTime() > KEEP_MS) throw new ActionError('not_found', 'No setup change with that id to undo (they are kept for a day).');

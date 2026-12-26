@@ -2,6 +2,7 @@
 // password (src/lib/server/private-lock.ts). The page itself is where a link to a locked habit's page lands: it asks for
 // the passcode and goes on to the page. Each action answers a form without script too, going back where it was sent from.
 import { fail, redirect, type Cookies, type RequestEvent } from '@sveltejs/kit';
+import { ownPath } from '#lib/own-path.ts';
 import { SESSION_COOKIE } from '#lib/server/auth.ts';
 import {
 	SHOWN_COOKIE,
@@ -20,10 +21,7 @@ import { lockable, lockActions } from '#lib/server/withhold.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Where to go once shown: a page of this app, never another site; Today when nothing says. */
-function back(to: FormDataEntryValue | string | null): string {
-	const s = typeof to === 'string' ? to : '';
-	return s.startsWith('/') && !s.startsWith('//') && !s.startsWith('/\\') ? s : '/';
-}
+const back = (to: FormDataEntryValue | string | null): string => ownPath(to) ?? '/';
 
 /** The shown token, for as long as the browser is open: no expiry, so it goes when the browser closes. */
 function keep(cookies: Cookies, url: URL, token: string) {

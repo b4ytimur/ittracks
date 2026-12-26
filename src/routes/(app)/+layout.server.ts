@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { accountCount, SESSION_COOKIE, sessionIdOf } from '#lib/server/auth.ts';
+import { SESSION_COOKIE, sessionIdOf, signInPath } from '#lib/server/auth.ts';
 import { unheardOf } from '#lib/server/notify.ts';
 import { getGroupings, getKinds, getSettings, tagGroups } from '#lib/server/settings.ts';
 import { BAND_COOKIE, readFace } from '#lib/echo.ts';
@@ -56,28 +56,29 @@ const focusKeep = ({ locals }: { locals: App.Locals }): ReadonlySet<string> => K
 export const load: LayoutServerLoad = lockable(({ locals, cookies, depends }: Parameters<LayoutServerLoad>[0]) => {
 	// A habit made private, or not any more, on its own page: every page's frame follows, and the page itself stays.
 	depends(PRIVACY);
-	if (!locals.account) redirect(303, accountCount() === 0 ? '/setup' : '/login');
-	// A quick-log link opened with a key shows its answer without the app around it.
+	if (!locals.account) redirect(303, signInPath());
+	// A quick-log link opened with a key shows its answer without the app around it, and nothing else of the account's.
+	const link = locals.actor?.source === 'link';
 	const id = locals.account.id;
 	const privacy = privacyFor(locals);
 	const token = cookies.get(SESSION_COOKIE);
 	// Hints and examples on every page: which hints are done with (src/lib/hints.ts), this visit's turn, and whether its
 	// hints are quiet (a reload after a Got it). The band a reload brings back, so it is drawn from the first paint.
 	return {
-		account: locals.account,
-		linkOnly: locals.actor?.source === 'link',
+		account: link ? { id, username: '' } : locals.account,
+		linkOnly: link,
 		/** When this was read: a page from this device's copy, or one left open, is older than it looks (#lib/fresh.ts). */
 		readAt: Date.now(),
-		units: getKinds(id),
-		groupings: getGroupings(id),
-		tagGroups: tagGroups(id),
+		units: link ? [] : getKinds(id),
+		groupings: link ? [] : getGroupings(id),
+		tagGroups: link ? {} : tagGroups(id),
 		hints: getSettings(id).hints ?? [],
 		turn: locals.turn ?? 0,
 		quiet: locals.quiet ?? false,
 		band: readFace(cookies.get(BAND_COOKIE), id, Date.now(), privacy.set),
 		privacy,
 		/** Set while the server knows of no reminders on this device's sign-in: the device says so if it has them on. */
-		remindKey: token && locals.actor?.source !== 'link' ? unheardOf(sessionIdOf(token)) : null,
-		focus: locals.actor?.source === 'link' ? null : focusNow(locals, cookies)
+		remindKey: token && !link ? unheardOf(sessionIdOf(token)) : null,
+		focus: link ? null : focusNow(locals, cookies)
 	};
 }, { keep: focusKeep });

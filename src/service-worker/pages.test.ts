@@ -1,6 +1,6 @@
 // Which pages keep a copy for offline use, under what address, and which are drawn anew after a save.
 import { expect, it } from 'vitest';
-import { addressOf, asCopy, isFile, keepsCopy, pageOf, renews, staleAfter } from './pages';
+import { addressOf, asCopy, isFile, keepsCopy, pageOf, staleAfter } from './pages';
 
 const at = (a: string) => {
 	const u = new URL(a, 'https://habits.example.org');
@@ -17,14 +17,14 @@ it('a copy is kept under the page, not under how it was reached', () => {
 	expect(pageOf('/log/1/__data.json')).toBe('/log/1');
 });
 
-it('a save makes its page and Today old; a quick log is never opened again, as that may log once more', () => {
+it('a save makes its page and Today old; a quick log is never kept, nor opened again, as that may log once more', () => {
 	expect(staleAfter('/')).toEqual(['/']);
 	expect(staleAfter('/log/1')).toEqual(['/log/1', '/']);
 	expect(staleAfter('/settings')).toEqual(['/']);
 	expect(staleAfter('/q/1')).toEqual([]);
 	expect(staleAfter('/api/habits/1')).toEqual([]);
-	expect(keepsCopy('/q/1')).toBe(true);
-	expect(renews('/q/1')).toBe(false);
+	expect(keepsCopy('/q/1')).toBe(false);
+	expect(keepsCopy('/log/1')).toBe(true);
 });
 
 it('files and answers for programs are left to the browser', () => {

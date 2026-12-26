@@ -1,15 +1,17 @@
+import { redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { building } from '$app/env';
 import { db } from '#lib/server/db/index.ts';
 import { account } from '#lib/server/db/schema.ts';
-import { readSession, SESSION_COOKIE } from '#lib/server/auth.ts';
+import { readSession, SESSION_COOKIE, signInPath } from '#lib/server/auth.ts';
 import { privacyOf, privateSet, SHOWN_COOKIE } from '#lib/server/private-lock.ts';
 import { PRIVATE_SET_HEADER, SHOWN_HEADER } from '#lib/private/shown.ts';
 import { actorForKey } from '#lib/server/core/tokens.ts';
 import { getConfig } from '#lib/server/config.ts';
 import { boot } from '#lib/server/boot.ts';
 import { guard, REFUSED } from '#lib/server/guard.ts';
+import { needsSignIn } from '#lib/server/open.ts';
 import { madeAt, WAITED } from '#lib/waited.ts';
 import { LEFT_COOKIE, TURN_COOKIE, readLeft, turnOf } from '#lib/turn-cookie.ts';
 
@@ -77,6 +79,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// answer for themselves (a key, or 401).
 	if (local && !event.locals.account && !event.url.pathname.startsWith('/api/'))
 		return textPage(401, 'ittracks runs in its own window on this computer. Open the ittracks app to see your habits. Scripts and AI assistants connect with a key from Settings → Other apps → Keys.');
+	// Before any load or form action runs. What waits on a device reads this as signed out, and is sent after signing in (queue.ts).
+	if (!event.locals.account && needsSignIn(event.route.id)) redirect(303, signInPath());
 	// Private habits: kept from the page while locked. A quick-log link's key keeps them as the key does (core/private.ts).
 	if (event.locals.actor?.source === 'link') {
 		const hidden = event.locals.actor.hidden ?? new Set<string>();

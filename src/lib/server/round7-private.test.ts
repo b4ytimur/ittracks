@@ -18,7 +18,7 @@ import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 import { actorForKey, createKey } from './core/tokens';
-import { makePasscode, privacyOf } from './private-lock';
+import { hidePrivate, makePasscode, privacyOf, showPrivate } from './private-lock';
 import { keepWithheld, names, planOf, withhold } from './withhold';
 import { shareFile } from './share';
 
@@ -191,6 +191,26 @@ describe('what a page saves while they are hidden keeps their part', () => {
 		body.set('habit', id);
 		const r = await (actions.slip as unknown as (e: unknown) => Promise<unknown>)({ locals: locals(), params: {}, url: new URL('http://x/'), cookies: { get: () => undefined }, request: new Request('http://x/', { method: 'POST', body }) });
 		expect(r).toMatchObject({ status: 403 });
+	});
+});
+
+describe('a key made while they are hidden', () => {
+	const make = async (l: App.Locals, ...scopes: string[]) => {
+		const { actions } = await import('../../routes/(app)/settings/+page.server');
+		const body = new FormData();
+		body.set('name', 'Made in Settings');
+		for (const s of scopes) body.append('scope', s);
+		return (await (actions.createKey as unknown as (e: unknown) => Promise<unknown>)({ locals: l, params: {}, url: new URL('http://x/settings'), cookies: { get: () => undefined }, request: new Request('http://x/', { method: 'POST', body }) })) as Row;
+	};
+	it('can’t be one that sees them', async () => {
+		expect(await make(locals(), 'read', 'private')).toMatchObject({ status: 403 });
+		expect(await make(locals(), 'read')).toHaveProperty('created');
+	});
+	it('can be once they show', async () => {
+		const shown = await showPrivate(me, token, 'secret-1');
+		if (!shown.ok) throw new Error('not shown');
+		expect(await make({ ...locals(), privacy: privacyOf(me, token, shown.token) } as App.Locals, 'read', 'private')).toHaveProperty('created');
+		hidePrivate(shown.token);
 	});
 });
 
