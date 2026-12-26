@@ -39,6 +39,8 @@ const follow = (url: string, habit: string) => {
 		locals: { account: { id: me } },
 		params: { habit },
 		url: new URL(`http://x${url}`),
+		// No page opened it: the phone did.
+		request: new Request(`http://x${url}`, { headers: { 'sec-fetch-site': 'none' } }),
 		cookies: { get: (k: string) => jar[k], set: (k: string, v: string) => (jar[k] = v) }
 	};
 	try {

@@ -2,7 +2,7 @@
 // Signed in with no options it opens today's quick log; ?go=1 logs "Same as last time" at
 // once; ?value=250 (with &field=… when the habit has several numbers) adds a value. With a
 // key (?key=itk_…) it works without signing in and answers on this page; see core/quick.ts. Signed
-// in, the answer is in the band on Today.
+// in, the answer is in the band on Today. A page of another site can send a signed-in browser here, so then it asks first.
 import { redirect } from '@sveltejs/kit';
 import { ensureToday, userToday } from '#lib/server/today.ts';
 import { db } from '#lib/server/db/index.ts';
@@ -16,15 +16,32 @@ import { isTracker } from '#lib/engine/scoring.ts';
 import { doneOcc } from '#lib/server/core/log.ts';
 import { logsSomething, once, quickLog, quickParams, type QuickOutcome } from '#lib/server/core/quick.ts';
 import { setFlash, type Flash } from '#lib/server/flash.ts';
+import { cameFromElsewhere } from '#lib/server/guard.ts';
 import type { PageServerLoad } from './$types';
 import { lockable, maybeLocked, privatePath } from '#lib/server/withhold.ts';
 
-export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) => {
+/** What this page says when it doesn't go on to another. `link`: it only asks, and this is what logs. */
+interface Answer {
+	name: string;
+	ok: boolean;
+	message: string;
+	link?: string;
+}
+
+/** What a link would do, for the person to say yes to. */
+function wouldLog(breaks: boolean, p: ReturnType<typeof quickParams>): string {
+	const value = p.value?.slice(0, 100) ?? null;
+	const slips = value === null || value === '1' ? 'a slip' : `${value} slips`;
+	const what = breaks ? `It logs ${p.craving ? 'a resisted craving' : slips}` : value !== null ? `It logs ${value}` : 'It marks the habit done';
+	return `${what}${p.date ? ` on ${p.date}` : ''}.`;
+}
+
+export const load: PageServerLoad = lockable(({ locals, params, url, cookies, request }) => {
 	const accountId = locals.account!.id;
 	const actor = locals.actor ?? appActor(accountId, cookies.get('tz'));
 	const viaKey = actor.source === 'link';
 	/** Signed in, every answer is on Today; a link opened with a key alone answers here. */
-	const answer = (f: Flash): { name: string; ok: boolean; message: string } => {
+	const answer = (f: Flash): Answer => {
 		if (viaKey) return { name: h?.name ?? params.habit, ok: f.kind !== 'error', message: f.text };
 		setFlash(cookies, f, url.protocol === 'https:');
 		redirect(303, '/');
@@ -41,7 +58,12 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 	}
 	if (!viaKey && maybeLocked(locals, h.id)) redirect(303, privatePath(url));
 
+	const asks = !viaKey && cameFromElsewhere(request.headers.get('sec-fetch-site'));
+	/** The same link opened from this page logs: then it is ours that started it. */
+	const ask = (): Answer => ({ name: h!.name, ok: true, message: `Another site opened this link. ${wouldLog(h!.direction === 'break', p)}`, link: url.pathname + url.search });
+
 	if (viaKey || logsSomething(p)) {
+		if (asks) return ask();
 		let out: QuickOutcome;
 		try {
 			// Signed in, the day keeps a copy, so Undo puts back exactly what was there, values too.
@@ -82,6 +104,7 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 	if (occ.status !== 'due') return answer({ kind: 'already', text: `${h.name} is already ${occ.status} today.`, occurrence: occ.id });
 	const hasSlots = !!(occ.variantId && db.select({ id: slot.id }).from(slot).where(eq(slot.variantId, occ.variantId)).get());
 	if (!hasSlots) {
+		if (asks) return ask();
 		doneOcc(actor, occ, 'targets', null);
 		return answer({ kind: 'did', text: `${h.name}: done`, occurrence: occ.id, clear: true });
 	}
