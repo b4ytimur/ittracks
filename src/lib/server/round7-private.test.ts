@@ -229,7 +229,10 @@ describe('a key without private access', () => {
 		const was = occ('Evening pills', day(-3));
 		run(ai, 'log_undo', { habit: 'Shutdown', date: day(-3), clear: true });
 		run(ai, 'log_done', { habit: 'Shutdown', date: day(-2) });
-		run(ai, 'log_skip', { habit: 'Shutdown', date: day(-1) });
+		// The routine isn't skipped whole, and the answer says why without the name.
+		const skipped = run(ai, 'log_skip', { habit: 'Shutdown', date: day(-1) });
+		expect(skipped).toMatchObject({ status: 'missed', left: [{ habit: 'A private habit', at: null }] });
+		expect(leaks(skipped)).toEqual([]);
 		expect(occ('Evening pills', day(-3))).toEqual(was);
 		expect(occ('Lights out', day(-2))?.status).toBe('done');
 		expect([day(-2), day(-1)].map((d) => occ('Evening pills', d)?.status ?? 'missed')).toEqual(['missed', 'missed']);

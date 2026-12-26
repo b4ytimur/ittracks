@@ -167,7 +167,7 @@ html:has(.dock > .band.folded) {
 .echo-text { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
 /* The count and the action wrap as one unit and keep the trailing end (loose, the count stayed on the text's
    line while Undo dropped to the leading edge on 280px screens). A history entry has one action, bare. */
-.echo-acts { flex: none; display: flex; align-items: center; column-gap: var(--space-inline); }
+.echo-acts { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; column-gap: var(--space-inline); } /* wraps only when it alone is wider than the pill (200% text) */
 .echo-text + :is(.echo-acts, .echo-act) { margin-inline-start: auto; }
 /* Undo and Retry: Button's small (surface-raised, line-control edge 4.03:1 on light sunken) in accent text. */
 .echo-act { flex: none; color: var(--accent-ink); }

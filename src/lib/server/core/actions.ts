@@ -328,7 +328,7 @@ export const ACTIONS: ActionDef[] = [
 		kind: 'write',
 		scope: 'log',
 		title: 'Skip a habit',
-		description: 'Skip a build habit for a day. A skip neither adds to nor breaks a streak.',
+		description: 'Skip a build habit for a day. A skip neither adds to nor breaks a streak. A routine skips the habits inside it; `left` names what stays open, such as a private habit this key may not change.',
 		input: z.object({ habit: habitRef, date, extra }),
 		run: (a, i) => answered(a, i.habit, i.date, () => logSkip(a, i))
 	}),

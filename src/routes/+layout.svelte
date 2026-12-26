@@ -4,6 +4,7 @@
 	import { setReachability } from '#lib/reachability.ts';
 	import { provideNotices } from '#lib/hints-client.svelte.ts';
 	import { MediaQuery } from 'svelte/reactivity';
+	import { page } from '$app/state';
 	import { WIDE, WIDE_COOKIE } from '#lib/wide.ts';
 	import { barsOf, themeCss } from '#lib/themes/css.ts';
 	import { live } from '#lib/themes/live.svelte.ts';
@@ -37,11 +38,13 @@
 	const themeStyle = $derived(themeCss(look));
 	const bars = $derived(barsOf(look));
 
-	// Tell the server the browser's time zone, so "today" matches the user's calendar.
+	// Tell the server the browser's time zone, so "today" matches the user's calendar. Signing in and setting up draw no
+	// day: the page after them has the cookie, and a reload would empty what is being typed.
 	$effect(() => {
 		const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 		if (!document.cookie.includes(`tz=${encodeURIComponent(tz)}`)) {
 			document.cookie = `tz=${encodeURIComponent(tz)}; path=/; max-age=31536000; samesite=lax`;
+			if (!page.route.id?.startsWith('/(app)')) return;
 			// Reload once so the page is computed for the right day; never loop if cookies are blocked.
 			try {
 				if (document.cookie.includes('tz=') && !sessionStorage.getItem('tz-set')) {

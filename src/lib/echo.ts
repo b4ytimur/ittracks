@@ -3,12 +3,13 @@
 /**
  * One step of an Undo that still works after a reload: a form action posted with its fields, or a JSON body sent to an
  * API route. `says` is what to say for an answer by its status, such as 404 when the thing is gone for good. `here` is a
- * step for something this browser holds itself, such as the focus timer's clock: its name, for whoever answers to it.
+ * step for something this browser holds itself, such as the focus timer's clock: its name, for whoever answers to it, and
+ * `none`, what to say while nobody does, such as when the log it is about isn't open, or true when that is as well.
  */
 export type Step =
 	| { action: `/${string}`; fields: Record<string, string> }
 	| { api: `/api/${string}`; body: unknown; method?: 'POST' | 'PATCH'; says?: Record<number, string> }
-	| { here: string; fields: Record<string, string> };
+	| { here: string; fields: Record<string, string>; none?: string | true };
 
 /** An Undo made of steps, sent in order: kept with the band across a reload, unlike a function. */
 export type Replay = Step[];
