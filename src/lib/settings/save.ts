@@ -1,7 +1,7 @@
 // Saving one line of the settings: at once, with what it changed in the band, and an Undo that puts
 // exactly that back.
 import { refreshAll } from '$app/navigation';
-import { showToast } from '#lib/toast.svelte.ts';
+import { keptAs, showToast } from '#lib/toast.svelte.ts';
 import type { SettingsSet } from '#lib/server/settings-patch.ts';
 
 type Renames = Record<string, string>;
@@ -15,6 +15,9 @@ async function send(body: object): Promise<{ status: number; r: Partial<Answer> 
 
 /** What saveSetting answers when nothing answered. Nothing is reloaded then: that would show an error page. */
 export const NO_ANSWER = 'Not saved: ittracks can’t be reached, so the setting is as it was. Try again.';
+
+/** What an Undo after a reload says when the setting is no longer as this change left it. */
+const CHANGED = 'This was changed since, so it stays as it is now.';
 
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -32,12 +35,16 @@ export function saveSetting(set: SettingsSet, was: () => SettingsSet, said: stri
 		}
 		const { was: before, now, renames: moved, unitRenames: units } = a.r as Answer;
 		// No words: a change saved as it is made (a theme's colour), which the band doesn't follow.
-		if (said && Object.keys(now).length)
-			showToast(said, async () => {
-				const r = await send({ set: before, was: now, renames: back(moved), unitRenames: back(units) });
+		if (said && Object.keys(now).length) {
+			const body = { set: before, was: now, renames: back(moved), unitRenames: back(units), undo: true };
+			// The same as a step, so the Undo still works after a reload.
+			const run = async () => {
+				const r = await send(body);
 				if (r) await refreshAll();
 				return r?.status === 200 ? undefined : (r?.r.error ?? false);
-			});
+			};
+			showToast(said, keptAs(run, { api: '/api/settings', method: 'PATCH', body, says: { 409: CHANGED } }));
+		}
 		await refreshAll();
 		return '';
 	};

@@ -17,6 +17,7 @@ import { metric } from './db/schema';
 import { getGroupings, getGroups, getKinds, getUnits } from './settings';
 import { metricsFromType } from '#lib/task-types.ts';
 import { STARTER, STARTER_KINDS } from '#lib/units.ts';
+import { copyOf, themeById, withColour, withSuggestion, type CustomTheme } from '#lib/themes/custom.ts';
 
 let me: string;
 const now = () => getSettings(me);
@@ -182,5 +183,64 @@ describe('a line of the settings', () => {
 		undo(r);
 		expect(getNewLines(now())).toEqual(all);
 		expect(patch({ newLines: { plant: ['x'] } }, { newLines: all })).toHaveProperty('error');
+	});
+});
+
+describe('an Undo of an act on your themes', () => {
+	const made = (name: string) => copyOf(themeById('tide'), name);
+	/** The band's Undo, as it is sent on the page and after a reload. */
+	const takeBack = (r: ReturnType<typeof patch>) => {
+		if (!('now' in r)) throw new Error(JSON.stringify(r));
+		return patchSettings(me, { set: r.was, was: r.now, undo: true });
+	};
+	const save = (themes: CustomTheme[]) => patch({ themes }, { themes: now().themes ?? [] });
+
+	it('puts a deleted theme back, also after another one was changed', () => {
+		const [warm, copy, mine] = [made('Warm'), made('Copy'), made('Mine')];
+		save([warm, copy, mine]);
+		const deleted = save([warm, mine]);
+		const later = withColour(warm, 'light', 'card', '#fff9ee');
+		save([later, mine]);
+		expect(takeBack(deleted)).toHaveProperty('now');
+		expect(now().themes).toEqual([later, copy, mine]);
+	});
+
+	it('takes a suggestion back and leaves a colour picked since, also one it had suggested', () => {
+		const t = made('Warm');
+		save([t]);
+		const { theme: suggested } = withSuggestion(t, 'light', 1);
+		const act = save([suggested]);
+		const picked = withColour(suggested, 'light', 'text', '#123456');
+		save([picked]);
+		expect(takeBack(act)).toHaveProperty('now');
+		const [after] = now().themes as CustomTheme[];
+		expect(after.light.keys).toEqual({ ...t.light.keys, text: '#123456' });
+		expect(after.light.sug ?? {}).toEqual({});
+	});
+
+	it('leaves the theme in use alone when another was taken since', () => {
+		const t = made('Warm');
+		save([t]);
+		patch({ theme: t.id }, { theme: now().theme ?? 'stone' });
+		const deleted = patch({ themes: [], theme: 'tide' }, { themes: [t], theme: t.id });
+		patch({ theme: 'rose' }, { theme: 'tide' });
+		expect(takeBack(deleted)).toHaveProperty('now');
+		expect([now().themes, now().theme]).toEqual([[t], 'rose']);
+	});
+
+	it('still says so when nothing of it is left to take back', () => {
+		const r = patch({ theme: 'rose' }, { theme: now().theme ?? 'stone' });
+		patch({ theme: 'neon' }, { theme: 'rose' });
+		expect(takeBack(r)).toEqual({ moved: ['theme'] });
+	});
+
+	it('two devices changing different themes both keep their change; the same colour is still refused', () => {
+		const [a, b] = [made('A'), made('B')];
+		save([a, b]);
+		const [a2, b2] = [withColour(a, 'light', 'card', '#fff9ee'), withColour(b, 'dark', 'page', '#101010')];
+		patch({ themes: [a2, b] }, { themes: [a, b] });
+		expect(patch({ themes: [a, b2] }, { themes: [a, b] })).toHaveProperty('now');
+		expect(now().themes).toEqual([a2, b2]);
+		expect(patch({ themes: [withColour(a, 'light', 'card', '#000000'), b2] }, { themes: [a, b2] })).toEqual({ moved: ['themes'] });
 	});
 });

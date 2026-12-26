@@ -11,7 +11,7 @@ import { kidsOn } from './rollup';
 import { keepGoals, stepsOf } from './progress';
 import { raise, type Progression } from '#lib/engine/progression.ts';
 import { addDays } from '#lib/engine/dates.ts';
-import { pickTask, type FillRule } from '#lib/engine/fill.ts';
+import { pickNext, seededTie, type FillRule } from '#lib/engine/fill.ts';
 import { ActionError, type Actor } from './core/actor';
 import { emit } from './core/events';
 import { rowText } from '#lib/log/run.ts';
@@ -129,15 +129,16 @@ function setPick(actor: Actor, occ: OccLike, s: typeof slot.$inferSelect, taskId
 export function rerollSlot(actor: Actor, occ: OccLike, slotId: string): string {
 	const s = slotOf(occ, slotId);
 	if (!s.fillRule) throw new ActionError('invalid', 'That Slot has its own Task: swap it instead.');
-	// Every Task already in the day is left out, the current pick too.
+	// Every other Task already in the day is left out.
 	const fixed = db
 		.select({ taskId: slot.taskId })
 		.from(slot)
 		.where(eq(slot.variantId, s.variantId))
 		.all()
 		.flatMap((x) => (x.taskId ? [x.taskId] : []));
-	const used = new Set([...Object.values(ensurePicks(occ.id) ?? {}), ...fixed]);
-	const next = pickTask(s.fillRule as FillRule, candidates(actor.accountId), getGroups(actor.accountId).rank, used);
+	const { [slotId]: now, ...others } = ensurePicks(occ.id) ?? {};
+	const used = new Set([...Object.values(others), ...fixed]);
+	const next = pickNext(s.fillRule as FillRule, candidates(actor.accountId), getGroups(actor.accountId).rank, used, seededTie(`${occ.habitId}|${occ.date}|${s.id}`), now ?? null);
 	if (!next) throw new ActionError('invalid', 'No other Task matches this slot.');
 	setPick(actor, occ, s, next, 'reroll');
 	return next;

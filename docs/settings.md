@@ -55,7 +55,7 @@ The editor shows the theme on **Today**, **Stats** or **A sheet** (a held card, 
 
 How strong the ground is, its grain, dust and corners, and the shadows' depth go by how light the page is, not by the mode: a dark page in light mode gets the ground a dark mode has, and the other way round. Words are checked against the ground the theme has, so on a ground with no pattern or grain they need a little less.
 
-Changes save as you make them. While the theme is in use, the whole app takes each one as you make it. The title's **⋯** has **Duplicate** and **Delete**, each with Undo; deleting the theme in use puts the theme it started from in use.
+Changes save as you make them, also when you leave right after one. An **Undo** puts back only what it changed: what you changed after it, here or on another device, stays. While the theme is in use, the whole app takes each one as you make it. The title's **⋯** has **Duplicate** and **Delete**, each with Undo; deleting the theme in use puts the theme it started from in use.
 
 ## App icon shortcuts
 

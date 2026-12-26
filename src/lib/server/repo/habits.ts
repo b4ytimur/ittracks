@@ -464,7 +464,7 @@ export function saveHabit(
 	let judgeAgain = false;
 	const saved = db.transaction((tx) => {
 		// A changed limit or taper applies from today, so past days keep the limit they had.
-		const limit = f.limit && changeLimit(id ? tx.select({ limit: habit.limit }).from(habit).where(eq(habit.id, id)).get()?.limit : null, f.limit, today);
+		const limit = f.limit && changeLimit(id ? tx.select({ limit: habit.limit }).from(habit).where(eq(habit.id, id)).get()?.limit : null, f.limit, today, f.startDate);
 		const habitId = id ?? randomUUID();
 		const isBreak = f.direction === 'break';
 		const cue = {

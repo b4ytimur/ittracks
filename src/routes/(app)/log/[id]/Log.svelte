@@ -123,7 +123,8 @@
 	 */
 	function prefillValue(m: Metric, it: Item, last: unknown): unknown {
 		const target = it.targets[m.id];
-		if (m.prefill === 'blank' || m.type === 'checkbox') return undefined;
+		// Parts say what this log's time went to: a Choice that picks several starts with none.
+		if (m.prefill === 'blank' || m.type === 'checkbox' || (m.type === 'choice' && m.several)) return undefined;
 		// A Minimum or Stretch that gives the field a number of its own starts from it: that is the plan for this level.
 		const own = level === 'minimum' ? it.minTargets[m.id] : level === 'stretch' ? it.stretchTargets[m.id] : undefined;
 		if (own !== undefined) return own;
