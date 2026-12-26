@@ -35,6 +35,7 @@ With one or two habits, Today keeps a smaller box at the end, **What else do you
 | [Tasks and the Library](tasks.md) | Tasks, fields (Metrics), Task types, tags, auto-filled slots, Tasks inside Tasks, rest timer |
 | [Groups and routines](groups-and-routines.md) | Habits inside habits: groups judged from their habits, routines with their own days |
 | [Logging](logging.md) | Today, the log screen, timers and the focus timer, one-tap logging, past days, slips and cravings, History and the chain |
+| [To-dos](todos.md) | Things to do once: writing one with its day, lists, ones that repeat, what is old, switching them off |
 | [Streaks and missed days](streaks.md) | Streak rules, what counts as missed, the Minimum rule, skips, break-habit counters |
 | [Units](units.md) | Your kinds and units, which convert, changing a unit |
 | [Starter packs](packs.md) | What a pack brings, taking one in and out, Task types |
@@ -61,6 +62,7 @@ With one or two habits, Today keeps a smaller box at the end, **What else do you
 | Metric (field) | A value a Task logs: number, count, duration, checkbox, choice or text |
 | Occurrence | One habit on one date: due, done, skipped or missed |
 | Entry | One row of logged values, such as one set |
+| To-do | Something to do once, or now and then, with no streak: beside your habits on Today, never counted with them |
 | Slip | A logged lapse of a break habit |
 | Level | **Minimum** (the two-minute version), **Target** and **Stretch** |
 | Group | A habit whose days come from the habits inside it |

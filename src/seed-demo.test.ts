@@ -17,6 +17,9 @@ it('seeds a database whose path holds "--" and a space, with --flag value and --
 		sqlite.close();
 		const out = execFileSync(process.execPath, ['scripts/seed-demo.mjs', '--db', path, '--create-user', 'demo:demo1234', '--today=2026-11-27'], { encoding: 'utf8' });
 		expect(out).toMatch(/Added example data to "demo" \(today = 2026-11-27/);
+		const seeded = new Database(path, { readonly: true });
+		expect(seeded.prepare('SELECT count(*) AS n FROM todo').get()).toEqual({ n: 7 });
+		seeded.close();
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

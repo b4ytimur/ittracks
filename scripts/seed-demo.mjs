@@ -1427,6 +1427,46 @@ const seedAll = db.transaction(() => {
     )
       data[k] = v;
   }
+  // To-dos beside the habits: for today, by a day, a list, one that repeats, one for some day, and two done yesterday.
+  const addTodo = db.prepare(
+    "INSERT INTO todo (id, account_id, text, date, due_by, time, someday, since, list, repeat, done_on, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+  const addLine = db.prepare(
+    "INSERT INTO todo_item (id, todo_id, text, done, sort_order) VALUES (?, ?, ?, ?, ?)",
+  );
+  const todos = [
+    { text: "Return the parcel", date: addDays(today, 3), by: 1, age: 2 },
+    { text: "Groceries", age: 1, lines: ["Oats", "Coffee", "Tomatoes"] },
+    {
+      text: "Take out the bins",
+      date: addDays(today, 2),
+      repeat: { kind: "every", every: 7 },
+    },
+    { text: "Dentist", date: addDays(today, 5), time: "15:00", age: 9 },
+    { text: "Sort the photos", someday: 1, age: 12 },
+    { text: "Water the cactus", age: 4, done: 1 },
+    { text: "Post the letter", age: 3, done: 1 },
+  ];
+  todos.forEach((t, i) => {
+    const id = randomUUID();
+    addTodo.run(
+      id,
+      A,
+      t.text,
+      t.date ?? null,
+      t.by ?? 0,
+      t.time ?? null,
+      t.someday ?? 0,
+      addDays(today, -(t.age ?? 0)),
+      t.lines ? 1 : 0,
+      t.repeat ? JSON.stringify(t.repeat) : null,
+      t.done ? addDays(today, -t.done) : null,
+      Date.now() - (t.age ?? 0) * 86_400_000 + i,
+    );
+    (t.lines ?? []).forEach((l, n) =>
+      addLine.run(randomUUID(), id, l, l === "Coffee" ? 1 : 0, n),
+    );
+  });
   db.prepare(
     "INSERT INTO settings (account_id, data) VALUES (?, ?) ON CONFLICT(account_id) DO UPDATE SET data = excluded.data",
   ).run(A, JSON.stringify(data));

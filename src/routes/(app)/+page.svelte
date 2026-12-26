@@ -4,7 +4,7 @@
 	import { undoShows } from '#lib/echo.ts';
 	import { announce, band, dismiss, dismissAbout, hold, keptAs, release, runAction, showError, showToast, undoWith, viewStep } from '#lib/toast.svelte.ts';
 	import type { ActionResult, SubmitFunction } from '$app/forms';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { outbox } from '#lib/outbox.svelte.ts';
@@ -21,6 +21,10 @@
 	import { refreshAll } from '$app/navigation';
 	import { addDays, daysBetween } from '#lib/engine/dates.ts';
 	import DayNote from '#lib/DayNote.svelte';
+	import TodoBox from '#lib/todos/TodoBox.svelte';
+	import TodoCard from '#lib/todos/TodoCard.svelte';
+	import { shown as shownTodos } from '#lib/todos/sync.svelte.ts';
+	import { isNow, shape } from '#lib/todos.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
 	import { hintNow, type HintId } from '#lib/hints.ts';
@@ -455,6 +459,7 @@
 	}
 	const toggleIn = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
+	/** `todos-later` is Later under the To-dos, which starts closed: its key says it is open. */
 	const folded = (k: string) => views.today.folded.includes(foldKey(k));
 	// Stored keys are short and few; a long group name folds by its start.
 	const foldKey = (k: string) => k.slice(0, 64);
@@ -644,7 +649,28 @@
 		const ways = privateWays(privacyOf?.());
 		return ways.length && own.length ? [...own, '-' as const, ...ways] : [...own, ...ways];
 	});
-	const wordsCtx = $derived({ areas: data.areas, identities: hidden('identities') ? [] : identityNames, parts: data.ranges.length > 0, breaking: data.breaking.length > 0, identitiesOn: !hidden('identities') });
+	// ----- To-dos: things to do once, in a card of their own; never in the count -----
+	const todos = $derived(data.todos && shownTodos(data.todos, data.now));
+	/** A view that keeps to some habits leaves them out; "habits only" does by name. */
+	const todosHere = $derived(!!todos && view.todos && view.direction === 'all' && view.status === 'all' && !view.areas.length && !view.identity);
+	/** One is on the card, so what counts and what is done says "habits". */
+	const besideTodos = $derived(todosHere && !!todos?.some((t) => isNow(t, data.now)));
+	/** The open ones for today: what has no day, or a later one, isn't counted at anyone. */
+	const openTodos = $derived(todosHere && todos ? shape(todos, data.now, true).today.filter((t) => !t.doneOn).length : 0);
+	/** From the count in the title line to the card, past the habits: on a phone it is below them. */
+	async function toTodos() {
+		if (folded('todos')) fold('todos');
+		// The box at the top goes first: closing it on the way would move the card.
+		writing = false;
+		await tick();
+		const card = document.getElementById('todos');
+		card?.focus({ preventScroll: true });
+		card?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+	}
+	/** The box under the title is open. */
+	let writing = $state(false);
+	let writeButton = $state<HTMLButtonElement>();
+	const wordsCtx = $derived({ todos: !!data.todos, areas: data.areas, identities: hidden('identities') ? [] : identityNames, parts: data.ranges.length > 0, breaking: data.breaking.length > 0, identitiesOn: !hidden('identities') });
 	const words = $derived(todayWords(view, wordsCtx));
 	// Counted as the days block and History count a day.
 	const dueLeaves = $derived(countedRows(data.build));
@@ -656,7 +682,7 @@
 	const dayCount = $derived((data.past ? data.block?.counts?.[data.today] : null) ?? statusCount(dueLeaves.map((b) => statusOf(b.occurrence!))));
 	const skippedCount = $derived(dueLeaves.filter((b) => statusOf(b.occurrence!) === 'skipped').length);
 	const countText = $derived(
-		!dayCount[1] ? `${skippedCount} skipped` : `${dayCount[0]} of ${dayCount[1]} done${skippedCount ? ` · ${skippedCount} skipped` : ''}`
+		!dayCount[1] ? `${skippedCount} skipped` : `${dayCount[0]} of ${dayCount[1]} ${besideTodos ? 'habits ' : ''}done${skippedCount ? ` · ${skippedCount} skipped` : ''}`
 	);
 	/** Everything due is done or skipped. */
 	const allDone = $derived(dueLeaves.length > 0 && doneCount === dueLeaves.length && view.direction !== 'break');
@@ -1031,14 +1057,21 @@
 	<span class="today-line">
 		{#if wide.current}<span class="date">{dateLabel}</span>{:else}<button type="button" class="date" aria-expanded={strip} aria-controls="today-strip" onclick={() => (strip = !strip)}>{dateLabel} <span class="chev" aria-hidden="true">›</span></button>{/if}
 		<!-- No habits yet: a line toward the box below, in place of a count of nothing. Nothing due: no count either. -->
-		{#if noHabits}<span class="today-empty">{emptyLine}</span>{:else if dueLeaves.length}<span class="num">{countText}</span>{/if}
+		{#if noHabits}<span class="today-empty">{emptyLine}</span>{:else if dueLeaves.length || besideTodos}<span class="num">{#if dueLeaves.length}{countText}{/if}{#if besideTodos}{dueLeaves.length ? ' · ' : ''}<button type="button" class="link" aria-label={openTodos ? `${openTodos} to-do${openTodos === 1 ? '' : 's'} for today: go to your To-dos` : 'Go to your To-dos'} onclick={toTodos}>{openTodos ? `${openTodos} to-do${openTodos === 1 ? '' : 's'}` : 'To-dos'}</button>{/if}</span>{/if}
 	</span>
 {/snippet}
 <TitleLine {title} hint={dayLine}>
 	{#snippet actions()}
+		{#if todos}<button type="button" class="button write" aria-label="Add a to-do" aria-expanded={writing} bind:this={writeButton} onclick={() => (writing = !writing)}
+				><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg></button
+			>{/if}
 		{#if todayMore.length}<MenuButton class="button" label="More on Today" items={todayMore} />{/if}
 	{/snippet}
 </TitleLine>
+
+{#if writing}
+	<div class="today-write"><TodoBox today={data.now} reminds={data.reminds} onclose={(back) => ((writing = false), back && writeButton?.focus())} /></div>
+{/if}
 
 {#if strip && !wide.current}
 	<div class="today-strip" id="today-strip">{@render days()}</div>
@@ -1101,6 +1134,7 @@
 
 {#if noHabits}
 	<Start areas={data.areas} />
+	{#if todos?.length}<TodoCard {todos} done={data.todosDone} today={data.now} reminds={data.reminds} folded={folded('todos')} onfold={() => fold('todos')} later={folded('todos-later')} onlater={() => fold('todos-later')} />{/if}
 {:else}
 	<ViewSentence bind:this={sentenceBar} page="today" bind:views bind:current={view} {words} starters={STARTERS('today')} reset={fromTemplate(views.template).defaults.today} say={(s) => sentence(todayWords(s, wordsCtx))} />
 	<Tour id="views-today" when={tourWhen} />
@@ -1111,7 +1145,7 @@
 			{#if view.first && breakingShown.length}{@render breaking()}{/if}
 			<!-- Beside Breaking, the day takes a heading of the same kind, so both columns start alike (TS.11). -->
 			{#if wide.current && !view.first && groups.length && !groups[0].label}<GroupHeading title={data.past ? 'Due that day' : 'Due today'} slotOpen={gripped} foldColumn />{/if}
-			{#if allDone}<p class="all-done">Everything due {data.past ? 'that day' : 'today'} is done.</p>{/if}
+			{#if allDone}<p class="all-done">{besideTodos ? 'Every habit' : 'Everything'} due {data.past ? 'that day' : 'today'} is done.</p>{/if}
 			{#if data.past && !data.build.length}<p class="empty-range">Nothing was due that day.</p>{/if}
 			{#if !data.past && !data.build.length}<EmptyState kind="range" text={nextUp ? `Nothing is due today. Next: ${nextUp.name}, ${dueWhen(nextUp.nextDue!)}.` : 'Nothing is due today.'} />{/if}
 			{#if nothingShown}<EmptyState kind="filtered" text="Nothing {data.past ? 'that day' : 'today'} shows for “{words[0].shown ?? 'this view'}”." onclear={() => sentenceBar?.change({ ...view, fits: false, status: 'all', direction: 'all', areas: [], identity: null }, 'now shows everything', 'Everything')} />{/if}
@@ -1145,6 +1179,7 @@
 			{#if wide.current}
 				{@render days()}
 			{/if}
+			{#if todosHere && todos}<TodoCard {todos} done={data.todosDone} today={data.now} reminds={data.reminds} folded={folded('todos')} onfold={() => fold('todos')} later={folded('todos-later')} onlater={() => fold('todos-later')} slotOpen={gripped} />{/if}
 			{#if !view.first && breakingShown.length}{@render breaking()}{/if}
 			{#if trackingShown.length}
 				<!-- Trackers keep what you log: never due or missed, so they sit beside the day, not in it. -->
@@ -1751,8 +1786,15 @@
 	.today-empty {
 		overflow-wrap: anywhere;
 	}
-	.today-strip {
+	.today-strip,
+	.today-write {
 		margin-block-end: var(--space-group);
+	}
+	.write {
+		inline-size: var(--control-md);
+		block-size: var(--control-md);
+		padding: 0;
+		justify-content: center;
 	}
 	/* PageFrame's .page-cols: one column on a phone; from 64rem Breaking and the end line stand beside the day (TS.11). On
 	   a phone the side column comes under the day, a section below it. */

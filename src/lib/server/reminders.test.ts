@@ -6,7 +6,8 @@ import { and, eq } from 'drizzle-orm';
 import { db } from './db';
 import { habit, reminderSent } from './db/schema';
 import { createAccount } from './auth';
-import { saveSettings } from './settings';
+import { getViews, saveSettings, saveViews } from './settings';
+import { changeTodo } from './todos';
 import { saveHabit } from './repo/habits';
 import { hostNotifier } from './notify';
 import { runReminders, snooze } from './reminders';
@@ -94,6 +95,37 @@ it('a reminder already claimed (by another loop) is not sent again', async () =>
 	db.insert(reminderSent).values({ habitId: run, date: '2026-11-24' }).run();
 	await runReminders(n, at('07:00', '2026-11-24'));
 	expect(sent).toEqual([]);
+});
+
+it('a to-do with a time says its words once, on its day, and never late or once done', async () => {
+	const n = hostNotifier(port);
+	const day = '2026-11-21';
+	const add = (text: string, date: string, time: string | null, past = false) => {
+		const id = crypto.randomUUID();
+		changeTodo(me, { do: 'add', todo: { id, text, date, by: false, time, someday: false, repeat: null, items: [], at: 1 } }, day, 1, () => past);
+		return id;
+	};
+	const move = (id: string, time: string) => changeTodo(me, { do: 'set', id, set: { when: { date: day, by: false, time, someday: false, repeat: null } } }, day);
+	const bank = add('Call the bank', day, '15:00');
+	add('Tomorrow', '2026-11-22', '15:00');
+	add('Any time', day, null);
+	add('Over already', day, '14:59', true);
+	add('Hours ago', day, '12:30');
+	const done = add('Done', day, '15:00');
+	changeTodo(me, { do: 'set', id: done, set: { done: true } }, day);
+	await runReminders(n, at('14:59', day));
+	expect(sent).toEqual([]);
+	await runReminders(n, at('15:00', day));
+	await runReminders(n, at('15:01', day));
+	expect(sent).toEqual([{ type: 'notify', msg: { title: 'Call the bank', body: '15:00', url: '/', tag: `todo-${bank}` } }]);
+	move(bank, '15:30');
+	await runReminders(n, at('15:30', day));
+	expect(sent).toHaveLength(2);
+	move(bank, '16:00');
+	saveViews(me, { ...getViews(me), hidden: ['todos'] });
+	await runReminders(n, at('16:00', day));
+	expect(sent).toHaveLength(2);
+	saveViews(me, { ...getViews(me), hidden: [] });
 });
 
 it('without a shell nothing is sent, and turning off tells the shell it may quit with its window', async () => {

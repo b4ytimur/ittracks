@@ -59,6 +59,8 @@ const TABLES = {
 	craving: s.craving,
 	dayNote: s.dayNote,
 	focusTime: s.focusTime,
+	todo: s.todo,
+	todoItem: s.todoItem,
 	event: s.event,
 	savedTemplate: s.savedTemplate
 } as const;
@@ -119,6 +121,8 @@ function accountRows(accountId: string): Rows {
 		craving: by(s.craving, db.select({ r: s.craving }).from(s.craving).innerJoin(s.habit, eq(s.craving.habitId, s.habit.id)).where(habitOf).all()),
 		dayNote: db.select().from(s.dayNote).where(eq(s.dayNote.accountId, accountId)).all(),
 		focusTime: db.select().from(s.focusTime).where(eq(s.focusTime.accountId, accountId)).all(),
+		todo: db.select().from(s.todo).where(eq(s.todo.accountId, accountId)).all(),
+		todoItem: by(s.todoItem, db.select({ r: s.todoItem }).from(s.todoItem).innerJoin(s.todo, eq(s.todoItem.todoId, s.todo.id)).where(eq(s.todo.accountId, accountId)).all()),
 		event: db.select().from(s.event).where(eq(s.event.accountId, accountId)).all(),
 		savedTemplate: db.select().from(s.savedTemplate).where(eq(s.savedTemplate.accountId, accountId)).all()
 	};
@@ -136,6 +140,9 @@ function withoutNotes(rows: Rows): Rows {
 		slip: drop(rows.slip),
 		pause: drop(rows.pause),
 		dayNote: [],
+		// What someone has to do is theirs to say, as a note is.
+		todo: [],
+		todoItem: [],
 		entry: (rows.entry ?? []).map((e) => ({ ...e, values: Object.fromEntries(Object.entries(e.values as object).filter(([k]) => !text.has(k))) }))
 	};
 }
@@ -346,7 +353,7 @@ export function readExport(raw: unknown): { file: z.infer<typeof exportFile>; pr
 }
 
 /** Tables whose rows have their own id, which an import may need to renumber. */
-const WITH_ID: TableName[] = ['area', 'tag', 'task', 'metric', 'taskPart', 'collection', 'identity', 'habit', 'variant', 'slot', 'pause', 'occurrence', 'entry', 'slip', 'craving', 'focusTime', 'savedTemplate'];
+const WITH_ID: TableName[] = ['area', 'tag', 'task', 'metric', 'taskPart', 'collection', 'identity', 'habit', 'variant', 'slot', 'pause', 'occurrence', 'entry', 'slip', 'craving', 'focusTime', 'todo', 'todoItem', 'savedTemplate'];
 
 /**
  * Columns that point at another row, and the table that row is in. An import may only point
@@ -371,6 +378,7 @@ const REFS: Partial<Record<TableName, Record<string, { to: TableName; loose?: bo
 	entry: { occurrenceId: { to: 'occurrence' }, taskId: { to: 'task' } },
 	slip: { habitId: { to: 'habit' } },
 	craving: { habitId: { to: 'habit' } },
+	todoItem: { todoId: { to: 'todo' } },
 	event: { habitId: { to: 'habit', loose: true } }
 };
 
@@ -495,7 +503,7 @@ export function importReplace(actor: Actor, raw: unknown): { counts: Record<stri
 		// Habits and Tasks take their logs, Variants, Slots, Metrics and links with them.
 		tx.delete(s.habit).where(eq(s.habit.accountId, accountId)).run();
 		tx.delete(s.task).where(eq(s.task.accountId, accountId)).run();
-		for (const t of [s.tag, s.area, s.collection, s.identity, s.pause, s.dayNote, s.focusTime, s.event, s.settings, s.bulkBatch, s.undoSnapshot, s.savedTemplate] as const)
+		for (const t of [s.tag, s.area, s.collection, s.identity, s.pause, s.dayNote, s.focusTime, s.todo, s.event, s.settings, s.bulkBatch, s.undoSnapshot, s.savedTemplate] as const)
 			tx.delete(t).where(eq(t.accountId, accountId)).run();
 
 		// Ids another account here already has would clash: then every id gets a new one.

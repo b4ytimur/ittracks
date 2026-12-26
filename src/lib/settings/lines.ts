@@ -111,7 +111,8 @@ export const FEATURE_HIDES: Record<FeatureKey, string> = {
 	ifThen: 'If-then plans leave a habit’s page and Today.',
 	reframe: 'Reframe lines leave a habit’s page and Today.',
 	progression: 'Suggestions to raise a target leave a habit’s page and Today.',
-	journal: 'The Journal, the day note and their export leave.'
+	journal: 'The Journal, the day note and their export leave.',
+	todos: 'The To-dos card leaves Today, what you ticked leaves History, and none reminds you.'
 };
 
 /** How light or dark the app is, after its theme's name. */
@@ -170,8 +171,8 @@ export function settingGroups(s: Now): Group[] {
 			title: 'Reminders',
 			lines: [
 				s.notify === 'host'
-					? { id: 'reminders', label: 'Reminders', words: s.devices ? 'On for this computer.' : 'Off for this computer.', says: 'A habit with a reminder sends a notification at its time, or when its part of the day starts, if it is due and not done yet. They come while ittracks runs on this computer, even with its window closed.', also: 'notifications test computer' }
-					: { id: 'reminders', label: 'Reminders', words: s.devices ? `On for ${count(s.devices, 'device')}.` : 'Off on every device.', says: 'A habit with a reminder sends a notification at its time, or when its part of the day starts, if it is due and not done yet. Turn them on for each phone or computer you use.', also: 'push notifications test device' }
+					? { id: 'reminders', label: 'Reminders', words: s.devices ? 'On for this computer.' : 'Off for this computer.', says: 'A habit with a reminder sends a notification at its time, or when its part of the day starts, if it is due and not done yet; a to-do with a time sends one then. They come while ittracks runs on this computer, even with its window closed.', also: 'notifications test computer' }
+					: { id: 'reminders', label: 'Reminders', words: s.devices ? `On for ${count(s.devices, 'device')}.` : 'Off on every device.', says: 'A habit with a reminder sends a notification at its time, or when its part of the day starts, if it is due and not done yet; a to-do with a time sends one then. Turn them on for each phone or computer you use.', also: 'push notifications test device' }
 			]
 		},
 		{

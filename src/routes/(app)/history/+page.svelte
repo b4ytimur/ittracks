@@ -67,9 +67,10 @@
 				const items = (w?.items ?? []).filter((i) => (view.habit ? i.habitId === view.habit : view.areas.length || status !== 'all' ? shows(i) : true));
 				// Focus time is no habit's: it shows while nothing filters, searches or keeps to notes.
 				const focus = filtering || data.notesOnly || data.q || data.mood ? [] : (data.focus[date] ?? []);
-				return { date, occurrences, slips, focus, items, notes: placeNotes(items, occurrences, slips), moods: data.notesOnly ? (w?.moods ?? []) : [], count: dayCount(countedOn(date, day.occurrences)) };
+				const todos = filtering || data.notesOnly || data.q || data.mood ? [] : (data.todos[date] ?? []);
+				return { date, occurrences, slips, focus, todos, items, notes: placeNotes(items, occurrences, slips), moods: data.notesOnly ? (w?.moods ?? []) : [], count: dayCount(countedOn(date, day.occurrences)) };
 			})
-			.filter((d) => d.occurrences.length || d.slips.length || d.focus.length || d.items.length || d.moods.length);
+			.filter((d) => d.occurrences.length || d.slips.length || d.focus.length || d.todos.length || d.items.length || d.moods.length);
 		return view.sort === 'oldest' ? out.reverse() : out;
 	});
 	/** A day's logs as its count sees them: today's also holds what is still to do. */
@@ -296,6 +297,17 @@
 							</li>
 						</ul>
 					{/if}
+					{#if day.todos.length}
+						<!-- To-dos ticked that day: one card of their words, no part of the day's count. -->
+						<ul class="elist todos-done" data-density="compact" aria-label="To-dos done on {title(day.date)}">
+							<li>
+								<div class="card">
+									<span class="slot"></span>
+									<div class="content"><span class="name">To-dos</span><p class="meta-line"><span class="mark" aria-hidden="true">✓</span> {day.todos.map((t) => t.text).join(' · ')}</p></div>
+								</div>
+							</li>
+						</ul>
+					{/if}
 					{#each day.notes.rest as it, i (i)}{@render note(it, `${day.date}:${i}`, day.date, it.title)}{/each}
 				</section>
 			{/each}
@@ -326,7 +338,8 @@
 	}
 	/* After the day's rows the slips keep the rows' gap, 16 while they float; under the heading, a list's. */
 	:global(.elist) + .slips,
-	:global(.elist) + .focus-time {
+	:global(.elist) + .focus-time,
+	:global(.elist) + .todos-done {
 		margin-block-start: var(--gap);
 	}
 	/* Focus time's mark: the accent dot the timer's ask gives it, before its name. */

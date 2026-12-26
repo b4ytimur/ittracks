@@ -38,6 +38,9 @@ import { findOption, optionName } from '#lib/options.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { lockable, lockActions, lockToday } from '#lib/server/withhold.ts';
 import { dropFocus, keepFocus, readStretch } from '#lib/server/focus-time.ts';
+import { changeTodo, doneLately, loadTodos } from '#lib/server/todos.ts';
+import { dayOrder } from '#lib/engine/day.ts';
+import { notifier } from '#lib/server/notify.ts';
 
 /** The signed-in person, as the core's actions and the event log see them. */
 const actorOf = (locals: App.Locals, cookies: { get: (k: string) => string | undefined }) => appActor(locals.account!.id, cookies.get('tz'));
@@ -93,6 +96,11 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request })
 		// The Log screen sends you back here after Finish, so the reward can show.
 		finished: url.searchParams.get('finished'),
 		prep: past ? [] : loadPrep(accountId, today),
+		/** To-dos: open ones and those ticked today. None on a past day (History says what was done), nor while they are switched off. */
+		todos: past || isHidden(views, 'todos') ? null : loadTodos(accountId, now),
+		todosDone: past || isHidden(views, 'todos') ? [] : doneLately(accountId, now),
+		/** This account gets reminders somewhere, so a to-do with a time says it will remind. */
+		reminds: !past && notifier().targets(accountId) > 0,
 		// Asked the first time it matters: after midnight, before most days start, with something to log.
 		firstRun: !past && showFirstRun(),
 		askDay: !past && settings.dayStart === undefined && timeIn(tz || settings.timeZone) < LATE && listHabits(accountId).length > 0,
@@ -377,6 +385,25 @@ export const actions: Actions = lockActions({
 	focusDrop: async ({ request, locals }) => {
 		const f = await request.formData();
 		return { dropped: dropFocus(locals.account!.id, field(f, 'id')) };
+	},
+	/**
+	 * To-dos: one change (src/lib/todos.ts Change), its Undo too. `on` is the day it was made: one made offline
+	 * yesterday was done yesterday, up to a month back.
+	 */
+	todo: async ({ request, locals, cookies }) => {
+		const f = await request.formData();
+		const today = userToday(locals.account!.id, cookies.get('tz'));
+		const on = field(f, 'on');
+		let change: unknown;
+		try {
+			change = JSON.parse(field(f, 'change'));
+		} catch {
+			return fail(400, { error: 'That change can’t be read.' });
+		}
+		const { timeZone, dayStart = '00:00' } = getSettings(locals.account!.id);
+		const now = dayOrder(timeIn(cookies.get('tz') || timeZone), dayStart);
+		const r = changeTodo(locals.account!.id, change, isRealDate(on) && on < today && on >= addDays(today, -31) ? on : today, Date.now(), (time) => dayOrder(time, dayStart) <= now);
+		return 'error' in r ? fail(r.gone ? 404 : 400, { error: r.error }) : undefined;
 	},
 	/**
 	 * Give a stretch of focus time to a habit, whole: it leaves focus time and its minutes go to the log's time field, as

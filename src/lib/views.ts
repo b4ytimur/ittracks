@@ -93,7 +93,9 @@ export const viewState = z.object({
 	/** Kinds of line this view leaves out, wherever a row would show them. */
 	hide: z.array(z.enum(keysOf(LINES))).max(20).default([]),
 	/** Only what fits the current part of the day, what is late, and anything without a time. */
-	fits: z.boolean().default(false)
+	fits: z.boolean().default(false),
+	/** The To-dos card. Off, the view shows habits only. */
+	todos: z.boolean().default(true)
 });
 export type ViewState = z.infer<typeof viewState>;
 export const emptyState = (): ViewState => viewState.parse({});
@@ -148,7 +150,8 @@ export const FEATURES = {
 	ifThen: 'If-then plans',
 	reframe: 'Reframe lines',
 	progression: 'Raise targets suggestions',
-	journal: 'Journal (the Journal page and the day note)'
+	journal: 'Journal (the Journal page and the day note)',
+	todos: 'To-dos (one-off things beside your habits)'
 } as const;
 export type FeatureKey = keyof typeof FEATURES;
 
@@ -366,7 +369,8 @@ const DEFAULT_FIELD_LABEL: Record<keyof ViewState, string> = {
 	done: 'layout',
 	first: 'layout',
 	hide: 'layout',
-	fits: 'filter'
+	fits: 'filter',
+	todos: 'filter'
 };
 const stateKeys = Object.keys(DEFAULT_FIELD_LABEL) as (keyof ViewState)[];
 

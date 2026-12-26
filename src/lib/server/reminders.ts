@@ -5,14 +5,16 @@ import { and, eq, isNull, type SQL } from 'drizzle-orm';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import { db } from './db';
 import { habit, occurrence, reminderSent } from './db/schema';
-import { getSettings } from './settings';
+import { getSettings, getViews } from './settings';
 import { ensureToday } from './today';
+import { claimReminder, loadTodos } from './todos';
+import { isHidden } from '#lib/views.ts';
 import { notifier, type Notifier } from './notify';
 import { hasPasscode } from './private-lock';
 import { privateHabitIds } from './core/private';
 import { dueBetween, LATE_LIMIT_MIN, type Due, type DueHabit, type DueSource } from '#lib/reminders/due.ts';
 import { SNOOZE_MIN } from '#lib/reminder.ts';
-import { minutesOf } from '#lib/engine/day.ts';
+import { dayOrder, minutesOf, timeIn, todayIn } from '#lib/engine/day.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
 
 type Row = DueHabit & { schedule: ScheduleForm | null };
@@ -80,6 +82,22 @@ export async function runReminders(n: Notifier = notifier(), at = new Date()) {
 		const occ = ensureToday(d.accountId, d.habit.id, d.habit.schedule, d.date);
 		if (!occ || occ.status !== 'due') continue;
 		await n.send(d.accountId, { ...d.msg, occurrenceId: occ.id });
+	}
+	for (const accountId of n.recipients()) await remindTodos(n, accountId, at);
+}
+
+/** To-dos with a time: each says its own words once, when its time comes. One this late is dropped, as a habit's is. */
+async function remindTodos(n: Notifier, accountId: string, at: Date) {
+	if (isHidden(getViews(accountId), 'todos')) return;
+	const s = getSettings(accountId);
+	const start = s.dayStart ?? '00:00';
+	const today = todayIn(s.timeZone, start, at);
+	const now = dayOrder(timeIn(s.timeZone, at), start);
+	for (const t of loadTodos(accountId, today)) {
+		if (t.doneOn || !t.time || t.date !== today) continue;
+		const late = now - dayOrder(t.time, start);
+		if (late < 0 || late > LATE_LIMIT_MIN || !claimReminder(t.id, t.time)) continue;
+		await n.send(accountId, { title: t.text, body: t.time, url: '/', tag: `todo-${t.id}` });
 	}
 }
 

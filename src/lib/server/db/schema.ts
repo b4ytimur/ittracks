@@ -13,6 +13,7 @@ import type { ShareForm } from '../../share';
 import { SAME_DAY, SCORINGS } from '../../engine/scoring';
 import type { ChoiceOption, EarlierScores, Scores } from '../../options';
 import { LOG_BUTTONS } from '../../log/usual';
+import type { Repeat } from '../../todos';
 
 /** Temptation bundling: something you want, paired with the habit. */
 export interface Bundle {
@@ -821,4 +822,51 @@ export const focusTime = sqliteTable(
 		createdAt: createdAt()
 	},
 	(t) => [index('focus_time_account_date_idx').on(t.accountId, t.date)]
+);
+
+/**
+ * A to-do: something to do once, which is no habit (src/lib/todos.ts says what shows where). It stands on Today's To-dos
+ * card and never counts in the day, a streak or a statistic. `date` is the day it is for, or to do by (`dueBy`); with
+ * none it stays on the card until it is done, or waits under Someday (`someday`). `time` is of that day, and reminds. `since` is the day it was put
+ * on the card (written, or brought back), `keptOn` the day it was kept when the card asked, `doneOn` the user's day it was ticked. `list`: it
+ * holds things to tick (todoItem), and can be used again. `repeat`: it comes back on its next day once it is done
+ * (src/lib/todos.ts Repeat); it is still no habit, so nothing is missed and nothing is counted.
+ */
+export const todo = sqliteTable(
+	'todo',
+	{
+		id: id(),
+		accountId: text('account_id')
+			.notNull()
+			.references(() => account.id, { onDelete: 'cascade' }),
+		text: text('text').notNull(),
+		date: text('date'),
+		dueBy: integer('due_by', { mode: 'boolean' }).notNull().default(false),
+		time: text('time'),
+		someday: integer('someday', { mode: 'boolean' }).notNull().default(false),
+		since: text('since').notNull(),
+		keptOn: text('kept_on'),
+		list: integer('list', { mode: 'boolean' }).notNull().default(false),
+		repeat: text('repeat', { mode: 'json' }).$type<Repeat>(),
+		doneOn: text('done_on'),
+		/** The date and time a reminder went out for, so each goes out once and a moved one goes out again. */
+		reminded: text('reminded'),
+		createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull()
+	},
+	(t) => [index('todo_account_done_idx').on(t.accountId, t.doneOn)]
+);
+
+/** A line of a to-do that is a list. */
+export const todoItem = sqliteTable(
+	'todo_item',
+	{
+		id: id(),
+		todoId: text('todo_id')
+			.notNull()
+			.references(() => todo.id, { onDelete: 'cascade' }),
+		text: text('text').notNull(),
+		done: integer('done', { mode: 'boolean' }).notNull().default(false),
+		sortOrder: integer('sort_order').notNull().default(0)
+	},
+	(t) => [index('todo_item_todo_idx').on(t.todoId)]
 );
