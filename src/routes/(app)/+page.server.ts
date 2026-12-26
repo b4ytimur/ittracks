@@ -3,6 +3,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { craving, habit, occurrence, slip, slot, variant } from '#lib/server/db/schema.ts';
 import { emptyExtra, loadPrep, loadToday, previewRaise, recount, timeIn, userToday } from '#lib/server/today.ts';
+import { DAY_HEADER, sayDay } from '#lib/copy.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { getPacks, getSettings, getViews, saveSettings } from '#lib/server/settings.ts';
@@ -58,7 +59,7 @@ const quietly = (run: () => unknown) => {
 	}
 };
 
-export const load: PageServerLoad = lockable(({ locals, cookies, url, request }) => {
+export const load: PageServerLoad = lockable(({ locals, cookies, url, request, setHeaders }) => {
 	const accountId = locals.account!.id;
 	const tz = cookies.get('tz');
 	// Reminders run on the server, so it needs to know the user's time zone.
@@ -75,6 +76,8 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request })
 	if (asked !== null && (!isRealDate(asked) || asked >= now)) redirect(303, '/');
 	const today = asked ?? now;
 	const past = today < now;
+	// The app opens here, so it may open on this device's copy while the day lasts.
+	if (!past && views.startPage === 'today') setHeaders({ [DAY_HEADER]: sayDay(now, settings.dayStart ?? '00:00') });
 	const yesterday = addDays(now, -1);
 	const day = loadToday(accountId, today, now);
 	const canBackfill = logWindow(yesterday, now, settings.pastDays) === 'ok';

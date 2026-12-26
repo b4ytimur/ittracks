@@ -1,6 +1,7 @@
 // Which pages keep a copy for offline use, under what address, and which are drawn anew after a save.
 import { expect, it } from 'vitest';
-import { addressOf, asCopy, isFile, keepsCopy, pageOf, staleAfter } from './pages';
+import { sayDay } from '#lib/copy.ts';
+import { addressOf, asCopy, isFile, isOpening, keepsCopy, opensAtOnce, pageOf, SAID_MS, staleAfter } from './pages';
 
 const at = (a: string) => {
 	const u = new URL(a, 'https://habits.example.org');
@@ -34,4 +35,27 @@ it('files and answers for programs are left to the browser', () => {
 
 it('a copy says it is one', () => {
 	expect(asCopy('<!doctype html>\n<html lang="en"><head></head></html>')).toContain('<html data-copy lang="en">');
+});
+
+it('the app opens on the copy of Today at once, until the day it lists is over', () => {
+	const at = (t: string) => new Date(`2026-12-26T${t}:00`);
+	expect(opensAtOnce(sayDay('2026-12-26', '00:00'), at('23:59'))).toBe(true);
+	expect(opensAtOnce(sayDay('2026-12-25', '04:00'), at('03:59'))).toBe(true);
+	expect(opensAtOnce(sayDay('2026-12-25', '04:00'), at('04:00'))).toBe(false);
+	// Any page the server says nothing of: another start page, a past day, a log.
+	expect(opensAtOnce(null, at('12:00'))).toBe(false);
+	expect(opensAtOnce('', at('12:00'))).toBe(false);
+});
+
+it('opening the app is no reload, no link followed, and not the page a quick link says on what it did', () => {
+	const open = (r: { referrer?: string; cache?: RequestCache } = {}, address = '/', sinceLink = Infinity) =>
+		isOpening({ referrer: '', cache: 'default', ...r }, new URL(address, 'https://habits.example.org'), sinceLink);
+	expect(open()).toBe(true);
+	expect(open({ referrer: 'about:client' })).toBe(true);
+	expect(open({ referrer: 'https://habits.example.org/habits' })).toBe(false);
+	expect(open({ cache: 'no-cache' })).toBe(false);
+	expect(open({ cache: 'reload' })).toBe(false);
+	expect(open({}, '/?finished=1')).toBe(false);
+	expect(open({}, '/', 1000)).toBe(false);
+	expect(open({}, '/', SAID_MS + 1)).toBe(true);
 });
