@@ -2,6 +2,7 @@
 // covers the end of a list. Quick actions happen at once and offer Undo, instead of asking first.
 import type { Snippet } from 'svelte';
 import { deserialize } from '$app/forms';
+import { ask } from './reachability';
 import { BAND_COOKIE, dropEntry, faceOf, keepable, oneStop, pushEntry, readKept, setHeld, type Entry, type Kept, type Replay, type Step } from './echo';
 
 let next = 1;
@@ -158,7 +159,7 @@ export function keepBand(account: string) {
 /** Send one step: whether it worked, or a sentence that says why not. */
 async function send(step: Step): Promise<boolean | string> {
 	if ('action' in step) return (await runAction(step.action, step.fields)).ok;
-	const r = await fetch(step.api, { method: step.method ?? 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(step.body) }).catch(() => null);
+	const r = await ask(step.api, { method: step.method ?? 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(step.body) }).catch(() => null);
 	if (r?.ok) return true;
 	return (r && step.says?.[r.status]) || false;
 }
@@ -194,7 +195,7 @@ export const undoSteps = (...undos: Replayable[]) => replayUndo(undos.flatMap((u
 export async function postAction(action: string, fields: Record<string, string>) {
 	const body = new FormData();
 	for (const [k, v] of Object.entries(fields)) body.set(k, v);
-	return fetch(action, { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
+	return ask(action, { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
 }
 
 /** Post a form action from code and say whether it worked, with what it returned. Offline counts as not. */

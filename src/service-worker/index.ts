@@ -1,19 +1,30 @@
 // Caches the app's built files so it starts fast and installs as an app, and keeps a copy
 // of the pages you open so Today and your logs still open with no signal. Pages always
-// come from the server first; the copy is only used when the network fails. A page drawn
-// with private habits shown is never copied.
+// come from the server first; the copy is used when the network fails or the server doesn't
+// answer (#lib/patience.ts). A page drawn with private habits shown is never copied.
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self as sw } from '$app/service-worker';
+import { isDown, isUp, NoAnswer, whileUp } from '#lib/patience.ts';
 import { SHOWN_HEADER } from '#lib/private/shown.ts';
+import { awayPage } from './away.ts';
+import { addressOf, asCopy, DATA, isFile, keepsCopy, pageOf, renews, staleAfter } from './pages.ts';
 
 const CACHE = `ittracks-${version}`;
-const PAGES = 'ittracks-pages';
+/** The pages' copies, by version: a page needs the files of the version it was drawn by, and an update replaces those. */
+const PAGES = `ittracks-pages-${version}`;
 /** The built files and the static ones, as addresses (the app has no base path). */
 const ASSETS = [...immutable, ...assets].map((f) => `/${f.path}`);
 
 sw.addEventListener('install', (event) => {
-	event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => sw.skipWaiting()));
+	event.waitUntil(
+		caches
+			.open(CACHE)
+			.then((c) => c.addAll(ASSETS))
+			// Today comes with the version, so it opens with no signal also right after an update. Signed out there is none.
+			.then(() => refresh('/'))
+			.then(() => sw.skipWaiting())
+	);
 });
 
 sw.addEventListener('activate', (event) => {
@@ -25,50 +36,100 @@ sw.addEventListener('activate', (event) => {
 	);
 });
 
-/** Pages and their data that are worth keeping a copy of for offline use. */
-const keepsCopy = (url: URL) =>
-	url.pathname === '/' ||
-	url.pathname === '/__data.json' ||
-	url.pathname.startsWith('/log/') ||
-	url.pathname.startsWith('/q/') ||
-	url.pathname.startsWith('/habits') ||
-	url.pathname.startsWith('/history');
+/** Counts who is signed in here: a page asked for before signing out is never kept after it. */
+let signIn = 0;
+
+/**
+ * Keep a page as the server just drew it, marked as a copy, so once opened it reads anew when it can (#lib/fresh.ts).
+ * One drawn with private habits shown never is: only what anyone at the screen may see.
+ */
+async function keep(address: string, res: Response, asked: number) {
+	if (!res.ok || res.redirected || res.type !== 'basic' || res.headers.has(SHOWN_HEADER)) return;
+	const html = asCopy(await res.text());
+	const headers = new Headers(res.headers);
+	headers.delete('content-length');
+	const pages = await caches.open(PAGES);
+	if (asked === signIn) await pages.put(address, new Response(html, { status: res.status, headers }));
+}
+/** Draw a page's copy anew. Not asked for as a page someone opens (accept), so it takes no turn of the hints (hooks.server.ts). */
+function refresh(address: string) {
+	const asked = signIn;
+	return fetch(address, { headers: { accept: 'application/xhtml+xml' } }).then((res) => keep(address, res, asked)).catch(() => undefined);
+}
+
+/**
+ * Moving around the app and saving get a page's data, never the page, so its copy would stay as it was when the app was
+ * opened, and show what is done as still to do. So copies are drawn anew a moment after, once for several changes.
+ */
+const renewing = new Set<string>();
+async function renew(address: string) {
+	if (renewing.has(address)) return;
+	renewing.add(address);
+	await new Promise((r) => setTimeout(r, 2000));
+	renewing.delete(address);
+	await refresh(address);
+}
+
+/**
+ * The server gave no answer last time: the next request is checked at once and for less long, as opening a page the app
+ * can't get takes three requests, which each wait in turn.
+ */
+let gone = false;
+const AGAIN_MS = 1000;
+
+/** From the server, as long as it answers. A proxy's answer for a server that is down is none. */
+async function fromServer(request: Request, soon: Parameters<typeof whileUp>[1] = {}): Promise<Response> {
+	try {
+		const res = await whileUp(fetch(request), gone ? { first: 0, up: () => isUp(AGAIN_MS) } : soon);
+		if (isDown(res.status)) throw new NoAnswer(`The server is down (${res.status}).`);
+		gone = false;
+		return res;
+	} catch (e) {
+		gone = true;
+		throw e;
+	}
+}
+
+async function openPage(event: FetchEvent, url: URL): Promise<Response> {
+	const address = addressOf(url.pathname, url.searchParams);
+	const asked = signIn;
+	const copy = keepsCopy(url.pathname) ? await caches.open(PAGES).then((c) => c.match(address)) : undefined;
+	try {
+		// With a copy at hand there is less to lose: it reads anew by itself if the server answers after all.
+		const res = await fromServer(event.request, copy && { first: 1000, up: () => isUp(1500) });
+		if (keepsCopy(url.pathname)) event.waitUntil(keep(address, res.clone(), asked));
+		return res;
+	} catch {
+		return copy ?? awayPage();
+	}
+}
+
+/** A page's data. With no answer it fails, and the app opens the page itself instead, which has a copy or says why not. */
+async function getData(event: FetchEvent, url: URL): Promise<Response> {
+	const path = pageOf(url.pathname);
+	try {
+		const res = await fromServer(event.request);
+		if (res.ok && renews(path)) event.waitUntil(renew(addressOf(path, url.searchParams)));
+		return res;
+	} catch {
+		return Response.error();
+	}
+}
 
 sw.addEventListener('fetch', (event) => {
 	const url = new URL(event.request.url);
 	if (url.origin !== sw.location.origin) return;
+	// Signing out (or in as someone else) forgets the saved pages.
 	if (url.pathname === '/logout' || url.pathname === '/login') {
-		// Signing out (or in as someone else) forgets the saved pages.
+		signIn++;
 		event.waitUntil(caches.delete(PAGES));
-		return;
 	}
+	// Something was saved from a page: its copy and Today's may say otherwise now.
+	else if (event.request.method === 'POST') event.waitUntil(Promise.all(staleAfter(url.pathname).map(renew)));
 	if (event.request.method !== 'GET') return;
-	if (ASSETS.includes(url.pathname)) {
-		event.respondWith(caches.match(url.pathname).then((hit) => hit ?? fetch(event.request)));
-		return;
-	}
-	if (!keepsCopy(url)) return;
-	event.respondWith(
-		fetch(event.request)
-			.then((res) => {
-				// An answer drawn with private habits shown is never kept: only what anyone at the screen may see.
-				if (res.ok && res.type === 'basic' && !res.headers.has(SHOWN_HEADER)) {
-					const copy = res.clone();
-					caches.open(PAGES).then((c) => c.put(event.request, copy));
-				}
-				return res;
-			})
-			.catch(async () => {
-				const hit = await caches.open(PAGES).then((c) => c.match(event.request));
-				if (hit) return hit;
-				// A page never opened before: fall back to Today if we have it.
-				if (event.request.mode === 'navigate') {
-					const today = await caches.open(PAGES).then((c) => c.match('/'));
-					if (today) return today;
-				}
-				return Response.error();
-			})
-	);
+	if (ASSETS.includes(url.pathname)) event.respondWith(caches.match(url.pathname).then((hit) => hit ?? fetch(event.request)));
+	else if (url.pathname.endsWith(DATA)) event.respondWith(getData(event, url));
+	else if (event.request.mode === 'navigate' && !isFile(url.pathname)) event.respondWith(openPage(event, url));
 });
 
 // Reminders pushed by the server at a Habit's cue time.
@@ -116,12 +177,14 @@ sw.addEventListener('notificationclick', (event) => {
 	if (event.action && data.occurrenceId) {
 		// Act without opening the app; open it only if that fails.
 		event.waitUntil(
-			fetch(`/api/occurrence/${data.occurrenceId}`, {
-				method: 'POST',
-				credentials: 'same-origin',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ action: event.action })
-			})
+			whileUp(
+				fetch(`/api/occurrence/${data.occurrenceId}`, {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify({ action: event.action })
+				})
+			)
 				.then(async (res) => {
 					if (res.ok) return;
 					// The server may name a better page, such as the quick log for a required field.

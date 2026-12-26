@@ -59,6 +59,8 @@ export const load: LayoutServerLoad = lockable(({ locals, cookies }: Parameters<
 	return {
 		account: locals.account,
 		linkOnly: locals.actor?.source === 'link',
+		/** When this was read: a page from this device's copy, or one left open, is older than it looks (#lib/fresh.ts). */
+		readAt: Date.now(),
 		units: getKinds(id),
 		groupings: getGroupings(id),
 		tagGroups: tagGroups(id),
