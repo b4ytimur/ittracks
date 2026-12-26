@@ -68,7 +68,7 @@
 		const r = await runAction('/settings?/unvacation', { id: v.id });
 		if (!r.ok) return void (problem = r.error ?? NOT_REACHED);
 		problem = '';
-		showToast(`Removed the vacation, ${said(v)}.${v.start < today ? ' Its past days count again.' : ''}`, undoWith('/settings?/vacation', { start: v.start, end: v.end, note: v.note ?? '' }));
+		showToast(`Removed the vacation, ${said(v)}.${v.start < today ? ' Its past days count again.' : ''}`, undoWith('/settings?/vacation', { id: v.id, start: v.start, end: v.end, note: v.note ?? '' }));
 		await refreshAll();
 	}
 </script>

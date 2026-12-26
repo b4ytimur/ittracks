@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, ne } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, ne } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { entry, habit, metric, occurrence, slip, task, variant } from '#lib/server/db/schema.ts';
 import { optionName, type ChoiceOption } from '#lib/options.ts';
@@ -60,7 +60,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 		.from(occurrence)
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
 		.leftJoin(variant, eq(occurrence.variantId, variant.id))
-		.where(and(eq(habit.accountId, accountId), ne(occurrence.status, 'due'), gte(occurrence.date, from)))
+		.where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter), ne(occurrence.status, 'due'), gte(occurrence.date, from)))
 		.orderBy(desc(occurrence.date))
 		.all();
 	// Today's habits still to do: not rows here, but today's count is of all that is due, as on Today.
@@ -68,13 +68,13 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 		.select({ status: occurrence.status, extra: occurrence.extra, rollup: occurrence.rollup, scoring: habit.scoring, habitId: habit.id, areaId: habit.areaId })
 		.from(occurrence)
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
-		.where(and(eq(habit.accountId, accountId), eq(occurrence.status, 'due'), eq(occurrence.date, today)))
+		.where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter), eq(occurrence.status, 'due'), eq(occurrence.date, today)))
 		.all();
 	const slips = db
 		.select({ date: slip.date, count: slip.count, habit: habit.name, habitId: habit.id, areaId: habit.areaId, earlierAreas: habit.earlierAreas })
 		.from(slip)
 		.innerJoin(habit, eq(slip.habitId, habit.id))
-		.where(and(eq(habit.accountId, accountId), gte(slip.date, from)))
+		.where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter), gte(slip.date, from)))
 		.orderBy(desc(slip.date))
 		.all();
 
@@ -189,7 +189,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 		habits: db
 			.select({ id: habit.id, name: habit.name })
 			.from(habit)
-			.where(eq(habit.accountId, accountId))
+			.where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter)))
 			.orderBy(habit.name)
 			.all(),
 		areas: listAreas(accountId),

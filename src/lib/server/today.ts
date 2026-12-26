@@ -1,6 +1,6 @@
 // Turns Schedules into today's Occurrences, and gathers what the Today screen shows.
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte, max, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lt, lte, max, notInArray, or } from 'drizzle-orm';
 import { db } from './db';
 import {
 	craving,
@@ -52,7 +52,7 @@ import { habitStats, type HabitStats } from '#lib/engine/stats.ts';
 import { counts } from '#lib/engine/scoring.ts';
 import { lastValue } from './last-value';
 import type { Progress } from '#lib/engine/progress.ts';
-import { finishAs, progressFor, stepsOf, timedFor, verdictsFor, type Timed } from './progress';
+import { finishAs, progressFor, shortOfTarget, stepsOf, timedFor, verdictsFor, type Timed } from './progress';
 import { isTick } from '#lib/engine/groups.ts';
 import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
@@ -239,6 +239,29 @@ function judgeEnded(h: Settling, today: string, paused: (d: string) => boolean) 
 }
 
 /**
+ * Today is a day that was settled as over already: it was opened on the next date, then "still Friday for you", a later
+ * day start or another time zone took it back. What settling wrote on it is no longer so. A miss, and a day only
+ * settling called done from a part of its target, are open again; a day opened after it with nothing in it goes. The
+ * misses of a week or a waiting rotation that ended with it are counted again when it ends.
+ */
+function dayCameBack(h: Settling, schedule: ScheduleForm, today: string) {
+	if (!h.settledThrough || h.settledThrough < today) return;
+	const from = recountFrom(scheduleOn(schedule as Schedule, h.earlierSchedules, today), today) ?? today;
+	const rows = db
+		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, notes: occurrence.notes, finishedAt: occurrence.finishedAt })
+		.from(occurrence)
+		.where(and(eq(occurrence.habitId, h.id), gte(occurrence.date, from)))
+		.all();
+	const untouched = (r: (typeof rows)[number]) => !r.notes && !hasEntries(r.id);
+	const gone = rows.filter((r) => untouched(r) && (r.date > today ? r.status === 'due' || r.status === 'missed' : from < today && r.status === 'missed')).map((r) => r.id);
+	const open = rows.filter((r) => r.date === today && !gone.includes(r.id) && (r.status === 'missed' || (r.status === 'done' && !r.finishedAt))).map((r) => r.id);
+	if (gone.length) db.delete(occurrence).where(inArray(occurrence.id, gone)).run();
+	if (open.length) db.update(occurrence).set({ status: 'due', finishedAt: null }).where(inArray(occurrence.id, open)).run();
+	h.settledThrough = addDays(from, -1);
+	db.update(habit).set({ settledThrough: h.settledThrough }).where(eq(habit.id, h.id)).run();
+}
+
+/**
  * Settle past days. A due Occurrence that was never acted on becomes missed, and so does a
  * due day the app was never opened on (see engine/unlogged.ts), unless the habit is set to
  * ignore days you don't log: then an untouched day simply goes away. A waiting rotation and
@@ -250,6 +273,7 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 	if (isGroup(schedule)) return;
 	const habitId = h.id;
 	const pd = followsAt(h, schedule, today);
+	dayCameBack(h, schedule, today);
 	judgeEnded(h, today, (d) => !!pauseOn(pauses, habitId, d));
 	// Due days that fell in a pause simply go away: they were never due.
 	if (pauses.length) {
@@ -270,29 +294,35 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 	// A day whose plan carries over (a weekly target, a waiting rotation) was never missed on
 	// its own: it goes away. Each day by the plan it had, since phases and edits change it.
 	const carried = db
-		.select({ id: occurrence.id, date: occurrence.date })
+		.select({ id: occurrence.id, date: occurrence.date, notes: occurrence.notes })
 		.from(occurrence)
 		.where(stale)
 		.all()
-		.filter((o) => carriesOver(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), o.date))
-		.map((o) => o.id);
-	if (carried.length) db.delete(occurrence).where(inArray(occurrence.id, carried)).run();
+		.filter((o) => carriesOver(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), o.date));
+	const notDue = carried.filter((o) => o.notes).map((o) => o.id);
+	const over = carried.filter((o) => !o.notes).map((o) => o.id);
+	if (over.length) db.delete(occurrence).where(inArray(occurrence.id, over)).run();
 
 	// A day the schedule never planned (a past day opened to log by hand, a rotation
 	// started early) that was left without a log goes away instead of counting as a miss.
-	// With unlogged days ignored, so does any due day left untouched (a note is kept).
-	const gone = db
+	// With unlogged days ignored, so does any due day left untouched.
+	const unplanned = db
 		.select({ id: occurrence.id, date: occurrence.date, notes: occurrence.notes })
 		.from(occurrence)
 		.where(stale)
 		.all()
 		.filter(
 			(o) =>
+				!notDue.includes(o.id) &&
 				!hasEntries(o.id) &&
 				(h.unlogged === 'ignore' ? !o.notes : !dueOn(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), history(habitId, o.date), o.date, pd))
 		);
-	if (gone.length) db.delete(occurrence).where(inArray(occurrence.id, gone.map((o) => o.id))).run();
-	db.update(occurrence).set({ status: 'missed' }).where(stale).run();
+	notDue.push(...unplanned.filter((o) => o.notes).map((o) => o.id));
+	const gone = unplanned.filter((o) => !o.notes).map((o) => o.id);
+	if (gone.length) db.delete(occurrence).where(inArray(occurrence.id, gone)).run();
+	// A note is never thrown away: its day stays open with it, as a day the habit wasn't due, and counts as nothing.
+	if (notDue.length) db.update(occurrence).set({ extra: true }).where(inArray(occurrence.id, notDue)).run();
+	db.update(occurrence).set({ status: 'missed' }).where(notDue.length ? and(stale, notInArray(occurrence.id, notDue)) : stale).run();
 	if (pd) markExtras(h, schedule, today, pauses, pd);
 	const yesterday = addDays(today, -1);
 	if (h.unlogged === 'missed') fillMisses(h, schedule, yesterday, pauses, pd);
@@ -1090,7 +1120,7 @@ export function loadToday(accountId: string, today: string, now = today) {
 		const everyVariant = db.select().from(variant).where(eq(variant.habitId, h.id)).all();
 		const variants = everyVariant.filter((v) => !v.archived);
 		const marks = db
-			.select({ date: occurrence.date, status: occurrence.status, level: occurrence.level })
+			.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level })
 			.from(occurrence)
 			.where(eq(occurrence.habitId, h.id))
 			.orderBy(asc(occurrence.date))
@@ -1221,7 +1251,8 @@ export function loadToday(accountId: string, today: string, now = today) {
 		const t = cueClock(b.cue, settings.ranges);
 		return t ? String(dayOrder(t, dayStart)).padStart(4, '0') : null;
 	};
-	const progress = progressFor(todayRows);
+	// A past day done at its Minimum still shows how far it is from the Target: a +1 there goes on counting toward it.
+	const progress = progressFor(past ? todayRows.map((o) => (o.status === 'done' && o.level === 'minimum' ? { ...o, level: null } : o)) : todayRows);
 	for (const b of build) b.progress = (b.occurrence && progress.get(b.occurrence.id)) || null;
 	const timed = timedFor(todayRows, accountId);
 	for (const b of build) b.timed = (b.occurrence && timed.get(b.occurrence.id)) || null;
@@ -1274,12 +1305,14 @@ const daysBetweenInclusive = (a: string, b: string) =>
 
 function progressionFor(
 	p: Progression | null,
-	marks: Parameters<typeof hitsInARow>[0],
+	marks: (Parameters<typeof hitsInARow>[0][number] & { id: string })[],
 	since: string | null,
 	variantIds: string[]
 ) {
-	if (!p) return null;
-	const hits = hitsInARow(marks, since);
+	if (!p || hitsInARow(marks, since) < p.after) return null;
+	// Only a day that met its targets counts toward raising them, whatever level it was logged at.
+	const short = shortOfTarget(marks.filter((m) => m.status === 'done' && (!since || m.date > since)).map((m) => m.id));
+	const hits = hitsInARow(marks.map((m) => (short.has(m.id) ? { ...m, level: 'minimum' as const } : m)), since);
 	return hits >= p.after ? { hits, by: p.by, unit: p.unit, changes: previewRaise(p, variantIds) } : null;
 }
 
@@ -1287,7 +1320,7 @@ function progressionFor(
 export function raiseFor(h: { id: string; progression: Progression | null; progressionFrom: string | null }) {
 	if (!h.progression) return null;
 	const marks = db
-		.select({ date: occurrence.date, status: occurrence.status, level: occurrence.level })
+		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level })
 		.from(occurrence)
 		.where(eq(occurrence.habitId, h.id))
 		.orderBy(asc(occurrence.date))
@@ -1436,16 +1469,21 @@ function levelsNow(tx: Tx, occ: typeof occurrence.$inferSelect, positions: Posit
 	});
 }
 
-/** One tap: done at a level with its targets. Returns 'needsInput' when a required field is still empty. */
-export function quickDone(occurrenceId: string, level: Level | null): 'done' | 'needsInput' | 'gone' {
+/**
+ * One tap: done at a level with its targets. What is logged already stays: sets are added up to the level's count, and a
+ * number only changes when the target asks more than it holds, so 25 minutes never become a Minimum's 15. Returns
+ * 'needsInput' when a required field is still empty. `added` collects the ids of the entries it wrote, so an Undo can
+ * take away exactly those.
+ */
+export function quickDone(occurrenceId: string, level: Level | null, added: string[] = []): 'done' | 'needsInput' | 'gone' {
 	ensurePicks(occurrenceId);
 	const occ = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!occ) return 'gone';
 	db.transaction((tx) => {
-		// One tap logs that level's targets, replacing anything an earlier tap or log left behind.
-		tx.delete(entry).where(eq(entry.occurrenceId, occ.id)).run();
-		let order = 0;
+		const have = tx.select().from(entry).where(eq(entry.occurrenceId, occ.id)).orderBy(asc(entry.sortOrder)).all();
+		let order = have.reduce((n, e) => Math.max(n, e.sortOrder + 1), 0);
 		const positions = levelsNow(tx, occ, positionsOf(occ, { q: tx }), level);
+		const here = place(positions, have).at;
 		// The places the level holds (see engine/levels.ts): when the plan gives the Minimum numbers or sets of its own,
 		// only the places that have some, and a field without a Minimum number there is left empty rather than given its
 		// Target: nothing is logged that wasn't the plan for a short day. With nothing of its own anywhere, the level is a label.
@@ -1454,15 +1492,27 @@ export function quickDone(occurrenceId: string, level: Level | null): 'done' | '
 		// no Task and each step inside a Task is ticked.
 		for (const p of positions) {
 			if (!held.has(p.path)) continue;
-			const add = (values: Record<string, unknown>) =>
-				tx.insert(entry).values({ id: randomUUID(), occurrenceId: occ.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
+			const mine = here.get(p.path) ?? [];
+			const add = (values: Record<string, unknown>) => {
+				const id = randomUUID();
+				tx.insert(entry).values({ id, occurrenceId: occ.id, taskId: p.taskId, path: p.path, values, sortOrder: order++ }).run();
+				added.push(id);
+			};
+			if (isTickOnly(tx, p)) {
+				if (!mine.length) add({ done: true });
+				continue;
+			}
 			let rows = targetEntries(tx, p, p.taskId, level, true);
 			// An auto-filled Slot has no targets: the day's pick logs what it did last time, as Same as last would,
 			// rather than drop out of the log while the day counts as done.
-			if (!rows.length && !Object.keys(numbersAt(p, level)).length && p.partId === null && autoFilled(tx, p.slotId))
+			if (!rows.length && !mine.length && !Object.keys(numbersAt(p, level)).length && p.partId === null && autoFilled(tx, p.slotId))
 				rows = lastEntries(p.taskId, occ.id, p.path, { earlierOnly: true }) as Record<string, unknown>[];
-			for (const values of rows) add(values);
-			if (isTickOnly(tx, p)) add({ done: true });
+			const once = mine.find((e) => e.values._summary === true);
+			for (const values of rows.filter((v) => v._summary !== true).slice(mine.filter((e) => e.values._summary !== true).length)) add(values);
+			for (const values of rows.filter((v) => v._summary === true)) {
+				if (!once) add(values);
+				else tx.update(entry).set({ values: atLeast(tx, once.values, values) }).where(eq(entry.id, once.id)).run();
+			}
 		}
 		tx.update(occurrence)
 			.set({ status: 'done', finishedAt: new Date(), level: level === 'target' ? null : level })
@@ -1470,6 +1520,14 @@ export function quickDone(occurrenceId: string, level: Level | null): 'done' | '
 			.run();
 	});
 	return needsInput(occ.id) ? 'needsInput' : 'done';
+}
+
+/** A place's once-per-log values with a level's targets put in where nothing is logged yet, or less than the target asks. */
+function atLeast(tx: Tx, logged: Record<string, unknown>, targets: Record<string, unknown>): Record<string, unknown> {
+	const ids = Object.keys(targets).filter((k) => k !== '_summary');
+	const less = new Set(ids.length ? tx.select({ id: metric.id }).from(metric).where(and(inArray(metric.id, ids), eq(metric.better, 'less'))).all().map((m) => m.id) : []);
+	const kept = (id: string) => typeof logged[id] === 'number' && (less.has(id) || (logged[id] as number) >= (targets[id] as number));
+	return { ...logged, ...Object.fromEntries(ids.filter((id) => !kept(id)).map((id) => [id, targets[id]])) };
 }
 
 /**
@@ -1515,10 +1573,12 @@ function lastLogFor(habitId: string, day: { id: string | null; date: string; var
  * Whether "Same as last" has something to copy for a habit's day: its last log (see lastLogFor) holds
  * a value it copies, or one tick. Ticked steps alone are a checklist, so the log opens and only what
  * was done gets ticked; readings set to start blank are never copied, so there is nothing to repeat.
+ * Nor is there on a Variant never logged that has targets of its own: another Variant's log is no last time of it.
  */
 export function canRepeat(habitId: string, day: { id: string | null; date: string; variantId: string | null }): boolean {
 	const src = lastLogFor(habitId, day);
 	if (!src) return false;
+	if (day.variantId && src.variantId !== day.variantId && db.select({ targets: slot.targets }).from(slot).where(eq(slot.variantId, day.variantId)).all().some((x) => Object.keys(x.targets ?? {}).length)) return false;
 	const rows = db.select({ taskId: entry.taskId, values: entry.values }).from(entry).where(eq(entry.occurrenceId, src.id)).all();
 	const blank = new Map<string, Set<string>>();
 	let ticks = 0;
@@ -1667,6 +1727,25 @@ export function reopen(occurrenceId: string, clear: boolean, drop: string[] = []
 			.where(eq(occurrence.id, occurrenceId))
 			.run();
 	});
+}
+
+/**
+ * What a Task was planned for in the log lastEntries reads, when that log was of the same habit on another Variant than
+ * this one: the targets of its place then. Null when it was the same Variant, another habit, or there was none.
+ */
+export function lastPlan(taskId: string, occ: { id: string; habitId: string; date: string; variantId: string | null }): Record<string, number> | null {
+	const prev = lastTimeFor(
+		db
+			.select({ id: occurrence.id, date: occurrence.date, habitId: occurrence.habitId, variantId: occurrence.variantId, picks: occurrence.picks, goals: occurrence.goals, kept: occurrence.kept })
+			.from(entry)
+			.innerJoin(occurrence, eq(entry.occurrenceId, occurrence.id))
+			.where(and(eq(entry.taskId, taskId), eq(occurrence.status, 'done')))
+			.orderBy(desc(occurrence.date), desc(occurrence.finishedAt))
+			.all(),
+		occ
+	);
+	if (!prev || prev.habitId !== occ.habitId || prev.variantId === occ.variantId) return null;
+	return positionsOf(prev).find((p) => p.taskId === taskId)?.targets ?? {};
 }
 
 /**

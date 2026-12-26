@@ -62,7 +62,8 @@ export function chainCells(
 		else if (m.status === 'done') cell = { kind: 'done', level: m.level ?? 'target' };
 		else if (m.status === 'skipped') cell = { kind: 'skipped' };
 		else if (m.status === 'missed') cell = { kind: 'missed', forgiven: forgiven.has(d) };
-		else cell = { kind: 'due' };
+		// A past day still open is one the habit wasn't due, kept for its note.
+		else cell = { kind: d < today ? 'rest' : 'due' };
 		out.push({ date: d, cell });
 	}
 	return out;

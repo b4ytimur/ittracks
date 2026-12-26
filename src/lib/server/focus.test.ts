@@ -127,7 +127,9 @@ describe('the focus timer’s minutes on a log', () => {
 		expect(addMinutes(h.occ().id, -40, today)).toMatchObject({ value: 0, added: -25 });
 		// The count's +1 still works beside it, and keeps the time.
 		expect(plusOne(h.occ().id, 1, today)).toMatchObject({ value: 1, target: 3 });
-		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 1, [h.ids[1]]: 0 });
+		// Time taken back to nothing is not logged, rather than 0.
+		expect(summaryOf(h.occ().id, h.taskId)).not.toHaveProperty(h.ids[1]);
+		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 1 });
 	});
 
 	it('go on the Task of a habit with steps inside it', () => {
@@ -188,9 +190,8 @@ describe('the parts of a log’s time', () => {
 		addMinutes(h.occ().id, -20, today, { [vocab]: -20 });
 		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 10, [h.ids[1]]: anki, _split: { [h.ids[1]]: { [anki]: 10 } } });
 		addMinutes(h.occ().id, -10, today, { [anki]: -10 });
-		const v = summaryOf(h.occ().id, h.taskId)!;
-		expect(v[h.ids[1]]).toBeUndefined();
-		expect(v._split).toEqual({ [h.ids[1]]: {} });
+		// Nothing else was in the log, so it is as before the first minute.
+		expect(summaryOf(h.occ().id, h.taskId)).toBeUndefined();
 	});
 
 	it('keep a part picked by hand, and leave time no part had not split', () => {

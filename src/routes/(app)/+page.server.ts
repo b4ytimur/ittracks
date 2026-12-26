@@ -1,7 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { craving, entry, habit, occurrence, slip, slot, variant } from '#lib/server/db/schema.ts';
+import { craving, habit, occurrence, slip, slot, variant } from '#lib/server/db/schema.ts';
 import { emptyExtra, loadPrep, loadToday, previewRaise, recount, timeIn, userToday } from '#lib/server/today.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
 import { addDays } from '#lib/engine/dates.ts';
@@ -30,6 +30,8 @@ import type { Parts } from '#lib/parts.ts';
 import { letSeveral } from '#lib/server/progress.ts';
 import { addSlip, doneOcc, focusOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
 import { buildDay, change, occurrenceFor } from '#lib/server/core/day.ts';
+import { takeBack, withDayCopies } from '#lib/server/core/day-copies.ts';
+import { isRoutine } from '#lib/server/rollup.ts';
 import { emit, startedEarlyOn } from '#lib/server/core/events.ts';
 import { isGroup, planOn, variantsIn, type Schedule } from '#lib/engine/schedule.ts';
 import { scheduleOn } from '#lib/engine/unlogged.ts';
@@ -285,6 +287,16 @@ function onDay<T>(actor: Actor, occ: { habitId: string; date: string }, run: () 
 	return change(actor, buildDay(actor, occ.habitId, occ.date), run);
 }
 
+/**
+ * A tap that logs or skips a day: onDay, with a copy of the day kept from before it, so its Undo puts back exactly what
+ * was there (minutes logged earlier, a miss, nothing). A routine's Undo keeps its own copy (withRoutineUndo).
+ */
+function tapped<T>(actor: Actor, o: { occ: { habitId: string; date: string }; habit: { name: string } }, run: () => T): { result: T; copy: string | null } {
+	if (isRoutine(o.occ.habitId, o.occ.date)) return { result: onDay(actor, o.occ, run), copy: null };
+	const { result, undo } = withDayCopies(actor, [{ habitId: o.occ.habitId, date: o.occ.date }], o.habit.name, () => onDay(actor, o.occ, run));
+	return { result, copy: undo };
+}
+
 /** A refusal (a day too far back, a habit not started yet) answers as the form's error. */
 function answer<T>(run: () => T) {
 	try {
@@ -307,7 +319,7 @@ export const actions: Actions = lockActions({
 		if (!o) error(404);
 		const actor = actorOf(locals, cookies);
 		return answer(() => {
-			const { undo } = onDay(actor, o.occ, () => withRoutineUndo(o.occ, () => doneOcc(actor, o.occ, 'mark', levelOf(f))));
+			const { undo } = tapped(actor, o, () => withRoutineUndo(o.occ, () => doneOcc(actor, o.occ, 'mark', levelOf(f)))).result;
 			return ended(actor, o, false, undo);
 		});
 	},
@@ -317,12 +329,18 @@ export const actions: Actions = lockActions({
 		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
 		if (!o) error(404);
 		const actor = actorOf(locals, cookies);
+		// What was logged before the tap stays, so Undo must not clear it.
+		const started = hasLog(o.occ.id);
 		return answer(() => {
-			if (onDay(actor, o.occ, () => doneOcc(actor, o.occ, 'targets', levelOf(f))) === 'needsInput') redirect(303, `/log/${o.occ.id}?quick`);
-			return ended(actor, o, true);
+			if (tapped(actor, o, () => doneOcc(actor, o.occ, 'targets', levelOf(f))).result === 'needsInput') redirect(303, `/log/${o.occ.id}?quick`);
+			return ended(actor, o, !started);
 		});
 	},
-	/** +1 toward a habit's one target ("3 of 6 glasses"), or by=-1 to take a tap back. Reaching the target finishes it. */
+	/**
+	 * +1 toward a habit's one target ("3 of 6 glasses"), or by=-1 to take a tap back. Reaching the target finishes it. Each
+	 * tap keeps a copy of the day (`copy`); its Undo sends it, and the day is put back as it was before that tap. Changed
+	 * since, only the tap's step comes off.
+	 */
 	plus: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
 		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
@@ -331,7 +349,12 @@ export const actions: Actions = lockActions({
 		const actor = actorOf(locals, cookies);
 		return answer(() => {
 			// Sent again by the outbox when no answer came: the same tap counts once.
-			const r = once(locals.account!.id, field(f, 'op'), () => onDay(actor, o.occ, () => plusOcc(actor, o.occ, by)));
+			const copy = field(f, 'copy');
+			if (by < 0 && copy && takeBack(actor, { habitId: o.habit.id, date: o.occ.date }, copy)) return { back: { occurrence: o.occ.id, habit: o.habit.name } };
+			const r = once(locals.account!.id, field(f, 'op'), () => {
+				const t = tapped(actor, o, () => plusOcc(actor, o.occ, by));
+				return t.result && { ...t.result, copy: t.copy };
+			});
 			if (!r) return fail(400, { error: `${o.habit.name} has no single number to count.` });
 			return {
 				plus: { occurrence: o.occ.id, habit: o.habit.name, by, ...r },
@@ -355,7 +378,7 @@ export const actions: Actions = lockActions({
 		const actor = actorOf(locals, cookies);
 		return answer(() => {
 			// Sent again by the outbox when no answer came: the same round counts once.
-			const r = once(locals.account!.id, field(f, 'op'), () => onDay(actor, o.occ, () => focusOcc(actor, o.occ, minutes, split)));
+			const r = once(locals.account!.id, field(f, 'op'), () => (minutes > 0 ? tapped(actor, o, () => focusOcc(actor, o.occ, minutes, split)).result : onDay(actor, o.occ, () => focusOcc(actor, o.occ, minutes, split))));
 			if (!r) return fail(400, { error: `${o.habit.name} has no time field to add minutes to.` });
 			// The log's version now, so a log page open on it grows its next save from this one (logrev.ts).
 			return { focus: { occurrence: o.occ.id, habit: o.habit.name, minutes, ...r, rev: revOf(contentOf(o.occ)) } };
@@ -471,10 +494,10 @@ export const actions: Actions = lockActions({
 		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
 		if (!o) error(404);
 		// Same as last keeps what was already logged, so Undo must not clear it.
-		const started = !!db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, o.occ.id)).get();
+		const started = hasLog(o.occ.id);
 		const actor = actorOf(locals, cookies);
 		return answer(() => {
-			if (open(o.occ.status) && onDay(actor, o.occ, () => doneOcc(actor, o.occ, 'same', null)) === 'needsInput') redirect(303, `/log/${o.occ.id}?quick`);
+			if (open(o.occ.status) && tapped(actor, o, () => doneOcc(actor, o.occ, 'same', null)).result === 'needsInput') redirect(303, `/log/${o.occ.id}?quick`);
 			return ended(actor, o, !started);
 		});
 	},
@@ -484,13 +507,15 @@ export const actions: Actions = lockActions({
 		if (!o) error(404);
 		const actor = actorOf(locals, cookies);
 		return answer(() => {
-			const { undo } = onDay(actor, o.occ, () => withRoutineUndo(o.occ, () => skipOcc(actor, o.occ)));
+			const { undo } = tapped(actor, o, () => withRoutineUndo(o.occ, () => skipOcc(actor, o.occ))).result;
 			return { did: { occurrence: o.occ.id, habit: o.habit.name, clear: false, skipped: true, undo } };
 		});
 	},
 	/**
-	 * Back to due. `clear` also removes what a one-tap log wrote. A past day always clears: its log is judged as soon as
-	 * it changes, so one reopened with its values would only be judged done again.
+	 * The day's last change taken back: put back as it was before it, from the copy that change kept (takeBack). With no
+	 * copy (changed since, or logged another way), the day is open again with what it holds, less what one tap wrote into
+	 * it. A past day done that way is cleared: its log is judged as soon as it changes, so one reopened with its values
+	 * would only be judged done again. A skip only comes off.
 	 */
 	undo: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
@@ -502,10 +527,12 @@ export const actions: Actions = lockActions({
 			if (undo) return onDay(actor, o.occ, () => undoRoutine(actor, o.occ, undo)) ? undefined : fail(400, { error: 'Could not undo.' });
 			// A copy of the day as it was, which `restore` puts back: the Undo of this Undo.
 			const before = JSON.stringify(snapshot(o.habit.id, o.occ.date));
-			if (o.occ.date < userToday(actor.accountId, actor.tz)) logUndo(actor, { habit: o.habit.id, date: o.occ.date, clear: true });
+			const routine = isRoutine(o.occ.habitId, o.occ.date);
+			if (!routine && takeBack(actor, { habitId: o.habit.id, date: o.occ.date })) dropEmptyExtra(o.occ.id);
+			else if (o.occ.date < userToday(actor.accountId, actor.tz)) logUndo(actor, { habit: o.habit.id, date: o.occ.date, clear: routine || o.occ.status !== 'skipped' });
 			else {
-				// The row's Undo after a reload doesn't know how the day was logged: the event log does.
-				reopenOcc(actor, o.occ, f.has('clear') ? field(f, 'clear') === '1' : undoClears(actor, o.occ));
+				// Only what one tap wrote, with nothing logged since, is cleared: the event log knows.
+				reopenOcc(actor, o.occ, undoClears(actor, o.occ) && (!f.has('clear') || field(f, 'clear') === '1'));
 				dropEmptyExtra(o.occ.id);
 			}
 			return { undone: { snapshot: before, after: JSON.stringify(snapshot(o.habit.id, o.occ.date)) } };

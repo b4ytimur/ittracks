@@ -2,7 +2,7 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { queueable } from '#lib/queueable.ts';
 	import { undoShows } from '#lib/echo.ts';
-	import { announce, band, dismiss, dismissAbout, hold, keptAs, release, runAction, showError, showToast, undoWith, viewStep } from '#lib/toast.svelte.ts';
+	import { announce, band, bandHidden, dismiss, dismissAbout, hold, keptAs, release, runAction, showError, showToast, undoWith, viewStep } from '#lib/toast.svelte.ts';
 	import type { ActionResult, SubmitFunction } from '$app/forms';
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
@@ -156,6 +156,19 @@
 	let pending = $state<Record<string, 'done' | 'skipped'>>({});
 	/** What waits in the outbox for each log here: finished offline, or +1 taps not sent yet. */
 	const waiting = $derived(waitingOn(outbox.items));
+	/** Sent since: its row is the server's again, so an Undo or a second Done there shows. */
+	const waited = new Set<string>();
+	$effect(() => {
+		const now = waiting.finished;
+		untrack(() => {
+			for (const id of waited)
+				if (!now.has(id)) {
+					waited.delete(id);
+					delete pending[id];
+				}
+			for (const id of now) waited.add(id);
+		});
+	});
 	/** A habit's one number with the taps that wait added: two taps offline on 3 of 8 glasses show 5 of 8. */
 	const shownProgress = (item: Item) => {
 		const p = item.progress;
@@ -266,9 +279,34 @@
 	 */
 	function reopened(item: Item, was?: { snapshot: string; after: string }) {
 		dismissAbout(item.occurrence!.id);
-		showToast(`${item.name} is open again.`, was ? undoWith('/?/restore', was) : undefined);
+		// One tap of several on a past day: what is left can still count as done.
+		const now = data.build.find((b) => b.habitId === item.habitId);
+		const left = now?.occurrence && now.occurrence.status === 'done' ? now : null;
+		showToast(left ? `Took back the last change to ${item.name}${left.progress ? `: ${progressText(left.progress)}` : ''}.` : `${item.name} is open again.`, was ? undoWith('/?/restore', was) : undefined);
 		void keepFocus(nameOf(item.habitId));
 	}
+	/** What a finished row's ⋯ holds. On a past day the note is written under the row: a log with Tasks still opens, one without has only the note. */
+	const doneWays = (item: Item, st: string): Way[] => {
+		const o = item.occurrence!;
+		if (pending[o.id]) return [];
+		const note = noteWays(item);
+		return [
+			...(note.length && !o.slotCount ? [] : [{ label: item.group || o.slotCount > 0 || locked ? 'Open the log' : 'Add a note…', href: `/log/${o.id}` }]),
+			...note,
+			...(!locked && !undoShows(band.entries, o.id, bandHidden()) && (!item.group || item.group.undoable)
+				? [{ label: 'Undo', action: '?/undo', fields: { occurrence: o.id }, submit: (() => async ({ result, update }) => { await update(); if (result.type === 'success') reopened(item, result.data?.undone as { snapshot: string; after: string } | undefined); }) satisfies SubmitFunction }]
+				: []),
+			...(!locked && !data.past && !item.group && o.slotCount > 0 && st === 'done' ? [{ label: 'Clear the log', action: '?/clear', fields: { occurrence: o.id }, submit: clearSubmit(item) }] : [])
+		];
+	};
+	/**
+	 * Done on a past day short of its number ("1 of 6 glasses"): any of it counts for that day at once, but there is more
+	 * to count, so its row stays where it is and keeps its step.
+	 */
+	const counting = (b: Item) => {
+		const p = data.past && !locked && b.occurrence?.status === 'done' ? b.progress : null;
+		return p?.kind === 'amount' && !p.less && isPartial(p);
+	};
 	const quick = (occurrenceId: string, name: string, kind: 'done' | 'skipped' = 'done') =>
 		queueable(`${name}`, {
 			onQueued: () => {
@@ -293,12 +331,12 @@
 			},
 			after: (result) => {
 				if (result.type !== 'success') return;
-				const p = result.data?.plus as { value: number; target: number; unit: string; done: boolean; less?: boolean } | undefined;
+				const p = result.data?.plus as { occurrence: string; copy?: string | null; value: number; target: number; unit: string; done: boolean; less?: boolean } | undefined;
 				if (!p) return;
 				retireHint('log-amount');
 				const n = (x: number) => String(Math.round(x * 100) / 100);
-				showToast(`${name}: ${n(p.value)} of ${p.less ? 'at most ' : ''}${n(p.target)}${p.unit ? ` ${p.unit}` : ''}${p.done ? '. Done!' : '.'}`, undoWith('/?/plus', { occurrence: occurrenceId, by: '-1' }));
-				const item = data.build.find((b) => b.occurrence?.id === occurrenceId);
+				showToast(`${name}: ${n(p.value)} of ${p.less ? 'at most ' : ''}${n(p.target)}${p.unit ? ` ${p.unit}` : ''}${p.done && meets(p.value, p.target, !!p.less) ? '. Done!' : '.'}`, undoWith('/?/plus', { occurrence: p.occurrence, by: '-1', copy: p.copy ?? '' }));
+				const item = data.build.find((b) => b.occurrence?.id === p.occurrence);
 				if (item && p.done) celebrateUp(item);
 				// Focus stays on the +1 for the next tap (Enter again counts again); once done, on the row's Undo, else its name.
 				if (item) void keepPlusFocus(item.habitId);
@@ -552,7 +590,7 @@
 		return m;
 	});
 	/** Finished, and past its moment in place. A group done by its rule with a habit inside still due isn't: that habit is still to do. */
-	const settled = (b: Item): boolean => isDone(b) && !just.has(b.habitId) && kidsOf(b.habitId).every(settled);
+	const settled = (b: Item): boolean => isDone(b) && !counting(b) && !just.has(b.habitId) && kidsOf(b.habitId).every(settled);
 	const shownBuild = $derived.by(() => {
 		let list = sorted.filter((b) => !timeHidden.has(b.habitId));
 		if (view.done === 'bottom') list = [...list.filter((b) => !settled(b)), ...list.filter(settled)];
@@ -915,6 +953,11 @@
 		const n = result.data.notToday as { habit: string; variant: string; name: string };
 		showToast(`${n.name} isn't started early any more.`, undoWith('/?/early', { habit: n.habit, variant: n.variant }));
 	};
+	/** Its step toward its one number ("+1", "+5 min"), or null. */
+	const stepOf = (item: Item): Way | null => {
+		const p = item.progress?.kind === 'amount' && !pending[item.occurrence!.id] ? item.progress : null;
+		return p && { label: stepLabel(p), action: '?/plus', fields: { occurrence: item.occurrence!.id }, submit: plus(item.occurrence!.id, item.name) };
+	};
 	/** The usual way to log a habit, and the others. */
 	function waysOf(item: Item): { act: Way; ways: (Way | '-')[] } {
 		const o = item.occurrence!;
@@ -951,7 +994,7 @@
 				? (['minimum', 'target', 'stretch'] as const).filter((l) => l !== onButton).map((l) => ({ label: levelName[l], value: item.levels![l], action: post, fields: { ...fields, level: l }, submit: log }))
 				: [];
 		const rest = [...variants, ...levels, ...details, '-' as const, skip];
-		const step: Way[] = toReach ? [{ label: stepLabel(toReach), action: '?/plus', fields, submit: plus(o.id, item.name) }] : [];
+		const step: Way[] = toReach ? [stepOf(item)!] : [];
 		const same: Way[] = item.canRepeat ? [{ label: 'Same as last', action: '?/same', fields, submit: log }] : [];
 		if (usual === 'step') return { act: step[0], ways: rest };
 		if (o.slotCount) {
@@ -1216,7 +1259,7 @@
 		label={(b) => b.name}
 		rowCard
 		holder={(b) => !!b.group && kidsOf(b.habitId).length > 0}
-		itemClass={(b) => [isDone(b) && statusOf(b.occurrence!) === 'skipped' ? 'skipped' : isDone(b) ? 'done' : '', just.has(b.habitId) ? 'just-done' : '', landing.has(b.habitId) ? 'landing' : '', b.afterHabitId && view.group !== 'area' && (!s || s.items.some((x) => x.habitId === b.afterHabitId)) ? 'stacked' : '', b.habitId === upNext || (b.group && holdsUpNext(s, b.habitId)) ? 'up-next' : ''].join(' ')}
+		itemClass={(b) => [isDone(b) && statusOf(b.occurrence!) === 'skipped' ? 'skipped' : isDone(b) && !counting(b) ? 'done' : '', just.has(b.habitId) ? 'just-done' : '', landing.has(b.habitId) ? 'landing' : '', b.afterHabitId && view.group !== 'area' && (!s || s.items.some((x) => x.habitId === b.afterHabitId)) ? 'stacked' : '', b.habitId === upNext || (b.group && holdsUpNext(s, b.habitId)) ? 'up-next' : ''].join(' ')}
 		ariaLabel={name}
 		canDrop={(m) => sameSide(sunk, m)}
 		onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}
@@ -1330,23 +1373,14 @@
 	{:else if isOpen(st)}
 		{@const w = waysOf(item)}
 		<LogControl name={calledAs(item)} act={w.act} ways={withTimer(item, w.ways)} primary={item.habitId === upNext} />
+	{:else if counting(item)}
+		<LogControl name={calledAs(item)} act={stepOf(item)!} ways={doneWays(item, st)} />
 	{:else}
 		<!-- Logged: the control says what it came to, its ⋯ holds Open the log (Add a note… for a habit with nothing to fill in),
 		     Undo, and on a log of today with values, Clear the log; for the hold, Undo stands in for ⋯. One Undo at a time:
 		     the band's while its line is this one, else the row's (after a reload too). A routine done only through the habits
 		     inside it has nothing of its own to undo; offline, nothing until it syncs. -->
-		{@const note = noteWays(item)}
-		{@const ways = pending[o.id]
-			? []
-			: [
-					// On a past day the note is written under the row: a log with Tasks still opens, one without has only the note.
-					...(note.length && !o.slotCount ? [] : [{ label: item.group || o.slotCount > 0 || locked ? 'Open the log' : 'Add a note…', href: `/log/${o.id}` }]),
-					...note,
-					...(!locked && !undoShows(band.entries, o.id) && (!item.group || item.group.undoable)
-						? [{ label: 'Undo', action: '?/undo', fields: { occurrence: o.id }, submit: (() => async ({ result, update }) => { await update(); if (result.type === 'success') reopened(item, result.data?.undone as { snapshot: string; after: string } | undefined); }) satisfies SubmitFunction }]
-						: []),
-					...(!locked && !data.past && !item.group && o.slotCount > 0 && st === 'done' ? [{ label: 'Clear the log', action: '?/clear', fields: { occurrence: o.id }, submit: clearSubmit(item) }] : [])
-				]}
+		{@const ways = doneWays(item, st)}
 		<LogControl name={calledAs(item)} done={{ word: doneWord(item, st), said: ended(item) ?? doneWord(item, st), skipped: st === 'skipped' }} undo={pending[o.id] ? undefined : just.get(item.habitId)?.undo} ways={st === 'done' ? withTimer(item, ways) : ways} />
 	{/if}
 {/snippet}

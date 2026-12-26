@@ -118,7 +118,8 @@
 	 * Where a field's starting value comes from, per its log setting. A tick box always
 	 * starts unticked: a tick says you did it this time, so it is never copied. One that starts
 	 * from last time starts from the target instead when the target now asks more than last
-	 * time did (raised since, or a new phase), so a raise reaches the log.
+	 * time did (raised since, or a new phase), so a raise reaches the log, and whenever the last time was on another
+	 * Variant that asked something else: a taper's next phase starts at its own dose, not the last one's.
 	 */
 	function prefillValue(m: Metric, it: Item, last: unknown): unknown {
 		const target = it.targets[m.id];
@@ -127,6 +128,7 @@
 		const own = level === 'minimum' ? it.minTargets[m.id] : level === 'stretch' ? it.stretchTargets[m.id] : undefined;
 		if (own !== undefined) return own;
 		if (m.prefill === 'target') return target ?? last;
+		if (target !== undefined && it.lastPlan && it.lastPlan[m.id] !== target) return target;
 		if (typeof last === 'number' && typeof target === 'number' && (m.better === 'less' ? target < last : target > last)) return target;
 		return last ?? target;
 	}
@@ -519,7 +521,8 @@
 	/**
 	 * A level chip brings that level's plan (see engine/levels.ts): its places, and at each place still to log its sets
 	 * and numbers. Only rows not done come or go, and a count changed by hand stays. A number the level gives a field
-	 * goes where nothing was typed or ticked; a number typed or saved here stays.
+	 * goes where nothing was typed or ticked; a number typed or saved here stays. A finished log takes no numbers from
+	 * it: all it shows is what was logged.
 	 */
 	function pickLevel(l: Level) {
 		const was = level;
@@ -540,7 +543,7 @@
 				if (numbers[m.id] === undefined) continue;
 				if (m.repeats) {
 					for (const x of s.sets) if (!x.done && !x.own?.includes(m.id)) x.values[m.id] = numbers[m.id];
-				} else if (!s.own?.includes(m.id) && !(m.id in saved)) s.summary[m.id] = numbers[m.id];
+				} else if (isOpen && !s.own?.includes(m.id) && !(m.id in saved)) s.summary[m.id] = numbers[m.id];
 			}
 			// What the level suggests is the start now: what differs from it reads as changed.
 			if (isOpen) base = { ...base, [key]: startOf(it) };
@@ -1018,7 +1021,7 @@
 	 * server), so with only unticked steps left there is nothing to fill and it isn't offered.
 	 */
 	const fillable = (it: Item, i: number) => !isYesNo(it) && !it.saved.length && !log[i]?.sets.some((x) => x.done) && !log[i]?.tick;
-	const canRepeat = $derived(isOpen && items.some((it, i) => it.previous.length && (!started || fillable(it, i))));
+	const canRepeat = $derived(isOpen && (started ? items.some((it, i) => it.previous.length && fillable(it, i)) : data.canRepeat));
 
 	const dateLabel = $derived(
 		new Date(data.occurrence.date + 'T12:00:00').toLocaleDateString(undefined, {
@@ -1070,7 +1073,7 @@
 			const t = it.task;
 			if (s?.taskId && !s.fillRule) g.replace = nameOf(s.taskId) ?? null;
 			if (s && t && (inRows(it) || s.sets)) {
-				const n = inRows(it) ? log[g.at[0]].sets.length : s.sets!;
+				const n = s.sets ?? log[g.at[0]].sets.length;
 				const w = inRows(it) || !it.kids ? { one: t.rowOne, many: t.rowMany } : roundWords(t);
 				g.numbers.push({ id: '', label: cap(w.many), text: `${n} ${n === 1 ? w.one : w.many}`, kind: 'count' });
 			}
@@ -1098,7 +1101,7 @@
 	 * Change the plan or a Task, say so, and take it back exactly. `local` is what it does to this log. `pick`: today's pick
 	 * this change took away, put back before the plan goes back (true) and taken away again if that fails (false).
 	 */
-	async function edit(url: string, set: object, was: object, words: string, local?: (back: boolean) => void, pick?: (back: boolean) => Promise<boolean>) {
+	async function edit(url: `/api/${string}`, set: object, was: object, words: string, local?: (back: boolean) => void, pick?: (back: boolean) => Promise<boolean>) {
 		const a = await patch(url, set, was);
 		if (!a) return void showError(NO_ANSWER, () => void edit(url, set, was, words, local, pick));
 		if (!a.ok) {
@@ -1107,7 +1110,7 @@
 		}
 		local?.(false);
 		await refreshAll();
-		showToast(words, async () => {
+		const undo = async () => {
 			// A finished log refuses the pick and keeps its Tasks as logged: the plan still goes back.
 			const picked = await pick?.(true);
 			const b = await patch(url, was, set);
@@ -1116,7 +1119,9 @@
 			if (!b.ok) return b.why || false;
 			if (mounted) local?.(true);
 			return true;
-		});
+		};
+		// With today's pick to put back first it is more than one step in order, which only this page can do.
+		showToast(words, pick ? undo : keptUndo(undo, { api: url, body: { set: was, was: set }, method: 'PATCH' }));
 	}
 	const editPlan = (next: Plan, words: string, local?: (back: boolean) => void, pick?: (back: boolean) => Promise<boolean>) =>
 		edit(`/api/habits/${data.habitId}`, { variants: next }, { variants: data.plan }, words, local, pick);
@@ -1220,7 +1225,7 @@
 		// What was still to do here, for a Task swapped in that has no last time of its own.
 		const was = it.task;
 		if (was) carried = { ...carried, [it.slotId]: { id: was.id, from: was.name, fields: was.metrics.filter((m) => m.repeats), rows: (places[placeKey(it)]?.sets ?? []).filter((x) => !x.done).map((x) => ({ ...x.values })) } };
-		const url = `/log/${data.occurrence.id}?/swap`;
+		const url: `/${string}` = `/log/${data.occurrence.id}?/swap`;
 		const label = data.habitName;
 		const a = await save(task ? url : `/log/${data.occurrence.id}?/reroll`, task ? [['slot', it.slotId], ['task', task]] : [['slot', it.slotId]], label);
 		if (a.kind === 'refused') return void showError(a.why);
@@ -1229,7 +1234,7 @@
 		// ticked first as a swap does.
 		const back = was?.id ?? (it.open ? '' : null);
 		const undo = back !== null
-			? async () => {
+			? keptUndo(async () => {
 					if (mounted) {
 						const first = await saveFirst();
 						if (first.kind === 'refused') return `${first.why} Nothing was swapped.`;
@@ -1242,7 +1247,7 @@
 						at = null;
 					}
 					return true;
-				}
+				}, { action: url, fields: { slot: it.slotId, task: back } })
 			: undefined;
 		// A Task swapped into a fixed Slot can stay there, from now on. Offline, Keep says it isn't saved, with Retry.
 		const keep = task && how === 'swap' && keepable(it.slotId) ? { label: 'Keep in the plan', run: () => keepInPlan(it.slotId, task) } : undefined;

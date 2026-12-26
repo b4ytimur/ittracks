@@ -47,7 +47,7 @@
 	import { endRest, forgotten, moreRest, rest, restText } from '#lib/rest.svelte.ts';
 	import { band, bandHidden, dismiss, hideBand, showBand, showError, type Posted as Entry } from '#lib/toast.svelte.ts';
 
-	type Face = { text: string; also: string | null; count: number; hidden: boolean };
+	type Face = { text: string; also: string | null; undo: boolean; count: number; hidden: boolean };
 	let {
 		status = '',
 		face = null
@@ -59,10 +59,10 @@
 
 	// Until this tab has read the band it keeps (keepBand, right after the page starts), it draws the face the server
 	// drew: the same line, buttons and count, so the band is there from the first paint and nothing changes as the
-	// real lines take over. A kept line always comes back with its Undo, so the face's line has one.
+	// real lines take over.
 	const notYet = () => false;
 	const faceLines = (f: Face): Entry[] => [
-		{ id: -1, text: f.text, undo: notYet, ...(f.also ? { also: { label: f.also, run: notYet } } : {}) },
+		{ id: -1, text: f.text, ...(f.undo ? { undo: notYet } : {}), ...(f.also ? { also: { label: f.also, run: notYet } } : {}) },
 		...Array.from({ length: f.count - 1 }, (_, i) => ({ id: -2 - i, text: '', undo: notYet }))
 	];
 	const entries = $derived(band.kept || !face ? band.entries : faceLines(face));

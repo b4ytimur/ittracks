@@ -13,6 +13,8 @@ import { addSlip, logDone, logValue, resistCraving, type DoneHow, type LogResult
 
 export interface QuickParams {
 	value: string | null;
+	/** A value was asked for and left empty (a Shortcut's Ask for Input). */
+	empty?: boolean;
 	field: string | null;
 	task: string | null;
 	mode: 'add' | 'set' | null;
@@ -31,6 +33,7 @@ export function quickParams(get: (k: string) => string | null): QuickParams {
 	const value = get('value') ?? get('v');
 	return {
 		value: value === null || value.trim() === '' ? null : value.trim().slice(0, 20000),
+		empty: value !== null && value.trim() === '',
 		field: get('field')?.slice(0, 200) || null,
 		task: get('task')?.slice(0, 200) || null,
 		mode: one(get('mode'), ['add', 'set'] as const),
@@ -64,6 +67,8 @@ const doneLine = (r: LogResult) =>
 
 export function quickLog(actor: Actor, habitRef: string, p: QuickParams): QuickOutcome {
 	requireScope(actor, 'log');
+	// Nothing to log, and never "done as last time".
+	if (p.empty) throw new ActionError('invalid', 'Say how much: the value is empty, so nothing was logged.');
 	const h = findHabit(actor, habitRef);
 	if (h.direction === 'break') {
 		if (p.craving) {

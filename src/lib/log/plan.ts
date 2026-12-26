@@ -78,7 +78,8 @@ export function planNumberIn(text: string, kind: PlanKind): number | null {
 /** A log's rows brought to a new count: only rows that aren't done come or go, from the end. */
 export function toCount(rows: RowState[], n: number): RowState[] {
 	const out = [...rows];
-	while (out.length > n && !out[out.length - 1].done) out.pop();
+	// A row done, or with a number typed into it, stays: a count never takes away what was put in.
+	while (out.length > n && !out[out.length - 1].done && !out[out.length - 1].own?.length) out.pop();
 	while (out.length < n) out.push({ done: false, values: { ...(out.at(-1)?.values ?? {}) } });
 	return out;
 }

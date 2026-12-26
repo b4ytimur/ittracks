@@ -8,17 +8,18 @@ import { groupOfOccurrence, ownedOccurrence } from '#lib/server/owned.ts';
 import { isRoutine } from '#lib/server/rollup.ts';
 import { currentOccurrenceId, formerOccurrenceIds } from '#lib/server/rekey.ts';
 import { currentForm } from '#lib/server/habit-patch.ts';
-import { ensurePicks, lastEntries, recount, syncTree, userToday } from '#lib/server/today.ts';
-import { finishAs, levelReached, timedFor } from '#lib/server/progress.ts';
+import { canRepeat, ensurePicks, lastEntries, lastPlan, recount, syncTree, userToday } from '#lib/server/today.ts';
+import { finishAs, timedFor } from '#lib/server/progress.ts';
 import { PATH_RE, place, startsRound } from '#lib/engine/parts.ts';
 import { aimFor, aimText, goneFrom } from '#lib/log/places.ts';
 import { partIdsIn, plannedSlots, positionsOf } from '#lib/server/positions.ts';
 import { getSettings, getUnits } from '#lib/server/settings.ts';
 import { recapFor } from '#lib/server/stats.ts';
-import { planOfToday, replanToday, windowFor } from '#lib/server/backfill.ts';
+import { planOfToday, replanToday, snapshot, windowFor } from '#lib/server/backfill.ts';
 import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { ActionError, appActor } from '#lib/server/core/actor.ts';
 import { hasParts, ownTask, rerollSlot, swapLibrary, swapSlot, usedBefore, type Used } from '#lib/server/day-plan.ts';
+import { keepCopies } from '#lib/server/core/day-copies.ts';
 import { emit } from '#lib/server/core/events.ts';
 import { doneOcc, leftOpen, reopenOcc, skipOcc, undoClears, writeLogNote } from '#lib/server/core/log.ts';
 import { routineDay, routineSteps, undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
@@ -92,6 +93,8 @@ export interface LogTask {
 	} | null;
 	saved: Record<string, unknown>[];
 	previous: Record<string, unknown>[];
+	/** What this Task's place asked for the last time, when that was on another Variant (another phase, the other day of a rotation); null otherwise. */
+	lastPlan: Record<string, number> | null;
 }
 
 /**
@@ -235,7 +238,8 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 			fromLevel: p.fromLevel ?? null,
 			task: t,
 			saved: (placed.at.get(p.path) ?? []).map((e) => e.values).filter((v) => !(v._summary === true && Object.keys(v).length === 1)),
-			previous: lastEntries(p.taskId, o.occ.id, p.path)
+			previous: lastEntries(p.taskId, o.occ.id, p.path),
+			lastPlan: lastPlan(p.taskId, o.occ)
 		};
 	});
 	// An auto-filled Slot with no Task to match: shown, so it can be swapped. Only Slots of the
@@ -244,7 +248,7 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 	for (const s of plan)
 		if (!s.taskId) {
 			const at = items.findIndex((it) => plan.findIndex((x) => x.slotId === it.slotId) > plan.indexOf(s));
-			const empty: LogTask = { path: s.slotId, slotId: s.slotId, depth: 0, kids: 0, roundHead: null, open: !!slots.find((x) => x.id === s.slotId)?.fillRule, own: null, used: [], sets: s.sets, targets: {}, minTargets: {}, stretchTargets: {}, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel, task: null, saved: [], previous: [] };
+			const empty: LogTask = { path: s.slotId, slotId: s.slotId, depth: 0, kids: 0, roundHead: null, open: !!slots.find((x) => x.id === s.slotId)?.fillRule, own: null, used: [], sets: s.sets, targets: {}, minTargets: {}, stretchTargets: {}, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel, task: null, saved: [], previous: [], lastPlan: null };
 			if (at < 0) items.push(empty);
 			else items.splice(at, 0, empty);
 		}
@@ -301,6 +305,8 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 		timed: past ? null : (timedFor([o.occ], accountId).get(o.occ.id) ?? null),
 		/** False for a past day outside the window in Settings: only a finished log can be changed. */
 		canLog,
+		/** Same as last time has something to copy (Today's own rule): never two ticks, nor another Variant's log. */
+		canRepeat: canRepeat(o.habit.id, { id: o.occ.id, date: o.occ.date, variantId: o.occ.variantId }),
 		back,
 		levels: o.habit.levels?.enabled ? o.habit.levels : null,
 		variantName: v?.name ?? null,
@@ -441,6 +447,8 @@ export const actions: Actions = lockActions({
 		const stale = staleSave(o.occ, p, p.bases);
 		if (stale) return fail(409, { error: 'This log changed on another device.', stale });
 		const schedule = o.habit.schedule as ScheduleForm | null;
+		// A past day has no autosave: Undo of its Finish puts back what it held before.
+		const was = past && p.finish && !p.stay ? snapshot(o.habit.id, o.occ.date) : null;
 		const plan = past && schedule ? planOfToday(o.habit.id, schedule, today) : null;
 
 		db.transaction((tx) => {
@@ -460,14 +468,11 @@ export const actions: Actions = lockActions({
 				.where(eq(occurrence.id, o.occ.id))
 				.run();
 		});
-		// The level is what the values reached, when one number with level numbers tells it (5 minutes of a Minimum
-		// of 5 is a Minimum day, whatever chip was left on); else the chip picked.
-		const reached = p.finish ? levelReached(o.occ.id) : undefined;
-		if (reached !== undefined) db.update(occurrence).set({ level: reached === 'target' ? null : reached }).where(eq(occurrence.id, o.occ.id)).run();
-		const level = reached ?? p.level;
-		// Finished: done when it counts under the habit's rule. A log that falls short stays
+		// Finished: done when it counts under the habit's rule, at the level its values reached (5 minutes of a Minimum
+		// of 5 is a Minimum day, whatever chip was left on), else at the chip picked. A log that falls short stays
 		// open today, and is missed on a day that is over. Its values stay either way.
 		const status = p.finish ? finishAs(o.occ.id, today) : o.occ.status;
+		const level = db.select({ level: occurrence.level }).from(occurrence).where(eq(occurrence.id, o.occ.id)).get()?.level ?? 'target';
 		// The event log: finishing is a habit done; saving a finished log again is an edit.
 		const actor = appActor(locals.account!.id, cookies.get('tz'));
 		const ev = { habitId: o.habit.id, date: o.occ.date };
@@ -479,6 +484,7 @@ export const actions: Actions = lockActions({
 			replanToday(locals.account!.id, o.habit.id, schedule, today, plan);
 			if (p.finish) recount(locals.account!.id, o.habit.id, schedule, o.occ.date, today);
 		}
+		if (was) keepCopies(actor, [was], o.habit.name);
 		if (p.finish && !p.stay) {
 			const from = safeBack(p.back);
 			// A routine's step comes back to the routine, which says what it did.
@@ -490,7 +496,7 @@ export const actions: Actions = lockActions({
 			if (status !== 'done') redirect(303, `/?did=${o.occ.id}&short=${o.habit.minimumCounts ? 'minimum' : 'target'}`);
 			redirect(303, `/?did=${o.occ.id}&finished=${o.habit.id}`);
 		}
-		return { saved: true, status };
+		return { saved: true, status, level };
 	},
 
 	/** Pick a different Task for an auto-filled Slot. */

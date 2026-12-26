@@ -50,13 +50,23 @@ describe('one full stop', () => {
 
 describe('the band across a reload', () => {
 	const step = { action: '/habits?/rename' as const, fields: { id: 'h1', name: 'Walk' } };
-	it('keeps entries whose Undo is steps, with their words, and none that are errors or only a function', () => {
+	it('keeps entries whose Undo is steps, with their words, and none that are errors', () => {
 		const kept = keepable([
 			e(3, { undo: () => {}, replay: [step], subject: 'o1', at: 5 }),
 			e(2, { undo: () => {} }),
 			e(1, { error: true, replay: [step] })
 		]);
 		expect(kept).toEqual([{ text: 'change 3', at: 5, replay: [step], subject: 'o1' }]);
+	});
+	it("keeps the line of a newer change whose Undo can't be steps, without one, so an older Undo never takes its place", () => {
+		const kept = keepable([e(4, { text: 'Offline.' }), e(3, { undo: () => {}, at: 6 }), e(2, { undo: () => {}, replay: [step], at: 5 }), e(1, { undo: () => {}, at: 4 })]);
+		expect(kept).toEqual([
+			{ text: 'change 3', at: 6, replay: [] },
+			{ text: 'change 2', at: 5, replay: [step] }
+		]);
+		const now = 7;
+		const face = faceOf('a1', [e(3, { undo: () => {}, at: 6 }), e(2, { undo: () => {}, replay: [step], at: 5 })], 0);
+		expect(readFace(JSON.stringify(face), 'a1', now)).toMatchObject({ text: 'change 3', undo: false, count: 2 });
 	});
 	it('keeps another way (Past days too) only when it is steps too', () => {
 		const also = { label: 'Past days too', run: () => {}, replay: [step] };
@@ -66,7 +76,7 @@ describe('the band across a reload', () => {
 	it('reads back what is well formed and less than a day old', () => {
 		const now = 1_000_000_000;
 		const ok = { text: 'Renamed to “Walk”.', at: now - 1000, replay: [step] };
-		expect(readKept([ok, { text: 'old', at: now - 25 * 3600_000, replay: [step] }, { text: 'no steps', at: now, replay: [] }, 'junk', null], now)).toEqual([ok]);
+		expect(readKept([ok, { text: 'old', at: now - 25 * 3600_000, replay: [step] }, { text: 'no steps', at: now }, 'junk', null], now)).toEqual([ok]);
 		expect(readKept('not a list', now)).toEqual([]);
 	});
 });
@@ -76,17 +86,17 @@ describe("the band's face, which the server draws before the page has read its b
 	const now = 1_000_000_000;
 	const lines = [
 		e(4, { text: 'Logged Magnesium.', undo: () => {}, replay: [step], at: now - 1000, also: { label: 'Past days too', run: () => {}, replay: [step] } }),
-		e(3, { text: 'Moved a card.', undo: () => {} }),
+		e(3, { text: 'Moved a card.', undo: () => {}, at: now - 1500 }),
 		e(2, { text: 'Logged Water.', undo: () => {}, replay: [step], at: now - 2000 }),
 		e(1, { text: 'Renamed.', undo: () => {}, replay: [step], at: now - 26 * 3600_000 })
 	];
 	const cookie = (f: unknown) => JSON.stringify(f);
 	it('is the newest line a reload keeps, with its other way and the times of the kept lines', () => {
-		expect(faceOf('a1', lines, 0)).toEqual({ u: 'a1', t: 'Logged Magnesium.', o: 'Past days too', a: [now - 1000, now - 2000, now - 26 * 3600_000], h: 0 });
+		expect(faceOf('a1', lines, 0)).toEqual({ u: 'a1', t: 'Logged Magnesium.', o: 'Past days too', a: [now - 1000, now - 1500, now - 2000, now - 26 * 3600_000], h: 0 });
 		expect(faceOf('a1', [e(1, { undo: () => {} })], 0)).toBeNull();
 	});
 	it('reads back as keepBand will show it: lines less than a day old, hidden while nothing is newer', () => {
-		expect(readFace(cookie(faceOf('a1', lines, 0)), 'a1', now)).toEqual({ text: 'Logged Magnesium.', also: 'Past days too', count: 2, hidden: false });
+		expect(readFace(cookie(faceOf('a1', lines, 0)), 'a1', now)).toEqual({ text: 'Logged Magnesium.', also: 'Past days too', undo: true, count: 3, hidden: false });
 		expect(readFace(cookie(faceOf('a1', lines, now - 1000)), 'a1', now)?.hidden).toBe(true);
 		expect(readFace(cookie(faceOf('a1', lines, now - 1500)), 'a1', now)?.hidden).toBe(false);
 	});

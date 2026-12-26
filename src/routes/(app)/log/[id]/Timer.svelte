@@ -115,7 +115,8 @@
 
 	function stop() {
 		if (!running) return;
-		const minutes = running.mode === 'focus' ? (focus?.workDone ?? 0) : elapsedMin;
+		// A countdown is over at its end, however long after that it is stopped.
+		const minutes = running.mode === 'focus' ? (focus?.workDone ?? 0) : running.mode === 'countdown' && target ? Math.min(target, elapsedMin) : elapsedMin;
 		value = Math.round(((replace ? 0 : (value ?? 0)) + minutes) * 10) / 10;
 		running = null;
 		write(null);
