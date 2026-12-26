@@ -511,7 +511,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 4. Named scenarios pass: a removed device still publishing, a file-copy restore, a stale editor, and `remove_slip`, `unslip` and `removeCraving`, checked by P3 ("a removed row never returns").
 5. Capture adds ≤ 20% per write, applying 5,000 records takes ≤ 1 s, and `local` mode writes no `sync_*` row.
 
-**Built so far.** In `src/lib/sync/` (the engine, which knows neither Node, Drizzle nor the app) and `src/lib/server/sync/` (its database adapter, `FolderStore` and the tests). Nothing in the app imports either, which a test holds.
+**Built so far.** In `src/lib/sync/` (the engine, which knows neither Node, Drizzle nor the app) and `src/lib/server/sync/` (its database adapter, `FolderStore` and the tests). Only boot uses it, for a database that is in a group, and nothing in the app puts one in a group yet; `dark.test.ts` holds both.
 - The manifest for every table, column and setting. `manifest.test.ts` compares it with the migrated schema, so a migration that adds a column fails CI until it says how the column syncs.
 - Capture for every table that syncs, stamper, HLC, kernel, outbox, applied set and codec `none`.
 - Every table that syncs row by row, with Trash, Undo, archive instead of delete, and sets whose Task is gone. The operations on them are made from the manifest, so a table that joins it is in the harness with no code of its own.
@@ -539,6 +539,12 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 
 ### Slice 3a · Sync plumbing, dark
 **Goal.** Everything every transport shares works behind a store, ready for 3b (folder, next) and then 4 (hub).
+
+**Built so far.** In `src/lib/server/sync/`:
+- The engine inside the app (`service.ts`). A database in a group holds the engine's tables, and in them which group it is, whose data syncs and where the group's files are. Boot stops recording before an update changes the tables and starts it again after, so what a migration writes is nobody's change; then the engine runs until the server stops. In a database that is in no group there is no table, no trigger and no timer.
+- When it runs (`rounds.ts`): a second after a change, every 15 s for the others' files, and once more as the app quits, which waits 2 s for it at most. Trouble with the files never stops the app from starting or saving: it is kept as a state, said once and tried again.
+- Starting a group and joining one (`groups.ts`). Joining keeps a copy of the whole database first. A database with more than one account can't sync, since a group's files hold one person's data.
+
 **Scope.** Full `FolderStore` on a plain local folder, `names.ts`, `groups.ts` (Create, Join, Leave, Start over, Remove), the shell's `call`/`reply` (`pickFolder`, and `applySync` with the secrets it writes to `secrets.json` and the refs it drops, read back through `SecretReader`; with the secrets in `secrets.json` (D9) there is no `credential` message unless safeStorage is swapped in later; `revealPath` already arrives in slice 1 with the Backups line, and `saveFile` in 1c with Report a problem and Add to Claude Desktop), the server writing the target to `sync_meta.config` (a lost shell config shows `reconnect`), the Settings › Sync line, the step renderer, and the `SYNC_PROBLEMS` surfaces with the codes marked `3a` there. The first-run flow is `zeroQuestion` (D3); `askDevices` stays available as onboarding data. **Out of scope.** The `aead` codec, key wraps, passphrase and recovery-key screens, `ProviderProfile`, the soak, phones. **Deliverables.** Merged and dark: no user can pick a sync mode yet; tests run it with codec `none` on a local folder.
 **Acceptance.**
 1. Create, Join, Leave, Start over and Remove pass the proof harness through `FolderStore` on a local folder on three OSes.

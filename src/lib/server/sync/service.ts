@@ -1,0 +1,113 @@
+// Sync inside the app. A database that is in a group holds the engine's tables, and in them which group it is, whose
+// data syncs and where the group's files are kept. For one that isn't, nothing here does anything. Boot uses it:
+// recording stops before an update changes the tables and starts again after it, and the engine runs from then on
+// until the server stops.
+import { createCapture } from '#lib/sync/capture.ts';
+import { plainCodec } from '#lib/sync/codec.ts';
+import { createEngine, type EngineParts } from '#lib/sync/engine.ts';
+import { createSyncLog } from '#lib/sync/log.ts';
+import { MIN_READER } from '#lib/sync/manifest.ts';
+import type { BlobStore } from '#lib/sync/types.ts';
+import type { Conn } from '../db';
+import { account } from '../db/schema';
+import { userToday } from '../today';
+import { setWorkedOut } from '../worked-out';
+import { daysDeriver } from './days';
+import { folderStore } from './folder-store';
+import { startRounds, type Pace, type Rounds } from './rounds';
+import { takeSnapshot } from './snapshot';
+import { syncDb } from './sync-db';
+import { TABLES } from './tables';
+
+/** Where a group's files are kept, as data: each kind makes a store from its own settings. */
+const STORES = {
+	/** `path`: the group's own folder. */
+	folder: (c: { path: string }): BlobStore => folderStore(c.path)
+};
+type StoreKind = keyof typeof STORES;
+export type StoreConfig = { [K in StoreKind]: { kind: K } & Parameters<(typeof STORES)[K]>[0] }[StoreKind];
+export interface SyncConfig {
+	/** Whose data syncs. */
+	account: string;
+	store: StoreConfig;
+}
+
+const CONFIG = 'config';
+/** Whether the engine's tables are here. */
+const installed = ({ sqlite }: Conn) => !!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_meta'").get();
+function metaOf(conn: Conn, key: string) {
+	if (!installed(conn)) return null;
+	const value = conn.sqlite.prepare('SELECT value FROM sync_meta WHERE key = ?').pluck().get(key) as string | undefined;
+	return value === undefined ? null : JSON.parse(value);
+}
+/** Which group this database is in, and as which device. Null: none. */
+export const memberOf = (conn: Conn): { device: string; group: string } | null => metaOf(conn, 'self');
+export const saveConfig = (conn: Conn, config: SyncConfig) => void conn.sqlite.prepare('INSERT INTO sync_meta (key, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run(CONFIG, JSON.stringify(config));
+
+/** A file of the group holds one person's data, so there may be nobody else's here. */
+export function checkAlone(conn: Conn, accountId: string) {
+	const [own, ...others] = conn.db.select({ id: account.id }).from(account).all().sort((a) => (a.id === accountId ? -1 : 1));
+	if (own?.id !== accountId || others.length) throw new Error('Sync needs a database with one account.');
+}
+
+/** The engine's parts for this database. `schema`: its newest migration. */
+export function partsOf(conn: Conn, group: string, { account: accountId, store }: SyncConfig, schema: number): EngineParts {
+	const db = syncDb(conn.sqlite);
+	return {
+		db,
+		capture: createCapture(db, TABLES),
+		tables: TABLES,
+		log: createSyncLog({ store: STORES[store.kind](store as never), codec: plainCodec, group }),
+		accountId,
+		schema,
+		minReader: MIN_READER,
+		clock: Date.now,
+		derive: daysDeriver(accountId, () => userToday(accountId))
+	};
+}
+
+/**
+ * Before an update of the tables: an old trigger may name a column that goes, and what a migration writes is nobody's
+ * change, since every device runs it.
+ */
+export function pauseRecording(conn: Conn) {
+	if (installed(conn)) createCapture(syncDb(conn.sqlite), TABLES).remove();
+}
+
+export interface Sync extends Rounds {
+	/** Puts all this database shares in the store, for a new device to start from. */
+	snapshot(): Promise<void>;
+}
+
+/**
+ * Records and syncs from now on, until `stop`. Null for a database that is in no group. `schema`: its newest
+ * migration. Nothing about the group's files can stop the app: what goes wrong there is in `state`.
+ */
+export function startSync(conn: Conn, schema: number, pace?: Pace): Sync | null {
+	const self = memberOf(conn);
+	// Joining was cut off, by a crash say, before anything changed.
+	if (!self && installed(conn)) createCapture(syncDb(conn.sqlite), TABLES).uninstall();
+	const config = metaOf(conn, CONFIG) as SyncConfig | null;
+	// The two are written together. Without the second, something else runs the engine here: the replay of the app's tests.
+	if (!self || !config) return null;
+	const parts = partsOf(conn, self.group, config, schema);
+	const { db, capture, tables } = parts;
+	capture.install();
+	setWorkedOut(capture.workedOut);
+	const engine = createEngine(parts);
+	const alone = <A extends unknown[], T>(run: (...a: A) => Promise<T>) => async (...a: A) => {
+		checkAlone(conn, config.account);
+		return run(...a);
+	};
+	const snapshot = alone(engine.putSnapshot);
+	const waiting = () => db.all('SELECT 1 FROM sync_log UNION ALL SELECT 1 FROM sync_ready UNION ALL SELECT 1 FROM sync_outbox LIMIT 1').length > 0;
+	const rounds = startRounds({ engine: { publish: alone(engine.publish), pull: alone(engine.pull) }, waiting, pace });
+	return {
+		...rounds,
+		snapshot: () => snapshot(() => takeSnapshot(conn.sqlite, tables)),
+		async stop() {
+			await rounds.stop();
+			setWorkedOut(null);
+		}
+	};
+}
