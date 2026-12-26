@@ -43,6 +43,7 @@
 	import { keepEnter } from '#lib/keep-enter.ts';
 	import { units } from '#lib/units-here.ts';
 	import { HABIT_CHILDREN, takeAddedElsewhere } from '#lib/child-sets.ts';
+	import { knownAfter, ordered } from '#lib/known.ts';
 	import OptionList from '#lib/OptionList.svelte';
 	import { describeAsks, describeSchedule, lengthText } from '#lib/describe.ts';
 	import FillRuleEditor from './FillRuleEditor.svelte';
@@ -668,8 +669,6 @@
 	const privacyOf = readPrivacy();
 	const passcode = $derived(!!privacyOf?.().passcode);
 	let madePasscode = $state(false);
-	const ordered = (v: unknown): string =>
-		JSON.stringify(v ?? null, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 	const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v ?? null));
 	/** What the server has, as this page writes it and as the server does. */
 	let base = $state.raw(untrack(() => ({ ...(copy($state.snapshot(full)) as HabitForm), ...(seed ? { schedule: copy(data.habit.schedule) } : {}) })));
@@ -707,7 +706,7 @@
 
 	/** Its own, read once: an Undo in the band is pressed on other pages too, where `data` is theirs. */
 	const HABIT = untrack(() => data.id);
-	async function send(id: string, body: object): Promise<{ status: number; r: { form?: HabitForm; undo?: string; error?: string; moved?: Partial<HabitForm>; said?: string } } | null> {
+	async function send(id: string, body: object): Promise<{ status: number; r: { form?: HabitForm; before?: HabitForm; undo?: string; error?: string; moved?: Partial<HabitForm>; said?: string } } | null> {
 		const res = await fetch(`/api/habits/${HABIT}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), keepalive: true }).catch(() => null);
 		if (!res) return null;
 		return { status: res.status, r: await res.json().catch(() => ({})) };
@@ -746,13 +745,13 @@
 			elsewhere = { id, moved: a.r.moved };
 			return false;
 		}
-		if (!a.r.form) {
+		if (!a.r.form || !a.r.before) {
 			problems[id] = a.r.error ?? 'Not saved.';
 			return false;
 		}
 		problems[id] = '';
 		base = { ...base, ...set };
-		onServer = a.r.form;
+		onServer = knownAfter(onServer, set, { before: a.r.before, form: a.r.form }, HABIT_CHILDREN);
 		keepTheirs(a.r.form, set);
 		tell(id, keys, was, a.r.undo, a.r.said);
 		if (keys.includes('private')) void invalidate(PRIVACY);

@@ -237,7 +237,7 @@ type SyncManifest = Record<string, TableSpec>;    // and SETTINGS, the same for 
 | Unit conversion, renames | Ordinary writes; may miss a concurrent edit; warn |
 | Import while synced | One captured replace batch in the same group (`Capture.replaced`), after `keepBackup('restore')`; never merged, and not Start over |
 
-**Residual flaw:** a stale form's whole-row save reverts remote edits it was showing. **Fix:** form saves send the (field, was, set) triples the PATCH endpoints already use (slice 2b).
+**Residual flaw:** a stale form's whole-row save reverts remote edits it was showing. **Fix:** form saves send (field, was, set) triples (slice 2b).
 
 **Why.** Each class gets the simplest rule that converges and keeps user facts.
 
@@ -526,11 +526,12 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - Snapshots, and joining from one. In the random histories devices keep snapshots and new ones start from them halfway; each must end with what a device has that read every file (P2). 58,000 days with 234,000 entries take 1.7 s to put in one and 4 s to start from.
 - What it costs (`cost.test.ts`), on a year of days for saves and ten years for the rest. Recording adds about 5% to what people do in the app, and under a millisecond to a save. 500 changes go out in 0.5 s and 5,000 come in within about 1 s, with the days that follow from them worked out again.
 - The stale-replay guard (`core/waited.ts`). A save that waited says for how long, by the phone's own clock (`src/lib/waited.ts`), and the server counts back from its own. It counts as made then: a Done at 08:00 that arrives at 18:00 was done at 08:00. It is refused when the event log has something newer about what it would write: how the day stands, the note, a Slot's Task. The event log syncs too, so this holds for one server with several browsers as well as for a hub.
+- Field-patch saves. A habit's and a Task's page send each line with what it was, and are asked when it changed elsewhere. A page keeps what it was as it showed it (`known.ts`): what another device changed isn't taken over with the answer to some other line's save, or the page would later write over it without asking.
 - `nightly.yml`: 4 × 1,000 random histories nobody has run before, of each kind, and the costs against their budgets.
 - Devices on two versions of the app (D8). The older one uses what it knows of a file and sets the rest aside in `sync_parked`; after its update it has the same data as the others and sends nothing again. Of a cell it doesn't know it still keeps when it was written, where any later write brings a row back. In the random histories one version lacks a table, columns and settings, and each device is updated at some point. What is sent as one value (a column group, a day's sets) can't change without raising `MIN_READER`, and a migration can't fill in what syncs; `manifest.test.ts` holds both.
 - The same histories with the whole app on every device (`app.test.ts`): people log, skip, plan, move, pause and open Today, and in the end every device must show the same Today and the same days, with the same Undo (P9). With one device, sync must change nothing at all.
 
-**Still to build.** Export v2 and field-patch saves; the histories over real folders. Status files wait for 3b: a server does without them.
+**Still to build.** Export v2; the histories over real folders. Status files wait for 3b: a server does without them.
 
 **Known differences.** Some of what the app does on one device depends on the order things happened in, or on whether Today was opened that day. With sync on, the data alone decides: a routine that ignores unlogged days has a day exactly where something in it was logged, a log that falls short on a day that was paused later is skipped rather than missed, and a day opened again by Undo goes when its plan has moved off it since.
 

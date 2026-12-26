@@ -11,7 +11,9 @@ import { saveHabit } from './repo/habits';
 import { patchTask, taskPatch } from './task-patch';
 import { restoreTaskSnapshot } from './task-snapshot';
 import { appActor } from './core/actor';
-import { habitForm, taskForm } from '#lib/forms.ts';
+import { TASK_CHILDREN } from '#lib/child-sets.ts';
+import { habitForm, taskForm, type TaskForm } from '#lib/forms.ts';
+import { knownAfter } from '#lib/known.ts';
 
 let me: string;
 let other: string;
@@ -43,7 +45,7 @@ beforeEach(() => {
 describe('a change to one line of a Task', () => {
 	it('sets its field, leaves the rest, and is refused from an old page', () => {
 		const before = form();
-		expect(patch({ notes: 'Knees out' }, { notes: '' })).toHaveProperty('form');
+		expect(patch({ notes: 'Knees out' }, { notes: '' })).toMatchObject({ form: { notes: 'Knees out' }, before });
 		expect({ ...form(), notes: '' }).toEqual(before);
 		expect(patch({ notes: 'Other' }, { notes: '' })).toMatchObject({ moved: { notes: 'Knees out' } });
 		expect(patch({ name: 'x' }, { name: before.name }, {}, other)).toMatchObject({ status: 404 });
@@ -63,6 +65,16 @@ describe('a change to one line of a Task', () => {
 		expect(form().parts.map((p) => (p as { name?: string }).name)).toEqual(['Breathe', 'Brace']);
 		// Weight renamed elsewhere since: asked.
 		expect(patch({ metrics: [{ ...page.metrics[0], name: 'Mass' }] }, { metrics: page.metrics })).toHaveProperty('moved');
+	});
+
+	it('is still asked about from a page that has saved another line since', () => {
+		const page = form();
+		patch({ name: 'Front squat', rowOne: 'round' }, { name: page.name, rowOne: page.rowOne });
+		const set = { notes: 'Knees out' };
+		const known = knownAfter(page, set, patch(set, { notes: page.notes }) as { before: TaskForm; form: TaskForm }, TASK_CHILDREN);
+		expect(patch({ name: 'Back squat' }, { name: known.name })).toMatchObject({ moved: { name: 'Front squat' } });
+		expect(patch({ notes: 'Slowly' }, { notes: known.notes })).toHaveProperty('form');
+		expect(form()).toEqual({ ...page, notes: 'Slowly', name: 'Front squat', rowOne: 'round' });
 	});
 
 	it('asks what a unit change does to what is logged', () => {
