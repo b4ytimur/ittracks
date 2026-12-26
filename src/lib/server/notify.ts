@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { db } from './db';
 import { appValue } from './db/schema';
 import { getConfig } from './config';
-import { publicKey, sendToAccount, subscribe, subscriptionCount, subscribers, unsubscribe, readSubscription } from './push';
+import { isSubscribed, publicKey, sendToAccount, subscribe, subscriptionCount, subscribers, unsubscribe, readSubscription } from './push';
 import { hostPort, type HostPort, type PushMessage } from '#lib/host/protocol.ts';
 import type { DeviceTarget } from '#lib/reminders/device.ts';
 
@@ -16,8 +16,8 @@ export interface Notifier {
 	targets(accountId: string): number;
 	/** Sends to every place an account set up; resolves with how many it reached. */
 	send(accountId: string, msg: PushMessage): Promise<number>;
-	/** Makes the device asking a place to send to. Returns why it can't, or ''. */
-	add(accountId: string, target: unknown): string;
+	/** Makes the device asking a place to send to, for as long as it stays signed in there (`signIn`). Returns why it can't, or ''. */
+	add(accountId: string, target: unknown, signIn?: string | null): string;
 	/** Stops sending to the device asking. */
 	remove(accountId: string, target: unknown): void;
 	/** Tells whoever hosts the server what reminders need from it; run once the jobs start. */
@@ -30,10 +30,10 @@ export function webpushNotifier(): Notifier {
 		recipients: subscribers,
 		targets: subscriptionCount,
 		send: sendToAccount,
-		add(accountId, target) {
+		add(accountId, target, signIn) {
 			const s = readSubscription(target);
 			if (!s) return 'Not a push subscription';
-			subscribe(accountId, s);
+			subscribe(accountId, s, signIn);
 			return '';
 		},
 		remove(accountId, target) {
@@ -84,6 +84,9 @@ export const notifier = (): Notifier => (getConfig().notify === 'host' ? hostNot
 
 /** The OS this server runs on, as pages name it. */
 export const osName = (): 'mac' | 'windows' | 'linux' => (process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux');
+
+/** The key a browser says with where its reminders go (#lib/reminders/browser.ts), while none is known for this sign-in; null otherwise. */
+export const unheardOf = (signIn: string): string | null => (getConfig().notify === 'webpush' && !isSubscribed(signIn) ? publicKey() : null);
 
 /** What a page needs to switch reminders on for the device it runs on. */
 export function deviceTarget(accountId: string): DeviceTarget {

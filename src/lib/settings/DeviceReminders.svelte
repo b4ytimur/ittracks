@@ -4,6 +4,7 @@
 	import { onMount } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { showToast } from '#lib/toast.svelte.ts';
+	import { current, make, ours, tell } from '#lib/reminders/browser.ts';
 	import type { DeviceTarget } from '#lib/reminders/device.ts';
 
 	let { device, problem = $bindable('') }: { device: DeviceTarget; problem?: string } = $props();
@@ -16,26 +17,12 @@
 		if (device.kind === 'host') return;
 		if (!supported()) return (push = 'unsupported');
 		if (Notification.permission === 'denied') return (push = 'denied');
-		const reg = await navigator.serviceWorker.getRegistration();
-		const sub = await reg?.pushManager.getSubscription();
+		const sub = await current();
 		push = sub && ours(sub, device.vapidKey) ? 'on' : 'off';
 		// Told again each time: a server put back from a copy made before this device was added doesn't know it.
 		if (sub && push === 'on') await tell(sub).catch(() => null);
 	});
 
-	/** Made with this server's key. One made with another's (the data was replaced) reaches nobody. */
-	function ours(sub: PushSubscription, vapidKey: string) {
-		const key = sub.options.applicationServerKey;
-		if (!key) return true;
-		const [a, b] = [new Uint8Array(key), keyBytes(vapidKey)];
-		return a.length === b.length && a.every((x, i) => x === b[i]);
-	}
-	const tell = (sub: PushSubscription) => fetch('/api/push', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sub) });
-
-	function keyBytes(base64: string) {
-		const b = atob((base64 + '='.repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
-		return Uint8Array.from(b, (c) => c.charCodeAt(0));
-	}
 	async function enable() {
 		if (device.kind === 'host') return setHost(true);
 		problem = '';
@@ -48,7 +35,7 @@
 			// A browser keeps one subscription, and refuses a second with another key: one of another server's goes first.
 			const old = await reg.pushManager.getSubscription();
 			if (old && !ours(old, device.vapidKey)) await old.unsubscribe();
-			const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(device.vapidKey) });
+			const sub = await make(reg, device.vapidKey);
 			if (!(await tell(sub)).ok) throw new Error();
 			push = 'on';
 			showToast('Reminders are on for this device.', disable);
@@ -61,8 +48,7 @@
 	async function disable() {
 		if (device.kind === 'host') return setHost(false);
 		push = 'busy';
-		const reg = await navigator.serviceWorker.getRegistration();
-		const sub = await reg?.pushManager.getSubscription();
+		const sub = await current();
 		if (sub) {
 			await fetch('/api/push', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => null);
 			await sub.unsubscribe();

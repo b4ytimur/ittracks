@@ -109,4 +109,6 @@ Only in the desktop app. **Check for updates** is on at first: ittracks asks Git
 
 **Account → Signed in on** lists the other devices signed in to your account, with when each was last here. **Log out** beside one ends its sign-in, and **Log out everywhere else** ends all but this one's. A device stays signed in for 30 days.
 
+A device that is logged out gets no reminders. They go on as they were once you sign in on it again.
+
 Changes made offline wait on your device until the server has them. **Log out** names what is still waiting and offers **Save them, then log out**. Logged out anyway, they stay on the device and are sent when you sign in there again. They belong to your account: someone else who signs in on the same device never sends them.

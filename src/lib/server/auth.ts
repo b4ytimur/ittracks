@@ -1,10 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { newAccountSettings } from './settings';
-import { and, asc, desc, eq, gt, lt, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, ne, type SQL } from 'drizzle-orm';
 import { hash, verify } from '@node-rs/argon2';
 import type { Cookies } from '@sveltejs/kit';
 import { db } from './db';
-import { account, authSession, settings } from './db/schema';
+import { account, authSession, pushSubscription, settings } from './db/schema';
 import { LOCAL_SESSION_MS } from '#lib/host/protocol.ts';
 import { deviceName } from '#lib/device-name.ts';
 
@@ -39,6 +39,17 @@ export const NO_PASSWORD = '!local';
 /** Its sign-ins but the one `token`, a cookie's, is for. */
 const othersOf = (accountId: string, token: string | undefined) => and(eq(authSession.accountId, accountId), ne(authSession.id, hashToken(token ?? '')));
 
+/**
+ * Logs out, and ends the reminders of the devices it was on: they name habits on the lock screen of who may not have them
+ * any more. Signed in again, a device has them back by itself (`unheardOf`). Resolves to how many sign-ins ended.
+ */
+function end(which: SQL | undefined): number {
+	return db.transaction((tx) => {
+		tx.delete(pushSubscription).where(inArray(pushSubscription.signIn, tx.select({ id: authSession.id }).from(authSession).where(which))).run();
+		return tx.delete(authSession).where(which).run().changes;
+	});
+}
+
 export interface SignedIn {
 	id: string;
 	name: string | null;
@@ -55,7 +66,7 @@ export const signedInElsewhere = (accountId: string, token: string | undefined, 
 		.all();
 /** Logs out one of them, or all without an `id`. Resolves to how many. */
 export const logOutElsewhere = (accountId: string, token: string | undefined, id?: string): number =>
-	db.delete(authSession).where(and(othersOf(accountId, token), id === undefined ? undefined : eq(authSession.id, id))).run().changes;
+	end(and(othersOf(accountId, token), id === undefined ? undefined : eq(authSession.id, id)));
 
 /**
  * Gives an account a new password and ends its sign-ins everywhere but here, where `token` is the cookie's: whoever
@@ -65,7 +76,7 @@ export async function changePassword(accountId: string, next: string, token: str
 	const passwordHash = await hash(next);
 	return db.transaction((tx) => {
 		tx.update(account).set({ passwordHash }).where(eq(account.id, accountId)).run();
-		return tx.delete(authSession).where(othersOf(accountId, token)).run().changes;
+		return end(othersOf(accountId, token));
 	});
 }
 
@@ -143,6 +154,6 @@ export function readSession(token: string | undefined, now = new Date()) {
 export const dropExpiredSessions = (now = new Date()) => db.delete(authSession).where(lt(authSession.expiresAt, now)).run().changes;
 
 export function endSession(token: string | undefined, cookies: Cookies) {
-	if (token) db.delete(authSession).where(eq(authSession.id, hashToken(token))).run();
+	if (token) end(eq(authSession.id, hashToken(token)));
 	cookies.delete(SESSION_COOKIE, { path: '/' });
 }

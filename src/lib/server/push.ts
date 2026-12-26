@@ -38,12 +38,13 @@ export type BrowserSubscription = z.infer<typeof browserSubscription>;
 /** A browser's subscription as it posted it, or null when it isn't one. */
 export const readSubscription = (raw: unknown): BrowserSubscription | null => browserSubscription.safeParse(raw).data ?? null;
 
-export function subscribe(accountId: string, s: BrowserSubscription) {
+/** `signIn`: the one it comes from, so that logging out there ends it. */
+export function subscribe(accountId: string, s: BrowserSubscription, signIn: string | null = null) {
 	db.insert(pushSubscription)
-		.values({ id: randomUUID(), accountId, endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth })
+		.values({ id: randomUUID(), accountId, endpoint: s.endpoint, p256dh: s.keys.p256dh, auth: s.keys.auth, signIn })
 		.onConflictDoUpdate({
 			target: pushSubscription.endpoint,
-			set: { accountId, p256dh: s.keys.p256dh, auth: s.keys.auth }
+			set: { accountId, p256dh: s.keys.p256dh, auth: s.keys.auth, signIn }
 		})
 		.run();
 }
@@ -58,6 +59,9 @@ export function subscriptionCount(accountId: string) {
 	return db.select({ id: pushSubscription.id }).from(pushSubscription).where(eq(pushSubscription.accountId, accountId)).all()
 		.length;
 }
+
+/** Whether a browser is set up that was last heard from on this sign-in. */
+export const isSubscribed = (signIn: string) => !!db.select({ id: pushSubscription.id }).from(pushSubscription).where(eq(pushSubscription.signIn, signIn)).get();
 
 /** The accounts with at least one browser set up. */
 export const subscribers = () => [...new Set(db.select({ accountId: pushSubscription.accountId }).from(pushSubscription).all().map((r) => r.accountId))];
