@@ -1,11 +1,14 @@
 // Sync inside the app, on real files: boot leaves a database in no group as it is, and for one in a group the engine
 // starts and stops with the app, records everything but an update, and never stops the app from starting.
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { and, eq } from 'drizzle-orm';
 import { startServer, type Booted } from '../boot';
 import { setConfigForTests } from '../config';
@@ -15,10 +18,17 @@ import { logDone, logSkip } from '../core/log';
 import { connection, db, setConnection } from '../db';
 import { account, habit, occurrence } from '../db/schema';
 import { saveHabit } from '../repo/habits';
+import { secretsBeside } from '../secrets';
 import { saveSettings } from '../settings';
 import { settleAll, userToday } from '../today';
 import { habitForm } from '#lib/forms.ts';
 import { addDays } from '#lib/engine/dates.ts';
+import { plainCodec } from '#lib/sync/codec.ts';
+import { FILES_PATH } from '#lib/sync/http-store.ts';
+import { createSyncLog } from '#lib/sync/log.ts';
+import { parseName } from '#lib/sync/names.ts';
+import { refusal, serveFiles } from '#lib/sync/serve.ts';
+import { folderStore } from './folder-store';
 import { createGroup, joinGroup } from './groups';
 import { memberOf, startSync, type SyncConfig } from './service';
 
@@ -78,6 +88,23 @@ const me = () => db.select({ id: account.id }).from(account).get()!.id;
 const statusOf = (habitId: string, ago = 0) => db.select().from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, addDays(userToday(me()), -ago)))).get()?.status;
 const names = () => db.select({ name: habit.name }).from(habit).all().map((h) => h.name).sort();
 const storeAt = (path: string): SyncConfig => ({ account: me(), store: { kind: 'folder', path } });
+
+/** Answers over HTTP for the files in `folder`, to who sends the key. Until the test is over. */
+async function serve(group: string, key: string) {
+	const store = folderStore(folder);
+	const { check } = createSyncLog({ store, codec: plainCodec, group });
+	const refusing = { with: null as string | null };
+	const http = createServer(async (req, res) => {
+		const request = new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, ...(req.method === 'PUT' && { body: Readable.toWeb(req), duplex: 'half' }) } as RequestInit);
+		const name = new URL(request.url).pathname.slice(FILES_PATH.length + 1);
+		const known = request.headers.get('authorization') === `Bearer ${key}` && !refusing.with;
+		const answer = known ? await serveFiles({ store, device: parseName(name)?.device ?? '', check }, request, name) : refusal(401, refusing.with ?? 'revoked');
+		res.writeHead(answer.status, Object.fromEntries(answer.headers)).end(Buffer.from(await answer.arrayBuffer()));
+	});
+	await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok));
+	onTestFinished(() => void (http.closeAllConnections(), http.close()));
+	return { url: `http://127.0.0.1:${(http.address() as AddressInfo).port}`, refusing };
+}
 
 /** Two computers in one group, the second joined with what the first has. Neither runs. */
 async function pair() {
@@ -160,6 +187,57 @@ describe('two computers in a group', () => {
 		expect(await joinGroup(connection(), storeAt(folder), 'nosuchgroup', schema, c.migrationsDir)).toBe('none');
 		expect(count(SQL_TABLES)).toBe(0);
 		expect(names()).toEqual(['Mine alone']);
+	});
+});
+
+describe('a computer that gets at the files through a server', () => {
+	const KEY = 'a key nobody else has';
+	async function throughServer() {
+		const { a, group, schema, read: id } = await pair();
+		const { url, refusing } = await serve(group, KEY);
+		const c = computer('c');
+		await start(c);
+		makeHabit(person(), 'Mine alone');
+		secretsBeside(c.dbPath).write('server', KEY);
+		const config: SyncConfig = { account: me(), store: { kind: 'server', url, key: 'server' } };
+		expect(await joinGroup(connection(), config, group, schema, c.migrationsDir)).toBe('joined');
+		await quit();
+		return { a, c, id, refusing };
+	}
+	it('joins, sends and gets like one with the folder', async () => {
+		const { a, c, id } = await throughServer();
+		await start(c);
+		expect(names()).toEqual(['Read']);
+		logDone(appActor(me()), { habit: id });
+		await quit();
+		await start(a);
+		await expect.poll(() => statusOf(id)).toBe('done');
+		logSkip(appActor(me()), { habit: id, date: addDays(userToday(me()), -1), extra: true });
+		await quit();
+		await start(c);
+		await expect.poll(() => statusOf(id, 1)).toBe('skipped');
+	});
+	it('goes on by itself when the server takes its key away, says so, and sends it all once it has one again', async () => {
+		const { a, c, id, refusing } = await throughServer();
+		refusing.with = 'revoked';
+		const { sync } = await start(c);
+		logDone(appActor(me()), { habit: id });
+		await expect.poll(() => sync!.state().error).toBe('The server refused: revoked');
+		await quit();
+		refusing.with = null;
+		await start(c);
+		await running!.sync!.now();
+		await start(a);
+		await expect.poll(() => statusOf(id)).toBe('done');
+	});
+	it('keeps its key out of the database, where only its own user can read it', async () => {
+		const { c } = await throughServer();
+		const file = join(dir, 'c', 'secrets.json');
+		expect(readFileSync(file, 'utf8')).toContain(KEY);
+		if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+		for (const f of readdirSync(join(dir, 'c')).filter((n) => n.startsWith('ittracks.db'))) expect(readFileSync(join(dir, 'c', f)).includes(KEY), f).toBe(false);
+		secretsBeside(c.dbPath).write('server', null);
+		expect(secretsBeside(c.dbPath).read('server')).toBe(null);
 	});
 });
 

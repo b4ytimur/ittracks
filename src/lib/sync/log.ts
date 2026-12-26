@@ -69,10 +69,8 @@ export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string
 		return { name: fileName({ ...what, hash8 }), hash8, bytes: joined([bytesOf(`${canon({ ...header, sha256: sum })}\n`), body]) };
 	}
 
-	/** What was sealed in a file, or why it can't be read. */
-	async function opened(name: FileName): Promise<Uint8Array | Held['why']> {
-		const file = await store.get(fileName(name));
-		if (file === 'unavailable') return 'unavailable';
+	/** A file's two halves, if they are what its name says. */
+	async function halves(name: FileName, file: Uint8Array): Promise<{ header: Uint8Array; body: Uint8Array } | Held['why']> {
 		if (file.length > limits.storedBytes) return 'damaged';
 		const end = file.subarray(0, MAX_HEADER).indexOf(10);
 		if (end < 0) return 'damaged';
@@ -81,10 +79,18 @@ export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string
 			if (header.fmt > FMT) return 'newer';
 			const body = file.subarray(end + 1);
 			if (canon(header) !== canon(headerOf(name)) || sum !== (await sha256(body)) || !sum.startsWith(name.hash8)) return 'damaged';
-			return await codec.open(bytesOf(canon(header)), body, limits.plainBytes);
+			return { header: bytesOf(canon(header)), body };
 		} catch {
 			return 'damaged';
 		}
+	}
+
+	/** What was sealed in a file, or why it can't be read. */
+	async function opened(name: FileName): Promise<Uint8Array | Held['why']> {
+		const file = await store.get(fileName(name));
+		if (file === 'unavailable') return 'unavailable';
+		const got = await halves(name, file);
+		return typeof got === 'string' ? got : codec.open(got.header, got.body, limits.plainBytes).catch(() => 'damaged' as const);
 	}
 
 	async function openSegment(name: FileName, schema: number): Promise<Segment | Held['why']> {
@@ -139,6 +145,7 @@ export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string
 			return sealed({ kind: 'seg', device, seq }, bytesOf([meta, ...changes].map(canon).join('\n')));
 		},
 		put: (name, bytes) => store.put(name, bytes),
+		check: async (name, bytes) => (await halves(name, bytes)) !== 'damaged',
 		of: (device) => named('seg', device),
 		async *pull(self, schema, applied) {
 			// Names sort by device, then seq.

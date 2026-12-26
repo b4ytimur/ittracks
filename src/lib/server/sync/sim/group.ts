@@ -1,14 +1,22 @@
-// Simulated devices that share a folder, and one time that passes for all of them.
+// Simulated devices that share a folder or a server, and one time that passes for all of them.
 import { parseName } from '#lib/sync/names.ts';
 import { TUNING, type BlobStore } from '#lib/sync/types.ts';
-import { folderSim } from './folder-sim';
+import { folderSim, type Between } from './folder-sim';
 import { ACCOUNT, Crash, deviceId, NEW, OLD, openReplica, START, type CrashPoint, type Replica } from './replica';
+import { Away } from './server-sim';
 
 const DAY = 24 * 3_600_000;
 
-/** `old`: which of the devices run the version before; none of them, when nobody does. */
-export function openGroup(size: number, old: boolean[] = []) {
-	const folder = folderSim(size);
+/** Does something that needs the others' files. Null when they were out of reach. */
+export const reach = <T>(run: Promise<T>): Promise<T | null> =>
+	run.catch((e) => {
+		if (!(e instanceof Away)) throw e;
+		return null;
+	});
+
+/** `old`: which of the devices run the version before; none of them, when nobody does. `between`: how files get around. */
+export function openGroup(size: number, old: boolean[] = [], between: (devices: number) => Between = folderSim) {
+	const folder = between(size);
 	/** Ids for databases that find out they are copies. */
 	let ids = 0;
 	const newDevice = () => deviceId(1000 + ids++);
@@ -34,7 +42,7 @@ export function openGroup(size: number, old: boolean[] = []) {
 		/** Publishes, pulls or keeps a snapshot until the power goes, and starts the app again. */
 		async crash(r: Replica, during: 'publish' | 'pull' | 'snapshot', at: CrashPoint) {
 			r.crashAt(at);
-			await (during === 'snapshot' ? r.snapshot() : r.engine[during]()).catch((e) => {
+			await reach<unknown>(during === 'snapshot' ? r.snapshot() : r.engine[during]()).catch((e) => {
 				if (!(e instanceof Crash)) throw e;
 			});
 			r.restart();
@@ -64,7 +72,7 @@ export function openGroup(size: number, old: boolean[] = []) {
 			const store = folder.store(i);
 			const made = openReplica(devices.length, store, now + skews[r.i], { newDevice, version: r.version, joins: true });
 			made.sqlite.exec(`UPDATE habit SET name = 'its own'; DELETE FROM task; INSERT INTO area (id, account_id, name) VALUES ('own', '${ACCOUNT}', 'its own'); UPDATE settings SET data = '{"scheme":"dark","units":[{"id":"own"}]}'`);
-			if ((await made.join(newDevice())) !== 'joined') {
+			if ((await reach(made.join(newDevice()))) !== 'joined') {
 				made.close();
 				folder.forget(i);
 				return null;
@@ -78,7 +86,7 @@ export function openGroup(size: number, old: boolean[] = []) {
 		async round(): Promise<boolean> {
 			let moved = false;
 			for (const r of devices) moved = (await r.engine.publish()) > 0 || moved;
-			folder.heal();
+			await folder.heal();
 			for (const r of devices) {
 				const { applied, held } = await r.engine.pull();
 				if (held.length) throw new Error(`Held: ${JSON.stringify(held)}`);
@@ -88,6 +96,7 @@ export function openGroup(size: number, old: boolean[] = []) {
 		},
 		/** The end of a history: time passes the most any clock was ahead, and rounds go on until nothing moves. */
 		async rest() {
+			folder.calm();
 			group.tick(3 * DAY + TUNING.maxFutureMs);
 			for (let i = 0; await group.round(); i++) if (i > 2 * devices.length) throw new Error('Never comes to rest');
 		},

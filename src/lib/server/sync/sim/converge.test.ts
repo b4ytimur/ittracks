@@ -5,11 +5,13 @@
 // SIM_SEED others.
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { openGroup } from './group';
+import { folderSim, type Between } from './folder-sim';
+import { openGroup, reach } from './group';
 import { problems, registers, restate, seen } from './look';
 import { ANY, withParents } from './any-row';
 import { act, anOp, speaksOf, type Hands, type Op } from './ops';
 import { OLD, type Replica } from './replica';
+import { serverSim } from './server-sim';
 import { PLACES } from './settings';
 
 const RUNS = Number(process.env.SIM_RUNS ?? 150);
@@ -21,8 +23,8 @@ const HOW = { seed: SEED, path: process.env.SIM_PATH, endOnFailure: !!process.en
 const TIME = 300_000 + RUNS * 2_000;
 
 /** `old`: which devices run the version before, until they are updated. */
-async function play(size: number, ops: Op[], old: boolean[] = []) {
-	const group = openGroup(size, old);
+async function play(size: number, ops: Op[], old: boolean[] = [], between: (devices: number) => Between = folderSim) {
+	const group = openGroup(size, old, between);
 	const { devices, folder } = group;
 	const hands: Hands[] = devices.map(() => ({ deleted: null, made: 0 }));
 	/** By device, the tables its edits since the last time may speak of; and those in its backup. */
@@ -39,10 +41,10 @@ async function play(size: number, ops: Op[], old: boolean[] = []) {
 			let r = devices[op.r];
 			for (const t of speaksOf(op, hands[op.r])) speaks[op.r].add(t);
 			if (op.k === 'publish' || op.k === 'pull') {
-				await r.engine[op.k]();
+				const went = await reach<unknown>(r.engine[op.k]());
 				check(r);
 				// A pull that brings nothing leaves what was recorded for later.
-				if (op.k === 'publish') speaks[op.r].clear();
+				if (op.k === 'publish' && went !== null) speaks[op.r].clear();
 			}
 			else if (op.k === 'crash') await group.crash(r, op.during, op.at);
 			else if (op.k === 'backUp') {
@@ -56,14 +58,14 @@ async function play(size: number, ops: Op[], old: boolean[] = []) {
 				r = group.clone(r);
 				hands.push({ deleted: null, made: 0 });
 				for (const s of [speaks, spoke]) s.push(new Set(speaks[op.r]));
-			} else if (op.k === 'snapshot') await r.snapshot();
+			} else if (op.k === 'snapshot') await reach(r.snapshot());
 			else if (op.k === 'newcomer') {
 				const made = devices.length > size ? null : await group.newcomer(r);
 				if (!made) continue;
 				r = made;
 				hands.push({ deleted: null, made: 0 });
 				for (const s of [speaks, spoke]) s.push(new Set());
-			} else if (op.k === 'deliver') folder.deliver(op.n, op.how);
+			} else if (op.k === 'deliver') await folder.deliver(op.n, op.how);
 			else if (op.k === 'evict') folder.evict(op.r, op.n);
 			else if (op.k === 'update') r.update();
 			else if (op.k === 'tick') group.tick(op.ms);
@@ -127,6 +129,17 @@ describe('convergence', () => {
 			await fc.assert(
 				fc.asyncProperty(history, ([n, ops]) => play(n, ops)),
 				{ ...HOW, numRuns: RUNS }
+			);
+		},
+		TIME
+	);
+	it(
+		`holds for ${MIXED} random histories over a server that is often out of reach`,
+		async () => {
+			const history = about.chain(([n, tables, places]) => fc.tuple(fc.constant(n), fc.array(anOp(n, withParents(tables), places), SIZE)));
+			await fc.assert(
+				fc.asyncProperty(history, ([n, ops]) => play(n, ops, [], serverSim)),
+				{ ...HOW, numRuns: MIXED }
 			);
 		},
 		TIME

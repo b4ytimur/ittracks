@@ -2,6 +2,7 @@
 // the database go out through a log of files, files from other devices come in and are merged. What
 // varies is passed in: the database (SyncDb), where files are kept (BlobStore), how they are sealed
 // (Codec), the clock and the table data (SyncManifest). Nothing here knows Node, Drizzle or a page.
+import type { FileName } from './names';
 
 export type SqlValue = string | number | null;
 /** What a statement takes: a value, or the bytes of a file. */
@@ -88,10 +89,10 @@ export interface Deriver<S extends Scope = Scope> {
 	run(scopes: S[]): void;
 }
 
-/** Where files are kept. Every name has one writer, the device in it, and a written file never changes. */
+/** Where files are kept. Every name has one writer, the device in it, and a written file never changes. Throws when it can't be reached at all, or says no. */
 export interface BlobStore {
 	list(prefix: string): Promise<string[]>;
-	/** 'unavailable' when the file isn't there or can't be read yet: never an error. */
+	/** 'unavailable' when the file isn't there or can't be read yet. */
 	get(name: string): Promise<Uint8Array | 'unavailable'>;
 	/** A reader sees the whole file or none of it. The same file put again changes nothing. */
 	put(name: string, bytes: Uint8Array): Promise<void>;
@@ -148,6 +149,8 @@ export interface SyncLog {
 	/** Makes a segment's name and bytes. Sealed once per seq: sealing again would give other bytes. */
 	seal(by: { device: string; seq: number }, version: Version, changes: Change[]): Promise<{ name: string; hash8: string; bytes: Uint8Array }>;
 	put(name: string, bytes: Uint8Array): Promise<void>;
+	/** Whether bytes are the file of this group that the name says, whole. Not whether this version can read it. */
+	check(name: FileName, bytes: Uint8Array): Promise<boolean>;
 	/** The segments there are under one device's id, whether they can be read or not. */
 	of(device: string): Promise<{ device: string; seq: number; hash8: string }[]>;
 	/** Every segment of devices other than `self` that `applied` doesn't know, by device and seq. A held one never holds up another. `schema`: the reader's. */
