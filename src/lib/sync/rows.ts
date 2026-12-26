@@ -10,7 +10,7 @@ import { canon, same } from './canon';
 import { EPOCH, later, parseHlc } from './hlc';
 import { cut, join, type Doc } from './doc';
 import { cellsOf, colIn, hasCell, inOneOrder, isFact, pkOf, q, rawOf, refOf, said, toCells, type ParentLink, type Table, type Tables } from './tables';
-import type { Cells, Hlc, SqlValue, SyncDb } from './types';
+import type { Cells, Hlc, News, Scope, SqlValue, SyncDb } from './types';
 
 export const INS = '_ins';
 export const DEL = '_del';
@@ -54,8 +54,10 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 	const pending = new Set<Row>();
 	/** Rows being settled: links can go round in a circle. */
 	const busy = new Set<Row>();
-	/** Rows whose place in the app's tables changed. */
-	const touched = new Set<Row>();
+	/** Rows whose place in the app's tables changed: which of their cells, and what the table held before. */
+	const touched = new Map<Row, { cells: Set<string>; was: Part | null }>();
+	/** `was`: as the table holds it now, just before a change to it. */
+	const touch = (r: Row, cells: Iterable<string>, was = r.live ? (physical(r)?.row ?? null) : null) => touched.set(r, { was, ...touched.get(r), cells: new Set([...(touched.get(r)?.cells ?? []), ...cells]) });
 
 	const table = (name: string) => tables.get(name)!;
 	const where = (t: Table) => [...t.spec.key.map((c) => `${q(c)} = ?`), ...(t.spec.account ? ['account_id = ?'] : [])].join(' AND ') || '1';
@@ -186,7 +188,7 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		const out: Part = {};
 		for (const [cell, value] of Object.entries(cells)) {
 			if (cell === r.t.folded?.cell) continue;
-			for (const col of r.t.cells.get(cell)!) out[col] = colIn(cell, col, value);
+			for (const col of r.t.cells.get(cell)!) out[col] = colIn(cell, col, value) ?? r.t.spec.starts?.[col] ?? null;
 			const link = r.t.parents.find((l) => l.cell === cell && l.onDelete === 'set null');
 			const id = link ? out[link.col] : null;
 			// A row may point at itself or at one that points back: the link is fine once both are here.
@@ -238,16 +240,19 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 	/** Changes a row the app's table has. */
 	function write(r: Row, cells: Cells) {
 		if (!Object.keys(cells).length) return;
+		touch(r, Object.keys(cells));
 		const cols = place(r, cells);
 		const names = Object.keys(cols);
 		if (names.length) db.run(`UPDATE ${q(r.t.name)} SET ${names.map((c) => `${q(c)} = ?`).join(', ')} WHERE ${where(r.t)}`, [...Object.values(cols), ...args(r)]);
 		const f = r.t.folded?.cell;
 		if (f && f in cells) placeFolded(r, cells[f]);
-		touched.add(r);
 	}
 
-	/** Has a row in the app's table hold these registers. `there`: what it holds. What can't be there waits. */
-	function hold(r: Row, registers: Cells, there: Cells) {
+	/**
+	 * Has a row in the app's table hold these registers. `there`: what it holds. What can't be there waits,
+	 * and with `judged` so does what the app has worked out something else for.
+	 */
+	function hold(r: Row, registers: Cells, there: Cells, judged = false) {
 		const differ = Object.fromEntries(Object.entries(registers).filter(([c, v]) => !same(v, there[c])));
 		for (const cell of [...r.shadow.keys()]) if (!(cell in differ)) dropShadow(r, cell);
 		// While nobody did anything on a day, its plan is this device's own to work out.
@@ -257,12 +262,19 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 					setShadow(r, c, differ[c]);
 					delete differ[c];
 				}
+		if (judged)
+			for (const c of Object.keys(differ))
+				if (c !== r.t.folded?.cell && !r.t.parents.some((l) => l.cell === c)) {
+					setShadow(r, c, differ[c]);
+					delete differ[c];
+				}
 		write(r, differ);
 	}
 
 	/** Puts a row into the app's table, then whatever waited for it. */
 	function enter(r: Row, now: Cells) {
-		const cols: Part = { ...(r.t.spec.derived ?? {}) };
+		touch(r, cellsOf(r.t, now));
+		const cols: Part = { ...r.t.spec.derived, ...r.t.spec.starts };
 		if (r.t.spec.account) cols.account_id = accountId;
 		for (const c of r.t.spec.ident ?? []) cols[c] = column(r, c);
 		r.t.spec.key.forEach((c, i) => (cols[c] = r.key[i]));
@@ -274,7 +286,6 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		r.live = true;
 		const f = r.t.folded?.cell;
 		if (f && now[f]) placeFolded(r, now[f]);
-		touched.add(r);
 		arrived(r);
 	}
 
@@ -282,6 +293,7 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 	function leave(r: Row, now: Cells) {
 		leaving.add(r.ref);
 		const was = inApp(r);
+		touch(r, cellsOf(r.t, was));
 		for (const { table: t, link, folded } of r.t.children) {
 			const [from, cols] = folded ? [t.folded!.name, [t.folded!.via]] : [t.name, t.spec.key];
 			for (const x of db.all(`SELECT DISTINCT ${cols.map(q).join(', ')} FROM ${q(from)} WHERE ${q(link.col)} = ?`, [r.key[0]])) {
@@ -294,7 +306,6 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		db.run(`DELETE FROM ${q(r.t.name)} WHERE ${where(r.t)}`, args(r));
 		leaving.delete(r.ref);
 		keep(r, now, idents, was);
-		touched.add(r);
 	}
 
 	/**
@@ -344,6 +355,8 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		busy.add(r);
 		const now = values(r);
 		const want = own(r, now) && parentsHere(r, now);
+		// Even where nothing changes in the table: what follows from the row may.
+		if (r.live && r.t.spec.existence === 'derived' && r.next.size) touch(r, [...r.next.keys()].filter((c) => hasCell(r.t, c)));
 		if (want && !r.live) enter(r, now);
 		else if (want && r.t.spec.existence === 'derived') hold(r, now, inApp(r));
 		else if (want) write(r, Object.fromEntries([...r.next].filter(([c]) => !c.startsWith(COLUMN))));
@@ -372,7 +385,24 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 		settleAll() {
 			for (const r of pending) settle(r);
 		},
-		touched: () => [...touched].map((r) => ({ table: r.t.name, key: r.key })),
+		/**
+		 * Puts the rows of one parent back to what people said about them: those the app has judged otherwise,
+		 * and those it took out.
+		 */
+		restate({ table: name, col, id, only }: Scope) {
+			const t = table(name);
+			const link = t.parents.find((l) => l.col === col)!;
+			const key = `json_array(${t.spec.key.map((c) => `t.${q(c)}`).join(', ')})`;
+			const pks = [
+				...db.all(`SELECT x.pk FROM (SELECT ${key} AS pk FROM ${q(name)} t WHERE t.${q(col)} = ?) x WHERE EXISTS (SELECT 1 FROM sync_shadow s WHERE s.tbl = ? AND s.pk = x.pk)`, [id, name]),
+				...db.all('SELECT DISTINCT pk FROM sync_wait WHERE ref = ? AND tbl = ?', [refOf(link.table, [id]), name])
+			];
+			for (const { pk } of pks) {
+				const r = get(t, JSON.parse(pk as string) as SqlValue[]);
+				if (only(identsOf(r))) settle(r);
+			}
+		},
+		touched: (): News[] => [...touched].map(([r, { cells, was }]) => ({ table: r.t.name, key: r.key, cells: [...cells], ident: identsOf(r), was })),
 		/** Gives a row the ident its change came with. */
 		identify(r: Row, ident: Record<string, SqlValue>) {
 			if (!r.live) for (const [c, v] of Object.entries(ident)) r.next.set(COLUMN + c, v);

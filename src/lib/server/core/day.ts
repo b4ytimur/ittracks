@@ -5,7 +5,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, occurrence, variant } from '../db/schema';
-import { ensureToday, pausesOf, recount, userToday } from '../today';
+import { ensureToday, pausesOf, recount, scheduleAt, settle, userToday } from '../today';
 import { insideRoutine, occurrenceOn, planOfToday, replanToday, windowFor } from '../backfill';
 import { occurrenceIdOf } from '../ids';
 import { ownedOccurrence } from '../owned';
@@ -13,7 +13,7 @@ import { dependsOnHistory, isRealDate } from '#lib/engine/backfill.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { pauseOn } from '#lib/engine/pause.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
-import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
+import { isFollow, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { ActionError, canSeeHabit, type Actor } from './actor';
 import { byName } from '../db/order';
@@ -110,7 +110,13 @@ export function occurrenceFor(actor: Actor, day: Day, opts: { extra?: boolean; v
 		const opened = !!db.select({ id: occurrence.id }).from(occurrence).where(and(eq(occurrence.habitId, h.id), eq(occurrence.date, today))).get();
 		if (!opts.extra && !isTracker(h) && !opened) throw new ActionError('not_due', `${h.name} isn't due today. To log it anyway, send extra: true (or add &extra=1 to a link).`);
 	} else {
-		const existing = db.select().from(occurrence).where(and(eq(occurrence.habitId, h.id), eq(occurrence.date, date))).get();
+		const onDay = () => db.select().from(occurrence).where(and(eq(occurrence.habitId, h.id), eq(occurrence.date, date))).get();
+		let existing = onDay();
+		// A habit that follows its routine takes its days from the routine's, which are counted up to now first.
+		if (!existing && isFollow(scheduleAt(h, date))) {
+			settle(actor.accountId, h.id, schedule, today);
+			existing = onDay();
+		}
 		if (existing) return existing;
 	}
 	const variantId = opts.variant ? variantOf(h.id, opts.variant) : null;

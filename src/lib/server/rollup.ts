@@ -6,7 +6,7 @@
 // and be due whenever it is. The stored results are derived data: syncParents writes them
 // again from the habits that were inside on each day. Moving a habit in or out applies from
 // that day on (habit.earlierParents keeps where it sat before), so past days keep their habits.
-import { and, eq, gte, inArray, like, lte, or } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, like, lte, or } from 'drizzle-orm';
 import { db } from './db';
 import { habit, occurrence, pause, slot, variant } from './db/schema';
 import { dueOn, isFollow, isGroup, rollupRuleOf, type Done, type ParentDue, type RollupRule, type Schedule } from '#lib/engine/schedule.ts';
@@ -178,6 +178,32 @@ function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[])
 		}
 	});
 	return flipped;
+}
+
+/**
+ * After a habit left (deleted, or moved elsewhere): a day of these routines that only it decided has nothing left to
+ * follow from. It stays as it came out, and from now on that is what was logged on the routine itself.
+ */
+export function keepRoutineDays(tx: Pick<typeof db, 'select' | 'update'>, routines: string[]) {
+	for (const id of routines) {
+		const kids = tx.select({ id: habit.id, parentId: habit.parentId, earlierParents: habit.earlierParents }).from(habit).all().filter((h) => parentsEver(h.parentId, h.earlierParents).includes(id));
+		const alone = tx
+			.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level, finishedAt: occurrence.finishedAt })
+			.from(occurrence)
+			.where(and(eq(occurrence.habitId, id), isNotNull(occurrence.rollup)))
+			.all()
+			.filter(({ date }) => {
+				const inside = kids.filter((k) => parentOn(k.parentId, k.earlierParents, date) === id).map((k) => k.id);
+				return !inside.length || !tx.select({ id: occurrence.id }).from(occurrence).where(and(inArray(occurrence.habitId, inside), eq(occurrence.date, date), eq(occurrence.extra, false))).get();
+			});
+		for (const { id: day, date: _, ...said } of alone) {
+			tx.update(occurrence).set({ rollup: null }).where(eq(occurrence.id, day)).run();
+			if (!acted(said.status)) continue;
+			// Opened first: only a change is on record as something a person did.
+			tx.update(occurrence).set({ status: 'due', level: null, finishedAt: null }).where(eq(occurrence.id, day)).run();
+			tx.update(occurrence).set(said).where(eq(occurrence.id, day)).run();
+		}
+	}
 }
 
 /**

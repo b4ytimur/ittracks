@@ -6,6 +6,7 @@ import { db } from './db';
 import { entry, habit, metric, occurrence, slot, task, type SlotGoals } from './db/schema';
 import { getUnits } from './settings';
 import { positionsFor } from './positions';
+import { worksOut } from './worked-out';
 import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { isTick } from '#lib/engine/groups.ts';
 import { meetsLevel, ownsLevel, placesAt, type PlaceLog } from '#lib/engine/levels.ts';
@@ -302,7 +303,7 @@ export function finishAs(occurrenceId: string, today: string): 'done' | 'due' | 
  * in it is done when it counts and missed when it falls short. `before` limits it to days
  * that are over.
  */
-export function rejudge(habitId: string, before: string) {
+export const rejudge = worksOut(function rejudge(habitId: string, before: string) {
 	const rows = db
 		.select({ id: occurrence.id, status: occurrence.status })
 		.from(occurrence)
@@ -313,7 +314,7 @@ export function rejudge(habitId: string, before: string) {
 	const toMissed = rows.filter((r) => r.status === 'done' && v.get(r.id) === 'short').map((r) => r.id);
 	if (toDone.length) db.update(occurrence).set({ status: 'done' }).where(inArray(occurrence.id, toDone)).run();
 	if (toMissed.length) db.update(occurrence).set({ status: 'missed', finishedAt: null }).where(inArray(occurrence.id, toMissed)).run();
-}
+});
 
 /** How much one tap of +1 adds: the Metric's own step, else a sensible one for its type. */
 export const plusStep = (m: { type: string; unit: string | null; step: number | null }, units: UnitTable) =>
@@ -618,6 +619,14 @@ export function followPlan(tx: Tx, variantIds: string[], which: Exclude<LogsFoll
 	return rows.map((o) => o.date).sort();
 }
 
+/** A Variant's plan as it is now, as a log keeps it: every Slot with its Task, sets and targets. */
+export function goalsNow(tx: Pick<Tx, 'select'>, variantId: string): Record<string, SlotGoals> {
+	const slots = tx.select().from(slot).where(eq(slot.variantId, variantId)).orderBy(asc(slot.sortOrder)).all();
+	return Object.fromEntries(
+		slots.map((s, i) => [s.id, { sortOrder: i, taskId: s.taskId, sets: s.sets, targets: s.targets, minTargets: s.minTargets, stretchTargets: s.stretchTargets, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel }])
+	);
+}
+
 /**
  * Before a Variant's Slots or targets change (Raise, an edit, a Slot added or taken away):
  * logs made against the old ones keep them, every Slot with its Task, sets and targets, so
@@ -626,12 +635,8 @@ export function followPlan(tx: Tx, variantIds: string[], which: Exclude<LogsFoll
  */
 export function keepGoals(tx: Tx, variantIds: string[]) {
 	for (const variantId of variantIds) {
-		const slots = tx.select().from(slot).where(eq(slot.variantId, variantId)).orderBy(asc(slot.sortOrder)).all();
-		const goals: Record<string, SlotGoals> = Object.fromEntries(
-			slots.map((s, i) => [s.id, { sortOrder: i, taskId: s.taskId, sets: s.sets, targets: s.targets, minTargets: s.minTargets, stretchTargets: s.stretchTargets, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel }])
-		);
 		tx.update(occurrence)
-			.set({ goals })
+			.set({ goals: goalsNow(tx, variantId) })
 			.where(and(eq(occurrence.variantId, variantId), isNull(occurrence.goals), inArray(occurrence.status, ['done', 'missed'])))
 			.run();
 	}

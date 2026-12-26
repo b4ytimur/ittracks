@@ -18,6 +18,7 @@ import { createOccurrence, history, pausesOf, pickForVariant, recount, reopen, s
 import { getSettings } from './settings';
 import { counts } from '#lib/engine/scoring.ts';
 import { occurrenceIdOf } from './ids';
+import { worksOut } from './worked-out';
 import { byName } from './db/order';
 
 type HabitRow = typeof habit.$inferSelect;
@@ -144,7 +145,7 @@ export function planOfToday(habitId: string, schedule: ScheduleForm, today: stri
  * planned again, but only if the schedule made it, nothing is logged in it yet, and the
  * plan really changed. A rotation started early by hand is left alone.
  */
-export function replanToday(accountId: string, habitId: string, schedule: ScheduleForm, today: string, before: string | null) {
+export const replanToday = worksOut(function replanToday(accountId: string, habitId: string, schedule: ScheduleForm, today: string, before: string | null) {
 	if (!before || !dependsOnHistory(schedule as Schedule, today)) return;
 	const occ = rowOn(habitId, today);
 	if (!occ || occ.status !== 'due' || occ.variantId !== before || entryCount(occ.id)) return;
@@ -152,7 +153,7 @@ export function replanToday(accountId: string, habitId: string, schedule: Schedu
 	if (after === before) return;
 	if (!after) db.delete(occurrence).where(eq(occurrence.id, occ.id)).run();
 	else db.update(occurrence).set({ variantId: after, picks: pickForVariant(accountId, after, occ) }).where(eq(occurrence.id, occ.id)).run();
-}
+});
 
 /**
  * Take a past day's log away: back to missed if the schedule had it due, otherwise the

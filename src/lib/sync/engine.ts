@@ -6,7 +6,7 @@ import { Invalid, merge } from './kernel';
 import { createRows, type Rows } from './rows';
 import { stamp } from './stamper';
 import type { Tables } from './tables';
-import { TUNING, type Capture, type Change, type Held, type Segment, type SqlValue, type SyncDb, type SyncLog, type SyncTuning } from './types';
+import { TUNING, type Capture, type Change, type Deriver, type Held, type News, type Segment, type SqlValue, type SyncDb, type SyncLog, type SyncTuning } from './types';
 
 /** Who this database is in its group. */
 interface Self {
@@ -42,8 +42,8 @@ export interface EngineParts {
 	schema: number;
 	/** The wall clock, in ms. */
 	clock: () => number;
-	/** Works out what follows from rows that changed (a day's status, a group's day), after each merge and in its transaction. */
-	derive?: (rows: { table: string; key: SqlValue[] }[]) => void;
+	/** Works out what follows from rows that changed here or came in (a day's status, a group's day). */
+	derive?: Deriver;
 	/** Ids for rows that have none of their own to share. */
 	newId?: () => string;
 	tuning?: SyncTuning;
@@ -55,10 +55,39 @@ export function createEngine(p: EngineParts) {
 	const makeRows = () => createRows(db, tables, p.accountId, p.newId ?? (() => crypto.randomUUID()));
 
 	/** Stamps what was recorded, inside an uncaptured transaction. */
-	function stampInto(rows: Rows, self: Self) {
+	function stampInto(rows: Rows, self: Self): Change[] {
 		const s = stamp({ db, tables, rows, clock: self.clock, device: self.device });
 		for (const c of s.changes) db.run('INSERT INTO sync_ready (rec) VALUES (?)', [JSON.stringify(c)]);
 		self.clock = s.clock;
+		return s.changes;
+	}
+
+	/** Stamps what a person did here. Returns it as news for the app to work with. */
+	function stampOwn(rows: Rows, self: Self): News[] {
+		const own = db
+			.all<{ tbl: string; pk: string; before: string | null }>('SELECT tbl, pk, before, min(n) FROM sync_log WHERE worked = 0 GROUP BY tbl, pk ORDER BY min(n)')
+			.filter((l) => tables.has(l.tbl));
+		if (own.length) capture.said(() => p.derive?.complete?.(own.map((l) => ({ table: l.tbl, key: JSON.parse(l.pk) as SqlValue[] }))));
+		const was = new Map(own.map((l) => [l.tbl + l.pk, l.before && (JSON.parse(l.before) as News['was'])]));
+		const cellsOfAll = (c: Change) => Object.keys(c.cells ?? Object.fromEntries(tables.get(c.table)!.cells));
+		return stampInto(rows, self).map((c) => ({ table: c.table, key: c.key, cells: cellsOfAll(c), ident: c.ident ?? {}, was: was.get(c.table + JSON.stringify(c.key)) || null }));
+	}
+
+	/**
+	 * Has the app work out what follows from this device's own changes and from those that came in. Both, so
+	 * that every device works the same rows out from the same data, whoever changed them.
+	 */
+	function workOut(rows: Rows, own: News[], self: Self) {
+		if (!p.derive) return;
+		const news = [...rows.touched(), ...own];
+		if (!news.length) return;
+		const scopes = p.derive.scope(news);
+		if (!scopes.length) return;
+		const again = makeRows();
+		for (const s of scopes) again.restate(s);
+		capture.workedOut(() => p.derive!.run(scopes));
+		// Nothing in it is news: this puts what people said on record beside it.
+		stampInto(makeRows(), self);
 	}
 
 	/** The next changes to go out together, up to what one segment holds. */
@@ -87,7 +116,8 @@ export function createEngine(p: EngineParts) {
 		await flush();
 		capture.uncaptured(() => {
 			const self = readSelf(db);
-			stampInto(makeRows(), self);
+			const rows = makeRows();
+			workOut(rows, stampOwn(rows, self), self);
 			saveSelf(db, self);
 		});
 		let sent = 0;
@@ -118,9 +148,9 @@ export function createEngine(p: EngineParts) {
 			db.run('PRAGMA defer_foreign_keys = ON');
 			const self = readSelf(db);
 			const rows = makeRows();
-			stampInto(rows, self);
+			const own = stampOwn(rows, self);
 			merge(tables, rows, s.changes, s.schema < schema);
-			p.derive?.(rows.touched());
+			workOut(rows, own, self);
 			markApplied(s.device, s.seq, s.hash8);
 			saveSelf(db, { ...self, clock: receive(self.clock, parseHlc(s.hlcTo)!, p.clock()) });
 		});

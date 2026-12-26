@@ -6,7 +6,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { openGroup } from './group';
-import { problems, registers, seen } from './look';
+import { problems, registers, restate, seen } from './look';
 import { ANY, withParents } from './any-row';
 import { act, anOp, speaksOf, type Hands, type Op } from './ops';
 import type { Replica } from './replica';
@@ -46,6 +46,8 @@ async function play(size: number, ops: Op[]) {
 		}
 		await group.rest();
 		devices.forEach(check);
+		// What the app made of the days is each device's own here; what people said is not.
+		devices.forEach(restate);
 		const [first, ...others] = devices;
 		const [all, screen] = [registers(first), seen(first)];
 		for (const r of others) {
@@ -63,6 +65,7 @@ async function play(size: number, ops: Op[]) {
 		const late = group.join();
 		await late.engine.pull();
 		expect(problems(late)).toEqual([]);
+		restate(late);
 		expect(seen(late)).toEqual(screen);
 		expect(registers(late)).toEqual(all);
 	} finally {

@@ -14,6 +14,8 @@ interface LogRow {
 	op: 'ins' | 'upd' | 'del';
 	before: string | null;
 	gone: string | null;
+	/** 1: the app worked it out. */
+	worked: number;
 	at: number;
 }
 /** One step in a row's history: what the app or the database did to it. */
@@ -25,6 +27,10 @@ interface Step {
 	gone: string | null;
 	/** The folded row that went with it. */
 	part?: Record<string, SqlValue>;
+	/** The app worked it out from the rest: nobody said it. */
+	worked: boolean;
+	/** The cells whose columns it wrote, also where that says the same thing as before (a day judged missed, opened again). */
+	wrote: string[];
 }
 /** A row's history over a batch, as the app's tables had it: `states[i]` is the row before `steps[i]`, and the last one is now. */
 interface History {
@@ -41,7 +47,7 @@ type Draft = Omit<Change, 'hlc'> & { n: number; at: number; row: Row };
  */
 export function stamp(p: { db: SyncDb; tables: Tables; rows: Rows; clock: ClockState; device: string }): { changes: Change[]; clock: ClockState } {
 	const { db, tables, rows } = p;
-	const log = db.all<LogRow>('SELECT n, tbl, pk, op, before, gone, at FROM sync_log ORDER BY n');
+	const log = db.all<LogRow>('SELECT n, tbl, pk, op, before, gone, worked, at FROM sync_log ORDER BY n');
 	if (!log.length) return { changes: [], clock: p.clock };
 
 	// By row; a folded row's changes belong to the row it is part of.
@@ -97,8 +103,10 @@ function historyOf(t: Table, now: Physical | null, log: LogRow[]): History {
 	const states = [at()];
 	let last = row;
 	for (let i = log.length - 1; i >= 0; i--) {
-		const { tbl, op, before, gone, n, at: when } = log[i];
+		const { tbl, op, before, gone, worked, n, at: when } = log[i];
 		const was = before === null ? null : (JSON.parse(before) as Record<string, SqlValue>);
+		const after = tbl === t.name ? row : null;
+		const wrote = was && after ? [...t.cells].filter(([, cols]) => cols.some((c) => was[c] !== after[c])).map(([c]) => c) : [];
 		if (tbl === t.name) row = was;
 		else {
 			const id = (JSON.parse(log[i].pk) as SqlValue[])[1];
@@ -109,7 +117,7 @@ function historyOf(t: Table, now: Physical | null, log: LogRow[]): History {
 		// Parts deleted with their row went in the same step as the row.
 		if (tbl !== t.name && gone === t.name) states[0] = at();
 		else {
-			steps.unshift({ n, at: when, op: tbl === t.name ? op : 'upd', gone, ...(tbl !== t.name && gone ? { part: was! } : {}) });
+			steps.unshift({ n, at: when, op: tbl === t.name ? op : 'upd', gone, worked: !!worked, wrote, ...(tbl !== t.name && gone ? { part: was! } : {}) });
 			states.unshift(at());
 		}
 	}
@@ -118,6 +126,8 @@ function historyOf(t: Table, now: Physical | null, log: LogRow[]): History {
 
 /** Whether a step took the row out because a row it belongs to went. It comes back with that one: nobody deleted it. */
 const wentAlong = (r: Row, s: Step) => !!s.gone && r.t.parents.some((l) => l.table === s.gone && l.onDelete === 'cascade');
+/** Whether a step took a worked-out row away as a person does: it is emptied by that, as it is there again as soon as it is looked at. */
+const empties = (r: Row, s: Step) => r.t.spec.existence === 'derived' && !s.worked && !wentAlong(r, s);
 
 /**
  * The registers behind each state: null where the row wasn't there. They are what the app's table had,
@@ -125,7 +135,8 @@ const wentAlong = (r: Row, s: Step) => !!s.gone && r.t.parents.some((l) => l.tab
  * - a link the database cleared, and folded rows it deleted, because the row they pointed at went: they
  *   stay in the register, and wait for that row;
  * - a row put back as it had left: what other devices changed on it meanwhile stands;
- * - a day worked out again: its plan is anyone's guess, and an empty day says nothing.
+ * - a day worked out again: its plan is anyone's guess, and an empty day says nothing;
+ * - anything the app worked out: a day judged missed, or taken away because nothing was due.
  */
 function registersOf(rows: Rows, r: Row, h: History): (Cells | null)[] {
 	const { t } = r;
@@ -157,17 +168,17 @@ function registersOf(rows: Rows, r: Row, h: History): (Cells | null)[] {
 		const [was, is] = [h.states[i], h.states[i + 1]];
 		const before = out[i];
 		if (was && !is) {
-			// A day taken out is a day emptied: it is there again as soon as it is looked at.
-			const cleared = derived && !wentAlong(r, step);
-			left = cleared ? { there: emptied(was), registers: emptied(before!) } : { there: was, registers: before! };
+			left = empties(r, step) ? { there: emptied(was), registers: emptied(before!) } : { there: was, registers: before! };
 			[over, held] = [new Map(), []];
-		} else if (!was && is && left) {
-			const { there, registers } = left;
-			const silent = (c: string) => same(is[c], there[c]) || (isFact(t, c) && (is[c] ?? null) === null);
+		} else if (!was && is && (left || step.worked)) {
+			const { there, registers } = left ?? { there: {}, registers: {} };
+			const silent = (c: string) => step.worked || same(is[c], there[c]) || (isFact(t, c) && (is[c] ?? null) === null);
 			const quiet = facts.every(silent);
-			for (const c of cells) if (isPlan(c) ? quiet : silent(c)) over.set(c, registers[c] ?? null);
+			for (const c of cells) if (isPlan(c) ? quiet && left : silent(c)) over.set(c, registers[c] ?? null);
+		} else if (was && is && step.worked) {
+			for (const c of cells) if (!same(was[c], is[c]) && !over.has(c)) over.set(c, was[c]);
 		} else if (was && is) {
-			const changed = cells.filter((c) => !same(was[c], is[c]));
+			const changed = cells.filter((c) => !same(was[c], is[c]) || step.wrote.includes(c));
 			const link = step.gone && !step.part ? t.parents.find((l) => l.col === step.gone && l.onDelete === 'set null') : undefined;
 			for (const c of changed) {
 				if (step.part) over.has(c) || held.push(Object.fromEntries(t.folded!.cols.map((x) => [x, step.part![x] ?? null])));
@@ -244,20 +255,25 @@ function draftRow(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () =
  */
 function draftDerived(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () => void } {
 	const { t } = r;
+	// What the app made of a day stands. One that was put in again is judged anew, from all that was said about it.
+	const judged = !t.doc && !h.states.slice(1).includes(null) && (h.states[0] !== null || (!r.clocks.size && !r.shadow.size));
 	const states = registersOf(rows, r, h);
 	const cells = cellsOf(t, ...states, rows.kept(r));
 	const emptied = (s: Cells): Cells => ({ ...s, ...Object.fromEntries(cells.filter((c) => isFact(t, c)).map((c) => [c, null])) });
 	const seq: Cells[] = [];
-	states.forEach((s, i) => seq.push(s ?? (i === 0 ? rows.kept(r) : wentAlong(r, h.steps[i - 1]) ? seq[i - 1] : emptied(seq[i - 1]))));
+	states.forEach((s, i) => seq.push(s ?? (i === 0 ? rows.kept(r) : empties(r, h.steps[i - 1]) ? emptied(seq[i - 1]) : seq[i - 1])));
 	const [was, now] = [seq[0], seq.at(-1)!];
 
 	const ident = Object.fromEntries((t.spec.ident ?? []).map((c) => [c, h.last![c]]));
 	const there = h.states.findLast((s) => s !== null)!;
 	// Nobody did anything to it, here or elsewhere.
-	if (!r.clocks.size && !said(t, was) && !said(t, now)) return { drafts: [], then: () => (r.live ? rows.hold(r, there, there) : rows.keep(r, now, ident, there)) };
+	if (!r.clocks.size && !said(t, was) && !said(t, now)) {
+		const none = { ...there, ...emptied({}) };
+		return { drafts: [], then: () => (r.live ? rows.hold(r, none, there, true) : rows.keep(r, now, ident, there)) };
+	}
 	const stepOf = new Map<string, Step>();
 	for (const c of cells) if (!same(was[c], now[c])) stepOf.set(c, h.steps[lastChange(seq, c, 0)]);
 	const fact = [...stepOf].reduce<Step | null>((m, [c, s]) => (isFact(t, c) && (!m || s.n > m.n) ? s : m), null);
 	if (fact) for (const c of cells) if (!isFact(t, c) && (stepOf.get(c)?.n ?? 0) < fact.n) stepOf.set(c, fact);
-	return { drafts: updates(r, stepOf, now, t.spec.ident && ident), then: () => (r.live ? rows.hold(r, now, there) : rows.keep(r, now, ident, there)) };
+	return { drafts: updates(r, stepOf, now, t.spec.ident && ident), then: () => (r.live ? rows.hold(r, now, there, judged) : rows.keep(r, now, ident, there)) };
 }

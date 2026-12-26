@@ -57,6 +57,7 @@ import { isTick } from '#lib/engine/groups.ts';
 import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
 import { occurrenceIdOf } from './ids';
+import { worksOut } from './worked-out';
 import { byName } from './db/order';
 import { startedEarlyOn } from './core/events';
 
@@ -359,7 +360,7 @@ function markExtras(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 }
 
 /** Habits that follow `parentId` now, or followed it on days they keep. */
-function followersOf(parentId: string) {
+export function followersOf(parentId: string) {
 	return db
 		.select({
 			id: habit.id,
@@ -476,7 +477,7 @@ export function unloggedDays(habitId: string, from: string, to: string, today: s
  * Auto-filled Slots of a log that have no Task picked yet get one (misses written before
  * picks were, a Slot added later). Returns the log's picks.
  */
-export function ensurePicks(occurrenceId: string): Record<string, string> | null {
+export const ensurePicks = worksOut(function ensurePicks(occurrenceId: string): Record<string, string> | null {
 	const o = db
 		.select({ id: occurrence.id, habitId: occurrence.habitId, date: occurrence.date, variantId: occurrence.variantId, picks: occurrence.picks, accountId: habit.accountId })
 		.from(occurrence)
@@ -498,20 +499,20 @@ export function ensurePicks(occurrenceId: string): Record<string, string> | null
 	if (Object.keys(picks).length !== Object.keys(o.picks ?? {}).length)
 		db.update(occurrence).set({ picks }).where(eq(occurrence.id, o.id)).run();
 	return picks;
-}
+});
 
 /**
  * Settle a habit's past days without creating today's Occurrence. A habit in a tree settles
  * with the whole tree, parents first, since the days of a habit that follows its parent come
  * from the parent's days.
  */
-export function settle(accountId: string, habitId: string, schedule: ScheduleForm, today: string) {
+export const settle = worksOut(function settle(accountId: string, habitId: string, schedule: ScheduleForm, today: string) {
 	if (isGroup(schedule)) return settleTree(accountId, today, false);
 	if (inTree(habitId)) settleTree(accountId, today, false);
 	// An archived habit isn't in the tree's walk: it settles on its own.
 	const h = settlingOf(habitId);
 	if (h && (!h.settledThrough || h.settledThrough < addDays(today, -1))) settlePast(h, schedule, today, pausesForHabit(accountId, habitId));
-}
+});
 
 /**
  * Does this habit sit inside another, or hold habits inside it, now or on days it keeps from
@@ -532,7 +533,7 @@ function inTree(habitId: string): boolean {
  * could have changed (see recountFrom), and settle. Misses with nothing logged and no note
  * in them are the counted ones; anything else stays.
  */
-export function recount(accountId: string, habitId: string, schedule: ScheduleForm, date: string, today: string) {
+export const recount = worksOut(function recount(accountId: string, habitId: string, schedule: ScheduleForm, date: string, today: string) {
 	if (isGroup(schedule)) return settleTree(accountId, today, false);
 	const h = settlingOf(habitId);
 	if (!h) return;
@@ -556,7 +557,7 @@ export function recount(accountId: string, habitId: string, schedule: ScheduleFo
 	if (inTree(habitId)) settleTree(accountId, today, false);
 	const now = settlingOf(habitId);
 	if (now && (!now.settledThrough || now.settledThrough < addDays(today, -1))) settlePast(now, schedule, today, pausesForHabit(accountId, habitId));
-}
+});
 
 /**
  * Once, after the partial-day rule came in: past days with something logged that were
@@ -564,7 +565,7 @@ export function recount(accountId: string, habitId: string, schedule: ScheduleFo
  * logged, for a habit with no Minimum) is done. Days already done are left as they were.
  * Returns how many days changed.
  */
-export function restorePartialDays(): number {
+export const restorePartialDays = worksOut(function restorePartialDays(): number {
 	const rows = db
 		.select({
 			id: occurrence.id,
@@ -593,7 +594,7 @@ export function restorePartialDays(): number {
 		if (r.schedule && carriesOver(r.schedule as Schedule, r.date))
 			recount(r.accountId, r.habitId, r.schedule as ScheduleForm, r.date, addDays(r.settledThrough!, 1));
 	return back.length;
-}
+});
 
 /**
  * A habit comes back from the archive: the days it spent there were not due, so counting
@@ -611,7 +612,7 @@ export function unarchived(habitId: string, today: string) {
  * days go, and the days are counted again with the pauses as they are now. Misses with
  * something logged or a note in them stay.
  */
-export function repaused(accountId: string, habitId: string | null, start: string, end: string, today: string) {
+export const repaused = worksOut(function repaused(accountId: string, habitId: string | null, start: string, end: string, today: string) {
 	// A habit that follows the paused one (or follows one that does) has no days while it is
 	// paused either. The paused habit is counted first, then those following it, level by level.
 	const all = db
@@ -640,11 +641,11 @@ export function repaused(accountId: string, habitId: string | null, start: strin
 		}
 		recount(accountId, r.id, r.schedule as ScheduleForm, start, today);
 	}
-}
+});
 
-/** Settle every build habit of an account, so pages that read the past (Stats, the chain) see every miss. */
-export function settleAll(accountId: string, today: string) {
-	settleTree(accountId, today, false);
+/** Settle every build habit of an account, so pages that read the past (Stats, the chain) see every miss. `withToday`: plan today as well, as opening it does. */
+export function settleAll(accountId: string, today: string, withToday = false) {
+	settleTree(accountId, today, withToday);
 }
 
 /** The account's build habits, each after the habit it sits in, so a routine settles before the habits that follow it. */
@@ -663,7 +664,7 @@ function treeOrder(accountId: string) {
  * and routine's days from them. With `withToday`, today's Occurrences are made first, so the
  * parents' today is counted too.
  */
-function settleTree(accountId: string, today: string, withToday: boolean) {
+const settleTree = worksOut(function settleTree(accountId: string, today: string, withToday: boolean) {
 	for (const r of treeOrder(accountId)) {
 		if (!r.schedule || isGroup(r.schedule as Schedule)) continue;
 		if (withToday) ensureOwnToday(accountId, r.id, r.schedule as ScheduleForm, today);
@@ -673,7 +674,7 @@ function settleTree(accountId: string, today: string, withToday: boolean) {
 		}
 	}
 	syncTree(accountId, today);
-}
+});
 
 /** How deep routines are being counted again from syncTree, so a change can't go round forever. */
 let rejudging = 0;
@@ -684,7 +685,7 @@ let rejudging = 0;
  * moves a plan that carries over, such as a waiting rotation: its later days are counted
  * again from that day, and so are the habits that follow it.
  */
-export function syncTree(accountId: string, today: string) {
+export const syncTree = worksOut(function syncTree(accountId: string, today: string) {
 	const flipped = syncParents(accountId, today, pausesOf(accountId));
 	if (!flipped.length || rejudging >= 3) return;
 	rejudging++;
@@ -699,7 +700,7 @@ export function syncTree(accountId: string, today: string) {
 	} finally {
 		rejudging--;
 	}
-}
+});
 
 /** A group's Occurrence today, as last written by syncParents: none on a paused day still open. */
 function groupToday(accountId: string, habitId: string, today: string) {
@@ -717,7 +718,7 @@ function groupToday(accountId: string, habitId: string, today: string) {
  * comes from the habits inside it: they are brought up to date, and the group's is returned.
  * So is a routine's, once the habits inside it have counted.
  */
-export function ensureToday(accountId: string, habitId: string, schedule: ScheduleForm, today: string) {
+export const ensureToday = worksOut(function ensureToday(accountId: string, habitId: string, schedule: ScheduleForm, today: string) {
 	if (isGroup(schedule)) {
 		settleTree(accountId, today, true);
 		return groupToday(accountId, habitId, today);
@@ -731,7 +732,7 @@ export function ensureToday(accountId: string, habitId: string, schedule: Schedu
 		.where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, today)))
 		.get();
 	return row && !emptyExtra(row) ? row : null;
-}
+});
 
 /** Habits whose today is being made, so a loop in old parent links can't recurse forever. */
 const ensuring = new Set<string>();

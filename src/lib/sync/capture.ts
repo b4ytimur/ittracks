@@ -8,7 +8,10 @@ import { BOOKKEEPING, q, type Table, type Tables } from './tables';
 export const NOW_SQL = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 
 const PREFIX = 'sync_on_';
-const ON = '(SELECT capture FROM sync_ctl) = 1';
+/** What sync_ctl.capture says: nothing is recorded, what a person does is, or what the app works out is. */
+const [OFF, SAID, WORKED] = [0, 1, 2];
+const MODE = '(SELECT capture FROM sync_ctl)';
+const ON = `${MODE} > ${OFF}`;
 
 /**
  * What the database itself is doing, seen from the row it does it to. A parent that is already gone
@@ -32,7 +35,7 @@ function triggersOf(w: Watched, now: string): string[] {
 	const pk = (row: 'OLD' | 'NEW') => `json_array(${w.key.map((c) => `${row}.${q(c)}`).join(', ')})`;
 	const before = `json_object(${w.cols.map((c) => `'${c}', OLD.${q(c)}`).join(', ')})`;
 	const log = (row: 'OLD' | 'NEW', op: string, was: string, gone: string) =>
-		`INSERT INTO sync_log (tbl, pk, op, before, gone, at) VALUES ('${w.name}', ${pk(row)}, '${op}', ${was}, ${gone}, ${now});`;
+		`INSERT INTO sync_log (tbl, pk, op, before, gone, worked, at) VALUES ('${w.name}', ${pk(row)}, '${op}', ${was}, ${gone}, ${MODE} = ${WORKED}, ${now});`;
 	const differs = (cols: string[]) => cols.map((c) => `OLD.${q(c)} IS NOT NEW.${q(c)}`).join(' OR ');
 	const deleted = when(w.parents.filter((p) => p.onDelete === 'cascade').map((p) => [`OLD.${q(p.col)} IS NOT NULL AND ${parentGone(p.table, p.col)}`, p.table]));
 	const cleared = when(w.parents.filter((p) => p.onDelete === 'set null').map((p) => [`NEW.${q(p.col)} IS NULL AND OLD.${q(p.col)} IS NOT NULL AND ${parentGone(p.table, p.col)}`, p.col]));
@@ -66,6 +69,16 @@ function watched(t: Table): Watched[] {
 }
 
 export function createCapture(db: SyncDb, tables: Tables, now = NOW_SQL): Capture {
+	const as = <T>(mode: number, fn: () => T): T =>
+		db.transaction(() => {
+			const was = db.all<{ capture: number }>('SELECT capture FROM sync_ctl')[0].capture;
+			if (was === mode) return fn();
+			db.run('UPDATE sync_ctl SET capture = ?', [mode]);
+			const out = fn();
+			// When fn throws, undoing the transaction puts this back too.
+			db.run('UPDATE sync_ctl SET capture = ?', [was]);
+			return out;
+		});
 	return {
 		install: () =>
 			db.transaction(() => {
@@ -73,14 +86,8 @@ export function createCapture(db: SyncDb, tables: Tables, now = NOW_SQL): Captur
 				for (const t of db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'trigger' AND substr(name, 1, ?) = ?", [PREFIX.length, PREFIX])) db.run(`DROP TRIGGER ${q(t.name)}`);
 				for (const t of tables.values()) for (const w of watched(t)) for (const sql of triggersOf(w, now)) db.run(sql);
 			}),
-		uncaptured: (fn) =>
-			db.transaction(() => {
-				const was = db.all<{ capture: number }>('SELECT capture FROM sync_ctl')[0].capture;
-				db.run('UPDATE sync_ctl SET capture = 0');
-				const out = fn();
-				// When fn throws, undoing the transaction puts this back too.
-				db.run('UPDATE sync_ctl SET capture = ?', [was]);
-				return out;
-			})
+		uncaptured: (fn) => as(OFF, fn),
+		workedOut: (fn) => as(WORKED, fn),
+		said: (fn) => as(SAID, fn)
 	};
 }

@@ -45,8 +45,43 @@ export interface Change {
 export interface Capture {
 	/** Makes the engine's tables and the triggers, replacing any triggers there were. Nothing is recorded until sync begins. */
 	install(): void;
-	/** Runs writes that are not the user's (merges, derived rows, migrations) without recording them, in one transaction. */
+	/** Runs writes that are not the user's (merges, migrations) without recording them, in one transaction. */
 	uncaptured<T>(fn: () => T): T;
+	/** Runs writes the app works out from the rest (a day judged missed), in one transaction. They are never sent, and what a person said stays on record beside them. */
+	workedOut<T>(fn: () => T): T;
+	/** Runs writes as the user's, in one transaction. */
+	said<T>(fn: () => T): T;
+}
+
+/** A row that changed, for the app to work out what follows from it. */
+export interface News {
+	table: string;
+	key: SqlValue[];
+	/** Its cells that changed. */
+	cells: string[];
+	/** Of a row each device works out itself: which one it is, also when it isn't there. */
+	ident: Record<string, SqlValue>;
+	/** The columns its table held before; null where it had no such row. */
+	was: Record<string, SqlValue> | null;
+}
+
+/** Rows of `table` that belong to one row of another: `col` points at `id`. */
+export interface Scope {
+	table: string;
+	col: string;
+	id: string;
+	/** Which of them, by their ident. */
+	only(ident: Record<string, SqlValue>): boolean;
+}
+
+/** What the app works out itself. Run inside the engine's transactions; the same data has to give the same result on every device. */
+export interface Deriver<S extends Scope = Scope> {
+	/** Rows that a person changed here, before they are sent: fills in what has to go with them. Its writes count as the person's. */
+	complete?(rows: Pick<News, 'table' | 'key'>[]): void;
+	/** What to work out again after this news. The rows in it are put back to what people said. */
+	scope(news: News[]): S[];
+	/** Works it out. */
+	run(scopes: S[]): void;
 }
 
 /** Where files are kept. Every name has one writer, the device in it, and a written file never changes. */

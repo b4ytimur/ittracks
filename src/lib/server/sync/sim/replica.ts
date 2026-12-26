@@ -9,7 +9,7 @@ import { begin, createEngine, type Engine } from '#lib/sync/engine.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
 import { MANIFEST } from '#lib/sync/manifest.ts';
 import { tablesOf } from '#lib/sync/tables.ts';
-import type { BlobStore, Change, SyncDb, SyncTuning } from '#lib/sync/types.ts';
+import type { BlobStore, Capture, Change, SyncDb, SyncTuning } from '#lib/sync/types.ts';
 import * as schema from '../../db/schema';
 import { occurrenceIdOf } from '../../ids';
 import { rekeyOccurrences } from '../../rekey';
@@ -59,6 +59,7 @@ export interface Replica {
 	sqlite: Database.Database;
 	db: SyncDb;
 	engine: Engine;
+	capture: Capture;
 	/** Every change stamped here, also one lost in a crash. */
 	said: Change[];
 	/** Turns this device's clock. */
@@ -111,6 +112,7 @@ export function openReplica(i: number, store: BlobStore, now = START, o: { schem
 		sqlite,
 		db,
 		engine: start(),
+		capture,
 		said,
 		setClock,
 		crashAt: (point) => (crash = point),
