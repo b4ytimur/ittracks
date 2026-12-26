@@ -31,6 +31,11 @@ export function addComputer(accountId: string, name: string): string {
 /** Its key is good for nothing from now on. */
 export const removeComputer = (id: string) => db.delete(deviceKey).where(eq(deviceKey.id, id)).run().changes > 0;
 
+/** Lets go of a device's id: the next key that writes under it has it. For a computer that signs in again, and so has a new key. */
+export function freeDevice(device: string) {
+	for (const { id, devices } of computers()) if (devices.includes(device)) db.update(deviceKey).set({ devices: devices.filter((d) => d !== device) }).where(eq(deviceKey.id, id)).run();
+}
+
 /** The computer that sent this request, by its key; null for any other key, and for one taken away. */
 export function computerFrom(request: Request, now = Date.now()): Computer | null {
 	const secret = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];

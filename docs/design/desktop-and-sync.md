@@ -596,6 +596,7 @@ Order: 0, 1, 1b, 1c, 2a, 2b, 3a, 3b, 4, 5a, 5b. H runs in parallel and must fini
 - `src/lib/server/sync/hub.ts` is the server's side in the app. `POST /api/sync/v1/enroll` takes the server's username and password and a name for the computer, starts the group from what the server has if there is none, puts a fresh snapshot there, and answers with a key and the group. After five wrong passwords whoever tries next waits, from a second up to 15 minutes.
 - A computer's key (`device_key`) is its own table, not a kind of API key: it opens the sync files and nothing else, and an API key doesn't open those. It writes under the ids it was the first to use, so a database that finds out it is a copy goes on with the same key under its new id, and there is no call for swapping keys.
 - `joinServer` (`groups.ts`) is the computer's side: sign in, keep the key, join. When any of it fails nothing has changed and no key is kept.
+- `leaveGroup` stops sending and taking, keeps all data and gives the key back. The database goes on recording what changes and when, so signing in at the same group again brings both sides together as if it had only been offline. `forgetGroup` ends that too, and the database can join another group or start one. Signing in again is also how a computer goes on after its key was taken away on the server.
 
 **Scope.**
 - `/api/sync/v1/*`, `HttpStore`, device keys, in-app enrolment, rotate and Remove, group creation at the hub, rate limit.
