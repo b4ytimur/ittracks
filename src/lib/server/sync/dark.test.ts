@@ -27,6 +27,6 @@ describe('the sync engine', () => {
 	it('knows neither Node, the database library nor the app', () => {
 		const engine = files.filter((f) => inside(f) && !f.includes('server') && !f.endsWith('.test.ts'));
 		expect(engine.length).toBeGreaterThan(5);
-		expect(engine.flatMap((f) => imports(f).filter((i) => !/^\.\/[a-z-]+$/.test(i)).map((i) => `${f}: ${i}`))).toEqual([]);
+		expect(engine.flatMap((f) => imports(f).filter((i) => !/^\.\/[a-z0-9-]+$/.test(i)).map((i) => `${f}: ${i}`))).toEqual([]);
 	});
 });
