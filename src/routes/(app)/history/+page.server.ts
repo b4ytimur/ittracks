@@ -39,6 +39,9 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	const from = addDays(today, -days);
 	// Days nobody logged show as missed here too.
 	settleAll(accountId, today);
+	// Private habits, while hidden: left out of what is read, so no search, figure or mood of theirs is found.
+	const locked = locals.privacy?.locked;
+	const seen = (h: { habitId: string }) => !locked?.has(h.habitId);
 
 	const occ = db
 		.select({
@@ -62,21 +65,24 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 		.leftJoin(variant, eq(occurrence.variantId, variant.id))
 		.where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter), ne(occurrence.status, 'due'), gte(occurrence.date, from)))
 		.orderBy(desc(occurrence.date))
-		.all();
+		.all()
+		.filter(seen);
 	// Today's habits still to do: not rows here, but today's count is of all that is due, as on Today.
 	const openToday = db
 		.select({ status: occurrence.status, extra: occurrence.extra, rollup: occurrence.rollup, scoring: habit.scoring, habitId: habit.id, areaId: habit.areaId })
 		.from(occurrence)
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
 		.where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter), eq(occurrence.status, 'due'), eq(occurrence.date, today)))
-		.all();
+		.all()
+		.filter(seen);
 	const slips = db
 		.select({ date: slip.date, count: slip.count, habit: habit.name, habitId: habit.id, areaId: habit.areaId, earlierAreas: habit.earlierAreas })
 		.from(slip)
 		.innerJoin(habit, eq(slip.habitId, habit.id))
 		.where(and(eq(habit.accountId, accountId), isNull(habit.deleteAfter), gte(slip.date, from)))
 		.orderBy(desc(slip.date))
-		.all();
+		.all()
+		.filter(seen);
 
 	// Only name the Variant when a habit has more than one.
 	const multi = new Set(
@@ -96,7 +102,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	// What was written, by day: the journal is this list with notes only.
 	const settings = getSettings(accountId);
 	const journalOn = !isHidden(getViews(accountId), 'journal');
-	const written = journalOn ? loadJournal(accountId, { from, to: today }, { today }) : [];
+	const written = journalOn ? loadJournal(accountId, { from, to: today }, { today, without: locked }) : [];
 	const notesOf = new Map(written.map((d) => [d.date, d]));
 
 	// One row per day, newest first.
@@ -148,7 +154,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	const lookBack =
 		notesOnly && !q && !mood
 			? onThisDay(today)
-					.map((x) => ({ ...x, day: loadJournal(accountId, { from: x.date, to: x.date }, { today })[0] ?? null, href: `?notes&days=${Math.max(days, daysBetween(x.date, today) + 1)}#d-${x.date}` }))
+					.map((x) => ({ ...x, day: loadJournal(accountId, { from: x.date, to: x.date }, { today, without: locked })[0] ?? null, href: `?notes&days=${Math.max(days, daysBetween(x.date, today) + 1)}#d-${x.date}` }))
 					.filter((x) => x.day)
 			: [];
 
@@ -212,7 +218,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 		),
 		openToday
 	};
-});
+}, { asIs: () => ['q'] });
 
 type Metric = { id: string; taskId: string; name: string; type: string; unit: string | null; times: boolean; choices: ChoiceOption[] | null };
 

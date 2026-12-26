@@ -19,7 +19,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { lockable, lockActions } from '#lib/server/withhold.ts';
 
 export const load: PageServerLoad = lockable(({ locals, cookies }) => ({
-	identities: identityVotes(locals.account!.id, userToday(locals.account!.id, cookies.get('tz'))),
+	identities: identityVotes(locals.account!.id, userToday(locals.account!.id, cookies.get('tz')), locals.privacy?.locked),
 	/** Every habit that isn't archived, for + Habit under a sentence. */
 	habits: listHabits(locals.account!.id).map((h) => ({ id: h.id, name: h.name }))
 }));

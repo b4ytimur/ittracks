@@ -35,14 +35,17 @@ export function poolTaskIds(accountId: string, habit: HabitForm): string[] {
 export interface ShareOptions extends ShareDetails {
 	/** Leave out the Library Tasks that auto-filled Slots pick from (default: included). */
 	noPool?: boolean;
+	/** The habits and Tasks whoever asks may see: a private one inside, or one a cue points at, is left out as if it weren't there. */
+	seen?: (habitId: string) => boolean;
+	seenTask?: (taskId: string) => boolean;
 }
 
 /**
  * The habits inside one, at any depth, each before the habits inside it. Archived habits stay
- * out, and so does what sits inside them.
+ * out, and so does what sits inside them; `seen` leaves out others the same way.
  */
-export function insideHabits(accountId: string, id: string): InsideHabit[] {
-	const active = listHabits(accountId).filter((h) => h.direction === 'build');
+export function insideHabits(accountId: string, id: string, seen: (habitId: string) => boolean = () => true): InsideHabit[] {
+	const active = listHabits(accountId).filter((h) => h.direction === 'build' && (h.id === id || seen(h.id)));
 	const below = descendants(active, id);
 	return flatten(active.filter((h) => below.has(h.id))).flatMap(({ node }) => {
 		const form = node.parentId ? getHabitForm(accountId, node.id) : null;
@@ -54,17 +57,17 @@ export function insideHabits(accountId: string, id: string): InsideHabit[] {
  * The habit to share and the habits inside it, or null when it isn't the account's or has
  * nothing to give (a group with no habits inside: its days come from them).
  */
-function shareTree(accountId: string, habitId: string): { habit: HabitForm; inside: InsideHabit[] } | null {
+function shareTree(accountId: string, habitId: string, seen?: (habitId: string) => boolean): { habit: HabitForm; inside: InsideHabit[] } | null {
 	const habit = getHabitForm(accountId, habitId);
 	if (!habit) return null;
-	const inside = insideHabits(accountId, habitId);
+	const inside = insideHabits(accountId, habitId, seen);
 	if (isGroup(habit.schedule) && !inside.length) return null;
 	return { habit, inside };
 }
 
 /** The template file for a habit and the habits inside it, or null (see shareTree). */
 export function shareFile(accountId: string, habitId: string, opts: ShareOptions = {}): TemplateFile | null {
-	const tree = shareTree(accountId, habitId);
+	const tree = shareTree(accountId, habitId, opts.seen);
 	if (!tree) return null;
 	const { habit, inside } = tree;
 	// One that follows its routine travels with the routine's days as its own: the routine stays here.
@@ -77,7 +80,7 @@ export function shareFile(accountId: string, habitId: string, opts: ShareOptions
 	const tasks = new Map<string, TaskForm>();
 	// A Task travels with the Library Tasks inside it.
 	const add = (id: string) => {
-		if (tasks.has(id)) return;
+		if (tasks.has(id) || (opts.seenTask && !opts.seenTask(id))) return;
 		const t = getTaskForm(accountId, id);
 		if (!t) return;
 		tasks.set(id, t);
@@ -90,7 +93,7 @@ export function shareFile(accountId: string, habitId: string, opts: ShareOptions
 		habit,
 		tasks,
 		{
-			habits: new Map(listHabits(accountId).map((h) => [h.id, h.name])),
+			habits: new Map(listHabits(accountId).filter((h) => !opts.seen || opts.seen(h.id)).map((h) => [h.id, h.name])),
 			identities: new Map(listIdentities(accountId).map((i) => [i.id, i.statement])),
 			areas: new Map(listAreas(accountId).map((a) => [a.id, a.name]))
 		},
@@ -113,7 +116,7 @@ export function shareField(f: FormData): unknown {
  * The file the Share page asks for, to download or to keep in your Gallery: its form read and
  * checked on the server as on the page, and the file checked to import again.
  */
-export function sharedFile(accountId: string, habitId: string, raw: unknown): { file: TemplateFile; form: ShareForm } | { status: 400 | 404 | 500; error: string } {
+export function sharedFile(accountId: string, habitId: string, raw: unknown, who: Pick<ShareOptions, 'seen' | 'seenTask'> = {}): { file: TemplateFile; form: ShareForm } | { status: 400 | 404 | 500; error: string } {
 	const sc = shareContext(accountId, habitId);
 	if (!sc) return { status: 404, error: 'Not found' };
 	const parsed = shareForm.safeParse(raw);
@@ -121,7 +124,7 @@ export function sharedFile(accountId: string, habitId: string, raw: unknown): { 
 	const form = normalize(shareRules, parsed.data, sc.ctx).form;
 	const block = checkShare(form, sc.ctx).find((i) => i.severity === 'block');
 	if (block) return { status: 400, error: block.reason };
-	const file = shareFile(accountId, habitId, shareDetails(form, sc.ctx));
+	const file = shareFile(accountId, habitId, { ...shareDetails(form, sc.ctx), ...who });
 	// What goes out must import again.
 	if (!file || !templateFile.safeParse(file).success) return { status: 500, error: 'Could not build the template.' };
 	return { file, form };

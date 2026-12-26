@@ -13,7 +13,7 @@ import { getStats, loadDataset } from '../stats';
 import { emptyExtra, ensureToday, loadPrep, nextEarly, pausesOf, raiseFor, scheduleAt, settleAll, unloggedDays, userToday } from '../today';
 import { placedByPeriod } from '#lib/engine/unlogged.ts';
 import { pauseOn } from '#lib/engine/pause.ts';
-import { prepare, describeLog, insteadOf, type Dataset, type Prepared } from '#lib/stats/engine.ts';
+import { prepare, describeLog, insteadOf, type Prepared } from '#lib/stats/engine.ts';
 import { insteadLine } from '#lib/log/places.ts';
 import { describeSchedule, groupRuleText } from '#lib/describe.ts';
 import { progressText } from '#lib/engine/progress.ts';
@@ -25,7 +25,8 @@ import { excerpt } from '#lib/markdown.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
 import { isGroup, isPhases, phaseSpans, rollupRuleOf, variantsIn, type Phases, type Schedule } from '#lib/engine/schedule.ts';
 import { accessOf, ActionError, canSeeHabit, requireScope, type Actor } from './actor';
-import { hiddenTasks } from './private';
+import { limitDataset } from './limit';
+import { measureUnseen, unseenBy } from './private';
 import { dayOf, findHabit, visibleHabits } from './day';
 import { listEvents } from './events';
 import { activeOptions, optionName, scoresOn } from '#lib/options.ts';
@@ -43,26 +44,6 @@ export function preparedFor(actor: Actor): Prepared {
 	settleAll(actor.accountId, userToday(actor.accountId, actor.tz));
 	const ds = loadDataset(actor.accountId, actor.tz);
 	return prepare(limitDataset(actor, ds));
-}
-
-export function limitDataset(actor: Actor, ds: Dataset): Dataset {
-	const notes = actor.scopes.has('notes');
-	const text = new Set(ds.metrics.filter((m) => m.type === 'text').map((m) => m.id));
-	const habits = ds.habits.filter((h) => canSeeHabit(actor, h.id));
-	const ok = new Set(habits.map((h) => h.id));
-	const occs = ds.occurrences.filter((o) => ok.has(o.habitId));
-	const occOk = new Set(occs.map((o) => o.id));
-	return {
-		...ds,
-		habits,
-		variants: ds.variants.filter((v) => ok.has(v.habitId)),
-		occurrences: occs,
-		entries: ds.entries
-			.filter((e) => occOk.has(e.occurrenceId))
-			.map((e) => (notes ? e : { ...e, values: Object.fromEntries(Object.entries(e.values).filter(([k]) => !text.has(k))) })),
-		slips: ds.slips.filter((s) => ok.has(s.habitId)),
-		cravings: ds.cravings.filter((c) => ok.has(c.habitId))
-	};
 }
 
 /** A range of days: `from`/`to` (YYYY-MM-DD), or the last `days` days, ending today. */
@@ -134,7 +115,8 @@ export function describe(actor: Actor, opts: DescribeOptions = { archived: true 
 	// A key limited to some habits sees only the Tasks those habits use, and what is inside them;
 	// one without private access, every Task but those only private habits use.
 	const used = insideOf(slotRows, allParts);
-	const kept = hiddenTasks(actor);
+	const unseen = unseenBy(actor);
+	const kept = unseen.tasks;
 	const visible = actor.habitIds ? allTasks.filter((t) => used.has(t.id) || (t.parentTaskId && used.has(t.parentTaskId))) : allTasks.filter((t) => !kept.has(t.id));
 	// Without archived: an archived Task stays only while a listed habit uses it (or a Task it uses holds it).
 	const usedByShown = opts.archived ? used : insideOf(slotRows.filter((x) => shown.some((h) => variants.some((v) => v.id === x.variantId && v.habitId === h.id))), allParts);
@@ -144,7 +126,7 @@ export function describe(actor: Actor, opts: DescribeOptions = { archived: true 
 	const tags = taskIds.length
 		? db.select({ taskId: taskTag.taskId, name: tag.name, level: taskTag.level }).from(taskTag).innerJoin(tag, eq(taskTag.tagId, tag.id)).where(inArray(taskTag.taskId, taskIds)).all()
 		: [];
-	const areas = db.select({ id: area.id, name: area.name }).from(area).where(eq(area.accountId, actor.accountId)).all();
+	const areas = db.select({ id: area.id, name: area.name }).from(area).where(eq(area.accountId, actor.accountId)).all().filter((a) => !unseen.areas.has(a.id));
 	const areaName = new Map(areas.map((a) => [a.id, a.name]));
 	const taskName = new Map(allTasks.map((t) => [t.id, t.name]));
 	const counts = ids.length
@@ -295,7 +277,7 @@ export function describe(actor: Actor, opts: DescribeOptions = { archived: true 
 				}))
 		})),
 		areas: areas.map((a) => a.name),
-		customMeasures: getStats(actor.accountId).measures.map((m) => ({ id: perLogOf(m), name: m.name, formula: m.formula, unit: m.unit }))
+		customMeasures: getStats(actor.accountId).measures.filter((m) => !measureUnseen(unseen, m)).map((m) => ({ id: perLogOf(m), name: m.name, formula: m.formula, unit: m.unit }))
 	};
 }
 

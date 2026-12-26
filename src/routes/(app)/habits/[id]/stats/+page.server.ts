@@ -10,7 +10,7 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies }) => {
 	const accountId = locals.account!.id;
 	const owned = ownedHabit(accountId, params.id);
 	if (!owned) error(404, 'Habit not found');
-	const { P, today } = statsContext(accountId, cookies.get('tz'));
+	const { P, today } = statsContext(accountId, cookies.get('tz'), locals.privacy?.locked);
 	const h = P.habits.get(owned.id)!;
 	const s = getStats(accountId);
 	const custom = s.habitCards[h.id];

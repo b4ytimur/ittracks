@@ -5,23 +5,29 @@
 // - A habit's own pages (its page, Stats, chain, share, log, quick log) and a Task only they use go to /private, which
 //   asks for the passcode and comes back.
 // - Anything else about one of them is left out of what is sent: an object that names it (habitId, taskId, habit, id),
-//   an id of it in a list, an entry keyed by its id. Today keeps a row for each, in whichever list it stands
+//   an id of it in a list, an entry keyed by its id. So are the Areas and identities only they have. Today keeps a row for each, in whichever list it stands
 //   (lockedRow, lockedBreakRow), with the scramble in place of its name, its time, and its one-press log.
-// - Any name still left in a sentence (a note, a band message, an insight) becomes its scramble.
+// - Any name still left in a sentence (a note, a band message, an insight) becomes its scramble. The app's own words (a
+//   Gallery template) and what was just typed (a search) stay as they are, or the scramble would tell what it stands for.
 //
 // With nothing locked, all of this does nothing at all.
 import { error, isActionFailure, json, redirect, type RequestEvent, type ServerLoadEvent } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from './db';
-import { habit, task } from './db/schema';
-import { hiddenTasks } from './core/private';
+import { habit, identity, task } from './db/schema';
+import { measureUnseen, unseenBy } from './core/private';
 import { appActor } from './core/actor';
 import { scrambleOf } from '#lib/private/scramble.ts';
 import type { BreakItem, TodayItem, loadToday } from './today';
 
-/** What is kept from one page: the locked habits and the Tasks only they use, by id, and their names' scrambles. */
+/** What is kept from one page: the locked habits and the Tasks, Areas and identities only they have, by id, and the names' scrambles. */
 export interface Plan {
+	/** The locked habits, and the Tasks only they use. */
 	ids: ReadonlySet<string>;
+	/** The Areas and identities only they have: their rows go, while a view or a card that is kept to one keeps its id, which says nothing. */
+	rows: ReadonlySet<string>;
+	/** Field names only those Tasks have: a measure whose formula names one goes too. */
+	fields: ReadonlySet<string>;
 	/** Locked rows a page keeps on purpose (Today's), marked `locked: true`. */
 	keep: ReadonlySet<string>;
 	names: [RegExp, string, string][];
@@ -38,10 +44,14 @@ export function planOf(locals: App.Locals): Plan | null {
 	if (PLANS.has(privacy)) return PLANS.get(privacy)!;
 	const accountId = locals.account.id;
 	const habits = [...privacy.locked];
-	const tasks = [...hiddenTasks({ ...appActor(accountId), hidden: privacy.locked })];
+	const unseen = unseenBy({ ...appActor(accountId), hidden: privacy.locked });
+	const tasks = [...unseen.tasks];
+	const identities = [...unseen.identities];
 	const named = [
 		...db.select({ id: habit.id, name: habit.name }).from(habit).where(and(eq(habit.accountId, accountId), inArray(habit.id, habits))).all(),
-		...(tasks.length ? db.select({ id: task.id, name: task.name }).from(task).where(and(eq(task.accountId, accountId), inArray(task.id, tasks))).all() : [])
+		...(tasks.length ? db.select({ id: task.id, name: task.name }).from(task).where(and(eq(task.accountId, accountId), inArray(task.id, tasks))).all() : []),
+		// A view that filters by one keeps its sentence.
+		...(identities.length ? db.select({ id: identity.id, name: identity.statement }).from(identity).where(and(eq(identity.accountId, accountId), inArray(identity.id, identities))).all() : [])
 	];
 	const names = named
 		.filter((n) => n.name.trim().length > 0)
@@ -51,7 +61,7 @@ export function planOf(locals: App.Locals): Plan | null {
 			const name = n.name.trim();
 			return [new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, name.length > 4 ? 'giu' : 'gu'), name, scrambleOf(n.id)];
 		});
-	const plan: Plan = { ids: new Set([...habits, ...tasks]), keep: new Set(), names };
+	const plan: Plan = { ids: new Set([...habits, ...tasks]), rows: new Set([...unseen.areas, ...identities]), fields: unseen.fields, keep: new Set(), names };
 	PLANS.set(privacy, plan);
 	return plan;
 }
@@ -64,6 +74,44 @@ export function scrub(plan: Plan, text: string): string {
 	return out;
 }
 
+/** What a page sent back, with an identity it only knew by its scramble named by its id again, as a view an assistant made keeps it. */
+export function namedAgain<T>(plan: Plan, sent: T): T {
+	const ids = new Map([...plan.rows].map((id) => [scrambleOf(id), id]));
+	const walk = (v: unknown): unknown =>
+		Array.isArray(v) ? v.map(walk) : isPlain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'identity' && typeof x === 'string' ? (ids.get(x) ?? x) : walk(x)])) : v;
+	return walk(sent) as T;
+}
+
+/** Whether a text or a file names a locked habit or Task, as a template kept from one does. */
+export const names = (plan: Plan | null, what: unknown) => {
+	if (!plan) return false;
+	const text = JSON.stringify(what);
+	// The patterns are global ones (scrub replaces every match), so each starts from the beginning.
+	return plan.names.some(([re]) => text.search(re) >= 0);
+};
+
+/** For a template file: private habits inside the one shared, and the Tasks only they use, stay out while they are hidden. */
+export const seenOf = (locals: App.Locals) => {
+	const seen = (id: string) => !planOf(locals)?.ids.has(id);
+	return { seen, seenTask: seen };
+};
+
+/** A list of ids a page sent back whole, with the locked ones it never got put back in: each after what stood before it. */
+export function keepWithheld(locals: App.Locals, was: readonly string[], sent: string[]): string[] {
+	const plan = planOf(locals);
+	if (!plan) return sent;
+	const out = [...sent];
+	was.forEach((id, i) => {
+		if (!plan.ids.has(id) || out.includes(id)) return;
+		const before = was.slice(0, i).findLast((x) => out.includes(x));
+		out.splice(before === undefined ? 0 : out.indexOf(before) + 1, 0, id);
+	});
+	return out;
+}
+
+/** Settings of a habit that point at another one (its Instead): they stay, with the id alone. */
+const POINTERS: ReadonlySet<string> = new Set(['ifThen']);
+
 const isPlain = (v: unknown): v is Record<string, unknown> => {
 	if (!v || typeof v !== 'object') return false;
 	const p = Object.getPrototypeOf(v);
@@ -74,9 +122,9 @@ const isPlain = (v: unknown): v is Record<string, unknown> => {
 function about(plan: Plan, o: Record<string, unknown>) {
 	for (const k of ['habitId', 'taskId', 'habit', 'task', 'id'] as const) {
 		const v = o[k];
-		if (typeof v === 'string' && plan.ids.has(v)) return v;
+		if (typeof v === 'string' && (plan.ids.has(v) || (k === 'id' && plan.rows.has(v)))) return v;
 	}
-	return null;
+	return typeof o.formula === 'string' && measureUnseen(plan, { formula: o.formula }) ? 'measure' : null;
 }
 
 /** Whether a page may keep this: a locked row it asked for (Today), marked as one. */
@@ -120,7 +168,7 @@ export function withhold<T>(plan: Plan | null, data: T): T {
 			for (const [k, x] of Object.entries(v)) {
 				if (plan.ids.has(k)) continue;
 				if (isPlain(x)) {
-					const id = about(plan, x);
+					const id = POINTERS.has(k) ? null : about(plan, x);
 					if (id && !kept(plan, x, id)) continue;
 					out[k] = walk(x, inKept || id !== null);
 					continue;
@@ -161,13 +209,24 @@ function gateParams(e: Event) {
 }
 
 /** A load whose answer is withheld while private habits are locked, and whose page asks for the passcode if it is about one. */
-export function lockable<E extends Event = LoadEvent, R = unknown>(load: (e: E) => R, opts: { keep?: (e: E) => ReadonlySet<string> } = {}): (e: E) => R {
+export function lockable<E extends Event = LoadEvent, R = unknown>(
+	load: (e: E) => R,
+	opts: {
+		keep?: (e: E) => ReadonlySet<string>;
+		/** The answer's parts with no words of the account's own in them (a ready-made template, the words just searched for): their text stays as it is. */
+		asIs?: (data: Awaited<R>) => string[];
+	} = {}
+): (e: E) => R {
 	return ((e: E) => {
 		gateParams(e);
 		const done = (data: unknown) => {
 			const plan = planOf(e.locals);
 			if (!plan) return data;
-			return withhold(opts.keep ? { ...plan, keep: opts.keep(e) } : plan, data);
+			const mine = opts.keep ? { ...plan, keep: opts.keep(e) } : plan;
+			const asIs = opts.asIs && isPlain(data) ? opts.asIs(data as Awaited<R>) : [];
+			const out = withhold(mine, data);
+			for (const k of asIs) (out as Record<string, unknown>)[k] = withhold({ ...mine, names: [] }, (data as Record<string, unknown>)[k]);
+			return out;
 		};
 		const r = load(e);
 		return r instanceof Promise ? r.then(done) : done(r);

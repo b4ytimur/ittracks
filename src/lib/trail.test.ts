@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { KEEP, arrive, name, place, readTrail, towards, type Trail, type Way } from './trail';
+import { KEEP, UNNAMED, arrive, hushed, name, place, readTrail, towards, type Trail, type Way } from './trail';
 
 // Walk a trail through pages: each is [href, title, way], at the next history entry unless the way says otherwise.
 function walk(pages: [string, string, Way?][], start = 100): Trail {
@@ -97,6 +97,21 @@ describe('arrive', () => {
 		const t = walk(pages, 0);
 		expect(Object.keys(t.steps).length).toBeLessThanOrEqual(KEEP + 1);
 		expect(t.first).toBe(t.at - KEEP);
+	});
+});
+
+describe('hushed: a page named while private habits showed', () => {
+	const t = name(name({ at: 1, first: 0, steps: { 0: { href: '/habits/a', title: '' }, 1: { href: '/', title: '' } } }, 0, '/habits/a', 'Quit smoking', true), 1, '/', 'Today');
+
+	it('goes by its name on the page, and is kept without it', () => {
+		expect(t.steps[0].title).toBe('Quit smoking');
+		expect(JSON.stringify(hushed(t))).not.toContain('smoking');
+		expect(towards(hushed(t), -1)?.title).toBe(UNNAMED);
+		expect(hushed(t).steps[1].title).toBe('Today');
+	});
+
+	it('named again once they hide, it is kept as it is', () => {
+		expect(hushed(name(t, 0, '/habits/a', 'Habits')).steps[0]).toEqual({ href: '/habits/a', title: 'Habits' });
 	});
 });
 

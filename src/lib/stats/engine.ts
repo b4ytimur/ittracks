@@ -168,6 +168,8 @@ export interface Dataset {
 	cravings: DsCraving[];
 	/** Tasks inside Tasks. */
 	parts?: DsPart[];
+	/** Identities only habits left out of this have: no filter offers them. */
+	identitiesLeftOut?: ReadonlySet<string>;
 }
 
 /**

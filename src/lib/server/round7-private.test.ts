@@ -1,0 +1,237 @@
+// The swarm round 7 bugs of private habits: while they are hidden behind the passcode, no page's data holds a name, a
+// word, a number or an identity of theirs, in any shape; nothing saved from such a page loses their part of it; and a key
+// without private access neither reads nor changes them through something it may see.
+import { beforeAll, describe, expect, it } from 'vitest';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { and, eq } from 'drizzle-orm';
+import { db } from './db';
+import { authSession, habit, occurrence, task } from './db/schema';
+import { createAccount, sessionIdOf } from './auth';
+import { getStats } from './stats';
+import { getViews, saveSettings } from './settings';
+import { listIdentities } from './repo/identities';
+import { changeViews } from './views';
+import { identityNames, type ViewSettings } from '#lib/views.ts';
+import { listCollections } from './repo/collections';
+import { userToday } from './today';
+import { addDays } from '#lib/engine/dates.ts';
+import { appActor, type Actor } from './core/actor';
+import { runAction } from './core/actions';
+import { actorForKey, createKey } from './core/tokens';
+import { makePasscode, privacyOf } from './private-lock';
+import { keepWithheld, names, planOf, withhold } from './withhold';
+import { shareFile } from './share';
+
+let me: string;
+let app: Actor;
+let ai: Actor;
+let token: string;
+let today: string;
+const day = (n: number) => addDays(today, n);
+type Row = Record<string, unknown>;
+const run = (a: Actor, name: string, input: unknown = {}) => runAction(a, name, input) as Row;
+const idOf = (name: string) => db.select({ id: habit.id }).from(habit).where(and(eq(habit.accountId, me), eq(habit.name, name))).get()!.id;
+const taskOf = (name: string) => db.select({ id: task.id }).from(task).where(and(eq(task.accountId, me), eq(task.name, name))).get()!.id;
+const locals = () => ({ account: { id: me, username: 'round7-private' }, privacy: privacyOf(me, token, undefined) }) as unknown as App.Locals;
+
+/** Words and numbers only the private habits have. */
+const SECRET = ['Quit smoking', 'Therapy homework', 'Evening pills', 'Zoloft 50', 'Zoloft 100', 'Distress', '8.274', 'On the porch', 'I am a non-smoker', 'Recovery circle', 'I drink a glass of water'];
+const leaks = (v: unknown) => SECRET.filter((w) => JSON.stringify(v, (_, x) => (x instanceof Map ? [...x] : x instanceof Set ? [...x] : x)).includes(w));
+
+const LOADS = import.meta.glob('../../routes/**/+page.server.ts');
+const ENDPOINTS = import.meta.glob('../../routes/**/+server.ts');
+
+/** Load one of the app's pages as the browser would, private habits hidden. */
+async function page(route: string, path: string, params: Row = {}) {
+	const { load } = (await LOADS[`../../routes/(app)/${route}+page.server.ts`]()) as { load: (e: unknown) => unknown };
+	const e = { locals: locals(), params, url: new URL(path, 'http://x'), cookies: { get: () => undefined, set() {}, delete() {} }, request: new Request('http://x/'), depends() {}, untrack: (f: () => unknown) => f(), parent: async () => ({}), setHeaders() {} };
+	return load(e);
+}
+/** Post JSON to one of its endpoints. */
+async function post(route: string, body: unknown, params: Row = {}, method: 'POST' | 'PATCH' = 'POST') {
+	const mod = (await ENDPOINTS[`../../routes/${route}+server.ts`]()) as Record<string, (e: unknown) => Promise<Response>>;
+	return mod[method]({ locals: locals(), params, url: new URL('http://x/'), cookies: { get: () => undefined }, request: new Request('http://x/', { method: 'POST', body: JSON.stringify(body) }) });
+}
+
+beforeAll(async () => {
+	migrate(db, { migrationsFolder: './drizzle' });
+	me = await createAccount('round7-private', 'correct horse battery');
+	saveSettings(me, { timeZone: 'UTC', dayStart: '00:00' });
+	today = userToday(me);
+	app = appActor(me);
+	const every = { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6] };
+	const startDate = day(-10);
+	run(app, 'setup', {
+		apply: true,
+		changes: [
+			{ op: 'area', area: 'Recovery circle' },
+			{ op: 'identity', identity: 'I am a non-smoker' },
+			{ op: 'add_task', key: 'z50', task: { name: 'Zoloft 50', metrics: [{ name: 'Distress', type: 'number', unit: '' }] } },
+			{ op: 'add_task', key: 'z100', task: { name: 'Zoloft 100', metrics: [{ name: 'Distress', type: 'number', unit: '' }] } },
+			{ op: 'add_task', key: 'run', task: { name: 'Run', metrics: [{ name: 'Km', type: 'number', unit: '' }] } },
+			{ op: 'add_task', key: 'bench', task: { name: 'Bench press', metrics: [{ name: 'Weight', type: 'number', unit: '' }] } },
+			{ op: 'add_habit', key: 'th', habit: { name: 'Therapy homework', direction: 'build', private: true, startDate, areaId: 'Recovery circle', schedule: every, variants: [{ name: 'Default', slots: [{ taskId: 'z50' }] }] } },
+			{ op: 'add_habit', key: 'qs', habit: { name: 'Quit smoking', direction: 'break', private: true, startDate, identityIds: ['I am a non-smoker'], ifThen: { when: 'I want one', then: 'I drink a glass of water' } } },
+			{ op: 'add_habit', key: 'jog', habit: { name: 'Jog', direction: 'build', startDate, schedule: every, variants: [{ name: 'Default', slots: [{ taskId: 'run' }] }] } },
+			{ op: 'add_habit', key: 'rt', habit: { name: 'Shutdown', direction: 'build', startDate, schedule: every, variants: [{ name: 'Default', slots: [] }] } },
+			{ op: 'add_habit', habit: { name: 'Lights out', direction: 'build', startDate, parentId: 'rt', schedule: every } },
+			{ op: 'add_habit', key: 'ep', habit: { name: 'Evening pills', direction: 'build', private: true, startDate, parentId: 'rt', schedule: every, variants: [{ name: 'Default', slots: [{ taskId: 'z100' }] }] } },
+			{ op: 'add_habit', key: 'ds', habit: { name: 'Doomscrolling', direction: 'break', startDate, ifThen: { when: 'I open the app', then: 'I do this', habitId: 'th' } } },
+			{ op: 'collection', set: { name: 'Mixed', tasks: ['z50', 'bench'] } },
+			{ op: 'measure', set: { name: 'Twice', formula: '[Distress] * 2' } },
+			{ op: 'save_template', habit: 'Quit smoking' }
+		]
+	});
+	run(app, 'log_value', { habit: 'Therapy homework', date: day(-3), field: 'Distress', value: 8.274 });
+	run(app, 'log_value', { habit: 'Evening pills', date: day(-3), field: 'Distress', value: 8.274 });
+	run(app, 'log_slip', { habit: 'Quit smoking', date: day(-4), notes: 'On the porch' });
+	run(app, 'log_craving', { habit: 'Quit smoking' });
+	run(app, 'log_value', { habit: 'Jog', date: day(-3), field: 'Km', value: 5 });
+	const k = createKey(me, { name: 'AI', scopes: ['read', 'log', 'notes', 'edit'], habitIds: null });
+	if ('error' in k) throw new Error(k.error);
+	ai = actorForKey(k.secret)!;
+	await makePasscode(me, 'secret-1');
+	token = 'round7';
+	db.insert(authSession).values({ id: sessionIdOf(token), accountId: me, expiresAt: new Date(Date.now() + 86_400_000) }).run();
+});
+
+describe('while private habits are hidden, no page holds anything of theirs', () => {
+	const PAGES: [string, string, () => Row][] = [
+		['', '/', () => ({})],
+		['habits/', '/habits', () => ({})],
+		['library/', '/library', () => ({})],
+		['history/', '/history', () => ({})],
+		['history/', '/history?notes', () => ({})],
+		['stats/', '/stats', () => ({})],
+		['stats/insights/', '/stats/insights', () => ({})],
+		['identities/', '/identities', () => ({})],
+		['settings/', '/settings', () => ({})],
+		['habits/[id]/', '/habits/x', () => ({ id: idOf('Doomscrolling') })],
+		['habits/[id]/', '/habits/x', () => ({ id: idOf('Shutdown') })],
+		['habits/[id]/stats/', '/habits/x/stats', () => ({ id: idOf('Shutdown') })],
+		['library/[id]/', '/library/x', () => ({ id: taskOf('Run') })]
+	];
+	it.each(PAGES)('%s %s', async (route, path, params) => {
+		expect(leaks(await page(route, path, params()))).toEqual([]);
+	});
+
+	it('a search of History finds none of their days, and says back what was typed', async () => {
+		for (const q of ['smok', 'porch', 'Quit smoking']) {
+			const r = (await page('history/', `/history?q=${encodeURIComponent(q)}`)) as { q: string; history: unknown[] };
+			expect([r.q, r.history]).toEqual([q, []]);
+		}
+	});
+
+	it('a view kept to an identity only a hidden habit has says no word of it, and is saved back as it was', async () => {
+		const statement = 'I am a non-smoker';
+		changeViews(me, { op: 'update', page: 'habits', state: { identity: statement } });
+		const { views } = (await page('habits/', '/habits')) as { views: ViewSettings };
+		const state = views.defaults.habits!;
+		expect(state.identity).toBeTruthy();
+		expect(leaks(views)).toEqual([]);
+		expect((await post('api/views/', { op: 'update', page: 'habits', state })).status).toBe(200);
+		expect(getViews(me).defaults.habits!.identity).toBe(listIdentities(me).find((i) => i.statement === statement)!.id);
+		expect(identityNames(getViews(me), listIdentities(me)).defaults.habits!.identity).toBe(statement);
+	});
+
+	it('the Gallery keeps its own words, and says nothing of a hidden habit of the same name', async () => {
+		const g = (await page('gallery/', '/gallery')) as { items: { slug: string; name: string }[]; yours: unknown[] };
+		expect(g.items.find((x) => x.slug === 'quit-smoking')?.name).toBe('Quit smoking');
+		expect(g.yours).toEqual([]);
+		const t = (await page('gallery/[slug]/', '/gallery/quit-smoking', { slug: 'quit-smoking' })) as { template: { name: string }; habitNames: string[] };
+		expect(t.template.name).toBe('Quit smoking');
+		expect(t.habitNames).not.toContain('quit smoking');
+		expect(t.habitNames).toContain('jog');
+	});
+
+	it('a habit whose Instead is a hidden one still opens, its own words kept', async () => {
+		const r = (await page('habits/[id]/', '/habits/x', { id: idOf('Doomscrolling') })) as { habit: { ifThen: Row } };
+		expect(r.habit.ifThen).toMatchObject({ when: 'I open the app', then: 'I do this' });
+	});
+});
+
+describe('what a page saves while they are hidden keeps their part', () => {
+	it('a list of ids sent back whole', () => {
+		const l = locals();
+		const [a, b, z] = [taskOf('Bench press'), taskOf('Run'), taskOf('Zoloft 50')];
+		expect(keepWithheld(l, [a, z, b], [b, a])).toEqual([b, a, z]);
+		expect(keepWithheld(l, [z, a], [a, b])).toEqual([z, a, b]);
+		expect(keepWithheld({ ...l, privacy: privacyOf('nobody', undefined, undefined) } as App.Locals, [z, a], [a])).toEqual([a]);
+	});
+
+	it("a Collection's Tasks, and Today's order", async () => {
+		const c = listCollections(me).find((x) => x.name === 'Mixed')!;
+		const { actions } = await import('../../routes/(app)/library/collections/[id]/+page.server');
+		const body = new FormData();
+		body.set('payload', JSON.stringify({ set: { taskIds: [taskOf('Bench press'), taskOf('Run')] } }));
+		await (actions.patch as unknown as (e: unknown) => Promise<unknown>)({ locals: locals(), params: { id: c.id }, url: new URL('http://x/'), request: new Request('http://x/', { method: 'POST', body }) });
+		expect(new Set(listCollections(me).find((x) => x.id === c.id)!.taskIds)).toEqual(new Set([taskOf('Zoloft 50'), taskOf('Bench press'), taskOf('Run')]));
+
+		const [th, jog, ds] = ['Therapy homework', 'Jog', 'Doomscrolling'].map(idOf);
+		await post('api/views/', { op: 'patch', today: { order: [jog, th, ds] } });
+		const r = await post('api/views/', { op: 'patch', today: { order: [ds, jog] } });
+		expect(await r.text()).not.toContain(th);
+		expect(getViews(me).today.order).toEqual([ds, jog, th]);
+	});
+
+	it('a board with a card about one is not deleted, since its Undo could not bring that card back', async () => {
+		const add = (await (await post('api/stats/', { op: 'board.add', name: 'Mine' })).json()) as { id: string };
+		run(app, 'setup', { apply: true, changes: [{ op: 'stats', change: { op: 'card.save', where: { board: add.id }, card: { source: 'field', fields: ['Distress'], title: 'Mood card' } } }] });
+		expect(getStats(me).boards.find((b) => b.id === add.id)?.cards).toHaveLength(1);
+		expect(leaks(await page('stats/', `/stats?board=${add.id}`))).toEqual([]);
+		expect(((await page('stats/', `/stats?board=${add.id}`)) as { items: unknown[] }).items).toEqual([]);
+		await expect(post('api/stats/', { op: 'board.delete', id: add.id })).rejects.toMatchObject({ status: 403 });
+	});
+
+	it('no line of a hidden habit changes without the passcode, nor a slip is logged', async () => {
+		const id = idOf('Quit smoking');
+		await expect(post('api/habits/[id]/', { private: false }, { id }, 'PATCH')).rejects.toMatchObject({ status: 403 });
+		const { actions } = await import('../../routes/(app)/+page.server');
+		const body = new FormData();
+		body.set('habit', id);
+		const r = await (actions.slip as unknown as (e: unknown) => Promise<unknown>)({ locals: locals(), params: {}, url: new URL('http://x/'), cookies: { get: () => undefined }, request: new Request('http://x/', { method: 'POST', body }) });
+		expect(r).toMatchObject({ status: 403 });
+	});
+});
+
+describe('a template', () => {
+	it('that names a hidden habit is known by its words', () => {
+		const plan = planOf(locals());
+		expect(names(plan, { name: 'Quit smoking' })).toBe(true);
+		// Asked again: the patterns start from the beginning each time.
+		expect(names(plan, { name: 'Quit smoking' })).toBe(true);
+		expect(names(plan, { name: 'Read' })).toBe(false);
+		expect(withhold(plan, { a: 'Quit smoking' }).a).not.toBe('Quit smoking');
+	});
+
+	it('made from a routine leaves out the private habit inside it, for a key without private access', () => {
+		const t = run(ai, 'setup_read', { ref: 'habit:Shutdown', as: 'template' });
+		expect(leaks(t)).toEqual([]);
+		expect(JSON.stringify(t)).toContain('Lights out');
+		// The app itself has everything.
+		expect(leaks(shareFile(me, idOf('Shutdown')))).toContain('Evening pills');
+	});
+});
+
+describe('a key without private access', () => {
+	const occ = (name: string, date: string) => db.select().from(occurrence).where(and(eq(occurrence.habitId, idOf(name)), eq(occurrence.date, date))).get();
+
+	it('reads no Task, field, Area, identity or measure only private habits have, also one taken out of the plan since', () => {
+		run(app, 'setup', { apply: true, changes: [{ op: 'edit_habit', habit: 'Therapy homework', set: { variants: [{ name: 'Default', slots: [{ taskId: taskOf('Zoloft 100') }] }] } }] });
+		for (const [name, input] of [['describe', {}], ['setup_read', { ref: 'settings' }], ['setup_read', { ref: 'stats' }], ['setup_read', { ref: 'habits' }], ['analysis_options', {}]] as const)
+			// Saved templates belong to no habit, so a key still reads their names (docs/integrations.md).
+			expect(leaks({ ...run(ai, name, input), myTemplates: null }), name).toEqual([]);
+		expect(() => run(ai, 'series', { source: 'field', fields: ['Distress'], days: 30 })).toThrow(/No field called/);
+		expect(() => run(ai, 'log_plan', { habit: 'Jog', do: 'swap', slot: '1', task: 'Zoloft 100' })).toThrow(/No Task called/);
+	});
+
+	it('changes nothing of one through its routine', () => {
+		const was = occ('Evening pills', day(-3));
+		run(ai, 'log_undo', { habit: 'Shutdown', date: day(-3), clear: true });
+		run(ai, 'log_done', { habit: 'Shutdown', date: day(-2) });
+		run(ai, 'log_skip', { habit: 'Shutdown', date: day(-1) });
+		expect(occ('Evening pills', day(-3))).toEqual(was);
+		expect(occ('Lights out', day(-2))?.status).toBe('done');
+		expect([day(-2), day(-1)].map((d) => occ('Evening pills', d)?.status ?? 'missed')).toEqual(['missed', 'missed']);
+	});
+});

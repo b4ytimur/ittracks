@@ -8,7 +8,7 @@
 	import Ground from '#lib/ui/Ground.svelte';
 	import { keepBand, showToast } from '#lib/toast.svelte.ts';
 	import { discard, outbox, retry, startOutbox } from '#lib/outbox.svelte.ts';
-	import { bandFollows, sayHidden, setPrivacy, watchIdle } from '#lib/private/client.svelte.ts';
+	import { askForDownloads, bandFollows, sayHidden, setPrivacy, watchIdle } from '#lib/private/client.svelte.ts';
 	import { isGone, online as reachable, reach, subscribe } from '#lib/reachability.ts';
 	import { dayIsOver, isOld } from '#lib/fresh.ts';
 	import { COPY } from '#lib/copy.ts';
@@ -69,6 +69,10 @@
 	const shown = $derived(data.privacy.shown);
 	$effect(() => {
 		if (shown) return watchIdle();
+	});
+	const hidden = $derived(data.privacy.hidden > 0);
+	$effect(() => {
+		if (hidden) return askForDownloads();
 	});
 	$effect(() => {
 		const now = data.privacy;

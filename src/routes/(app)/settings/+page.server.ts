@@ -34,7 +34,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { byName } from '#lib/server/db/order.ts';
 import { scriptPath } from '#lib/server/mcp-bundle.ts';
 import { homedir } from 'node:os';
-import { lockable, lockActions } from '#lib/server/withhold.ts';
+import { keepWithheld, lockable, lockActions, seenOf } from '#lib/server/withhold.ts';
 
 /** The number fields each habit can take a value for, so the link builder can offer them. */
 function numberFields(habitIds: string[]): Record<string, string[]> {
@@ -52,14 +52,15 @@ function numberFields(habitIds: string[]): Record<string, string[]> {
 	return out;
 }
 
-/** The fields a formula can use, by name, with the Tasks that have them. */
-function formulaFields(accountId: string): { name: string; tasks: string[] }[] {
+/** The fields a formula can use, by name, with the Tasks that have them: only the Tasks to be shown. */
+function formulaFields(accountId: string, seen: (taskId: string) => boolean): { name: string; tasks: string[] }[] {
 	const rows = db
-		.select({ name: metric.name, task: task.name })
+		.select({ name: metric.name, taskId: task.id, task: task.name })
 		.from(metric)
 		.innerJoin(task, eq(metric.taskId, task.id))
 		.where(and(eq(task.accountId, accountId), inArray(metric.type, ['number', 'count', 'duration', 'checkbox']), eq(task.archived, false)))
-		.all();
+		.all()
+		.filter((r) => seen(r.taskId));
 	const fields = new Map<string, string[]>();
 	for (const r of rows) fields.set(r.name, [...new Set([...(fields.get(r.name) ?? []), r.task])]);
 	return [...fields.entries()].map(([name, tasks]) => ({ name, tasks })).sort((a, b) => a.name.localeCompare(b.name));
@@ -106,6 +107,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	const { dayStart, ranges, pastDays, nudgeYesterday, dayNote, guidedSetup, hints } = all;
 	const views = getViews(accountId);
 	const s = getStats(accountId);
+	const { seen } = seenOf(locals);
 	const habits = listHabits(accountId).map((h) => ({ id: h.id, name: h.name, direction: h.direction, range: h.cue?.range ?? null, quick: quickLogs(h), private: h.private }));
 	return {
 		username: locals.account!.username,
@@ -120,7 +122,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 		vacations: listVacations(accountId),
 		views,
 		viewIssues: checkViews(views, { ranges: ranges.length }),
-		stats: { measures: s.measures, fields: formulaFields(accountId), suggestions: suggestions(seedFields(accountId)) },
+		stats: { measures: s.measures, fields: formulaFields(accountId, seen), suggestions: suggestions(seedFields(accountId).filter((f) => seen(f.taskId))) },
 		device: deviceTarget(accountId),
 		devices: notifier().targets(accountId),
 		/** Every habit that could remind you, with whether it does. */
@@ -204,7 +206,7 @@ export const actions: Actions = lockActions({
 	pins: async ({ request, locals }) => {
 		const f = await request.formData();
 		const ids = String(f.get('ids') ?? '').split(',').filter(Boolean).slice(0, 50);
-		return { was: setPins(locals.account!.id, ids, f.get('restore') === '1').was.join(',') };
+		return { was: setPins(locals.account!.id, keepWithheld(locals, getSettings(locals.account!.id).pinned, ids), f.get('restore') === '1').was.join(',') };
 	},
 	/** A member for a grouping: a tag no Task has yet. */
 	addTag: async ({ request, locals }) => {

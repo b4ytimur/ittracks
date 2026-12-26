@@ -34,8 +34,10 @@ export interface JournalRange {
 /**
  * Every day in the range with something written, newest first. A day with only a scored
  * answer (a mood, no words) is kept too: the journal habit can be done with just a mood.
+ * `without`: habits kept from the page, whose writing, answers and slips are left out.
  */
-export function loadJournal(accountId: string, range: JournalRange, opts: { today?: string } = {}): JournalDay[] {
+export function loadJournal(accountId: string, range: JournalRange, opts: { today?: string; without?: ReadonlySet<string> } = {}): JournalDay[] {
+	const seen = (h: { habitId: string }) => !opts.without?.has(h.habitId);
 	const days = new Map<string, JournalDay>();
 	const day = (date: string) => days.get(date) ?? days.set(date, { date, items: [], moods: [], done: [] }).get(date)!;
 	const inRange = (col: Parameters<typeof gte>[0]) => and(gte(col, range.from), lte(col, range.to));
@@ -62,7 +64,8 @@ export function loadJournal(accountId: string, range: JournalRange, opts: { toda
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
 		.where(and(eq(habit.accountId, accountId), inRange(occurrence.date)))
 		.orderBy(asc(habit.sortOrder), asc(byName))
-		.all();
+		.all()
+		.filter(seen);
 	// Joined on the account and the dates, not passed as a list of ids: a search or the export
 	// reads years of logs, more than SQLite takes as parameters.
 	const byOcc = new Map<string, { taskId: string; values: Record<string, unknown> }[]>();
@@ -135,7 +138,8 @@ export function loadJournal(accountId: string, range: JournalRange, opts: { toda
 		.innerJoin(habit, eq(slip.habitId, habit.id))
 		.where(and(eq(habit.accountId, accountId), inRange(slip.date), isNotNull(slip.notes)))
 		.orderBy(asc(slip.createdAt))
-		.all()) {
+		.all()
+		.filter(seen)) {
 		if (!s.notes?.trim()) continue;
 		day(s.date).items.push({ kind: 'slip', title: `${s.habit} · Slip`, habitId: s.habitId, habit: s.habit, text: s.notes, href: `/habits/${s.habitId}/chain` });
 	}
