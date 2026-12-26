@@ -118,6 +118,8 @@ const hushed = (entries: Posted[]) =>
 /** Private habits hid again, or others are private now: what the band said that may name one goes, or goes once they hide. */
 export function hushBand() {
 	const next = hushed(band.entries);
+	// What was read out of a line that goes is no longer there to be read.
+	if (next.length < band.entries.length) announce('');
 	if (next.length !== band.entries.length || next.some((e, i) => e.hush !== band.entries[i].hush)) set(next);
 }
 /** What these are about was taken back elsewhere, such as on its row. */

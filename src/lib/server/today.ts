@@ -33,7 +33,7 @@ import {
 import { orderByCue } from '#lib/engine/stack.ts';
 import { topTriggers, type Trigger } from '#lib/engine/triggers.ts';
 import { addDays, weekStart } from '#lib/engine/dates.ts';
-import { limitOn, nextDrop, usedIn, withinStreak } from '#lib/engine/limit.ts';
+import { limitOn, nextDrop, periodOn, usedIn, withinStreak } from '#lib/engine/limit.ts';
 import { hitsInARow, raise, type Progression } from '#lib/engine/progression.ts';
 import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
 import type { LogButton } from '#lib/log/usual.ts';
@@ -1103,7 +1103,7 @@ export function loadToday(accountId: string, today: string, now = today) {
 					? {
 							used: usedIn(h.limit, slips, today),
 							max: limitOn(h.limit, today),
-							period: h.limit.period,
+							period: periodOn(h.limit, today),
 							next: nextDrop(h.limit, today)
 						}
 					: null,

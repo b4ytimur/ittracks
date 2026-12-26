@@ -15,8 +15,8 @@ export interface Queued {
 	stale?: boolean;
 }
 
-/** Saved, refused (sending it again won't help), or not answered yet (it will be sent again). */
-export type Answer = { kind: 'saved' } | { kind: 'refused'; why: string; to?: string; stale?: unknown } | { kind: 'later' };
+/** Saved (with what the action said), refused (sending it again won't help), or not answered yet (it will be sent again). */
+export type Answer = { kind: 'saved'; data?: Record<string, unknown> } | { kind: 'refused'; why: string; to?: string; stale?: unknown } | { kind: 'later' };
 
 /** Answers that stay the same however often it is sent. */
 const FINAL = [400, 404, 405, 410, 413, 422];
@@ -32,7 +32,7 @@ export async function readAnswer(res: Response): Promise<Answer> {
 	} catch {
 		return { kind: 'later' };
 	}
-	if (r.type === 'success') return { kind: 'saved' };
+	if (r.type === 'success') return { kind: 'saved', ...(r.data ? { data: r.data as Record<string, unknown> } : {}) };
 	if (r.type === 'redirect') {
 		// Signed out: it is sent again after signing in.
 		if (/^\/(login|setup)(\?|$)/.test(r.location)) return { kind: 'later' };

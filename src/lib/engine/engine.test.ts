@@ -375,7 +375,7 @@ describe('streak labels', () => {
 
 // ---------- P2 additions ----------
 import { chainCells, forgivenMisses } from './chain';
-import { changeLimit, limitOn, nextDrop, usedIn, withinOn, withinStreak, type Limit } from './limit';
+import { changeLimit, limitOn, nextDrop, usedIn, withinOn, withinStreak, periodOn, type Limit } from './limit';
 import { hitsInARow, raise } from './progression';
 
 describe('chain view', () => {
@@ -449,6 +449,32 @@ describe('reduce mode', () => {
 		expect(withinOn(week, [{ date: '2026-11-24', count: 6 }], '2026-11-24')).toBe(false);
 		expect(withinStreak(week, [{ date: '2026-11-23', count: 5 }, { date: '2026-11-24', count: 2 }], '2026-11-16', '2026-11-26')).toBe(0);
 		expect(withinStreak(week, [{ date: '2026-11-17', count: 5 }, { date: '2026-11-18', count: 5 }], '2026-11-16', '2026-11-26')).toBe(2);
+	});
+
+	it('a limit a week changed in the middle of one: a lower one starts on Monday, a higher one counts for the week', () => {
+		// Fri 25 December 2026; the week began on the 21st.
+		const [mon, fri, next] = ['2026-12-21', '2026-12-25', '2026-12-28'];
+		const three = changeLimit(null, { max: 3, period: 'week', taper: null }, '2026-12-07');
+		const slips = [{ date: '2026-12-08', count: 2 }, { date: '2026-12-15', count: 4 }, { date: '2026-12-22', count: 1 }, { date: '2026-12-23', count: 1 }];
+		const one = changeLimit(three, { max: 1, period: 'week', taper: null }, fri);
+		expect([limitOn(one, '2026-12-23'), limitOn(one, fri), limitOn(one, next)]).toEqual([3, 3, 1]);
+		expect(withinStreak(one, slips, '2026-12-07', fri)).toBe(1);
+		expect(nextDrop(one, fri)).toEqual({ date: next, max: 1 });
+		const five = changeLimit(three, { max: 5, period: 'week', taper: null }, fri);
+		expect([limitOn(five, '2026-12-20'), limitOn(five, mon), limitOn(five, fri)]).toEqual([3, 5, 5]);
+		// Another change before Monday is one from the limit still in force.
+		expect(changeLimit(one, { max: 3, period: 'week', taper: null }, '2026-12-26')).toEqual(three);
+		expect(changeLimit(one, { max: 5, period: 'week', taper: null }, '2026-12-26')).toEqual(five);
+		// On a Monday a lower one is this week's.
+		expect(limitOn(changeLimit(three, { max: 1, period: 'week', taper: null }, mon), mon)).toBe(1);
+	});
+
+	it('a limit changed from days to weeks leaves the days before counted by the day', () => {
+		const two = changeLimit(null, { max: 2, period: 'day', taper: null }, '2026-12-14');
+		const week = changeLimit(two, { max: 10, period: 'week', taper: null }, '2026-12-25');
+		const slips = [{ date: '2026-12-16', count: 3 }, { date: '2026-12-18', count: 2 }];
+		expect([periodOn(week, '2026-12-19'), periodOn(week, '2026-12-25')]).toEqual(['day', 'week']);
+		expect(withinStreak(week, slips, '2026-12-14', '2026-12-19')).toBe(3);
 	});
 
 	it('counts days within the limit, back from today', () => {

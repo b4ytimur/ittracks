@@ -19,6 +19,7 @@ import { planOfToday, replanToday, snapshot, windowFor } from '#lib/server/backf
 import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { ActionError, appActor } from '#lib/server/core/actor.ts';
 import { hasParts, ownTask, rerollSlot, swapLibrary, swapSlot, usedBefore, type Used } from '#lib/server/day-plan.ts';
+import { emptyDayAgain } from '#lib/server/core/day.ts';
 import { keepCopies } from '#lib/server/core/day-copies.ts';
 import { emit } from '#lib/server/core/events.ts';
 import { doneOcc, leftOpen, reopenOcc, skipOcc, undoClears, writeLogNote } from '#lib/server/core/log.ts';
@@ -167,7 +168,7 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 	// An id the day had before it was rekeyed: its page is at the day's id, where its drafts are kept.
 	const id = currentOccurrenceId(params.id);
 	if (id !== params.id) redirect(308, `/log/${id}${url.search}`);
-	const o = ownedOccurrence(accountId, params.id);
+	const o = ownedOccurrence(accountId, params.id) ?? emptyDayAgain(appActor(accountId, cookies.get('tz')), params.id);
 	if (!o) {
 		// A group's day has no log of its own: its page shows the days and the habits inside.
 		const group = groupOfOccurrence(accountId, params.id);
@@ -284,6 +285,7 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 		occurrence: {
 			id: o.occ.id,
 			date: o.occ.date,
+			variantId: o.occ.variantId,
 			status: o.occ.status,
 			notes: o.occ.notes ?? '',
 			level: o.occ.level ?? 'target',
@@ -338,6 +340,8 @@ const savePayload = z.object({
 	stay: z.boolean().default(false),
 	notes: z.string().max(NOTE_MAX),
 	level: z.enum(['minimum', 'target', 'stretch']).default('target'),
+	/** The Variant it was opened as, for a day that was settled away empty meanwhile. */
+	variant: z.string().max(64).nullish(),
 	/** Where to go after Finish on a past day. */
 	back: z.string().max(200).nullish(),
 	/** The versions of the log this one grew from; left out by saves queued before it existed. */
@@ -416,10 +420,6 @@ export const actions: Actions = lockActions({
 		reopenOcc(actor, occ, f.has('clear') ? f.get('clear') === '1' : undoClears(actor, occ));
 	},
 	save: async ({ request, locals, params, cookies }) => {
-		const o = ownedOccurrence(locals.account!.id, params.id);
-		if (!o) error(404);
-		const today = userToday(locals.account!.id, cookies.get('tz'));
-		const past = o.occ.date < today;
 		let parsed;
 		try {
 			parsed = savePayload.safeParse(JSON.parse(String((await request.formData()).get('payload'))));
@@ -428,6 +428,10 @@ export const actions: Actions = lockActions({
 		}
 		if (!parsed.success) return fail(400, { error: 'Could not read the log.' });
 		const p = parsed.data;
+		const o = ownedOccurrence(locals.account!.id, params.id) ?? emptyDayAgain(appActor(locals.account!.id, cookies.get('tz')), params.id, p.variant);
+		if (!o) error(404);
+		const today = userToday(locals.account!.id, cookies.get('tz'));
+		const past = o.occ.date < today;
 		// Only Tasks of this account can be logged.
 		const ids = [...new Set(p.entries.map((e) => e.taskId))];
 		const ok = ids.length
@@ -463,7 +467,8 @@ export const actions: Actions = lockActions({
 				.set({
 					notes: p.notes || null,
 					level: p.level === 'target' ? null : p.level,
-					...(p.finish ? { status: 'done' as const, finishedAt: new Date() } : {})
+					// A finished log that is corrected was still done when it was.
+					...(p.finish ? { status: 'done' as const, finishedAt: (o.occ.status === 'done' && o.occ.finishedAt) || new Date() } : {})
 				})
 				.where(eq(occurrence.id, o.occ.id))
 				.run();

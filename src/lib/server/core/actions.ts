@@ -519,14 +519,48 @@ function closest(word: string, names: string[]): string | undefined {
 	const w = plain(word);
 	return names.find((n) => plain(n) === w) ?? names.find((n) => w.length > 2 && (plain(n).startsWith(w) || w.startsWith(plain(n))));
 }
+/** What a schema is under its optional(), nullable(), default() and the like. */
+function bare(t: unknown): unknown {
+	let at = t;
+	while (at instanceof z.ZodOptional || at instanceof z.ZodNullable || at instanceof z.ZodDefault) at = at.def.innerType;
+	return at instanceof z.ZodPipe ? bare(at.def.in) : at;
+}
+/**
+ * The first name in what was sent that its schema has no place for, at any depth: where it stands and what goes there. One
+ * of several shapes goes by the shape it fits best.
+ */
+function oddName(type: unknown, sent: unknown, at = ''): { at: string; odd: string; names: string[] } | null {
+	const t = bare(type);
+	if (Array.isArray(sent)) {
+		if (!(t instanceof z.ZodArray)) return null;
+		for (const [i, x] of sent.entries()) {
+			const hit = oddName(t.element, x, `${at}[${i}]`);
+			if (hit) return hit;
+		}
+		return null;
+	}
+	if (!sent || typeof sent !== 'object') return null;
+	if (t instanceof z.ZodUnion) {
+		const fits = t.options.filter((o) => (o as z.ZodType).safeParse(sent).success);
+		const hits = fits.map((o) => oddName(o, sent, at));
+		return hits.length && hits.every((h) => h) ? hits[0] : null;
+	}
+	if (!(t instanceof z.ZodObject) || t.def.catchall) return null;
+	const names = Object.keys(t.shape);
+	const odd = Object.keys(sent).find((k) => !names.includes(k));
+	if (odd !== undefined) return { at, odd, names };
+	for (const k of Object.keys(sent)) {
+		const hit = oddName(t.shape[k], (sent as Record<string, unknown>)[k], at ? `${at}.${k}` : k);
+		if (hit) return hit;
+	}
+	return null;
+}
 /** An argument the action doesn't take is refused by name: left out without a word, the answer would be for something else. */
 function unknownArgument(a: ActionDef, raw: unknown) {
-	if (!(a.input instanceof z.ZodObject) || !raw || typeof raw !== 'object') return;
-	const names = Object.keys(a.input.shape);
-	const odd = Object.keys(raw).find((k) => !names.includes(k));
-	if (odd === undefined) return;
-	const near = closest(odd, names);
-	throw new ActionError('invalid', `Unknown argument “${odd}”.${near ? ` Did you mean “${near}”?` : ''} ${a.name} takes ${names.length ? names.join(', ') : 'none'}.`);
+	const hit = oddName(a.input, raw);
+	if (!hit) return;
+	const near = closest(hit.odd, hit.names);
+	throw new ActionError('invalid', `Unknown argument “${hit.odd}”${hit.at ? ` in ${hit.at}` : ''}.${near ? ` Did you mean “${near}”?` : ''} ${hit.at || a.name} takes ${hit.names.length ? hit.names.join(', ') : 'none'}.`);
 }
 
 /** Run an action by name. Input is checked against its schema first. */

@@ -235,3 +235,44 @@ describe('a key without private access', () => {
 		expect([day(-2), day(-1)].map((d) => occ('Evening pills', d)?.status ?? 'missed')).toEqual(['missed', 'missed']);
 	});
 });
+
+describe('a page that takes a name, or answers a tap, while they are hidden', () => {
+	it('a template read from a file is not said to be there already', async () => {
+		const d = (await page('habits/import/', '/habits/import')) as { libraryNames: string[]; habitNames: string[]; areaNames: string[] };
+		const said = [...d.libraryNames, ...d.habitNames, ...d.areaNames];
+		expect(said.length).toBeGreaterThan(0);
+		expect(said.filter((n) => SECRET.some((w) => w.toLowerCase() === n))).toEqual([]);
+		// Nor a made-up name in place of one, which would tell how many there are.
+		expect(d.habitNames.length).toBe(db.select({ id: habit.id }).from(habit).where(and(eq(habit.accountId, me), eq(habit.archived, false))).all().filter((h) => !planOf(locals())!.ids.has(h.id)).length);
+	});
+	it('a quick link by a name asks for the passcode, whether or not one has it', async () => {
+		const to = (name: string) => page('q/[habit]/', `/q/${encodeURIComponent(name)}?value=1`, { habit: name }).then(() => null, (e: { location?: string }) => e.location);
+		const slips = () => (run(app, 'habit_summary', { habit: idOf('Quit smoking') }) as { slips?: unknown }).slips;
+		const before = JSON.stringify(slips());
+		expect(await to('Quit')).toMatch(/^\/private\?to=/);
+		expect(await to('Surfing')).toMatch(/^\/private\?to=/);
+		const mod = (await ENDPOINTS['../../routes/(app)/q/[habit]/+server.ts']()) as Record<string, (e: unknown) => Promise<Response>>;
+		const get = (name: string) => mod.GET({ locals: locals(), params: { habit: name }, url: new URL(`http://x/q/x?value=1`), cookies: { get: () => undefined }, request: new Request('http://x/') });
+		const [a, b] = [await get('Quit'), await get('Surfing')];
+		expect([a.status, b.status]).toEqual([403, 403]);
+		expect(await a.text()).toBe(await b.text());
+		expect(JSON.stringify(slips())).toBe(before);
+	});
+	it('Clear the log and Undo answer with the id of a copy, not with what the log held', async () => {
+		const id = idOf('Therapy homework');
+		run(app, 'log_done', { habit: id, extra: true });
+		run(app, 'write_log_note', { habit: id, text: 'On the porch, 8.274' });
+		const { actions } = await import('../../routes/(app)/+page.server');
+		const send = async (name: string, fields: Record<string, string>) => {
+			const body = new FormData();
+			for (const [k, v] of Object.entries(fields)) body.set(k, v);
+			return (actions[name] as unknown as (e: unknown) => Promise<Row>)({ request: new Request('http://x/', { method: 'POST', body }), locals: locals(), params: {}, cookies: { get: () => undefined }, url: new URL('http://x/') });
+		};
+		const o = () => db.select().from(occurrence).where(and(eq(occurrence.habitId, id), eq(occurrence.date, today))).get()!;
+		const r = await send('clear', { occurrence: o().id });
+		expect(leaks(r)).toEqual([]);
+		expect(JSON.stringify(r)).not.toContain('values');
+		await send('restore', { copy: (r.cleared as { copy: string }).copy });
+		expect(o().notes).toBe('On the porch, 8.274');
+	});
+});

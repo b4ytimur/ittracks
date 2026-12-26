@@ -7,7 +7,10 @@ import { db } from '../db';
 import { habit, occurrence, variant } from '../db/schema';
 import { ensureToday, pausesOf, recount, userToday } from '../today';
 import { occurrenceOn, planOfToday, replanToday, windowFor } from '../backfill';
+import { occurrenceIdOf } from '../ids';
+import { ownedOccurrence } from '../owned';
 import { isRealDate } from '#lib/engine/backfill.ts';
+import { addDays } from '#lib/engine/dates.ts';
 import { pauseOn } from '#lib/engine/pause.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
 import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
@@ -114,6 +117,34 @@ export function occurrenceFor(actor: Actor, day: Day, opts: { extra?: boolean; v
 	const occ = occurrenceOn(actor.accountId, h, date, variantId);
 	if (!occ) throw new ActionError('not_due', `${h.name} has nothing to log.`);
 	return db.select().from(occurrence).where(eq(occurrence.id, occ.id)).get()!;
+}
+
+/** How far back a day's id is looked for. */
+const DAYS_BACK = 400;
+/**
+ * The log of a day that went while its page was open: a past day opened to log that wasn't due is settled away as long as
+ * it is empty (today.ts), whichever page asks for that. Its id says which habit and day it was (ids.ts), so it is made
+ * again. Null for any other id.
+ */
+export function emptyDayAgain(actor: Actor, id: string, variantId?: string | null): ReturnType<typeof ownedOccurrence> {
+	const today = userToday(actor.accountId, actor.tz);
+	for (const h of visibleHabits(actor)) {
+		for (let n = 0; n <= DAYS_BACK; n++) {
+			const date = addDays(today, -n);
+			if (date < h.startDate) break;
+			if (occurrenceIdOf(h.id, date) !== id) continue;
+			try {
+				const day = buildDay(actor, h.id, date);
+				if (variantId && day.past && !occurrenceOn(actor.accountId, day.habit, date, variantId)) return null;
+				occurrenceFor(actor, day, { extra: true });
+				return ownedOccurrence(actor.accountId, id);
+			} catch (e) {
+				if (e instanceof ActionError) return null;
+				throw e;
+			}
+		}
+	}
+	return null;
 }
 
 /** A Variant of the habit by id or name. */

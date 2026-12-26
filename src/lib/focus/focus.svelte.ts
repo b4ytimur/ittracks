@@ -459,6 +459,12 @@ async function deliver(l: C.Log): Promise<void> {
 	}
 	// The device that ran the round had said already how it ended.
 	if (l.guess && f?.again) return void known(f);
+	// Logged already, by another tab or device: nothing was added now, and what it added has its Undo there.
+	if (f?.again) {
+		await renewFocus();
+		if (location.pathname === '/') void invalidateAll();
+		return;
+	}
 	// A private habit's answer is withheld while private habits are hidden (withhold.ts): the minutes are in, but
 	// there is nothing to undo them with from here.
 	if (!f) return void showToast(said(l, name));

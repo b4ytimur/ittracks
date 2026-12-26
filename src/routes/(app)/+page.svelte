@@ -268,7 +268,7 @@
 		// Short of what counts for this habit: it stays open, and says why.
 		else if (did.short) showToast(`Logged ${did.habit}. ${shortOf(did.short)}`, undo);
 		else {
-			const entry = showToast(`${did.skipped ? 'Skipped' : 'Logged'} ${did.habit}.`, undo, did.occurrence);
+			const entry = showToast(`${did.skipped ? 'Skipped' : 'Logged'} ${did.habit}${data.past ? `, ${shortDate(data.today)}` : ''}.`, undo, did.occurrence);
 			const item = data.build.find((b) => b.occurrence?.id === did.occurrence);
 			if (item && !did.skipped) {
 				celebrate(item.habitId, entry, undo);
@@ -282,7 +282,7 @@
 	 * The row's Undo worked: say so, since the band's line about it goes, and keep focus on the row. Its own Undo puts
 	 * the day back as it was (a slip on a past routine would otherwise turn done days into missed for good).
 	 */
-	function reopened(item: Item, was?: { snapshot: string; after: string }) {
+	function reopened(item: Item, was?: { copy: string }) {
 		dismissAbout(item.occurrence!.id);
 		// One tap of several on a past day: what is left can still count as done.
 		const now = data.build.find((b) => b.habitId === item.habitId);
@@ -299,7 +299,7 @@
 			...(note.length && !o.slotCount ? [] : [{ label: item.group || o.slotCount > 0 || locked ? 'Open the log' : 'Add a note…', href: `/log/${o.id}` }]),
 			...note,
 			...(!locked && !undoShows(band.entries, o.id, bandHidden()) && (!item.group || item.group.undoable)
-				? [{ label: 'Undo', action: '?/undo', fields: { occurrence: o.id }, submit: (() => async ({ result, update }) => { await update(); if (result.type === 'success') reopened(item, result.data?.undone as { snapshot: string; after: string } | undefined); }) satisfies SubmitFunction }]
+				? [{ label: 'Undo', action: '?/undo', fields: { occurrence: o.id }, submit: (() => async ({ result, update }) => { await update(); if (result.type === 'success') reopened(item, result.data?.undone as { copy: string } | undefined); }) satisfies SubmitFunction }]
 				: []),
 			...(!locked && !data.past && !item.group && o.slotCount > 0 && st === 'done' ? [{ label: 'Clear the log', action: '?/clear', fields: { occurrence: o.id }, submit: clearSubmit(item) }] : [])
 		];
@@ -1040,15 +1040,15 @@
 		async ({ result, update }) => {
 			if (result.type === 'error') return void showError(`Not cleared: the server didn’t answer, so ${item.name} keeps its log.`);
 			await update();
-			const c = result.type === 'success' ? (result.data?.cleared as { occurrence: string; habit: string; snapshot: string; after: string } | undefined) : undefined;
+			const c = result.type === 'success' ? (result.data?.cleared as { occurrence: string; habit: string; copy: string } | undefined) : undefined;
 			if (!c) return;
 			dismissAbout(c.occurrence);
 			dropClocksOf(c.occurrence);
 			// Refused when the day was logged again since: the band says so, and what is logged now stays.
 			showToast(`Cleared the log of ${c.habit}. It is open again.`, keptAs(async () => {
-				const r = await runAction('/?/restore', { snapshot: c.snapshot, after: c.after });
+				const r = await runAction('/?/restore', { copy: c.copy });
 				return r.ok || (r.error ?? false);
-			}, { action: '/?/restore', fields: { snapshot: c.snapshot, after: c.after } }));
+			}, { action: '/?/restore', fields: { copy: c.copy } }));
 			void keepFocus(nameOf(item.habitId));
 		};
 	/**

@@ -12,18 +12,18 @@ import { getPacks } from '#lib/server/settings.ts';
 import { missingPacks, takePacks, undoPack } from '#lib/server/packs.ts';
 import { checkTemplate } from '#lib/template.ts';
 import type { Actions, PageServerLoad } from './$types';
-import { lockable, lockActions } from '#lib/server/withhold.ts';
+import { lockable, lockActions, seenNames } from '#lib/server/withhold.ts';
 
 export const load: PageServerLoad = lockable(({ locals, cookies }) => {
 	const accountId = locals.account!.id;
-	const names = (rows: { name: string }[]) => rows.map((r) => r.name.trim().toLowerCase());
 	return {
 		today: userToday(accountId, cookies.get('tz')),
-		libraryNames: names(
-			db.select({ name: task.name }).from(task).where(and(eq(task.accountId, accountId), isNull(task.parentTaskId), eq(task.archived, false))).all()
+		libraryNames: seenNames(
+			locals,
+			db.select({ id: task.id, name: task.name }).from(task).where(and(eq(task.accountId, accountId), isNull(task.parentTaskId), eq(task.archived, false))).all()
 		),
-		habitNames: names(listHabits(accountId)),
-		areaNames: names(listAreas(accountId)),
+		habitNames: seenNames(locals, listHabits(accountId)),
+		areaNames: seenNames(locals, listAreas(accountId)),
 		/** Packs taken already: a file's other packs come with it. */
 		packs: getPacks(accountId)
 	};

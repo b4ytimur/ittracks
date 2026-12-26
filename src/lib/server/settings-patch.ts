@@ -120,6 +120,7 @@ export function patchSettings(accountId: string, body: unknown): SettingsResult 
 	const cur = settingsNow(accountId);
 	if (!Object.keys(p.set).length) return { error: 'Nothing to change' };
 	let moved = (Object.keys(p.set) as (keyof SettingsSet)[]).filter((k) => ordered(cur[k]) !== ordered(p.was[k]) && ordered(cur[k]) !== ordered(p.set[k]));
+	const changedSince = moved;
 	// Themes changed from the same start: changes to different themes, or different parts of one, both stay.
 	if (moved.includes('themes')) {
 		const both = merge(p.was.themes, p.set.themes, cur.themes);
@@ -135,6 +136,8 @@ export function patchSettings(accountId: string, body: unknown): SettingsResult 
 		moved = moved.filter((k) => !later.includes(k));
 	}
 	if (moved.length) return { moved };
+	// All it takes back was changed since, so it would leave everything as it is: it says that.
+	if (p.undo && changedSince.length && (Object.keys(p.set) as (keyof SettingsSet)[]).every((k) => ordered(p.set[k]) === ordered(cur[k]))) return { moved: changedSince };
 	const twice = p.set.ranges?.find((r, i, all) => all.findIndex((x) => x.name.toLowerCase() === r.name.toLowerCase()) < i);
 	if (twice) return { error: `Two parts of the day are called “${twice.name}”. Give each its own name.` };
 	const wrong = (p.set.units && kindsProblem(p.set.units)) || (p.set.groupings && groupingsProblem(p.set.groupings));

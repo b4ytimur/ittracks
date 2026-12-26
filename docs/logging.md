@@ -55,7 +55,7 @@ Under Today's title are the date and how many of the day's habits are done, as t
 
 A day logged short of its target reads like "Done · 5 of 6 glasses" or "Missed · 1 of 2 steps". Whether it counts is the habit's [short-day rule](streaks.md#a-day-that-falls-short). A day logged at the **Minimum** counts its steps against the Minimum's plan: three Tasks given a Minimum, all three done, read "3 of 3 steps".
 
-With [Levels](habits.md#levels) on, the level follows what was logged, however it was logged (a tap, a link, an AI tool or the log): the highest one whose numbers, sets and steps are all there. A log finished at Stretch that falls short of it is a Target, or a Minimum. A value corrected to below the lowest level opens today again, and a past day is judged again.
+With [Levels](habits.md#levels) on, the level follows what was logged, however it was logged (a tap, a link, an AI tool or the log): the highest one whose numbers, sets and steps are all there. A log finished at Stretch that falls short of it is a Target, or a Minimum; one short of every level, on a day that counts anyway, is a Minimum. Correcting a finished log keeps the time it was done. A value corrected to below the lowest level opens today again, and a past day is judged again.
 
 A note stays on its day also when nothing was logged, such as a day of "3 times a week" you wrote about but didn't do. The day counts as nothing.
 
