@@ -38,7 +38,7 @@ const at = (habitId: string, date: string) => {
 	return [o?.status ?? null, n, o?.level ?? null];
 };
 
-type Answer = { did?: Record<string, unknown>; plus?: { occurrence: string; copy: string | null; value: number; done: boolean }; undone?: { snapshot: string; after: string } };
+type Answer = { did?: Record<string, unknown>; plus?: { occurrence: string; copy: string | null; value: number; done: boolean }; undone?: { copy: string } };
 /** Post one of Today's actions, as the page does. */
 async function post(name: string, fields: Record<string, string>) {
 	const body = new FormData();
@@ -175,8 +175,8 @@ describe('the level is the one the numbers reach', () => {
 		log(d(-2), [8, 8, 7], [8, 8, 8]);
 		log(d(-1), [3], [8]);
 		expect([d(-4), d(-3), d(-2)].map((x) => rowOn(id, x)!.level)).toEqual([null, 'stretch', 'minimum']);
-		// Short of every level it stays at the one picked, but is no hit toward raising the targets.
-		expect(rowOn(id, d(-1))!.level).toBeNull();
+		// Short of every level it has the lowest, and is no hit toward raising the targets.
+		expect(rowOn(id, d(-1))!.level).toBe('minimum');
 		expect(raiseFor(db.select().from(habit).where(eq(habit.id, id)).get()!)).toBeNull();
 	});
 

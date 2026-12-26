@@ -382,6 +382,7 @@
 		if (a.kind === 'saved') {
 			bases = bases.slice(bases.indexOf(mine));
 			theirs = null;
+			if (correcting) reachedLevel(JSON.parse(body) as LogContent, a.data, snapshot === sent);
 		}
 		if (a.kind === 'refused' && a.stale) changedElsewhere(a.stale, 'autosave');
 		// Changed while it was being sent: the next save, on its way or waiting to go, says how that went. With none
@@ -392,6 +393,19 @@
 		refusedWhy = a.kind === 'refused' ? a.why : '';
 		saveState = a.kind === 'later' ? 'local' : a.kind;
 		return a;
+	}
+
+	/**
+	 * A finished log is at the level its values reach, which the server works out: the picker follows it, and the next
+	 * save grows from the log at that level. `still`: nothing changed here since it was sent, so nothing is sent for it.
+	 */
+	function reachedLevel(sent: LogContent, answer: Record<string, unknown> | undefined, still: boolean) {
+		const now = answer?.level as Level | undefined;
+		if (!data.levels || !now || now === sent.level) return;
+		bases = withBase(bases, revOf({ ...sent, level: now }));
+		if (level !== sent.level) return;
+		mirrored = still;
+		level = now;
 	}
 
 	/** What is being sent may be on the server before its answer is here: later saves may grow from it. */
@@ -638,7 +652,7 @@
 		const entries = items.flatMap((it, i) => entriesAt(it, i, finish));
 		// Values for places this log no longer shows go back as they were.
 		entries.push(...elsewhere());
-		return JSON.stringify({ finish, stay, notes, entries, level, back: data.back, bases });
+		return JSON.stringify({ finish, stay, notes, entries, level, variant: data.occurrence.variantId, back: data.back, bases });
 	}
 	/**
 	 * What the log holds besides the places of its plan: a Slot's Task before a swap, a part removed. A place the level
@@ -1433,17 +1447,20 @@
 			if (i < 0 || !log[i]) return;
 			const now = log[i].summary[f.metricId];
 			const quiet = correcting && saveTimer === undefined && onTheWay === undefined;
-			const next = typeof now === 'number' && !isPrefill(i, f.metricId) && !quiet ? Math.max(0, Math.round((now + f.added) * 1000) / 1000) : f.value;
+			const mine = typeof now === 'number' && !isPrefill(i, f.metricId) && !quiet;
+			// An Undo that leaves the server nothing leaves this box empty: 0 minutes would be a log of their own.
+			const next = mine ? Math.max(0, Math.round((now + f.added) * 1000) / 1000) || (f.value ? 0 : null) : f.added < 0 && !f.value ? null : f.value;
 			// Each part's minutes come the same way: onto the parts picked here, or as the server has them.
 			// Minutes taken off leave no part with more than what is left, whichever part they went to since.
 			const field = f.parts && (Object.keys(f.addedParts ?? {}).length || f.added < 0) ? items[i].task?.metrics.find((x) => x.id === f.parts!.metricId) : undefined;
-			if (next === now && !field) return;
+			if ((next ?? null) === (now ?? null) && !field) return;
+			if (next === null && isPrefill(i, f.metricId)) return;
 			mirrored = quiet;
 			if (field) {
 				const parts = quiet ? f.parts!.split : addParts(partsHere(i, field), f.addedParts ?? {});
 				setParts(i, field, f.added < 0 && typeof next === 'number' ? fitParts(parts, next) : parts);
 			}
-			if (next !== now) setOnce(i, f.metricId, next);
+			if ((next ?? null) !== (now ?? null)) setOnce(i, f.metricId, next);
 		};
 		addEventListener(LOGGED_EVENT, heard);
 		return () => removeEventListener(LOGGED_EVENT, heard);

@@ -30,7 +30,7 @@ import type { Parts } from '#lib/parts.ts';
 import { letSeveral } from '#lib/server/progress.ts';
 import { addSlip, doneOcc, focusOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
 import { buildDay, change, occurrenceFor } from '#lib/server/core/day.ts';
-import { takeBack, withDayCopies } from '#lib/server/core/day-copies.ts';
+import { keepDay, keptDay, takeBack, withDayCopies } from '#lib/server/core/day-copies.ts';
 import { isRoutine } from '#lib/server/rollup.ts';
 import { emit, startedEarlyOn } from '#lib/server/core/events.ts';
 import { isGroup, planOn, variantsIn, type Schedule } from '#lib/engine/schedule.ts';
@@ -531,7 +531,7 @@ export const actions: Actions = lockActions({
 		return answer(() => {
 			if (undo) return onDay(actor, o.occ, () => undoRoutine(actor, o.occ, undo)) ? undefined : fail(400, { error: 'Could not undo.' });
 			// A copy of the day as it was, which `restore` puts back: the Undo of this Undo.
-			const before = JSON.stringify(snapshot(o.habit.id, o.occ.date));
+			const before = snapshot(o.habit.id, o.occ.date);
 			const routine = isRoutine(o.occ.habitId, o.occ.date);
 			if (!routine && takeBack(actor, { habitId: o.habit.id, date: o.occ.date })) dropEmptyExtra(o.occ.id);
 			else if (o.occ.date < userToday(actor.accountId, actor.tz)) logUndo(actor, { habit: o.habit.id, date: o.occ.date, clear: routine || o.occ.status !== 'skipped' });
@@ -540,12 +540,12 @@ export const actions: Actions = lockActions({
 				reopenOcc(actor, o.occ, undoClears(actor, o.occ) && (!f.has('clear') || field(f, 'clear') === '1'));
 				dropEmptyExtra(o.occ.id);
 			}
-			return { undone: { snapshot: before, after: JSON.stringify(snapshot(o.habit.id, o.occ.date)) } };
+			return { undone: { copy: keepDay(actor, before) } };
 		});
 	},
 	/**
-	 * Take a finished log away, values too, from its row's ⋯ (a past day's Undo does the same). It answers with a copy
-	 * of the day as it was, which `restore` puts back (the band's Undo), and one of the day as the clear left it.
+	 * Take a finished log away, values too, from its row's ⋯ (a past day's Undo does the same). It keeps a copy
+	 * of the day as it was, which `restore` puts back by its id (the band's Undo).
 	 */
 	clear: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
@@ -556,26 +556,21 @@ export const actions: Actions = lockActions({
 			const before = snapshot(o.habit.id, o.occ.date);
 			if (o.occ.date < userToday(actor.accountId, actor.tz)) logUndo(actor, { habit: o.habit.id, date: o.occ.date, clear: true });
 			else reopenOcc(actor, o.occ, true);
-			return { cleared: { occurrence: o.occ.id, habit: o.habit.name, snapshot: JSON.stringify(before), after: JSON.stringify(snapshot(o.habit.id, o.occ.date)) } };
+			return { cleared: { occurrence: o.occ.id, habit: o.habit.name, copy: keepDay(actor, before) } };
 		});
 	},
-	/** Undo of Clear the log: the day as the copy has it, only while the day is still as the clear left it (`after`). */
+	/** Undo of Clear the log: the day as the copy has it, only while the day is still as the clear left it. */
 	restore: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		let snap: { habitId?: unknown; date?: unknown };
-		try {
-			snap = JSON.parse(field(f, 'snapshot'));
-		} catch {
-			return fail(400, { error: 'Could not put the log back.' });
-		}
-		const h = typeof snap?.habitId === 'string' ? ownedHabit(locals.account!.id, snap.habitId) : null;
-		const date = typeof snap?.date === 'string' && isRealDate(snap.date) ? snap.date : null;
-		if (!h || !date) return fail(400, { error: 'Could not put the log back: its habit is gone.' });
-		// What was logged since the clear stays: an Undo from the band can be pressed much later, on another page.
-		if (JSON.stringify(snapshot(h.id, date)) !== field(f, 'after')) return fail(400, { error: 'Not put back: the log changed since it was cleared.' });
 		const actor = actorOf(locals, cookies);
+		const kept = keptDay(actor, field(f, 'copy'));
+		const h = kept && ownedHabit(locals.account!.id, kept.before.habitId);
+		if (!h) return fail(400, { error: 'Could not put the log back.' });
+		// What was logged since the clear stays: an Undo from the band can be pressed much later, on another page.
+		if (kept.changed) return fail(400, { error: 'Not put back: the log changed since it was cleared.' });
+		const { date } = kept.before;
 		return answer(() => {
-			if (!onDay(actor, { habitId: h.id, date }, () => restore(actor.accountId, snap))) return fail(400, { error: 'Could not put the log back: its Tasks or Variants changed since.' });
+			if (!onDay(actor, { habitId: h.id, date }, () => restore(actor.accountId, kept.before))) return fail(400, { error: 'Could not put the log back: its Tasks or Variants changed since.' });
 			emit(actor, 'occurrence.restored', { habitId: h.id, date });
 		});
 	},

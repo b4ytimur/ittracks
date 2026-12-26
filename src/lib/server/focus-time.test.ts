@@ -246,6 +246,17 @@ describe('a round on a habit’s log', () => {
 		expect(value(h)).toBe(12);
 	});
 
+	it('undone from the device that guessed it, takes off what stands of it now, not the guess', async () => {
+		const h = habit('Physics');
+		await post('focus', round(h, 6));
+		const f = round(h, 25);
+		await post('focus', { ...f, guess: 1 });
+		await post('focus', { ...f, minutes: 5, why: 'stop' });
+		expect(value(h)).toBe(11);
+		await post('focus', { occurrence: h.occ, minutes: -25, undo: f.op });
+		expect(value(h)).toBe(6);
+	});
+
 	it('thrown away with no connection, it takes back what another device logged, and its Undo counts again', async () => {
 		const h = habit('CS');
 		await post('focus', round(h, 4));

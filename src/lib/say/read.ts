@@ -69,29 +69,49 @@ const LOOSE_START = /^(?:(?:for|of|at|on|um|am|von|für|à|etwa|about|to)\s+)+/i
 /** Said as something to stop: first ("less phone in bed", "kein Zucker"), or last ("Rauchen aufhören", "naschen nicht mehr"). */
 const STOP_FIRST = /^\s*(?:i want to |ich (?:will|möchte) )?(?:stop|quit|give up|no more|avoid|don['’]?t|do not|(?:less|fewer)(?! than)|cut (?:down|back) on|aufhören (?:mit|zu)|schluss mit|kein(?:e|en)?|nicht mehr|weniger(?! als)|verzicht auf|no)(?= )/iu;
 const STOP_LAST = / (?:aufhören|abgewöhnen|aufgeben) *$/iu;
+const WANT = '\\s*(?:i want to |ich (?:will|möchte) )?';
+/** A most, before its number: "no more than", "at most". The verb before it is no part of the name: "drink no more than 2 beers". */
+const MOST = '(?:no more than|not more than|never more than|at most|up to|max(?:imum)?\\.?(?: of)?|höchstens|maximal|nicht mehr als|bis zu)';
+const TAKES = '(?:(?:drink|have|eat|smoke|trinke[n]?|esse[n]?|rauche[n]?) )?';
 /** Said as a limit on something to stop: "no more than 3 drinks a week", "at most 2 coffees", "cut down to 5 a day". */
-const LIMIT = new RegExp(`^\\s*(?:i want to |ich (?:will|möchte) )?(?:no more than|not more than|at most|max(?:imum)?(?: of)?|cut (?:down|back) to|höchstens|maximal|nicht mehr als) (${NUM})(?= )`, 'iu');
+const LIMIT = new RegExp(`^${WANT}(?:${TAKES}${MOST}|cut (?:down|back) to) (${NUM})(?= )`, 'iu');
 const STOP_NOT = / nicht mehr(?= |$)/iu;
 /** What a limit runs for, or nothing after it. */
 const PERIOD = `(?:a|per|each|every|pro|am|die|in der|jede[n]?) (?:day|week|month|tag|woche|monat)\\b|(?:daily|weekly|täglich)\\b`;
+/** What is counted, when a limit names it after its number: "to 2 cups a day", "to 3 drinks a week". One of them is one to log. */
+const COUNTED = '(?:cups?|glass(?:es)?|drinks?|cans?|bottles?|pieces?|servings?|times|Tassen?|Gl(?:as|äser)|Flaschen?|Dosen?|Stück|Mal)';
+const EACH = `(?: ${COUNTED})?`;
+const LOWER = '(?:limit|cut|reduce|lower|keep|begrenze|beschränke|reduziere)';
 /** The same limit with what it is for said first: "limit coffee to 2 a day", "coffee max 2 a day". */
 const LIMIT_AFTER = [
-	new RegExp(`^\\s*(?:i want to |ich (?:will|möchte) )?(?:limit|begrenze|beschränke) (.+?) (?:to|auf)(?: at most| a max(?:imum)? of| höchstens| maximal)? (${NUM})(?= )(?=\\s*(?:${PERIOD}|$))(.*)$`, 'iu'),
-	new RegExp(`^\\s*(.+?),? (?:no more than|not more than|at most|max(?:imum)?\\.?(?: of)?|höchstens|maximal|nicht mehr als) (${NUM})(?= )(?=\\s*(?:${PERIOD}|$))(.*)$`, 'iu')
+	new RegExp(`^${WANT}${LOWER} (?!down |back )(.+?) (?:to|at|auf)(?: ${MOST})? (${NUM})${EACH}(?= )(?=\\s*(?:${PERIOD}|$))(.*)$`, 'iu'),
+	new RegExp(`^\\s*(?!${TAKES}${MOST})(.+?),? ${MOST} (${NUM})${EACH}(?= )(?=\\s*(?:${PERIOD}|$))(.*)$`, 'iu')
 ];
-const LESS_THAN = new RegExp(`^\\s*(?:less|fewer|weniger) (?:than|als) (${NUM}) (\\S+)`, 'iu');
+/** And with the limit last: "2 coffees a day max". */
+const LIMIT_LAST = new RegExp(`^${WANT}(${NUM}) (.+?),? (?:max(?:imum)?|at most|tops|höchstens|maximal)\\.?\\s*$`, 'iu');
+/** Less than a number, which is a most of one less: "fewer than 3 coffees a day", "keep coffee under 3 a day". */
+const BELOW = '(?:(?:less|fewer|weniger) (?:than|als)|under|below|unter)';
+const LESS_THAN = new RegExp(`^${WANT}${TAKES}${BELOW} (${NUM}) (\\S+)`, 'iu');
+const KEEP_BELOW = new RegExp(`^${WANT}${LOWER} (.+?) ${BELOW} (${NUM})${EACH}(?= )(?=\\s*(?:${PERIOD}|$))(.*)$`, 'iu');
 /** "Limit coffee to 2 a day" and "fewer than 3 coffees a day" as "at most 2 coffee(s) a day", which is read below. */
 function limitFirst(text: string, units: UnitTable): string {
+	const most = (n: number, what: string) => (n > 0 ? ` at most ${n} ${what} ` : ` no ${what} `);
+	const under = KEEP_BELOW.exec(text);
+	if (under && Number.isInteger(num(under[2]))) return most(num(under[2]) - 1, `${under[1].trim()} ${under[3].trim()}`);
 	for (const re of LIMIT_AFTER) {
 		const m = re.exec(text);
 		if (m) return ` at most ${m[2]} ${m[1].trim()} ${m[3].trim()} `;
 	}
+	const last = LIMIT_LAST.exec(text);
+	if (last && !amountOf(last[2], units)) return ` at most ${last[1]} ${last[2].trim()} `;
 	const m = LESS_THAN.exec(text);
 	const n = m && num(m[1]);
-	return m && n && n > 1 && Number.isInteger(n) && !units.find(m[2]) ? ` at most ${n - 1} ${text.slice(m.index + m[0].length - m[2].length)}` : text;
+	return m && n && Number.isInteger(n) && !units.find(m[2]) ? most(n - 1, text.slice(m.index + m[0].length - m[2].length).trim()) : text;
 }
+/** Whether a number's next word is a unit it is measured in ("30 min of TikTok"), and not what is counted ("3 beers"). */
+const amountOf = (after: string, units: UnitTable) => !!units.find(/^\S+/.exec(after.trim())?.[0] ?? '') && !new RegExp(`^${COUNTED}(?= |$)`, 'iu').test(after.trim());
 /** A limit on an amount, which a habit to stop doesn't count: "less than 1 hour of TikTok", "limit screen time to 30 min". It is its name. */
-const STOP_WHOLE = new RegExp(`^\\s*(?:(?:less|fewer|weniger) (?:than|als) ${NUM} |(?:limit|begrenze|beschränke) .+ (?:to|auf) ${NUM} )`, 'iu');
+const STOP_WHOLE = new RegExp(`^${WANT}(?:(?:${TAKES}(?:${BELOW}|${MOST})) ${NUM} |${LOWER} .+ (?:to|at|auf|${BELOW}) ${NUM} )`, 'iu');
 
 export function readHabit(text: string, units: UnitTable): Said {
 	let rest = ` ${text.replace(/[“”"„]/g, '').replace(/\s+/g, ' ').trim()} `;
@@ -105,7 +125,8 @@ export function readHabit(text: string, units: UnitTable): Said {
 
 	// ----- a limit, before its period is read as how often -----
 	if (!LIMIT.test(rest)) rest = limitFirst(rest, units);
-	const limitSaid = LIMIT.exec(rest);
+	const said = LIMIT.exec(rest);
+	const limitSaid = said && !amountOf(rest.slice(said.index + said[0].length), units) ? said : null;
 	if (limitSaid) rest = ` ${rest.slice(limitSaid.index + limitSaid[0].length)}`;
 
 	// ----- how often -----
@@ -191,7 +212,7 @@ export function readHabit(text: string, units: UnitTable): Said {
 	// ----- something to stop -----
 	if (limitSaid) {
 		out.stop = true;
-		const max = Math.min(1000, Math.max(0, Math.round(num(limitSaid[1]))));
+		const max = Math.min(1000, Math.max(0, Math.floor(num(limitSaid[1]))));
 		const d = out.days;
 		const period = d.kind === 'every' && d.every === 1 ? 'day' : d.kind === 'times' && d.times === 1 && d.period === 'week' ? 'week' : null;
 		// A day, unless a week is said. A limit a month, or on some days, isn't one a habit keeps: its words stay in the name.

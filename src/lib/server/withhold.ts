@@ -96,6 +96,12 @@ export const seenOf = (locals: App.Locals) => {
 	return { seen, seenTask: seen };
 };
 
+/** Names already taken, in lower case, for a page that says when a template brings one again: a locked one isn't said to be there. */
+export const seenNames = (locals: App.Locals, rows: { id: string; name: string }[]) => {
+	const plan = planOf(locals);
+	return rows.filter((r) => !plan?.ids.has(r.id) && !plan?.rows.has(r.id)).map((r) => r.name.trim().toLowerCase());
+};
+
 /** A list of ids a page sent back whole, with the locked ones it never got put back in: each after what stood before it. */
 export function keepWithheld(locals: App.Locals, was: readonly string[], sent: string[]): string[] {
 	const plan = planOf(locals);
@@ -196,6 +202,15 @@ export function gateApi(locals: App.Locals, id: string | null | undefined) {
 	const plan = planOf(locals);
 	if (plan && id && plan.ids.has(id)) error(403, 'This habit is private: show your private habits first.');
 }
+
+/**
+ * A habit asked for by a name someone typed, while private habits are locked: whether one of them has it isn't said, so a
+ * name that finds none is taken as a locked one too. `seen`: the habit it found.
+ */
+export const maybeLocked = (locals: App.Locals, seen: string | undefined): boolean => {
+	const plan = planOf(locals);
+	return !!plan?.ids.size && (seen === undefined || plan.ids.has(seen));
+};
 
 type Event = Pick<RequestEvent, 'locals' | 'params' | 'url'>;
 // What a wrapped load or action is given when nothing says more. A route's own file says more (its PageServerLoad or

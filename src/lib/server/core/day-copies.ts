@@ -73,6 +73,27 @@ export function keepCopies(actor: Actor, before: Snapshot[], summary: string): s
 	return id;
 }
 
+interface DayKept {
+	day: Kept;
+}
+/**
+ * Keep one day as it was and as it is now, for the Undo of an Undo or of Clear the log. Apart from the copies takeBack goes
+ * through: taking a change back is no change to take back again. The page holds only its id, so nothing a private habit's
+ * log said goes to it.
+ */
+export function keepDay(actor: Actor, before: Snapshot): string {
+	const id = randomUUID();
+	db.delete(undoSnapshot).where(lt(undoSnapshot.createdAt, new Date(Date.now() - KEEP_MS))).run();
+	db.insert(undoSnapshot).values({ id, accountId: actor.accountId, data: { day: { before, after: snapshot(before.habitId, before.date) } } satisfies DayKept }).run();
+	return id;
+}
+/** The day an id kept; null when it is gone, or no longer as it was left (`changed`). */
+export function keptDay(actor: Actor, id: string): { before: Snapshot; changed: boolean } | null {
+	const row = db.select().from(undoSnapshot).where(and(eq(undoSnapshot.id, id), eq(undoSnapshot.accountId, actor.accountId))).get();
+	const kept = (row?.data as DayKept | undefined)?.day;
+	return kept ? { before: kept.before, changed: !same(kept.after, snapshot(kept.before.habitId, kept.before.date)) } : null;
+}
+
 /** What a copy says of a day besides the plan it kept: a plan changed since doesn't make it another day. */
 const logOf = (s: Snapshot) => ({ ...s, occ: s.occ && { ...s.occ, goals: null, kept: null } });
 

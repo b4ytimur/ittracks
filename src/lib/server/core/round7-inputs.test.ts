@@ -9,6 +9,7 @@ import { userToday } from '../today';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './actor';
 import { runAction } from './actions';
+import { quickBody, quickParams } from './quick';
 
 let app: Actor;
 let today: string;
@@ -75,5 +76,17 @@ describe('numbers, times and pages', () => {
 		expect(() => run('logs', { cursor: '2026-99-99' })).toThrow(/no cursor/);
 		expect(() => run('series', { from: '0001-01-01', bucket: 'week' })).not.toThrow();
 		expect(() => run('series', { range: 'since:2025-13-40' })).toThrow(/not a date/);
+	});
+});
+
+describe('a word it doesn’t know, further in', () => {
+	it('is refused where it stands, not left out', () => {
+		expect(() => run('stats_describe', { measure: { source: 'outcomes', habit: 'Drink water' } })).toThrow(/Unknown argument “habit” in measure\. Did you mean “habits”\?/);
+		expect(() => run('log_many', { entries: [{ habit: 'Drink water', valeu: 3 }] })).toThrow(/Unknown argument “valeu” in entries\[0\]/);
+	});
+	it('in a quick log too: a body’s names, and what mode, how and level can be', () => {
+		expect(() => quickBody({ amount: '1' })).toThrow(/“amount” is nothing a quick log takes/);
+		expect(() => quickBody({ value: '1', mode: 'set', reply: 'text' })).not.toThrow();
+		expect(() => quickParams((k) => (k === 'mode' ? 'replace' : null))).toThrow(/“replace” is no mode\. Use add, set\./);
 	});
 });

@@ -221,9 +221,10 @@ export function throwAway(c: Clock, now: number): { clock: Clock; thrown: Thrown
 }
 /**
  * Undo of Throw away: the time back in the clock, paused, if nothing started since and it is for the same habit;
- * otherwise onto that habit's log.
+ * otherwise onto that habit's log. Nothing when the clock has that round back already (its Undo pressed in another tab).
  */
 export function unthrow(c: Clock, t: Thrown, now: number): Step {
+	if (c.op === t.op && c.status !== 'idle') return { clock: c, logs: [] };
 	if (c.status === 'idle' && c.phase === 'focus' && c.aim?.occurrence === t.aim?.occurrence)
 		return { clock: { ...c, status: 'paused', start: now - t.elapsed * 1000, pausedAt: now, logged: t.elapsed - t.seconds, own: t.own, op: t.op, part: t.part, split: t.split, partFrom: t.partFrom }, logs: [] };
 	return { clock: c, logs: logOf({ ...c, aim: t.aim, op: t.op }, t.seconds, t.to, 'stop', partSeconds(t, t.elapsed)) };
