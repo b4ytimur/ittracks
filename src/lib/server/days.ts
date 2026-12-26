@@ -8,8 +8,9 @@ import { spanOf, yearStart, type Count, type Show } from '#lib/days/days.ts';
 
 const counted = (accountId: string) =>
 	// As History's dayCount: a group's day is already counted in the habits inside it, a tracker's never counts and a log
-	// on a day off changes nothing. An archived habit's day left open (the day it was archived) never comes due.
-	and(eq(habit.accountId, accountId), eq(habit.scoring, 'habit'), isNull(occurrence.rollup), eq(occurrence.extra, false), or(eq(habit.archived, false), ne(occurrence.status, 'due')));
+	// on a day off changes nothing. An archived habit's day left open (the day it was archived) never comes due, and a
+	// deleted one is gone everywhere, though it can still be put back.
+	and(eq(habit.accountId, accountId), isNull(habit.deleteAfter), eq(habit.scoring, 'habit'), isNull(occurrence.rollup), eq(occurrence.extra, false), or(eq(habit.archived, false), ne(occurrence.status, 'due')));
 
 /**
  * Every day from `from` to `to`, each [done, due]; skipped days count for neither. With one habit its own row is the

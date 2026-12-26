@@ -123,16 +123,17 @@ A passcode hides private habits on every page until it is given. The first time 
 
 While they are hidden:
 
-- Today keeps a row for each, in the list it stands in, with a lock and a made-up name in grey pixels and **Private**. A tap on the made-up name asks for the passcode. Its one-press log still works: **Done** on a habit that is due (with its time), **Resisted** on a habit to break, and **Done** or **Log** on a tracker or a habit not due today. Logging a slip, or anything that opens a log, asks for the passcode first. The made-up name is the same every day and says nothing about the habit.
-- Every other page leaves them out: lists, History, Stats, the Journal, search and exports. A link to one of their pages asks for the passcode first.
+- Today keeps a row for each, in the list it stands in, with a lock and a made-up name in grey pixels and **Private**. A tap on the made-up name asks for the passcode. Its one-press log still works: **Done** on a habit that is due (with its time), **Resisted** on a habit to break, and **Done** or **Log** on a tracker or a habit not due today. Logging a slip, or anything that opens a log, asks for the passcode first, and the slip form opens once it is given. The made-up name is the same every day and says nothing about the habit.
+- Every other page leaves them out: lists, History, Stats, the Journal and search, with the Tasks, fields, Areas and identities only they have, a saved template that names one, and boards' cards about them. A link to one of their pages asks for the passcode first, and so does a download that holds them (an export, the journal, a backup).
+- What you change meanwhile leaves their part as it was: Today's order, a Collection with one of their Tasks, the icon's pinned habits. A board with a card about one can't be deleted until they show.
 - **Show private habits**, in the **⋯** at the top of each page, asks for the passcode too. It asks on a screen of its own over the page (**Esc** or **Cancel** leaves it). Each character you type lights a square of the padlock. The right passcode shows every private habit on every page, on this device's sign-in only: the padlock opens, the screen lifts away, the made-up names turn into the real ones, and their rows say **Private**.
 - Reminders say "A private habit is due at 21:00.", never the name.
 
-While they show, an open padlock sits after the **⋯** at the top of each page: it hides them again. They also hide after 10 minutes with nothing done, or when the browser or the app closes. The band forgets what it said about them meanwhile. After 5 wrong passcodes in a row, the next try waits a minute.
+While they show, an open padlock sits after the **⋯** at the top of each page: it hides them again. They also hide after 10 minutes with nothing done, or when the browser or the app closes. Other tabs of the browser hide them at the same moment, and count what you do in any of them. The band then forgets what it said while they showed, and what it said before a habit was made private. After 5 wrong passcodes in a row, the next try waits a minute.
 
 Making the passcode shows a recovery phrase of eight words, once: write it down. If you forget the passcode, **Forgot it?** under **Settings → Account → Private habits** sets a new one with the phrase, or on your own server with your sign-in password (the desktop app has none, so only the phrase works there). Either way you get a new phrase, and private habits hide on every other device.
 
-The server holds what is hidden: while a habit is hidden, the page never gets its name, notes or figures, so the page's source or a copy of it can't give it away. Some totals, such as how many of today's habits are done, still count it.
+The server holds what is hidden: while a habit is hidden, the page never gets its name, notes or figures, so the page's source can't give it away. Pages a phone or a browser kept to open offline from before a habit was made private are deleted there the next time it reaches the server. Some totals, such as how many of today's habits are done, still count it.
 
 ### Today's button
 
@@ -168,7 +169,7 @@ A break habit shows the days since your last slip. Log a slip whenever it happen
 - **+ Instead**: "If I reach for my phone, then I will take three slow breaths", or pick one of your build habits to do instead.
 - **Feelings**: feelings you can pick when you log a slip. Today shows which ones come up most. Renaming a feeling renames it in past slips too; removing one that past slips used archives it.
 - **+ Cost**: set the **Cost per slip**, a **Unit** (it starts in the currency of your browser's language; any word works, such as min or points) and, optionally, **Slips a day before you started**, so Today can show what staying clear saves. Money saved uses today's price for every day, so a new price changes past savings.
-- **Limit**, to cut down instead of quitting: tick **Allow up to a limit**. Set **Up to** N **per** day or week. The counter then shows days (or weeks) in a row within the limit, and the row how many today of how many allowed ("2 of 5 today"). A limit down to 0 allows none: the row then shows a count only after a slip ("1 today"), with **Over the limit.** Tick **Lower the limit over time** to drop it **By** N **Every** week or month, **Down to** a floor. A changed limit applies from today; past days keep the limit they had.
+- **Limit**, to cut down instead of quitting: tick **Allow up to a limit**. Set **Up to** N **per** day or week. The counter then shows days (or weeks) in a row within the limit, and the row how many today of how many allowed ("2 of 5 today"). A limit down to 0 allows none: the row then shows a count only after a slip ("1 today"), with **Over the limit.** Tick **Lower the limit over time** to drop it **By** N **Every** week or month, **Down to** a floor. A weekly limit is the same all week: a lower one starts on a Monday. A changed limit applies from today; past days keep the limit they had.
 
 Logging slips and resisted cravings is covered in [Logging](logging.md#slips-and-cravings).
 

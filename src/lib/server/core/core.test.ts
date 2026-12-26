@@ -366,7 +366,7 @@ describe('export and import', () => {
 		const r = importReplace(them, file);
 		expect(r.renumbered).toBe(true);
 		expect(r.counts.entry).toBe(file.counts.entry);
-		const mine = run(app, 'values', { from: '2000-01-01', all: true }) as { total: number };
+		const mine = run(app, 'values', { from: '2000-01-01' }) as { total: number };
 		const theirs = run(them, 'values', { from: '2000-01-01' }) as { total: number };
 		expect(theirs.total).toBe(mine.total);
 		const s1 = run(app, 'habit_summary', { days: 40, habits: ['Read'] }) as { habits: { done: number }[] };

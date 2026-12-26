@@ -130,9 +130,10 @@ describe('logging a Circuit', () => {
 		expect(progressText(progressForIds([occ.id]).get(occ.id)!)).toBe('3 of 6 steps');
 		expect(occ.status).toBe('due');
 
+		// One tap fills what is short, and leaves the 12 as they were done.
 		quickDone(occ.id, null);
 		const after = entriesOf(occ.id);
-		expect(after.filter((e) => e.taskId === push.id).map((e) => e.values[push.metricId])).toEqual([10, 10]);
+		expect(after.filter((e) => e.taskId === push.id).map((e) => e.values[push.metricId])).toEqual([12, 10]);
 		expect(after.filter((e) => e.values.done === true)).toHaveLength(2);
 		expect(occOn(h, today).status).toBe('done');
 		expect(progressText(progressForIds([occ.id]).get(occ.id)!)).toBe('6 of 6 steps');

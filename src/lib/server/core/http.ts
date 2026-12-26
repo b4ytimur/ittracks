@@ -16,10 +16,13 @@ const sourceOf = (request: Request): Source => (request.headers.get('x-ittracks-
 export function apiActor(event: Pick<RequestEvent, 'request' | 'locals' | 'cookies'>): Actor | null {
 	const key = bearer(event.request);
 	if (key) return actorForKey(key, sourceOf(event.request));
-	if (!event.locals.account) return null;
-	// Signed in with private habits locked: they are kept from the call as from a key without private access.
-	const locked = event.locals.privacy?.locked;
-	return { ...appActor(event.locals.account.id, event.cookies.get('tz')), ...(locked?.size ? { hidden: locked } : {}) };
+	return event.locals.account ? pageActor(event.locals, event.cookies.get('tz')) : null;
+}
+
+/** The signed-in person as a page reads for them: private habits, while locked, are kept from it as from a key without private access. */
+export function pageActor(locals: App.Locals, tz?: string): Actor {
+	const locked = locals.privacy?.locked;
+	return { ...appActor(locals.account!.id, tz), ...(locked?.size ? { hidden: locked } : {}) };
 }
 
 const NO_STORE = { 'cache-control': 'no-store' };

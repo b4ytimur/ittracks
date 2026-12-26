@@ -51,7 +51,7 @@ export function limitWords(l: HabitForm['limit']): string {
 }
 export const insteadWords = (x: HabitForm['ifThen'], habit?: string) =>
 	x.when.trim() || x.then.trim() || habit ? `When I ${x.when.trim() || 'feel the urge'}, I ${[x.then.trim(), habit ? `do ${habit}` : ''].filter(Boolean).join(' or ') || 'do something else'}.` : '';
-export const costWords = (c: HabitForm['cost']) => (c ? `${money(c.amount, c.unit ?? '')} each${c.perDay ? `, ${money(c.perDay, c.unit ?? '')} a day before` : ''}.` : '');
+export const costWords = (c: HabitForm['cost']) => (c ? `${money(c.amount, c.unit ?? '')} each${c.perDay ? `, ${n(c.perDay)} a day before` : ''}.` : '');
 export const treatWords = (b: HabitForm['bundle']) => (b.reward.trim() ? `With ${b.reward.trim()}${b.strict ? ', only after it’s done' : ''}.` : '');
 export const jarWords = (j: HabitForm['reward']['jar']) => (j ? `${money(j.amount, j.unit ?? '')} each time${j.goal.trim() ? `, toward ${j.goal.trim()}` : ''}.` : '');
 export const celebrateWords = (r: HabitForm['reward']) => (r.celebrate ? (r.message.trim() ? `Says: ${r.message.trim()}` : 'Says well done.') : '');

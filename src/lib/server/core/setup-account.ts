@@ -22,10 +22,12 @@ import { trash, untrash, KEEP_MS as TRASH_MS } from '../trash';
 import { PACKS, packById } from '#lib/packs.ts';
 import { autoTitle } from '#lib/stats/catalog.ts';
 import { boardSeeds, seedById } from '#lib/stats/auto.ts';
-import { customMeasure, isCustom, newId, perLogLabel, perLogOf, PER_LOG, type CustomMeasure, type StatCard } from '#lib/stats/model.ts';
+import { customMeasure, isCustom, newId, perLogLabel, perLogOf, PER_LOG, type CustomMeasure, type StatCard, type StatsSettings } from '#lib/stats/model.ts';
 import type { StatKey } from '#lib/views.ts';
 import { formulaProblem } from '#lib/stats/formula.ts';
-import { ActionError, canSeeHabit, type Actor } from './actor';
+import { ActionError, canSeeHabit, seesAll, type Actor } from './actor';
+import { cardSeen } from './limit';
+import { hiddenTasks, measureUnseen, unseenBy, type Unseen } from './private';
 import { cardOf } from './analysis';
 import { preparedFor } from './read';
 import { catalogFor } from '../stats';
@@ -455,13 +457,16 @@ export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 		const set = c.set ?? {};
 		const parent = set.parent === undefined ? (hit?.parentId ?? null) : set.parent === null ? null : pick(all, String(set.parent), (x) => x.name, 'Collection').id;
 		const filter = set.filter === undefined ? (hit?.filter ?? null) : set.filter === null ? null : filterOf(run, set.filter);
-		const taskIds = Array.isArray(set.tasks) ? set.tasks.map((t) => run.task(String(t))) : (hit?.taskIds ?? []);
+		// A list from a key that isn't told of the Tasks only private habits use can't have meant to take them out.
+		const kept = hiddenTasks(run.actor);
+		const unsaid = (hit?.taskIds ?? []).filter((id) => kept.has(id));
+		const taskIds = Array.isArray(set.tasks) ? [...set.tasks.map((t) => run.task(String(t))), ...unsaid] : (hit?.taskIds ?? []);
 		const name = typeof set.name === 'string' && set.name.trim() ? set.name.trim().slice(0, 60) : (hit?.name ?? c.collection);
 		if (!name) throw invalid('A new Collection needs a name.');
 		const id = saveCollection(run.accountId, hit?.id ?? null, { name, parentId: parent, filter, taskIds });
 		if (!id) throw notFound(`No Collection “${c.collection}”.`);
 		run.undo.push((hit ? { k: 'collection', before: hit } : { k: 'collection', added: id }) satisfies AccountUndo);
-		return { op: c.op, summary: hit ? `Change the Collection “${hit.name}”` : `Add the Collection “${name}”${filter ? ' (a saved filter)' : ` with ${plural(taskIds.length, 'Task')}`}` };
+		return { op: c.op, summary: hit ? `Change the Collection “${hit.name}”` : `Add the Collection “${name}”${filter ? ' (a saved filter)' : ` with ${plural(taskIds.length - unsaid.length, 'Task')}`}` };
 	},
 
 	remove_template: (run, c) => {
@@ -572,8 +577,16 @@ const todayShown = (accountId: string, headlines: Record<string, StatCard>) => {
 	return Object.entries(headlines).filter(([h]) => !own[h]);
 };
 
-/** A card about a habit kept from this key (a private one) is left out, as the habit is. */
-const cardSeen = (actor: Actor) => (c: StatCard) => c.filter.habits.every((h) => canSeeHabit(actor, h));
+/** Stats as this key sees it: without the cards about a habit kept from it (a private one), or about what only such a habit logs, and without measures that name that. */
+function statsSeen(actor: Actor, u: Unseen, st: StatsSettings): StatsSettings {
+	if (seesAll(actor)) return st;
+	const fields = new Set(preparedFor(actor).ds.metrics.map((m) => m.id));
+	const seen = cardSeen(actor, u, fields, st.measures);
+	const cards = (r: Record<string, StatCard[]>) => Object.fromEntries(Object.entries(r).map(([h, cs]) => [h, cs.filter(seen)]));
+	return { ...st, measures: st.measures.filter((m) => !measureUnseen(u, m)), boards: st.boards.map((b) => ({ ...b, cards: b.cards.filter(seen) })), habitCards: cards(st.habitCards) };
+}
+/** A Collection's Tasks by name, without those kept from this key. */
+const collected = (accountId: string, u: Unseen, taskIds: string[]) => taskIds.filter((id) => !u.tasks.has(id)).map((id) => taskName(accountId, id));
 /** Habits' own things (Stats tabs, Today's numbers), without those kept from this key. */
 const seenHabits = <T,>(actor: Actor, rows: [string, T][]) => rows.filter(([h]) => canSeeHabit(actor, h));
 
@@ -587,9 +600,9 @@ const cardTitle = (c: StatCard, measures: CustomMeasure[]) => c.title || `${perL
 export function accountOf(actor: Actor) {
 	const accountId = actor.accountId;
 	const s = settingsNow(accountId);
-	const st = getStats(accountId);
+	const u = unseenBy(actor);
+	const st = statsSeen(actor, u, getStats(accountId));
 	const shown = seenHabits(actor, todayShown(accountId, st.headlines));
-	const seen = cardSeen(actor);
 	const groupings = s.groupings!;
 	const all = listCollections(accountId);
 	return {
@@ -603,11 +616,11 @@ export function accountOf(actor: Actor) {
 		groupings,
 		taskTypes: s.taskTypes,
 		measures: st.measures,
-		boards: st.boards.map((b) => ({ name: b.name, range: b.range, cards: b.cards.filter(seen).map((c) => cardTitle(c, st.measures)) })),
+		boards: st.boards.map((b) => ({ name: b.name, range: b.range, cards: b.cards.map((c) => cardTitle(c, st.measures)) })),
 		habitStatsTabs: Object.fromEntries(seenHabits(actor, Object.entries(st.habitCards)).map(([h, cards]) => [habitName(h), cards.map((c) => cardTitle(c, st.measures))])),
 		todayNumbers: Object.fromEntries(shown.map(([h, c]) => [habitName(h), cardTitle(c, st.measures)])),
-		areas: listAreas(accountId).map((a) => ({ name: a.name, color: a.color, icon: a.icon })),
-		identities: listIdentities(accountId).map((i) => i.statement),
+		areas: listAreas(accountId).filter((a) => !u.areas.has(a.id)).map((a) => ({ name: a.name, color: a.color, icon: a.icon })),
+		identities: listIdentities(accountId).filter((i) => !u.identities.has(i.id)).map((i) => i.statement),
 		tags: listTags(accountId)
 			.map((t) => ({ name: t.name, grouping: groupings.find((g) => g.id === t.grouping)?.name ?? null }))
 			.sort((a, b) => a.name.localeCompare(b.name)),
@@ -615,7 +628,7 @@ export function accountOf(actor: Actor) {
 		pauses: pausesAll(actor),
 		...shortcutsOf(actor, habitName),
 		packs: getPacks(accountId).map((id) => packById(id)?.name ?? id),
-		collections: all.map((c) => ({ name: c.name, inside: all.find((x) => x.id === c.parentId)?.name ?? null, ...(c.filter ? { filter: c.filter } : { tasks: c.taskIds.map((id) => taskName(accountId, id)) }) })),
+		collections: all.map((c) => ({ name: c.name, inside: all.find((x) => x.id === c.parentId)?.name ?? null, ...(c.filter ? { filter: c.filter } : { tasks: collected(accountId, u, c.taskIds) }) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => t.template.name)
 	};
 }
@@ -660,16 +673,17 @@ export function readAccount(actor: Actor) {
 	const accountId = actor.accountId;
 	const s = settingsNow(accountId);
 	const groupings = s.groupings!;
+	const u = unseenBy(actor);
 	return {
 		settings: { dayStart: s.dayStart ?? null, ranges: s.ranges, pastDays: s.pastDays, nudgeYesterday: s.nudgeYesterday, dayNote: s.dayNote, guidedSetup: s.guidedSetup, units: s.units, groupings, taskTypes: s.taskTypes },
-		areas: listAreas(accountId).map((a) => ({ id: a.id, name: a.name, color: a.color, icon: a.icon })),
-		identities: listIdentities(accountId),
+		areas: listAreas(accountId).filter((a) => !u.areas.has(a.id)).map((a) => ({ id: a.id, name: a.name, color: a.color, icon: a.icon })),
+		identities: listIdentities(accountId).filter((i) => !u.identities.has(i.id)),
 		tags: listTags(accountId).map((t) => ({ id: t.id, name: t.name, grouping: groupings.find((g) => g.id === t.grouping)?.name ?? null })),
 		vacations: pausesOf(accountId, null).map((p) => ({ from: p.start, to: p.end, note: p.note })),
 		pauses: pausesAll(actor),
 		...shortcutsOf(actor, (id) => ({ id, name: habitName(id) })),
 		packs: PACKS.map((p) => ({ id: p.id, name: p.name, brings: p.brings, in: getPacks(accountId).includes(p.id) })),
-		collections: listCollections(accountId).map((c) => ({ id: c.id, name: c.name, parent: c.parentId, filter: c.filter, tasks: c.taskIds.map((id) => taskName(accountId, id)) })),
+		collections: listCollections(accountId).map((c) => ({ id: c.id, name: c.name, parent: c.parentId, filter: c.filter, tasks: collected(accountId, u, c.taskIds) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => ({ id: t.id, name: t.template.name })),
 		next: 'Change settings with setup (op settings, set: only the keys that change; a list is replaced whole). Areas, identities, tags, pauses, packs, Collections: setup_guide topic "account".'
 	};
@@ -677,13 +691,13 @@ export function readAccount(actor: Actor) {
 
 /** Stats as setup's stats and measure changes take it. */
 export function readStats(actor: Actor) {
-	const st = getStats(actor.accountId);
+	const st = statsSeen(actor, unseenBy(actor), getStats(actor.accountId));
 	const P = preparedFor(actor);
 	const catalog = catalogFor(actor.accountId, P);
 	const named = (c: StatCard) => ({ ...c, title: c.title || autoTitle(c, catalog, st.measures) });
 	return {
 		measures: st.measures,
-		boards: st.boards.map((b) => ({ ...b, cards: b.cards.filter(cardSeen(actor)).map(named) })),
+		boards: st.boards.map((b) => ({ ...b, cards: b.cards.map(named) })),
 		habitStatsTabs: Object.fromEntries(seenHabits(actor, Object.entries(st.habitCards)).map(([h, cards]) => [habitName(h), { habitId: h, cards: cards.map(named) }])),
 		todayNumbers: Object.fromEntries(seenHabits(actor, todayShown(actor.accountId, st.headlines)).map(([h, c]) => [habitName(h), named(c)])),
 		boardTemplates: boardSeeds(getPacks(actor.accountId)).map((b) => ({ id: b.id, name: b.name, blurb: b.blurb })),

@@ -10,7 +10,8 @@ import { slot } from '#lib/server/db/schema.ts';
 import { eq } from 'drizzle-orm';
 import type { ScheduleForm } from '#lib/forms.ts';
 import { ActionError, appActor } from '#lib/server/core/actor.ts';
-import { buildDay, findHabit, occurrenceFor } from '#lib/server/core/day.ts';
+import { buildDay, dayOf, findHabit, occurrenceFor } from '#lib/server/core/day.ts';
+import { withDayCopies } from '#lib/server/core/day-copies.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { doneOcc } from '#lib/server/core/log.ts';
 import { logsSomething, once, quickLog, quickParams, type QuickOutcome } from '#lib/server/core/quick.ts';
@@ -40,7 +41,9 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 	if (viaKey || logsSomething(p)) {
 		let out: QuickOutcome;
 		try {
-			const run = () => quickLog(actor, h!.id, p);
+			// Signed in, the day keeps a copy, so Undo puts back exactly what was there, values too.
+			const log = () => quickLog(actor, h!.id, p);
+			const run = () => (viaKey || h!.direction === 'break' ? log() : withDayCopies(actor, [{ habitId: h!.id, date: dayOf(actor, p.date).date }], `Logged ${h!.name}`, log).result);
 			out = viaKey ? once(`${actor.tokenId}|${url.pathname}|${url.search}`, run) : run();
 		} catch (e) {
 			if (!(e instanceof ActionError)) throw e;
@@ -55,7 +58,7 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 		// A slip's Undo takes it out again.
 		const slipId = (out.result as { slipId?: string }).slipId;
 		if (slipId) return answer({ kind: 'did', text: out.message, slip: slipId });
-		// Undo after a one-tap done also clears what it logged; after adding a value it only reopens.
+		// Without its copy (changed since), Undo after a one-tap done clears what it logged; after adding a value it only reopens.
 		return answer({ kind: 'did', text: out.message, occurrence: out.occurrenceId ?? undefined, clear: p.value === null });
 	}
 

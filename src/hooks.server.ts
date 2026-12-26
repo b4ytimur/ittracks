@@ -4,8 +4,8 @@ import { building } from '$app/env';
 import { db } from '#lib/server/db/index.ts';
 import { account } from '#lib/server/db/schema.ts';
 import { readSession, SESSION_COOKIE } from '#lib/server/auth.ts';
-import { privacyOf, SHOWN_COOKIE } from '#lib/server/private-lock.ts';
-import { SHOWN_HEADER } from '#lib/private/shown.ts';
+import { privacyOf, privateSet, SHOWN_COOKIE } from '#lib/server/private-lock.ts';
+import { PRIVATE_SET_HEADER, SHOWN_HEADER } from '#lib/private/shown.ts';
 import { actorForKey } from '#lib/server/core/tokens.ts';
 import { getConfig } from '#lib/server/config.ts';
 import { boot } from '#lib/server/boot.ts';
@@ -83,6 +83,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);
 	// The key is in this page's address: don't pass it on to other sites as a referrer.
 	if (event.locals.actor?.source === 'link') response.headers.set('referrer-policy', 'no-referrer');
+	// Offline copies drawn while other habits were private are let go of. A key's own page says nothing of the sign-in's.
+	else if (event.locals.privacy) response.headers.set(PRIVATE_SET_HEADER, privateSet(event.locals.privacy) ?? 'none');
 	// Shown private habits stay on the sign-in: neither the browser's cache nor the offline copy keeps this answer.
 	if (event.locals.privacy?.shown) {
 		response.headers.set('cache-control', 'no-store');

@@ -9,6 +9,7 @@ import {
 	faceWords,
 	fresh,
 	kept,
+	known,
 	left,
 	minutesOf,
 	notSplit,
@@ -22,6 +23,7 @@ import {
 	readHeld,
 	roundNo,
 	settle,
+	renew,
 	skipBreak,
 	spanSaid,
 	start,
@@ -34,6 +36,7 @@ import {
 	throwAway,
 	toBreak,
 	unthrow,
+	withLengths,
 	WHY_SAID,
 	type Aim,
 	type Clock
@@ -53,7 +56,7 @@ describe('a round', () => {
 		expect(left(c, T0 + 10 * MIN) / 60).toBe(15);
 		expect(settle(c, T0 + 24 * MIN).logs).toEqual([]);
 		const s = settle(c, T0 + 26 * MIN);
-		expect(s.logs).toEqual([{ aim: c.aim, minutes: 25, op: c.op, why: 'round', end: T0 + 25 * MIN }]);
+		expect(s.logs).toEqual([{ aim: c.aim, minutes: 25, op: c.op, why: 'round', from: T0, end: T0 + 25 * MIN }]);
 		expect(s.clock).toMatchObject({ phase: 'break', status: 'running', done: 1, kept: true, start: T0 + 25 * MIN });
 		expect(left(s.clock, T0 + 26 * MIN) / 60).toBe(4);
 	});
@@ -122,7 +125,7 @@ describe('the ways out of a round', () => {
 		const t = throwAway(c, T0 + 12 * MIN);
 		const again = start(t.clock, T0 + 14 * MIN, id).clock;
 		const u = unthrow(again, t.thrown!, T0 + 15 * MIN);
-		expect(u.logs).toEqual([{ aim: c.aim, minutes: 12, op: c.op, why: 'stop' }]);
+		expect(u.logs).toEqual([{ aim: c.aim, minutes: 12, op: c.op, why: 'stop', from: T0 }]);
 		expect(u.clock).toBe(again);
 	});
 
@@ -141,7 +144,7 @@ describe('another habit mid-round', () => {
 	it('logs the time so far to the first, and the rest of the round to the second', () => {
 		const c = running();
 		const s = pick(c, aim('Reading'), T0 + 7 * MIN, id);
-		expect(s.logs).toEqual([{ aim: c.aim, minutes: 7, op: c.op, why: 'switch' }]);
+		expect(s.logs).toEqual([{ aim: c.aim, minutes: 7, op: c.op, why: 'switch', from: T0 }]);
 		const end = settle(s.clock, T0 + 25 * MIN);
 		expect(end.logs).toMatchObject([{ aim: { name: 'Reading' }, minutes: 18, why: 'round' }]);
 		// Two logs of one round, each counted once.
@@ -213,7 +216,7 @@ describe('parts', () => {
 		c = pickPart(c, 'vocab', T0 + 10.5 * MIN, id).clock;
 		expect(c).toMatchObject({ status: 'running', part: 'vocab', partFrom: 630, split: { anki: 630 } });
 		const s = settle(c, T0 + 25 * MIN);
-		expect(s.logs).toEqual([{ aim: c.aim, minutes: 25, op: c.op, why: 'round', end: T0 + 25 * MIN, split: { anki: 10.5, vocab: 14.5 } }]);
+		expect(s.logs).toEqual([{ aim: c.aim, minutes: 25, op: c.op, why: 'round', from: T0, end: T0 + 25 * MIN, split: { anki: 10.5, vocab: 14.5 } }]);
 		// The break goes on with the part as the next one, and the round after starts on it, with nothing carried over.
 		expect(s.clock).toMatchObject({ phase: 'break', part: 'vocab', split: {}, partFrom: 0 });
 		expect(skipBreak(s.clock, T0 + 27 * MIN, id).clock).toMatchObject({ phase: 'focus', status: 'running', part: 'vocab', split: {}, partFrom: 0 });
@@ -336,5 +339,57 @@ describe('away and elsewhere', () => {
 	it('names the other device', () => {
 		expect(deviceWords('phone', 'computer')).toBe('your phone');
 		expect(deviceWords('computer', 'computer')).toBe('your other computer');
+	});
+});
+
+describe('lengths changed while a round runs', () => {
+	const c = running();
+	it('shorter than what has run: the round keeps the length it had, and the next one takes the new', () => {
+		const at = T0 + 24 * MIN;
+		const s = withLengths(c, { ...c.lengths, focus: 20 }, at);
+		expect(settle(s, at).logs).toEqual([]);
+		expect(left(s, at)).toBe(60);
+		const end = settle(s, T0 + 25 * MIN);
+		expect(end.logs).toMatchObject([{ minutes: 25 }]);
+		expect(left(skipBreak(end.clock, T0 + 26 * MIN, id).clock, T0 + 26 * MIN)).toBe(20 * 60);
+		expect(readClock(JSON.parse(JSON.stringify(s)))?.own).toBe(25);
+	});
+	it('longer than what has run: it counts at once, and a second change too', () => {
+		const at = T0 + 10 * MIN;
+		expect(left(withLengths(c, { ...c.lengths, focus: 15 }, at), at)).toBe(5 * 60);
+		const kept = withLengths(c, { ...c.lengths, focus: 5 }, at);
+		expect(left(withLengths(kept, { ...c.lengths, focus: 50 }, at), at)).toBe(40 * 60);
+	});
+});
+
+describe('a new day, and what the log holds now', () => {
+	const now = T0 + 30 * MIN;
+	const day2 = { ...aim('Spanish', 'day2'), date: '2026-12-18', value: 0 };
+	const idle = fresh(undefined, { ...aim('Spanish'), value: 11 });
+
+	it('takes the log’s minutes as they are now', () => {
+		expect(renew(idle, { date: '2026-12-17', aims: [{ ...aim('Spanish'), value: 5, target: 10 }] }, now).aim).toMatchObject({ value: 5, target: 10, name: 'Spanish' });
+	});
+	it('goes to the new day’s log of the same habit, also between rounds', () => {
+		expect(renew(idle, { date: '2026-12-18', aims: [day2] }, now).aim).toMatchObject({ occurrence: 'day2', date: '2026-12-18', value: 0 });
+		const resting = settle(running(), T0 + 26 * MIN).clock;
+		expect(renew(resting, { date: '2026-12-18', aims: [day2] }, now).aim?.occurrence).toBe('day2');
+	});
+	it('a round that began the day before stays on that day’s log, one begun since goes to the new one', () => {
+		const c = running();
+		const at = T0 + MIN;
+		expect(renew(c, { date: '2026-12-18', aims: [day2], began: '2026-12-17' }, at)).toBe(c);
+		expect(renew(c, { date: '2026-12-18', aims: [day2], began: '2026-12-18' }, at).aim?.occurrence).toBe('day2');
+	});
+	it('is on no habit when the habit has no log that day, unless it is a private one the list leaves out', () => {
+		expect(renew(idle, { date: '2026-12-18', aims: [] }, now).aim).toBeNull();
+		const hidden = fresh(undefined, { ...aim('Spanish'), private: true });
+		expect(renew(hidden, { date: '2026-12-18', aims: [] }, now)).toBe(hidden);
+	});
+	it('minutes the server put on the new day’s log bring the clock there', () => {
+		expect(known(idle, { occurrence: 'day2', habitId: 'h-Spanish', date: '2026-12-18', value: 25, target: 30, unit: 'min' }).aim).toMatchObject({ occurrence: 'day2', value: 25 });
+		expect(known(idle, { occurrence: 'other', habitId: 'h-Other', date: '2026-12-18', value: 25 })).toBe(idle);
+		// An Undo on the day before's log doesn't bring it back there.
+		expect(known(fresh(undefined, day2), { occurrence: 'Spanish', habitId: 'h-Spanish', date: '2026-12-17', value: 0 }).aim?.occurrence).toBe('day2');
 	});
 });

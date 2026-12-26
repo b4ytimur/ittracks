@@ -106,7 +106,7 @@ export function perLogSaid(perLog: string, o: { source: StatCard['what']['source
 		case 'ticked':
 			return `A log with ${f} ticked counts 1, one without counts 0.`;
 		case 'option':
-			return 'Each log counts once, for the option it picked.';
+			return 'Each log counts once for each option it picked.';
 		case 'score':
 			return 'Each log gives the number of the option it picked.';
 		case 'present':

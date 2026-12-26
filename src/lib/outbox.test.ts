@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('$app/forms', () => ({ deserialize: (text: string) => JSON.parse(text) }));
 vi.mock('$app/env', () => ({ browser: true }));
 
-import { discard, enqueue, flush, openOutbox, outbox, retry, save, sendAhead } from './outbox.svelte';
+import { discard, enqueue, flush, onItsWay, openOutbox, outbox, retry, save, sendAhead } from './outbox.svelte';
+import { trip } from './queueable';
+import { heard } from './reachability';
 import { waitingOn } from './queue';
 
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
@@ -205,5 +207,43 @@ describe('saving', () => {
 		expect(payloads()).toEqual(['old']);
 		openOutbox('someone else');
 		expect(outbox.items).toEqual([]);
+	});
+	it('a tap whose app was closed before an answer waits when it opens next, in the place of an older one', () => {
+		enqueue('/?/done', [['occurrence', 'o1'], ['level', 'minimum']], 'Run');
+		onItsWay('/?/done', [['occurrence', 'o1'], ['level', 'target']], 'Run');
+		const landed = onItsWay('/?/skip', [['occurrence', 'o2']], 'Read');
+		landed();
+		// Nothing waits yet as far as the page is concerned: it is on its way.
+		expect(outbox.items).toHaveLength(1);
+		openOutbox('me');
+		expect(outbox.items.map((q) => [q.url, q.fields.at(-1)![1]])).toEqual([['/?/done', 'target']]);
+		openOutbox('me');
+		expect(outbox.items).toHaveLength(1);
+	});
+	it('a form waits once the server stops answering, and only then; its answer coming late changes nothing', async () => {
+		vi.useFakeTimers();
+		const q = { url: '/?/done', fields: [['occurrence', 'o1']] as [string, string][], label: 'Run' };
+		const queued = vi.fn();
+		vi.stubGlobal('fetch', async () => new Response('{"up":true}'));
+		const slow = trip(q, new AbortController(), queued);
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(queued).not.toHaveBeenCalled();
+		expect(slow.answered({ type: 'success', status: 200, location: '/' })).toBe(true);
+		expect(outbox.items).toEqual([]);
+
+		vi.stubGlobal('fetch', async () => {
+			throw new TypeError('Failed to fetch');
+		});
+		const form = new AbortController();
+		const lost = trip(q, form, queued);
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(queued).toHaveBeenCalledTimes(1);
+		expect(form.signal.aborted).toBe(true);
+		expect(outbox.items).toHaveLength(1);
+		expect(lost.answered({ type: 'success', status: 200, location: '/' })).toBe(false);
+		expect(outbox.items).toHaveLength(1);
+		expect(Object.keys(disk).filter((k) => k.endsWith(':going'))).toEqual([]);
+		heard(true);
+		vi.useRealTimers();
 	});
 });

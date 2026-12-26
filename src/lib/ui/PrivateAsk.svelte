@@ -32,6 +32,7 @@
 		e.preventDefault();
 		if (busy) return;
 		busy = true;
+		problem = ''; // the same words again are said again
 		const sent = await showPrivate(passcode, onright);
 		busy = false;
 		if (sent.ok) {

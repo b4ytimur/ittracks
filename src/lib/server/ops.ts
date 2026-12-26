@@ -26,3 +26,15 @@ export function once<T>(accountId: string, op: string | null | undefined, apply:
 		return result;
 	});
 }
+
+/** The answer kept for an op id, or null when it was never applied. */
+export function answered<T>(accountId: string, op: string): T | null {
+	if (!OP_ID.test(op)) return null;
+	return (db.select({ result: opApplied.result }).from(opApplied).where(and(eq(opApplied.id, op), eq(opApplied.accountId, accountId))).get()?.result as T | undefined) ?? null;
+}
+
+/** Another answer in place of the one kept for an op id. */
+export function reanswer<T>(accountId: string, op: string, result: T): T {
+	db.update(opApplied).set({ result: JSON.parse(JSON.stringify(result)) }).where(and(eq(opApplied.id, op), eq(opApplied.accountId, accountId))).run();
+	return result;
+}

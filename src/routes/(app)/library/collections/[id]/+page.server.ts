@@ -6,7 +6,7 @@ import { deleteCollection, listCollections, restoreCollection, saveCollection, t
 import { firstError } from '#lib/forms.ts';
 import { draftOf, NAME_MAX, problemOf, type CollectionDraft } from './rules';
 import type { Actions, PageServerLoad } from './$types';
-import { lockable, lockActions } from '#lib/server/withhold.ts';
+import { keepWithheld, lockable, lockActions } from '#lib/server/withhold.ts';
 
 export const load: PageServerLoad = lockable(({ locals, params, url }) => {
 	const accountId = locals.account!.id;
@@ -87,6 +87,8 @@ export const actions: Actions = lockActions({
 		const now = listCollections(accountId).find((c) => c.id === params.id);
 		if (!now) return fail(404, { error: 'That Collection is gone.' });
 		const merged = { ...draftOf(now), ...p.data.set };
+		// The page never saw a Task only private habits use, so it can't have taken it out.
+		merged.taskIds = keepWithheld(locals, now.taskIds, merged.taskIds);
 		// The name already there is checked only when it changes.
 		const r = store(accountId, params.id, merged, 'name' in p.data.set);
 		if ('error' in r) return fail(r.status, { error: r.error });

@@ -248,7 +248,7 @@ export function derive(keys: Keys, mode: Mode, set: Picked = {}, min = 4.5, g: G
 	put('accentText', readable(k.accent, [k.page, k.card, corner], min));
 	put('onAccent', contrast('#ffffff', k.accent) >= contrast('#0c0a09', k.accent) ? '#ffffff' : '#0c0a09');
 	put('focus', k.accent);
-	put('good', '#0ca30c');
+	put('good', L ? readable('#0ca30c', [k.page, k.card], 3) : '#0ca30c'); // the edge a control needs: it is a clock and a tick too
 	put('goodEdge', L ? readable('#0ca30c', [k.page, k.card], 3) : t.good);
 	put('onGood', '#0c0a09');
 	put('warn', readable(L ? '#b45309' : '#fbbf24', [k.page, k.card, corner], min));

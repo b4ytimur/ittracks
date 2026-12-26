@@ -17,6 +17,7 @@ import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { focusOcc } from './core/log';
 import { addMinutes, letSeveral, plusOne, timedFor } from './progress';
+import { convertMetricValues } from './history';
 import { timeField, type ProgressSlot } from '#lib/engine/progress.ts';
 
 let me: string;
@@ -127,7 +128,9 @@ describe('the focus timer’s minutes on a log', () => {
 		expect(addMinutes(h.occ().id, -40, today)).toMatchObject({ value: 0, added: -25 });
 		// The count's +1 still works beside it, and keeps the time.
 		expect(plusOne(h.occ().id, 1, today)).toMatchObject({ value: 1, target: 3 });
-		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 1, [h.ids[1]]: 0 });
+		// Time taken back to nothing is not logged, rather than 0.
+		expect(summaryOf(h.occ().id, h.taskId)).not.toHaveProperty(h.ids[1]);
+		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 1 });
 	});
 
 	it('go on the Task of a habit with steps inside it', () => {
@@ -188,11 +191,20 @@ describe('the parts of a log’s time', () => {
 		addMinutes(h.occ().id, -20, today, { [vocab]: -20 });
 		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 10, [h.ids[1]]: anki, _split: { [h.ids[1]]: { [anki]: 10 } } });
 		addMinutes(h.occ().id, -10, today, { [anki]: -10 });
-		const v = summaryOf(h.occ().id, h.taskId)!;
-		expect(v[h.ids[1]]).toBeUndefined();
-		expect(v._split).toEqual({ [h.ids[1]]: {} });
+		// Nothing else was in the log, so it is as before the first minute.
+		expect(summaryOf(h.occ().id, h.taskId)).toBeUndefined();
 	});
 
+	it('never hold more than the time once a round is undone, whichever part its minutes were moved to', () => {
+		const h = study();
+		const [anki, vocab] = h.options(1);
+		addMinutes(h.occ().id, 5, today, { [anki]: 5 });
+		// Moved to another part on the log page, then the round is undone.
+		const e = db.select().from(entry).where(eq(entry.occurrenceId, h.occ().id)).get()!;
+		db.update(entry).set({ values: { ...e.values, [h.ids[1]]: vocab, _split: { [h.ids[1]]: { [vocab]: 5 } } } }).where(eq(entry.id, e.id)).run();
+		addMinutes(h.occ().id, -3, today, { [anki]: -3 });
+		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 2, [h.ids[1]]: vocab, _split: { [h.ids[1]]: { [vocab]: 2 } } });
+	});
 	it('keep a part picked by hand, and leave time no part had not split', () => {
 		const h = study();
 		const [anki, vocab, listening] = h.options(1);
@@ -230,5 +242,15 @@ describe('the parts of a log’s time', () => {
 		const [scales, pieces] = h.options(1);
 		addMinutes(h.occ().id, 60, today, { [scales]: 15, [pieces]: 45 });
 		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 1, _split: { [h.ids[1]]: { [scales]: 0.25, [pieces]: 0.75 } } });
+	});
+
+	it('are converted with the time when its unit changes', () => {
+		const h = study();
+		const three = h.options(1);
+		addMinutes(h.occ().id, 60, today, Object.fromEntries(three.map((id) => [id, 20])));
+		db.transaction((tx) => convertMetricValues(tx, me, h.taskId, h.ids[0], 1 / 60));
+		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 1, _split: { [h.ids[1]]: Object.fromEntries(three.map((id) => [id, 0.333])) } });
+		db.transaction((tx) => convertMetricValues(tx, me, h.taskId, h.ids[0], 60));
+		expect(summaryOf(h.occ().id, h.taskId)).toMatchObject({ [h.ids[0]]: 60, _split: { [h.ids[1]]: Object.fromEntries(three.map((id) => [id, 19.98])) } });
 	});
 });

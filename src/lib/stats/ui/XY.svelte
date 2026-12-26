@@ -221,7 +221,7 @@
 									style:--s={stacked ? 0 : si}
 									style:top="{b.top}px"
 									style:height="{b.height}px"
-									style:background={seriesColor(si, s.key)}
+									style:background={seriesColor(si, s.key, r.series.length)}
 								></i>
 							{/if}
 						{/each}
@@ -234,7 +234,7 @@
 					<svg width="100%" height={H} viewBox="0 0 {Math.max(n, 1)} {H}" preserveAspectRatio="none">
 						{#if chart === 'line'}
 							{#each r.series as s, si (s.key)}
-								<path d={linePath(s.values)} class="line" stroke={seriesColor(si, s.key)} vector-effect="non-scaling-stroke" />
+								<path d={linePath(s.values)} class="line" stroke={seriesColor(si, s.key, r.series.length)} vector-effect="non-scaling-stroke" />
 							{/each}
 						{/if}
 						{#if r.previous}
@@ -249,7 +249,7 @@
 					{#each r.series as s, si (s.key)}
 						{#each s.values as v, i (i)}
 							{#if v !== null && (n <= 40 || i === s.values.length - 1 || hover === i)}
-								<circle cx="{mid(i)}%" cy={y(v)} r="4" fill={seriesColor(si, s.key)} class="dot" />
+								<circle cx="{mid(i)}%" cy={y(v)} r="4" fill={seriesColor(si, s.key, r.series.length)} class="dot" />
 							{/if}
 						{/each}
 					{/each}
@@ -266,7 +266,7 @@
 				<div class="muted">{b.from === b.to ? b.label : `${b.label} – ${b.to.slice(5).replace('-', '/')}`}</div>
 				{#each r.series as s, si (s.key)}
 					<div class="tiprow">
-						<i style:background={seriesColor(si, s.key)}></i><strong>{fmt(s.values[hover])}</strong>
+						<i style:background={seriesColor(si, s.key, r.series.length)}></i><strong>{fmt(s.values[hover])}</strong>
 						{#if r.series.length > 1}<span class="muted">{s.label || 'All'}</span>{/if}
 					</div>
 				{/each}
@@ -472,7 +472,7 @@
 		display: block;
 		height: 100%;
 		border-radius: 0 var(--radius-mark) var(--radius-mark) 0;
-		background: var(--series-1);
+		background: var(--accent);
 		min-width: 2px;
 	}
 	.hfill.other {

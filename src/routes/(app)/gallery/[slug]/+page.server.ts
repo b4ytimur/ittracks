@@ -1,4 +1,4 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { and, eq, isNull } from 'drizzle-orm';
 import { galleryItem, PACK_OF } from '#lib/gallery/index.ts';
 import { bringsLine } from '#lib/packs.ts';
@@ -13,7 +13,7 @@ import { listHabits } from '#lib/server/repo/habits.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import type { TemplateFile } from '#lib/template.ts';
 import type { Actions, PageServerLoad } from './$types';
-import { lockable, lockActions } from '#lib/server/withhold.ts';
+import { lockable, lockActions, names, planOf, privatePath } from '#lib/server/withhold.ts';
 
 /** The packs a template brings that the account hasn't taken: a ready-made one's, or those a saved file names. */
 const packsFor = (accountId: string, slug: string) =>
@@ -32,7 +32,9 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 	const accountId = locals.account!.id;
 	const item = find(accountId, params.slug);
 	if (!item) error(404, 'Template not found');
-	const names = (rows: { name: string }[]) => rows.map((r) => r.name.trim().toLowerCase());
+	// One kept from a private habit asks for the passcode first, as the habit's own pages do.
+	if (item.mine && names(planOf(locals), item.template)) redirect(303, privatePath(url));
+	const namesOf = (rows: { id: string; name: string }[]) => rows.filter((r) => !planOf(locals)?.ids.has(r.id)).map((r) => r.name.trim().toLowerCase());
 	return {
 		slug: params.slug,
 		template: item.template,
@@ -40,16 +42,16 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 		/** The packs that come with it, when they aren't there yet, in words. */
 		brings: bringsLine(packsFor(accountId, params.slug)),
 		saved: url.searchParams.has('saved'),
-		libraryNames: names(
-			db.select({ name: task.name }).from(task).where(and(eq(task.accountId, accountId), isNull(task.parentTaskId), eq(task.archived, false))).all()
+		libraryNames: namesOf(
+			db.select({ id: task.id, name: task.name }).from(task).where(and(eq(task.accountId, accountId), isNull(task.parentTaskId), eq(task.archived, false))).all()
 		),
-		habitNames: names(listHabits(accountId)),
-		areaNames: names(listAreas(accountId)),
+		habitNames: namesOf(listHabits(accountId)),
+		areaNames: namesOf(listAreas(accountId)),
 		/** Your Areas, to pick the one it goes in. */
 		areas: listAreas(accountId).map(({ id, name }) => ({ id, name })),
 		today: userToday(accountId, cookies.get('tz'))
 	};
-});
+}, { asIs: (d) => (d.mine ? [] : ['template', 'brings']) });
 
 export const actions: Actions = lockActions({
 	add: async ({ request, locals, params, cookies }) => {

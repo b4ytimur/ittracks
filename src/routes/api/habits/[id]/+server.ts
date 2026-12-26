@@ -8,10 +8,11 @@ import { ownedHabit } from '#lib/server/owned.ts';
 import { pinnable, setPinned } from '#lib/server/settings.ts';
 import { userToday } from '#lib/server/today.ts';
 import type { RequestHandler } from './$types';
-import { lockedJson } from '#lib/server/withhold.ts';
+import { gateApi, lockedJson } from '#lib/server/withhold.ts';
 
 export const PATCH: RequestHandler = async ({ request, locals, params, cookies }) => {
 	if (!locals.account) error(401);
+	gateApi(locals, params.id);
 	const p = habitPatch.safeParse(await request.json().catch(() => null));
 	if (!p.success) error(400, 'Not a change to a habit');
 	if (p.data.pinned !== undefined) {

@@ -32,7 +32,7 @@ A row that is half made, such as a kind with no unit yet or a grouping with no n
 
 ## Theme
 
-**Look → Theme** sets the colours of the whole app, in light and in dark. They are saved with your account, so every device you sign in on gets them, and each page is painted in them from its first frame, with no flash of other colours as it loads.
+**Look → Theme** sets the colours of the whole app, in light and in dark. They are saved with your account, so every device you sign in on gets them, and each page is painted in them from its first frame, with no flash of other colours as it loads. A phone's status bar over the app takes the page's colour.
 
 - **Light or dark**: **As this device** follows the device's own setting; **Light** and **Dark** keep the app one way whatever the device says.
 - **Theme**: thirteen themes, each a tile showing it light on the left and dark on the right: Stone (the app's own colours), Graphite, Mono, Paper, Sepia, Sage, Forest, Tide, Night, Dusk, Rose, Neon and High contrast. Press one and the whole app takes it, with Undo in the band. These never change. In High contrast, words read at 7 to 1 or more, on a plain ground with no dots or grain.
@@ -42,7 +42,7 @@ A device's **forced colours** still win over any theme, and its **More contrast*
 
 ### The theme editor
 
-The editor shows the theme on **Today**, **Stats** or **A sheet** (a held card, the pointer, the focus ring, a warning and delete), light, dark or **Both** side by side on a wide screen; on a phone the preview stays at the top as the colours scroll under it. The page around the preview stays in the theme in use until this one is.
+The editor shows the theme on **Today**, **Stats** or **A sheet** (a held card, the pointer, the focus ring, a warning and delete), light, dark or **Both** side by side on a wide screen; on a phone the preview stays at the top as the colours scroll under it, or scrolls with them where the window is too low for both (zoomed in, large text, a phone on its side). The page around the preview stays in the theme in use until this one is.
 
 - **Name**: up to 40 characters.
 - **Colours for** Light or Dark: which mode the rows below change.
@@ -55,7 +55,7 @@ The editor shows the theme on **Today**, **Stats** or **A sheet** (a held card, 
 
 How strong the ground is, its grain, dust and corners, and the shadows' depth go by how light the page is, not by the mode: a dark page in light mode gets the ground a dark mode has, and the other way round. Words are checked against the ground the theme has, so on a ground with no pattern or grain they need a little less.
 
-Changes save as you make them. While the theme is in use, the whole app takes each one as you make it. The title's **⋯** has **Duplicate** and **Delete**, each with Undo; deleting the theme in use puts the theme it started from in use.
+Changes save as you make them, also when you leave right after one. An **Undo** puts back only what it changed: what you changed after it, here or on another device, stays. While the theme is in use, the whole app takes each one as you make it. The title's **⋯** has **Duplicate** and **Delete**, each with Undo; deleting the theme in use puts the theme it started from in use.
 
 ## App icon shortcuts
 

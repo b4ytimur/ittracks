@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dueOn, nextInRotation, turnOf, type Done, type Rotation, type Schedule } from './schedule';
 import { missedDays } from './unlogged';
-import { pickTask, seededTie, type Candidate } from './fill';
+import { pickNext, pickTask, seededTie, type Candidate } from './fill';
 import { buildStreak, daysSinceSlip, longestRun } from './streak';
 
 // 2026-11-23 is a Monday.
@@ -193,6 +193,19 @@ describe('fill rules', () => {
 		expect(pickTask({ must: { triceps: 2 } }, library, rank, new Set(['pushdown']))).toBe('skullcrusher');
 	});
 
+	it('asked for another again and again, offers every match before one comes back', () => {
+		const six = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => ({ id, tags: { prompt: 1 }, lastDone: i ? `2026-12-${10 + (i % 3)}` : null }));
+		const tie = seededTie('drawing|2026-12-25|slot');
+		let now: string | null = 'a';
+		const seen = Array.from({ length: 6 }, () => (now = pickNext({ must: { prompt: 1 } }, six, rank, new Set(), tie, now)));
+		expect([...seen].sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+		expect(seen[5]).toBe('a');
+		// A pick that isn't among them (swapped in by hand) starts from the first; the only match has no other.
+		expect(pickNext({ must: { prompt: 1 } }, six, rank, new Set(), tie, 'z')).toBe('a');
+		expect(pickNext({ must: { prompt: 1 } }, six.slice(0, 1), rank, new Set(), tie, 'a')).toBeNull();
+		expect(pickNext({ must: { calves: 1 } }, six, rank, new Set(), tie, null)).toBeNull();
+	});
+
 	it('returns null when nothing matches', () => {
 		expect(pickTask({ must: { calves: 1 } }, library, rank)).toBeNull();
 	});
@@ -344,7 +357,9 @@ describe('slip triggers', () => {
 			slip('Bored', null, null)
 		]);
 		expect(top[0]).toEqual({ kind: 'feeling', label: 'bored', percent: 75 });
-		expect(top.find((t) => t.kind === 'place')).toEqual({ kind: 'place', label: 'home', percent: 67 });
+		// Of all four: the one with no place noted counts too.
+		expect(top.find((t) => t.kind === 'place')).toEqual({ kind: 'place', label: 'home', percent: 50 });
+		expect(topTriggers(['Alex', 'alex', 'Alex', null].map((withWhom) => ({ ...slip('Bored', null, null), withWhom }))).find((t) => t.kind === 'with')).toEqual({ kind: 'with', label: 'Alex', percent: 75 });
 		expect(topTriggers([slip('Bored', null, null)])).toEqual([]);
 	});
 });
@@ -405,6 +420,12 @@ describe('reduce mode', () => {
 		expect(nextDrop(l, MON)).toEqual({ date: '2026-11-30', max: 2 });
 		expect(nextDrop(floored, '2026-12-07')).toBeNull();
 		expect(nextDrop({ ...l, taper: null }, MON)).toBeNull();
+		// A week has one limit all week, whatever day the taper counts from: the lower one starts on a Monday.
+		const fri: Limit = { max: 3, period: 'week', taper: { by: 1, every: 'week' }, start: '2026-12-25' };
+		expect(['2026-12-28', '2027-01-01', '2027-01-03', '2027-01-04'].map((d) => limitOn(fri, d))).toEqual([3, 3, 3, 2]);
+		expect(nextDrop(fri, '2026-12-28')).toEqual({ date: '2027-01-04', max: 2 });
+		const drinks = [{ date: '2026-12-29', count: 3 }];
+		expect(withinOn(fri, drinks, '2027-01-02')).toBe(usedIn(fri, drinks, '2027-01-02') <= limitOn(fri, '2027-01-02'));
 	});
 
 	it('a changed limit leaves the days before it as they were', () => {
@@ -416,6 +437,11 @@ describe('reduce mode', () => {
 		expect(withinStreak(three, [...slips, { date: '2026-11-21', count: 1 }], '2026-11-02', '2026-11-22')).toBe(1);
 		// Saved again unchanged, or changed back the same day: nothing new to remember.
 		expect(changeLimit(three, { max: 3, period: 'day', taper: null }, '2026-11-25')).toBe(three);
+		// Changed on the day it was made, for a habit that counts from before: its past days keep the first limit.
+		const set = changeLimit(null, { max: 3, period: 'week', taper: null }, '2026-12-25');
+		const lower = changeLimit(set, { max: 2, period: 'week', taper: null }, '2026-12-25', '2026-12-11');
+		expect([limitOn(lower, '2026-12-13'), limitOn(lower, '2026-12-25')]).toEqual([3, 2]);
+		expect(changeLimit(set, { max: 2, period: 'week', taper: null }, '2026-12-25').earlier).toBeUndefined();
 		expect(changeLimit(three, { max: 5, period: 'day', taper: null }, '2026-11-20')).toEqual(five);
 		expect(changeLimit(three, { max: 4, period: 'day', taper: null }, '2026-11-20')).toEqual({ ...three, max: 4 });
 		// Per week from a Wednesday on: the days before are judged one by one, the rest by the week.

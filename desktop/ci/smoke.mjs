@@ -5,16 +5,20 @@
 //
 //   node desktop/ci/smoke.mjs --exe <installed executable> [--app <macOS .app>] [--out <dir>]
 //     [--target <budget target> --installer <downloaded file> --installed <install folder>]
+//     [--version <version>] [--upgraded]
 //
 // --app: also asserts that Gatekeeper rejects the build (spctl), so the download page's steps
 // (Open Anyway) stay true. --target: also checks the download and the install folder against
-// desktop/budgets.json (a target's own figure where it has one). Writes <out>/smoke.json and exits
-// 1 if a check fails.
+// desktop/budgets.json (a target's own figure where it has one). --version: also asserts that this
+// is the version that ran. --upgraded: --out is a folder an older version's run left, so the app
+// opens on that version's data, and has to keep it. Writes <out>/smoke.json and exits 1 if a check
+// fails.
 import { spawn, execFileSync, spawnSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 const args = process.argv.slice(2);
@@ -31,6 +35,9 @@ const win = process.platform === 'win32';
 // Where the release build keeps its data for this home (desktop/paths.js).
 const data =
 	process.platform === 'darwin' ? join(home, 'Library', 'Application Support', 'ittracks', 'data') : win ? join(home, 'AppData', 'Local', 'ittracks', 'data') : join(home, '.local', 'share', 'ittracks');
+const db = join(data, 'ittracks.db');
+// The window profile's folder, where the shell keeps shell.json.
+const profile = process.platform === 'linux' ? join(home, '.config', 'ittracks') : dirname(data);
 const discovery = join(home, '.ittracks', 'desktop.json');
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -65,8 +72,22 @@ if (opt('--target')) {
 	}
 }
 
+/** The account the data belongs to: another one would mean the app started on new data. */
+const accountId = () => {
+	if (!existsSync(db)) return null;
+	const d = new DatabaseSync(db, { readOnly: true });
+	try {
+		return d.prepare('SELECT id FROM account').get()?.id ?? null;
+	} finally {
+		d.close();
+	}
+};
+const accountBefore = accountId();
+
 const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: join(home, 'AppData', 'Local'), XDG_CONFIG_HOME: '', XDG_DATA_HOME: '', XDG_STATE_HOME: '', ITTRACKS_HOME: '' };
-const argv = process.getuid?.() === 0 ? ['--no-sandbox'] : [];
+// Chromium's own record of every request, from all of the app's sessions.
+const netLog = join(out, 'net.json');
+const argv = [`--log-net-log=${netLog}`, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])];
 const log = openSync(join(out, 'app.log'), 'w');
 const t0 = Date.now();
 const child = spawn(exe, argv, { env, stdio: ['ignore', log, log] });
@@ -109,7 +130,16 @@ const wal = join(data, 'ittracks.db-wal');
 check('quits cleanly: exit code 0 within the quit budget (12 s)', code === 0 && how === 'exited', { code, ms: Date.now() - q0 });
 check('leaves no -wal behind', !existsSync(wal) || statSync(wal).size === 0, existsSync(wal) ? statSync(wal).size : null);
 check('removes the discovery file', !existsSync(discovery), discovery);
-check('kept its data where the release build keeps it', existsSync(join(data, 'ittracks.db')), data);
+check('kept its data where the release build keeps it', existsSync(db), data);
+// What docs/privacy.md promises. The update check comes 30 s after the start, so GitHub is allowed but not expected.
+const hosts = existsSync(netLog) ? [...new Set([...readFileSync(netLog, 'utf8').matchAll(/"url":"(?:https?|wss?):\/\/([^/:"]+)/g)].map((m) => m[1]))] : null;
+check('connects to nothing but itself and GitHub', !!hosts?.includes('127.0.0.1') && hosts.every((h) => h === '127.0.0.1' || /(^|\.)github(usercontent)?\.com$/.test(h)), hosts);
+if (args.includes('--upgraded')) check('kept the data of the version before', !!accountBefore && accountId() === accountBefore, { before: accountBefore, after: accountId() });
+if (opt('--version')) {
+	const shellJson = join(profile, 'shell.json');
+	const ran = existsSync(shellJson) ? JSON.parse(readFileSync(shellJson, 'utf8')).lastGood?.version : null;
+	check(`is version ${opt('--version')}`, ran === opt('--version'), ran);
+}
 
 const ok = checks.every((c) => c.pass);
 writeFileSync(join(out, 'smoke.json'), JSON.stringify({ exe, ok, checks }, null, 2));

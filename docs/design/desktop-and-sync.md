@@ -1,6 +1,6 @@
 # Desktop app and sync: design
 
-**Status:** slices 0 and 1 are built (the spike, and the desktop app's technical preview: [desktop/](../../desktop/README.md), install steps in [Desktop app](../desktop.md)); the NSIS vN to vN+1 update test of slice 1's acceptance 2 is still open. Slice 2a is built, and of slice 2b the engine's core for every table is, switched off and used by nothing yet (what it has and lacks: Slice 2b in the Roadmap). The rest is a design plan. Code facts (file paths, line numbers, counts) refer to commit cb3b309 of this repository. External facts (versions, vendor terms, platform behaviour) were checked in November and December 2026.
+**Status:** slices 0 and 1 are built (the spike, and the desktop app's technical preview: [desktop/](../../desktop/README.md), install steps in [Desktop app](../desktop.md)); each release build is installed over the release before on Windows and Linux, while the NSIS update from a local feed of slice 1's acceptance 2 is still open. Slice 2a is built, and of slice 2b the engine's core for every table is, switched off and used by nothing yet (what it has and lacks: Slice 2b in the Roadmap). The rest is a design plan. Code facts (file paths, line numbers, counts) refer to commit cb3b309 of this repository. External facts (versions, vendor terms, platform behaviour) were checked in November and December 2026.
 
 ittracks today is a SvelteKit server with SQLite in one Docker container, used through the browser. This design adds two things:
 

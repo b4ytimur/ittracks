@@ -8,9 +8,9 @@
 	// device it says so, and any press here moves it here.
 	import { tick } from 'svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
-	import Segmented from '#lib/ui/Segmented.svelte';
 	import { deviceWords, elapsed, face, GRACE, lengthOf, minutesOf, notSplit, partMinutes, partName, roundNo, spanSaid, STILL, stillThere, underway, unlogged, USUAL, type Aim, type Lengths } from './clock';
 	import {
+		asked as focusAsked,
 		aimsOn,
 		awayKind,
 		breakNow,
@@ -32,6 +32,7 @@
 		throwAway,
 		setLengths
 	} from './focus.svelte';
+	import Said from '#lib/private/Said.svelte';
 	import { scrambleOf } from '#lib/private/scramble.ts';
 
 	let { shown = false, privateIds = [] }: { shown?: boolean; privateIds?: string[] } = $props();
@@ -45,7 +46,7 @@
 	const rounds = $derived((clock?.mode ?? 'rounds') === 'rounds');
 	const resting = $derived(phase !== 'focus');
 	const lengths = $derived(clock?.lengths ?? USUAL);
-	const len = $derived(lengthOf({ mode: clock?.mode ?? 'rounds', phase, lengths }));
+	const len = $derived(lengthOf({ mode: clock?.mode ?? 'rounds', phase, lengths, own: clock?.own }));
 	const gone = $derived(clock ? elapsed(clock, now) : 0);
 	const live = $derived(clock ? unlogged(clock, now) : 0);
 	const n = $derived(clock ? roundNo(clock) : 1);
@@ -163,7 +164,8 @@
 		if (got) [aims, focusToday] = [got.aims, got.focus];
 		else failed = true;
 		await tick();
-		document.querySelector<HTMLElement>('.focus-sheet [aria-pressed="true"], .focus-sheet .focus-option')?.focus();
+		// On what it is for now, so Enter keeps it.
+		(document.querySelector<HTMLElement>('.focus-sheet [aria-pressed="true"]') ?? document.querySelector<HTMLElement>('.focus-sheet .focus-option'))?.focus();
 	}
 	function closePicker() {
 		picking = false;
@@ -189,6 +191,20 @@
 		if (Number.isFinite(v) && v >= 1 && v <= (k === 'rounds' ? 12 : 180)) setLengths({ ...lengths, [k]: v });
 	}
 
+	const toBig = () => screen?.querySelector<HTMLElement>('.focus-go')?.focus();
+	// A button that went away once pressed (Skip to break, Done under Lengths) hands focus to the big one, so the keys and
+	// a screen reader stay on the timer.
+	$effect(() => {
+		void [status, phase, rounds, going, asked, asking, setting, picking, away];
+		if (!focus.open) return;
+		void tick().then(() => {
+			if (focus.open && !focusAsked.now && (document.activeElement === document.body || !document.activeElement)) toBig();
+		});
+	});
+	$effect(() => {
+		if (setting) void tick().then(() => screen?.querySelector<HTMLElement>('.focus-lengths input')?.focus());
+	});
+
 	// ----- Open: the page under it is out of reach, focus starts on the big button and goes back where it came from -----
 	let screen = $state<HTMLElement>();
 	let from: HTMLElement | null = null;
@@ -197,7 +213,7 @@
 		from = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 		const main = document.querySelector('main');
 		main?.setAttribute('inert', '');
-		void tick().then(() => screen?.querySelector<HTMLElement>('.focus-go')?.focus());
+		void tick().then(toBig);
 		return () => {
 			main?.removeAttribute('inert');
 			setting = false;
@@ -233,7 +249,7 @@
 
 	// ----- Keys: Space pauses and resumes, 1 to 9 pick a part, B skips to a break, Esc closes -----
 	function keys(e: KeyboardEvent) {
-		if (e.defaultPrevented) return;
+		if (!focus.open || focusAsked.now || e.defaultPrevented) return;
 		if (e.key === 'Escape') {
 			e.preventDefault();
 			if (picking) closePicker();
@@ -262,15 +278,18 @@
 	const keysSaid = $derived(['Space pauses', ...(tiles.length ? [`1–${Math.min(9, tiles.length)} pick a part`] : []), ...(rounds ? ['B skips to a break'] : []), 'Esc closes'].join(' · '));
 </script>
 
+<!-- On the window: a press on the band beside it, or on nothing, still counts as the timer's. -->
+<svelte:window onkeydown={keys} />
+
 {#if focus.open}
 	<!-- Not a modal <dialog>: that would stand over the band, which says what each round logged. The page is inert instead. -->
-	<div class="focus-screen" role="dialog" aria-modal="true" aria-label="Focus timer" bind:this={screen} onkeydown={keys} tabindex="-1">
+	<div class="focus-screen" role="dialog" aria-modal="true" aria-label="Focus timer" bind:this={screen} tabindex="-1">
 		<div class="focus-top">
 			<button type="button" class="quiet glyph" aria-label="Close; the timer keeps going" onclick={closeFocus}
 				><svg width="20" height="20" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg></button
 			>
 			<button type="button" class="focus-pick" aria-haspopup="dialog" aria-expanded={picking} bind:this={opener} onclick={openPicker}
-				><span class="focus-name">{name}</span>{#if progress}<span class="meta num">{progress}</span>{/if}<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"
+				><span class="focus-name"><Said text={name} /></span>{#if progress}<span class="meta num">{progress}</span>{/if}<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"
 					><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg
 				></button
 			>
@@ -282,7 +301,10 @@
 				<p class="focus-away">On {away}: its rounds log there. <button type="button" class="link" onclick={moveHere}>Run it here</button></p>
 			{/if}
 			{#if rounds}
-				<Segmented label="Phase" options={phases} value={phase} onchange={toPhase} />
+				<!-- Buttons, not one choice the arrow keys move: picking one ends the round or break that runs. -->
+				<div class="chips" role="group" aria-label="Phase">
+					{#each phases as p (p.value)}<button type="button" class="toggle" aria-pressed={p.value === phase} onclick={() => toPhase(p.value)}>{p.label}</button>{/each}
+				</div>
 			{:else}
 				<p class="meta focus-mode">Counting up · no rounds</p>
 			{/if}
@@ -335,6 +357,7 @@
 							<input class="w-num num" type="number" inputmode="numeric" min="1" max={k === 'rounds' ? 12 : 180} value={lengths[k as keyof Lengths]} onchange={(e) => changeLength(k as keyof Lengths, e.currentTarget.value)} /></label
 						>
 					{/each}
+					{#if clock?.own}<p class="meta focus-own">This one keeps its {clock.own} minutes; the next takes {phase === 'focus' ? lengths.focus : lengths[phase]}.</p>{/if}
 					<button type="button" class="quiet" onclick={() => (setting = false)}>Done</button>
 				</fieldset>
 			{/if}
@@ -352,7 +375,7 @@
 				{:else}
 					{#each aims as a (a.occurrence)}
 						<button type="button" class="focus-option" aria-pressed={aim?.occurrence === a.occurrence} onclick={() => choose(a)}
-							><span class="focus-radio" aria-hidden="true"></span><span class="focus-option-words"><b>{nameOf(a, shown)}</b><span class="meta">{meta(a)}</span></span></button
+							><span class="focus-radio" aria-hidden="true"></span><span class="focus-option-words"><b><Said text={nameOf(a, shown)} /></b><span class="meta">{meta(a)}</span></span></button
 						>
 					{/each}
 					{#if !aims.length}<p class="meta">None of today’s habits logs time yet. A habit with a time field (in minutes) shows here.</p>{/if}
@@ -380,6 +403,8 @@
 		box-sizing: border-box;
 		padding: var(--space-group) var(--space-group) var(--tabbar-clear);
 		overflow-y: auto;
+		/* What has focus scrolls clear of the band over its end. */
+		scroll-padding-block-end: var(--tabbar-clear);
 		color: var(--ink);
 		background-color: var(--surface-page);
 		background-image: var(--ground-dots);
@@ -396,6 +421,9 @@
 		inline-size: 100%;
 		max-inline-size: 40rem;
 		margin-inline: auto;
+	}
+	.focus-top > :global(:not(.focus-pick)) {
+		flex: none;
 	}
 	.focus-pick {
 		min-inline-size: 0;
@@ -481,6 +509,10 @@
 	.focus-lengths > label {
 		display: contents;
 	}
+	.focus-own {
+		grid-column: 1 / -1;
+		margin: 0;
+	}
 	.focus-lengths > button {
 		grid-column: 1 / -1;
 		justify-self: end;
@@ -489,7 +521,8 @@
 	/* The parts: two columns on a phone, a centred row of tiles on a wide screen. */
 	.focus-parts {
 		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+		/* Two columns on a phone; one when the text is so large that a name wouldn't fit in two. */
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
 		gap: var(--space-inline);
 		align-self: stretch;
 	}
@@ -635,7 +668,9 @@
 		max-block-size: 80dvh;
 		overflow-y: auto;
 		box-sizing: border-box;
-		padding: var(--space-group) var(--space-group) calc(var(--space-section) + env(safe-area-inset-bottom));
+		/* Its end clears the band, which lies over it on a phone. */
+		padding: var(--space-group) var(--space-group) var(--tabbar-clear);
+		scroll-padding-block-end: var(--tabbar-clear);
 		background: var(--surface-raised);
 		border: 1px solid var(--line);
 		border-block-end: 0;
@@ -650,6 +685,7 @@
 			border-block-end: 1px solid var(--line);
 			border-radius: var(--radius-card);
 			padding-block-end: var(--space-group);
+			scroll-padding-block-end: 0;
 		}
 	}
 	.focus-sheet > p {

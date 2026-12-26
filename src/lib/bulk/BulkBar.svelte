@@ -8,7 +8,7 @@
 	import { tick, untrack } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
-	import { band, dismissAbout, showToast } from '#lib/toast.svelte.ts';
+	import { band, dismissAbout, keptAs, showToast } from '#lib/toast.svelte.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import { ALL_SEEN, barSays, buttonsFor, jumpMargin, nextOutOfView, openingButton, rowSeen, takesAnswer, TARGETS, type BulkButton, type TargetKind } from './catalog';
 	import { initialValues, type FieldSources } from './fields';
@@ -37,7 +37,8 @@
 		today,
 		sources = {},
 		outcome = $bindable(new Map()),
-		onchanged = () => refreshAll()
+		onchanged = () => refreshAll(),
+		onend
 	}: {
 		kind: TargetKind;
 		/** Ticked ids, owned by the page (a SvelteSet shared with its lists). */
@@ -51,6 +52,8 @@
 		outcome?: Map<string, { tag?: string; reason?: string }>;
 		/** After a change or its Undo. */
 		onchanged?: () => unknown;
+		/** Leaves Select: what Cancel does where there is one action, which has nothing to go back to. */
+		onend?: () => void;
 	} = $props();
 
 	const t = $derived(TARGETS[kind]);
@@ -138,7 +141,7 @@
 		if (!a.batch) return void showToast(a.summary);
 		const batch = a.batch;
 		keepLast(batch, a.summary);
-		showToast(`${a.summary}.`, () => undo(batch), about(batch));
+		showToast(`${a.summary}.`, keptAs(() => undo(batch), { api: '/api/v1/actions/bulk_undo', body: { batch }, says: { 404: 'That change can’t be undone any more.', 409: 'That change can’t be undone any more: it was undone, or another was made since.' } }), about(batch));
 	}
 
 	/** What the band's line for a bulk change is about, so an Undo from the bar can take it away. */
@@ -312,7 +315,7 @@
 					{#if changing.length && (offView || held)}<button class="link meta" type="button" onclick={jump} onfocus={() => (held = true)} onblur={() => (held = false)} inert={busy}>Jump to next</button>{/if}
 					<span class="selbar-go" inert={busy}>
 						<button class="small primary" aria-disabled={!ready}>{busy ? 'Applying…' : preview?.count ? `Apply ${preview.count} ${preview.count === 1 ? 'change' : 'changes'}` : 'Apply'}</button>
-						<button class="small" type="button" onclick={close}>Cancel</button>
+						<button class="small" type="button" onclick={() => (only && onend ? onend() : close())}>Cancel</button>
 					</span>
 				</div>
 			</form>

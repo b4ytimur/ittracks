@@ -71,3 +71,49 @@ export function placesAt<P extends LevelGoals & { path: string }>(places: P[], l
 	}
 	return out;
 }
+
+/** What one place of a log holds, for telling the level it reached. */
+export interface PlaceLog {
+	/** Its fields with a number: the ones a target can be set for. */
+	fields: { id: string; repeats: boolean; less: boolean }[];
+	/** Its sets' values, in order. */
+	rows: Record<string, unknown>[];
+	/** Its once-per-log values. */
+	once: Record<string, unknown>;
+	/** Sets done here with another Task before its Slot was swapped: they count, whatever their numbers. */
+	other: number;
+	/** A Yes or no Task or a step: its tick is its whole target. */
+	tickOnly: boolean;
+	ticked: boolean;
+}
+
+/** Whether a level is a plan of its own here (a place gives it numbers, a count of sets, or is only part of some levels), not just a name. */
+export function ownsLevel(places: LevelGoals[], level: 'minimum' | 'stretch'): boolean {
+	return level === 'minimum'
+		? places.some((p) => ownsMinimum(p) || p.fromLevel === 'minimum' || p.fromLevel === 'target')
+		: places.some((p) => p.stretchSets != null || has(p.stretchTargets) || p.fromLevel === 'stretch');
+}
+
+/**
+ * Whether a log holds all a level asks for: at each place the level holds, its tick and every number it asks for, the
+ * numbers logged per set in as many sets as planned. A place that asks for nothing there never holds it back.
+ */
+export function meetsLevel<P extends LevelGoals & { path: string }>(places: P[], level: Level | null, at: (p: P) => PlaceLog): boolean {
+	const held = placesAt(places, level, (p) => at(p).tickOnly);
+	return places.every((p) => {
+		if (!held.has(p.path)) return true;
+		const l = at(p);
+		if (l.tickOnly) return l.ticked || l.other > 0;
+		const goals = numbersAt(p, level);
+		const need = setsAt(p, level);
+		// A count of sets the level gives itself is part of it, also where the sets have no number to reach.
+		const ownSets = level === 'minimum' ? p.minSets : level === 'stretch' ? p.stretchSets : null;
+		if (ownSets != null && l.fields.some((f) => f.repeats) && l.rows.length + l.other < ownSets) return false;
+		return l.fields.every((f) => {
+			const goal = goals[f.id];
+			if (goal === undefined || goal === null) return true;
+			const hit = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && (f.less ? v <= goal : v >= goal);
+			return f.repeats ? l.rows.filter((r) => hit(r[f.id])).length + l.other >= (need ?? 1) : hit(l.once[f.id]);
+		});
+	});
+}

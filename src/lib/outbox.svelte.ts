@@ -4,7 +4,7 @@
 // as its own and is sent once (keyOf). What an answer means is in queue.ts.
 import { untrack } from 'svelte';
 import { browser } from '$app/env';
-import { online, subscribe } from './reachability';
+import { ask, isGone, online, subscribe } from './reachability';
 import { ahead, keyOf, overriding, readAnswer, sendAll, type Answer, type Queued } from './queue';
 
 export type { Queued } from './queue';
@@ -37,6 +37,35 @@ function write(items: Queued[]) {
 	}
 }
 
+/**
+ * What a tap sent and has no answer to yet, by itself: closing the app meanwhile (a phone locked right after Done) loses
+ * nothing, since what is still here when the app opens next waits like the rest (openOutbox) and is sent. Sending one
+ * twice does no harm, so one whose answer was on its way is fine too.
+ */
+const goingKey = () => `${KEY}:going`;
+function readGoing(): Queued[] {
+	try {
+		return JSON.parse(localStorage.getItem(goingKey()) ?? '[]');
+	} catch {
+		return [];
+	}
+}
+function writeGoing(items: Queued[]) {
+	try {
+		if (items.length) localStorage.setItem(goingKey(), JSON.stringify(items));
+		else localStorage.removeItem(goingKey());
+	} catch {
+		// No storage: it is only in the request, as before.
+	}
+}
+/** Keep an action from its tap to its answer. Returns what to call once it has one, or waits here instead. */
+export function onItsWay(url: string, fields: [string, string][], label: string): () => void {
+	const item: Queued = { id: crypto.randomUUID(), url, fields, label, at: Date.now() };
+	const key = goingKey();
+	writeGoing([...readGoing(), item]);
+	return () => key === goingKey() && writeGoing(readGoing().filter((q) => q.id !== item.id));
+}
+
 /** The newest save of each thing that a page is sending right now. */
 const sending = new Map<string, number>();
 let saves = 0;
@@ -51,7 +80,7 @@ export function enqueue(url: string, fields: [string, string][], label: string) 
 function post(q: Pick<Queued, 'url' | 'fields'>) {
 	const body = new FormData();
 	for (const [k, v] of q.fields) body.append(k, v);
-	return fetch(q.url, { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
+	return ask(q.url, { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
 }
 
 /**
@@ -66,7 +95,8 @@ export async function save(url: string, fields: [string, string][], label: strin
 	let a: Answer;
 	// Behind what still waits on this page: it waits too, so they arrive in the order they were made.
 	// Checked here first, so that with nothing ahead it is sent at once, as before.
-	if (ahead(read(), { url, fields }).length && !(await sendAhead(url, fields))) a = { kind: 'later' };
+	// A server that is gone isn't asked: it waits at once, and goes when the server is back.
+	if (isGone() || (ahead(read(), { url, fields }).length && !(await sendAhead(url, fields)))) a = { kind: 'later' };
 	else
 		try {
 			a = await readAnswer(await post({ url, fields }));
@@ -140,6 +170,10 @@ export function openOutbox(accountId: string) {
 	} catch {
 		// No storage here: what waits is in memory.
 	}
+	// Sent, but the app closed before an answer came: each waits now, in the place of an older one of the same thing.
+	const cut = readGoing();
+	writeGoing([]);
+	if (cut.length) write(cut.reduce((all, q) => [...all.filter((x) => keyOf(x) !== keyOf(q)), q], read()));
 	outbox.items = read();
 }
 

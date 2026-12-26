@@ -8,6 +8,7 @@ import { ensurePicks, ensureToday, nextEarly, pausesOf } from '../today';
 import { rerollSlot, startEarly, swapSlot, tickPrep } from '../day-plan';
 import { pauseOn } from '#lib/engine/pause.ts';
 import { ActionError, requireScope, type Actor } from './actor';
+import { hiddenTasks } from './private';
 import { buildDay, dayOf, findHabit, occurrenceFor } from './day';
 import { resultOf } from './log';
 
@@ -86,7 +87,8 @@ function pick(actor: Actor, input: PlanInput) {
 
 /** A top-level Library Task by id, or by name (any case) among those not archived. */
 function findTask(actor: Actor, ref: string): string {
-	const all = db.select({ id: task.id, name: task.name, archived: task.archived, parent: task.parentTaskId }).from(task).where(eq(task.accountId, actor.accountId)).all().filter((t) => !t.parent);
+	const kept = hiddenTasks(actor);
+	const all = db.select({ id: task.id, name: task.name, archived: task.archived, parent: task.parentTaskId }).from(task).where(eq(task.accountId, actor.accountId)).all().filter((t) => !t.parent && !kept.has(t.id));
 	const byId = all.find((t) => t.id === ref);
 	if (byId) return byId.id;
 	const named = all.filter((t) => low(t.name) === low(ref));

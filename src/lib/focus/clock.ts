@@ -73,6 +73,8 @@ export interface Clock {
 	partFrom: number;
 	/** Counting up: seconds into it when the person last said they were still there (stillThere). */
 	still: number;
+	/** Minutes the phase on now keeps for itself: it had run past the length it was given meanwhile (withLengths). */
+	own?: number;
 }
 
 /** Minutes for a habit's log (`aim`), or timed for nothing (null). `why` is what logged them. */
@@ -85,6 +87,10 @@ export interface Log {
 	split?: Record<string, number>;
 	/** A round that ran out: when it ended (ms), so one that ended while no page was open says so. */
 	end?: number;
+	/** When these minutes began (ms): they go to the habit's log of that day (server/focus-time.ts logFor). */
+	from: number;
+	/** Logged by a device the clock doesn't run on, which can't know how the round ended there: that device's own answer wins. */
+	guess?: boolean;
 }
 export interface Step {
 	clock: Clock;
@@ -112,8 +118,7 @@ export const fresh = (lengths: Lengths = USUAL, aim: Aim | null = null): Clock =
 /** Seconds into the phase. */
 export const elapsed = (c: Clock, now: number) => (c.status === 'running' || c.status === 'paused' ? Math.max(0, ((c.pausedAt ?? now) - c.start) / 1000) : 0);
 /** The phase's length in seconds; a count up has none. */
-export const lengthOf = (c: Pick<Clock, 'mode' | 'phase' | 'lengths'>) =>
-	c.phase === 'focus' ? (c.mode === 'up' ? Infinity : c.lengths.focus * 60) : (c.phase === 'long' ? c.lengths.long : c.lengths.break) * 60;
+export const lengthOf = (c: Pick<Clock, 'mode' | 'phase' | 'lengths' | 'own'>) => (c.phase === 'focus' && c.mode === 'up' ? Infinity : (c.own ?? c.lengths[c.phase]) * 60);
 export const left = (c: Clock, now: number) => lengthOf(c) - elapsed(c, now);
 /** The round on now or next, counted from 1 up to the rounds before a long break. */
 export const roundNo = (c: Pick<Clock, 'done' | 'lengths'>) => (c.done % c.lengths.rounds) + 1;
@@ -129,18 +134,19 @@ export function partSeconds(c: Pick<Clock, 'part' | 'split' | 'partFrom'>, at: n
 	const k = c.part ?? '_';
 	return { ...c.split, [k]: (c.split[k] ?? 0) + Math.max(0, at - c.partFrom) };
 }
-const logOf = (c: Clock, seconds: number, why: Log['why'], parts?: Record<string, number>): Log[] => {
+/** The `seconds` that ran up to `to` (ms), as a log. */
+const logOf = (c: Clock, seconds: number, to: number, why: Log['why'], parts?: Record<string, number>): Log[] => {
 	const minutes = minutesOf(seconds);
 	if (minutes <= 0) return [];
 	const split = c.aim?.parts && parts ? shares(parts, minutes) : undefined;
-	return [{ aim: c.aim, minutes, op: c.op, why, ...(split && Object.keys(split).some((k) => k !== '_') ? { split } : {}) }];
+	return [{ aim: c.aim, minutes, op: c.op, why, from: to - seconds * 1000, ...(split && Object.keys(split).some((k) => k !== '_') ? { split } : {}) }];
 };
 /** The time so far of a round, logged as `why`, with the clock as it stands. */
-const soFar = (c: Clock, now: number, why: Log['why']) => logOf(c, unlogged(c, now), why, c.phase === 'focus' ? partSeconds(c, elapsed(c, now)) : undefined);
+const soFar = (c: Clock, now: number, why: Log['why']) => logOf(c, unlogged(c, now), c.pausedAt ?? now, why, c.phase === 'focus' ? partSeconds(c, elapsed(c, now)) : undefined);
 /** Nothing of the round left to share out: the part on now goes on from `at`. */
 const shared = (at: number) => ({ split: {}, partFrom: at });
 /** A round that starts: from now, with an id of its own. */
-const round = (c: Clock, now: number, id: () => string): Clock => ({ ...c, phase: 'focus', status: 'running', start: now, pausedAt: null, logged: 0, op: id(), still: 0, ...shared(0) });
+const round = (c: Clock, now: number, id: () => string): Clock => ({ ...c, phase: 'focus', status: 'running', start: now, pausedAt: null, logged: 0, op: id(), still: 0, own: undefined, ...shared(0) });
 /** When the phase on now runs out (ms), if it is running and has a length. */
 export const endOf = (c: Clock) => (c.status === 'running' ? c.start + lengthOf(c) * 1000 : Infinity);
 
@@ -155,13 +161,13 @@ export function settle(c: Clock, now: number): Step {
 	if (elapsed(c, now) < len) return { clock: c, logs: [] };
 	const end = c.start + len * 1000;
 	if (c.phase === 'focus') {
-		const logs = logOf(c, len - c.logged, 'round', partSeconds(c, len)).map((l) => ({ ...l, end }));
+		const logs = logOf(c, len - c.logged, end, 'round', partSeconds(c, len)).map((l) => ({ ...l, end }));
 		const done = c.done + 1;
-		const next: Clock = { ...c, phase: done % c.lengths.rounds === 0 ? 'long' : 'break', start: end, done, logged: 0, kept: logs.length > 0, ...shared(0) };
+		const next: Clock = { ...c, phase: done % c.lengths.rounds === 0 ? 'long' : 'break', start: end, done, logged: 0, kept: logs.length > 0, own: undefined, ...shared(0) };
 		const after = settle(next, now);
 		return { clock: after.clock, logs: [...logs, ...after.logs] };
 	}
-	return { clock: { ...c, phase: 'focus', status: 'ready', start: 0, pausedAt: null, logged: 0, ...shared(0) }, logs: [] };
+	return { clock: { ...c, phase: 'focus', status: 'ready', start: 0, pausedAt: null, logged: 0, own: undefined, ...shared(0) }, logs: [] };
 }
 
 /** Start: a round from idle or once a break is over; Resume after a pause; in a break, Start skips the rest of it. */
@@ -179,11 +185,11 @@ export function stop(c: Clock, now: number): Step {
 
 /** Skip to a break (or pick one on the track): what the round timed logs as a round, and the break starts now. */
 export function toBreak(c: Clock, now: number, kind?: 'break' | 'long'): Step {
-	if (c.phase !== 'focus') return { clock: { ...c, phase: kind ?? c.phase, status: 'running', start: now, pausedAt: null }, logs: [] };
+	if (c.phase !== 'focus') return { clock: { ...c, phase: kind ?? c.phase, status: 'running', start: now, pausedAt: null, own: undefined }, logs: [] };
 	const logs = soFar(c, now, 'break');
 	const done = elapsed(c, now) > 0 ? c.done + 1 : c.done;
 	const phase = kind ?? (done > 0 && done % c.lengths.rounds === 0 ? 'long' : 'break');
-	return { clock: { ...c, phase, status: 'running', start: now, pausedAt: null, done, logged: 0, kept: logs.length > 0, ...shared(0) }, logs };
+	return { clock: { ...c, phase, status: 'running', start: now, pausedAt: null, done, logged: 0, kept: logs.length > 0, own: undefined, ...shared(0) }, logs };
 }
 
 /** Skip the break: the next round starts now. */
@@ -195,6 +201,10 @@ export interface Thrown {
 	/** The round's seconds, and those of them not logged. */
 	elapsed: number;
 	seconds: number;
+	/** When it stopped (ms). */
+	to: number;
+	/** The length it kept for itself (Clock own). */
+	own?: number;
 	op: string;
 	/** Who had them (Clock part, split, partFrom). */
 	part: string | null;
@@ -205,8 +215,8 @@ export interface Thrown {
 export function throwAway(c: Clock, now: number): { clock: Clock; thrown: Thrown | null } {
 	if (!underway(c, now)) return { clock: c, thrown: null };
 	return {
-		clock: { ...c, status: 'idle', start: 0, pausedAt: null, logged: 0, ...shared(0) },
-		thrown: { aim: c.aim, elapsed: elapsed(c, now), seconds: unlogged(c, now), op: c.op, part: c.part, split: c.split, partFrom: c.partFrom }
+		clock: { ...c, status: 'idle', start: 0, pausedAt: null, logged: 0, own: undefined, ...shared(0) },
+		thrown: { aim: c.aim, elapsed: elapsed(c, now), seconds: unlogged(c, now), to: c.pausedAt ?? now, own: c.own, op: c.op, part: c.part, split: c.split, partFrom: c.partFrom }
 	};
 }
 /**
@@ -215,8 +225,8 @@ export function throwAway(c: Clock, now: number): { clock: Clock; thrown: Thrown
  */
 export function unthrow(c: Clock, t: Thrown, now: number): Step {
 	if (c.status === 'idle' && c.phase === 'focus' && c.aim?.occurrence === t.aim?.occurrence)
-		return { clock: { ...c, status: 'paused', start: now - t.elapsed * 1000, pausedAt: now, logged: t.elapsed - t.seconds, op: t.op, part: t.part, split: t.split, partFrom: t.partFrom }, logs: [] };
-	return { clock: c, logs: logOf({ ...c, aim: t.aim, op: t.op }, t.seconds, 'stop', partSeconds(t, t.elapsed)) };
+		return { clock: { ...c, status: 'paused', start: now - t.elapsed * 1000, pausedAt: now, logged: t.elapsed - t.seconds, own: t.own, op: t.op, part: t.part, split: t.split, partFrom: t.partFrom }, logs: [] };
+	return { clock: c, logs: logOf({ ...c, aim: t.aim, op: t.op }, t.seconds, t.to, 'stop', partSeconds(t, t.elapsed)) };
 }
 
 /** Count up instead (or back to rounds): the time so far logs, and the clock waits in the other mode. */
@@ -237,6 +247,41 @@ export function pick(c: Clock, aim: Aim | null, now: number, id: () => string): 
 	const at = c.phase === 'focus' ? elapsed(c, now) : 0;
 	// What is left of the round logs under an id of its own: the one it had went with the time so far.
 	return { clock: { ...c, aim, logged: at, op: logs.length ? id() : c.op, part: null, ...shared(at) }, logs };
+}
+
+/**
+ * Other lengths: they count from now on. A phase that has run past its new length already keeps the one it had, so none
+ * of its minutes are lost and nothing ends the moment a number is typed; the next one takes the new length.
+ */
+export function withLengths(c: Clock, lengths: Lengths, now: number): Clock {
+	const was = lengthOf(c) / 60;
+	const past = (c.status === 'running' || c.status === 'paused') && Number.isFinite(was) && elapsed(c, now) >= lengths[c.phase] * 60;
+	return { ...c, lengths, own: past ? was : undefined };
+}
+
+/** What the server says of a day (/api/focus): its habits that log time, and the day the round under way began on. */
+export interface DayAims {
+	date: string;
+	aims: Aim[];
+	began?: string;
+}
+/**
+ * The clock with what the server says of today: the habit's log as it is now (its minutes, its target, its parts); and
+ * once the day it was picked on is over, today's log of the same habit, or no habit when it has none today. A round that
+ * began on the day before stays on that day's log until it ends. A private habit the list leaves out stays as it is.
+ */
+export function renew(c: Clock, today: DayAims, now: number): Clock {
+	const a = c.aim;
+	if (!a) return c;
+	const parts = (p: AimParts | null | undefined) => p && { ...p, options: p.options.map((o) => ({ ...o, name: o.name || a.parts?.options.find((x) => x.id === o.id)?.name || '' })) };
+	const as = (x: Aim): Aim => ({ ...x, name: x.name || a.name, private: a.private || x.private, parts: parts(x.parts) });
+	const same = today.aims.find((x) => x.occurrence === a.occurrence);
+	if (same) return { ...c, aim: as(same) };
+	if ((underway(c, now) ? (today.began ?? a.date) : today.date) <= a.date) return c;
+	const next = today.aims.find((x) => x.habitId === a.habitId);
+	if (!next && a.private) return c;
+	const part = next?.parts?.options.some((o) => o.id === c.part) ? c.part : null;
+	return { ...c, aim: next ? as(next) : null, part, ...(part === c.part ? {} : { split: {}, partFrom: c.logged }) };
 }
 
 /** A count up asks whether you are still there after this many seconds, and again as long after each yes. */
@@ -288,9 +333,20 @@ export function partMinutes(c: Clock, now: number, perMinute: number): Record<st
 export const notSplit = (c: Clock, now: number) =>
 	c.phase === 'focus' && (c.status === 'running' || c.status === 'paused') ? (partSeconds(c, elapsed(c, now))._ ?? 0) : 0;
 
-/** A log came back from the server: what the habit's field holds now, and its parts. */
-export const known = (c: Clock, occurrence: string, value: number, parts?: AimParts | null): Clock =>
-	c.aim?.occurrence === occurrence ? { ...c, aim: { ...c.aim, value, ...(parts !== undefined ? { parts } : {}) } } : c;
+/** What came back from the server for a habit's log. `habitId` and `date`: whose it is. */
+export type Known = Pick<Aim, 'occurrence' | 'value' | 'parts'> & Partial<Pick<Aim, 'habitId' | 'date' | 'target' | 'unit'>>;
+/**
+ * A log came back from the server: what the habit's field holds now, and its parts. The minutes went to a later day's
+ * log of the same habit (its day had ended): the clock is on that one from now on.
+ */
+export function known(c: Clock, f: Known): Clock {
+	const a = c.aim;
+	if (!a) return c;
+	const later = !!f.date && f.habitId === a.habitId && f.date > a.date;
+	if (a.occurrence !== f.occurrence && !later) return c;
+	const parts = f.parts !== undefined ? { parts: f.parts } : {};
+	return { ...c, aim: { ...a, value: f.value, ...parts, ...(later ? { occurrence: f.occurrence, date: f.date!, target: f.target ?? null, unit: f.unit ?? a.unit } : {}) } };
+}
 
 /** "25:00", "1:02:03": a clock face, rounded up so it reads 0:00 only at the end. */
 export function face(seconds: number): string {
@@ -354,7 +410,8 @@ export function readClock(raw: unknown): Clock | null {
 		part,
 		split,
 		partFrom: num(c.partFrom) ? c.partFrom! : 0,
-		still: num(c.still) ? c.still! : 0
+		still: num(c.still) ? c.still! : 0,
+		...(num(c.own, 1) ? { own: c.own } : {})
 	};
 }
 

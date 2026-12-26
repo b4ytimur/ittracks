@@ -26,7 +26,7 @@ describe('what a line of a habit says', () => {
 		expect(insteadWords({ when: 'want one', then: 'walk', habitId: null })).toBe('When I want one, I walk.');
 		expect(insteadWords({ when: '', then: '', habitId: 'x' }, 'Tea')).toBe('When I feel the urge, I do Tea.');
 		expect(insteadWords({ when: '', then: '', habitId: null })).toBe('');
-		expect(costWords({ amount: 0.45, unit: '€', perDay: 12 })).toBe('€0.45 each, €12 a day before.');
+		expect(costWords({ amount: 0.45, unit: '€', perDay: 12 })).toBe('€0.45 each, 12 a day before.');
 	});
 	it('what keeps you at it', () => {
 		expect(treatWords({ reward: 'a new record', strict: true })).toBe('With a new record, only after it’s done.');

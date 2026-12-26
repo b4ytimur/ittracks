@@ -48,12 +48,17 @@ export function focusLine(accountId: string, id: string): FocusLine | null {
 
 /**
  * Keep a stretch, on the day it ended. Its id is the round's, so one sent twice is kept once; `fresh` says whether this
- * call added it. Null when the id is another account's.
+ * call added it. A round cut short on the device that ran it takes the place of the whole one another device kept for it
+ * meanwhile. Null when the id is another account's.
  */
 export function keepFocus(accountId: string, s: Omit<FocusLine, 'date'>, tz?: string): { line: FocusLine; fresh: boolean } | null {
 	const date = dayOf(accountId, s.end, tz);
 	const r = db.insert(focusTime).values({ id: s.id, accountId, date, end: s.end, minutes: s.minutes, why: s.why }).onConflictDoNothing().run();
 	const line = focusLine(accountId, s.id);
+	if (line && !r.changes && line.why === 'round' && s.why !== 'round') {
+		db.update(focusTime).set({ date, end: s.end, minutes: s.minutes, why: s.why }).where(eq(focusTime.id, s.id)).run();
+		return { line: { ...s, date }, fresh: false };
+	}
 	return line ? { line, fresh: r.changes > 0 } : null;
 }
 

@@ -111,7 +111,11 @@ Every device in your tailnet can reach the sign-in page, and your ittracks passw
 
 On iPhone and iPad, while Tailscale is on it stays connected through restarts and updates (Tailscale's VPN On Demand). Don't add **VPN On Demand** rules of your own: they replace that, and a rule such as **Never** disconnects Tailscale, so the app can't reach your server.
 
-Without a connection to your tailnet, the app behaves as it does offline: pages it has shown still open, and what you log waits on the phone and is sent once it reaches the server ([Logging](logging.md#the-log-screen)).
+While the server can't be reached (the Mac sleeps, or the phone's Tailscale is off), the app works from the phone after a few seconds, and the line above the tabs says so:
+
+- Today opens as it last was, and so do the logs, habits and History pages you have opened before. Other pages, such as Stats and Settings, say that the server doesn't answer, and open by themselves once it does.
+- What you log waits on the phone and is sent once the server answers ([Logging](logging.md#the-log-screen)). Closing the app meanwhile loses nothing.
+- In the morning Today may still be yesterday's list. The line above the tabs then names its day, and what you log there counts for that day.
 
 ### Reminders
 

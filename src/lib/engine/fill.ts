@@ -44,19 +44,33 @@ export function pickTask(
 	alreadyPicked: Set<string> = new Set(),
 	tie: (taskId: string) => number = Math.random
 ): string | null {
+	return ranked(rule, library, rank, alreadyPicked, tie)[0]?.id ?? null;
+}
+
+/**
+ * Another Task for a Slot that has `now`: the one after it in the same order, back to the first after the last, so asking
+ * again and again offers every Task that matches before one comes back. `tie` must be the same each time (`seededTie`).
+ */
+export function pickNext(rule: FillRule, library: Candidate[], rank: Rank, alreadyPicked: Set<string>, tie: (taskId: string) => number, now: string | null): string | null {
+	const list = ranked(rule, library, rank, alreadyPicked, tie);
+	const next = list[(list.findIndex((c) => c.id === now) + 1) % (list.length || 1)];
+	return next && next.id !== now ? next.id : null;
+}
+
+/** The Tasks that match, the first to pick first. */
+function ranked(rule: FillRule, library: Candidate[], rank: Rank, alreadyPicked: Set<string>, tie: (taskId: string) => number): Candidate[] {
 	const level = (c: Candidate, tag: string) => rank(tag, c.tags[tag] ?? 0);
 
 	const pool = library.filter((c) => !alreadyPicked.has(c.id) && matches(rule, c.tags, rank));
-	if (pool.length === 0) return null;
 
 	const score = (c: Candidate) => (rule.prefer ?? []).reduce((s, t) => s + level(c, t), 0);
 	// Never-done Tasks sort first, then the oldest.
 	const recency = (c: Candidate) => c.lastDone ?? '';
 
-	const ranked = pool
+	return pool
 		.map((c) => ({ c, s: score(c), r: recency(c), tie: tie(c.id) }))
-		.sort((a, b) => b.s - a.s || a.r.localeCompare(b.r) || a.tie - b.tie);
-	return ranked[0].c.id;
+		.sort((a, b) => b.s - a.s || a.r.localeCompare(b.r) || a.tie - b.tie)
+		.map((x) => x.c);
 }
 
 /**

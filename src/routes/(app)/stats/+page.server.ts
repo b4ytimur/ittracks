@@ -1,4 +1,4 @@
-import { boardsOf, catalogFor, itemsFor, statsContext } from '#lib/server/stats.ts';
+import { boardsOf, boardsWithout, catalogFor, itemsFor, statsContext } from '#lib/server/stats.ts';
 import { getPacks, getViews } from '#lib/server/settings.ts';
 import { boardOffers, galleryCards, suggestedCards } from '#lib/stats/auto.ts';
 import type { PageServerLoad } from './$types';
@@ -6,8 +6,9 @@ import { lockable } from '#lib/server/withhold.ts';
 
 export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 	const accountId = locals.account!.id;
-	const { P, today } = statsContext(accountId, cookies.get('tz'));
-	const s = boardsOf(accountId, P);
+	const locked = locals.privacy?.locked;
+	const { P, today } = statsContext(accountId, cookies.get('tz'), locked);
+	const s = boardsWithout(accountId, boardsOf(accountId, P), P, locked);
 	const hidden = getViews(accountId).hidden;
 	const wanted = url.searchParams.get('board');
 	const board =
