@@ -209,7 +209,6 @@ async function laptop() {
 		restart: async () => {
 			await sync?.stop();
 			sync = startSync(own, booted.schema);
-			await sync?.now();
 		}
 	});
 	const connect = (more: Partial<Connect> = {}) => on(() => settings.connect(mine, { url: URL_OF, ...WHO, replace: true, ...more }));
@@ -373,7 +372,8 @@ describe('what Settings does on a computer', () => {
 			expect(await pc.connect({ replace: false })).toEqual({ replaces: { habits: 1, tasks: 0, notes: 0 } });
 			for (const url of ['http://habits.example.org', '', 'https://']) expect(await pc.connect({ url }), url).toEqual({ why: 'address' });
 			expect([sent.mock.calls.length, pc.settings.state()]).toEqual([0, alone]);
-			vi.stubGlobal('fetch', reach);
+			// A network takes its time, and it is only through once all is here.
+			vi.stubGlobal('fetch', async (...a: Parameters<typeof fetch>) => (await new Promise((ok) => setTimeout(ok, 20)), reach(...a)));
 			expect(await pc.connect({ url: ' habits.example.org/ ' })).toEqual({ joined: true });
 			expect(pc.settings.state()).toEqual({ server: URL_OF, at: expect.any(Date), why: null, waiting: false });
 			expect(await pc.on(names)).toEqual(['Read']);
