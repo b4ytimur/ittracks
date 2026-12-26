@@ -48,6 +48,33 @@ describe('a Collection, line by line', () => {
 		expect(ruled).toMatchObject({ collection: { smart: true, filter: { tags: ['Not yet on a Task'] } } });
 	});
 
+	it('keeps a Task picked or taken out elsewhere since its page loaded', async () => {
+		const [a, b, c, d] = ['A', 'B', 'C', 'D'].map((x) => saveTask(me, null, taskForm.parse({ name: `Pick ${x}`, restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [], parts: [] }))!);
+		const id = saveCollection(me, null, { name: 'Picks', parentId: null, filter: null, taskIds: [a, b] })!;
+		const picks = (taskIds: string[], smart = false) => ({ smart, filter: { tags: [], areaId: null, text: smart ? 'x' : '' }, taskIds });
+		const patch = (set: object, was: object) => run(collectionActions.patch, id, { payload: JSON.stringify({ set, was }) });
+		const now = () => new Set(listCollections(me).find((x) => x.id === id)!.taskIds);
+		// On the phone C goes in and A out; the page here still has A and B, puts D in and takes B out.
+		await patch(picks([b, c]), picks([a, b]));
+		await patch(picks([a, d]), picks([a, b]));
+		expect(now()).toEqual(new Set([c, d]));
+		// Its Undo takes back only what it did.
+		await patch(picks([a, b]), picks([a, d]));
+		expect(now()).toEqual(new Set([c, b]));
+		// Back from Smart, which keeps no picks here, the whole list the page kept goes.
+		await patch(picks([b, c], true), picks([b, c]));
+		await patch(picks([b, c]), picks([b, c], true));
+		expect(now()).toEqual(new Set([b, c]));
+		// Made Smart elsewhere meanwhile: this page's picks go whole too.
+		await patch(picks([b, c], true), picks([b, c]));
+		await patch(picks([b, c, d]), picks([b, c]));
+		expect(now()).toEqual(new Set([b, c, d]));
+		// Smart on this page, hand-picked elsewhere since: what it picks comes on top.
+		await patch(picks([a], false), picks([a, b, c], false));
+		await patch(picks([b, c]), picks([b, c], true));
+		expect(now()).toEqual(new Set([d, b, c]));
+	});
+
 	it('is deleted at once and put back as it was, with the Collections inside it', async () => {
 		const top = saveCollection(me, null, { name: 'Top', parentId: null, filter: null, taskIds: [] })!;
 		const kid = saveCollection(me, null, { name: 'Kid', parentId: top, filter: null, taskIds: [] })!;

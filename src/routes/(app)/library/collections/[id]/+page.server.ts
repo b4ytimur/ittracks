@@ -4,7 +4,7 @@ import { listTagNames, listTasks } from '#lib/server/repo/tasks.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import { deleteCollection, listCollections, restoreCollection, saveCollection, type CollectionRow } from '#lib/server/repo/collections.ts';
 import { firstError } from '#lib/forms.ts';
-import { draftOf, NAME_MAX, problemOf, type CollectionDraft } from './rules';
+import { draftOf, NAME_MAX, picksAfter, problemOf, type CollectionDraft } from './rules';
 import type { Actions, PageServerLoad } from './$types';
 import { keepWithheld, lockable, lockActions } from '#lib/server/withhold.ts';
 
@@ -45,8 +45,11 @@ const fields = {
 	taskIds: z.array(z.string().uuid()).max(2000)
 };
 const input = z.object(fields);
-/** One line's change: only the keys it sends are checked, so a name kept from before the limit still saves the rest. */
-const change = z.object({ set: z.object(fields).partial() });
+/**
+ * One line's change: only the keys it sends are checked, so a name kept from before the limit still saves the rest.
+ * `was`: the picked Tasks as the page had them, so one picked elsewhere since is kept.
+ */
+const change = z.object({ set: z.object(fields).partial(), was: z.object({ smart: fields.smart, taskIds: fields.taskIds }).partial().default({}) });
 
 const read = async (request: Request): Promise<unknown> => {
 	try {
@@ -86,11 +89,14 @@ export const actions: Actions = lockActions({
 		const accountId = locals.account!.id;
 		const now = listCollections(accountId).find((c) => c.id === params.id);
 		if (!now) return fail(404, { error: 'That Collection is gone.' });
-		const merged = { ...draftOf(now), ...p.data.set };
+		const { set, was } = p.data;
+		const merged = { ...draftOf(now), ...set };
+		// A smart one holds no picks: the page's go whole then.
+		if (set.taskIds && was.taskIds && !now.filter) merged.taskIds = picksAfter(now.taskIds, was.smart ? [] : was.taskIds, set.taskIds);
 		// The page never saw a Task only private habits use, so it can't have taken it out.
 		merged.taskIds = keepWithheld(locals, now.taskIds, merged.taskIds);
 		// The name already there is checked only when it changes.
-		const r = store(accountId, params.id, merged, 'name' in p.data.set);
+		const r = store(accountId, params.id, merged, 'name' in set);
 		if ('error' in r) return fail(r.status, { error: r.error });
 		const after = listCollections(accountId).find((c) => c.id === params.id)!;
 		return { collection: draftOf(after) };
