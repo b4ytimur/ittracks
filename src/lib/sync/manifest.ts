@@ -52,6 +52,8 @@ export interface RowsSpec {
 	judged?: Record<string, Record<string, string>>;
 	/** Kept to this device, and why. */
 	local?: Record<string, string>;
+	/** Of those, the ones that say something about the row and not about the device: one that joins takes them over with the rows. */
+	inherits?: string[];
 	parents?: Parent[];
 	/** A column that holds the clock each row was put in with, for the app to put the rows of several devices in one order. (existence: grow-only) */
 	clock?: string;
@@ -80,8 +82,8 @@ export interface FoldedSpec {
 export type TableSpec =
 	| RowsSpec
 	| FoldedSpec
-	/** Never leaves this device, and why. */
-	| { sync: 'local'; why: string };
+	/** Never leaves this device, and why. `emptied`: it is about the rows here, so it goes when the device joins a group and takes that one's rows instead. */
+	| { sync: 'local'; why: string; emptied?: true };
 export type SyncManifest = Record<string, TableSpec>;
 
 const inHabit: Parent = { col: 'habit_id', table: 'habit', onDelete: 'cascade' };
@@ -227,6 +229,7 @@ export const MANIFEST: SyncManifest = {
 			$archived: ['archived', 'away']
 		},
 		local: { settled_through: 'how far this device has checked for missed days' },
+		inherits: ['settled_through'],
 		parents: [{ col: 'parent_id', table: 'habit', onDelete: 'set null' }, inArea],
 		trash: 'delete_after'
 	},
@@ -285,7 +288,8 @@ export const MANIFEST: SyncManifest = {
 		account: true,
 		cells: ['at', 'type', 'v', 'habit_id', 'date', 'source', 'data'],
 		clock: 'hlc',
-		local: { seq: 'counts up on each device', token_id: 'keys belong to one server' }
+		local: { seq: 'counts up on each device', token_id: 'keys belong to one server' },
+		inherits: ['seq']
 	},
 
 	// ---------- The account ----------
@@ -303,15 +307,15 @@ export const MANIFEST: SyncManifest = {
 	},
 	account: { sync: 'local', why: 'each device has its own account row, and its password' },
 	auth_session: { sync: 'local', why: 'sign-ins on this device' },
-	private_shown: { sync: 'local', why: 'private habits shown on one sign-in here' },
+	private_shown: { sync: 'local', why: 'private habits shown on one sign-in here', emptied: true },
 	api_token: { sync: 'local', why: 'keys reach one server' },
 	push_subscription: { sync: 'local', why: 'browsers this server sends to' },
-	reminder_sent: { sync: 'local', why: 'what this device sent' },
+	reminder_sent: { sync: 'local', why: 'what this device sent', emptied: true },
 	focus_clock: { sync: 'local', why: 'the timer running now, shared by the browsers of one server' },
 	app_value: { sync: 'local', why: 'values of this server, such as its push keys and backup plan' },
 	op_applied: { sync: 'local', why: 'saves this server already took' },
-	undo_snapshot: { sync: 'local', why: 'Undo stays on the device that made the change' },
-	bulk_batch: { sync: 'local', why: 'Undo stays on the device that made the change' },
-	occurrence_alias: { sync: 'local', why: 'old links and queued saves of this device' },
-	rekey_merged: { sync: 'local', why: 'what this device merged once' }
+	undo_snapshot: { sync: 'local', why: 'Undo stays on the device that made the change', emptied: true },
+	bulk_batch: { sync: 'local', why: 'Undo stays on the device that made the change', emptied: true },
+	occurrence_alias: { sync: 'local', why: 'old links and queued saves of this device', emptied: true },
+	rekey_merged: { sync: 'local', why: 'what this device merged once', emptied: true }
 };

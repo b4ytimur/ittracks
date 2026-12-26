@@ -51,6 +51,13 @@ async function play(size: number, ops: Op[]) {
 				r = group.clone(r);
 				hands.push({ deleted: null, made: 0 });
 				for (const s of [speaks, spoke]) s.push(new Set(speaks[op.r]));
+			} else if (op.k === 'snapshot') await r.snapshot();
+			else if (op.k === 'newcomer') {
+				const made = devices.length > size ? null : await group.newcomer(r);
+				if (!made) continue;
+				r = made;
+				hands.push({ deleted: null, made: 0 });
+				for (const s of [speaks, spoke]) s.push(new Set());
 			} else if (op.k === 'deliver') folder.deliver(op.n, op.how);
 			else if (op.k === 'evict') folder.evict(op.r, op.n);
 			else if (op.k === 'tick') group.tick(op.ms);
@@ -82,6 +89,15 @@ async function play(size: number, ops: Op[]) {
 		restate(late);
 		expect(seen(late)).toEqual(screen);
 		expect(registers(late)).toEqual(all);
+
+		for (const r of await group.fromSnapshots()) {
+			expect((await r.engine.pull()).held).toEqual([]);
+			expect(await r.engine.publish()).toBe(0);
+			expect(problems(r)).toEqual([]);
+			restate(r);
+			expect(seen(r)).toEqual(screen);
+			expect(registers(r)).toEqual(all);
+		}
 	} finally {
 		group.close();
 	}

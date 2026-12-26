@@ -7,7 +7,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { habitForm, taskForm, type ScheduleForm } from '#lib/forms.ts';
 import { createCapture } from '#lib/sync/capture.ts';
 import { plainCodec } from '#lib/sync/codec.ts';
-import { begin, createEngine, type Engine } from '#lib/sync/engine.ts';
+import { begin, createEngine, join, type Engine } from '#lib/sync/engine.ts';
 import { createSyncLog } from '#lib/sync/log.ts';
 import type { BlobStore, Capture, Change, Deriver, SyncDb } from '#lib/sync/types.ts';
 import { appActor, type Actor } from '../../core/actor';
@@ -20,6 +20,7 @@ import { saveSettings } from '../../settings';
 import { userToday } from '../../today';
 import { setWorkedOut } from '../../worked-out';
 import { daysDeriver } from '../days';
+import { putSnapshot, takeSnapshot } from '../snapshot';
 import { syncDb } from '../sync-db';
 import { TABLES } from '../tables';
 import { ACCOUNT, deviceId, GROUP } from './world';
@@ -117,11 +118,15 @@ export interface AppCopy {
 	as<T>(fn: () => T): T;
 	today(): string;
 	setClock(ms: number): void;
+	/** Puts what this device shares in the store, for a new one to start from. */
+	snapshot(): Promise<void>;
+	/** Starts from that. */
+	join(): ReturnType<typeof join>;
 	close(): void;
 }
 
-/** `file`: kept there, as the app's own database is; else in memory. */
-export function openApp(i: number, store: BlobStore, file?: string): AppCopy {
+/** `file`: kept there, as the app's own database is; else in memory. `joins`: it isn't in the group yet. */
+export function openApp(i: number, store: BlobStore, { file, joins }: { file?: string; joins?: boolean } = {}): AppCopy {
 	const { bytes, world } = template();
 	if (file) writeFileSync(file, bytes);
 	const sqlite = new Database(file ?? bytes);
@@ -143,8 +148,15 @@ export function openApp(i: number, store: BlobStore, file?: string): AppCopy {
 	const days = daysDeriver(ACCOUNT, () => userToday(ACCOUNT));
 	const derive: Deriver = { complete: (rows) => as(() => days.complete!(rows)), scope: (news) => as(() => days.scope(news)), run: (scopes) => as(() => days.run(scopes as Parameters<typeof days.run>[0])) };
 	const device = deviceId(i);
-	const engine = createEngine({ db, capture, tables: TABLES, log: createSyncLog({ store, codec: plainCodec, group: GROUP }), accountId: ACCOUNT, schema: 1, clock: Date.now, derive });
+	const parts = { db, capture, tables: TABLES, log: createSyncLog({ store, codec: plainCodec, group: GROUP }), accountId: ACCOUNT, schema: 1, clock: Date.now, derive };
+	const engine = createEngine(parts);
 	capture.install();
-	begin(db, TABLES, { device, group: GROUP });
-	return { i, world, sqlite, db, capture, engine, actor: appActor(ACCOUNT), said, as, today, setClock: (ms) => sqlite.prepare('UPDATE sim_clock SET ms = ?').run(ms), close: () => c.close() };
+	if (!joins) begin(db, TABLES, { device, group: GROUP });
+	return {
+		...{ i, world, sqlite, db, capture, engine, actor: appActor(ACCOUNT), said, as, today },
+		setClock: (ms) => sqlite.prepare('UPDATE sim_clock SET ms = ?').run(ms),
+		snapshot: () => engine.putSnapshot(() => takeSnapshot(sqlite, TABLES)),
+		join: () => join(parts, { device, group: GROUP }, (bytes) => putSnapshot(sqlite, TABLES, ACCOUNT, bytes, () => {})),
+		close: () => c.close()
+	};
 }
