@@ -12,7 +12,7 @@
 //
 // It only adds rows. It never changes or deletes anything that is already there,
 // and it stops if the example Habits already exist. Tags with the same name are reused.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { parseArgs } from "node:util";
 import Database from "better-sqlite3";
 
@@ -220,6 +220,20 @@ const liftMetrics = [
 const lift = (name, tags, rest = 90, extra = {}) =>
   makeTask({ name, tags, rest, metrics: liftMetrics, ...extra });
 
+// A day has the id the app gives it (occurrenceIdOf in src/lib/server/ids.ts), so a server that
+// is running meanwhile knows it.
+const DAY_IDS = Buffer.from("ed5b6fc0445b4201bff96f3240102009", "hex");
+function dayId(habitId, date) {
+  const h = createHash("sha1")
+    .update(DAY_IDS)
+    .update(`${habitId}|${date}`)
+    .digest()
+    .subarray(0, 16);
+  h[6] = (h[6] & 0x0f) | 0x50;
+  h[8] = (h[8] & 0x3f) | 0x80;
+  return h.toString("hex").replace(/(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+}
+
 function addOccurrence(
   habitId,
   variantId,
@@ -228,7 +242,7 @@ function addOccurrence(
   picks = {},
   notes = null,
 ) {
-  const id = randomUUID();
+  const id = dayId(habitId, date);
   q.occurrence.run(
     id,
     habitId,

@@ -129,6 +129,8 @@ export interface Held {
 	hash8: string;
 	/** unavailable: not here yet. damaged: not what was written, or not what the database takes. newer: from a newer ittracks. future: stamped ahead of this clock. */
 	why: 'unavailable' | 'damaged' | 'newer' | 'future';
+	/** What the database said, when it wouldn't take it. */
+	cause?: unknown;
 }
 
 /** Everything a device shared at one time, as bytes only the database side can read. */

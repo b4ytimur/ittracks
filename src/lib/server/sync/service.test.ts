@@ -18,6 +18,8 @@ import { exportJson, importReplace, keepTimeZone } from '../core/export';
 import { logDone, logSkip } from '../core/log';
 import { connection, db, setConnection } from '../db';
 import { account, habit, occurrence } from '../db/schema';
+import { hostNotifier } from '../notify';
+import { runReminders } from '../reminders';
 import { saveHabit } from '../repo/habits';
 import { secretsBeside } from '../secrets';
 import { saveSettings } from '../settings';
@@ -224,6 +226,31 @@ describe('starting a group', () => {
 });
 
 describe('two computers in a group', () => {
+	it('remind of the same days, until one of them is done anywhere: whether a device reminds is its own', async () => {
+		const { a, b, read: id } = await pair();
+		await start(a);
+		const walk = makeHabit(me(), 'Walk');
+		db.update(habit).set({ remind: true, cue: { time: '07:00', place: null, afterHabitId: null, afterText: null, range: null } }).run();
+		const sent: string[] = [];
+		const n = hostNotifier({ send: (m) => void (m.type === 'notify' && sent.push(m.msg.title)), call: async () => null, onQuit: () => {} });
+		const remind = () => runReminders(n, new Date(`${userToday(me())}T07:01:00Z`));
+		logDone(appActor(me()), { habit: id });
+		await quit();
+		await start(b);
+		await expect.poll(() => statusOf(id)).toBe('done');
+		await remind();
+		expect(sent).toEqual([]);
+		n.add(me(), {});
+		await remind();
+		expect(sent).toEqual(['Walk']);
+		logDone(appActor(me()), { habit: walk });
+		await quit();
+		await start(a);
+		await expect.poll(() => statusOf(walk)).toBe('done');
+		n.add(me(), {});
+		await remind();
+		expect(sent).toEqual(['Walk']);
+	});
 	it('go back with the one that restores what is in a copy of its database', async () => {
 		const { a, b, read: id } = await pair();
 		const { readCopy, sync } = await start(a);

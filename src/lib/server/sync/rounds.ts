@@ -45,6 +45,13 @@ export function startRounds({ engine, waiting, pace = PACE }: RoundsParts): Roun
 	let running: Promise<void> | null = null;
 	let stopped = false;
 
+	const nameOf = (h: Held) => `${h.device}/${h.seq}-${h.hash8} ${h.why}`;
+	/** Each file once, for as long as it can't be used. */
+	const sayNew = (held: Held[]) => {
+		const known = new Set(state.held.map(nameOf));
+		for (const h of held) if (!known.has(nameOf(h))) console.error(`Sync: changes from another computer can't be used yet: ${nameOf(h)}`, h.cause ?? '');
+	};
+
 	/** Runs one thing, unless another is on its way: then that one is waited for. */
 	const alone = (run: () => Promise<void>) =>
 		(running ??= run()
@@ -62,6 +69,7 @@ export function startRounds({ engine, waiting, pace = PACE }: RoundsParts): Roun
 	const round = () =>
 		alone(async () => {
 			const { held } = await engine.pull();
+			sayNew(held);
 			await engine.publish();
 			state = { at: new Date(), error: null, why: null, held };
 		});
