@@ -20,7 +20,7 @@
 const dev = {
 	productName: 'ittracks dev',
 	dir: 'ittracks-dev',
-	appId: 'io.github.b4ytimur.ittracks.dev',
+	appId: 'io.github.ittracks.desktop.dev',
 	toastClsid: '{54D05D5F-A101-4C38-82DD-0F9D7DFEC68B}',
 	discovery: 'desktop-dev.json',
 	ports: /** @type {[number, number]} */ ([28760, 28809]),
@@ -33,7 +33,7 @@ export const IDENTITY = Object.freeze({
 	release: Object.freeze({
 		productName: 'ittracks',
 		dir: 'ittracks',
-		appId: 'io.github.b4ytimur.ittracks',
+		appId: 'io.github.ittracks.desktop',
 		toastClsid: '{06CB61DC-D6E4-4396-B452-F6C5A9592102}',
 		discovery: 'desktop.json',
 		ports: /** @type {[number, number]} */ ([28710, 28759]),

@@ -30,14 +30,14 @@ import { noSpellCheck, PARTITION, secureSession, setSessionCookie } from './sess
 import { createWindow } from './window.js';
 import { hostNotifications } from './notify.js';
 import { createTray } from './tray.js';
-import { HIDDEN_ARG, loginItem } from './login-item.js';
+import { HIDDEN_ARG, loginItem, moveLoginItem } from './login-item.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const os = process.platform;
 const home = homedir();
 const pkg = JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8'));
 const id = IDENTITY[channelOf(pkg)];
-const SITE = String(pkg.homepage ?? 'https://github.com/b4ytimur/ittracks').replace(/\/$/, '');
+const SITE = String(pkg.homepage ?? 'https://github.com/ittracks/ittracks').replace(/\/$/, '');
 const LINKS = { docs: `${SITE}/blob/main/docs/README.md`, download: `${SITE}/releases` };
 
 /** --name=value, honoured only by builds whose identity allows it (dev and e2e). @param {string} name */
@@ -129,6 +129,7 @@ function run() {
 	const icon = join(app.getAppPath(), 'server-build', 'client', 'icon-192.png');
 	const notes = hostNotifications({ origin: firstOrigin, session: ses, open: (p) => showWindow(p), icon: nativeImage.createFromPath(icon), log });
 	const tray = os === 'darwin' ? null : createTray({ icon, productName: id.productName, onOpen: () => showWindow(), onQuit: () => app.quit() });
+	if (os === 'win32') moveLoginItem(app);
 	const login = loginItem({ os, app, env: process.env, home, dir: id.dir, productName: id.productName });
 
 	/** Shows the window, on `path` if given, making it first if a hidden launch never did. @param {string} [path] */

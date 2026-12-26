@@ -4,6 +4,6 @@ The update check: a little after it starts, and then once a day, ittracks asks G
 
 Nothing else connects to the internet on its own.
 
-Privacy statement: https://github.com/b4ytimur/ittracks/blob/main/docs/privacy.md
+Privacy statement: https://github.com/ittracks/ittracks/blob/main/docs/privacy.md
 
-ittracks is free software under the GNU Affero General Public License, version 3, and comes with no warranty: https://github.com/b4ytimur/ittracks/blob/main/LICENSE
+ittracks is free software under the GNU Affero General Public License, version 3, and comes with no warranty: https://github.com/ittracks/ittracks/blob/main/LICENSE

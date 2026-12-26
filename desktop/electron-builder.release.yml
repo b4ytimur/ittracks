@@ -3,7 +3,7 @@
 # ad-hoc signed and never notarized, Windows and Linux unsigned.
 #   npm run build && npx electron-builder --config desktop/electron-builder.release.yml --publish never
 extends: desktop/electron-builder.yml
-appId: io.github.b4ytimur.ittracks
+appId: io.github.ittracks.desktop
 productName: ittracks
 # Read by desktop/identity.js: names, folders, ports and ids of the installed app.
 extraMetadata:
@@ -13,7 +13,7 @@ extraMetadata:
 artifactName: ittracks-${version}-${os}-${arch}.${ext}
 publish:
   provider: github
-  owner: b4ytimur
+  owner: ittracks
   repo: ittracks
   # Draft first; a person publishes it once the smoke tests and a look at the files pass.
   releaseType: draft
@@ -34,6 +34,10 @@ win:
     - target: nsis
       arch: [x64]
 nsis:
+  # Made from the app id 1.0.0-beta.1 had. Windows knows the installed app by it: another one would
+  # install beside that version instead of replacing it. Never change it.
+  guid: caa08950-dad4-52ed-bcc6-936a195554b9
+  include: desktop/installer.nsh
   # One click, for this user only: no admin prompt; the notice below is the one page shown.
   oneClick: true
   perMachine: false
@@ -50,7 +54,7 @@ linux:
   category: Office
   synopsis: Track habits on your own computer
   description: A habit tracker that keeps its data on your own computer.
-  maintainer: ittracks (https://github.com/b4ytimur/ittracks/issues)
+  maintainer: ittracks (https://github.com/ittracks/ittracks/issues)
   target:
     - target: deb
       arch: [x64]

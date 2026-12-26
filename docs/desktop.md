@@ -6,7 +6,7 @@ This preview is not signed by Apple or Microsoft yet, so macOS and Windows warn 
 
 ## Download
 
-Open the newest release on the [Releases page](https://github.com/b4ytimur/ittracks/releases) and pick your file under **Assets**:
+Open the newest release on the [Releases page](https://github.com/ittracks/ittracks/releases) and pick your file under **Assets**:
 
 | Computer | File |
 | --- | --- |
@@ -60,7 +60,7 @@ ittracks looks for a new version a little after it starts, then once a day. Noth
 
 Your data stays where it is. Before a new version changes the way your data is stored, ittracks copies it into the `pre-update` folder in the backups folder. If a new version doesn't start, ittracks names the version that worked and offers its download page.
 
-The update check asks GitHub for the newest release. To stop it, turn off **Settings › This app › Check for updates**; then look on the [Releases page](https://github.com/b4ytimur/ittracks/releases) yourself.
+The update check asks GitHub for the newest release. To stop it, turn off **Settings › This app › Check for updates**; then look on the [Releases page](https://github.com/ittracks/ittracks/releases) yourself.
 
 ## Where your data is
 

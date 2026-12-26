@@ -71,8 +71,8 @@ describe('problem report', () => {
 	});
 
 	it('opens a new issue with headings and the version line, and no logs', () => {
-		const url = new URL(issueUrl('https://github.com/b4ytimur/ittracks', ABOUT));
-		expect(url.pathname).toBe('/b4ytimur/ittracks/issues/new');
+		const url = new URL(issueUrl('https://github.com/ittracks/ittracks', ABOUT));
+		expect(url.pathname).toBe('/ittracks/ittracks/issues/new');
 		const body = url.searchParams.get('body') ?? '';
 		expect(body).toContain('**What happened**');
 		expect(body).toContain('ittracks 1.0.0 (release) · Electron 45.5.0, Chromium 142.0.0.0, Node 22.20.0 · macOS 15.1.0, arm64');
