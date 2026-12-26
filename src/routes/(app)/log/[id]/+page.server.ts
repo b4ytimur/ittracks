@@ -17,7 +17,9 @@ import { getSettings, getUnits } from '#lib/server/settings.ts';
 import { recapFor } from '#lib/server/stats.ts';
 import { planOfToday, replanToday, snapshot, windowFor } from '#lib/server/backfill.ts';
 import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
-import { ActionError, appActor } from '#lib/server/core/actor.ts';
+import { ActionError, appActor, timeOf } from '#lib/server/core/actor.ts';
+import { tapActor } from '#lib/server/core/http.ts';
+import { refusal, saidSince } from '#lib/server/core/waited.ts';
 import { hasParts, ownTask, rerollSlot, swapLibrary, swapSlot, usedBefore, type Used } from '#lib/server/day-plan.ts';
 import { emptyDayAgain } from '#lib/server/core/day.ts';
 import { keepCopies } from '#lib/server/core/day-copies.ts';
@@ -370,7 +372,7 @@ function step(event: Ev, f: FormData) {
 	// A day further back than Settings allow can only be looked at.
 	const today = userToday(accountId, event.cookies.get('tz'));
 	if (occ.date < today && windowFor(accountId, occ.date, today) !== 'ok') error(400, 'This day is too far back to log.');
-	return { occ, actor: appActor(accountId, event.cookies.get('tz')) };
+	return { occ, actor: tapActor(event.locals, event.cookies.get('tz')) };
 }
 
 /** A habit's own log, from the page's id. How far back it can change is write_log_note's to say. */
@@ -378,7 +380,7 @@ function ownLog(event: Ev) {
 	const accountId = event.locals.account!.id;
 	const o = ownedOccurrence(accountId, event.params.id ?? '');
 	if (!o) error(404, 'Not found');
-	return { occ: o.occ, actor: appActor(accountId, event.cookies.get('tz')) };
+	return { occ: o.occ, actor: tapActor(event.locals, event.cookies.get('tz')) };
 }
 
 export const actions: Actions = lockActions({
@@ -406,7 +408,7 @@ export const actions: Actions = lockActions({
 		try {
 			writeLogNote(actor, { habit: occ.habitId, date: occ.date, text });
 		} catch (e) {
-			if (e instanceof ActionError) return fail(400, { error: e.message });
+			if (e instanceof ActionError) return refusal(e);
 			throw e;
 		}
 		return { noted: true };
@@ -450,6 +452,14 @@ export const actions: Actions = lockActions({
 		// Nothing is awaited between here and the write, so nothing can come in between.
 		const stale = staleSave(o.occ, p, p.bases);
 		if (stale) return fail(409, { error: 'This log changed on another device.', stale });
+		const actor = tapActor(locals, cookies.get('tz'));
+		// Finished on a device without a connection, and the day skipped since: the log is as it was, the day isn't.
+		try {
+			if (p.finish) saidSince(actor, o.occ, 'done');
+		} catch (e) {
+			if (e instanceof ActionError) return refusal(e);
+			throw e;
+		}
 		const schedule = o.habit.schedule as ScheduleForm | null;
 		// A past day has no autosave: Undo of its Finish puts back what it held before.
 		const was = past && p.finish && !p.stay ? snapshot(o.habit.id, o.occ.date) : null;
@@ -468,7 +478,7 @@ export const actions: Actions = lockActions({
 					notes: p.notes || null,
 					level: p.level === 'target' ? null : p.level,
 					// A finished log that is corrected was still done when it was.
-					...(p.finish ? { status: 'done' as const, finishedAt: (o.occ.status === 'done' && o.occ.finishedAt) || new Date() } : {})
+					...(p.finish ? { status: 'done' as const, finishedAt: (o.occ.status === 'done' && o.occ.finishedAt) || timeOf(actor) } : {})
 				})
 				.where(eq(occurrence.id, o.occ.id))
 				.run();
@@ -481,7 +491,6 @@ export const actions: Actions = lockActions({
 		if (o.occ.status === 'done' && status !== 'done') db.update(occurrence).set({ level: null }).where(eq(occurrence.id, o.occ.id)).run();
 		const level = db.select({ level: occurrence.level }).from(occurrence).where(eq(occurrence.id, o.occ.id)).get()?.level ?? 'target';
 		// The event log: finishing is a habit done; saving a finished log again is an edit.
-		const actor = appActor(locals.account!.id, cookies.get('tz'));
 		const ev = { habitId: o.habit.id, date: o.occ.date };
 		if (p.finish && status === 'done' && o.occ.status !== 'done')
 			emit(actor, 'occurrence.done', { ...ev, data: { occurrenceId: o.occ.id, level: level === 'target' ? null : level, how: 'log', entries: p.entries.length } });
@@ -513,11 +522,11 @@ export const actions: Actions = lockActions({
 		if (o.occ.status === 'done') return fail(400, { error: FINISHED });
 		const slotId = String((await request.formData()).get('slot'));
 		try {
-			rerollSlot(appActor(locals.account!.id, cookies.get('tz')), o.occ, slotId);
+			rerollSlot(tapActor(locals, cookies.get('tz')), o.occ, slotId);
 		} catch (e) {
 			if (!(e instanceof ActionError)) throw e;
 			if (e.code === 'not_found') error(404);
-			return fail(400, { error: e.message });
+			return refusal(e);
 		}
 	},
 
@@ -558,11 +567,11 @@ export const actions: Actions = lockActions({
 		if (o.occ.status === 'done') return fail(400, { error: FINISHED });
 		const f = await request.formData();
 		try {
-			return { was: swapSlot(appActor(locals.account!.id, cookies.get('tz')), o.occ, String(f.get('slot')), String(f.get('task') ?? '') || null) ?? null };
+			return { was: swapSlot(tapActor(locals, cookies.get('tz')), o.occ, String(f.get('slot')), String(f.get('task') ?? '') || null) ?? null };
 		} catch (e) {
 			if (!(e instanceof ActionError)) throw e;
 			if (e.code === 'not_found') error(404);
-			return fail(400, { error: e.message });
+			return refusal(e);
 		}
 	}
 });

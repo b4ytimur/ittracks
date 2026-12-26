@@ -55,9 +55,9 @@
 
 	const waiting = $derived(outbox.items.filter((q) => !q.refused));
 	const refused = $derived(outbox.items.filter((q) => q.refused));
-	/** What waited is in: the page and the timer read their numbers again. */
+	/** What waited is in, or was refused since it changed elsewhere: the page and the timer read their numbers again. */
 	async function synced(n: number) {
-		showToast(`Synced ${n} saved ${n === 1 ? 'change' : 'changes'}.`);
+		if (n) showToast(`Synced ${n} saved ${n === 1 ? 'change' : 'changes'}.`);
 		void renewFocus();
 		await refreshAll();
 	}

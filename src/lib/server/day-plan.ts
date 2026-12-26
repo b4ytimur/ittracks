@@ -14,6 +14,7 @@ import { addDays } from '#lib/engine/dates.ts';
 import { pickNext, seededTie, type FillRule } from '#lib/engine/fill.ts';
 import { ActionError, type Actor } from './core/actor';
 import { emit } from './core/events';
+import { changedSince, overtaken } from './core/waited';
 import { rowText } from '#lib/log/run.ts';
 import { isSet } from '#lib/log/places.ts';
 import { slotOfPath } from '#lib/engine/parts.ts';
@@ -119,7 +120,9 @@ export function insteadIn(occIds: string[]): (e: { occurrenceId: string; taskId:
  */
 function setPick(actor: Actor, occ: OccLike, s: typeof slot.$inferSelect, taskId: string | null, what: 'swap' | 'reroll'): string | undefined {
 	const { [s.id]: was, ...rest } = ensurePicks(occ.id) ?? {};
-	const picks = !taskId || taskId === ownTask(occ, s.id, s) ? rest : { ...rest, [s.id]: taskId };
+	const pick = !taskId || taskId === ownTask(occ, s.id, s) ? undefined : taskId;
+	if (pick !== was && changedSince(actor, occ, ['plan.changed'], (e) => e.data.slotId === s.id)) throw overtaken();
+	const picks = pick ? { ...rest, [s.id]: pick } : rest;
 	db.update(occurrence).set({ picks }).where(eq(occurrence.id, occ.id)).run();
 	emit(actor, 'plan.changed', { habitId: occ.habitId, date: occ.date, data: { what, occurrenceId: occ.id, slotId: s.id, taskId } });
 	return was;

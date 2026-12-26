@@ -10,6 +10,7 @@ import { actorForKey } from '#lib/server/core/tokens.ts';
 import { getConfig } from '#lib/server/config.ts';
 import { boot } from '#lib/server/boot.ts';
 import { guard, REFUSED } from '#lib/server/guard.ts';
+import { madeAt, WAITED } from '#lib/waited.ts';
 import { LEFT_COOKIE, TURN_COOKIE, readLeft, turnOf } from '#lib/turn-cookie.ts';
 
 // Open, check, migrate and start the jobs before the first request, so self-hosters never run
@@ -46,6 +47,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (local && PASSWORD_ONLY.some((p) => event.url.pathname === p || event.url.pathname.startsWith(p + '/'))) return textPage(404, 'Not found');
 
 	event.locals.account = readSession(event.cookies.get(SESSION_COOKIE));
+	event.locals.madeAt = madeAt(event.request.headers.get(WAITED));
 	// Examples and hints turn once per page opened (src/lib/turn.svelte.ts): a full page load counts one, unless it is a
 	// reload of the page just left, which keeps its turn and its quiet; a data request (a save reloading what it shows)
 	// keeps the turn, so nothing changes under the pointer.

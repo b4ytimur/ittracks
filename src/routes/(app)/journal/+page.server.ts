@@ -3,7 +3,9 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { getSettings, getUnits, getViews, saveSettings } from '#lib/server/settings.ts';
 import { userToday } from '#lib/server/today.ts';
-import { saveDayNote } from '#lib/server/journal.ts';
+import { dayNoteOn, saveDayNote } from '#lib/server/journal.ts';
+import { timeOf } from '#lib/server/core/actor.ts';
+import { overtaken, refusal, since } from '#lib/server/core/waited.ts';
 import { addTemplate } from '#lib/server/repo/templates.ts';
 import { galleryItem } from '#lib/gallery/index.ts';
 import { isRealDate } from '#lib/engine/backfill.ts';
@@ -28,7 +30,9 @@ export const actions: Actions = lockActions({
 		if (!isRealDate(date)) error(400, 'Not a date');
 		if (date > userToday(accountId, cookies.get('tz'))) return fail(400, { error: "A day note can't be written ahead." });
 		if (text.length > NOTE_MAX) return fail(400, { error: `Keep a day note to ${NOTE_MAX.toLocaleString()} characters.` });
-		saveDayNote(accountId, date, text);
+		const kept = dayNoteOn(accountId, date);
+		if (kept && kept.text !== text && since(locals, kept.updatedAt.getTime())) return refusal(overtaken());
+		saveDayNote(accountId, date, text, timeOf(locals));
 		return { saved: true };
 	},
 

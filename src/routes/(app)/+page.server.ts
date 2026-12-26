@@ -21,7 +21,9 @@ import { once } from '#lib/server/ops.ts';
 import { headlineTexts } from '#lib/server/stats.ts';
 import { occurrenceOn, restore, snapshot, startFrom, unloggedOn, windowFor } from '#lib/server/backfill.ts';
 import { isRealDate, logWindow } from '#lib/engine/backfill.ts';
-import { ActionError, appActor, type Actor } from '#lib/server/core/actor.ts';
+import { ActionError, type Actor } from '#lib/server/core/actor.ts';
+import { tapActor } from '#lib/server/core/http.ts';
+import { refusal, saidSince } from '#lib/server/core/waited.ts';
 import { undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { notYet, raiseTargets, startEarly, tickPrep, unstartEarly } from '#lib/server/day-plan.ts';
 import { contentOf } from '#lib/server/stale.ts';
@@ -43,7 +45,7 @@ import { dropFocus, FOCUS_WHYS, keepFocus, readStretch, type FocusWhy } from '#l
 import { logRound } from '#lib/server/focus-log.ts';
 
 /** The signed-in person, as the core's actions and the event log see them. */
-const actorOf = (locals: App.Locals, cookies: { get: (k: string) => string | undefined }) => appActor(locals.account!.id, cookies.get('tz'));
+const actorOf = (locals: App.Locals, cookies: { get: (k: string) => string | undefined }) => tapActor(locals, cookies.get('tz'));
 /** Taking back something already gone is not an error worth showing. */
 const quietly = (run: () => unknown) => {
 	try {
@@ -303,7 +305,7 @@ function answer<T>(run: () => T) {
 	try {
 		return run();
 	} catch (e) {
-		if (e instanceof ActionError) return fail(400, { error: e.message });
+		if (e instanceof ActionError) return refusal(e);
 		throw e;
 	}
 }
@@ -320,6 +322,7 @@ export const actions: Actions = lockActions({
 		if (!o) error(404);
 		const actor = actorOf(locals, cookies);
 		return answer(() => {
+			if (saidSince(actor, o.occ, 'done')) return;
 			const { undo } = tapped(actor, o, () => withRoutineUndo(o.occ, () => doneOcc(actor, o.occ, 'mark', levelOf(f)))).result;
 			return ended(actor, o, false, undo);
 		});
@@ -333,6 +336,7 @@ export const actions: Actions = lockActions({
 		// What was logged before the tap stays, so Undo must not clear it.
 		const started = hasLog(o.occ.id);
 		return answer(() => {
+			if (saidSince(actor, o.occ, 'done')) return;
 			if (tapped(actor, o, () => doneOcc(actor, o.occ, 'targets', levelOf(f))).result === 'needsInput') redirect(303, `/log/${o.occ.id}?quick`);
 			return ended(actor, o, !started);
 		});
@@ -502,6 +506,7 @@ export const actions: Actions = lockActions({
 		const started = hasLog(o.occ.id);
 		const actor = actorOf(locals, cookies);
 		return answer(() => {
+			if (saidSince(actor, o.occ, 'done')) return;
 			if (open(o.occ.status) && tapped(actor, o, () => doneOcc(actor, o.occ, 'same', null)).result === 'needsInput') redirect(303, `/log/${o.occ.id}?quick`);
 			return ended(actor, o, !started);
 		});
@@ -512,6 +517,7 @@ export const actions: Actions = lockActions({
 		if (!o) error(404);
 		const actor = actorOf(locals, cookies);
 		return answer(() => {
+			if (saidSince(actor, o.occ, 'skipped')) return;
 			const { undo } = tapped(actor, o, () => withRoutineUndo(o.occ, () => skipOcc(actor, o.occ))).result;
 			return { did: { occurrence: o.occ.id, habit: o.habit.name, clear: false, skipped: true, undo } };
 		});
@@ -586,6 +592,7 @@ export const actions: Actions = lockActions({
 		const chosen = field(f, 'variant') || null;
 		return answer(() => {
 			const day = buildDay(actor, field(f, 'habit'), field(f, 'date') || null);
+			if (field(f, 'done') === '1' && saidSince(actor, { habitId: day.habit.id, date: day.date }, 'done')) return;
 			let occ = occurrenceFor(actor, day, { extra: true, variant: chosen });
 			// A past day's log with nothing in it yet can be logged as another Variant (a missed day done another way).
 			if (chosen && day.past && occ.variantId !== chosen) occ = occurrenceOn(actor.accountId, day.habit, day.date, chosen) ?? occ;
