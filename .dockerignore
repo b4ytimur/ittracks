@@ -6,4 +6,5 @@ data
 .git
 .env
 desktop/dist
+site
 dist-desktop

@@ -13,6 +13,7 @@ node_modules
 /server-build
 /dist-desktop
 /dist
+/site/dist
 *.tsbuildinfo
 # A downloaded Claude Desktop extension (Settings → AI assistants makes it), but not the route that serves it
 *.mcpb

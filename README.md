@@ -73,6 +73,7 @@ make mcp           # copy the AI assistant script to ~/.ittracks/ and print the 
 npm test           # schedule, fill and streak rules
 npm run test:sync  # the server's tests again, with a second database that follows by sync
 npm run check      # type check
+npm run site       # the landing page (site/README.md)
 npm run desktop    # build, then open the app in the desktop shell (a spike: desktop/README.md)
 ```
 
