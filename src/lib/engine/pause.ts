@@ -8,11 +8,11 @@ export interface Pause {
 	end: ISODate;
 }
 
-/** The pause covering a habit on a date, if any. */
+/** The pause covering a habit on a date, if any: of several, the one that ends last. */
 export function pauseOn(pauses: Pause[], habitId: string, date: ISODate): Pause | null {
-	return (
-		pauses.find((p) => (p.habitId === null || p.habitId === habitId) && p.start <= date && date <= p.end) ?? null
-	);
+	let last: Pause | null = null;
+	for (const p of pauses) if ((p.habitId === null || p.habitId === habitId) && p.start <= date && date <= p.end && (!last || p.end > last.end)) last = p;
+	return last;
 }
 
 /** Is a date paused for this habit? */

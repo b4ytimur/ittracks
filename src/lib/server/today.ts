@@ -401,16 +401,20 @@ function recountFollowers(parentId: string, from: string | null, today: string) 
 	}
 }
 
-/** Write a miss for every due day nobody logged since the habit was last settled. */
+/**
+ * Write a miss for every due day nobody logged since the habit was last settled. A day left open for its note alone
+ * (settlePast) can hold one like any other: a note changes nothing about what counts.
+ */
 function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, pauses: Pause[], pd?: ParentDue) {
 	const from = h.settledThrough ? addDays(h.settledThrough, 1) : h.startDate;
 	if (from > yesterday) return;
 	const rows = db
-		.select({ date: occurrence.date, status: occurrence.status, variantId: occurrence.variantId, extra: occurrence.extra })
+		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, variantId: occurrence.variantId, extra: occurrence.extra })
 		.from(occurrence)
 		.where(eq(occurrence.habitId, h.id))
 		.all();
-	const misses = missedDaysOver(schedule as Schedule, h.earlierSchedules, rows, h.startDate, from, yesterday, (d) => !!pauseOn(pauses, h.id, d), pd);
+	const noted = new Map(rows.filter((r) => r.status === 'due' && r.date <= yesterday).map((r) => [r.date, r.id]));
+	const misses = missedDaysOver(schedule as Schedule, h.earlierSchedules, rows.filter((r) => !noted.has(r.date)), h.startDate, from, yesterday, (d) => !!pauseOn(pauses, h.id, d), pd);
 	if (!misses.length) return;
 	const variants = new Set(db.select({ id: variant.id }).from(variant).where(eq(variant.habitId, h.id)).all().map((v) => v.id));
 	// Auto-filled Slots get their Tasks, so a missed day can be opened and logged like any other.
@@ -422,6 +426,11 @@ function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, paus
 	db.transaction((tx) => {
 		for (const m of misses) {
 			const variantId = m.variantId && variants.has(m.variantId) ? m.variantId : null;
+			const held = noted.get(m.date);
+			if (held) {
+				tx.update(occurrence).set({ status: 'missed', extra: false }).where(eq(occurrence.id, held)).run();
+				continue;
+			}
 			tx.insert(occurrence)
 				.values({
 					id: occurrenceIdOf(h.id, m.date),

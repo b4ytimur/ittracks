@@ -11,9 +11,9 @@ import {
 } from '#lib/forms.ts';
 import { changeLimit } from '#lib/engine/limit.ts';
 import { makesLoop } from '#lib/engine/stack.ts';
-import { keepEarlier, sameSchedule, scheduleStartBy, startMovedBack, type EarlierSchedule } from '#lib/engine/unlogged.ts';
+import { keepEarlier, sameSchedule, scheduleOn, scheduleStartBy, startMovedBack, type EarlierSchedule } from '#lib/engine/unlogged.ts';
 import { isFollow, isGroup, type Schedule } from '#lib/engine/schedule.ts';
-import { fitFollow, standaloneSchedule } from '#lib/engine/follow.ts';
+import { fitFollow, plansWithout, standaloneSchedule } from '#lib/engine/follow.ts';
 import { keepParent, makesCycle, parentOn, type EarlierParent } from '#lib/engine/tree.ts';
 import { keepValue, type EarlierArea } from '#lib/engine/dated.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
@@ -633,27 +633,25 @@ export function saveHabit(
 export function deleteHabit(accountId: string, id: string) {
 	const gone = db.select({ id: habit.id }).from(habit).where(and(eq(habit.id, id), eq(habit.accountId, accountId))).get();
 	if (!gone) return;
-	const days = daysOf(id);
+	const own = db.select({ parentId: habit.parentId, earlierParents: habit.earlierParents, earlierSchedules: habit.earlierSchedules }).from(habit).where(eq(habit.id, id)).get()!;
+	const cuts = [...(own.earlierSchedules ?? []), ...(own.earlierParents ?? [])].map((e) => e.until);
+	// The habits inside move to the top level. One that followed this habit gets its days.
+	const plans = followersEver(id).map((k) => ({ id: k.id, ...plansWithout({ ...k, schedule: k.schedule as Schedule }, id, (date) => daysOf(id, date), cuts) }));
 	db.transaction((tx) => {
-		// The habits inside move to the top level. One that followed this habit gets its days.
-		for (const k of followers(id))
-			tx.update(habit)
-				.set({ schedule: standaloneSchedule(days, k.schedule as Extract<Schedule, { kind: 'follow' }>, k.startDate) })
-				.where(eq(habit.id, k.id))
-				.run();
+		for (const { id: kid, ...plan } of plans) tx.update(habit).set(plan).where(eq(habit.id, kid)).run();
 		tx.delete(habit)
 			.where(and(eq(habit.id, id), eq(habit.accountId, accountId)))
 			.run();
 	});
 }
 
-/** A habit's days as a schedule of its own: a routine that follows another one takes that one's days. */
-function daysOf(id: string, depth = 0): Schedule | null {
-	const h = db.select({ schedule: habit.schedule, parentId: habit.parentId, startDate: habit.startDate }).from(habit).where(eq(habit.id, id)).get();
-	const s = (h?.schedule ?? null) as Schedule | null;
+/** A habit's days on a date as a schedule of its own: a routine that follows another one takes that one's days. */
+function daysOf(id: string, date: string, depth = 0): Schedule | null {
+	const h = db.select().from(habit).where(eq(habit.id, id)).get();
+	const s = h?.schedule ? scheduleOn(h.schedule as Schedule, h.earlierSchedules, date) : null;
 	if (!h || !isFollow(s)) return s;
-	const above = h.parentId && depth < 20 ? daysOf(h.parentId, depth + 1) : null;
-	return standaloneSchedule(above, s, h.startDate);
+	const parent = parentOn(h.parentId, h.earlierParents, date);
+	return standaloneSchedule(parent && depth < 20 ? daysOf(parent, date, depth + 1) : null, s, h.startDate);
 }
 
 /** The ids of the Variants a habit has now. */
@@ -661,13 +659,16 @@ const variantIdsOf = (habitId: string) =>
 	db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, habitId), eq(variant.archived, false))).all().map((v) => v.id);
 
 /** The habits inside this one that follow its schedule. */
-const followers = (id: string) =>
+const followers = (id: string) => followersEver(id).filter((k) => k.parentId === id && isFollow(k.schedule as Schedule | null));
+
+/** Those, and the ones that did on days they keep. */
+const followersEver = (id: string) =>
 	db
-		.select({ id: habit.id, schedule: habit.schedule, startDate: habit.startDate })
+		.select()
 		.from(habit)
-		.where(eq(habit.parentId, id))
+		.where(or(eq(habit.parentId, id), like(habit.earlierParents, `%"${id}"%`)))
 		.all()
-		.filter((k) => isFollow(k.schedule as Schedule | null));
+		.filter((k) => [k.schedule, ...(k.earlierSchedules ?? []).map((e) => e.schedule)].some((s) => isFollow(s as Schedule | null)));
 
 const hasSlots = (habitId: string) =>
 	!!db.select({ id: slot.id }).from(slot).innerJoin(variant, eq(slot.variantId, variant.id)).where(and(eq(variant.habitId, habitId), eq(variant.archived, false))).get();

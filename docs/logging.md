@@ -57,7 +57,7 @@ A day logged short of its target reads like "Done · 5 of 6 glasses" or "Missed 
 
 With [Levels](habits.md#levels) on, the level follows what was logged, however it was logged (a tap, a link, an AI tool or the log): the highest one whose numbers, sets and steps are all there. A log finished at Stretch that falls short of it is a Target, or a Minimum; one short of every level, on a day that counts anyway, is a Minimum. Correcting a finished log keeps the time it was done. A value corrected to below the lowest level opens today again, and a past day is judged again.
 
-A note stays on its day also when nothing was logged, such as a day of "3 times a week" you wrote about but didn't do. The day counts as nothing.
+A note stays on its day also when nothing was logged, such as a day of "3 times a week" you wrote about but didn't do. It changes nothing about what counts: the misses of a week that ended short are on the same days as without it.
 
 ## The log screen
 

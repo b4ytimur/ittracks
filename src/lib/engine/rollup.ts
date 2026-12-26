@@ -48,6 +48,18 @@ export function rollupDay(children: ChildDay[], rule: RollupRule, opts: { past: 
 	return { status: opts.past ? 'missed' : 'due', level: null, done, total };
 }
 
+/**
+ * When a done day was finished: as the habit that made it done was, the last of as many as it needed. Null when it
+ * isn't done, or that habit's time isn't known (a day that was judged once it was over).
+ */
+export function rollupFinished(children: (ChildDay & { finishedAt: Date | null })[], day: GroupDay, rule: RollupRule): Date | null {
+	if (day.status !== 'done') return null;
+	const need = day.level === 'minimum' ? day.done : Math.min(rule.target ?? day.total, day.total);
+	const at = children.filter((c) => !c.extra && c.status === 'done').map((c) => c.finishedAt?.getTime() ?? Infinity);
+	const last = at.sort((a, b) => a - b)[need - 1] ?? Infinity;
+	return last === Infinity ? null : new Date(last);
+}
+
 /** "2 of 3 habits"; with a rule that needs fewer than all, what it needs: "0 of 2 needed · 3 habits". */
 export const rollupText = (r: { done: number; total: number }, target: number | null = null) =>
 	target !== null && target < r.total ? `${r.done} of ${target} needed · ${r.total} habits` : `${r.done} of ${r.total} habit${r.total === 1 ? '' : 's'}`;

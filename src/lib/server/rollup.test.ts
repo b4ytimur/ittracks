@@ -10,6 +10,7 @@ import { createAccount } from './auth';
 import { saveSettings } from './settings';
 import { loadToday, settleAll, userToday } from './today';
 import { dayCounts } from './days';
+import { addPause } from './pauses';
 import { checkHabitEdit, checkLinks, deleteHabit, getHabitForm, saveHabit } from './repo/habits';
 import { habitForm, type HabitForm } from '#lib/forms.ts';
 import { addDays } from '#lib/engine/dates.ts';
@@ -44,6 +45,17 @@ beforeAll(async () => {
 });
 
 describe('a group gets its days from the habits inside it', () => {
+	it('is done without a habit that was paused after today was planned', () => {
+		const g = group('Evening', 0);
+		const [a, b] = [daily('Dishes', 0, g), daily('Trash out', 0, g)];
+		loadToday(me, today);
+		run('log_done', { habit: a });
+		expect(rowOn(g, today)).toMatchObject({ status: 'due', rollup: { done: 1, total: 2 } });
+		addPause(me, b, today, today, null, today);
+		settleAll(me, today);
+		expect(rowOn(g, today)).toMatchObject({ status: 'done', rollup: { done: 1, total: 1 } });
+	});
+
 	it('done when all are done, missed when one was not, and due today until they are', () => {
 		const g = group('Morning routine', 3);
 		const a = daily('Meditate', 3, g);

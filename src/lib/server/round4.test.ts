@@ -176,6 +176,8 @@ describe('partial logs from a key or a quick-log link (P0 8)', () => {
 		settleAll(me, today);
 		expect(run('log_value', { habit: id, date: d(-1), value: 7, field: 'Glasses', mode: 'set' })).toMatchObject({ status: 'missed' });
 		expect(run('log_value', { habit: id, date: d(-1), value: 8, field: 'Glasses', mode: 'set' })).toMatchObject({ status: 'done' });
+		// And missed again when the value is set back below it.
+		expect(run('log_value', { habit: id, date: d(-1), value: 7, field: 'Glasses', mode: 'set' })).toMatchObject({ status: 'missed' });
 	});
 
 	it('keeps a log open while a required field is empty', () => {
