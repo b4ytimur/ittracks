@@ -655,16 +655,14 @@ export function settleAll(accountId: string, today: string, withToday = false) {
 }
 
 /** The account's build habits, each after the habit it sits in, so a routine settles before the habits that follow it. */
-function treeOrder(accountId: string, today: string) {
+function treeOrder(accountId: string) {
 	const rows = db
-		.select({ id: habit.id, schedule: habit.schedule, parentId: habit.parentId, archived: habit.archived, away: habit.away, settledThrough: habit.settledThrough })
+		.select({ id: habit.id, schedule: habit.schedule, parentId: habit.parentId, archived: habit.archived, away: habit.away })
 		.from(habit)
 		.where(and(eq(habit.accountId, accountId), eq(habit.direction, 'build')))
 		.all();
 	const depth = new Map(rows.map((r) => [r.id, depthOf(rows, r.id)]));
-	// An archived one has nothing due any more, but the days before may not all be counted yet: it was archived today, or on another device.
-	const open = (r: (typeof rows)[number]) => !r.archived || (r.away && (r.settledThrough ?? '') < addDays(today, -1));
-	return rows.filter(open).sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
+	return rows.filter((r) => !r.archived || r.away).sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
 }
 
 /**
@@ -673,8 +671,11 @@ function treeOrder(accountId: string, today: string) {
  * parents' today is counted too.
  */
 const settleTree = worksOut(function settleTree(accountId: string, today: string, withToday: boolean) {
-	for (const r of treeOrder(accountId, today)) {
+	for (const r of treeOrder(accountId)) {
 		if (!r.schedule || isGroup(r.schedule as Schedule)) continue;
+		// An archived one has nothing due any more, but the days before may not all be counted yet: it was archived today
+		// or on another device, or the routine it follows settled just now and has it count them again.
+		if (r.archived && (settlingOf(r.id)?.settledThrough ?? '') >= addDays(today, -1)) continue;
 		if (withToday) ensureOwnToday(accountId, r.id, r.schedule as ScheduleForm, today);
 		else {
 			const h = settlingOf(r.id);
