@@ -18,6 +18,7 @@ import { DEFAULT_STREAK_RULE } from '#lib/engine/streak.ts';
 import { inReadingOrder } from '#lib/rowtext.ts';
 import { logicalDate } from '#lib/engine/day.ts';
 import { appActor } from './core/actor';
+import { uuidv5 } from './ids';
 import { cardSeen, limitDataset } from './core/limit';
 import { measureUnseen, unseenBy } from './core/private';
 import { value as formatValue } from '#lib/stats/format.ts';
@@ -191,6 +192,12 @@ export function saveStats(accountId: string, stats: StatsSettings) {
 	saveSettings(accountId, { stats: statsSettings.parse(stats) });
 }
 
+/** A starting board has the same id wherever Stats is opened first, so two devices don't end up with two of each. */
+const startingId = (b: Board): Board => {
+	const id = uuidv5(`board|${b.template}`);
+	return { ...b, id, cards: b.cards.map((c, i) => ({ ...c, id: uuidv5(`${id}|${i}`) })) };
+};
+
 /** Stored boards, creating the starting ones the first time Stats opens. */
 export function boardsOf(accountId: string, P: Prepared): StatsSettings {
 	const s = getStats(accountId);
@@ -198,7 +205,7 @@ export function boardsOf(accountId: string, P: Prepared): StatsSettings {
 	const raw = getSettings(accountId).stats as { boards?: unknown[] } | undefined;
 	// Only seed once: someone who deleted every board gets an empty page, not the starters back.
 	if (raw && Array.isArray(raw.boards)) return s;
-	const boards: Board[] = startingBoards(P, getViews(accountId).template);
+	const boards = startingBoards(P, getViews(accountId).template).map(startingId);
 	const next = { ...s, boards, offered: [...new Set([...s.offered, ...boards.map((b) => b.template ?? '')])].filter(Boolean) };
 	saveStats(accountId, next);
 	return next;
