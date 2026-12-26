@@ -19,6 +19,7 @@ import { inReadingOrder } from '#lib/rowtext.ts';
 import { todayIn } from '#lib/engine/day.ts';
 import { appActor } from './core/actor';
 import { uuidv5 } from './ids';
+import { carriesOver } from './worked-out';
 import { cardSeen, limitDataset } from './core/limit';
 import { measureUnseen, unseenBy } from './core/private';
 import { value as formatValue } from '#lib/stats/format.ts';
@@ -195,7 +196,8 @@ export function boardsOf(accountId: string, P: Prepared): StatsSettings {
 	if (raw && Array.isArray(raw.boards)) return s;
 	const boards = startingBoards(P, getViews(accountId).template).map(startingId);
 	const next = { ...s, boards, offered: [...new Set([...s.offered, ...boards.map((b) => b.template ?? '')])].filter(Boolean) };
-	saveStats(accountId, next);
+	// Every device starts with the same: what anyone has made of theirs stands.
+	carriesOver([], () => saveStats(accountId, next));
 	return next;
 }
 

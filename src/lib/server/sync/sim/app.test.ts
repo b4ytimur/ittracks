@@ -9,17 +9,17 @@ import { exportJson } from '../../core/export';
 import type { OccRow } from '../../core/day';
 import { db } from '../../db';
 import { occurrence } from '../../db/schema';
-import { act, appOp, HISTORIES, open, soloOp, type AppOp } from './app-ops';
-import { MONDAY, openApp, type AppCopy } from './app-copy';
-import { folderSim } from './folder-sim';
-import { serverSim } from './server-sim';
+import { act, appOp, HISTORIES, open, soloOp, type Act, type AppOp } from './app-ops';
+import type { AppCopy } from './app-copy';
+import { openAppGroup } from './app-group';
+import { boardsOf, saveStats, statsContext } from '../../stats';
+import { ACCOUNT } from './world';
 
 const RUNS = Number(process.env.SIM_RUNS ?? 20);
 /** The same histories every time, so a change never fails for one it has nothing to do with. */
 const SEED = Number(process.env.SIM_SEED ?? 1);
 /** SIM_FAST: a history that fails is printed as it is. SIM_PATH: only that one, from the `path` it was printed with. */
 const HOW = { seed: SEED, path: process.env.SIM_PATH, endOnFailure: !!process.env.SIM_FAST };
-const HOUR = 3_600_000;
 // A history that is cut off would go on in the next test's databases.
 vi.setConfig({ testTimeout: 10_000 + RUNS * 3_000 });
 
@@ -60,66 +60,7 @@ function setup(a: AppCopy) {
 	return Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.map(({ settledThrough: _, ...row }) => JSON.stringify(row)).sort()]));
 }
 
-/** `server`: the first device keeps the files, and removes the old ones whenever a file would be under way. */
-function openApps(size: number, server = false) {
-	vi.setSystemTime(MONDAY);
-	const folder = (server ? serverSim : folderSim)(size);
-	const apps = Array.from({ length: size }, (_, i) => openApp(i, folder.store(i)));
-	/** Devices with Today open since the last thing done on them. */
-	const live = new Set<AppCopy>();
-	const pass = (ms: number) => {
-		const day = apps[0].today();
-		vi.setSystemTime(Date.now() + ms);
-		for (const a of apps) a.setClock(Date.now());
-		if (apps[0].today() !== day) live.clear();
-	};
-	const newcomer = async (from: AppCopy) => {
-		if (apps.length > size) return;
-		await from.snapshot();
-		const made = openApp(apps.length, folder.store(folder.copy(apps.indexOf(from))), { joins: true });
-		made.setClock(Date.now());
-		expect(await made.join()).toBe('joined');
-		apps.push(made);
-	};
-	const step = async (planned: AppOp) => {
-		const op = { ...planned, r: planned.r % apps.length };
-		pass(60_000);
-		if (op.k === 'pass') pass(op.hours * HOUR);
-		else if (op.k === 'deliver') await (server ? apps[0].tidy() : folder.deliver(op.n));
-		else if (op.k === 'sync') await rest();
-		else if (op.k === 'newcomer') await newcomer(apps[op.r]);
-		else if (op.k === 'publish' || op.k === 'pull') await apps[op.r].engine[op.k]();
-		else {
-			act(apps[op.r], op);
-			live[op.k === 'open' ? 'add' : 'delete'](apps[op.r]);
-		}
-	};
-	/** Everyone sends and gets everything until nothing moves. */
-	const rest = async () => {
-		for (let i = 0, moved = true; moved; i++) {
-			if (i > 3 * apps.length) throw new Error('Never comes to rest');
-			moved = false;
-			for (const a of apps) moved = (await a.engine.publish()) > 0 || moved;
-			await folder.heal();
-			for (const a of apps) {
-				const { applied, held, startedOver, stuck } = await a.engine.pull();
-				expect([held, stuck]).toEqual([[], null]);
-				moved = applied > 0 || startedOver || moved;
-			}
-		}
-	};
-	/** Once at rest every device shows the same, has said all there is to say, and left nothing to work out where Today was open. */
-	const agree = async (): Promise<Shown> => {
-		await rest();
-		const before = [...live].map(rowsOf);
-		const [first, ...others] = apps.map(shown);
-		for (const o of others) expect(o).toEqual(first);
-		expect([...live].map(rowsOf)).toEqual(before);
-		for (const a of apps) expect(await a.engine.publish()).toBe(0);
-		return first;
-	};
-	return { apps, step, agree, close: () => apps.forEach((a) => a.close()) };
-}
+const openApps = (size: number, server = false) => openAppGroup<Act, Shown>(size, { server, act, shown, rows: rowsOf });
 
 describe('devices with the whole app', () => {
 	it.each([2, 3])('show the same days, %i of them', async (size) => {
@@ -184,6 +125,19 @@ describe('devices with the whole app', () => {
 		} finally {
 			g.close();
 		}
+	});
+
+	it('keep what one of them made of the boards Stats starts with, where another opens Stats for the first time after', async () => {
+		const g = openApps(2);
+		const [phone, laptop] = g.apps;
+		const stats = (a: AppCopy) => a.as(() => boardsOf(ACCOUNT, statsContext(ACCOUNT).P));
+		const { boards, ...rest } = stats(phone);
+		phone.as(() => saveStats(ACCOUNT, { ...rest, boards: [{ ...boards[0], name: 'Mine' }] }));
+		await g.step({ r: 0, k: 'pass', hours: 1 });
+		expect(stats(laptop).boards).toEqual(boards);
+		await g.agree();
+		for (const a of g.apps) expect(stats(a).boards).toEqual([{ ...boards[0], name: 'Mine' }]);
+		g.close();
 	});
 
 	it('changes nothing on a device alone', async () => {

@@ -13,7 +13,7 @@ import { startServer, type Booted } from '../boot';
 import { getConfig, setConfigForTests } from '../config';
 import { loadServerConfig, type ServerConfig } from '../config-schema';
 import { appActor } from '../core/actor';
-import { logDone } from '../core/log';
+import { logDone, logSkip } from '../core/log';
 import { actorForKey, createKey } from '../core/tokens';
 import { connection, db, openDb, setConnection, type Conn } from '../db';
 import { account, habit, occurrence } from '../db/schema';
@@ -35,6 +35,7 @@ import { createMember, type Connect } from './member';
 import { configOf, memberOf, partsOf, saveConfig, startSync } from './service';
 import { syncDb } from './sync-db';
 import { TABLES } from './tables';
+import { actions as today } from '../../../routes/(app)/+page.server';
 
 const URL_OF = 'https://habits.example.org';
 const PASSWORD = 'correct horse battery';
@@ -261,6 +262,33 @@ describe('a computer signed in at a server', () => {
 			vi.stubGlobal('fetch', sent);
 			await expect(pc.join()).rejects.toThrow('already');
 			expect(sent).not.toHaveBeenCalled();
+		} finally {
+			pc.close();
+		}
+	});
+	it('has its Skip stand on the server against a Done that waited on a phone since before, until Keep mine', async () => {
+		const pc = await laptop();
+		try {
+			await pc.join();
+			await pc.on(() => logSkip(appActor(pc.mine), { habit: read }));
+			expect(await pc.round()).toBe(null);
+			expect(await onHub(statuses)).toEqual(['skipped']);
+			/** Done on Today in the phone's browser, tapped this long ago. */
+			const done = (ago: number) =>
+				onHub(async () => {
+					const body = new FormData();
+					body.set('occurrence', db.select({ id: occurrence.id }).from(occurrence).get()!.id);
+					const locals = { account: { id: me }, madeAt: ago ? Date.now() - ago : undefined };
+					const answer = await (today as unknown as Record<string, (e: unknown) => Promise<unknown>>).done({ request: new Request('http://x/', { method: 'POST', body }), locals, params: {}, cookies: { get: () => undefined } });
+					await hub.server.sync!.now();
+					return answer;
+				});
+			expect(await done(3_600_000)).toMatchObject({ status: 409, data: { stale: true } });
+			expect(await onHub(statuses)).toEqual(['skipped']);
+			// Keep mine sends it as made now, and the computer has that too.
+			expect(await done(0)).not.toHaveProperty('status', 409);
+			expect(await pc.round()).toBe(null);
+			expect(await pc.on(statuses)).toEqual(['done']);
 		} finally {
 			pc.close();
 		}

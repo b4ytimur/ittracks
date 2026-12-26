@@ -1,14 +1,15 @@
 // To-dos in the database. What a change makes of one is said in src/lib/todos.ts (`after`), which the page asks too, so a
 // change shows at once and the same is saved. Here it is checked, and only what differs is written.
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db } from './db';
 import { todo, todoItem } from './db/schema';
 import { uuidv5 } from './ids';
+import { carriesOver } from './worked-out';
 import { isRealDate } from '#lib/engine/backfill.ts';
 import { addDays } from '#lib/engine/dates.ts';
-import { after, idOf, ITEMS_MAX, leaves, latestDay, nextDay, TODO_MAX, type Change, type Todo, type TodoItem } from '#lib/todos.ts';
+import { after, idOf, ITEMS_MAX, leaves, nextDay, sameWhen, standing, TODO_MAX, type Change, type Todo, type TodoItem } from '#lib/todos.ts';
 
 const ID = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 const DATE = z.string().refine(isRealDate, 'That day can’t be read.');
@@ -54,7 +55,7 @@ function whole(rows: Row[]): Todo[] {
 	const items = new Map<string, TodoItem[]>();
 	const ids = rows.filter((r) => r.list).map((r) => r.id);
 	for (let i = 0; i < ids.length; i += 500)
-		for (const it of db.select().from(todoItem).where(inArray(todoItem.todoId, ids.slice(i, i + 500))).orderBy(asc(todoItem.sortOrder), asc(sql`rowid`)).all())
+		for (const it of db.select().from(todoItem).where(inArray(todoItem.todoId, ids.slice(i, i + 500))).orderBy(asc(todoItem.sortOrder), asc(todoItem.id)).all())
 			items.set(it.todoId, [...(items.get(it.todoId) ?? []), { id: it.id, text: it.text, done: it.done }]);
 	return rows.map((r) => ({ id: r.id, text: r.text, date: r.date, by: r.dueBy, time: r.time, someday: r.someday, since: r.since, kept: r.keptOn, list: r.list, repeat: r.repeat, doneOn: r.doneOn, items: items.get(r.id) ?? [], at: r.createdAt.getTime() }));
 }
@@ -94,7 +95,8 @@ export function changeTodo(accountId: string, raw: unknown, today: string, clock
 	const id = idOf(c);
 	const there = db.select({ accountId: todo.accountId }).from(todo).where(eq(todo.id, id)).get();
 	if (there && there.accountId !== accountId) return { error: 'It is no longer there.', gone: true };
-	const was = getTodo(accountId, id);
+	const saved = getTodo(accountId, id);
+	const was = saved && standing(saved, today);
 	if (!was && c.do !== 'add' && c.do !== 'put') return c.do === 'drop' ? { now: null } : { error: 'It is no longer there.', gone: true };
 	if (c.do === 'add') {
 		if (was) return { now: was };
@@ -113,38 +115,33 @@ export function changeTodo(accountId: string, raw: unknown, today: string, clock
 	}
 	const copy = leaves(was, c, today);
 	db.transaction((tx) => {
-		write(tx, accountId, was, now);
+		// The day it stands for is saved once something is said about its day.
+		write(tx, accountId, saved, now && was && sameWhen(was, now) ? { ...now, date: saved!.date, since: saved!.since, kept: saved!.kept } : now);
 		// What a used list leaves behind; the Undo of putting it away takes it out again.
 		if (copy && !tx.select({ id: todo.id }).from(todo).where(eq(todo.id, copy.id)).get()) write(tx, accountId, null, copy);
 		if (c.do === 'put' && c.without) tx.delete(todo).where(mine(accountId, c.without)).run();
-		if (now?.time && now.date === today && (was?.time !== now.time || was.date !== today) && past(now.time)) tx.update(todo).set({ reminded: now.time }).where(mine(accountId, id)).run();
+		if (now?.time && now.date === today && (was?.time !== now.time || was.date !== today) && past(now.time)) tx.update(todo).set({ reminded: reminderOf(now) }).where(mine(accountId, id)).run();
 	});
 	return { now };
 }
 
 /**
- * The day has turned: each repeating to-do ticked on an earlier day comes back on its next day, its list unticked, and
- * one nobody ticked stands for its latest day, not for each it missed. The done one stays in History. The next one's id is
- * worked out from the done one's, so two devices make the same.
+ * The day has turned: each repeating to-do ticked on an earlier day comes back on its next day, its list unticked. The
+ * done one stays in History. The next one's id and day are worked out from the done one's, so two devices make the same.
  */
 function comeBack(accountId: string, today: string) {
-	const rows = whole(db.select().from(todo).where(and(eq(todo.accountId, accountId), isNotNull(todo.repeat))).all());
-	const due = rows.filter((r) => (r.doneOn ? r.doneOn < today : r.date && r.date < today));
+	const due = whole(db.select().from(todo).where(and(eq(todo.accountId, accountId), isNotNull(todo.repeat), lt(todo.doneOn, today))).all());
 	if (!due.length) return;
 	db.transaction((tx) => {
-		for (const r of due) {
-			const latest = (d: string) => (d < today ? latestDay(r.repeat!, d, today) : d);
-			if (!r.doneOn) {
-				const date = latest(r.date!);
-				if (date !== r.date) write(tx, accountId, r, { ...r, date, since: date, kept: null });
-				continue;
-			}
-			const date = latest(nextDay(r.repeat!, r.date ?? r.doneOn, r.doneOn));
-			const next = (id: string) => uuidv5(`${id}|next`);
-			if (!tx.select({ id: todo.id }).from(todo).where(eq(todo.id, next(r.id))).get())
-				write(tx, accountId, null, { ...r, id: next(r.id), date, since: date, kept: null, doneOn: null, items: r.items.map((i) => ({ ...i, id: next(i.id), done: false })) });
-			write(tx, accountId, r, { ...r, repeat: null });
-		}
+		for (const r of due)
+			carriesOver([{ table: 'todo', key: [r.id] }, ...r.items.map((i) => ({ table: 'todo_item', key: [i.id] }))], () => {
+				const done = standing(r, today);
+				const date = nextDay(done.repeat!, done.date ?? done.doneOn!, done.doneOn!);
+				const next = (id: string) => uuidv5(`${id}|next`);
+				if (!tx.select({ id: todo.id }).from(todo).where(eq(todo.id, next(r.id))).get())
+					write(tx, accountId, null, { ...r, id: next(r.id), date, since: date, kept: null, doneOn: null, items: r.items.map((i) => ({ ...i, id: next(i.id), done: false })) });
+				write(tx, accountId, r, { ...done, repeat: null });
+			});
 	});
 }
 
@@ -156,14 +153,17 @@ export function loadTodos(accountId: string, today: string): Todo[] {
 			.select()
 			.from(todo)
 			.where(and(eq(todo.accountId, accountId), or(isNull(todo.doneOn), eq(todo.doneOn, today))))
-			.orderBy(asc(todo.createdAt), asc(sql`rowid`))
+			.orderBy(asc(todo.createdAt), asc(todo.id))
 			.all()
-	);
+	).map((t) => standing(t, today));
 }
+/** One as it is saved. */
 export const getTodo = (accountId: string, id: string): Todo | null => whole(db.select().from(todo).where(mine(accountId, id)).all())[0] ?? null;
 
+/** What a reminder went out for: a repeating one asks again on its next day. */
+const reminderOf = (t: Todo) => `${t.date} ${t.time}`;
 /** This one's reminder is being sent: true for the first to say so, so it goes out once. */
-export const claimReminder = (id: string, time: string): boolean => db.update(todo).set({ reminded: time }).where(and(eq(todo.id, id), isNull(todo.reminded))).run().changes === 1;
+export const claimReminder = (t: Todo): boolean => db.update(todo).set({ reminded: reminderOf(t) }).where(and(eq(todo.id, t.id), or(isNull(todo.reminded), ne(todo.reminded, reminderOf(t))))).run().changes === 1;
 
 /** What was done in the week before `today`, the last day first: for the card's Done lately. */
 export const doneLately = (accountId: string, today: string): Todo[] => Object.entries(todosDone(accountId, addDays(today, -7), addDays(today, -1))).sort(([a], [b]) => (a < b ? 1 : -1)).flatMap(([, l]) => l);
@@ -171,6 +171,6 @@ export const doneLately = (accountId: string, today: string): Todo[] => Object.e
 /** What was done, by day, between two dates (inclusive), for History. */
 export function todosDone(accountId: string, from: string, to: string): Record<string, Todo[]> {
 	const out: Record<string, Todo[]> = {};
-	for (const t of whole(db.select().from(todo).where(and(eq(todo.accountId, accountId), gte(todo.doneOn, from), lte(todo.doneOn, to))).orderBy(asc(todo.createdAt), asc(sql`rowid`)).all())) (out[t.doneOn!] ??= []).push(t);
+	for (const t of whole(db.select().from(todo).where(and(eq(todo.accountId, accountId), gte(todo.doneOn, from), lte(todo.doneOn, to))).orderBy(asc(todo.createdAt), asc(todo.id)).all())) (out[t.doneOn!] ??= []).push(standing(t, to));
 	return out;
 }

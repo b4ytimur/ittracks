@@ -6,8 +6,8 @@
 //
 // A segment's body holds one line about it and one line per change. A snapshot is a run of bytes this
 // file knows nothing about, cut in parts, and a file that names them.
-import { canon } from './canon';
-import { parseHlc } from './hlc';
+import { canon, same } from './canon';
+import { later, parseHlc } from './hlc';
 import { dirOf, fileName, parseName, type FileKind, type FileName } from './names';
 import { sha256 } from './sha256';
 import { TUNING, type BlobStore, type Change, type Codec, type Held, type Hlc, type Segment, type Snapshot, type SyncLog, type SyncTuning, type Version, type Which } from './types';
@@ -38,6 +38,11 @@ interface SnapshotMeta {
 	/** The segments it is made of: by device, the number and the hash in each one's name. */
 	files: Record<string, [seq: number, hash8: string][]>;
 }
+/** The first and the last reading in a file. Its changes are in the order they were recorded, which a carried one's reading isn't. */
+const spanOf = (changes: Change[]) => {
+	const all = changes.map((c) => c.hlc);
+	return { hlcFrom: all.reduce((a, b) => (b < a ? b : a)), hlcTo: all.reduce((a, b) => later(a, b)!) };
+};
 /** What a file is, before its hash is known. */
 type What = Omit<FileName, 'hash8'>;
 
@@ -105,13 +110,8 @@ export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string
 			if (meta.minReader > schema) return 'newer';
 			if (meta.count !== lines.length || meta.count > limits.changes) return 'damaged';
 			const changes = lines.map((l) => JSON.parse(l) as Change);
-			let last = '';
-			for (const c of changes) {
-				// A change keeps the clock it was made with, also where its device has had to take a new id since.
-				if (!parseHlc(c.hlc) || c.hlc <= last) return 'damaged';
-				last = c.hlc;
-			}
-			if (meta.hlcFrom !== changes[0]?.hlc || meta.hlcTo !== last) return 'damaged';
+			// A change keeps the clock it was made with, also where its device has had to take a new id since.
+			if (!changes.length || !changes.every((c) => parseHlc(c.hlc)) || !same(spanOf(changes), { hlcFrom: meta.hlcFrom, hlcTo: meta.hlcTo })) return 'damaged';
 			const { device, seq, hash8 } = name;
 			return { kind: 'segment', device, seq, hash8, schema: meta.schema, hlcTo: meta.hlcTo, changes };
 		} catch {
@@ -145,7 +145,7 @@ export function createSyncLog(p: { store: BlobStore; codec: Codec; group: string
 
 	return {
 		async seal({ device, seq }, { schema, minReader }, changes) {
-			const meta: SegmentMeta = { count: changes.length, schema, minReader, hlcFrom: changes[0].hlc, hlcTo: changes.at(-1)!.hlc };
+			const meta: SegmentMeta = { count: changes.length, schema, minReader, ...spanOf(changes) };
 			return sealed({ kind: 'seg', device, seq }, bytesOf([meta, ...changes].map(canon).join('\n')));
 		},
 		put: (name, bytes) => store.put(name, bytes),

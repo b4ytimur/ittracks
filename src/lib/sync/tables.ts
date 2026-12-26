@@ -142,11 +142,11 @@ export const KNOWN = ['sync_clock', 'sync_shadow', 'sync_wait', 'sync_applied', 
 export const PENDING = ['sync_log', 'sync_ready', 'sync_outbox'];
 export const SELF = ['sync_ctl', 'sync_meta'];
 export const BOOKKEEPING = `
-CREATE TABLE IF NOT EXISTS sync_ctl (id INTEGER PRIMARY KEY CHECK (id = 1), capture INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sync_ctl (id INTEGER PRIMARY KEY CHECK (id = 1), capture INTEGER NOT NULL DEFAULT 0, basis TEXT);
 INSERT OR IGNORE INTO sync_ctl (id) VALUES (1);
--- What the triggers saw: the row before each change.
+-- What the triggers saw: the row before each change. basis: the rows it was carried over from, if it was.
 CREATE TABLE IF NOT EXISTS sync_log (n INTEGER PRIMARY KEY AUTOINCREMENT, tbl TEXT NOT NULL, pk TEXT NOT NULL,
-	op TEXT NOT NULL CHECK (op IN ('ins', 'upd', 'del')), before TEXT, gone TEXT, worked INTEGER NOT NULL, at INTEGER NOT NULL);
+	op TEXT NOT NULL CHECK (op IN ('ins', 'upd', 'del')), before TEXT, gone TEXT, worked INTEGER NOT NULL, basis TEXT, at INTEGER NOT NULL);
 -- Changes with their clocks, waiting to be sealed into a segment.
 CREATE TABLE IF NOT EXISTS sync_ready (n INTEGER PRIMARY KEY AUTOINCREMENT, rec TEXT NOT NULL);
 -- Sealed segments the store hasn't taken yet, kept byte for byte.

@@ -38,6 +38,10 @@ describe('a segment', () => {
 			{ kind: 'segment', device: A, seq: 2, changes: [change(20)] }
 		]);
 	});
+	it('says the last clock in it, also where a change that was carried over counts as made before', async () => {
+		await send(1, [change(30), change(10), change(20)]);
+		expect(await read()).toMatchObject([{ kind: 'segment', hlcTo: change(30).hlc, changes: [change(30), change(10), change(20)] }]);
+	});
 	it("is passed over when it is the reader's own, or applied already", async () => {
 		const name = parseName(await send(1, [change(10)]))!;
 		await send(1, [change(10, B)], { device: B });
@@ -85,10 +89,16 @@ describe('a file that is held', () => {
 		expect(await why()).toEqual(['newer', 'ok']);
 		expect(await why(logOf(), 2)).toEqual(['ok', 'ok']);
 	});
-	it('is one whose changes are out of order, or have no clock', async () => {
-		await send(1, [change(30), change(20)]);
-		await send(2, [{ ...change(40), hlc: 'x' }]);
-		expect(await why()).toEqual(['damaged', 'damaged']);
+	it('is one with a change that has no clock, or an earlier or later one than the file says', async () => {
+		await send(1, [{ ...change(40), hlc: 'x' }]);
+		expect(await why()).toEqual(['damaged']);
+		files.clear();
+		await send(1, [change(20), change(30)]);
+		for (const [was, is] of [[30, 40], [30, 25], [20, 10], [20, 25]]) {
+			const open: typeof plainCodec.open = async (...a) => new TextEncoder().encode(new TextDecoder().decode(await plainCodec.open(...a)).replace(`"hlc":"${change(was).hlc}"`, `"hlc":"${change(is).hlc}"`));
+			expect(await why(createSyncLog({ store: memoryStore(files), codec: { ...plainCodec, open }, group })), `${was} as ${is}`).toEqual(['damaged']);
+		}
+		expect(await why()).toEqual(['ok']);
 	});
 	it('is one that opens to more than a reader takes', async () => {
 		await send(1, [change(10, A, 'x'.repeat(5000))]);

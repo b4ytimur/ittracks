@@ -28,6 +28,10 @@ export const EPOCH: Hlc = formatHlc({ ms: 0, ctr: 0 }, '0'.repeat(32));
 
 const roll = (ms: number, ctr: number): ClockState => (ctr > MAX_CTR ? { ms: ms + 1, ctr: 0 } : { ms, ctr });
 
+/** Right after a reading: later than it, and than nothing else that is. */
+export const next = (c: ClockState): ClockState => roll(c.ms, c.ctr + 1);
+export const latest = (a: ClockState, b: ClockState): ClockState => (b.ms > a.ms || (b.ms === a.ms && b.ctr > a.ctr) ? b : a);
+
 /** The clock after an edit of our own at `now`. */
 export function send(s: ClockState, now: number): ClockState {
 	const ms = Math.max(s.ms, Math.floor(now));

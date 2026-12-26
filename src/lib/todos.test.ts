@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyTo, daysAhead, firstDay, isNow, itemWords, latestDay, longWords, nextDay, oftenEnough, repeatWords, shape, sinceWords, stood, type Todo } from './todos';
+import { applyTo, daysAhead, firstDay, isNow, itemWords, latestDay, longWords, nextDay, oftenEnough, repeatWords, shape, sinceWords, standing, stood, type Repeat, type Todo } from './todos';
 import { addDays } from './engine/dates';
 
 // A Thursday.
@@ -151,6 +151,27 @@ describe('coming back', () => {
 		expect(latestDay(days(3), '2026-12-10', '2027-01-16')).toBe(TODAY);
 		expect(latestDay(every(10), TODAY, '2027-01-20')).toBe(TODAY);
 		expect(latestDay(every(7), '2027-01-20', TODAY)).toBe('2027-01-20');
+	});
+	it('stands for the day it gets to one by one, however long it was', () => {
+		const step = (r: Repeat, d: string) => (r.kind === 'every' ? addDays(d, r.every) : firstDay(r, addDays(d, 1)));
+		const repeats: Repeat[] = [every(1), every(3), every(7), days(3), days(0, 5, 6), { kind: 'month', day: 1 }, { kind: 'month', day: 31 }, { kind: 'year', month: 2, day: 29 }, { kind: 'year', month: 12, day: 31 }];
+		for (const r of repeats)
+			for (const from of ['2026-12-30', TODAY, '2027-02-28'])
+				for (let n = 0, d = from; n < 800; n++) {
+					const today = addDays(from, n);
+					while (step(r, d) <= today) d = step(r, d);
+					if (latestDay(r, from, today) !== d) expect.fail(`${JSON.stringify(r)} from ${from}, on ${today}: ${latestDay(r, from, today)}, not ${d}`);
+				}
+		expect(latestDay(every(1), '2010-01-01', TODAY)).toBe(TODAY);
+	});
+	it('stands there without a repeat too, and before its day', () => {
+		const t = todo('x', { date: '2027-01-10', since: '2027-01-09' });
+		expect(standing(t, TODAY)).toBe(t);
+		expect(standing({ ...t, repeat: every(7) }, TODAY)).toMatchObject({ date: '2027-01-10', since: '2027-01-09' });
+		expect(standing({ ...t, repeat: every(2), kept: '2027-01-13' }, TODAY)).toMatchObject({ date: TODAY, since: TODAY, kept: null });
+		expect(standing({ ...t, repeat: every(2), kept: '2027-01-15' }, '2027-01-15')).toMatchObject({ date: TODAY, kept: '2027-01-15' });
+		// Ticked, it stays on the day it was ticked for.
+		expect(standing({ ...t, repeat: every(2), doneOn: '2027-01-13' }, TODAY)).toMatchObject({ date: '2027-01-12' });
 	});
 	it('is a habit by its nature only when it is often', () => {
 		expect([every(1), every(2), days(0, 2, 4)].map(oftenEnough)).toEqual([true, true, true]);

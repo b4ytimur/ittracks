@@ -39,7 +39,7 @@ function triggersOf(w: Watched, now: string): string[] {
 	const pk = (row: 'OLD' | 'NEW') => `json_array(${w.key.map((c) => `${row}.${q(c)}`).join(', ')})`;
 	const before = `json_object(${w.cols.map((c) => `'${c}', OLD.${q(c)}`).join(', ')})`;
 	const log = (row: 'OLD' | 'NEW', op: string, was: string, gone: string) =>
-		`INSERT INTO sync_log (tbl, pk, op, before, gone, worked, at) VALUES ('${w.name}', ${pk(row)}, '${op}', ${was}, ${gone}, ${MODE} = ${WORKED}, ${now});`;
+		`INSERT INTO sync_log (tbl, pk, op, before, gone, worked, basis, at) VALUES ('${w.name}', ${pk(row)}, '${op}', ${was}, ${gone}, ${MODE} = ${WORKED}, (SELECT basis FROM sync_ctl), ${now});`;
 	const differs = (cols: string[]) => cols.map((c) => `OLD.${q(c)} IS NOT NEW.${q(c)}`).join(' OR ');
 	const deleted = when(w.parents.filter((p) => p.onDelete === 'cascade').map((p) => [`OLD.${q(p.col)} IS NOT NULL AND ${parentGone(p.table, p.col)}`, p.table]));
 	const cleared = when(w.parents.filter((p) => p.onDelete === 'set null').map((p) => [`NEW.${q(p.col)} IS NULL AND OLD.${q(p.col)} IS NOT NULL AND ${parentGone(p.table, p.col)}`, p.col]));
@@ -104,6 +104,13 @@ export function createCapture(db: SyncDb, tables: Tables, now = NOW_SQL): Captur
 		uncaptured: (fn) => as(OFF, fn),
 		workedOut: (fn) => as(WORKED, fn),
 		said: (fn) => as(SAID, fn),
+		carried: (from, fn) =>
+			db.transaction(() => {
+				db.run('UPDATE sync_ctl SET basis = ?', [JSON.stringify(from)]);
+				const out = fn();
+				db.run('UPDATE sync_ctl SET basis = NULL');
+				return out;
+			}),
 		replaced: (fn) =>
 			as(SAID, () => {
 				db.run(`INSERT INTO sync_log (tbl, pk, op, worked, at) VALUES (?, '[]', 'del', 0, ${now})`, [ALL]);
