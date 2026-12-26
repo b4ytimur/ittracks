@@ -5,6 +5,7 @@
 	import { BACKUP_EVERY, copyWords, KEEP_MAX, KEEP_MIN, localDay, nextBackup, type BackupPlan, type BackupState, type Copy } from '#lib/backups.ts';
 	import { runAction, showToast } from '#lib/toast.svelte.ts';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import Restore from './Restore.svelte';
 
 	let {
 		plan,
@@ -12,6 +13,8 @@
 		container,
 		copies,
 		shell,
+		inGroup = false,
+		also = null,
 		problem = $bindable('')
 	}: {
 		plan: BackupPlan;
@@ -23,6 +26,10 @@
 		copies: Copy[];
 		/** The desktop app runs the server, on this OS: it can put a copy back and show the folder. */
 		shell: 'mac' | 'windows' | 'linux' | null;
+		/** With sync on, a copy's data is restored here, on every computer: the file put back would undo itself. */
+		inGroup?: boolean;
+		/** Where else, in words. */
+		also?: string | null;
 		problem?: string;
 	} = $props();
 
@@ -73,8 +80,11 @@
 	}
 
 	const today = localDay(new Date());
+	/** The copy whose data is about to be restored. */
+	let chosen = $state<string | null>(null);
 	/** The desktop app asks first in a dialog of its own, then restarts with the copy. */
 	async function restore(c: Copy) {
+		if (inGroup) return void (chosen = c.file);
 		const r = await runAction<{ result: 'applied' | 'cancelled' }>('/settings?/restoreCopy', { file: c.file });
 		problem = r.ok ? '' : (r.error ?? 'The copy was not put back.');
 	}
@@ -113,14 +123,15 @@
 	{#each copies as c (c.file)}
 		<div class="act-row">
 			<span class="status-text meta">{copyWords(c, today)}</span>
-			<span class="se-more"><MenuButton class="quiet glyph" label="More for {c.file}" menuLabel={c.file} items={[{ label: 'Download', href: `/settings/copies/${c.file}`, download: true }, ...(shell ? [{ label: 'Restore', onselect: () => void restore(c) }] : [])]} /></span>
+			<span class="se-more"><MenuButton class="quiet glyph" label="More for {c.file}" menuLabel={c.file} items={[{ label: 'Download', href: `/settings/copies/${c.file}`, download: true }, ...(shell || inGroup ? [{ label: 'Restore', onselect: () => void restore(c) }] : [])]} /></span>
 		</div>
+		{#if chosen === c.file}<Restore copy={c.file} local={!!shell} {also} bind:problem />{/if}
 	{:else}
 		<p class="meta muted">No copies yet.</p>
 	{/each}
 	{#if shell}<div><button type="button" class="quiet" onclick={show}>{showLabel}</button></div>{/if}
 </div>
-{#if !shell}
+{#if !shell && !inGroup}
 	<p class="meta">To put a copy back, stop the app, delete <code>ittracks.db-wal</code> and <code>ittracks.db-shm</code> next to the database, and put the copy in place of <code>ittracks.db</code>.</p>
 {/if}
 

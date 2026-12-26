@@ -125,7 +125,7 @@ async function pair() {
 
 describe('a database in no group', () => {
 	it('is left as it is: boot makes no table and no trigger', async () => {
-		await start(computer('a'));
+		expect((await start(computer('a'))).readCopy).toBe(null);
 		expect(count(SQL_TABLES)).toBe(0);
 		expect(memberOf(connection())).toBe(null);
 	});
@@ -224,6 +224,23 @@ describe('starting a group', () => {
 });
 
 describe('two computers in a group', () => {
+	it('go back with the one that restores what is in a copy of its database', async () => {
+		const { a, b, read: id } = await pair();
+		const { readCopy, sync } = await start(a);
+		const copy = join(dir, 'copy.db');
+		await connection().sqlite.backup(copy);
+		logDone(appActor(me()), { habit: id });
+		makeHabit(me(), 'Walk');
+		await sync!.now();
+		await start(b);
+		await expect.poll(names).toEqual(['Read', 'Walk']);
+		await start(a);
+		importReplace(appActor(me()), readCopy!(copy));
+		await quit();
+		await start(b);
+		await expect.poll(names).toEqual(['Read']);
+		expect(statusOf(id)).not.toBe('done');
+	});
 	it('send what was done when the app quits, and have it when it starts', async () => {
 		const { a, b, read: id } = await pair();
 		await start(b);

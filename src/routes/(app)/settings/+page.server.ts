@@ -163,7 +163,9 @@ export const load: PageServerLoad = lockable(async ({ locals, cookies, url }) =>
 			copies: listCopies(),
 			folder: getConfig().backupsDir,
 			/** The desktop app runs this server: it can restore a copy and show the folder. */
-			shell: hostPort() ? osName() : null
+			shell: hostPort() ? osName() : null,
+			/** In a group: a copy's data is restored here, as the file itself can't be put back. */
+			inGroup: !!(await syncing())?.readCopy
 		},
 		sync: await syncNow(),
 		/** Whether the desktop app checks GitHub for updates; null without the desktop app. */
@@ -178,12 +180,24 @@ export const load: PageServerLoad = lockable(async ({ locals, cookies, url }) =>
 /** Plenty for years of logs; the server's BODY_SIZE_LIMIT has to allow it too. */
 const MAX_IMPORT = 50 * 1024 * 1024;
 
+/** What to restore: a file sent along, or a `copy` in the backups folder, by its name. */
 async function fileFrom(request: Request): Promise<{ raw: unknown; form: FormData } | { error: string }> {
 	let form: FormData;
 	try {
 		form = await request.formData();
 	} catch {
 		return { error: 'The file is too big for this server. Raise BODY_SIZE_LIMIT (see the README) and try again.' };
+	}
+	const copy = form.get('copy');
+	if (typeof copy === 'string') {
+		const read = (await syncing())?.readCopy;
+		const path = copyPath(copy);
+		if (!read || !path) return { error: 'That copy is not there any more.' };
+		try {
+			return { raw: read(path), form };
+		} catch (e) {
+			return { error: e instanceof ActionError ? e.message : `That copy could not be read. ${(e as Error).message}` };
+		}
 	}
 	const file = form.get('file');
 	if (!(file instanceof File) || !file.size) return { error: 'Pick a backup file first.' };
@@ -254,7 +268,8 @@ export const actions: Actions = lockActions({
 		return fail(400, { error: targets ? 'Only the desktop app shows reminders.' : 'Reminders are off on this computer.' });
 	},
 	/** Say what a file holds, without changing anything. */
-	preview: async ({ request }) => {
+	preview: async ({ request, locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
 		const got = await fileFrom(request);
 		if ('error' in got) return fail(400, got);
 		const r = readExport(got.raw);
@@ -262,6 +277,7 @@ export const actions: Actions = lockActions({
 		return { preview: r.preview };
 	},
 	import: async ({ request, locals, cookies }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
 		const got = await fileFrom(request);
 		if ('error' in got) return fail(400, { error: got.error });
 		if (got.form.get('confirm') !== 'yes') return fail(400, { error: 'This replaces your data, and that was not confirmed.' });
@@ -275,8 +291,8 @@ export const actions: Actions = lockActions({
 			return fail(500, { error: `ittracks couldn't keep a copy of your current data, so nothing was replaced. ${(e as Error).message}` });
 		}
 		try {
-			const r = importReplace(appActor(locals.account!.id, cookies.get('tz')), got.raw);
-			keepTimeZone(locals.account!.id, cookies.get('tz'));
+			const r = importReplace(appActor(locals.account.id, cookies.get('tz')), got.raw);
+			keepTimeZone(locals.account.id, cookies.get('tz'));
 			// Data brought in from a server: the first-run greeting has done its job.
 			finishFirstRun();
 			return { imported: r.counts, renumbered: r.renumbered, kept };

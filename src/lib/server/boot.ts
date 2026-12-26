@@ -17,6 +17,7 @@ import { restorePartialDays } from './today';
 import { startJobs } from './jobs';
 import { tellShell } from './shell-prefs';
 import { rekeyOccurrences } from './rekey';
+import { readCopy } from './sync/copy';
 import { createHub, type Hub } from './sync/hub';
 import { createMember, type Member } from './sync/member';
 import { pauseRecording, startSync, type Sync } from './sync/service';
@@ -147,6 +148,8 @@ export interface Booted {
 	schema: number;
 	/** For a database that is in a group. */
 	readonly sync: Sync | null;
+	/** Reads the data in a copy of the database, to restore it in a group: the file itself can't be put back there. */
+	readonly readCopy: ((path: string) => unknown) | null;
 	/** For a server that others sync through. */
 	hub: Hub | null;
 	/** For a computer that is offered to sync. */
@@ -212,6 +215,9 @@ export async function startServer(cfg: ServerConfig, now = new Date()): Promise<
 		schema,
 		get sync() {
 			return sync;
+		},
+		get readCopy() {
+			return sync && ((path: string) => readCopy(path, cfg.migrationsDir));
 		},
 		hub: cfg.syncServer ? createHub({ conn, schema, sync: () => sync, restart }) : null,
 		member: cfg.syncVia.length ? createMember({ conn, schema, migrations: cfg.migrationsDir, sync: () => sync, restart }) : null,
