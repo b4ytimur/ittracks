@@ -3,6 +3,7 @@
 // and reloads; see src/lib/server/private-lock.ts.
 import { getContext, setContext } from 'svelte';
 import type { Way } from '#lib/ui/MenuButton.svelte';
+import { browser } from '$app/env';
 import { deserialize } from '$app/forms';
 import { invalidateAll } from '$app/navigation';
 import { announce, hushBand, privateNow, showToast } from '#lib/toast.svelte.ts';
@@ -104,9 +105,9 @@ const HID = 'ittracks:private-hid';
 
 /**
  * The app's other tabs and windows on this sign-in: hiding in one hides in all, and using one keeps them shown in all.
- * None where the browser has no channels.
+ * None where the browser has no channels, nor on the server, where an open one would keep it from ever stopping.
  */
-const others = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('ittracks:private');
+const others = !browser || typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('ittracks:private');
 type Told = 'hidden' | 'used';
 const tell = (what: Told) => others?.postMessage(what);
 /** How often a tab in use says so to the others. */
