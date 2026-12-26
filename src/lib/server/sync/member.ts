@@ -15,6 +15,8 @@ export interface MemberState {
 	why: string | null;
 	/** Something changed here that hasn't gone out. */
 	waiting: boolean;
+	/** The server is too old to read what this computer sends. */
+	unread: boolean;
 }
 export interface Connect {
 	/** As typed: https:// may be left out. */
@@ -91,7 +93,7 @@ export function createMember({ conn, schema, migrations, sync, restart }: Member
 		state() {
 			const { at = null, why = null, waiting = false } = sync()?.state() ?? {};
 			const store = memberOf(conn) && !hasLeft(conn) ? configOf(conn)?.store : null;
-			return { server: store?.kind === 'server' ? store.url : null, at, why, waiting };
+			return { server: store?.kind === 'server' ? store.url : null, at, why, waiting, unread: sync()?.unread() ?? false };
 		},
 		connect: (account, ask) =>
 			inTurn(async () => {

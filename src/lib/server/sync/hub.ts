@@ -3,7 +3,7 @@
 // did and they see what it did. Boot makes one where the config says so (`syncServer`).
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import type { SignedIn } from '#lib/sync/http-store.ts';
+import { READS, type SignedIn } from '#lib/sync/http-store.ts';
 import { refusal, serveFiles } from '#lib/sync/serve.ts';
 import { checkPassword } from '../auth';
 import type { Conn } from '../db';
@@ -82,7 +82,9 @@ export function createHub({ conn, schema, migrations, sync, restart }: HubParts)
 			if (!computer) return refusal(401, 'revoked');
 			const [now, self] = [sync(), memberOf(conn)];
 			if (!now || !self) return refusal(404, 'no-sync');
-			return serveFiles({ ...now.files, own: (device) => mayWriteAs(computer, device, self.device), came: () => void now.now() }, request, name);
+			const answer = await serveFiles({ ...now.files, own: (device) => mayWriteAs(computer, device, self.device), came: () => void now.now() }, request, name);
+			answer.headers.set(READS, String(schema));
+			return answer;
 		}
 	};
 }

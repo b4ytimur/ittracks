@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { alsoOn, heldWords, hostOf, memberWords, syncLine, whyWords } from './sync';
 
-const on = { server: 'https://habits.example.org', at: new Date(), why: null, waiting: false };
+const on = { server: 'https://habits.example.org', at: new Date(), why: null, waiting: false, unread: false };
 
 describe('Settings › Sync, in words', () => {
 	it('says how it stands on a computer', () => {
@@ -15,6 +15,8 @@ describe('Settings › Sync, in words', () => {
 	it('says that some changes can’t be used yet, by what needs someone first', () => {
 		expect(memberWords(on, ['unavailable', 'newer'])).toBe('Through habits.example.org. Some changes come from a newer ittracks. Update this one to get them.');
 		expect(memberWords({ ...on, waiting: true }, ['damaged'])).toBe('Through habits.example.org. Changes wait to be sent.');
+		// Sent is not seen there, so it is said until the server is updated.
+		expect(memberWords({ ...on, waiting: true, unread: true }, ['newer'])).toBe('Through habits.example.org. It runs an older ittracks, so what you do here only shows there once it is updated.');
 		const server = (held: string[]) => syncLine({ member: null, computers: [], held, os: 'linux' }).words;
 		expect([server(['damaged']), server(['a word from later'])]).toEqual(['None yet. Some changes from another computer can’t be used here. They are tried again now and then.', 'None yet.']);
 	});

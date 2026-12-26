@@ -1,7 +1,7 @@
 // A server others sync through, on real files: signing in with its password, a key that opens the sync files and
 // nothing else, and a computer that starts with what is there and goes on with what either side does.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -36,6 +36,15 @@ import { configOf, memberOf, partsOf, saveConfig, startSync } from './service';
 import { syncDb } from './sync-db';
 import { TABLES } from './tables';
 import { actions as today } from '../../../routes/(app)/+page.server';
+
+/** The oldest version that can read what is written, by who writes it: see `laterVersion`. */
+const version = vi.hoisted(() => ({ minReader: (): number => 0 }));
+vi.mock('#lib/sync/manifest.ts', async (actual) => ({
+	...(await actual<typeof import('#lib/sync/manifest.ts')>()),
+	get MIN_READER() {
+		return version.minReader();
+	}
+}));
 
 const URL_OF = 'https://habits.example.org';
 const PASSWORD = 'correct horse battery';
@@ -193,9 +202,23 @@ async function daysLater(days: number) {
 	hub = { ...hub, server, conn: connection() };
 }
 
+/** The migrations of a version with one more, which writes what the ones before can't read. */
+function laterVersion(): string {
+	const folder = join(dir, 'later');
+	cpSync('./drizzle', folder, { recursive: true });
+	const at = join(folder, 'meta', '_journal.json');
+	const journal = JSON.parse(readFileSync(at, 'utf8')) as { entries: { idx: number; when: number; tag: string }[] };
+	const last = journal.entries.at(-1)!;
+	const next = { ...last, idx: last.idx + 1, when: last.when + 1, tag: 'later' };
+	writeFileSync(at, JSON.stringify({ ...journal, entries: [...journal.entries, next] }));
+	writeFileSync(join(folder, 'later.sql'), 'SELECT 1;');
+	version.minReader = () => (getConfig().migrationsDir === folder ? next.idx : 0);
+	return folder;
+}
+
 /** A computer with something of its own, whose app is off. */
-async function laptop(name = 'laptop') {
-	const cfg = config(name);
+async function laptop(name = 'laptop', over: Partial<ServerConfig> = {}) {
+	const cfg = config(name, over);
 	const booted = await startServer(cfg);
 	const mine = await createAccount('local', PASSWORD);
 	makeHabit(mine, 'Mine alone');
@@ -204,12 +227,12 @@ async function laptop(name = 'laptop') {
 	const own = openDb(cfg.dbPath);
 	const on = <T>(run: () => T | Promise<T>) => as(own, cfg, run);
 	vi.stubGlobal('fetch', network());
-	const engine = () => createEngine(partsOf(own, memberOf(own)!.group, configOf(own)!, booted.schema, './drizzle'));
+	const engine = () => createEngine(partsOf(own, memberOf(own)!.group, configOf(own)!, booted.schema, cfg.migrationsDir));
 	const join = (who = WHO, url = URL_OF) => on(() => joinServer(own, mine, { url, keep: 'theirs', ...who }, booted.schema, cfg.migrationsDir));
 	/** The app there runs for a moment: what waits goes out, and what is new comes in. */
 	const round = () =>
 		on(async () => {
-			const sync = startSync(own, booted.schema, './drizzle')!;
+			const sync = startSync(own, booted.schema, cfg.migrationsDir)!;
 			await sync.now();
 			const { error } = sync.state();
 			await sync.stop();
@@ -224,7 +247,7 @@ async function laptop(name = 'laptop') {
 		sync: () => sync,
 		restart: async () => {
 			await sync?.stop();
-			sync = startSync(own, booted.schema, './drizzle');
+			sync = startSync(own, booted.schema, cfg.migrationsDir);
 		}
 	});
 	const connect = (more: Partial<Connect> = {}) => on(() => settings.connect(mine, { url: URL_OF, ...WHO, keep: 'theirs', ...more }));
@@ -441,7 +464,7 @@ describe('a computer signed in at a server', () => {
 });
 
 describe('what Settings does on a computer', () => {
-	const alone = { server: null, at: null, why: null, waiting: false };
+	const alone = { server: null, at: null, why: null, waiting: false, unread: false };
 	/** Nothing is sent, whatever it would be. */
 	const silent = () => {
 		const sent = vi.fn();
@@ -461,7 +484,7 @@ describe('what Settings does on a computer', () => {
 			// A network takes its time, and it is only through once all is here.
 			vi.stubGlobal('fetch', async (...a: Parameters<typeof fetch>) => (await new Promise((ok) => setTimeout(ok, 20)), reach(...a)));
 			expect(await pc.connect({ url: ' habits.example.org/ ' })).toEqual({ joined: true });
-			expect(pc.settings.state()).toEqual({ server: URL_OF, at: expect.any(Date), why: null, waiting: false });
+			expect(pc.settings.state()).toEqual({ server: URL_OF, at: expect.any(Date), why: null, waiting: false, unread: false });
 			expect(await pc.on(names)).toEqual(['Read']);
 		} finally {
 			await pc.on(() => pc.settings.leave());
@@ -583,6 +606,42 @@ describe('what Settings does on a computer', () => {
 			expect(await pc.on(names)).toEqual(['Newer', 'Read', 'Walk']);
 			expect(await onHub(() => computers().length)).toBe(1);
 		} finally {
+			await pc.on(() => pc.settings.leave());
+			pc.close();
+		}
+	});
+	it('says when the server is too old to read what is done here, and the server has it all once it is updated', async () => {
+		const migrationsDir = laterVersion();
+		const pc = await laptop('laptop', { migrationsDir });
+		try {
+			expect(await pc.connect()).toEqual({ joined: true });
+			await pc.on(async () => {
+				logDone(appActor(pc.mine), { habit: read });
+				await pc.settings.now();
+			});
+			expect(pc.settings.state()).toMatchObject({ why: null, waiting: false, unread: true });
+			expect(await onHub(statuses)).not.toContain('done');
+			expect(hub.server.sync!.state().held.map((h) => h.why)).toEqual(['newer']);
+			// What is done there still comes here.
+			await onHub(async () => {
+				makeHabit(me, 'Walk');
+				await hub.server.sync!.now();
+			});
+			await pc.on(() => pc.settings.now());
+			expect(await pc.on(names)).toEqual(['Read', 'Walk']);
+
+			await onHub(() => hub.server.stop());
+			hub.cfg = { ...hub.cfg, migrationsDir };
+			setConfigForTests(hub.cfg);
+			const server = await startServer(hub.cfg);
+			hub = { ...hub, server, conn: connection() };
+			await onHub(() => hub.server.sync!.now());
+			expect(hub.server.sync!.state().held).toEqual([]);
+			expect(await onHub(statuses)).toContain('done');
+			await pc.on(() => pc.settings.now());
+			expect(pc.settings.state()).toMatchObject({ why: null, unread: false });
+		} finally {
+			version.minReader = () => 0;
 			await pc.on(() => pc.settings.leave());
 			pc.close();
 		}
