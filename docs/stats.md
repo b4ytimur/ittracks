@@ -51,6 +51,12 @@ Leaving a new card you changed without saving it posts a line in the band; its *
 | **Compare and goals** | **Show the change from the period before**, a **Goal** line (and **Up to, for a goal range**, once there is a goal), **Use the targets from the plan as the goal**, **Running total**, and **Smooth with a rolling average** over 7 or 30 days. With a preview to read, it offers what the card reads now as the goal to start from. |
 | **Look** | **Size**, and how many bars, lines, parts, rows, habits or sessions it shows, only where the card type uses it (a whole number from 1 to 20) |
 
+What counts, in cards about habit outcomes:
+
+- **Target met** is of the days with something logged: a day logged short counts as not met, also when it was marked missed. A missed day with nothing logged is in Consistency only. An extra marked **Stretch only** doesn't count: the Target never asks for it.
+- In a card about every habit, a group's days and a routine's days worked out from the habits inside are left out, so nothing counts twice. Pick the group or routine to read its own days.
+- Split by weekday, a weekly or monthly target that ended short is missed on **Any day**: no weekday is to blame for it.
+
 A choice that doesn't fit the rest of the card is left out of its list, and a line under the list says why ("Lowest and Highest aren't offered. Options and filled-in fields can only be counted."). Card types that don't fit are listed under the chips with what they need; Goal progress has **Set a goal**, which opens Compare and goals at the Goal box. While something must be put right, the preview says what, and **Save card** waits. A change the server refuses says which setting and what it takes ("The number shown must be 20 or less.").
 
 A habit's logs count in the Area it had on their day, both when a card splits by Area and when it narrows to some Areas. See [Areas](views-and-edit-mode.md#areas). A Task's own Area comes first.

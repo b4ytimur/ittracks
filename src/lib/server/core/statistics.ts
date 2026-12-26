@@ -64,11 +64,14 @@ function caveats(o: { n: number; bucket: Bucket; lag?: number | null; skew?: num
 	return out;
 }
 
-function prepare(actor: Actor, input: Input, defaults: { days: number; bucket: Bucket }) {
+function prepare(actor: Actor, input: Input, defaults: { days: number; bucket: Bucket }, byWeekday = false) {
 	requireScope(actor, 'read');
 	const P = preparedFor(actor);
 	const bucket = input.bucket ?? defaults.bucket;
-	const r = compute(actor, P, { ...input.measure, from: input.from, to: input.to, days: input.days ?? defaults.days, bucket, split: 'none' });
+	// A weekly or monthly target that ended short is missed on the period's last days: no weekday is to blame for it.
+	const anyDay = new Set(byWeekday ? P.ds.occurrences.filter((o) => o.byPeriod).map((o) => o.id) : []);
+	const only = (p: { occId: string | null }) => !p.occId || !anyDay.has(p.occId);
+	const r = compute(actor, P, { ...input.measure, from: input.from, to: input.to, days: input.days ?? defaults.days, bucket, split: 'none' }, only);
 	return { P, r, bucket, values: valuesOf(r) };
 }
 
@@ -245,7 +248,7 @@ export function statsCompare(actor: Actor, input: CompareInput) {
 // ---------- groups ----------
 
 export function statsGroups(actor: Actor, input: Omit<Input, 'bucket'> & { by: 'weekday' | 'weekend' | 'month' }) {
-	const { r, values } = prepare(actor, { ...input, bucket: 'day' }, { days: input.by === 'month' ? 365 : 90, bucket: 'day' });
+	const { r, values } = prepare(actor, { ...input, bucket: 'day' }, { days: input.by === 'month' ? 365 : 90, bucket: 'day' }, input.by !== 'month');
 	const keyOf = (date: string) =>
 		input.by === 'weekday' ? WEEKDAYS[weekday(date)] : input.by === 'weekend' ? (weekday(date) >= 5 ? 'Weekend' : 'Weekday') : date.slice(0, 7);
 	const order = input.by === 'weekday' ? WEEKDAYS : input.by === 'weekend' ? ['Weekday', 'Weekend'] : [...new Set(values.map((v) => v.from.slice(0, 7)))].sort();
