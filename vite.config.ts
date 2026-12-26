@@ -8,7 +8,8 @@ export default defineConfig({
 		sveltekit({
 			preprocess: vitePreprocess(),
 			// server-build/: electron-builder keeps build/ for its own resources.
-			adapter: adapter({ out: 'server-build', precompress: false }),
+			// Its files compressed as they are built; pages are as they are made (#lib/server/compress.ts).
+			adapter: adapter({ out: 'server-build', precompress: true }),
 			// Registered by the root layout only when the server's config keeps pages offline.
 			serviceWorker: { register: false },
 			// A new version is picked up when the server restarts, not polled for.
