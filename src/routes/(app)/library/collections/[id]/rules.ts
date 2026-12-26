@@ -49,6 +49,15 @@ export function tasksChange(f: CollectionDraft, base: CollectionDraft) {
 	return { set: whole(f), was: whole(base) };
 }
 
+/**
+ * The Tasks picked `now`, with what a page did to the picks it had (`was`, then `set`): the ones it added go in and the
+ * ones it took out go. What was picked or taken out elsewhere since the page loaded stays so.
+ */
+export function picksAfter(now: readonly string[], was: readonly string[], set: readonly string[]): string[] {
+	const [had, has] = [new Set(was), new Set(set)];
+	return [...new Set([...now.filter((id) => has.has(id) || !had.has(id)), ...set.filter((id) => !had.has(id))])];
+}
+
 /** The Tasks a rule catches: every tag (any case), the Area, and the word in the name. None while there is no rule. */
 export function caught<T extends TaskRow>(tasks: readonly T[], f: Filter): T[] {
 	if (!hasRule(f)) return [];

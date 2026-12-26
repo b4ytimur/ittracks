@@ -85,8 +85,8 @@
 	const underway = new Map<string, Promise<unknown>>();
 	const said = new Map<string, { entry: number; was: Partial<CollectionDraft> }>();
 
-	async function send(set: Partial<CollectionDraft>) {
-		return runAction<{ collection: CollectionDraft }>(`/library/collections/${ID}?/patch`, { payload: JSON.stringify({ set }) });
+	async function send(set: Partial<CollectionDraft>, was: Partial<CollectionDraft>) {
+		return runAction<{ collection: CollectionDraft }>(`/library/collections/${ID}?/patch`, { payload: JSON.stringify({ set, was }) });
 	}
 	async function saveLine(id: string) {
 		clearTimeout(timers.get(id));
@@ -98,7 +98,7 @@
 		if (!change) return;
 		const { set, was } = change;
 		saving[id] = true;
-		const sending = send(set);
+		const sending = send(set, was);
 		underway.set(id, sending);
 		const r = await sending;
 		underway.delete(id);
@@ -115,8 +115,9 @@
 		if (first) dismiss(first.entry);
 		const back = { ...was, ...(first?.was ?? {}) };
 		const name = f.name.trim() || base.name;
+		const now = pick(base, Object.keys(back) as Key[]);
 		const entry = showToast(id === 'name' ? `Renamed the Collection to ${name}.` : `Changed ${LINES[id].label.toLowerCase()} of ${name}.`, async () => {
-			const r = await send(back);
+			const r = await send(back, now);
 			if (!r.ok || !r.data) return false;
 			said.delete(id);
 			if (alive) {
