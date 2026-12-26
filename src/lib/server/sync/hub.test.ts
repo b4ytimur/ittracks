@@ -26,6 +26,7 @@ import { FILES_PATH, SIGN_IN_PATH } from '#lib/sync/http-store.ts';
 import { fileName } from '#lib/sync/names.ts';
 import { computers, removeComputer } from './device-keys';
 import { forgetGroup, joinServer, leaveGroup } from './groups';
+import { createMember, type Connect } from './member';
 import { configOf, memberOf, partsOf, saveConfig, startSync } from './service';
 import { syncDb } from './sync-db';
 import { TABLES } from './tables';
@@ -176,30 +177,46 @@ describe('the key of a computer', () => {
 	});
 });
 
+/** A computer with something of its own, whose app is off. */
+async function laptop() {
+	const cfg = config('laptop');
+	const booted = await startServer(cfg);
+	const mine = await createAccount('local', PASSWORD);
+	makeHabit(mine, 'Mine alone');
+	await booted.stop();
+	// Its app is off here: the tables it left are what joins.
+	const own = openDb(cfg.dbPath);
+	const on = <T>(run: () => T | Promise<T>) => as(own, cfg, run);
+	vi.stubGlobal('fetch', network(() => on(() => undefined)));
+	const engine = () => createEngine(partsOf(own, memberOf(own)!.group, configOf(own)!, booted.schema));
+	const join = (who = WHO, url = URL_OF) => on(() => joinServer(own, mine, { url, ...who }, booted.schema, cfg.migrationsDir));
+	/** The app there runs for a moment: what waits goes out, and what is new comes in. */
+	const round = () =>
+		on(async () => {
+			const sync = startSync(own, booted.schema)!;
+			await sync.now();
+			const { error } = sync.state();
+			await sync.stop();
+			return error;
+		});
+	/** What Settings has of it there. */
+	let sync: ReturnType<typeof startSync> = null;
+	const settings = createMember({
+		conn: own,
+		schema: booted.schema,
+		migrations: cfg.migrationsDir,
+		sync: () => sync,
+		restart: async () => {
+			await sync?.stop();
+			sync = startSync(own, booted.schema);
+			await sync?.now();
+		}
+	});
+	const connect = (more: Partial<Connect> = {}) => on(() => settings.connect(mine, { url: URL_OF, ...WHO, replace: true, ...more }));
+	return { cfg, own, on, engine, join, round, settings, connect, mine, key: () => secretsBeside(cfg.dbPath).read('sync-server'), close: () => own.sqlite.close() };
+}
+
 describe('a computer signed in at a server', () => {
-	async function laptop() {
-		const cfg = config('laptop');
-		const booted = await startServer(cfg);
-		const mine = await createAccount('local', PASSWORD);
-		makeHabit(mine, 'Mine alone');
-		await booted.stop();
-		// Its app is off here: the tables it left are what joins.
-		const own = openDb(cfg.dbPath);
-		const on = <T>(run: () => T | Promise<T>) => as(own, cfg, run);
-		vi.stubGlobal('fetch', network(() => on(() => undefined)));
-		const engine = () => createEngine(partsOf(own, memberOf(own)!.group, configOf(own)!, booted.schema));
-		const join = (who = WHO, url = URL_OF) => on(() => joinServer(own, mine, { url, ...who }, booted.schema, cfg.migrationsDir));
-		/** The app there runs for a moment: what waits goes out, and what is new comes in. */
-		const round = () =>
-			on(async () => {
-				const sync = startSync(own, booted.schema)!;
-				await sync.now();
-				const { error } = sync.state();
-				await sync.stop();
-				return error;
-			});
-		return { cfg, own, on, engine, join, round, mine, key: () => secretsBeside(cfg.dbPath).read('sync-server'), close: () => own.sqlite.close() };
-	}
 	it('starts with what is there, and each gets what the other does', async () => {
 		const pc = await laptop();
 		try {
@@ -327,7 +344,7 @@ describe('a computer signed in at a server', () => {
 			setConfigForTests(hub.cfg);
 			hub.server = await startServer(hub.cfg);
 			hub.conn = connection();
-			await expect(pc.join()).rejects.toThrow('another group');
+			await expect(pc.join()).rejects.toThrow('other-group');
 			expect([pc.key(), await onHub(computers)]).toEqual([null, []]);
 			await pc.on(() => forgetGroup(pc.own));
 			expect(pc.own.sqlite.prepare("SELECT count(*) FROM sqlite_master WHERE name LIKE 'sync%'").pluck().get()).toBe(0);
@@ -335,6 +352,108 @@ describe('a computer signed in at a server', () => {
 			expect(await pc.join()).toBe('joined');
 			expect(memberOf(pc.own)!.group).toBe(memberOf(hub.conn)!.group);
 		} finally {
+			pc.close();
+		}
+	});
+});
+
+describe('what Settings does on a computer', () => {
+	const alone = { server: null, at: null, why: null, waiting: false };
+	/** Nothing is sent, whatever it would be. */
+	const silent = () => {
+		const sent = vi.fn();
+		vi.stubGlobal('fetch', sent);
+		return sent;
+	};
+	it('asks before it replaces what is here, and sends nothing until then', async () => {
+		const pc = await laptop();
+		try {
+			const reach = globalThis.fetch;
+			const sent = silent();
+			expect(await pc.connect({ replace: false })).toEqual({ replaces: { habits: 1, tasks: 0, notes: 0 } });
+			for (const url of ['http://habits.example.org', '', 'https://']) expect(await pc.connect({ url }), url).toEqual({ why: 'address' });
+			expect([sent.mock.calls.length, pc.settings.state()]).toEqual([0, alone]);
+			vi.stubGlobal('fetch', reach);
+			expect(await pc.connect({ url: ' habits.example.org/ ' })).toEqual({ joined: true });
+			expect(pc.settings.state()).toEqual({ server: URL_OF, at: expect.any(Date), why: null, waiting: false });
+			expect(await pc.on(names)).toEqual(['Read']);
+		} finally {
+			await pc.on(() => pc.settings.leave());
+			pc.close();
+		}
+	});
+	it('says why it could not, and leaves all as it was', async () => {
+		const pc = await laptop();
+		const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			expect(await pc.connect({ password: 'wrong' })).toEqual({ why: 'password' });
+			vi.stubGlobal('fetch', async () => Promise.reject(new TypeError('fetch failed')));
+			expect(await pc.connect()).toEqual({ why: 'unreachable' });
+			vi.stubGlobal('fetch', async () => new Response('<html>Hello</html>'));
+			expect(await pc.connect()).toEqual({ why: 'not-ittracks' });
+			expect([await pc.on(names), pc.settings.state(), pc.key()]).toEqual([['Mine alone'], alone, null]);
+		} finally {
+			said.mockRestore();
+			pc.close();
+		}
+	});
+	it('never puts an empty server in place of what is here', async () => {
+		await onHub(() => void db.delete(habit).run());
+		const pc = await laptop();
+		const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			expect(await pc.connect()).toEqual({ why: 'empty' });
+			expect([await pc.on(names), await onHub(computers)]).toEqual([['Mine alone'], []]);
+		} finally {
+			said.mockRestore();
+			pc.close();
+		}
+	});
+	it('stops, goes on when signed in again, and starts over where the server has other data by then', async () => {
+		const pc = await laptop();
+		try {
+			await pc.connect();
+			await pc.on(() => pc.settings.leave());
+			expect([pc.settings.state(), await onHub(computers)]).toEqual([alone, []]);
+			await pc.on(() => makeHabit(pc.mine, 'Walk'));
+			// It only comes back: nothing here is replaced.
+			expect(await pc.connect({ replace: false })).toEqual({ joined: true });
+			expect(await onHub(names)).toEqual(['Read', 'Walk']);
+			await pc.on(() => pc.settings.leave());
+			await onHub(() => hub.server.stop());
+			const off = openDb(hub.cfg.dbPath);
+			await as(off, hub.cfg, () => forgetGroup(off));
+			off.sqlite.close();
+			setConnection(null);
+			setConfigForTests(hub.cfg);
+			hub.server = await startServer(hub.cfg);
+			hub.conn = connection();
+			await onHub(() => void makeHabit(me, 'Newer'));
+			expect(await pc.connect({ replace: false })).toEqual({ replaces: { habits: 2, tasks: 0, notes: 0 } });
+			expect(await pc.on(names)).toEqual(['Read', 'Walk']);
+			expect(await pc.connect()).toEqual({ joined: true });
+			expect(await pc.on(names)).toEqual(['Newer', 'Read', 'Walk']);
+			expect(await onHub(() => computers().length)).toBe(1);
+		} finally {
+			await pc.on(() => pc.settings.leave());
+			pc.close();
+		}
+	});
+	it('says so when the server took its key away', async () => {
+		const pc = await laptop();
+		const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			await pc.connect();
+			await onHub(() => hub.server.hub!.remove(hub.server.hub!.computers()[0].id));
+			await pc.on(() => makeHabit(pc.mine, 'Walk'));
+			await pc.on(() => pc.settings.now());
+			expect(pc.settings.state()).toMatchObject({ server: URL_OF, why: 'revoked', waiting: true });
+			expect(await pc.connect({ replace: false })).toEqual({ joined: true });
+			expect(pc.settings.state()).toMatchObject({ why: null, waiting: false });
+			expect(await onHub(names)).toEqual(['Read', 'Walk']);
+		} finally {
+			said.mockRestore();
+			await pc.on(() => pc.settings.leave());
 			pc.close();
 		}
 	});

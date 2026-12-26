@@ -72,7 +72,7 @@ it('goes on after an error: it is said once, and tried again at the next round, 
 	await pass(31_000);
 	expect(f.asked()).toEqual(['pull', 'pull', 'pull']);
 	expect(said).toHaveBeenCalledTimes(1);
-	expect(r.state()).toEqual({ at: null, error: 'The folder is gone', held: [] });
+	expect(r.state()).toEqual({ at: null, error: 'The folder is gone', why: 'other', waiting: true, held: [] });
 	f.error = null;
 	await r.now();
 	expect(f.asked()).toEqual(['pull', 'publish']);

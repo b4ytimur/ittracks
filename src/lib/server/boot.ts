@@ -18,6 +18,7 @@ import { startJobs } from './jobs';
 import { tellShell } from './shell-prefs';
 import { rekeyOccurrences } from './rekey';
 import { createHub, type Hub } from './sync/hub';
+import { createMember, type Member } from './sync/member';
 import { pauseRecording, startSync, type Sync } from './sync/service';
 
 export class BootError extends Error {
@@ -148,6 +149,8 @@ export interface Booted {
 	readonly sync: Sync | null;
 	/** For a server that others sync through. */
 	hub: Hub | null;
+	/** For a computer that is offered to sync. */
+	member: Member | null;
 	/** Stops the jobs, waits for a backup being written, folds the WAL back and closes the database. */
 	stop(): Promise<void>;
 }
@@ -211,6 +214,7 @@ export async function startServer(cfg: ServerConfig, now = new Date()): Promise<
 			return sync;
 		},
 		hub: cfg.syncServer ? createHub({ conn, schema, sync: () => sync, restart }) : null,
+		member: cfg.syncVia.length ? createMember({ conn, schema, migrations: cfg.migrationsDir, sync: () => sync, restart }) : null,
 		stop
 	};
 }

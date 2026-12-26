@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { heldWords, hostOf, memberWords, syncLine, whyWords } from './sync';
+
+const on = { server: 'https://habits.example.org', at: new Date(), why: null, waiting: false };
+
+describe('Settings › Sync, in words', () => {
+	it('says how it stands on a computer', () => {
+		expect(memberWords({ ...on, server: null })).toBe('Only on this computer.');
+		expect(memberWords(on)).toBe('Through habits.example.org. Up to date.');
+		expect(memberWords({ ...on, waiting: true })).toBe('Through habits.example.org. Changes wait to be sent.');
+		// Nothing went through yet since it started, so it can't know.
+		expect(memberWords({ ...on, at: null })).toBe('Through habits.example.org. Looking for changes.');
+		expect(memberWords({ ...on, why: 'revoked' })).toBe('Not syncing. habits.example.org no longer accepts this computer. Sign in again to go on.');
+	});
+	it('has a sentence for a word it doesn’t know too', () => {
+		expect(whyWords('status 502', 'x.org')).toBe('Something went wrong with x.org. Try again.');
+	});
+	it('names the computers on a server', () => {
+		const c = (name: string) => ({ id: name, name, createdAt: new Date(), lastUsedAt: null });
+		const words = (names: string[]) => syncLine({ member: null, computers: names.map(c), os: 'mac' }).words;
+		expect([words([]), words(['Mac', 'Laptop'])]).toEqual(['None yet.', 'Mac, Laptop.']);
+	});
+	it('says what is here, and which server, as typed', () => {
+		expect(heldWords({ habits: 1, tasks: 0, notes: 0 })).toBe('1 habit');
+		expect(heldWords({ habits: 12, tasks: 3, notes: 1 })).toBe('12 habits, 3 Tasks and 1 day note');
+		expect(['https://a.org/settings', ' a.org:3000 ', ''].map(hostOf)).toEqual(['a.org', 'a.org:3000', 'the server']);
+	});
+});

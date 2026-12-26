@@ -1,16 +1,16 @@
 // Simulated devices that share a folder or a server, and one time that passes for all of them.
+import { SyncError } from '#lib/sync/http-store.ts';
 import { parseName } from '#lib/sync/names.ts';
 import { TUNING, type BlobStore } from '#lib/sync/types.ts';
 import { folderSim, type Between } from './folder-sim';
 import { ACCOUNT, Crash, deviceId, NEW, OLD, openReplica, START, type CrashPoint, type Replica } from './replica';
-import { Away } from './server-sim';
 
 const DAY = 24 * 3_600_000;
 
 /** Does something that needs the others' files. Null when they were out of reach. */
 export const reach = <T>(run: Promise<T>): Promise<T | null> =>
 	run.catch((e) => {
-		if (!(e instanceof Away)) throw e;
+		if (!(e instanceof SyncError && e.why === 'unreachable')) throw e;
 		return null;
 	});
 

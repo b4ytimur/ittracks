@@ -1,0 +1,61 @@
+// Settings › Sync, in words: how it stands, and why it doesn't go on, by the engine's word for it.
+import type { Line } from './lines.ts';
+
+/** What the page is told. A computer that syncs has `member`; a server that others sync through has `computers`. */
+export interface SyncNow {
+	member: { server: string | null; /** When it last went through. */ at: Date | null; why: string | null; waiting: boolean } | null;
+	computers: { id: string; name: string; createdAt: Date; lastUsedAt: Date | null }[] | null;
+	os: 'mac' | 'windows' | 'linux';
+}
+
+/** What a computer calls itself until it is given a name. */
+export const COMPUTER_NAMES: Record<SyncNow['os'], string> = { mac: 'Mac', windows: 'Windows PC', linux: 'Linux PC' };
+
+/** "habits.example.org", of an address as typed. */
+export const hostOf = (url: string) => url.trim().replace(/^[a-z][a-z+.-]*:\/\//i, '').replace(/\/.*$/, '') || 'the server';
+
+const WHY: Record<string, (host: string) => string> = {
+	address: () => 'Use the address of your server, starting with https://. With http:// your password and data would cross the network for anyone to read.',
+	unreachable: (h) => `${h} can’t be reached. Check the address, and that both computers are online.`,
+	'not-ittracks': (h) => `${h} answers, but it isn’t an ittracks server.`,
+	'no-sync': (h) => `${h} doesn’t let other computers sync through it.`,
+	password: () => 'That username and password don’t match.',
+	wait: () => 'Too many tries. Wait a little, then try again.',
+	'no-password': (h) => `${h} has no password yet. Set one there first.`,
+	'many-accounts': (h) => `More than one person has data on ${h}, so nothing can sync with it.`,
+	empty: (h) => `There is nothing on ${h} yet. Download your data here, restore it there, then sign in again.`,
+	'no-copy': () => 'ittracks couldn’t keep a copy of what is here, so nothing was replaced. Look at Backups.',
+	none: (h) => `${h} has nothing to start from yet. Try again.`,
+	unavailable: (h) => `Not everything on ${h} could be read. Try again.`,
+	damaged: (h) => `What is on ${h} couldn’t be read. Try again.`,
+	newer: (h) => `${h} runs a newer ittracks. Update this computer first.`,
+	future: (h) => `The clock here and the one on ${h} are too far apart. Check the date and time on both.`,
+	revoked: (h) => `${h} no longer accepts this computer. Sign in again to go on.`
+};
+export const whyWords = (why: string, host: string) => (WHY[why] ?? ((h: string) => `Something went wrong with ${h}. Try again.`))(host);
+
+const list = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', '));
+
+/** How it stands on a computer, in a sentence. */
+export function memberWords({ server, at, why, waiting }: NonNullable<SyncNow['member']>): string {
+	if (!server) return 'Only on this computer.';
+	const host = hostOf(server);
+	if (why) return `Not syncing. ${whyWords(why, host)}`;
+	return `Through ${host}. ${waiting ? 'Changes wait to be sent.' : at ? 'Up to date.' : 'Looking for changes.'}`;
+}
+
+export const syncLine = ({ member, computers }: SyncNow): Line => ({
+	id: 'sync',
+	label: member ? 'Sync' : 'Computers that sync',
+	words: member ? memberWords(member) : computers!.length ? `${list(computers!.map((c) => c.name))}.` : 'None yet.',
+	says: member
+		? 'This computer and your server each keep all your data, and what you do on one is on the other a moment later. This computer works without a connection too.'
+		: 'A computer that signs in here keeps a full copy of your data and stays the same as this server, also after working without a connection. Phones use this server’s pages.',
+	also: 'sync synchronize computer device devices laptop server connect copy'
+});
+
+/** "12 habits and 3 day notes". */
+export function heldWords({ habits, tasks, notes }: { habits: number; tasks: number; notes: number }): string {
+	const all = ([[habits, 'habit'], [tasks, 'Task'], [notes, 'day note']] as const).filter(([n]) => n).map(([n, one]) => `${n} ${one}${n === 1 ? '' : 's'}`);
+	return all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
+}

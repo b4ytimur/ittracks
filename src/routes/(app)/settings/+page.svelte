@@ -31,6 +31,7 @@
 	import Reminders from '#lib/settings/Reminders.svelte';
 	import Restore from '#lib/settings/Restore.svelte';
 	import DeleteAll from '#lib/settings/DeleteAll.svelte';
+	import Sync from '#lib/settings/Sync.svelte';
 	import UpdateCheck from '#lib/settings/UpdateCheck.svelte';
 	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
 	import { hintCount, hintNow, HINTS_OFF, type HintId } from '#lib/hints.ts';
@@ -91,6 +92,7 @@
 			waiting: outbox.items.length,
 			local: data.client.auth === 'local',
 			private: { passcode: data.privacy.passcode, canPassword: data.privacy.canPassword },
+			sync: data.sync,
 			updateCheck: data.updateCheck,
 			still: isStill(data.still),
 			lessMotion,
@@ -449,6 +451,8 @@
 		<Restore local={data.client.auth === 'local'} bind:problem={() => problem.restore ?? '', (v) => (problem.restore = v)} />
 	{:else if id === 'erase'}
 		<DeleteAll bind:problem={() => problem.erase ?? '', (v) => (problem.erase = v)} />
+	{:else if id === 'sync'}
+		<Sync now={data.sync!} bind:problem={() => problem.sync ?? '', (v) => (problem.sync = v)} />
 	{:else if id === 'updates'}
 		<UpdateCheck on={data.updateCheck ?? true} bind:problem={() => problem.updates ?? '', (v) => (problem.updates = v)} />
 	{:else if id === 'journal'}

@@ -9,9 +9,6 @@ import { serveFiles } from '#lib/sync/serve.ts';
 import { writtenOnce, type Between } from './folder-sim';
 import { GROUP } from './world';
 
-/** What a device sees of a server it can't reach. */
-export class Away extends Error {}
-
 const FATES = ['lost', 'unanswered', 'twice', 'late'] as const;
 
 export function serverSim(devices: number): Between {
@@ -30,7 +27,7 @@ export function serverSim(devices: number): Between {
 		const fate = fates.shift();
 		if (fate === 'late') late.push(ask);
 		if (fate === 'twice' || fate === 'unanswered') await ask();
-		if (fate && fate !== 'twice') throw new Away('The server is away');
+		if (fate && fate !== 'twice') throw new TypeError('fetch failed');
 		return ask();
 	};
 	/** By device: whether it is the server. */

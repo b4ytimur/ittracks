@@ -96,7 +96,7 @@ export function pauseRecording(conn: Conn) {
 }
 
 /** Of a database that has left its group: it records, and nothing goes out or comes in. */
-const RESTING: Rounds = { state: () => ({ at: null, error: null, held: [] }), now: async () => {}, stop: async () => {} };
+const RESTING: Rounds = { state: () => ({ at: null, error: null, why: null, waiting: false, held: [] }), now: async () => {}, stop: async () => {} };
 
 export interface Sync extends Rounds {
 	/** The group's files as they are kept, for a server that passes them on. */

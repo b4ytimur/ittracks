@@ -1,10 +1,12 @@
 // Starting a group with what a database holds, joining one, and leaving it. `startSync` (service.ts) runs it from then on.
+import { count } from 'drizzle-orm';
 import { createCapture } from '#lib/sync/capture.ts';
 import { begin, join } from '#lib/sync/engine.ts';
-import { serverAddress, signIn, signOut, type Server, type SignIn } from '#lib/sync/http-store.ts';
+import { serverAddress, signIn, signOut, SyncError, type Server, type SignIn } from '#lib/sync/http-store.ts';
 import type { Held } from '#lib/sync/types.ts';
 import { keepBeforeRestore } from '../backups';
 import type { Conn } from '../db';
+import { dayNote, habit, task } from '../db/schema';
 import { secretsBeside } from '../secrets';
 import { keepUncounted, userToday } from '../today';
 import { putSnapshot, upgradeSnapshot } from './snapshot';
@@ -18,6 +20,13 @@ function checkFree(conn: Conn, account: string) {
 	if (memberOf(conn)) throw new Error('This database is in a group already.');
 	checkAlone(conn, account);
 }
+
+/** What is here of a person's own. What every account starts with, such as Areas, doesn't count. */
+export function holds({ db }: Conn): { habits: number; tasks: number; notes: number } {
+	const rows = (of: typeof habit | typeof task | typeof dayNote) => db.select({ n: count() }).from(of).get()!.n;
+	return { habits: rows(habit), tasks: rows(task), notes: rows(dayNote) };
+}
+export const isEmpty = (conn: Conn) => !Object.values(holds(conn)).some(Boolean);
 
 /** Starts a group with what this database holds. Returns its id, which the others join by. */
 export function createGroup(conn: Conn, config: SyncConfig, schema: number): string {
@@ -40,7 +49,9 @@ export function createGroup(conn: Conn, config: SyncConfig, schema: number): str
 export async function joinGroup(conn: Conn, config: SyncConfig, group: string, schema: number, migrations: string): Promise<'joined' | 'none' | Held['why']> {
 	checkFree(conn, config.account);
 	const parts = partsOf(conn, group, config, schema);
-	await keepBeforeRestore();
+	await keepBeforeRestore().catch((e) => {
+		throw new SyncError('no-copy', 0, e);
+	});
 	parts.capture.install();
 	const got = await join(parts, { device: newId(), group }, (bytes) => {
 		putSnapshot(conn.sqlite, parts.tables, config.account, bytes, (from) => upgradeSnapshot(from, migrations));
@@ -64,7 +75,7 @@ const giveBack = (url: string, key: string) => signOut({ url }, key).catch((e) =
 
 /**
  * Signs in at a server and joins the group it keeps, or goes on in it if this database was in it before. The server's
- * no is thrown (`Refused`). When it doesn't come to joining, nothing here has changed. `startSync` runs it from then on.
+ * no is thrown (`SyncError`). When it doesn't come to joining, nothing here has changed. `startSync` runs it from then on.
  */
 export async function joinServer(conn: Conn, account: string, { url, ...who }: Pick<Server, 'url'> & SignIn, schema: number, migrations: string): ReturnType<typeof joinGroup> {
 	const self = memberOf(conn);
@@ -72,11 +83,13 @@ export async function joinServer(conn: Conn, account: string, { url, ...who }: P
 	else checkFree(conn, account);
 	const secrets = secretsBeside(conn.sqlite.name);
 	const had = secrets.read(SERVER_KEY);
-	const { key, group } = await signIn({ url }, { ...who, device: self?.device });
+	const { key, group, empty } = await signIn({ url }, { ...who, device: self?.device });
 	const config: SyncConfig = { account, store: { kind: 'server', url, key: SERVER_KEY } };
 	let got: Awaited<ReturnType<typeof joinGroup>> | undefined;
 	try {
-		if (self && self.group !== group) throw new Error('This database is from another group.');
+		if (self && self.group !== group) throw new SyncError('other-group');
+		// Joining would put nothing in place of what is here.
+		if (!self && empty && !isEmpty(conn)) throw new SyncError('empty');
 		secrets.write(SERVER_KEY, key);
 		return (got = self ? comeBack(conn, config) : await joinGroup(conn, config, group, schema, migrations));
 	} finally {
