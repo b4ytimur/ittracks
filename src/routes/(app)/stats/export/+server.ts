@@ -40,7 +40,7 @@ function allLogs(P: Prepared): string[][] {
 				// A Choice of several parts: a row for the time of each.
 				const parts = Object.entries(splitOf(l.single)[m.id] ?? {});
 				const timed = ms.find((x) => x.type === 'duration' && !x.repeats);
-				if (parts.length > 1) for (const [id, n] of parts) rows.push([...base, l.task.name, '', `${m.name}: ${optionName(m.choices, id) ?? id}`, String(n), timed?.unit ?? 'min']);
+				if (parts.some(([, n]) => n > 0)) for (const [id, n] of parts) rows.push([...base, l.task.name, '', `${m.name}: ${optionName(m.choices, id) ?? id}`, String(n), timed?.unit ?? 'min']);
 			}
 			if (l.subsTotal) rows.push([...base, l.task.name, '', 'Steps done', `${l.subsDone} of ${l.subsTotal}`, '']);
 			if (!l.sets.length && !ms.some((m) => !m.repeats && l.single[m.id] !== undefined) && !l.subsTotal) rows.push([...base, l.task.name, '', '', '', '']);

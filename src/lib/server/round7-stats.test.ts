@@ -14,7 +14,11 @@ import { saveHabit } from './repo/habits';
 import { saveTask } from './repo/tasks';
 import { habitForm, taskForm } from '#lib/forms.ts';
 import { addDays, weekStart } from '#lib/engine/dates.ts';
-import { describeLog, pointsFor } from '#lib/stats/engine.ts';
+import { describeLog, partsUsed, pointsFor } from '#lib/stats/engine.ts';
+import { autoTitle, statCtx } from '#lib/stats/catalog.ts';
+import { catalogOf } from '#lib/stats/catalog-of.ts';
+import { checkCard } from '#lib/rules/stats.ts';
+import { compute } from './core/analysis';
 import { makeCard, type StatCardInput } from '#lib/stats/model.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
@@ -209,5 +213,24 @@ describe('a log of several parts', () => {
 		const rows = (run('values', { habits: [h.id], from: d(-3), to: d(-1) }).rows as { field: string; date: string; value: unknown; parts?: Record<string, number> }[]).filter((r) => r.field === 'What');
 		expect(rows.find((r) => r.date === d(-2))).toMatchObject({ value: 'Vocabulary', parts: { Anki: 10.5, Vocabulary: 14.5 } });
 		expect(rows.find((r) => r.date === d(-1))!.parts).toBeUndefined();
+		// In a table each part is a row of its own.
+		const { csv } = run('values', { habits: [h.id], from: d(-3), to: d(-1), format: 'csv' }) as { csv: string };
+		const lines = csv.split('\n').filter((l) => l.startsWith('log:') && l.includes(d(-2))).map((l) => l.split(',').slice(10, 14).join(','));
+		expect(lines).toEqual(['Minutes,duration,min,25', 'What,choice,,Vocabulary', 'What: Anki,part,min,10.5', 'What: Vocabulary,part,min,14.5']);
+
+		// Its minutes by part: on a card, and one part alone in Insights, where a log without it had none.
+		const mins = { what: { source: 'field', metrics: [min] }, perLog: 'value', overTime: 'sum', split: 'option' } as StatCardInput;
+		const card = makeCard({ ...mins, look: { chart: 'breakdown' } });
+		expect(checkCard(card, statCtx(card, catalogOf(P, { areas: [], identities: [] }))).filter((i) => i.severity === 'block')).toEqual([]);
+		const totals: Record<string, number> = {};
+		for (const p of pointsFor(makeCard(mins), P, ctx, { from: d(-5), to: today })) totals[p.series[0].label] = (totals[p.series[0].label] ?? 0) + p.value;
+		expect(totals).toEqual({ Anki: 30.5, Vocabulary: 49.5, Listening: 20 });
+		expect(autoTitle(makeCard({ ...mins, bucket: 'week', look: { chart: 'bars' } }), catalogOf(P, { areas: [], identities: [] }), [])).toBe('Spanish study: minutes per week by what');
+		expect(partsUsed(P, P.metrics.get(min)!).map((p) => p.name)).toEqual(['Anki', 'Vocabulary', 'Listening']);
+		const one = compute(app, P, { source: 'field', fields: [min], measure: 'value', combine: 'sum', part: 'anki', bucket: 'day', from: d(-3), to: d(-1) });
+		expect(one.series[0].values).toEqual([20, 10.5, 0]);
+		// A time no Choice shares out can't be split by one.
+		const plainTime = makeCard({ ...mins, what: { source: 'field', metrics: [what] }, perLog: 'option', overTime: 'count' });
+		expect(statCtx(plainTime, catalogOf(P, { areas: [], identities: [] })).parts).toBeNull();
 	});
 });

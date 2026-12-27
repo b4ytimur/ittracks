@@ -12,7 +12,7 @@
 	import { ex } from '#lib/turn.svelte.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import type { CardResult } from '../engine';
-	import { autoTitle, cardFields, perLogChoices, statCtx, type Catalog } from '../catalog';
+	import { autoTitle, breakdownSplit, cardFields, perLogChoices, statCtx, type Catalog } from '../catalog';
 	import { BUCKETS, CHARTS, OVER_TIME, RANGES, SHARE_MEASURES, SIZES, SOURCES, SPLITS, measureOf, newId, perLogLabel, type BoardFilter, type CustomMeasure, type StatCard } from '../model';
 	import { formulaProblem } from '../formula';
 	import { statsOp, undoOp } from '../client';
@@ -141,7 +141,7 @@
 		if (ch === 'tile' || ch === 'calendar') x.split = 'none';
 		if (ch === 'calendar' && !['auto', 'day'].includes(x.bucket)) x.bucket = 'auto';
 		if (ch === 'line' && x.bucket === 'all') x.bucket = 'auto';
-		if (ch === 'breakdown' && x.split === 'none') x.split = x.what.source === 'field' && cardFields(x, catalog)[0]?.type === 'choice' ? 'option' : 'habit';
+		if (ch === 'breakdown' && x.split === 'none') x.split = breakdownSplit(x, catalog);
 		if (ch !== 'bars') x.look.stacked = false;
 		if (ch !== 'bars' && ch !== 'line') x.compare.rolling = 0;
 		if (ch === 'tile' && x.look.size === 'full') x.look.size = 'small';
@@ -161,7 +161,7 @@
 	const splitAll = $derived(
 		SPLITS_BY_SOURCE[c.what.source].flatMap((k) =>
 			k !== 'tag'
-				? [{ value: k, label: k === 'none' ? 'Nothing: all together' : SPLITS[k as keyof typeof SPLITS] }]
+				? [{ value: k, label: k === 'none' ? 'Nothing: all together' : k === 'option' && ctx.parts ? `The parts of its time (${ctx.parts})` : SPLITS[k as keyof typeof SPLITS] }]
 				: catalog.groupings.length > 1
 					? [{ value: 'tag', label: 'Every grouping' }, ...catalog.groupings.map((g) => ({ value: `tag:${g.id}`, label: g.name }))]
 					: [{ value: 'tag', label: catalog.groupings[0]?.name ?? SPLITS.tag }]
@@ -176,7 +176,7 @@
 	// The words under each choice, in this card's own terms.
 	const fields = $derived(cardFields(c, catalog));
 	const fieldWord = $derived(c.what.name ?? (fields.length ? fields.map((f) => f.name).join(' and ') : ''));
-	const perLogLine = $derived(perLogSaid(c.perLog, { source: c.what.source, field: fieldWord, measure: measureOf(c.perLog, measures) }));
+	const perLogLine = $derived(perLogSaid(c.perLog, { source: c.what.source, field: fieldWord, measure: measureOf(c.perLog, measures), parts: c.split === 'option' ? ctx.parts : null }));
 	const overLine = $derived(overSaid(c));
 
 	// Fields grouped by Task, for the field picker, narrowed by what is typed in Find a field.

@@ -479,7 +479,13 @@ export interface ValueRow {
 	score: number | null;
 	/** A choice that picked several: each option's time, by name. `value` is the one with the most. */
 	parts?: Record<string, number>;
+	/** The unit of `parts`: the log's time field's. */
+	partsUnit?: string;
 }
+
+/** The rows of a table: each part of a log's time gets a row of its own after its Choice's ("What: Anki", 20 min). */
+export const withPartRows = (rows: ValueRow[]): ValueRow[] =>
+	rows.flatMap(({ parts, partsUnit, ...r }) => [r, ...Object.entries(parts ?? {}).map(([name, n]) => ({ ...r, field: `${r.field}: ${name}`, type: 'part', unit: partsUnit ?? null, value: n, score: null }))]);
 
 /**
  * Every logged value, one row each: the tidy "long" table. Sub-task ticks come as a
@@ -557,6 +563,10 @@ export function listValues(
 
 	const rows: ValueRow[] = [];
 	const setNo = new Map<string, number>();
+	const timeUnitOf = (taskId: string) => {
+		const time = [...metrics.values()].find((m) => m.taskId === taskId && m.type === 'duration' && !m.repeats);
+		return (time && metricUnit(time)) ?? 'min';
+	};
 	for (const e of entries) {
 		const o = occById.get(e.occurrenceId)!;
 		const h = hById.get(o.habitId)!;
@@ -610,8 +620,11 @@ export function listValues(
 				// A Choice stores its option's id: the row shows the option's name and number.
 				value: m.type === 'choice' ? (optionName(m.choices, v) ?? v) : v,
 				score: m.type === 'choice' && typeof v === 'string' ? (scoresOn(m.scores, m.earlierScores, o.date)[v] ?? null) : null,
-				...(m.type === 'choice' && Object.keys(splitOf(values)[m.id] ?? {}).length > 1
-					? { parts: Object.fromEntries(Object.entries(splitOf(values)[m.id]).map(([id, n]) => [optionName(m.choices, id) ?? id, n])) }
+				...(m.type === 'choice' && Object.values(splitOf(values)[m.id] ?? {}).some((n) => n > 0)
+					? {
+							parts: Object.fromEntries(Object.entries(splitOf(values)[m.id]).map(([id, n]) => [optionName(m.choices, id) ?? id, n])),
+							partsUnit: timeUnitOf(t.id)
+						}
 					: {})
 			});
 		}
@@ -623,7 +636,7 @@ export function listValues(
 			const s = v === null || v === undefined ? '' : String(v);
 			return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 		};
-		const csv = [cols.join(','), ...out.rows.map((r) => cols.map((c) => cell(r[c])).join(','))].join('\n');
+		const csv = [cols.join(','), ...withPartRows(out.rows).map((r) => cols.map((c) => cell(r[c])).join(','))].join('\n');
 		return { from, to, total: out.total, returned: out.returned, next: out.next, columns: cols, csv };
 	}
 	return out;

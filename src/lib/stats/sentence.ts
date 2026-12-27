@@ -1,7 +1,7 @@
 // A card as a sentence: what each of its words offers, and what moves when a word doesn't go with
 // another. The stored card gains nothing; a card this returns is always one the engine takes.
 import { checkCard } from '#lib/rules/stats.ts';
-import { cardFields, perLogChoices, statCtx, type Catalog } from './catalog';
+import { breakdownSplit, cardFields, perLogChoices, statCtx, type Catalog } from './catalog';
 import { BUCKETS, CHARTS, PER_LOG, RANGES, SHARE_MEASURES, isCustom, measureOf, rangeLabel, type Chart, type CustomMeasure, type StatCard } from './model';
 import type { CardResult } from './engine';
 import { value } from './format';
@@ -106,7 +106,7 @@ export function withChart(c: StatCard, chart: Chart, o: Offer): StatCard {
 	if (chart === 'tile' || chart === 'calendar') x.split = 'none';
 	if (chart === 'calendar' && !['auto', 'day'].includes(x.bucket)) x.bucket = 'auto';
 	if (chart === 'line' && x.bucket === 'all') x.bucket = 'auto';
-	if (chart === 'breakdown' && x.split === 'none') x.split = x.what.source === 'field' && cardFields(x, o.catalog)[0]?.type === 'choice' ? 'option' : 'habit';
+	if (chart === 'breakdown' && x.split === 'none') x.split = breakdownSplit(x, o.catalog);
 	if (chart !== 'bars') x.look.stacked = false;
 	if (chart !== 'bars' && chart !== 'line') x.compare.rolling = 0;
 	if (chart === 'tile' && x.look.size === 'full') x.look.size = 'small';

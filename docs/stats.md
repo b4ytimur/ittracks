@@ -47,7 +47,7 @@ Leaving a new card you changed without saving it posts a line in the band; its *
 | **How the logs combine** | **Sum**, **Average**, **Median**, **Lowest**, **Highest**, **Last**, **Number of logs**, **Days with a log** |
 | **Card type** | **Number**, **Bars**, **Line**, **Calendar**, **Goal progress**, **Records**, **Table**, **Streak**, **Breakdown**, **Pattern grid**, **Recent sessions**, with a line on what the chosen one draws |
 | **One bar per** (bars), **One point per** (line), **Its trend, one step per** (number), **A goal for each** (goal progress) | **Each session**, **Day**, **Week**, **Month**, **Quarter**, **Year**, **Whole range**, or **Automatic** |
-| **A bar of its own for each**, **A line of its own for each**, **One part for each**, **One row for each** | **Nothing: all together**, Habit, Task, a **grouping** of tags, Area, Variant, Level, Weekday, Part of the day, Choice option, Set number, Field |
+| **A bar of its own for each**, **A line of its own for each**, **One part for each**, **One row for each** | **Nothing: all together**, Habit, Task, a **grouping** of tags, Area, Variant, Level, Weekday, Part of the day, Choice option (or, for a time shared out in [parts](logging.md#parts), **The parts of its time**), Set number, Field |
 | **Range** | **Same as the board** (on a habit's tab, **Same as this tab**), a fixed range, or **Since a date…**, up to your today (in your time zone). Clearing the date goes back to the range the card had before. |
 | **Only some habits, tags or Areas** | Narrows the card within the board. Archived habits come after the live ones, marked *(archived)*: a card can read their history, and says it shows history only. |
 | **Compare and goals** | **Show the change from the period before**, a **Goal** line (and **Up to, for a goal range**, once there is a goal), **Use the targets from the plan as the goal**, **Running total**, and **Smooth with a rolling average** over 7 or 30 days. With a preview to read, it offers what the card reads now as the goal to start from. |
@@ -57,6 +57,7 @@ What counts, in cards about habit outcomes:
 
 - **Target met** is of the days with something logged: a day logged short counts as not met, also when it was marked missed. A missed day with nothing logged is in Consistency only. An extra marked **Stretch only** doesn't count: the Target never asks for it.
 - In a card about every habit, a group's days and a routine's days worked out from the habits inside are left out, so nothing counts twice. Pick the group or routine to read its own days.
+- Split by **the parts of its time**, a study session's hour is Anki 20 min, Listening 25 min and so on, each part with its own bar, line or share, and **Not split** for what no part had. A log from before the Choice could pick several counts all of its time for the one option it holds. The Stats tab of a habit logged in parts has this card by itself, week by week.
 - Split by weekday, a weekly or monthly target that ended short is missed on **Any day**: no weekday is to blame for it.
 
 A choice that doesn't fit the rest of the card is left out of its list, and a line under the list says why ("Lowest and Highest aren't offered. Options and filled-in fields can only be counted."). Card types that don't fit are listed under the chips with what they need; Goal progress has **Set a goal**, which opens Compare and goals at the Goal box. While something must be put right, the preview says what, and **Save card** waits. A change the server refuses says which setting and what it takes ("The number shown must be 20 or less.").
@@ -84,7 +85,7 @@ Pick a question:
 - **Before and after a date**: pick the first day after a change (a new routine, a move). It compares as many days after it as before it, up to 90 each side.
 - **Does it go with something else?** On days with more of one, does the other come out higher or lower, and how strong the link is. **Pair each day with the day after** compares a day with the next one.
 
-Then pick what it is about: a habit, done or missed (or **Every habit**), a breaking habit's slips, or a field you log (a number logged per set reads its best set; counts and times per set add up). Archived ones are last, under **Archived**, with the fields only archived habits log. **Over** picks the range: the last 30 or 90 days, 6 months or a year. Every pick is part of the address: the answer changes at once, and a saved link opens the same question.
+Then pick what it is about: a habit, done or missed (or **Every habit**), a breaking habit's slips, or a field you log (a number logged per set reads its best set; counts and times per set add up). A time shared out in parts is there part by part as well (**Minutes · Spanish study · Anki**): a log without that part had none of it, 0. Archived ones are last, under **Archived**, with the fields only archived habits log. **Over** picks the range: the last 30 or 90 days, 6 months or a year. Every pick is part of the address: the answer changes at once, and a saved link opens the same question.
 
 Each answer says what it found, how sure it can be ("Unlikely to be chance", "Could easily be chance"), what it is based on (how many days, from when to when) and what to keep in mind: too few days, gaps, that a trend says what happened and not what comes next, that before and after isn't an experiment, that a link doesn't show a cause. Only finished days with a log count: a skipped or missed day is left out, not counted as 0, and so is today (and a week or month that holds it) until it is over. For a habit you're breaking, every day since it started counts, and a day without a slip counts as 0. **The numbers behind it** holds the exact figures and the tests used: the same ones an assistant gets from the statistics tools (see [Integrations](integrations.md)).
 
@@ -111,4 +112,4 @@ Tags belong to groupings, under **Settings → Groupings**. When hard sets or vo
 
 ## Download your logs
 
-**Download every log as CSV** in the ⋯ of Stats' title line. For a full export, see [Integrations](integrations.md#export-and-import).
+**Download every log as CSV** in the ⋯ of Stats' title line. The time of each part of a log is a row of its own (**What: Anki**). For a full export, see [Integrations](integrations.md#export-and-import).
