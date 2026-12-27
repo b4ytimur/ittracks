@@ -43,7 +43,7 @@
 	import { tick, type Snippet } from 'svelte';
 	import MenuButton, { type Way } from './MenuButton.svelte';
 	import Sheet from './Sheet.svelte';
-	import Ways from './Ways.svelte';
+	import WayGroups from './WayGroups.svelte';
 	import FocusTab from '#lib/focus/FocusTab.svelte';
 	import { readTimer } from '#lib/focus/focus.svelte.ts';
 	import { nameStep, step, stepTo } from '#lib/trail.svelte.ts';
@@ -222,7 +222,7 @@
 {#if view && phone.current}
 	<Sheet {title} bind:this={sheet}>
 		{@render view()}
-		{#if moreAll.length}<div class="ways"><Ways items={moreAll} onpick={() => sheet?.close()} /></div>{/if}
+		<WayGroups items={moreAll} onpick={() => sheet?.close()} />
 	</Sheet>
 {/if}
 <!-- The passcode, on a layer over the whole page; it stays through the moment they show, to open and fade. -->

@@ -25,7 +25,8 @@
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
-	import Ways from '#lib/ui/Ways.svelte';
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import NumberField from '#lib/ui/NumberField.svelte';
 	import { endRest, startRest } from '#lib/rest.svelte.ts';
 	import { defaultStep } from '#lib/task-types.ts';
@@ -1286,7 +1287,9 @@
 		const about: Way[] = t
 			? [...(t.notes.trim() ? [{ label: howTo === key ? 'Hide how to' : 'How to', onselect: () => (howTo = howTo === key ? null : key) }] : []), { label: 'Open the Task', href: `/library/${t.id}` }]
 			: [];
-		return [...sets, ...swaps, ...about];
+		// What is done to its sets, then what is about the Task itself.
+		const task = [...swaps, ...about];
+		return [...sets, ...(task.length > 1 ? [{ label: 'This Task', heading: true }, ...task] : ['-' as const, ...task])];
 	}
 	/** Done in the sheet: it stays for the next set of this place, and goes after the last. */
 	function doneIn(i: number, set: number, keyboard: boolean) {
@@ -1766,7 +1769,7 @@
 {#snippet levelWords()}{#if data.levels && (data.levels[level] || leftOut)}<p class="meta">{[data.levels[level], leftOut ? `${leftOut} ${leftOut === 1 ? 'Task isn’t' : 'Tasks aren’t'} in the ${levelNames[level]}.` : ''].filter(Boolean).join(' · ')}</p>{/if}{/snippet}
 
 <!-- On a phone the level stands in the ⋯'s sheet: the line under the title says which it is. -->
-{#snippet levelChoice()}<Choice label="Level" value={level} options={(['minimum', 'target', 'stretch'] as const).map((value) => ({ value, label: levelNames[value] }))} onpick={pickLevel} />{@render levelWords()}{/snippet}
+{#snippet levelChoice()}<Choice label="Level" value={level} options={(['minimum', 'target', 'stretch'] as const).map((value) => ({ value, label: levelNames[value] }))} onpick={pickLevel}>{@render levelWords()}</Choice>{/snippet}
 
 {#snippet onceFields(it: Item, i: number, metrics: Metric[])}
 	{#each metrics as m (m.id)}
@@ -1983,6 +1986,7 @@
 		{:else}
 			{#if open && stage === 'run'}<RestLine />{/if}
 			{#if k >= 0}
+				<SheetPart name={cap(wordsAt(i).many)} named={false} blocks>
 				<SetMarks rows={rowsAt(i)} open={k} words={wordsAt(i)} onopen={(n) => openRow(i, n)} onadd={c ? undefined : () => addSet(i)} />
 				<SetEntry
 					name={t.name}
@@ -2005,17 +2009,18 @@
 					text={c ? (n) => c.rounds[n].map(stationText).filter(Boolean).join(' · ') : undefined}
 					body={c ? stationsHere : undefined}
 				/>
+				</SheetPart>
 				{#snippet stationsHere(n: number)}{@render stations(c!, n, wordsAt(i).one)}{/snippet}
 			{/if}
 		{/if}
 	{/if}
-	{#if t && single.length}<div class="lg-once">{@render onceFields(it, i, single)}</div>{/if}
+	{#if t && single.length}<SheetPart name={isPlace(i) ? 'Once for all of them' : 'What you did'} named={isPlace(i)} blocks><div class="lg-once">{@render onceFields(it, i, single)}</div></SheetPart>{/if}
 	{@render extraOf(it)}
 	{#if t && !isPlace(i) && stage !== 'read' && (single.length || isYesNo(it))}
 		{#if did(i) && isYesNo(it)}<button type="button" class="sheet-act" onclick={() => answerWhole(i, false)}>Take it back</button>
 		{:else}<button type="button" class="sheet-act primary" onclick={() => answerWhole(i, true)}>Done</button>{/if}
 	{/if}
-	{#if ways.length}<div class="ways"><Ways items={ways} /></div>{/if}
+	<WayGroups items={ways} />
 {/snippet}
 
 <!-- PageFrame's columns: on a wide screen the Tasks take the left column and the level and the log's end (the note,

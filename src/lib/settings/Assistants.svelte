@@ -1,6 +1,9 @@
 <script lang="ts">
 	// Connecting an AI assistant: pick the assistant, make its key here, follow its own steps, and see
 	// it connect. Each assistant is a row of data below; its steps are the only part that differs.
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import SheetPick from '#lib/ui/SheetPick.svelte';
+	import { readPhone } from '#lib/wide.ts';
 	import { onDestroy } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { deserialize } from '$app/forms';
@@ -25,6 +28,7 @@
 		/** The keys there are, newest first: an assistant's own key, made here before, says whether it was used. */
 		keys?: { id: string; name: string; lastUsedAt: Date | string | null }[];
 	} = $props();
+	const phone = readPhone();
 
 	type Client = 'desktop' | 'code' | 'other' | 'remote';
 	/** label: its chip. name: in a sentence. keyName: what its key is called under Keys. */
@@ -115,10 +119,12 @@
 </script>
 
 <div class="l-stack" style="--gap: var(--space-inline)">
-	<div class="chips" role="radiogroup" aria-label="Your assistant">
+	{#if phone.current}<SheetPart name="Your assistant"><SheetPick label="Your assistant" bind:value={client} options={CLIENTS.map((c) => ({ value: c.id, label: c.label }))} /></SheetPart>
+	{:else}<div class="chips" role="radiogroup" aria-label="Your assistant">
 		{#each CLIENTS as c (c.id)}<label class="toggle"><input type="radio" class="vh" name="assistant" value={c.id} bind:group={client} /><span data-reserve={c.label}>{c.label}</span></label>{/each}
-	</div>
+	</div>{/if}
 
+	<SheetPart name={client === 'remote' ? 'Not yet' : 'What to do'} blocks>
 	{#if client === 'remote'}
 		<p class="meta">ChatGPT, and Claude on the web and on phones, connect from their companies' servers, not from your computer. They can only reach ittracks at a public HTTPS address with sign-in, which it doesn't offer yet. Use Claude Desktop, Claude Code or another assistant on your computer.</p>
 	{:else}
@@ -177,6 +183,7 @@
 			</details>
 		{/if}
 	{/if}
+	</SheetPart>
 	<p class="meta">What the assistant reads is sent to its provider, so pick what the key may do with that in mind.</p>
 </div>
 

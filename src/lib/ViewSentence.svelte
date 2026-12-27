@@ -17,6 +17,7 @@
 	import { tick, untrack } from 'svelte';
 	import MenuButton, { type Way } from './ui/MenuButton.svelte';
 	import InlineText from './ui/InlineText.svelte';
+	import SheetPart from './ui/SheetPart.svelte';
 	import {
 		DEFAULT_VIEW,
 		PAGE_LABEL,
@@ -415,6 +416,8 @@
 <!-- Esc in what stands under the sentence closes it, with nothing changed. -->
 <svelte:window onkeydown={(e) => panel && e.key === 'Escape' && root?.querySelector('.panel')?.contains(e.target as Node) && (e.preventDefault(), closePanel())} />
 
+<!-- On a phone it stands in the ⋯'s sheet, a question of its own there. -->
+<SheetPart name="What {PAGE_LABEL[page]} shows">
 <div class="view-sentence" bind:this={root}>
 	<div class="sentence">
 		{#if naming}
@@ -474,6 +477,7 @@
 		</div>
 	{/if}
 </div>
+</SheetPart>
 
 <style>
 	/* Words on the ground, over the floats' shadows (EL.3). At z 1 the sentence is a stacking context, so while a word's
@@ -485,6 +489,10 @@
 	}
 	.view-sentence:has(:global(.word-button[aria-expanded='true'])) {
 		z-index: var(--z-heading);
+	}
+	/* In a sheet its frame has the room round it. */
+	:global(.sheet) .view-sentence {
+		margin-block: 0;
 	}
 	/* Every part on one baseline: a part that ends in a comma takes the comma's taller line box, so lining parts up by
 	   their tops left a word with nothing after it ("by Area" before "in my order") 4px high. */

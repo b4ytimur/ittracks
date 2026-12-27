@@ -237,7 +237,7 @@
 </div>
 
 {#if how}
-	<details class="disclosure {phone.current ? 'ob-fold' : 'how'}">
+	<details class="disclosure {phone.current ? 'card ob-fold' : 'how'}">
 		<summary class:meta={!phone.current}><span class="chev" aria-hidden="true">›</span>How it works</summary>
 		<div class="l-stack">
 			{#if more}<Markdown text={more} />{/if}
@@ -292,7 +292,7 @@
 	{/if}
 {/snippet}
 {#if phone.current}
-	<details class="disclosure ob-fold">
+	<details class="disclosure card ob-fold">
 		<summary><span class="chev" aria-hidden="true">›</span>What it adds</summary>
 		<div class="ob-sec">{@render adds()}</div>
 	</details>

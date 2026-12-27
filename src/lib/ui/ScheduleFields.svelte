@@ -154,7 +154,7 @@
 		{#if phone.current}
 			<SheetPart name="Counted from" control>
 				<input class="w-text" type="date" bind:value={() => ('start' in value ? value.start : start), (v) => 'start' in value && (value.start = v)} />
-				{#snippet after()}{#if 'start' in value && value.start === start}<p class="part-note meta">The day it started.</p>{/if}{/snippet}
+				{#snippet after()}{#if 'start' in value && value.start === start}<p class="sp-note meta">The day it started.</p>{/if}{/snippet}
 			</SheetPart>
 		{:else if ownDay || value.start !== start}
 			<label>{words} <input class="w-text" type="date" bind:value={value.start} /></label>

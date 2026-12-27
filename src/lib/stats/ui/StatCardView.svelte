@@ -10,7 +10,8 @@
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
-	import Ways from '#lib/ui/Ways.svelte';
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import Chart from './Chart.svelte';
 	import DataTable from './DataTable.svelte';
 	import Sentence from './Sentence.svelte';
@@ -118,7 +119,7 @@
 		// A sheet leaves how it is drawn and how wide it is to All settings.
 		...(onchart && charts.length > 1 && !quiet ? ['-' as const, ...charts.map((c) => ({ label: CHARTS[c], checked: c === card.look.chart, onselect: () => onchart(c) }))] : []),
 		...(onsize && !quiet ? ['-' as const, ...(Object.entries(SIZES) as [Size, string][]).map(([k, label]) => ({ label, checked: k === card.look.size, onselect: () => onsize(k) }))] : []),
-		...(onedit || onremove ? ['-' as const] : []),
+		...(onedit || onremove ? [quiet ? { label: 'This card', heading: true } : ('-' as const)] : []),
 		...(onrename ? [{ label: 'Rename', onselect: rename }] : []),
 		...(onedit ? [{ label: 'All settings…', onselect: onedit }] : []),
 		...(onaddafter ? [{ label: 'Add a card after this', onselect: onaddafter }] : []),
@@ -188,8 +189,8 @@
 </article>
 {#if quiet}
 	<Sheet {title} line={comesTo} bind:this={sheet}>
-		{#if offer && onpick}<Sentence {card} {offer} named={!!card.title} rangeWords={lowerFirst(rangeLabel(boardRange))} {onpick} />{/if}
-		{#if items.length}<div class="ways"><Ways {items} onpick={() => sheet?.close()} /></div>{/if}
+		{#if offer && onpick}<SheetPart name="What it shows"><Sentence {card} {offer} named={!!card.title} rangeWords={lowerFirst(rangeLabel(boardRange))} {onpick} /></SheetPart>{/if}
+		<WayGroups {items} onpick={() => sheet?.close()} />
 	</Sheet>
 {/if}
 

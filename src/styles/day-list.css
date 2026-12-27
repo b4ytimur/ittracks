@@ -8,7 +8,7 @@
                  <p class="meta-line">20 min · 07:30</p></div>
                <div class="verb"><button class="log-circle log-act" aria-label="Done: Spanish"><span class="log-disc" aria-hidden="true">…</span></button></div>
              </div></li> … </ul></div>
-           <div class="card fold-lines"><section class="fold-part"><h2><button class="fold-line" aria-expanded="false">
+           <div class="fold-lines"><section class="card fold-part [open]"><h2><button class="fold-line" aria-expanded="false">
              <span class="chev" aria-hidden="true">›</span><span class="fold-name">To-dos</span><span class="meta num">2</span></button></h2>
              [<div class="fold-body">a .day-list, or what the list is</div>]</section> … </div> */
 
@@ -77,10 +77,24 @@ button.log-circle::before, a.log-circle::before { content: none; }
 	.elist > li.just-done .log-disc > .mark { animation: row-pop var(--duration-pop) var(--ease-settle); }
 }
 
-/* ---------- The folded lists: one card, a line each ---------- */
-.card.fold-lines { --elev: var(--shadow-float-low); padding: 0; }
-.fold-part + .fold-part, .fold-lines > .elist > li:not(:first-child, .dragging) > .fold-part, .fold-lines > .fold-part + .elist > li:not(.dragging) > .fold-part { border-block-start: 1px solid var(--line); }
+/* ---------- The folded lists: one card, a line each; an open one a card of its own ---------- */
+/* Every line is a card. Two folded ones that follow each other join: one hairline, no corners and no shadow between them.
+   An open one stands clear of the lines before and after it, so what it holds is never taken for the next line's. */
 .fold-lines > .elist { --gap: 0px; margin-block: 0; }
+.fold-lines .card.fold-part { display: block; padding: 0; margin-block-start: calc(3 * var(--pitch)); --elev: var(--shadow-float-low); }
+.fold-lines > .card.fold-part:first-child, .fold-lines > .elist:first-child > li:first-child > .card.fold-part { margin-block-start: 0; }
+.fold-lines > .fold-part:not(.open) + .card.fold-part:not(.open),
+.fold-lines > .fold-part:not(.open) + .elist > li:first-child:not(.dragging) > .card.fold-part:not(.open),
+.fold-lines > .elist > li:not(.dragging, :has(> .open)) + li:not(.dragging) > .card.fold-part:not(.open) {
+	margin-block-start: 0; border-start-start-radius: 0; border-start-end-radius: 0;
+}
+/* Its shadow stays off the line before it. Not while the lines can be moved: a grip's menu reaches out of its line. */
+.fold-lines:not(:has(.gripped)) > .fold-part:not(.open) + .card.fold-part:not(.open),
+.fold-lines:not(:has(.gripped)) > .fold-part:not(.open) + .elist > li:first-child > .card.fold-part:not(.open),
+.fold-lines:not(:has(.gripped)) > .elist > li:not(:has(> .open)) + li > .card.fold-part:not(.open) { clip-path: inset(0 calc(-1 * var(--space-section)) calc(-1 * var(--space-section))); }
+.fold-lines > .card.fold-part:not(.open):has(+ .fold-part:not(.open)),
+.fold-lines > .card.fold-part:not(.open):has(+ .elist > li:first-child:not(.dragging) > .fold-part:not(.open)),
+.fold-lines > .elist > li:not(.dragging):has(+ li:not(.dragging) > .fold-part:not(.open)) > .card.fold-part:not(.open) { border-block-end-width: 0; border-end-start-radius: 0; border-end-end-radius: 0; }
 .fold-part > h2 { margin: 0; font: inherit; }
 button.fold-line {
 	display: flex; align-items: center; justify-content: flex-start; gap: var(--space-inline); inline-size: 100%; min-block-size: calc(13 * var(--pitch)); padding: 0 var(--space-group);
@@ -96,10 +110,13 @@ button.fold-line {
 /* Its grip, while the lines can be moved: before the ›, in the card's own inset. */
 .fold-part > .gripped { display: flex; align-items: center; padding-inline-start: var(--space-inline); }
 .gripped > .fold-line { min-inline-size: 0; padding-inline-start: var(--space-inline); }
-.fold-body { border-block-start: 1px solid var(--line); }
+/* Open, its name is the heavy line over what is in it. */
+.fold-line[aria-expanded='true'] > .fold-name { font-weight: 600; }
 /* In it a list is only its rows: the card is the lines'. */
 .fold-body .day-list.card, .fold-body .day-list { border: 0; border-radius: 0; background: none; --elev: 0 0 transparent; }
-/* A line can hold lines of its own (History's days): one step in, and what closes it at its foot. */
+/* A line can hold lines of its own (History's days): rows of its card, one step in, and what closes it at its foot. */
+.fold-lines .fold-body > .card.fold-part { margin: 0; border-width: 1px 0 0; border-radius: 0; background: none; --elev: 0 0 transparent; }
+.fold-body > .fold-part > h2 > .fold-line[aria-expanded='true'] > .fold-name { font-weight: 400; }
 .fold-body > .fold-part > h2 > .fold-line { padding-inline-start: calc(var(--space-group) + var(--space-indent)); }
 /* A picture in it (History's 12 months) is the line's, not a card in a card. */
 .fold-body > .year > .year-card { padding: var(--space-inline) var(--space-group) var(--space-group); border: 0; background: none; box-shadow: none; }

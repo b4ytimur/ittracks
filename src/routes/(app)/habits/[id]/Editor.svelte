@@ -47,7 +47,7 @@
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
-	import Ways from '#lib/ui/Ways.svelte';
+	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import FoldLine from '#lib/ui/FoldLine.svelte';
 	import { readPhone } from '#lib/wide.ts';
 	import RecordTabs from '#lib/detail/RecordTabs.svelte';
@@ -2158,7 +2158,7 @@
 		<SheetPart name="Reminder" named={false}>
 			{@render remindMe()}
 			{@render ownTime()}
-			<p class="part-note meta">Without a time it follows When and where.</p>
+			<p class="sp-note meta">Without a time it follows When and where.</p>
 		</SheetPart>
 		<SheetPart name="What it says" control>{@render says()}</SheetPart>
 		<SheetPart name="Buttons on it" note="Done is always there.">{@render offers()}</SheetPart>
@@ -2872,7 +2872,7 @@
 		<a class="button" href="/habits/{data.id}/stats">Stats</a>
 	</nav>
 	{@render raiseAsk()}
-	<div class="card fold-lines">
+	<div class="fold-lines">
 		{@render part('when')}
 		<EditableList items={sections} key={(x) => x} label={sectionTitle} layout="bare" class="parts" ariaLabel="Parts of this habit, in this order {everyOne}" onmove={arranging && sections.length > 1 ? (m, order) => (void moveSection(m.key as Section, order as Section[]), true) : undefined}>
 			{#snippet row(x, ctx)}{@render part(x, ctx.grip)}{/snippet}
@@ -2883,7 +2883,7 @@
 
 	{@render lineOn('name')}
 	<Sheet bind:this={adding} title="Add a line">
-		<div class="ways ways-told"><Ways items={addWays} onpick={() => adding?.close()} /></div>
+		<WayGroups told items={addWays} onpick={() => adding?.close()} />
 		{@render everyNew()}
 	</Sheet>
 	{#if build}<Sheet bind:this={pausing} title="Pause {h.name}"><div class="stack" id="pause">{@render pausePart()}</div></Sheet>{/if}

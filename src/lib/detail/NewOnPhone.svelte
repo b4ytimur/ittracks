@@ -4,6 +4,7 @@
 	// no box and no Gallery: what those start stands on its own.
 	import Box from '#lib/say/Box.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
+	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import Ways, { type Way } from '#lib/ui/Ways.svelte';
 
 	let {
@@ -38,10 +39,10 @@
 {#if !text.trim()}<nav class="card ways ways-told" aria-label="Other ways to start"><Ways items={ways} /></nav>{/if}
 
 <Sheet title="Copy one of my habits" bind:this={copying}>
-	<div class="ways"><Ways items={copies.map((x) => ({ label: x.name, href: `?from=${x.id}${inside ? `&parent=${inside.id}` : ''}` }))} onpick={() => copying?.close()} /></div>
+	<WayGroups items={copies.map((x) => ({ label: x.name, href: `?from=${x.id}${inside ? `&parent=${inside.id}` : ''}` }))} onpick={() => copying?.close()} />
 </Sheet>
 {#if !inside?.routine}
 	<Sheet title="A group or routine" bind:this={holding}>
-		<div class="ways ways-told"><Ways items={[{ label: 'A group', value: 'Done when enough of the habits inside are', href: `?make=group${carried}` }, routine]} onpick={() => holding?.close()} /></div>
+		<WayGroups told items={[{ label: 'A group', value: 'Done when enough of the habits inside are', href: `?make=group${carried}` }, routine]} onpick={() => holding?.close()} />
 	</Sheet>
 {/if}

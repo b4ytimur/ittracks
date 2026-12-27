@@ -160,7 +160,7 @@
 		{:else if q.trim() || data.pack}
 			{@render rows(groups.flatMap((g) => g.items), 'Habits')}
 		{:else}
-			<div class="card fold-lines">
+			<div class="fold-lines">
 				{#each groups as g (g.title)}
 					<FoldLine title={g.title} count={g.items.length} open={open === g.title} onfold={() => (open = open === g.title ? '' : g.title)}>{@render rows(g.items, g.title)}</FoldLine>
 				{/each}
@@ -226,7 +226,7 @@
 {/snippet}
 <!-- A phone's filters, in the ⋯: each says what it lets through, and opens what else it can. -->
 {#snippet filters()}
-	<div class="ways ways-said">
+	<div class="card ways ways-said">
 		<MenuButton label="Days a week: {words(DAYS, days)}" menuLabel="Days a week" items={DAYS.map((o) => ({ label: o.label, checked: o.value === days, onselect: () => (days = o.value) }))}>
 			{#snippet trigger()}<span class="menu-label">Days a week</span><span class="menu-note">{words(DAYS, days)}</span>{/snippet}
 		</MenuButton>

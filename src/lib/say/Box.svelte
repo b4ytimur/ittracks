@@ -15,6 +15,7 @@
 	import InlineText from '#lib/ui/InlineText.svelte';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
+	import SheetPart from '#lib/ui/SheetPart.svelte';
 	import { units } from '#lib/units-here.ts';
 	import { readPhone } from '#lib/wide.ts';
 	import { saidParts, type SaidHere, type SaidPart } from './choices';
@@ -120,7 +121,7 @@
 <!-- Beside the form: Enter in the name closes the sheet, and starts nothing. -->
 {#if read && phone.current}
 	<Sheet title="Name" bind:this={naming}>
-		<input bind:value={draft} aria-label="Name" maxlength="120" autocomplete="off" enterkeyhint="done" oninput={() => change({ name: draft.trim() || said?.name })} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), naming?.close())} />
+		<SheetPart name="Name" named={false}><input bind:value={draft} aria-label="Name" maxlength="120" autocomplete="off" enterkeyhint="done" oninput={() => change({ name: draft.trim() || said?.name })} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), naming?.close())} /></SheetPart>
 		<button type="button" class="sheet-act" onclick={() => naming?.close()}>Done</button>
 	</Sheet>
 {/if}

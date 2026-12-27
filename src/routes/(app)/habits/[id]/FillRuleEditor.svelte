@@ -62,7 +62,7 @@
 {#snippet lines(name: string, map: Record<string, number>, levels: (tag: string) => { id: number; name: string }[], first: (tag: string) => number)}
 	<SheetPart {name}>
 		{#each Object.entries(map) as [t, lvl] (t)}
-			<div class="part-line">
+			<div class="sp-line">
 				<label>{t} <select value={lvl} onchange={(e) => (map[t] = Number(e.currentTarget.value))}>{#each levels(t) as l (l.id)}<option value={l.id}>{l.name}</option>{/each}</select></label>
 				{@render away(t, () => remove(map, t))}
 			</div>
@@ -74,7 +74,7 @@
 	<button type="button" class="icon-button" aria-label="Remove {t}" {onclick}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
 {/snippet}
 {#snippet another(name: string, had: string[], onadd: (tag: string) => void)}
-	<label class="part-add"
+	<label class="sp-add"
 		><select
 			aria-label="{name}: add a tag"
 			value=""
@@ -106,7 +106,7 @@
 			{@render lines('Must have', rule.must, (t) => levelsOf(t).map((l, i, all) => ({ id: l.id, name: i === all.length - 1 ? l.name : `at least ${l.name}` })), middle)}
 			{@render lines('Must not have', rule.mustNot, (t) => [{ id: 0, name: 'not at all' }, ...levelsOf(t).slice(0, -1).map((l) => ({ id: l.id, name: `at most ${l.name}` }))], () => 0)}
 			<SheetPart name="Prefer">
-				{#each rule.prefer as t, i (t)}<div class="part-line"><span>{t}</span>{@render away(t, () => rule.prefer.splice(i, 1))}</div>{/each}
+				{#each rule.prefer as t, i (t)}<div class="sp-line"><span>{t}</span>{@render away(t, () => rule.prefer.splice(i, 1))}</div>{/each}
 				{@render another('Prefer', rule.prefer, (t) => rule.prefer.push(t))}
 			</SheetPart>
 		{:else}

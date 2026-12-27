@@ -20,24 +20,24 @@
 	.ob-add > button { inline-size: 100%; min-block-size: calc(12 * var(--pitch)); }
 	.ob-add > button.primary { min-block-size: var(--target-act); font-weight: 600; }
 }
-/* A template's questions on a phone: a row each, its name the quiet part and its answer at the end. A value is written in
-   place; one with choices is a button (.ob-row) that opens them under it (.ob-choices). In a sheet the rows are the
-   sheet's own, not a card in it. */
-.card.ob-rows { margin-block: 0 var(--space-group); padding: 0; gap: 0; }
+/* A template's questions on a phone: a card of them, a row each, its name and its answer in grey at the end. A value is
+   written in place; one with choices is a button (.ob-row) that opens them under it (.ob-choices). What it adds and how it
+   works fold, each in a card of its own. */
+.card.ob-rows { margin-block: 0; padding: 0; gap: 0; --elev: var(--shadow-float-low); }
 .ob-rows > .ob-said { padding: var(--space-inline) var(--space-group); }
 .ob-rows > .field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-group); margin: 0; padding: 0 var(--space-group); border-block-start: 1px solid var(--line); }
-.ob-rows > .field > .label, .ob-row > .label { flex: 0 1 auto; max-inline-size: 70%; margin: 0; color: var(--ink-muted); font-size: var(--font-size-body); font-weight: 400; line-height: 1.5rem; }
-.ob-rows > .field > input:not([type='hidden']) { flex: 1; inline-size: auto; min-inline-size: calc(18 * var(--pitch)); min-block-size: calc(13 * var(--pitch)); margin: 0; padding: 0; border: 0; background: none; text-align: end; font-weight: 600; }
+.ob-rows > .field:first-child { border-block-start: 0; }
+.ob-rows > .field > .label, .ob-row > .label { flex: 0 1 auto; max-inline-size: 70%; margin: 0; color: var(--ink); font-size: var(--font-size-body); font-weight: 400; line-height: 1.5rem; }
+.ob-rows > .field > input:not([type='hidden']) { flex: 1; inline-size: auto; min-inline-size: calc(18 * var(--pitch)); min-block-size: calc(13 * var(--pitch)); margin: 0; padding: 0; border: 0; background: none; color: var(--ink-muted); text-align: end; }
 .ob-rows > .field > .meta { flex-basis: 100%; padding-block-end: var(--space-inline); }
 button.ob-row { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: flex-start; gap: 0 var(--space-group); min-block-size: calc(13 * var(--pitch)); padding: var(--space-tight) 0; border: 0; border-radius: 0; background: none; color: var(--ink); text-align: start; }
-.ob-now { min-inline-size: 0; margin-inline-start: auto; font-weight: 600; text-align: end; overflow-wrap: break-word; } /* on a line of its own where both don't fit */
+.ob-now { min-inline-size: 0; margin-inline-start: auto; color: var(--ink-muted); text-align: end; overflow-wrap: break-word; } /* on a line of its own where both don't fit */
 .ob-choices { flex-basis: 100%; display: grid; gap: var(--space-inline); padding-block-end: var(--space-group); }
 .ob-choices[hidden] { display: none; }
 .ob-choices input { min-block-size: var(--target-touch); }
-.sheet-body .ob-rows { border: 0; border-radius: 0; background: none; --elev: 0 0 transparent; }
-.sheet-body .ob-rows > * { padding-inline: 0; }
-.ob-fold > summary { min-block-size: calc(13 * var(--pitch)); border-block-start: 1px solid var(--line); border-radius: 0; }
+.card.ob-fold { margin-block-start: calc(3 * var(--pitch)); padding: 0 var(--space-group); --elev: var(--shadow-float-low); }
+.ob-fold > summary { min-block-size: calc(13 * var(--pitch)); }
+.ob-fold[open] { padding-block-end: var(--space-group); }
 .ob-fold > .ob-sec { margin-block-start: 0; }
-.ob-fold:last-of-type { border-block-end: 1px solid var(--line); }
 .ob-auth { max-inline-size: 24rem; margin-inline: auto; display: grid; gap: var(--space-group); padding-block: var(--space-section); }
 .ob-auth .card { padding: var(--space-group); display: grid; gap: var(--space-group); }

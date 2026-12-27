@@ -30,7 +30,7 @@
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import FoldLine from '#lib/ui/FoldLine.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
-	import Ways from '#lib/ui/Ways.svelte';
+	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import { readPhone } from '#lib/wide.ts';
 	import { focusOn, rowOf } from '#lib/ui/focus.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
@@ -864,7 +864,7 @@
 	{#if phone.current && t.tags.length}
 		<SheetPart name="Its tags">
 			{#each t.tags as g, i (g.name)}
-				<div class="part-line">
+				<div class="sp-line">
 					<label for="tag-level-{i}"><span>{g.name}{#if groupings.length > 1}<span class="meta muted"> · {groups().of(g.name).name}</span>{/if}</span>
 						<select id="tag-level-{i}" bind:value={g.level} aria-label="Level for {g.name}">{#each levelsOf(g.name, g.level) as l (l.id)}<option value={l.id}>{l.name}</option>{/each}</select></label
 					>
@@ -960,7 +960,7 @@
 		onmove={(_, order) => (t.metrics = order.map((k) => t.metrics.find((m) => m.id === k)!))}
 	>
 		{#snippet row(m, ctx)}
-			<div class="field-row" class:card={phone.current} class:part={phone.current}>
+			<div class="field-row" class:card={phone.current} class:sheet-part={phone.current}>
 				<div class="field-head">
 					<span class="slot">{@render ctx.grip?.()}</span>
 					<strong class="grow">{m.name || 'New field'}</strong>
@@ -1179,7 +1179,7 @@
 				>
 				{#if m.required}<p class="muted meta" style="margin: 0">{quickBlock({ ...m, quick: false })?.reason}.</p>{/if}
 			</details>
-			{#if phone.current}<div class="ways part-end"><button type="button" onclick={() => (t.metrics = t.metrics.filter((x) => x !== m))}>{isLogged(m.id) ? 'Archive' : 'Remove'} {m.name || 'the new field'}</button></div>{/if}
+			{#if phone.current}<div class="ways sp-end"><button type="button" onclick={() => (t.metrics = t.metrics.filter((x) => x !== m))}>{isLogged(m.id) ? 'Archive' : 'Remove'} {m.name || 'the new field'}</button></div>{/if}
 					</div>
 				{/if}
 				{#if unitEdit(m) && !openFields[m.id]}<p class="meta field-words">Its unit changes: open it to say what happens to what is logged.</p>{/if}
@@ -1190,7 +1190,7 @@
 	<div class="row">
 		<button type="button" onclick={() => addMetric()}>+ Field</button>
 		{#if phone.current && fieldSources.length}
-			<label class="part-add"><select aria-label="Copy fields from another Task" value="" onchange={(e) => { void copyFields(e.currentTarget.value); e.currentTarget.value = ''; }}>
+			<label class="sp-add"><select aria-label="Copy fields from another Task" value="" onchange={(e) => { void copyFields(e.currentTarget.value); e.currentTarget.value = ''; }}>
 				<option value="">Copy the fields of…</option>
 				{#each fieldSources as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
 			</select></label>
@@ -1225,7 +1225,7 @@
 		onmove={(_, order) => (t.parts = order.map((k) => t.parts.find((p) => p.id === k)!))}
 	>
 		{#snippet row(p, ctx)}
-			<div class="field-row" class:card={phone.current} class:part={phone.current}>
+			<div class="field-row" class:card={phone.current} class:sheet-part={phone.current}>
 				<div class="field-head">
 					<span class="slot">{@render ctx.grip?.()}</span>
 				{#if p.kind === 'step'}
@@ -1276,7 +1276,7 @@
 	<div class="row">
 		<button type="button" onclick={addStep}>Add a step</button>
 		{#if phone.current}
-			<label class="part-add"><select aria-label="A Task from your Library" value="" onchange={(e) => { const id = e.currentTarget.value; e.currentTarget.value = ''; if (id === 'new') addPart = id; else addLibraryPart(id); }}>
+			<label class="sp-add"><select aria-label="A Task from your Library" value="" onchange={(e) => { const id = e.currentTarget.value; e.currentTarget.value = ''; if (id === 'new') addPart = id; else addLibraryPart(id); }}>
 				<option value="">Add a Task from your Library…</option>
 				{#each library as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
 				<option value="new">+ A new Task…</option>
@@ -1407,7 +1407,7 @@
 {#if byHand}
 	<ByHand bind:name={t.name} placeholder={exList('task', 2)} ask="What do you write down each time?" options={logWays} value={logs} onpick={pickLogs} under={logs === NOTHING ? undefined : holding} act="Make this Task" doing="Making…" make={makeByHand} />
 	<Sheet title="Copy the fields of" bind:this={copying}>
-		<div class="ways"><Ways items={fieldSources.map((l) => ({ label: l.name, onselect: () => void copyWhole(l.id) }))} onpick={() => copying?.close()} /></div>
+		<WayGroups items={fieldSources.map((l) => ({ label: l.name, onselect: () => void copyWhole(l.id) }))} onpick={() => copying?.close()} />
 	</Sheet>
 {:else if data.isNew}
 	<form method="POST" action="?/save" class="stack" {@attach keepEnter} use:enhance={() => saved}>
@@ -1451,7 +1451,7 @@
 {#snippet phonePage()}
 	{#if problems.name && !opened.name}<p class="error meta" role="alert">{problems.name}</p>{/if}
 	{#if goes}<TaskGoes {...goes} />{/if}
-	<div class="card fold-lines">
+	<div class="fold-lines">
 		{#each parts as p (p)}
 			<FoldLine title={partTitles[p]} line={brief(p)} open={!!opened[partKey(p)]} onfold={() => (opened[partKey(p)] = !opened[partKey(p)])}>
 				{#if p === 'times'}
@@ -1482,7 +1482,7 @@
 	{@render checks()}
 
 	{@render line('name', namePart)}
-	<Sheet bind:this={adding} title="Add a line"><div class="ways ways-told"><Ways items={addWays} onpick={() => adding?.close()} /></div></Sheet>
+	<Sheet bind:this={adding} title="Add a line"><WayGroups told items={addWays} onpick={() => adding?.close()} /></Sheet>
 	{#if t.metrics.length}<Sheet bind:this={typing} title="Save these fields as a Task type"><SheetPart name="Save as a type" named={false}>{@render typeSave()}</SheetPart></Sheet>{/if}
 {/snippet}
 
@@ -1642,22 +1642,22 @@
 		padding-block: var(--space-inline);
 	}
 	/* In a sheet a field is a frame: what it holds starts where the frame does, its parts a line across it apart. */
-	:global(.part) > .field-words {
+	:global(.sheet-part) > .field-words {
 		margin-inline-start: calc(var(--handle-slot) + var(--space-inline));
 	}
-	:global(.part) > .field-body {
+	:global(.sheet-part) > .field-body {
 		margin-inline-start: 0;
 		padding-block: 0;
 	}
-	:global(.part) .field-head {
+	:global(.sheet-part) .field-head {
 		min-block-size: var(--target-touch);
 	}
-	:global(.part) .log-settings {
+	:global(.sheet-part) .log-settings {
 		margin: 0 calc(-1 * var(--space-group));
 		padding: 0 var(--space-group);
 		border-block-start: 1px solid var(--line);
 	}
-	:global(.part) .log-settings > summary {
+	:global(.sheet-part) .log-settings > summary {
 		display: flex;
 		gap: var(--space-inline);
 		min-block-size: var(--target-act);
@@ -1666,12 +1666,12 @@
 		font-size: var(--font-size-body);
 		list-style: none;
 	}
-	:global(.part) .log-settings > summary .muted {
+	:global(.sheet-part) .log-settings > summary .muted {
 		display: block;
 		font-size: var(--font-size-meta);
 		line-height: 1.25rem;
 	}
-	:global(.part) .log-settings > summary strong {
+	:global(.sheet-part) .log-settings > summary strong {
 		font-weight: 600;
 	}
 	.score {

@@ -1,6 +1,9 @@
 <script lang="ts">
 	// Backups: how often, where and how many automatic copies, each saved as it is left, with Undo;
 	// then every copy in the folder, its ⋯ downloading it or (in the desktop app) putting it back.
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import SheetPick from '#lib/ui/SheetPick.svelte';
+	import { readPhone } from '#lib/wide.ts';
 	import { refreshAll } from '$app/navigation';
 	import { BACKUP_EVERY, copyWords, KEEP_MAX, KEEP_MIN, localDay, nextBackup, type BackupPlan, type BackupState, type Copy } from '#lib/backups.ts';
 	import { runAction, showToast } from '#lib/toast.svelte.ts';
@@ -32,6 +35,7 @@
 		also?: string | null;
 		problem?: string;
 	} = $props();
+	const phone = readPhone();
 
 	type Change = { was: Partial<BackupPlan>; now: Partial<BackupPlan> };
 	const send = (set: Partial<BackupPlan>, was: Partial<BackupPlan>) => runAction<Change>('/settings?/backupPlan', { set: JSON.stringify(set), was: JSON.stringify(was) });
@@ -93,16 +97,23 @@
 		problem = r.ok ? '' : (r.error ?? 'The folder could not be shown.');
 	}
 	const showLabel = $derived(shell === 'mac' ? 'Show in Finder' : shell === 'windows' ? 'Show in Explorer' : 'Show the folder');
+	const every = (c: (typeof BACKUP_EVERY)[number]) => void change({ every: c.hours }, c.hours ? `Backups: ${c.label.toLowerCase()}.` : 'Automatic backups are off. The copies made so far stay.');
 </script>
 
+<SheetPart name="How often">
+{#if phone.current}<SheetPick label="How often" value={plan.every} options={BACKUP_EVERY.map((c) => ({ value: c.hours, label: c.label }))} onpick={(h) => every(BACKUP_EVERY.find((c) => c.hours === h)!)} />
+{:else}
 <div class="field">
 	<span class="label" id="bk-every">How often</span>
 	<div class="chips" role="radiogroup" aria-labelledby="bk-every">
 		{#each BACKUP_EVERY as c (c.hours)}
-			<label class="toggle"><input type="radio" class="vh" name="bk-every" checked={plan.every === c.hours} onchange={() => change({ every: c.hours }, c.hours ? `Backups: ${c.label.toLowerCase()}.` : 'Automatic backups are off. The copies made so far stay.')} /><span data-reserve={c.label}>{c.label}</span></label>
+			<label class="toggle"><input type="radio" class="vh" name="bk-every" checked={plan.every === c.hours} onchange={() => every(c)} /><span data-reserve={c.label}>{c.label}</span></label>
 		{/each}
 	</div>
 </div>
+{/if}
+</SheetPart>
+<SheetPart name="Where they go" blocks>
 <div class="field">
 	<label class="label" for="bk-folder">Folder on {shell ? 'this computer' : 'the server'}</label>
 	<p class="field-hint meta" id="bk-folder-h">
@@ -114,12 +125,14 @@
 	<label class="label" for="bk-keep">Copies to keep</label>
 	<input id="bk-keep" type="number" class="w-num" min={KEEP_MIN} max={KEEP_MAX} step="1" value={plan.keep} onblur={keep} />
 </div>
+</SheetPart>
+<SheetPart name="Copies" blocks>
 <div class="act-row">
 	<span class="status-text meta">{#if last.ok}Newest: <code>{last.ok.file}</code>.{:else}No copy made yet.{/if}{nextWords}</span>
 	<button type="button" aria-disabled={busy} onclick={now}>Back up now</button>
 </div>
 <div class="field">
-	<span class="label">Copies</span>
+	{#if !phone.current}<span class="label">Copies</span>{/if}
 	{#each copies as c (c.file)}
 		<div class="act-row">
 			<span class="status-text meta">{copyWords(c, today)}</span>
@@ -134,6 +147,7 @@
 {#if !shell && !inGroup}
 	<p class="meta">To put a copy back, stop the app, delete <code>ittracks.db-wal</code> and <code>ittracks.db-shm</code> next to the database, and put the copy in place of <code>ittracks.db</code>.</p>
 {/if}
+</SheetPart>
 
 <style>
 	p {

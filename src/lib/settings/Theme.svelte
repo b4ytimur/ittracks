@@ -3,6 +3,8 @@
 	// yours, each with Edit, ending in New theme. A pick paints the page at once and saves with the account, with Undo.
 	// The thirteen never change; a theme of your own starts from the one in use and opens in the editor
 	// (/settings/theme/[id]), not yet in use.
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import { readPhone } from '#lib/wide.ts';
 	import { goto } from '$app/navigation';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
@@ -15,6 +17,7 @@
 	import { paintSaved, paintScheme, paintTheme } from '#lib/themes/live.svelte.ts';
 
 	let { theme, scheme, themes, problem = $bindable('') }: { theme: string; scheme: Scheme; themes: CustomTheme[]; problem?: string } = $props();
+	const phone = readPhone();
 
 	const active = $derived(themeById(theme, themes));
 	const full = $derived(themes.length >= MAX_THEMES);
@@ -53,16 +56,12 @@
 	const halves = (t: AnyTheme) => (['light', 'dark'] as const).map((m) => coloursOf(defOf(t), m));
 </script>
 
-<div class="field">
-	<span class="label" id="th-scheme">Light or dark</span>
-	<Segmented options={SCHEMES} value={scheme} label="Light or dark" onchange={pickScheme} />
-</div>
-<fieldset class="field th-set">
-	<legend class="label">Theme</legend>
+{#snippet presets()}
 	<div class="th-tiles">
 		{#each PRESETS as t (t.id)}{@render tile(t)}{/each}
 	</div>
-	<p class="label th-yours" id="th-yours">Yours</p>
+{/snippet}
+{#snippet own()}
 	<div class="th-tiles" role="group" aria-labelledby="th-yours">
 		{#each themes as t (t.id)}
 			<div class="th-mine">
@@ -78,7 +77,24 @@
 	</div>
 	{#if full}<p class="field-hint meta" id="th-full">{MAX_THEMES} is as many as there can be. Delete one of yours to make another.</p>{/if}
 	<p class="field-hint meta">The thirteen stay as they are. A theme of your own starts from the one in use: change any of its colours, rename it, and see it on Today, Stats and a sheet as you go.</p>
+{/snippet}
+
+{#if phone.current}
+	<SheetPart name="Light or dark"><Segmented options={SCHEMES} value={scheme} label="Light or dark" onchange={pickScheme} /></SheetPart>
+	<SheetPart name="Theme">{@render presets()}</SheetPart>
+	<SheetPart name="Yours" blocks><p class="vh" id="th-yours">Yours</p>{@render own()}</SheetPart>
+{:else}
+<div class="field">
+	<span class="label" id="th-scheme">Light or dark</span>
+	<Segmented options={SCHEMES} value={scheme} label="Light or dark" onchange={pickScheme} />
+</div>
+<fieldset class="field th-set">
+	<legend class="label">Theme</legend>
+	{@render presets()}
+	<p class="label th-yours" id="th-yours">Yours</p>
+	{@render own()}
 </fieldset>
+{/if}
 
 {#snippet tile(t: AnyTheme)}
 	<label class="th-tile" title={'line' in t ? t.line : undefined}>

@@ -14,6 +14,7 @@
 		note = '',
 		named = true,
 		control = false,
+		blocks = false,
 		wide = 'bare',
 		children,
 		after
@@ -25,6 +26,8 @@
 		named?: boolean;
 		/** It holds one control, which the name is the label of. */
 		control?: boolean;
+		/** It holds blocks with a layout of their own (a settings list, a form), a group's 16 apart, not a line for each field. */
+		blocks?: boolean;
 		/** What stands round it on a wider screen: nothing, the control's label, or a frame with the name in its edge. */
 		wide?: 'bare' | 'label' | 'group';
 		children: Snippet;
@@ -35,15 +38,15 @@
 	const uid = $props.id();
 </script>
 
-{#snippet head()}<span class="part-name" class:vh={!named} id={uid}>{name}</span>{/snippet}
+{#snippet head()}<span class="sp-name" class:vh={!named} id={uid}>{name}</span>{/snippet}
 
 {#if phone.current}
-	<section class="card part" aria-labelledby={uid}>
+	<section class="card sheet-part" class:sp-blocks={blocks} aria-labelledby={uid}>
 		{#if control}
-			<label class="part-one">{@render head()}{#if note}<span class="part-note meta">{note}</span>{/if}{@render children()}</label>
+			<label class="sp-one">{@render head()}{#if note}<span class="sp-note meta">{note}</span>{/if}{@render children()}</label>
 		{:else}
 			<h3 class:vh={!named}>{@render head()}</h3>
-			{#if note}<p class="part-note meta">{note}</p>{/if}
+			{#if note}<p class="sp-note meta">{note}</p>{/if}
 			{@render children()}
 		{/if}
 		{@render after?.()}

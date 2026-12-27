@@ -49,6 +49,7 @@
 	import { readPhone } from '#lib/wide.ts';
 	import { tick } from 'svelte';
 	import Sheet from './Sheet.svelte';
+	import WayGroups from './WayGroups.svelte';
 	import Ways, { type Way } from './Ways.svelte';
 
 	// `trigger` draws the button's face (a word of a sentence); without it the button is ⋯.
@@ -121,7 +122,7 @@
 >
 {#if phone.current}
 	<Sheet title={menuLabel ?? label} bind:this={sheet} bind:open>
-		<div class="ways" role="menu" tabindex="-1" aria-label={menuLabel ?? label} bind:this={menu} onkeydown={(e) => menuKeys(e, all(), close)}><Ways {items} menu onpick={() => close()} /></div>
+		<div class="way-groups" role="menu" tabindex="-1" aria-label={menuLabel ?? label} bind:this={menu} onkeydown={(e) => menuKeys(e, all(), close)}><WayGroups {items} menu onpick={() => close()} /></div>
 	</Sheet>
 {:else}
 	<div class="menu" class:start={align === 'start'} role="menu" tabindex="-1" aria-label={menuLabel ?? label} data-side={up ? 'up' : null} style:--menu-room="{room}px" style:--menu-nudge="{nudge}px" hidden={!open} bind:this={menu} onkeydown={(e) => menuKeys(e, all(), close)}>

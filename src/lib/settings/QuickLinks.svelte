@@ -1,5 +1,6 @@
 <script lang="ts">
 	// A link that logs when it is opened, put together here.
+	import SheetPart from '#lib/ui/SheetPart.svelte';
 	import { ex } from '#lib/turn.svelte.ts';
 	import Copy from './Copy.svelte';
 
@@ -49,6 +50,7 @@
 </script>
 
 {#if chosen}
+	<SheetPart name="What it logs" blocks>
 	<div class="field">
 		<label class="label" for="ql-habit">Habit</label>
 		<select id="ql-habit" bind:value={() => chosen.id, (v) => (habitId = v)}>{#each habits as h (h.id)}<option value={h.id}>{h.name}</option>{/each}</select>
@@ -65,11 +67,15 @@
 		</div>
 	{/if}
 	<label class="check"><input type="checkbox" class="pick" bind:checked={spoken} /> Answer in plain text, for Siri to read out</label>
+	</SheetPart>
+	<SheetPart name="The link" blocks>
 	{#if !made}
 		<div class="field"><label class="label" for="ql-key">Key for the link</label><p class="field-hint meta" id="ql-key-h">Paste one, or make one under Keys.</p><input id="ql-key" bind:value={secret} placeholder="itk_…" autocomplete="off" aria-describedby="ql-key-h" /></div>
 	{/if}
 	<Copy text={link} label="the link" />
 	<p class="meta">Opening it {what}. It answers with one line, such as “{ex('quickAnswer')}”. Signed in, <code>/q/&lt;habit&gt;</code> opens today's quick log, and <code>?go=1</code> logs “Same as last time” at once.</p>
+	</SheetPart>
+	<SheetPart name="Ways to open it">
 	<details class="disclosure">
 		<summary class="meta"><span class="chev" aria-hidden="true">›</span>iPhone: Shortcuts, Siri and NFC</summary>
 		<ol class="meta">
@@ -85,6 +91,7 @@
 			An app such as HTTP Shortcuts or Tasker can call the link from a home screen button or an NFC tag. An NFC tag or QR code that just holds the link opens it in the browser, which logs and shows the result. Programs can also send a POST with the key in an <code>Authorization: Bearer</code> header instead of the link. Opening the same link twice within a few seconds logs once.
 		</p>
 	</details>
+	</SheetPart>
 {:else}
 	<p class="meta">Add a habit first.</p>
 {/if}
