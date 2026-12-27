@@ -7,7 +7,9 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { habit } from '../db/schema';
 import { createAccount } from '../auth';
-import { saveSettings } from '../settings';
+import { getViews, saveSettings } from '../settings';
+import { changeViews } from '../views';
+import { listIdentities } from '../repo/identities';
 import { boardsWithout, getStats, statsContext } from '../stats';
 import { KEEP_MS, sweep } from '../trash';
 import { appActor, type Actor } from './actor';
@@ -25,6 +27,8 @@ const all = () => actorForKey(keyAll)!;
 type Row = Record<string, unknown>;
 const run = (a: Actor, name: string, input: unknown = {}) => runAgreed(a, name, input) as Row;
 const setup = (changes: unknown[]) => run(app, 'setup', { changes, apply: true });
+
+const idOf = (name: string) => db.select({ id: habit.id }).from(habit).where(and(eq(habit.accountId, me), eq(habit.name, name))).get()!.id;
 
 /** Words that only the private habits, their Tasks and their logs hold. */
 const SECRET = ['Secret meds', 'Pill box', 'Dose mg', 'Secret vice', 'Hidden group', 'Inner walk', 'took it late', 'slipped at noon'];
@@ -74,6 +78,7 @@ const READS: [string, unknown][] = [
 	['setup_read', { ref: 'habits', fields: ['cue.afterHabitId', 'private'] }],
 	['setup_read', { ref: 'settings' }],
 	['setup_read', { ref: 'stats' }],
+	['setup_read', { ref: 'views' }],
 	['setup_read', { ref: 'habit:Walking' }],
 	['stats_groups', { measure: { source: 'outcomes' }, by: 'weekday', days: 7 }],
 	['series', { source: 'outcomes', split: 'habit', days: 7 }],
@@ -140,13 +145,116 @@ describe('a key with private access, and the app', () => {
 	});
 });
 
+describe('saved views', () => {
+	type Page = { on: string; views: { name: string; id: string; state: Row }[] };
+	const pages = (a: Actor) => (run(a, 'setup_read', { ref: 'views' }).views as { pages: Record<string, Page> }).pages;
+	const names = (a: Actor, page: string) => pages(a)[page].views.map((v) => v.name);
+	const view = (change: Row) => ({ op: 'view', change });
+	const by = (a: Actor, ...changes: Row[]) => run(a, 'setup', { changes: changes.map(view), apply: true });
+	const events = (a: Actor) => (run(a, 'events', { limit: 500 }) as { events: { type: string; data: Row }[] }).events;
+	let secret: string;
+
+	beforeAll(() => {
+		setup([
+			{ op: 'edit_habit', habit: 'Secret meds', set: { areaId: 'Clinic', identityIds: ['I look after my heart'] } },
+			view({ op: 'save', page: 'history', name: 'Walking days', state: { habit: 'Walking' } }),
+			view({ op: 'save', page: 'today', name: 'Heart by id', state: { identity: 'I look after my heart' } }),
+			view({ op: 'save', page: 'habits', name: 'Heart place', state: { areas: ['Clinic'] } }),
+			view({ op: 'save', page: 'history', name: 'Heart days', state: { habit: 'Secret meds' } })
+		]);
+		// As a page of the app keeps an identity: by its sentence.
+		changeViews(me, { op: 'save', page: 'today', name: 'Heart in words', state: { identity: 'I look after my heart' } });
+		secret = pages(app).history.views.find((v) => v.name === 'Heart days')!.id;
+	});
+
+	it('kept to what only a private habit has are left out, with their names', () => {
+		const said = JSON.stringify(pages(ai()));
+		for (const w of ['Heart', 'heart']) expect(said).not.toContain(w);
+		expect(names(ai(), 'history')).toEqual(['Default', 'Walking days']);
+		expect(pages(ai()).history.on).toBe('a view this key is not shown');
+		for (const a of [app, all()]) expect(names(a, 'history')).toEqual(['Default', 'Walking days', 'Heart days']);
+	});
+
+	it("a page's Default stays, without the words that name one, and keeps them when it is changed", () => {
+		const kept = () => getViews(me).defaults.today;
+		const shown = () => pages(ai()).today.views[0].state;
+		const words = 'I look after my heart';
+		changeViews(me, { op: 'update', page: 'today', view: 'default', state: { identity: words, habit: idOf('Secret meds') } });
+		expect(JSON.stringify(shown())).not.toContain('heart');
+		expect(shown().identity).toBe(listIdentities(me).find((i) => i.statement === words)!.id);
+		by(ai(), { op: 'update', page: 'today', view: 'default', state: { ...shown(), sort: 'name' } });
+		expect(kept()).toMatchObject({ identity: words, habit: idOf('Secret meds'), sort: 'name' });
+		// Views follow an identity that is said another way, and one deleted leaves its words in them.
+		setup([{ op: 'identity', identity: words, statement: 'I mind my heart' }]);
+		expect(kept().identity).toBe('I mind my heart');
+		expect(names(app, 'today')).toContain('Heart in words');
+		expect(names(ai(), 'today')).toEqual(['Default']);
+		const { undo } = setup([{ op: 'identity', identity: 'I mind my heart', delete: true }]) as { undo: string };
+		expect(names(ai(), 'today')).toEqual(['Default']);
+		expect(shown().identity).toBe('an identity this key is not shown');
+		by(ai(), { op: 'update', page: 'today', view: 'default', state: { ...shown(), sort: 'streak' } });
+		expect(kept()).toMatchObject({ identity: 'I mind my heart', sort: 'streak' });
+		run(app, 'setup_undo', { undo });
+		setup([{ op: 'identity', identity: 'I mind my heart', statement: words }]);
+		changeViews(me, { op: 'update', page: 'today', view: 'default', state: {} });
+	});
+
+	it("answers the same for what a key isn't told of as for what isn't there", () => {
+		const said = (change: Row) => {
+			try {
+				return JSON.stringify(run(ai(), 'setup', { changes: [view(change)] }));
+			} catch (e) {
+				return (e as Error).message;
+			}
+		};
+		const save = (state: Row) => said({ op: 'save', page: 'today', name: 'x', state });
+		expect(save({ areas: ['Clinic'] })).toBe('Change 1 (view): No Area “Clinic”.');
+		expect(save({ areas: ['Nowhere'] })).toBe('Change 1 (view): No Area “Nowhere”.');
+		expect(save({ identity: 'I look after my heart' })).toBe('Change 1 (view): No identity “I look after my heart”.');
+		expect(save({ identity: 'I am not there' })).toBe('Change 1 (view): No identity “I am not there”.');
+		for (const name of ['Heart days', 'Not there'])
+			for (const change of [{ op: 'delete', id: name }, { op: 'update', page: 'history', view: name, state: {} }, { op: 'select', page: 'history', view: name }]) expect(said(change)).toContain(`No such view: “${name}”`);
+	});
+
+	it("can't be changed by a key that isn't told of them, and a change to another says nothing of them", () => {
+		const before = getViews(me).saved;
+		for (const change of [
+			{ op: 'select', page: 'history', view: 'Heart days' },
+			{ op: 'select', page: 'history', view: secret },
+			{ op: 'delete', id: secret },
+			{ op: 'rename', id: secret, name: 'Mine' },
+			{ op: 'open', page: 'history', value: secret },
+			{ op: 'update', page: 'history', view: secret, state: {} },
+			{ op: 'undelete', view: { id: secret, name: 'Mine', page: 'history', state: {} }, index: 0 }
+		])
+			expect(() => run(ai(), 'setup', { changes: [view(change)] }), JSON.stringify(change)).toThrow(/No such view/);
+		// The page is on one of them.
+		expect(() => run(ai(), 'setup', { changes: [view({ op: 'update', page: 'history', state: {} })] })).toThrow(/a view this key is not shown/);
+		const r = by(ai(), { op: 'select', page: 'history', view: 'Walking days' });
+		expect(JSON.stringify(r)).not.toContain('Heart');
+		expect(() => by(ai(), { op: 'restore', views: { ...getViews(me), saved: [] } })).toThrow(/not shown them all/);
+		expect(getViews(me).saved).toEqual(before);
+	});
+
+	it("a change to one is kept from its events, also the key's own from before the habit was private", () => {
+		const n = events(ai()).length;
+		setup([view({ op: 'select', page: 'history', view: 'Heart days' })]);
+		expect(events(ai())).toHaveLength(n);
+		by(ai(), { op: 'select', page: 'history', view: 'Walking days' });
+		expect(events(ai()).at(-1)!.data.summary).toEqual(['Put History on the view “Walking days”']);
+		setup([{ op: 'edit_habit', habit: 'Walking', set: { private: true } }]);
+		expect(JSON.stringify(events(ai()))).not.toContain('Walking days');
+		expect(names(ai(), 'history')).toEqual(['Default']);
+		setup([{ op: 'edit_habit', habit: 'Walking', set: { private: false } }]);
+	});
+});
+
 describe('the event log', () => {
 	type Told = { seq: number; type: string; habitId: string | null; data: Row };
 	const since = (a: Actor, after: number, limit = 500) => (run(a, 'events', { limit, after }) as { events: Told[] }).events;
 	const last = () => since(app, 0).at(-1)!.seq;
 	const by = (a: Actor, ...changes: unknown[]) => run(a, 'setup', { changes, apply: true }) as { undo: string; summary: string[] };
 	const today = new Date().toISOString().slice(0, 10);
-	const idOf = (name: string) => db.select({ id: habit.id }).from(habit).where(and(eq(habit.accountId, me), eq(habit.name, name))).get()!.id;
 	/** Gone for good: the day it could be put back is over. */
 	const deleteForGood = (name: string) => {
 		setup([{ op: 'delete', habit: name }]);
@@ -222,7 +330,8 @@ describe('the event log', () => {
 			{ op: 'stats', change: { op: 'card.save', where: { board: 'Mine' }, card: { source: 'slips', habits: [id], title: 'Secret fling count' } } },
 			{ op: 'stats', change: { op: 'card.save', where: { habit: id }, card: { source: 'slips', habits: [id], title: 'Secret fling tab' } } },
 			{ op: 'stats', change: { op: 'board.add', name: 'Secret fling board' } },
-			{ op: 'stats', change: { op: 'board.patch', board: 'Secret fling board', filter: { habit: id } } }
+			{ op: 'stats', change: { op: 'board.patch', board: 'Secret fling board', filter: { habit: id } } },
+			{ op: 'view', change: { op: 'save', page: 'history', name: 'Secret fling days', state: { habit: id } } }
 		]);
 		const said = (v: unknown) => JSON.stringify(v).includes('Secret fling');
 		const keptBack = () => {
@@ -270,6 +379,10 @@ describe('once no habit is private any more', () => {
 		for (const h of ['Secret vice', 'Sweets']) run(self, 'log_slip', { habit: h });
 		run(self, 'write_day_note', { date: new Date().toISOString().slice(0, 10), text: 'A day' });
 		change({ op: 'stats', change: { op: 'board.add', name: 'Mine' } }, { op: 'stats', change: { op: 'card.save', where: { board: 'Mine' }, card: { source: 'slips', habits: ['Secret vice'], title: 'Secret vice count' } } });
+		change(...['Secret vice', 'Sweets'].map((h) => ({ op: 'view', change: { op: 'save', page: 'history', name: `${h} days`, state: { habit: h } } })));
+		change({ op: 'identity', identity: 'I am free of Secret vice' });
+		changeViews(them, { op: 'save', page: 'today', name: 'Secret vice in words', state: { identity: 'I am free of Secret vice' } });
+		change({ op: 'identity', identity: 'I am free of Secret vice', delete: true });
 		const k = createKey(them, { name: 'Backup', scopes: ['read', 'export'], habitIds: null });
 		if ('error' in k) throw new Error('no key');
 		key = k.secret;
@@ -281,8 +394,8 @@ describe('once no habit is private any more', () => {
 	it('a full export for a key without private access holds nothing about the one deleted for good', () => {
 		const file = exportJson(other());
 		expect(leaks(file)).toEqual([]);
-		expect(file.tables.event?.map((e) => e.type)).toEqual(['setup.applied', 'slip.logged', 'note.saved']);
-		expect(file.counts.event).toBe(3);
+		expect(file.tables.event?.map((e) => e.type)).toEqual(['setup.applied', 'slip.logged', 'note.saved', 'setup.applied', 'setup.applied']);
+		expect(file.counts.event).toBe(5);
 		expect(leaks(exportJson(self))).toEqual(['Secret vice']);
 	});
 

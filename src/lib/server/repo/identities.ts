@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { craving, habit, habitIdentity, identity, occurrence } from '../db/schema';
+import { getViews, saveViews } from '../settings';
 import { weekStart } from '#lib/engine/dates.ts';
+import type { ViewState } from '#lib/views.ts';
 
 export function listIdentities(accountId: string) {
 	return db
@@ -31,12 +33,31 @@ export function identityFor(accountId: string, statement: string) {
 
 /** Change an identity's sentence: false, and nothing changed, when another one already says it (as adding it finds that one). */
 export function renameIdentity(accountId: string, id: string, statement: string): boolean {
-	if (listIdentities(accountId).some((i) => i.id !== id && same(i.statement, statement))) return false;
-	db.update(identity)
-		.set({ statement })
-		.where(and(eq(identity.id, id), eq(identity.accountId, accountId)))
-		.run();
+	const all = listIdentities(accountId);
+	if (all.some((i) => i.id !== id && same(i.statement, statement))) return false;
+	const was = all.find((i) => i.id === id)?.statement;
+	db.transaction((tx) => {
+		tx.update(identity)
+			.set({ statement })
+			.where(and(eq(identity.id, id), eq(identity.accountId, accountId)))
+			.run();
+		if (was !== undefined && was !== statement) rewordInViews(accountId, was, statement);
+	});
 	return true;
+}
+
+/** Views the app made are kept to an identity by its sentence: they follow the new one, or they would find nothing from then on. */
+function rewordInViews(accountId: string, was: string, statement: string) {
+	const v = getViews(accountId);
+	let found = false;
+	const said = (s: ViewState): ViewState => {
+		if (s.identity !== was) return s;
+		found = true;
+		return { ...s, identity: statement };
+	};
+	const each = (r: Record<string, ViewState>) => Object.fromEntries(Object.entries(r).map(([p, s]) => [p, said(s)]));
+	const next = { ...v, defaults: each(v.defaults), last: each(v.last), saved: v.saved.map((s) => ({ ...s, state: said(s.state) })) };
+	if (found) saveViews(accountId, next);
 }
 
 /** Put them in this order; any not named keep theirs after these. */
