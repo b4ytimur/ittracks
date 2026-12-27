@@ -54,7 +54,7 @@
 	{:else if w.heading}
 		<div class="menu-head" aria-hidden="true">{w.label}</div>
 	{:else if w.href}
-		<a role={roleOf(w)} tabindex={tab} href={w.href} download={w.download ? '' : undefined} onclick={onpick}><span class="menu-label">{w.label}</span></a>
+		<a role={roleOf(w)} tabindex={tab} href={w.href} download={w.download ? '' : undefined} onclick={onpick}><span class="menu-label">{w.label}</span>{#if w.value}<span class="menu-note meta">{w.value}</span>{/if}</a>
 	{:else}
 		<button type={w.action ? 'submit' : 'button'} class:menu-ghost={w.ghost} role={roleOf(w)} aria-checked={menu ? w.checked : undefined} tabindex={tab} form={w.action ? formOf(i) : undefined} onclick={() => (onpick?.(), w.onselect?.())}
 			>{#if w.checked !== undefined || w.ghost}<span class="menu-check" aria-hidden="true">{w.ghost ? '+' : '✓'}</span>{/if}<span class="menu-label">{w.label}</span>{#if w.value}<span class="menu-note meta">{w.value}</span>{/if}</button

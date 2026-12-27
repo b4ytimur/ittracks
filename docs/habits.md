@@ -10,7 +10,7 @@ Once a habit has logs, you can't switch it between build and break: build habits
 
 ## Create a habit
 
-Go to **Habits → New habit**. You choose how to start:
+Go to **Habits → New habit**. You choose how to start ([on a phone](phone.md#new-habit) the same ways are shorter lines):
 
 - **What do you want to track?**: say it in a line, in the same box as on an empty Today (see [First steps](README.md#first-steps)). **Start tracking** starts it at once, and the band says so, with **Undo** and **Open it**. It isn't offered when the habit goes inside a group or routine.
 - **Pick a ready-made habit**: opens the [Gallery](templates.md#the-gallery).

@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import { habitForm } from '#lib/forms.ts';
+import { PHONE_SCREEN } from '#lib/wide.ts';
 import Editor from './Editor.svelte';
 
 const V = '00000000-0000-4000-8000-000000000001';
@@ -56,8 +57,8 @@ const data = (more: Record<string, unknown> = {}) => ({
 	raise: null,
 	...more
 });
-const html = (d: Record<string, unknown>, openLines: string[] = []) =>
-	(render as (c: unknown, o: { props: Record<string, unknown> }) => { body: string })(Editor, { props: { data: data(d), form: null, onreset: () => {}, openLines } }).body.replace(/<!--.*?-->/g, '');
+const html = (d: Record<string, unknown>, openLines: string[] = [], phone = false) =>
+	(render as (c: unknown, o: unknown) => { body: string })(Editor, { props: { data: data(d), form: null, onreset: () => {}, openLines }, context: new Map([[PHONE_SCREEN, { current: phone }]]) }).body.replace(/<!--.*?-->/g, '');
 const grips = (b: string) => b.match(/aria-label="Move [^"]+"/g) ?? [];
 
 describe("A habit's page", () => {
@@ -182,6 +183,36 @@ describe('Building a habit by hand', () => {
 		expect(copies(html({ ...fresh, mode: 'choose', habits, groups: [g], habit: { ...fresh.habit, parentId: 'g1' } }))).toEqual(['a>g1']);
 		expect(copies(html({ ...fresh, mode: 'choose', habits, groups: [{ ...g, routine: false }], habit: { ...fresh.habit, parentId: 'g1' } }))).toEqual(['a>g1', 'b>g1']);
 		expect(copies(html({ ...fresh, mode: 'choose', habits }))).toEqual(['a', 'b', 'c', 'd']);
+	});
+	describe('on a phone', () => {
+		const routine = { id: 'g1', name: 'Morning', archived: false, startDate: '2026-11-01', holds: 2, routine: true, rotates: false, variants: [] };
+		const start = (more: Record<string, unknown> = {}) => html({ ...fresh, mode: 'choose', ...more }, [], true);
+		const into = (g: typeof routine) => ({ groups: [g], habit: { ...fresh.habit, parentId: g.id } });
+		/** The other ways to start, as listed on the page. */
+		const ways = (b: string) => [...b.slice(b.indexOf('aria-label="Other ways to start"'), b.indexOf('</nav>', b.indexOf('Other ways to start'))).matchAll(/class="menu-label">([^<]*)</g)].map((m) => m[1]);
+		it('starts with the box, and the other ways are a row each', () => {
+			const b = start({ habits: [{ id: 'a', name: 'Read', direction: 'build', kind: 'build' }] });
+			expect(b.indexOf('What do you want to track?')).toBeLessThan(b.indexOf('Other ways to start'));
+			expect(ways(b)).toEqual(['A ready-made habit', 'A copy of one of mine', 'A group or routine', 'Step by step', 'Every option at once']);
+			for (const href of ['/gallery', '?mode=guided', '?mode=full']) expect(b).toContain(`href="${href}"`);
+			expect(b).not.toContain('start-ways');
+			// Nothing to copy: no way to copy.
+			expect(ways(start())).not.toContain('A copy of one of mine');
+		});
+		it('has no box and no Gallery inside a routine, and keeps what it goes inside', () => {
+			const b = start(into(routine));
+			expect(b).toContain('It goes inside Morning.');
+			expect(b).not.toContain('What do you want to track?');
+			// A group can't sit in a routine, so only a routine is offered.
+			expect(ways(b)).toEqual(['A routine', 'Step by step', 'Every option at once']);
+			for (const how of ['make=routine', 'mode=guided', 'mode=full']) expect(b).toContain(`href="?${how}&amp;parent=g1"`);
+			expect(ways(start(into({ ...routine, routine: false })))).toEqual(['A group or routine', 'Step by step', 'Every option at once']);
+		});
+		it('is a phone’s alone: a wider screen keeps its cards', () => {
+			const b = html({ ...fresh, mode: 'choose' });
+			expect(b).toContain('start-ways');
+			expect(b).not.toContain('Other ways to start');
+		});
 	});
 	it('steps through a habit to break by what it is, instead, and its limit', () => {
 		const b = html({ ...fresh, mode: 'guided', habit: habitForm.parse({ name: 'x', direction: 'break', startDate: '2026-11-27', variants: [], schedule: null }) });

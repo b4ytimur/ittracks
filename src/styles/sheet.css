@@ -1,6 +1,6 @@
 /* Sheet: a modal sheet from the bottom of a phone's screen (Sheet.svelte), and the list of things to choose in it. Owns
-   .sheet with its .sheet-body, .sheet-head, .sheet-words and .sheet-title, .ways (.ways-told: what each does under it),
-   and .icon-button.
+   .sheet with its .sheet-body, .sheet-head, .sheet-words and .sheet-title, .ways (.ways-told: what each does under it;
+   .ways-said: what each is now at its end; in a .card, on the page itself), and .icon-button.
    Markup: <dialog class="sheet" aria-labelledby="…" tabindex="-1">
              <div class="sheet-body">
                <header class="sheet-head"><div class="sheet-words"><h2 class="sheet-title" id="…">Spanish</h2> [p.meta …]</div>
@@ -53,8 +53,16 @@
 .ways > :focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
 .ways > .menu-head { padding-block: var(--space-inline) 0; color: var(--ink-muted); font-size: var(--font-size-meta); line-height: 1.25rem; }
 /* Rows that say what each one does: always under its name, so the names stand in one column. */
-.ways-told > button { flex-flow: column nowrap; align-items: flex-start; justify-content: center; }
+.ways-told > :is(a, button) { flex-flow: column nowrap; align-items: flex-start; justify-content: center; }
 .ways-told .menu-note { color: var(--ink-muted); }
+/* Rows that say what each one is now, and open what it can be instead: the name is the quiet part. */
+.ways-said > button > .menu-label { color: var(--ink-muted); }
+.ways-said > button > .menu-note { margin-inline-start: auto; min-inline-size: 0; color: var(--ink); font-weight: 600; text-align: end; overflow-wrap: anywhere; }
+/* On the page itself the list is a card: the rows reach its edges. */
+.card.ways { margin-block: 0; padding: 0; }
+.card.ways > :is(a, button) { padding-inline: var(--space-group); }
+.card.ways-told > :is(a, button) { min-block-size: calc(16 * var(--pitch)); }
+.card.ways-told > :is(a, button) > .menu-label { font-weight: 600; }
 /* Between two groups: a line with 8 on each side, where one between two rows has none. */
 .ways > hr { inline-size: 100%; margin: var(--space-inline) 0; border: 0; border-block-start: 1px solid var(--line-inset); }
 

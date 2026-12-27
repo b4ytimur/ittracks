@@ -2,6 +2,13 @@
    a hint, the sign-in region. Rows are ListRow, filters FilterBar, fields Field. Tokens only. From the Onboarding prototype. */
 .ob-box { margin-block: var(--space-group); display: grid; gap: var(--space-inline); }
 .ob-said { overflow-wrap: anywhere; }
+/* On a phone: a box and a button for a thumb, over the rows of what it understood (.ways-said). */
+@media (max-width: 39.99rem) {
+	.ob-box > .field > input { min-block-size: calc(12 * var(--pitch)); }
+	.ob-box { margin-block-start: 0; }
+	.ob-box > .ways { margin-block: var(--space-inline); } /* 16 from the box and from the button */
+	.ob-box > .ob-go > button { inline-size: 100%; min-block-size: var(--target-act); font-weight: 600; }
+}
 .ob-said > span { display: inline-block; }
 .ob-sec { margin-block-start: var(--space-section); display: grid; gap: var(--space-inline); }
 .ob-sec > .group-heading { margin-block: 0; }

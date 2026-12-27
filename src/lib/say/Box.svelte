@@ -2,7 +2,8 @@
 	// "What do you want to track?": said in the box, read back as a sentence whose words can be pressed. While it is
 	// empty, a line says what it reads (one of SAY_LINES, turning between visits); once something is said, the line is
 	// what it understood: its name (pressed to fix it), what kind it is, how much, how often, when, and its Area.
-	// A tracker shows how often and when too, as they are saved with it; it has no amount.
+	// A tracker shows how often and when too, as they are saved with it; it has no amount. On a phone what it understood is
+	// a card of rows, each opening its choices in a sheet (choices.ts has them for both).
 	import { untrack } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { pick } from '#lib/examples.ts';
@@ -12,8 +13,12 @@
 	import { ex, exFill, turnNow } from '#lib/turn.svelte.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import Sheet from '#lib/ui/Sheet.svelte';
 	import { units } from '#lib/units-here.ts';
-	import { amountWords, daysWords, kindOf, KIND_WORDS, limitWords, partWords, readHabit, type Days, type Kind, type Said } from './read';
+	import { readPhone } from '#lib/wide.ts';
+	import { saidParts, type SaidHere, type SaidPart } from './choices';
+	import { kindOf, limitWords, readHabit, type Kind } from './read';
 
 	let {
 		question = 'What do you want to track?',
@@ -39,42 +44,23 @@
 	type Started = { habit: string; task: string | null; name: string; part: { name: string; start: string; end: string } | null; undo: string };
 
 	const id = $props.id();
+	const phone = readPhone();
 	/** Words changed by hand, until something else is said. */
-	let own = $state<Partial<Said> & { areaId?: string | null }>({});
+	let own = $state<Partial<SaidHere>>({});
 	let busy = $state(false);
 	let problem = $state('');
-	const read = $derived(text.trim() ? { ...readHabit(text, units()), areaId: null, ...own } : null);
+	let naming = $state<Sheet>();
+	let draft = $state('');
+	const said = $derived(text.trim() ? readHabit(text, units()) : null);
+	const read = $derived<SaidHere | null>(said && { ...said, areaId: null, ...own });
 	const kind = $derived(read ? kindOf(read) : 'do');
+	const parts = $derived(read && said ? saidParts(read, said, areas) : []);
+	/** On a phone, under the rows: what its kind means for a day. */
+	const kindSays = $derived(!read || kind === 'do' ? '' : kind === 'track' ? `Logged ${read.unit ? `in ${read.unit}, ` : ''}any day, never missed. ` : `${read.limit ? `${limitWords(read.limit).replace(/^a/, 'A')}. ` : ''}A slip is logged when it happens. `);
 	const rest = untrack(() => hint || exFill(pick(SAY_LINES, turnNow(), 'say-lines')));
 
-	const DAYS: Days[] = [
-		{ kind: 'every', every: 1 },
-		{ kind: 'days', days: [0, 1, 2, 3, 4] },
-		{ kind: 'days', days: [5, 6] },
-		{ kind: 'every', every: 2 },
-		...[1, 2, 3, 4, 5].map((times): Days => ({ kind: 'times', times, period: 'week' })),
-		{ kind: 'times', times: 1, period: 'month' }
-	];
-	const PARTS: Pick<Said, 'part' | 'time'>[] = [
-		{ part: null, time: null },
-		{ part: 'Morning', time: null },
-		{ part: 'Afternoon', time: null },
-		{ part: 'Evening', time: null },
-		{ part: 'Night', time: null }
-	];
-	const KINDS = Object.keys(KIND_WORDS) as Kind[];
-	const words = <T,>(list: T[], now: T, say: (x: T) => string) => (list.some((x) => say(x) === say(now)) ? list : [now, ...list]);
-	const days = $derived(read ? words(DAYS, read.days, daysWords) : []);
-	const parts = $derived(read ? words(PARTS, { part: read.part, time: read.time }, partWords) : []);
-	const said = $derived(read ? readHabit(text, units()) : null);
-	const amounts = $derived(said && said.amount !== null ? [{ amount: said.amount, unit: said.unit }, { amount: null, unit: null }] : []);
-	const areaWord = (a: string | null | undefined) => (a ? `in ${areas.find((x) => x.id === a)?.name ?? 'an Area'}` : 'no Area');
-
-	/** Another kind. A tracker keeps no amount, so its amount goes from the line too; the amount word brings it back. */
-	const changeKind = (k: Kind) => change({ stop: k === 'stop', track: k === 'track', ...(k === 'track' ? { amount: null } : {}) });
-
 	/** A word was changed by hand: the hint about the words has done its job. */
-	function change(next: Partial<Said> & { areaId?: string | null }) {
+	function change(next: Partial<SaidHere>) {
 		own = { ...own, ...next };
 		retireHint('start-say-words');
 	}
@@ -112,47 +98,51 @@
 <form class="ob-box" onsubmit={start}>
 	<div class="field">
 		<label class="label" for="{id}-t">{question}</label>
-		<input id="{id}-t" bind:value={text} maxlength="200" autocomplete="off" placeholder={ex('say')} aria-describedby={read || rest ? `${id}-h` : undefined} oninput={() => ((own = {}), (problem = ''))} />
+		<input id="{id}-t" bind:value={text} maxlength="200" autocomplete="off" enterkeyhint="go" placeholder={ex('say')} aria-describedby={read || rest ? `${id}-h` : undefined} oninput={() => ((own = {}), (problem = ''))} />
 	</div>
-	{#if read}
+	{#if read && phone.current}
+		<div class="card ways ways-said" id="{id}-h">
+			<button type="button" aria-haspopup="dialog" aria-label="Name: {read.name}" onclick={() => ((draft = read.name), naming?.show())}><span class="menu-label">Name</span><span class="menu-note">{read.name}</span></button>
+			{#each parts as p (p.id)}
+				<MenuButton label="{p.name}: {p.now.alone}" menuLabel={p.name} items={p.choices.map((c) => ({ label: c.alone, checked: c.key === p.now.key, onselect: () => change(c.change) }))}>
+					{#snippet trigger()}<span class="menu-label">{p.name}</span><span class="menu-note">{p.now.alone}</span>{/snippet}
+				</MenuButton>
+			{/each}
+		</div>
+	{:else if read}
 		<p class="ob-said" id="{id}-h">
 			<strong><InlineText value={read.name} editing label="Name" onsave={(v) => change({ name: v })} /></strong>
-			<span aria-hidden="true">·</span>
-			<label class="word"
-				><span class="vh">What kind</span><span class="shown" aria-hidden="true">{KIND_WORDS[kind]}</span><select
-					value={kind}
-					onchange={(e) => changeKind(e.currentTarget.value as Kind)}
-					>{#each KINDS as k (k)}<option value={k}>{KIND_WORDS[k]}</option>{/each}</select
-				></label
-			>
-			{#if kind === 'stop'}{#if read.limit}<span aria-hidden="true">·</span><span>{limitWords(read.limit)}.</span>{/if}<span>A slip is logged when it happens.</span>
-			{:else}
-				{#if kind === 'track'}
-					{#if read.unit}<span>in {read.unit}</span>{/if}
-				{:else if amounts.length}
-					<span aria-hidden="true">·</span>
-					<label class="word"><span class="vh">How much</span><span class="shown" aria-hidden="true">{amountWords(read)}</span><select value={amountWords(read)} onchange={(e) => change({ ...amounts.find((a) => amountWords(a) === e.currentTarget.value) })}>{#each amounts as a (amountWords(a))}<option value={amountWords(a)}>{amountWords(a)}</option>{/each}</select></label>
-				{/if}
+			{#each parts as p (p.id)}
+				{#if p.id === 'area' && kind === 'track'}<span aria-hidden="true">·</span><span>logged any day, never missed</span>{/if}
 				<span aria-hidden="true">·</span>
-				<label class="word"><span class="vh">How often</span><span class="shown" aria-hidden="true">{daysWords(read.days)}</span><select value={daysWords(read.days)} onchange={(e) => change({ days: days.find((d) => daysWords(d) === e.currentTarget.value) })}>{#each days as d (daysWords(d))}<option value={daysWords(d)}>{daysWords(d)}</option>{/each}</select></label>
-				<span aria-hidden="true">·</span>
-				<label class="word"><span class="vh">When</span><span class="shown" aria-hidden="true">{partWords(read)}</span><select value={partWords(read)} onchange={(e) => change({ ...parts.find((p) => partWords(p) === e.currentTarget.value) })}>{#each parts as p (partWords(p))}<option value={partWords(p)}>{partWords(p)}</option>{/each}</select></label>
-				{#if kind === 'track'}<span aria-hidden="true">·</span><span>logged any day, never missed</span>{/if}
-			{/if}
-			{#if areas.length}
-				<span aria-hidden="true">·</span>
-				<label class="word"
-					><span class="vh">Area</span><span class="shown" aria-hidden="true">{areaWord(read.areaId)}</span><select value={read.areaId ?? ''} onchange={(e) => change({ areaId: e.currentTarget.value || null })}
-						><option value="">no Area</option>{#each areas as a (a.id)}<option value={a.id}>in {a.name}</option>{/each}</select
-					></label
-				>
-			{/if}
+				{@render word(p)}
+				{#if p.id === 'kind' && kind === 'stop'}{#if read.limit}<span aria-hidden="true">·</span><span>{limitWords(read.limit)}.</span>{/if}<span>A slip is logged when it happens.</span>{/if}
+				{#if p.id === 'kind' && kind === 'track' && read.unit}<span>in {read.unit}</span>{/if}
+			{/each}
+			{#if kind === 'track' && !areas.length}<span aria-hidden="true">·</span><span>logged any day, never missed</span>{/if}
 		</p>
 		{#if !quiet}<Hint id="start-say-words" />{/if}
 	{:else if rest}<p class="field-hint meta" id="{id}-h">{rest}</p>{/if}
 	{#if problem}<p class="error meta" role="alert">{problem}</p>{/if}
-	<div><button class:primary={!!read} aria-disabled={busy || !read}>{busy ? 'Starting…' : 'Start tracking'}</button></div>
+	<!-- On a phone it comes with the rows: until then there is nothing to start. -->
+	{#if read || !phone.current}<div class="ob-go"><button class:primary={!!read} aria-disabled={busy || !read}>{busy ? 'Starting…' : 'Start tracking'}</button></div>{/if}
+	{#if read && phone.current}<p class="meta muted">{kindSays}Everything else is on its page, once it is started.</p>{/if}
 </form>
+<!-- Beside the form: Enter in the name closes the sheet, and starts nothing. -->
+{#if read && phone.current}
+	<Sheet title="Name" bind:this={naming}>
+		<input bind:value={draft} aria-label="Name" maxlength="120" autocomplete="off" enterkeyhint="done" oninput={() => change({ name: draft.trim() || said?.name })} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), naming?.close())} />
+		<button type="button" class="sheet-act" onclick={() => naming?.close()}>Done</button>
+	</Sheet>
+{/if}
+
+{#snippet word(p: SaidPart)}
+	<label class="word"
+		><span class="vh">{p.name}</span><span class="shown" aria-hidden="true">{p.now.said}</span><select value={p.now.key} onchange={(e) => change(p.choices.find((c) => c.key === e.currentTarget.value)?.change ?? {})}
+			>{#each p.choices as c (c.key)}<option value={c.key}>{c.said}</option>{/each}</select
+		></label
+	>
+{/snippet}
 
 <style>
 	p {
