@@ -1,5 +1,6 @@
 // The turn of the day in a routine whose untouched days are no misses: it ignores them, or its plan carries over to the
 // next day. A day in which something was done or skipped is judged by that first, and only then goes if it wasn't enough.
+// So is one it was logged on though its plan had nothing.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { randomUUID } from 'node:crypto';
@@ -14,6 +15,7 @@ import { habitForm } from '#lib/forms.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
+import { buildDay, occurrenceFor } from './core/day';
 
 let me: string;
 let app: Actor;
@@ -30,7 +32,7 @@ const DAILY = { kind: 'interval', every: 1 };
 const WEEKLY = { kind: 'frequency', period: 'week', times: 2 };
 function habitOf(name: string, schedule: object, more: Record<string, unknown> = {}): string {
 	const v = randomUUID();
-	const plan = { ...schedule, start: today, variantId: v };
+	const plan = { start: today, variantId: v, ...schedule };
 	return saveHabit(me, null, habitForm.parse({ name, direction: 'build', startDate: today, variants: [{ id: v, name: 'Main', slots: [] }], schedule: plan, ...more }), today)!;
 }
 const day = (habitId: string) => db.select().from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, today))).get();
@@ -73,4 +75,20 @@ describe.each([
 		overnight();
 		expect(day(routine)).toMatchObject({ notes: 'Overslept', rollup: { done: 1, total: 2 } });
 	});
+});
+
+it('a routine logged on a day off keeps it where all that was due in it was done, and has no such day where not', () => {
+	const begun = (inside: object[]) => {
+		const routine = habitOf('Off', { ...DAILY, start: addDays(today, 1) });
+		const kids = inside.map((s, i) => habitOf(`Step ${i}`, s, { parentId: routine }));
+		occurrenceFor(app, buildDay(app, routine, null), { extra: true });
+		runAction(app, 'log_done', { habit: kids[0] });
+		loadToday(me, today);
+		expect(day(routine)).toMatchObject({ status: 'due', extra: true, rollup: { done: 1, total: 2 } });
+		return routine;
+	};
+	const [all, some] = [begun([DAILY, WEEKLY]), begun([DAILY, DAILY])];
+	overnight();
+	expect(day(all)).toMatchObject({ status: 'done', extra: true, rollup: { done: 1, total: 1 } });
+	expect(day(some)).toBeUndefined();
 });

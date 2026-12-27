@@ -14,7 +14,7 @@ import { db } from '../db';
 import { entry, habit, occurrence, pause, slot, variant } from '../db/schema';
 import { goalsNow } from '../progress';
 import { followDue, isRoutine, syncParents } from '../rollup';
-import { createOccurrence, followersOf, history, keepUncounted, pausesOf, scheduleAt, settleAll, userToday } from '../today';
+import { createOccurrence, followersOf, history, judgeOver, keepUncounted, pausesOf, scheduleAt, settleAll, userToday } from '../today';
 import type { Marks } from '../worked-out';
 
 /** How the app's marked writes are recorded. A backup's past counts as it did when it was made, as it does where a group starts. */
@@ -231,12 +231,13 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 			// Judged anew, from what is in it.
 			db.update(occurrence).set({ status: 'due' }).where(and(inRange(s), eq(occurrence.status, 'missed'))).run();
 			unsettle(h.id, s.from);
+			judgeOver(accountId, h.id, now);
 		}
 		const routines = routinesOf(scopes);
 		// A habit nothing is in any more counts nothing.
 		for (const s of scopes) if (hasDays(readHabit(s.id)) && !routines.some((r) => r.id === s.id)) db.update(occurrence).set({ rollup: null }).where(and(inRange(s), isNotNull(occurrence.rollup))).run();
 		for (const r of routines) addDaysOf(r, now);
-		// Whether a routine someone began on a day off is still empty, and may be planned anew, is for the habits in it to say.
+		// Whether a routine someone logged today, on a day off, is empty and so planned anew, is for the habits in it to say.
 		syncParents(accountId, now, pausesOf(accountId), new Set(routines.filter((r) => r.to >= now).map((r) => r.id)));
 		settleAll(accountId, now, planned);
 	}
