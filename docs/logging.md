@@ -118,7 +118,11 @@ There is one timer for all your devices, kept on the server. It runs on the devi
 
 On a keyboard, the full screen takes **Space** to pause and resume, **1** to **9** to pick a part, **B** to skip to a break and **Esc** to close.
 
-A private habit shows as its scramble on the timer while private habits are hidden, and its minutes still count.
+A private habit shows as its scramble on the timer while private habits are hidden, and its minutes still count. With [no sign of them](habits.md#hide-private-habits-on-screen) to be left, it reads **Focus time** and today's total leaves it out.
+
+#### All of today
+
+Under the clock, "2 h 10 min focused today" is everything the timer counted today: the rounds of every habit and focus time, with the round that runs. Minutes typed into a log aren't in it, and changing a log later doesn't change it; an **Undo** of a round does. **Set a goal** takes a time for the day ("4 h", "2:30", or a plain number of hours), and the line then says **Goal 4 h**, with a ✓ once the day has reached it. Press it to change the goal or take it away (**No goal**).
 
 #### Parts
 

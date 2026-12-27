@@ -90,6 +90,25 @@ export type Asked = { kind: 'stop'; line: FocusLine; thrown: C.Thrown | null; ke
 type Sent = 'yes' | 'waits' | 'no';
 export const asked = $state<{ now: Asked | null }>({ now: null });
 
+/**
+ * What the timer counted today over every habit and focus time, in minutes, for the full screen's line; null until the
+ * server has said (server/focus-log.ts focusTotal). Minutes on their way there count at once.
+ */
+export const counted = $state<{ minutes: number | null }>({ minutes: null });
+let sending = 0;
+async function counting<T>(minutes: number, sent: Promise<T>): Promise<T> {
+	if (counted.minutes !== null) counted.minutes += minutes;
+	sending++;
+	try {
+		return await sent;
+	} finally {
+		sending--;
+		recount();
+	}
+}
+/** Minutes came or went (an Undo): the open full screen's line reads them again. */
+const recount = () => void (focus.open && renewFocus());
+
 const SHARED = 'ittracks-focus';
 let KEY = SHARED;
 let ACCOUNT = '';
@@ -385,7 +404,7 @@ export function keepFocus(account: string, server: C.Held | null = null) {
 
 function apply(s: C.Step, own: boolean) {
 	write(s.clock, own);
-	for (const l of s.logs) void deliver(l);
+	for (const l of s.logs) void counting(l.minutes, deliver(l));
 }
 
 /**
@@ -410,18 +429,19 @@ const pastDay = () => {
 };
 /**
  * What the timer says of its habit, read again: its minutes and target as they are now, and today's log once the day it
- * was picked on is over (clock.ts renew).
+ * was picked on is over (clock.ts renew). With the full screen open, all it counted today too (`counted`).
  */
 export async function renewFocus() {
 	const c = untrack(() => focus.clock);
-	if (!c?.aim || !online()) return;
+	if (!(c?.aim || focus.open) || !online()) return;
 	const now = Date.now();
-	const day = await aimsOn([], '', C.underway(c, now) ? Math.round((c.pausedAt ?? now) - C.elapsed(c, now) * 1000) : 0);
+	const got = await aimsOn([], '', c?.aim && C.underway(c, now) ? Math.round((c.pausedAt ?? now) - C.elapsed(c, now) * 1000) : 0);
+	if (got && !sending) counted.minutes = got.total;
 	const was = focus.clock;
-	if (!day || !was?.aim) return;
+	if (!got || !c?.aim || !was?.aim) return;
 	// Minutes reached the log while this was on its way: what it says is older than what the clock knows.
 	if (was.aim.occurrence === c.aim.occurrence && was.aim.value !== c.aim.value) return;
-	const next = C.renew(was, day, Date.now());
+	const next = C.renew(was, got, Date.now());
 	// Only another log is a change to the clock, sent to every device; the numbers are this page's to draw.
 	if (next.aim?.occurrence !== was.aim.occurrence) write(next, false);
 	else focus.clock = next;
@@ -529,6 +549,7 @@ function undoOf(l: C.Log, f: Logged): Replayable {
 		} else if (r.data?.focus) known(r.data.focus);
 		const c = focus.clock;
 		if (c && c.op === l.op && c.phase !== 'focus') write({ ...c, kept: false }, false);
+		recount();
 		return true;
 	};
 	return Object.assign(run, { replay: [{ action: '/?/focus' as const, fields }] });
@@ -571,6 +592,7 @@ function keptSaid(line: FocusLine, first = '') {
 		const r = await undoWith(drop.action, drop.fields)();
 		const c = focus.clock;
 		if (r === true && c && c.op === line.id && c.phase !== 'focus') write({ ...c, kept: false }, false);
+		recount();
 		return r;
 	}, drop);
 	showToast(`${first}Kept ${line.minutes} min of focus time.`, undo, `focus-time:${line.id}`, { label: 'Give it to…', run: () => void giveAsk(line, () => keptSaid(line)) });
@@ -597,6 +619,7 @@ export async function answerStop(a: Extract<Asked, { kind: 'stop' }>, to: C.Aim 
 	}
 	if (kept === 'waits') enqueue('/?/focusDrop', [['id', line.id]], `${line.minutes} min not kept`);
 	else if (kept === 'yes') await runAction('/?/focusDrop', { id: line.id });
+	recount();
 	if (location.pathname === '/history') void invalidateAll();
 	const t = a.thrown;
 	showToast(
@@ -677,7 +700,7 @@ export function stopFocus() {
 	const a = ask as { log: C.Log; thrown: C.Thrown | null } | null;
 	if (!a) return;
 	const line = { ...stretchOf(a.log), end: a.thrown?.to ?? Date.now() };
-	asked.now = { kind: 'stop', line, thrown: a.thrown, kept: keepTime(a.log, line) };
+	asked.now = { kind: 'stop', line, thrown: a.thrown, kept: counting(line.minutes, keepTime(a.log, line)) };
 }
 export const breakNow = (kind?: 'break' | 'long') => step((c, now) => C.toBreak(c, now, kind));
 export const skipBreak = () => step((c, now) => C.skipBreak(c, now, newId));
@@ -758,7 +781,7 @@ export function focusOn(aim: C.Aim) {
 	const c = focus.clock;
 	if (c?.aim?.occurrence === aim.occurrence) write({ ...c, aim: { ...c.aim, ...aim } }, false);
 	else pickAim(aim);
-	focus.open = true;
+	openFocus();
 }
 export const openFocus = () => {
 	focus.open = true;
@@ -771,15 +794,15 @@ export const setLengths = (lengths: C.Lengths) => write(C.withLengths(focus.cloc
 
 /**
  * A day's habits that take minutes (/api/focus), today's unless `date` says, for the picker and Give it to…, with the
- * day's focus time in minutes, and the day the moment `from` falls on (`began`). Private ones are known by `privateIds`
- * while shown.
+ * day's focus time and all the timer counted that day (`total`) in minutes, and the day the moment `from` falls on
+ * (`began`). Private ones are known by `privateIds` while shown.
  */
-export async function aimsOn(privateIds: string[], date = '', from = 0): Promise<{ date: string; began?: string; aims: (C.Aim & { done: boolean })[]; focus: number } | null> {
+export async function aimsOn(privateIds: string[], date = '', from = 0): Promise<{ date: string; began?: string; aims: (C.Aim & { done: boolean })[]; focus: number; total: number } | null> {
 	try {
 		const r = await fetch(`/api/focus?${new URLSearchParams({ ...(date ? { date } : {}), ...(from ? { from: String(from) } : {}) })}`);
 		if (!r.ok) return null;
-		const got = (await r.json()) as { date: string; began?: string; habits: (Omit<C.Aim, 'private'> & { done: boolean })[]; focus: number };
-		return { date: got.date, began: got.began, aims: got.habits.map((h) => ({ ...h, private: privateIds.includes(h.habitId) })), focus: got.focus };
+		const got = (await r.json()) as { date: string; began?: string; habits: (Omit<C.Aim, 'private'> & { done: boolean })[]; focus: number; total: number };
+		return { date: got.date, began: got.began, aims: got.habits.map((h) => ({ ...h, private: privateIds.includes(h.habitId) })), focus: got.focus, total: got.total };
 	} catch {
 		return null;
 	}

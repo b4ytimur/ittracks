@@ -63,6 +63,7 @@ export const settingsRules = defineRules<Settings, SettingsCtx>({
 	pinned: independent,
 	iconTaps: independent,
 	privateQuiet: independent,
+	focusGoal: independent,
 	taskTypes: independent,
 	packs: independent,
 	hints: independent,

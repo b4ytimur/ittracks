@@ -51,6 +51,8 @@ export const settingsFields = z
 		pastDays: z.number().int().nullable(),
 		nudgeYesterday: z.boolean(),
 		dayNote: z.boolean(),
+		/** Minutes of focus a day; null: no goal. */
+		focusGoal: z.number('A goal is a time, such as 4 h.').int().min(1, 'A goal is at least a minute.').max(1440, 'A day has 24 hours.').nullable(),
 		guidedSetup: z.boolean(),
 		units: unitKinds,
 		groupings: groupingList,
@@ -110,6 +112,7 @@ export function settingsNow(accountId: string): Settings {
 	cur.theme ??= STONE;
 	cur.scheme ??= 'device';
 	cur.themes ??= [];
+	cur.focusGoal ??= null;
 	return cur;
 }
 

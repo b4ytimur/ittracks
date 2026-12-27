@@ -223,7 +223,7 @@
 		{/if}
 	</div>
 	<!-- The focus timer lives in each page's title line; while it runs and the line has scrolled away, its pin stays. -->
-	{#if !page.data.linkOnly}<FocusPin initial={data.focus} shown={seen} /><FocusScreen shown={seen} privateIds={data.privacy.ids} /><FocusAsk shown={seen} privateIds={data.privacy.ids} />{/if}
+	{#if !page.data.linkOnly}<FocusPin initial={data.focus} shown={seen} /><FocusScreen shown={seen} privateIds={data.privacy.ids} goal={data.focusGoal} /><FocusAsk shown={seen} privateIds={data.privacy.ids} />{/if}
 </div>
 
 <style>
