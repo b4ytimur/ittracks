@@ -182,7 +182,7 @@ A habit with numbers, choices or several Tasks is a table: a line for each day w
 
 ## Slips and cravings
 
-A break habit on Today shows its counter: days since the last slip, or days within the limit.
+A break habit on Today shows its counter: days since the last slip, or days within the limit. A limit for [some days or hours](habits.md#break-habits) says them beside its count ("1 of 3 today, until 22:00"), or **none allowed today**.
 
 - **Resisted** counts an urge you didn't give in to, now. Offline it waits on the device with the time you tapped it, and each tap counts once it syncs.
 - **⋯ → Log a slip…** (or **Log one…**, for a habit with a limit) opens a form: what counts as a slip (when the habit says), **Count**, **Date** (with **Today** and **Yesterday** a press away), **Time**, how you were feeling (the habit's feelings; with none yet, a link adds them in the habit's editor), **Where** and **With** (each offers what you typed before), and **Add a note** for a note in Markdown. All but the count and date are optional. **Close** puts it away.

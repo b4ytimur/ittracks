@@ -132,7 +132,7 @@ export function getHabitForm(accountId: string, id: string): HabitForm | null {
 		prep: h.prep ?? [],
 		reward: h.reward ?? { celebrate: false, message: '', jar: null },
 		cost: h.cost ?? null,
-		limit: h.limit ? { max: h.limit.max, period: h.limit.period, start: h.limit.start, taper: h.limit.taper ? { floor: 0, ...h.limit.taper } : null } : null,
+		limit: h.limit ? { max: h.limit.max, period: h.limit.period, start: h.limit.start, taper: h.limit.taper ? { floor: 0, ...h.limit.taper } : null, days: h.limit.days ?? null, hours: h.limit.hours ?? null } : null,
 		progression: h.progression ?? null,
 		areaId: h.areaId,
 		parentId: h.parentId && exists(h.parentId) ? h.parentId : null,
@@ -451,7 +451,7 @@ export function saveHabit(
 	if (refused) throw new PastEditError(refused);
 	let judgeAgain = false;
 	const saved = db.transaction((tx) => {
-		// A changed limit or taper applies from today, so past days keep the limit they had.
+		// A changed limit applies from today, so past days keep the limit they had.
 		const limit = f.limit && changeLimit(id ? tx.select({ limit: habit.limit }).from(habit).where(eq(habit.id, id)).get()?.limit : null, f.limit, today, f.startDate);
 		const habitId = id ?? randomUUID();
 		const isBreak = f.direction === 'break';

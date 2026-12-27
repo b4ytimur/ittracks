@@ -64,10 +64,10 @@
 	import { HABIT_CHILDREN, takeAddedElsewhere } from '#lib/child-sets.ts';
 	import { knownAfter, ordered } from '#lib/known.ts';
 	import OptionList from '#lib/OptionList.svelte';
-	import { describeAsks, describeSchedule, lengthText, weekdaysInARow } from '#lib/describe.ts';
+	import { describeAsks, describeSchedule, lengthText, weekdayNames, weekdaysInARow } from '#lib/describe.ts';
 	import FillRuleEditor from './FillRuleEditor.svelte';
 	import NoteBox from '#lib/NoteBox.svelte';
-	import { limitFrom, limitOn, nextDrop } from '#lib/engine/limit.ts';
+	import { limitFrom, limitOn, nextDrop, openOn, sameLimit } from '#lib/engine/limit.ts';
 	import { sameSchedule, scheduleStartBy, startMovedBack } from '#lib/engine/unlogged.ts';
 	import type { Level } from '#lib/engine/streak.ts';
 	import { tidyPhases, variantsIn, type Schedule } from '#lib/engine/schedule.ts';
@@ -406,11 +406,7 @@
 		// The account's today, which follows its day start and timezone; not this device's date.
 		const today = data.today;
 		const saved = data.habit.limit;
-		const unchanged =
-			saved &&
-			saved.max === h.limit.max &&
-			saved.period === h.limit.period &&
-			JSON.stringify(saved.taper) === JSON.stringify(h.limit.taper);
+		const unchanged = saved && sameLimit(saved, h.limit);
 		const from = unchanged ? saved.start : limitFrom(saved, h.limit, today);
 		const l = { ...h.limit, start: from };
 		const later = from > today;
@@ -418,7 +414,8 @@
 		const next = nextDrop(l, later ? from : today);
 		const when = (d: string) =>
 			new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
-		return `Limit ${per}${later ? when(from) : ''}: ${limitOn(l, later ? from : today)}.${next ? ` Drops to ${next.max} on ${when(next.date)}.` : ''}${unchanged || later ? '' : ` Changes apply from ${from < today ? 'this week' : 'today'}.`}`;
+		const first = later ? from : today;
+		return `Limit ${per}${later ? when(from) : ''}: ${l.period === 'day' && !openOn(l, first) ? 'none, it isn’t one of its days' : limitOn(l, first)}.${next ? ` Drops to ${next.max} on ${when(next.date)}.` : ''}${unchanged || later ? '' : ` Changes apply from ${from < today ? 'this week' : 'today'}.`}`;
 	});
 
 	/** The Variants as they are saved: a Slot with neither a Task nor a fill rule waits here until it has one. */
@@ -2401,7 +2398,7 @@
 			checked={!!h.limit}
 			onchange={(e) =>
 				(h.limit = e.currentTarget.checked
-					? { max: 3, period: 'day', taper: null, start: h.startDate }
+					? { max: 3, period: 'day', taper: null, days: null, hours: null, start: h.startDate }
 					: null)}
 		/> Allow up to a limit; the counter tracks days within it</label
 	>
@@ -2419,6 +2416,29 @@
 	{/if}
 	</SheetPart>
 	{#if h.limit}
+		<SheetPart name="Days and hours">
+		<label style="color: var(--ink)"
+			><input type="checkbox" checked={!!h.limit.days} onchange={(e) => h.limit && (h.limit.days = e.currentTarget.checked ? [5, 6] : null)} /> Only on some days</label
+		>
+		{#if h.limit.days}
+			<div class="chips week" role="group" aria-label="Days any are allowed on">
+				{#each weekdayNames as day, d (day)}
+					<button type="button" class="toggle" aria-pressed={h.limit.days.includes(d)} onclick={() => h.limit?.days && (h.limit.days = h.limit.days.includes(d) ? h.limit.days.filter((x) => x !== d) : [...h.limit.days, d].sort())}>{day}</button>
+				{/each}
+			</div>
+			<p class="muted meta">On the other days none are allowed.</p>
+		{/if}
+		<label style="color: var(--ink)"
+			><input type="checkbox" checked={!!h.limit.hours} onchange={(e) => h.limit && (h.limit.hours = e.currentTarget.checked ? { from: null, to: '22:00' } : null)} /> Only at some hours</label
+		>
+		{#if h.limit.hours}
+			<div class="row">
+				<label>From <input class="w-time" type="time" value={h.limit.hours.from ?? ''} onchange={(e) => h.limit?.hours && (h.limit.hours.from = e.currentTarget.value || null)} /></label>
+				<label>Until <input class="w-time" type="time" value={h.limit.hours.to ?? ''} onchange={(e) => h.limit?.hours && (h.limit.hours.to = e.currentTarget.value || null)} /></label>
+			</div>
+			<p class="muted meta">Leave one empty for the start or the end of the day.</p>
+		{/if}
+		</SheetPart>
 		<SheetPart name="Less over time">
 		<label style="color: var(--ink)"
 			><input

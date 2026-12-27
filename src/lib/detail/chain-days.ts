@@ -1,7 +1,7 @@
 // What one day of a habit's chain shows and says, and the figures over it. No Svelte here, so it can be tested.
 import { addDays, type ISODate } from '#lib/engine/dates.ts';
 import type { chainCells, Cell } from '#lib/engine/chain.ts';
-import { limitOn, periodOn, usedIn, withinStreak, type Limit } from '#lib/engine/limit.ts';
+import { periodOn, roomOn, usedIn, withinStreak, type Limit, type Logged } from '#lib/engine/limit.ts';
 import type { HabitStats } from '#lib/engine/stats.ts';
 import { daysSinceSlip, longestRun, type StreakResult, type StreakRule } from '#lib/engine/streak.ts';
 
@@ -78,15 +78,15 @@ export const trackedFigures = (stats: HabitStats): Figure[] => [
 	{ value: String(stats.total), name: 'logged in total' }
 ];
 /** Days since the last slip and the most there have been; with a limit, how long it was kept and how much of it is used. */
-export function breakFigures(slips: { date: ISODate; count: number }[], start: ISODate, today: ISODate, limit: Limit | null): Figure[] {
+export function breakFigures(slips: Logged[], start: ISODate, today: ISODate, limit: Limit | null, dayStart?: string): Figure[] {
 	const past = slips.filter((s) => s.date <= today);
 	const dates = past.map((s) => s.date);
 	if (limit) {
-		const kept = withinStreak(limit, past, start, today);
+		const kept = withinStreak(limit, past, start, today, dayStart);
 		const weekly = periodOn(limit, today) === 'week';
 		return [
 			{ value: String(kept), name: `${weekly ? (kept === 1 ? 'week' : 'weeks') : days(kept)} within limit` },
-			{ value: `${usedIn(limit, past, today)} of ${limitOn(limit, today)}`, name: weekly ? 'this week' : 'today' }
+			{ value: `${usedIn(limit, past, today)} of ${roomOn(limit, today)}`, name: weekly ? 'this week' : 'today' }
 		];
 	}
 	const now = Math.max(daysSinceSlip(dates, start, today), 0);

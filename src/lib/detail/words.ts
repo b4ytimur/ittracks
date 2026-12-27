@@ -1,6 +1,8 @@
 // What each line of a habit says, in one place. No Svelte here, so it can be tested.
 import type { HabitForm } from '#lib/forms.ts';
 import { money } from '#lib/stats/format.ts';
+import { weekdayNames } from '#lib/describe.ts';
+import type { Broken, Hours, LimitRule } from '#lib/engine/limit.ts';
 
 export const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.') : '');
 const n = (x: number) => String(Math.round(x * 100) / 100);
@@ -45,11 +47,24 @@ export function streakWords(h: Pick<HabitForm, 'streakRule' | 'minimumCounts' | 
 	return [rule, short, forgot].filter(Boolean).join(' ');
 }
 
-export function limitWords(l: HabitForm['limit']): string {
+export function limitWords(l: LimitRule | null): string {
 	if (!l) return 'Quit: no limit.';
 	const t = l.taper;
-	return `${l.max} a ${l.period}.${t ? ` Drops by ${t.by} a ${t.every}, to ${t.floor}.` : ''}`;
+	const when = [l.days?.length && l.days.length < 7 ? `only on ${daysSaid(l.days)}` : '', hoursWords(l.hours)].filter(Boolean);
+	return `${[`${l.max} a ${l.period}`, ...when].join(', ')}.${t ? ` Drops by ${t.by} a ${t.every}, to ${t.floor ?? 0}.` : ''}`;
 }
+/** Some weekdays: "weekdays", "weekends", "Mon, Wed and Fri". */
+function daysSaid(days: number[]): string {
+	const on = [...days].sort();
+	if (on.join('') === '01234') return 'weekdays';
+	if (on.join('') === '56') return 'weekends';
+	const names = on.map((d) => weekdayNames[d]);
+	return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+}
+/** The hours any are allowed in: "until 22:00", "from 18:00", "from 18:00 to 22:00"; '' for all day. */
+export const hoursWords = (h: Hours | null | undefined): string => (h?.from && h.to ? `from ${h.from} to ${h.to}` : h?.to ? `until ${h.to}` : h?.from ? `from ${h.from}` : '');
+/** What of a limit wasn't kept, beside its count. */
+export const BROKEN_SAYS: Record<Broken, string> = { max: 'Over the limit', days: 'Outside its days', hours: 'Outside its hours' };
 export const insteadWords = (x: HabitForm['ifThen'], habit?: string) =>
 	x.when.trim() || x.then.trim() || habit ? `When I ${x.when.trim() || 'feel the urge'}, I ${[x.then.trim(), habit ? `do ${habit}` : ''].filter(Boolean).join(' or ') || 'do something else'}.` : '';
 export const costWords = (c: HabitForm['cost']) => (c ? `${money(c.amount, c.unit ?? '')} each${c.perDay ? `, ${n(c.perDay)} a day before` : ''}.` : '');

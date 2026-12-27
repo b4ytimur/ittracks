@@ -4,6 +4,7 @@ import { asc, eq } from 'drizzle-orm';
 import { db } from './db';
 import { occurrence, slip } from './db/schema';
 import type { ownedHabit } from './owned';
+import { getSettings } from './settings';
 import { pausesOf, settle } from './today';
 import { missedDaysOver } from '#lib/engine/unlogged.ts';
 import { pauseOn } from '#lib/engine/pause.ts';
@@ -30,11 +31,12 @@ export function chainOf(accountId: string, h: NonNullable<ReturnType<typeof owne
 	const to = addDays(weekStart(today), 6);
 
 	if (h.direction === 'break') {
-		const slips = db.select({ date: slip.date, count: slip.count }).from(slip).where(eq(slip.habitId, h.id)).all();
+		const slips = db.select({ date: slip.date, count: slip.count, time: slip.time }).from(slip).where(eq(slip.habitId, h.id)).all();
+		const { dayStart } = getSettings(accountId);
 		// A day with slips is within the limit while the day's (or the week's, so far) total stays under it.
 		return {
-			days: breakDays(slips, from, to, today, h.startDate, (d) => !!h.limit && withinOn(h.limit, slips, d)),
-			figures: breakFigures(slips, h.startDate, today, h.limit),
+			days: breakDays(slips, from, to, today, h.startDate, (d) => !!h.limit && withinOn(h.limit, slips, d, dayStart)),
+			figures: breakFigures(slips, h.startDate, today, h.limit, dayStart),
 			summary: ''
 		};
 	}

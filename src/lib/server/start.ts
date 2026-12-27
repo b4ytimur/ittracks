@@ -88,7 +88,7 @@ export function startHabit(accountId: string, raw: unknown, today: string): Star
 	if (!p.success) return { error: firstError(p.error) };
 	const s = p.data;
 	if (s.stop) {
-		const limit = s.limit ? { ...s.limit, taper: null, start: today } : null;
+		const limit = s.limit ? { ...s.limit, taper: null, days: null, hours: null, start: today } : null;
 		const f = habitForm.safeParse({ name: s.name, direction: 'break', startDate: today, variants: [], schedule: null, areaId: s.areaId, limit });
 		if (!f.success) return { error: firstError(f.error) };
 		const habit = saveHabit(accountId, null, f.data, today)!;
