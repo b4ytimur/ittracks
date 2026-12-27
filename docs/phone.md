@@ -40,7 +40,7 @@ A habit with one Task and no sets (minutes read, a page) has its fields on the p
 It opens with how the habit goes: its streak and the share of days kept in large numbers (days since a slip for one you break, how many logs for a [tracker](habits.md#trackers)), over its last five weeks, a line a week and a mark a day. A newer habit shows the weeks it has. Under that:
 
 - **Whole chain** opens every day of the last 12 weeks: tap a day to read it, again to open it. **Stats** opens the habit's [cards](stats.md). **‹** on both goes back to the habit.
-- The habit itself is folded into one line for each part: **When**, **What you do**, **How it counts**, **What keeps you at it** and **About**, each saying what it holds. Press one to open it.
+- The habit itself is folded into one line for each part: **When**, **What you do**, **How it counts**, **What keeps you at it** and **About**, each saying what it holds. Press one to open it; it then stands in a card of its own, with each thing's name over how it is now.
 - **A tap on a line of a part** opens its sheet, with everything that can be changed there. A change saves by itself, with **Undo**; **Done** closes the sheet. A change that would [rewrite past days](habits.md#a-habits-page) waits for **Save** in the sheet. Closed before that, it is kept, and its line says **not saved**.
 - **+ Task** in **What you do** adds one; a tap on a Task sets its targets. With more than one [Variant](habits.md#what-you-do-variants-slots-and-targets) each is a name with its Tasks under it, and its own **⋯** renames, duplicates or removes it.
 - **Add a line** lists what the habit doesn't have yet, each with what it does: a time and place, a reminder, Levels, a treat, another Variant. **On every new habit** is under it.
@@ -143,4 +143,11 @@ They are on **More**, under the pages: one folded line for each group (**Your da
 
 ## Sheets
 
-A **⋯**, and a word of the sentence under the title, opens a sheet from the bottom of the screen instead of a menu beside it: the same choices, each a row a thumb can hit. A tap beside the sheet, its **×** or Esc closes it.
+A row of a list, a line of a habit or a setting, a **⋯** and a word of the sentence under the title each open a sheet from the bottom of the screen: the same choices as on a wider screen, each a row a thumb can hit. A tap beside the sheet, its **×** or Esc closes it.
+
+Every sheet is laid out the same way:
+
+- **Each question has a frame of its own**, with its name in bold at the top and its answers under it. A **✓** marks the one that holds now.
+- **What you can do with a thing** is in frames too, one for what belongs together: the other ways to log a habit, then putting it off, then its page.
+- **What takes something away** is the last frame, and its button says what it takes: **Remove “Cost”**.
+- A change that waits for **Save** says so in a frame of its own, **Not saved yet**, with what it was before.
