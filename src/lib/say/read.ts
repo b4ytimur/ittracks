@@ -4,6 +4,7 @@
 // (a time for something to stop), stays in the name: nothing typed is lost. Units come from the account;
 // nothing here knows a kind of tracking.
 import { STARTER, type UnitTable } from '../units';
+import { listTimes } from '../detail/times';
 
 export type Days = { kind: 'every'; every: number } | { kind: 'days'; days: number[] } | { kind: 'times'; times: number; period: 'week' | 'month' };
 export type Part = 'Morning' | 'Afternoon' | 'Evening' | 'Night';
@@ -15,6 +16,8 @@ export interface Said {
 	part: Part | null;
 	/** HH:MM */
 	time: string | null;
+	/** Its times after that one, when it is done several times a day ("at 8:00 and 20:00"). */
+	more?: string[];
 	/** Something to stop. */
 	stop: boolean;
 	/** Something to keep track of: a number logged, nothing done or missed. */
@@ -51,6 +54,34 @@ const THOUSANDS = new RegExp(`(?<![\\p{L}\\d.,])(\\d+(?:[.,]\\d+)?) ?k(?= (?:ste
 const wholeNumbers = (s: string): string => s.replace(GROUPED, (_, a: string, b: string) => a + b.replace(/[.,]/g, '')).replace(THOUSANDS, (_, n: string) => String(Math.round(num(n) * 1000)));
 /** Short units that are one also when your list doesn't have them: "2l water", "1.5 l water", "500 mg". */
 const SHORT_UNIT = /^(?:l|ml|cl|dl|g|mg|µg|kcal|cal|kj|oz)$/iu;
+
+/** Several clocks in a row: "at 8 and 20", "8am, 2pm and 8pm", "um 8 und 20 Uhr". Each is an hour, with minutes, with a half or both. */
+const CLOCK = '(?:(?:at|um|@) )?\\d{1,2}(?:[:.][0-5]\\d)?(?: ?(?:am|pm|uhr)(?!\\p{L}))?';
+const CLOCKS = new RegExp(`(?<![\\p{L}\\d.,:])${CLOCK}(?:(?: ?[,&/+] ?|,? (?:and|und) )${CLOCK})+(?![\\p{L}\\d]|[.,:]\\d)`, 'iu');
+/** What can follow a plain hour that ends them: "at 8 and 20 with food", and not "at 7 and 20 push ups". */
+const AFTER_CLOCKS = /^\s*(?:$|[,.;(]|(?:every|each|on|for|with|before|after|in|jeden|jede|am|im|an|mit|vor|nach|für)(?!\p{L}))/iu;
+/** The times said there, in the order they were; null when they can't all be clocks. */
+function clocksIn(said: string, after: string): string[] | null {
+	const all = [...said.matchAll(/(at |um |@ )?(\d{1,2})(?:[:.](\d{2}))?(?: ?(am|pm|uhr))?/giu)].map((x) => ({ at: !!x[1], h: Number(x[2]), min: x[3], half: x[4]?.toLowerCase(), zero: x[2].startsWith('0') }));
+	// Without "at" each has to look like a clock: "2 and 3" are amounts.
+	if (!all[0].at && !all.every((c) => c.half || (c.min && said.includes(':')))) return null;
+	const last = all[all.length - 1];
+	if (!last.half && !last.min && !AFTER_CLOCKS.test(after)) return null;
+	const byHalf = (c: (typeof all)[number]) => c.half === 'am' || c.half === 'pm';
+	if (all.some((c) => (byHalf(c) ? c.h < 1 || c.h > 12 : c.h > 23))) return null;
+	// Said by the 24-hour clock somewhere, every one of them is what it says.
+	const whole = all.some((c) => c.half === 'uhr' || c.zero || (!byHalf(c) && c.h > 12));
+	const hours: number[] = [];
+	all.forEach((c, i) => {
+		let h = c.h;
+		// "At 6 and 10 pm": both are. "At 8 and 8", "at 9 and 5": the later one is past noon.
+		const half = byHalf(c) ? c.half : !whole && all.slice(i + 1).find((x) => x.half)?.half === 'pm' && c.h < all.slice(i + 1).find((x) => x.half)!.h ? 'pm' : undefined;
+		if (half) h = (h % 12) + (half === 'pm' ? 12 : 0);
+		else if (!whole && i && h <= hours[i - 1] && h + 12 > hours[i - 1] && h < 12) h += 12;
+		hours.push(h);
+	});
+	return [...new Set(hours.map((h, i) => `${String(h).padStart(2, '0')}:${all[i].min ?? '00'}`))];
+}
 
 /** Letters on either side end a word, also ä, ö, ü and ß. */
 const word = (src: string) => new RegExp(`(?<![\\p{L}\\d])(?:${src})(?![\\p{L}])`, 'iu');
@@ -192,17 +223,30 @@ export function readHabit(text: string, units: UnitTable): Said {
 		const h = (Number(hour) % 24) + (/pm/i.test(half ?? '') && Number(hour) < 12 ? 12 : 0) - (/am/i.test(half ?? '') && Number(hour) === 12 ? 12 : 0);
 		return `${String(h).padStart(2, '0')}:${min ?? '00'}`;
 	};
+	// Several of them, for something done at each: a limit and something to stop have no times.
+	const several = !limitSaid && ![STOP_FIRST, STOP_LAST, STOP_NOT, STOP_WHOLE].some((re) => re.test(rest)) ? CLOCKS.exec(rest) : null;
+	const clocks = several && clocksIn(several[0], rest.slice(several.index + several[0].length));
+	/** Their words, for the name of something to keep track of, which asks once a day. */
+	let clocksSaid = '';
+	if (clocks) {
+		take(CLOCKS);
+		out.time = clocks[0];
+		if (clocks.length > 1) {
+			out.more = clocks.slice(1);
+			clocksSaid = several[0].trim();
+		}
+	}
 	/** A time read without "at", for the name if the line turns out to be something to stop, which has no time. */
 	let bareSaid = '';
 	// "at 7", "um 8 Uhr": a clock that can be, and not "at 70 kg".
 	const AT = /(?<![\p{L}\d])(?:at|um|gegen|@) (\d{1,2})(?:[:.](\d{2}))? ?(am|pm|uhr)?(?![\p{L}\d]|[.,]\d)/iu;
-	const at = AT.exec(rest);
+	const at = clocks ? null : AT.exec(rest);
 	const atNext = at && /^ ?(\p{L}+)/u.exec(rest.slice(at.index + at[0].length))?.[1];
 	const atHalf = at?.[3] && !/uhr/i.test(at[3]);
 	if (at && Number(at[1]) <= (atHalf ? 12 : 23) && !(atHalf && Number(at[1]) === 0) && !(!at[2] && !at[3] && atNext && (units.find(atNext) || STARTER.find(atNext)))) {
 		take(AT);
 		out.time = clock(at[1], at[2], at[3]);
-	} else if (![STOP_FIRST, STOP_LAST, STOP_NOT].some((re) => re.test(rest))) {
+	} else if (!clocks && ![STOP_FIRST, STOP_LAST, STOP_NOT].some((re) => re.test(rest))) {
 		// A time said without "at": "7:30", "7am", "by 23:00", "after 9pm". Only a clock that can be: 7 am, not 20 am; a number alone stays an amount.
 		const bare = /(?<![\p{L}\d.,:])(?:(?:by|before|until|after|bis|vor|nach|ab) )?(\d{1,2})(?::([0-5]\d)(?: ?(am|pm|uhr))?| ?(am|pm|uhr)(?! (?:morgen|abend|mittag|nachmittag|vormittag|tag|wochenende)))(?![\p{L}\d])/iu;
 		const b = bare.exec(rest);
@@ -278,7 +322,9 @@ export function readHabit(text: string, units: UnitTable): Said {
 		// "Log 8 glasses of water": a number to reach is a habit to do, with that amount.
 		if (out.track && out.amount !== null) out.track = false;
 		// "Take vitamins 3 times a day": done three times, every day.
-		if (perDay > 1 && out.amount === null && !out.track) {
+		// With its times said as well, those are the times: "twice a day at 8 and 20".
+		if (out.more && perDay === out.more.length + 1) perDaySaid = '';
+		else if (perDay > 1 && out.amount === null && !out.track && !out.more) {
 			out.amount = perDay;
 			out.unit = 'times';
 			perDaySaid = '';
@@ -295,6 +341,11 @@ export function readHabit(text: string, units: UnitTable): Said {
 
 	// "Practise piano 30 minutes 3 times a day": the minutes are what is counted, so the times stay in the name.
 	if (perDay > 1 && perDaySaid) rest = `${rest} ${perDaySaid} `;
+	if (out.track && out.more) {
+		rest = `${rest} ${clocksSaid} `;
+		out.time = null;
+		delete out.more;
+	}
 
 	const name = tidy(tidy(rest).replace(LOOSE_END, '').replace(LOOSE_START, ''));
 	out.name = upper((name || tidy(text)).slice(0, 120));
@@ -314,8 +365,8 @@ export function daysWords(d: Days): string {
 	const names = d.days.map((x) => DAY[x]);
 	return `on ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]}`;
 }
-export const partWords = (s: Pick<Said, 'part' | 'time'>): string => (s.time ? `at ${s.time}` : s.part === 'Night' ? 'at night' : s.part ? `in the ${s.part.toLowerCase()}` : 'any time');
-export const amountWords = (s: Pick<Said, 'amount' | 'unit'>): string => (s.amount === null ? 'just done' : `${s.amount}${s.unit ? ` ${s.unit}` : ''}`);
+export const partWords = (s: Pick<Said, 'part' | 'time' | 'more'>): string => (s.time ? `at ${listTimes([s.time, ...(s.more ?? [])])}` : s.part === 'Night' ? 'at night' : s.part ? `in the ${s.part.toLowerCase()}` : 'any time');
+export const amountWords = (s: Pick<Said, 'amount' | 'unit' | 'more'>): string => (s.amount === null ? 'just done' : `${s.amount}${s.unit ? ` ${s.unit}` : ''}${s.more?.length ? ' each time' : ''}`);
 /** What kind of habit it is, as the read-back says it. */
 export type Kind = 'do' | 'track' | 'stop';
 export const kindOf = (s: Pick<Said, 'stop' | 'track'>): Kind => (s.stop ? 'stop' : s.track ? 'track' : 'do');

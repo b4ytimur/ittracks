@@ -33,6 +33,13 @@ describe('The parts of a line read back', () => {
 		expect(usual.choices).toHaveLength(days.choices.length - 1);
 		expect(one('part', 'stretch at 7am').choices.map((c) => c.said)).toEqual(['at 07:00', 'any time', 'in the morning', 'in the afternoon', 'in the evening', 'at night']);
 	});
+	it('drops the other times with the first, and says one for something to keep track of', () => {
+		const line = 'take 2 tablets at 8 and 20';
+		expect(now(line, {}, [])).toEqual(['What kind: to do', 'How much: 2 tablets each time', 'How often: every day', 'When: at 08:00 and 20:00']);
+		const evening = one('part', line).choices.find((c) => c.said === 'in the evening')!.change;
+		expect(now(line, evening, [])).toEqual(['What kind: to do', 'How much: 2 tablets', 'How often: every day', 'When: in the evening']);
+		expect(now(line, { track: true, amount: null }, []).at(-1)).toBe('When: at 08:00');
+	});
 	it('always has what it is now among its choices, once', () => {
 		for (const line of ['read 10 pages every evening', 'track my mood', 'stop hitting snooze', 'call mum on Sundays at 6 pm', 'shave every 3 days'])
 			for (const p of parts(line)) {

@@ -56,6 +56,22 @@ describe('a habit from its sentence', () => {
 		expect(getHabitForm(me, start('gym 3x a week').habit)!.schedule).toMatchObject({ kind: 'frequency', times: 3, period: 'week' });
 		expect(getHabitForm(me, start('stop smoking').habit)).toMatchObject({ direction: 'break', name: 'Smoking' });
 	});
+	it('several times a day is a Slot for each, with the same Task and amount', () => {
+		const plan = (r: ReturnType<typeof start>) => getHabitForm(me, r.habit)!.variants[0].slots.map((x) => [x.taskId === r.task, x.time, Object.values(x.targets)[0]]);
+		const r = start('take 2 tablets of magnesium at 8:00 and 20:00');
+		expect(getHabitForm(me, r.habit)!.cue.time).toBe('08:00');
+		expect(plan(r)).toEqual([[true, null, 2], [true, '20:00', 2]]);
+		// With nothing to fill in there is a Task to tick, by its name; its Undo takes that back too.
+		const tick = start('eye drops 8am, 2pm and 8pm');
+		expect(plan(tick)).toEqual([[true, null, undefined], [true, '14:00', undefined], [true, '20:00', undefined]]);
+		expect(db.select().from(task).where(eq(task.id, tick.task!)).get()!.name).toBe('Eye drops');
+		expect(unstart(me, tick.undo, today)).toBe(true);
+		expect(db.select().from(task).where(eq(task.id, tick.task!)).get()!.deleteAfter).not.toBeNull();
+	});
+	it('a tracker asks once, whatever times come with it', () => {
+		const r = startHabit(me, { ...readHabit('take iron at 8 and 20', getUnits(me)), track: true }, today);
+		expect('error' in r || getHabitForm(me, r.habit)!.variants[0].slots.map((x) => x.time)).toEqual([null]);
+	});
 	it('its Undo takes the habit and its Task back, once', () => {
 		const r = start('read 10 pages');
 		expect(unstart(me, r.undo, today)).toBe(true);

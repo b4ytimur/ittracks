@@ -75,7 +75,7 @@ Optional. A clear time and place make a habit easier to start.
 
 ### Several times a day
 
-**+ Another time** offers the next one (twelve hours on, then the middle of the longest wait) and copies what the habit has you do to it, with the same targets. Change the time in its box, or take it away with **Remove**; what was logged stays. A habit with nothing to fill in gets a Task by its own name, one tick for each time.
+**+ Another time** offers the next one (twelve hours on, then the middle of the longest wait) and copies what the habit has you do to it, with the same targets. Change the time in its box, or take it away with **Remove**; what was logged stays. A habit with nothing to fill in gets a Task by its own name, one tick for each time. In the box you type a new habit in, say the times: "take iron at 8:00 and 20:00".
 
 - What each time holds stands under **What you do**: each Slot says its time, and can have targets of its own (two tablets in the morning, one in the evening) or go to another time.
 - **Done** logs the time it is now, never the whole day, and the day is done once every time is logged: see [Logging](logging.md#several-times-a-day). A day that ends with some of them logged is judged by the habit's [short-day rule](streaks.md#a-day-that-falls-short).

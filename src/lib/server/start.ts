@@ -1,4 +1,4 @@
-// A habit from the sentence it was said in: the habit (or tracker), the Task its amount is logged on, and
+// A habit from the sentence it was said in: the habit (or tracker), the Task its amount (or each of its times) is logged on, and
 // the part of the day it names. Its Undo takes all of it back.
 import { randomUUID } from 'node:crypto';
 import { and, eq, lt } from 'drizzle-orm';
@@ -13,6 +13,7 @@ import { saveTask } from './repo/tasks';
 import { getSettings, getUnits, saveSettings } from './settings';
 import { trash } from './trash';
 
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const saidSchema = z.object({
 	name: z.string().trim().min(1, 'Say what you want to track').max(120),
 	amount: z.number().positive().max(1e9).nullable(),
@@ -23,10 +24,9 @@ export const saidSchema = z.object({
 		z.object({ kind: z.literal('times'), times: z.number().int().min(1).max(31), period: z.enum(['week', 'month']) })
 	]),
 	part: z.enum(['Morning', 'Afternoon', 'Evening', 'Night']).nullable(),
-	time: z
-		.string()
-		.regex(/^([01]\d|2[0-3]):[0-5]\d$/)
-		.nullable(),
+	time: clock.nullable(),
+	/** Its times after that one, for something done several times a day (engine/moments.ts). */
+	more: z.array(clock).max(11).default([]),
 	stop: z.boolean(),
 	/** Something to keep track of: a tracker, with one field to log and nothing done or missed. */
 	track: z.boolean().default(false),
@@ -107,6 +107,7 @@ export function startHabit(accountId: string, raw: unknown, today: string): Star
 					: { kind: 'weekly', days: Object.fromEntries([...new Set(days.days)].map((d) => [String(d), variantId])) };
 	let task: string | null = null;
 	const metricId = randomUUID();
+	const times = s.time && !s.track ? [null, ...new Set(s.more.filter((t) => t !== s.time))] : [null];
 	// A tracker always has its field to log; a habit has one when an amount was said.
 	const metric = (() => {
 		if (s.track) return { ...trackedField(accountId, s.name, s.unit), prefill: 'last' as const };
@@ -117,7 +118,8 @@ export function startHabit(accountId: string, raw: unknown, today: string): Star
 		const field = s.unit && !units.find(s.unit) ? s.unit.charAt(0).toUpperCase() + s.unit.slice(1) : type === 'duration' ? (TIME_FIELDS[units.find(s.unit)!.name] ?? 'Minutes') : (units.kindOf(s.unit)?.name ?? 'Amount');
 		return { name: field, type, unit: s.unit ?? '', prefill: 'target' as const };
 	})();
-	if (metric) {
+	// Done several times a day there is a Task to tick at each, also with nothing to fill in.
+	if (metric || times.length > 1) {
 		const f = taskForm.safeParse({
 			name: s.name,
 			restTimerEnabled: false,
@@ -126,7 +128,7 @@ export function startHabit(accountId: string, raw: unknown, today: string): Star
 			tags: [],
 			parts: [],
 			areaId: s.areaId,
-			metrics: [{ id: metricId, ...metric, repeats: false, choices: [], step: null, required: false, quick: true, ...noteDefaults(), sameDay: sameDayFor(metric) }]
+			metrics: metric ? [{ id: metricId, ...metric, repeats: false, choices: [], step: null, required: false, quick: true, ...noteDefaults(), sameDay: sameDayFor(metric) }] : []
 		});
 		if (!f.success) return { error: firstError(f.error) };
 		task = saveTask(accountId, null, f.data);
@@ -137,7 +139,7 @@ export function startHabit(accountId: string, raw: unknown, today: string): Star
 		direction: 'build',
 		scoring: s.track ? 'track' : 'habit',
 		startDate: today,
-		variants: [{ id: variantId, name: 'Main', slots: task ? [{ id: randomUUID(), taskId: task, fillRule: null, sets: null, targets: s.track || s.amount === null ? {} : { [metricId]: s.amount } }] : [] }],
+		variants: [{ id: variantId, name: 'Main', slots: task ? times.map((time) => ({ id: randomUUID(), taskId: task, fillRule: null, sets: null, targets: s.track || s.amount === null ? {} : { [metricId]: s.amount }, time })) : [] }],
 		schedule,
 		areaId: s.areaId,
 		cue: { time: s.time, place: null, afterHabitId: null, afterText: null, range: null, ...(cue ? ('range' in cue ? { range: cue.range } : cue) : {}) }

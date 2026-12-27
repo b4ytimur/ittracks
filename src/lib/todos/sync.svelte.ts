@@ -161,7 +161,7 @@ const daysOf = (r: Repeat | null) => (!r || r.kind === 'year' ? { kind: 'every' 
 type Started = { habit: string; name: string; undo: string };
 /** Track it as a habit instead, with a streak. `from`: the to-do it was, which goes. Needs the server, so false offline. */
 export async function toHabit(r: Pick<SaidTodo, 'text' | 'time' | 'repeat'>, today: string, from?: Todo): Promise<boolean> {
-	const said = { ...readHabit(r.text, units()), name: r.text, days: daysOf(r.repeat), time: r.time, part: null, stop: false, track: false, areaId: null };
+	const said = { ...readHabit(r.text, units()), name: r.text, days: daysOf(r.repeat), time: r.time, more: [], part: null, stop: false, track: false, areaId: null };
 	const a = await runAction<{ started: Started }>('/?/start', { said: JSON.stringify(said) });
 	if (!a.ok || !a.data) {
 		showError(a.error ?? 'Not made a habit: the app couldn’t be reached.');

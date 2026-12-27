@@ -10,7 +10,7 @@ A new account opens on an empty **Today** that asks one thing: **What do you wan
 
 - what, how much and in what unit: "read 10 pages", "drink 2 l of water", "walk 10,000 steps", "take vitamins 3 times a day";
 - how often or which days: "a day", "every other day", "every 2 weeks", "3 times a week", "on weekdays", "on Mondays and Thursdays", "Tue Thu Sat";
-- when: "in the evening", "before bed", "at 7:30", or a time on its own such as "7am";
+- when: "in the evening", "before bed", "at 7:30", or a time on its own such as "7am". Several make it a habit done [several times a day](habits.md#several-times-a-day), with its amount each time: "take 2 tablets at 8:00 and 20:00", "eye drops 8am, 2pm and 8pm", "twice a day at 8 and 8";
 - "less", "stop", "quit" or "no" first for something to stop: "less phone in bed". A limit first makes it one to stop with that limit a day or a week: "no more than 3 drinks a week", "at most 2 coffees", "cut down to 5 cigarettes a day", "limit coffee to 2 a day", "fewer than 3 coffees a day", "2 coffees a day max", "keep coffee under 3 a day";
 - "track" first for a number to keep a log of, with nothing done or missed: "track my mood". How often and when say when it asks. With a number to reach, such as "log 8 glasses of water", it is a habit to do with that amount.
 
