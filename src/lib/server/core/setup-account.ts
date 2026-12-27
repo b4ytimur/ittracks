@@ -27,7 +27,7 @@ import type { StatKey } from '#lib/views.ts';
 import { formulaProblem } from '#lib/stats/formula.ts';
 import { ActionError, canSeeHabit, seesAll, type Actor } from './actor';
 import { cardSeen } from './limit';
-import { hiddenTasks, measureUnseen, unseenBy, type Unseen } from './private';
+import { hiddenTasks, knownHabits, measureUnseen, unseenBy, type Unseen } from './private';
 import { cardOf } from './analysis';
 import { preparedFor } from './read';
 import { catalogFor } from '../stats';
@@ -68,6 +68,8 @@ export interface SetupRun {
 	readonly accountId: string;
 	readonly undo: unknown[];
 	readonly touched: { habits: Set<string>; tasks: Set<string> };
+	/** What a change is about without touching it, as a shortcut or a Stats card is: its event names both, so it can be kept from who may not see one (told.ts). */
+	readonly about: { habits: Set<string>; tasks: Set<string> };
 	habit(r: string): string;
 	task(r: string): string;
 }
@@ -290,6 +292,10 @@ export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 		const change = resolveStats(run, c.change);
 		const r = statsStep(run, change);
 		const said = STATS_SAID[String(change.op)]?.(change, before) ?? 'Change Stats';
+		const card = isObj(change.card) ? (change.card as Partial<StatCard>) : {};
+		const one = (from: unknown) => (isObj(from) && typeof from.habit === 'string' ? [from.habit] : []);
+		for (const h of [...one(change), ...one(change.where), ...one(change.filter), ...(card.filter?.habits ?? [])]) run.about.habits.add(h);
+		if (card.what?.taskId) run.about.tasks.add(card.what.taskId);
 		return { op: c.op, summary: said, ...(typeof change.habit === 'string' ? { habitId: change.habit } : {}), warnings: r.warnings };
 	},
 
@@ -411,6 +417,7 @@ export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 		const name = t === 'habit' ? habitName(id) : taskName(run.accountId, id);
 		const r = trash(run.accountId, t, id, run.today);
 		if (!r) throw notFound(`No ${t} “${c.habit ?? c.task}”.`);
+		run.about[t === 'habit' ? 'habits' : 'tasks'].add(id);
 		run.undo.push({ k: 'trash', t, id, archived: r.archived } satisfies AccountUndo);
 		return {
 			op: c.op,
@@ -421,6 +428,7 @@ export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 
 	pin: (run, c) => {
 		const id = run.habit(c.habit);
+		run.about.habits.add(id);
 		const pinned = c.pinned ?? true;
 		const { was: before, dropped } = setPinned(run.accountId, id, pinned);
 		const after = getSettings(run.accountId).pinned;
@@ -585,13 +593,23 @@ const todayShown = (accountId: string, headlines: Record<string, StatCard>) => {
 	return Object.entries(headlines).filter(([h]) => !own[h]);
 };
 
-/** Stats as this key sees it: without the cards about a habit kept from it (a private one), or about what only such a habit logs, and without measures that name that. */
+/**
+ * Stats as this key sees it: without the cards about a habit kept from it (a private one), or about what only such a habit
+ * logs, and without measures that name that. Cards outlive their habit, and once it is gone nothing says any more whether
+ * it was private, so a key without private access doesn't get those either.
+ */
 function statsSeen(actor: Actor, u: Unseen, st: StatsSettings): StatsSettings {
-	if (seesAll(actor)) return st;
-	const fields = new Set(preparedFor(actor).ds.metrics.map((m) => m.id));
-	const seen = cardSeen(actor, u, fields, st.measures);
-	const cards = (r: Record<string, StatCard[]>) => Object.fromEntries(Object.entries(r).map(([h, cs]) => [h, cs.filter(seen)]));
-	return { ...st, measures: st.measures.filter((m) => !measureUnseen(u, m)), boards: st.boards.map((b) => ({ ...b, cards: b.cards.filter(seen) })), habitCards: cards(st.habitCards) };
+	if (seesAll(actor) && actor.scopes.has('private')) return st;
+	const known = knownHabits(actor);
+	const seen = cardSeen(actor, u, new Set(seesAll(actor) ? [] : preparedFor(actor).ds.metrics.map((m) => m.id)), st.measures);
+	const ofKnown = <T,>(r: Record<string, T>) => Object.entries(r).filter(([h]) => known.has(h));
+	return {
+		...st,
+		measures: st.measures.filter((m) => !measureUnseen(u, m)),
+		boards: st.boards.filter((b) => !b.filter.habit || known.has(b.filter.habit)).map((b) => ({ ...b, cards: b.cards.filter(seen) })),
+		habitCards: Object.fromEntries(ofKnown(st.habitCards).map(([h, cs]) => [h, cs.filter(seen)])),
+		headlines: Object.fromEntries(ofKnown(st.headlines))
+	};
 }
 /** A Collection's Tasks by name, without those kept from this key. */
 const collected = (accountId: string, u: Unseen, taskIds: string[]) => taskIds.filter((id) => !u.tasks.has(id)).map((id) => taskName(accountId, id));

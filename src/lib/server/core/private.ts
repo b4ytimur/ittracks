@@ -22,6 +22,10 @@ export function privateHabitIds(accountId: string): Set<string> {
 	return out;
 }
 
+/** The habits an actor may be told of, by id with their names: those there are, without the ones kept from it. One deleted for good is no longer among them. */
+export const knownHabits = (actor: Actor): Map<string, string> =>
+	new Map(db.select({ id: habit.id, name: habit.name }).from(habit).where(eq(habit.accountId, actor.accountId)).all().filter((h) => canSeeHabit(actor, h.id)).map((h) => [h.id, h.name]));
+
 /** The Tasks these habits' Slots use (and these others), and every Task inside those, to any depth. */
 function tasksOf(habitIds: string[], parts: { taskId: string; childTaskId: string }[], others: string[] = []): Set<string> {
 	const used = new Set([

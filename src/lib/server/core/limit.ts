@@ -4,7 +4,7 @@
 import type { Dataset } from '#lib/stats/engine.ts';
 import type { StatCard } from '#lib/stats/model.ts';
 import { canSeeHabit, seesAll, type Actor } from './actor';
-import { measureUnseen, unseenBy, type Unseen } from './private';
+import { knownHabits, measureUnseen, unseenBy, type Unseen } from './private';
 
 export function limitDataset(actor: Actor, ds: Dataset): Dataset {
 	const notes = actor.scopes.has('notes');
@@ -35,11 +35,11 @@ export function limitDataset(actor: Actor, ds: Dataset): Dataset {
 }
 
 /**
- * Whether an actor may see a Stats card: not one about a habit kept from it, nor about a Task or field only such a habit
- * has. `metrics` are the fields it can read (limitDataset's).
+ * Whether an actor may see a Stats card: not one about a habit kept from it or deleted for good, nor about a Task or
+ * field only a habit kept from it has. `metrics` are the fields it can read (limitDataset's).
  */
-export const cardSeen = (actor: Actor, u: Unseen, metrics: ReadonlySet<string>, measures: readonly { id: string; formula: string }[] = []) => (c: StatCard) =>
-	c.filter.habits.every((h) => canSeeHabit(actor, h)) &&
+export const cardSeen = (actor: Actor, u: Unseen, metrics: ReadonlySet<string>, measures: readonly { id: string; formula: string }[] = [], known = knownHabits(actor)) => (c: StatCard) =>
+	c.filter.habits.every((h) => known.has(h)) &&
 	!c.filter.areas.some((a) => u.areas.has(a)) &&
 	!(c.what.taskId && u.tasks.has(c.what.taskId)) &&
 	(!c.what.metrics.length || seesAll(actor) || c.what.metrics.some((m) => metrics.has(m))) &&

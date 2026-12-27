@@ -1,10 +1,11 @@
 // The event log: one row for everything that happened, whoever did it. Append-only: rows are
 // never changed, and undoing something adds an event of its own. Webhooks, reminders by ntfy
 // or Telegram, and feeds will read from here later. Notes and journal text never go in.
-import { and, asc, desc, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { event } from '../db/schema';
 import { timeOf, type Actor } from './actor';
+import { toldTo } from './told';
 
 /**
  * Every event type, with what its data holds. Bump the version when a type's data changes shape.
@@ -37,10 +38,10 @@ export const EVENT_TYPES = {
 			"A day's plan changed without a log: what is prep (a step for tomorrow ticked: item, done), early (a resting rotation started today: occurrenceId, variantId), swap or reroll (a Slot's Task for that day: occurrenceId, slotId, taskId), raise (Target and Stretch went up) or not_yet (the count toward a raise starts again)"
 	},
 	'data.imported': { v: 1, about: 'A full export was restored into this account. data: counts' },
-	'bulk.applied': { v: 1, about: 'A bulk change ran (src/lib/bulk/catalog.ts). Events it wrote carry the same batch. data: batch, action, count, ids' },
+	'bulk.applied': { v: 1, about: 'A bulk change ran (src/lib/bulk/catalog.ts). Events it wrote carry the same batch. data: batch, action, count, ids (a day as habitId@date)' },
 	'bulk.undone': { v: 1, about: 'A bulk change was undone. data: batch, action, restored, kept' },
-	'setup.applied': { v: 1, about: 'Habits, Tasks or templates were created or changed through setup. data: undo, summary, habits, tasks' },
-	'setup.undone': { v: 1, about: 'A setup change was undone. data: undo, summary, kept' },
+	'setup.applied': { v: 1, about: 'Habits, Tasks or templates were created or changed through setup. data: undo, summary, habits, tasks. A key without private access reads undo and summary only of what it did itself' },
+	'setup.undone': { v: 1, about: 'A setup change was undone. data: undo, summary, kept (as setup.applied, only of what the key did itself)' },
 	'metric.unit_changed': {
 		v: 1,
 		about: "A field's unit changed after it had values. Converted: its past values (and targets) were multiplied by factor; otherwise they kept their numbers. data: taskId, metricId, from, to, converted, factor"
@@ -79,45 +80,42 @@ export interface EventRow {
 	data: Record<string, unknown>;
 }
 
-/**
- * What a key without private access doesn't see: events about a habit kept from it, and setup or
- * bulk changes that touched one (their data lists the habits; a setup change's summary names them,
- * and so does its undo's).
- */
-function hiddenOut(ids: string[]) {
-	const list = sql.join(
-		ids.map((id) => sql`${id}`),
-		sql`, `
-	);
-	const touched = (data: unknown) => sql`exists (select 1 from json_each(${data}, '$.habits') where value in (${list})) or exists (select 1 from json_each(${data}, '$.ids') where value in (${list}))`;
-	return and(
-		or(isNull(event.habitId), notInArray(event.habitId, ids)),
-		sql`not (${touched(event.data)})`,
-		sql`not (${event.type} = 'setup.undone' and exists (select 1 from event e2 where e2.account_id = ${event.accountId} and e2.type = 'setup.applied' and json_extract(e2.data, '$.undo') = json_extract(${event.data}, '$.undo') and (${touched(sql`e2.data`)})))`
-	);
-}
+/** Rows read at a time. */
+const PAGE = 500;
 
-/** Events after a sequence number, oldest first. A key limited to some habits sees only theirs; private ones are kept from a key without private access. */
+/**
+ * Events after a sequence number, oldest first. A key limited to some habits sees only theirs. One without private access
+ * isn't told of private habits, nor of what was deleted for good since (core/told.ts).
+ */
 export function listEvents(actor: Actor, opts: { after?: number; limit?: number; types?: string[] } = {}): EventRow[] {
 	const limit = Math.min(Math.max(opts.limit ?? 100, 1), 500);
-	const rows = db
-		.select()
-		.from(event)
-		.where(
-			and(
-				eq(event.accountId, actor.accountId),
-				gt(event.seq, opts.after ?? 0),
-				opts.types?.length ? inArray(event.type, opts.types) : undefined,
-				// Filtered in the query, so paging by seq never skips a limited key's events.
-				actor.habitIds ? inArray(event.habitId, actor.habitIds.size ? [...actor.habitIds] : ['']) : undefined,
-				actor.hidden?.size ? hiddenOut([...actor.hidden]) : undefined
+	const told = toldTo(actor);
+	const out: EventRow[] = [];
+	// Read on until there are enough, so paging by seq never skips a limited key's events.
+	for (let after = opts.after ?? 0; ; ) {
+		const rows = db
+			.select()
+			.from(event)
+			.where(
+				and(
+					eq(event.accountId, actor.accountId),
+					gt(event.seq, after),
+					opts.types?.length ? inArray(event.type, opts.types) : undefined,
+					actor.habitIds ? inArray(event.habitId, [...actor.habitIds]) : undefined,
+					told ? or(isNull(event.habitId), inArray(event.habitId, [...told.habits])) : undefined
+				)
 			)
-		)
-		.orderBy(asc(event.seq))
-		.limit(limit)
-		.all();
-	return rows
-		.map((r) => ({ seq: r.seq, at: r.at.toISOString(), type: r.type, v: r.v, habitId: r.habitId, date: r.date, source: r.source, data: r.data }));
+			.orderBy(asc(event.seq))
+			.limit(told ? PAGE : limit)
+			.all();
+		for (const r of rows) {
+			const data = told ? told.data(r) : r.data;
+			if (data) out.push({ seq: r.seq, at: r.at.toISOString(), type: r.type, v: r.v, habitId: r.habitId, date: r.date, source: r.source, data });
+			if (out.length === limit) return out;
+		}
+		if (!told || rows.length < PAGE) return out;
+		after = rows[rows.length - 1].seq;
+	}
 }
 
 /** The routine day (by its occurrenceId) whose Done or Skip left this day as it is, or null when something else did. */
