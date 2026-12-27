@@ -249,6 +249,11 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		ends: { '2026-12-15 morning': { status: 'done', extra: 1, rollup: '{"done":1,"total":1}' } }
 	},
 	{
+		name: 'the same, and later that day the routine gets a plan that has it',
+		ops: [{ r: 0, k: 'schedule', h: 'morning', to: 'other day' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'morning', ago: 0, level: null }, { r: 0, k: 'schedule', h: 'morning', to: 'daily' }],
+		ends: { '2026-12-15 morning': { status: 'done', extra: 1, rollup: '{"done":1,"total":1}' } }
+	},
+	{
 		name: 'the log of a routine is opened on such a day, and the habit in it is done on the other device',
 		ops: [{ r: 0, k: 'schedule', h: 'morning', to: 'other day' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'log anyway', h: 'morning', ago: 0 }, sync, { r: 1, k: 'done', h: 'floss', ago: 0, level: null }],
 		ends: { '2026-12-15 morning': { status: 'done', extra: 1, rollup: '{"done":1,"total":1}' } }

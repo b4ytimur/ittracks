@@ -111,9 +111,10 @@ export function actedInside(parentId: string, dates: string[]): Set<string> {
  * parent's start through today. The habits inside should be settled first (see today.ts), so
  * their past days are final. A parent keeps the days from before it was archived, and those that
  * were done since. Archived habits inside still count for the days they were logged. Returns the routines' past days that flipped
- * between done (or skipped) and not, since a plan that carries over moves with them.
+ * between done (or skipped) and not, since a plan that carries over moves with them. `justToday`: only today, of
+ * only these routines.
  */
-export function syncParents(accountId: string, today: string, pauses: Pause[]): Flipped[] {
+export function syncParents(accountId: string, today: string, pauses: Pause[], justToday?: Set<string>): Flipped[] {
 	const all = db
 		.select({
 			id: habit.id,
@@ -133,12 +134,12 @@ export function syncParents(accountId: string, today: string, pauses: Pause[]): 
 	// Habits that hold habits now, or held some on days they keep.
 	const withKids = new Set(all.filter((h) => h.direction === 'build').flatMap((h) => parentsEver(h.parentId, h.earlierParents)));
 	const parents = all.filter(
-		(h) => h.direction === 'build' && (!h.archived || h.away) && h.schedule && (isGroup(h.schedule as Schedule) || withKids.has(h.id))
+		(h) => (!justToday || justToday.has(h.id)) && h.direction === 'build' && (!h.archived || h.away) && h.schedule && (isGroup(h.schedule as Schedule) || withKids.has(h.id))
 	);
 	const flipped: Flipped[] = [];
 	for (const g of deepestFirst(parents, all)) {
 		if (isGroup(g.schedule as Schedule)) syncGroup(g, all, today, pauses);
-		else flipped.push(...syncRoutine(g, all, today, pauses));
+		else flipped.push(...syncRoutine(g, all, today, pauses, justToday && today));
 	}
 	return flipped;
 }
@@ -164,13 +165,13 @@ const acted = (status: string) => status === 'done' || status === 'skipped';
  * day that would be one goes, or stays open with its note. So does a past day that is still
  * open because something in it was done or skipped (see settlePast), where that isn't enough.
  */
-function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[]): Flipped[] {
+function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[], from?: string): Flipped[] {
 	const members = new Map(membersOf(all, r.id).map((h) => [h.id, h]));
 	const kids = [...members.keys()];
 	const own = db
 		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, level: occurrence.level, rollup: occurrence.rollup, finishedAt: occurrence.finishedAt, notes: occurrence.notes })
 		.from(occurrence)
-		.where(and(eq(occurrence.habitId, r.id), lte(occurrence.date, today)))
+		.where(and(eq(occurrence.habitId, r.id), lte(occurrence.date, today), from ? gte(occurrence.date, from) : undefined))
 		.all();
 	const flipped: Flipped[] = [];
 	if (!own.length) return flipped;

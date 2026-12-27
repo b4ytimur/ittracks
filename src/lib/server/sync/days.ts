@@ -13,8 +13,8 @@ import { chunks, IDS } from '../chunks';
 import { db } from '../db';
 import { entry, habit, occurrence, pause, slot, variant } from '../db/schema';
 import { goalsNow } from '../progress';
-import { followDue, isRoutine } from '../rollup';
-import { createOccurrence, followersOf, history, keepUncounted, scheduleAt, settleAll, userToday } from '../today';
+import { followDue, isRoutine, syncParents } from '../rollup';
+import { createOccurrence, followersOf, history, keepUncounted, pausesOf, scheduleAt, settleAll, userToday } from '../today';
 import type { Marks } from '../worked-out';
 
 /** How the app's marked writes are recorded. A backup's past counts as it did when it was made, as it does where a group starts. */
@@ -236,6 +236,8 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		// A habit nothing is in any more counts nothing.
 		for (const s of scopes) if (hasDays(readHabit(s.id)) && !routines.some((r) => r.id === s.id)) db.update(occurrence).set({ rollup: null }).where(and(inRange(s), isNotNull(occurrence.rollup))).run();
 		for (const r of routines) addDaysOf(r, now);
+		// Whether a routine someone began on a day off is still empty, and may be planned anew, is for the habits in it to say.
+		syncParents(accountId, now, pausesOf(accountId), new Set(routines.filter((r) => r.to >= now).map((r) => r.id)));
 		settleAll(accountId, now, planned);
 	}
 
