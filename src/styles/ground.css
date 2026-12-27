@@ -66,6 +66,28 @@
 	pointer-events: none; background: var(--ground-vignette);
 }
 
+/* ---------- On a phone ---------- */
+/* The modules leave the ground 16 at each side, the gaps between them and what is under the last one. So half the dust
+   keeps to the two sides, where it rises straight up between a module and the edge of the screen, brighter than elsewhere
+   because no word stands there. Every speck is half as large again and a whole number of pixels, so it stays round. The
+   corners the vignette darkens are further out: drawn to the screen's own, it took the dots of just those sides away.
+   Body's dots are larger too (--ground-dot) and fall inside both sides at any width (app.css). */
+@media (max-width: 39.99rem) {
+	.mote {
+		left: round(calc(var(--mote-x) * 100%), 1px); top: round(calc(var(--mote-y) * 200svh), 1px);
+		width: round(calc(1.5 * var(--mote-size) * var(--ground-pitch)), 1px);
+	}
+	.mote[data-path='a']:not([data-soft]) { left: round(calc(var(--mote-x) * var(--space-group)), 1px); }
+	.mote[data-path='b']:not([data-soft]) { left: round(calc(100% - var(--space-group) + var(--mote-x) * var(--space-group)), 1px); }
+	.mote:is([data-path='a'], [data-path='b']):not([data-soft]) > i { --speck-low: calc(1.5 * var(--dust-low)); --speck-high: calc(1.5 * var(--dust-high)); }
+	.vignette { background-size: 200% 140%; background-position: center top; }
+}
+@media (max-width: 39.99rem) and (prefers-reduced-motion: no-preference) {
+	.mote:is([data-path='a'], [data-path='b']):not([data-soft]) { animation-name: dust-up, dust-sway-little; }
+}
+@keyframes dust-up { 0% { translate: 0 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { translate: 0 calc(-12 * var(--ground-pitch)); opacity: 0; } }
+@keyframes dust-sway-little { from { transform: none; } to { transform: translateX(calc(0.1667 * var(--ground-pitch))); } }
+
 /* Each preference that takes the ground's veils away also takes the dust and the vignette's layer, so nothing is left to
    draw or composite. Each is its own block: joined with and, a condition the browser doesn't know would turn the whole
    query off. They come after the motion block, so they win over its display. */

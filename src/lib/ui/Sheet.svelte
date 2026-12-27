@@ -2,8 +2,9 @@
 	// A sheet from the bottom of the screen (sheet.css): what else there is to one thing, under the thumb, over the page it
 	// is about. It is a modal dialog, so the page behind keeps still and focus goes back to what opened it. The ×, Esc and
 	// a tap beside it close it. What is in it stays drawn while it is closed: a form in it can be sent by the press that
-	// closes it.
+	// closes it. While a box in it is typed in, it stands on the keyboard, not under it.
 	import type { Snippet } from 'svelte';
+	import { keyboardOver } from './keyboard.ts';
 
 	let {
 		title,
@@ -37,13 +38,27 @@
 		if (dialog?.open) dialog.close();
 		open = false;
 	}
+	let keys = $state<ReturnType<typeof keyboardOver>>(null);
+	$effect(() => {
+		const seen = window.visualViewport;
+		if (!open || !seen) return;
+		const look = () => (keys = keyboardOver(window.innerHeight, seen));
+		look();
+		seen.addEventListener('resize', look);
+		seen.addEventListener('scroll', look);
+		return () => {
+			seen.removeEventListener('resize', look);
+			seen.removeEventListener('scroll', look);
+			keys = null;
+		};
+	});
 	// The page can go while the sheet is open (a link in it): nothing is left over it.
 	$effect(() => () => dialog?.close());
 </script>
 
 <!-- The dialog's own box is all .sheet-body, so a press on the dialog itself is one beside it. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog class="sheet" bind:this={dialog} aria-labelledby={uid} tabindex="-1" onclose={() => (open = false)} onclick={(e) => e.target === dialog && close()}>
+<dialog class="sheet" class:over-keys={!!keys} style:--keys={keys ? `${keys.covers}px` : null} style:--room={keys ? `${keys.room}px` : null} bind:this={dialog} aria-labelledby={uid} tabindex="-1" onclose={() => (open = false)} onclick={(e) => e.target === dialog && close()}>
 	<div class="sheet-body">
 		<header class="sheet-head">
 			<div class="sheet-words">

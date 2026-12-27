@@ -33,3 +33,18 @@ it('takes no pointer events, and nothing in it takes them back', () => {
 	expect(mine.some((r) => r.selector === '.ground' && pointer(r.decls).includes('none'))).toBe(true);
 	expect(mine.flatMap((r) => pointer(r.decls).filter((v) => v !== 'none').map((v) => `${r.selector} { pointer-events: ${v} }`))).toEqual([]);
 });
+
+it('shows inside the sides of a phone’s page at any width: a column of dots, and half of the dust', () => {
+	const strip = (f: string) => readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+	const [app, tokens, ground] = ['src/app.css', 'src/tokens.css', 'src/styles/ground.css'].map(strip);
+	const px = (name: string) => Number(tokens.match(new RegExp(String.raw`--${name}: calc\((\d+) \* var\(--pitch\)\)`))![1]) * 4;
+	const radius = Number(tokens.match(/max-width: 39\.99rem\) \{\s*:root \{ --ground-dot: ([\d.]+)px/)![1]) + 0.5;
+	// As many whole pitches as fit from the page's left edge, so the first and the last dot stand half a pitch from it.
+	expect(app).toMatch(/max-width: 39\.99rem\) \{ body \{ background-repeat: round repeat, repeat; background-position: 0 0;/);
+	const [pitch, side] = [px('space-section'), px('space-group')];
+	const cut: number[] = [];
+	for (let w = 320; w < 640; w++) if (w / Math.round(w / pitch) / 2 + radius > side || w / Math.round(w / pitch) / 2 < radius) cut.push(w);
+	expect(cut).toEqual([]);
+	const phone = ground.slice(ground.indexOf('@media (max-width: 39.99rem)'));
+	for (const path of ['a', 'b']) expect(phone).toMatch(new RegExp(String.raw`\.mote\[data-path='${path}'\]:not\(\[data-soft\]\) \{ left: [^;]*var\(--space-group\)`));
+});

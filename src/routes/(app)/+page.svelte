@@ -5,7 +5,7 @@
 	import { undoShows } from '#lib/echo.ts';
 	import { announce, band, bandHidden, dismiss, dismissAbout, hold, keptAs, release, runAction, showError, showToast, undoWith, viewStep } from '#lib/toast.svelte.ts';
 	import type { ActionResult, SubmitFunction } from '$app/forms';
-	import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
+	import { flushSync, onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { outbox, save as saveNow } from '#lib/outbox.svelte.ts';
@@ -23,6 +23,7 @@
 	import { addDays, daysBetween } from '#lib/engine/dates.ts';
 	import DayNote from '#lib/DayNote.svelte';
 	import TodoBox from '#lib/todos/TodoBox.svelte';
+	import AddSheet from '#lib/ui/AddSheet.svelte';
 	import TodoCard from '#lib/todos/TodoCard.svelte';
 	import { shown as shownTodos } from '#lib/todos/sync.svelte.ts';
 	import { isNow, shape } from '#lib/todos.ts';
@@ -860,7 +861,7 @@
 		card?.focus({ preventScroll: true });
 		card?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 	}
-	/** The box under the title is open. */
+	/** The box under the title is open. A phone writes a to-do in the sheet its + opens. */
 	let writing = $state(false);
 	let writeButton = $state<HTMLButtonElement>();
 	const wordsCtx = $derived({ todos: !!data.todos, areas: data.areas, identities: hidden('identities') ? [] : identityNames, parts: data.ranges.length > 0, breaking: data.breaking.length > 0, identitiesOn: !hidden('identities') });
@@ -1494,22 +1495,29 @@
 	const unfolded = (k: string) => folded(`open:${k}`);
 	const unfold = (k: string) => fold(`open:${k}`);
 	/** The page's own two sheets: what can be added, and how Today shows. */
-	let addSheet = $state<Sheet>();
+	let addSheet = $state<AddSheet>();
 	let daySheet = $state<Sheet>();
-	/** The day note's box, asked for from + while the day has none yet. */
-	let noteWanted = $state(false);
-	async function writeNote() {
-		noteWanted = true;
-		if (data.dayNoteOff) await addDayNote();
-		await focusOn('.daynote textarea');
-		document.querySelector('.daynote')?.scrollIntoView({ block: 'center' });
+	/** The day's note, asked for from +: written in a sheet of its own. What is typed there is what the page shows. */
+	let noteSheet = $state<Sheet>();
+	let noteOpen = $state(false);
+	let typedNote = $state<{ day: string; text: string } | null>(null);
+	const noteNow = $derived(typedNote?.day === data.today ? typedNote.text : (data.dayNote ?? ''));
+	const noted = (text: string) => {
+		if (text !== noteNow) typedNote = { day: data.today, text };
+	};
+	const noteName = $derived(data.past ? 'Note for this day' : 'Note for today');
+	/** In the press itself: an iPhone opens its keyboard for a box that takes the focus there, and not a moment later. */
+	function writeNote() {
+		noteSheet?.show();
+		flushSync();
+		document.querySelector<HTMLElement>('.sheet .daynote textarea')?.focus();
+		if (data.dayNoteOff) void addDayNote();
 	}
 	const adds = $derived<Way[]>([
-		...(todos ? [{ label: 'To-do', onselect: () => ((writing = true), window.scrollTo({ top: 0 })) }] : []),
 		{ label: 'Habit', href: '/habits/new' },
 		{ label: 'Task in the Library', href: '/library/new' },
 		...(data.canBackfill ? [{ label: 'Log a past day', href: dayHref(addDays(data.now, -1)) }] : []),
-		...(!locked && (data.dayNote !== null || data.dayNoteOff) ? [{ label: data.past ? 'Note for this day' : 'Note for today', onselect: () => void writeNote() }] : [])
+		...(!locked && (data.dayNote !== null || data.dayNoteOff) ? [{ label: noteName, onselect: writeNote }] : [])
 	]);
 	const dayWays = $derived<(Way | '-')[]>([
 		{ label: strip ? 'Hide the days' : 'Another day', onselect: () => ((strip = !strip), window.scrollTo({ top: 0 })) },
@@ -1563,7 +1571,12 @@
 {/snippet}
 
 {#if phone.current}
-	<Sheet title="Add" bind:this={addSheet}><WayGroups items={adds} onpick={() => addSheet?.close()} /></Sheet>
+	<AddSheet todo={todos ? { today: data.now, reminds: !!data.reminds } : null} items={adds} bind:this={addSheet} />
+	<Sheet title={noteName} bind:this={noteSheet} bind:open={noteOpen}>
+		{#if noteOpen}<DayNote part date={data.today} text={noteNow} onwrite={noted} />{/if}
+		{#if dayNoteWhy}<p class="error">{dayNoteWhy}</p>{/if}
+		<button type="button" class="sheet-act" onclick={() => noteSheet?.close()}>Done</button>
+	</Sheet>
 	{#if aboutNow}
 		{@const a = aboutNow}
 		<LogSheet title={a.title} line={a.line} note={a.note} act={a.act} ways={a.ways} bind:this={aboutSheet}>
@@ -2319,8 +2332,8 @@
 	</EditableList>
 {/snippet}
 
-<!-- On a phone the day note stands here once it has words, or once + asked for it. -->
-{#if data.dayNote !== null}{#if !phone.current || noteWanted || data.dayNote.trim()}<DayNote date={data.today} text={data.dayNote} />{/if}
+<!-- On a phone the day note stands here once it has words. + writes them, in a sheet. -->
+{#if data.dayNote !== null}{#if !phone.current}<DayNote date={data.today} text={data.dayNote} />{:else if data.dayNote.trim() || typedNote?.day === data.today}<DayNote date={data.today} text={noteNow} rests={noteOpen} onwrite={noted} />{/if}
 {:else if data.dayNoteOff && !locked && !phone.current}
 	<!-- The day note is off: one quiet way to turn it on, here where it would be. -->
 	<p class="meta day-note-way"><button type="button" class="link" onclick={addDayNote}>Add a day note</button>{#if dayNoteWhy} <span class="error">{dayNoteWhy}</span>{/if}</p>

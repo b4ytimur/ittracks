@@ -44,7 +44,7 @@ function shadowsOf(c: Colours, g: Ground, tone: Mode): Record<string, string> {
 function patternOf(c: Colours, g: Ground, tone: Mode): string {
 	if (g.pattern === 'none') return 'none';
 	if (g.pattern === 'grid') return `conic-gradient(from 90deg at 1px 1px, transparent 90deg, ${rgba(c.dots, GRID[tone])} 0)`;
-	return `radial-gradient(circle, ${rgba(c.dots, DOTS[tone])} 1px, transparent 1.5px)`;
+	return `radial-gradient(circle, ${rgba(c.dots, DOTS[tone])} var(--ground-dot), transparent calc(var(--ground-dot) + 0.5px))`;
 }
 
 /**

@@ -1,26 +1,33 @@
 <script lang="ts">
 	// Where a to-do is written: one line, read as it is typed (say/todo.ts) and read back under it, with its day and how it
 	// repeats as words that can be changed. It stays open for the next one; Esc closes it, and so does leaving it empty.
-	// A screen reader hears the same, once the typing stops.
+	// In a phone's sheet it is one part of it, there as long as the sheet is. A screen reader hears the same, once the
+	// typing stops.
 	import { oftenEnough, daysAhead, dayWords, repeatWords, shortDay } from '#lib/todos.ts';
 	import { readTodo, type SaidTodo } from '#lib/say/todo.ts';
 	import { ex } from '#lib/turn.svelte.ts';
+	import SheetPart from '#lib/ui/SheetPart.svelte';
 	import { add, toHabit } from './sync.svelte';
 
 	let {
 		today,
-		beside = false,
+		at = 'page',
 		reminds = false,
+		begun = $bindable(false),
 		onclose
 	}: {
 		today: string;
-		/** It stands in the card, so it says itself what was added, where it was written, and the band keeps out of the way. */
-		beside?: boolean;
+		/** Where it stands: opened on the page, in the To-dos' card, or in a sheet. In the last two it says itself what was
+		 *  added, where it was written, and the band keeps out of the way. In a sheet it waits for a tap to be typed in. */
+		at?: 'page' | 'card' | 'sheet';
 		/** A time reminds: there is somewhere to send a reminder to. */
 		reminds?: boolean;
+		/** Whether one is being written, to read. */
+		begun?: boolean;
 		/** Closed; `back` when by the keyboard, so focus goes back to what opened it. */
 		onclose: (back: boolean) => void;
 	} = $props();
+	const beside = $derived(at !== 'page');
 
 	type When = Pick<SaidTodo, 'text' | 'date' | 'by' | 'time' | 'someday' | 'repeat'>;
 	const id = $props.id();
@@ -29,7 +36,8 @@
 	let form = $state<HTMLElement>();
 	/** Words changed by hand; they hold while what is typed says the same day. */
 	let own = $state<{ of: string; when: Partial<When> } | null>(null);
-	let habit = $state(false);
+	/** Asked to be a habit instead. It holds while what is typed repeats as a habit can. */
+	let wanted = $state(false);
 	let picking = $state(false);
 	/** The time by the clock, while today is still the day by it: "at 10" said at five is for tomorrow. */
 	const clock = () => {
@@ -40,15 +48,22 @@
 	const said = $derived(text.trim() ? readTodo(text, today, clock()) : null);
 	const of = $derived(said ? JSON.stringify([said.text, said.date, said.by, said.time, said.someday, said.repeat]) : '');
 	const read = $derived(said && { ...said, ...(own?.of === of ? own.when : {}) });
+	const habit = $derived(wanted && !!read?.repeat && read.repeat.kind !== 'year');
 	const change = (when: Partial<When>) => (own = { of, when: { ...(own?.of === of ? own.when : {}), ...when } });
 
 	$effect(() => {
+		begun = !!read;
+	});
+	$effect(() => {
+		if (at === 'sheet') return;
 		box?.focus({ preventScroll: beside });
 		// In the card it may open near the foot of the screen: what is read back under it needs room above the tabs.
 		if (beside) box?.scrollIntoView({ block: 'center' });
 	});
 	/** What was just added from here, until the next one is begun. */
 	let just = $state<ReturnType<typeof add> | null>(null);
+	/** It is out of sight (its sheet closed): what was added before is no news the next time. Words not added yet stay. */
+	export const rest = () => void (just = null);
 
 	const days = $derived([{ value: today, label: 'today' }, ...daysAhead(today).map((d) => ({ value: d.date, label: `${d.label.toLowerCase()}, ${shortDay(d.date)}` }))]);
 	const dayValue = $derived(!read ? '' : read.someday ? 'someday' : `${read.by ? 'by:' : ''}${read.date ?? 'any'}`);
@@ -96,47 +111,43 @@
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		if (!read) return;
-		if (habit && !(await toHabit(read, today))) return;
-		const added = habit ? null : add(read, today, beside);
+		const asHabit = habit;
+		const made = !asHabit || (await toHabit(read, today));
+		// What became of a habit is said by the band, which a sheet lies over.
+		if (asHabit && at === 'sheet') onclose(false);
+		if (!made) return;
+		const added = asHabit ? null : add(read, today, beside);
 		just = beside ? added : null;
 		text = '';
 		own = null;
-		habit = picking = false;
-		box?.focus();
+		wanted = picking = false;
+		if (!asHabit || at !== 'sheet') box?.focus();
 	}
 </script>
 
 <svelte:window onpointerdowncapture={() => (pressed = true)} onpointerupcapture={() => (pressed = false)} onpointercancelcapture={() => (pressed = false)} />
 
-<div
-	class="todo-box"
-	role="group"
-	aria-label="Add a to-do"
-	bind:this={form}
-	onfocusout={(e) => {
-		if (!text.trim() && !form?.contains(e.relatedTarget as Node | null)) left();
-	}}
->
-	<form class="ghost-slot todo-slot" onsubmit={submit}>
-		<span aria-hidden="true">+</span>
-		<input
-			class="inline-text name"
-			bind:this={box}
-			bind:value={text}
-			maxlength="200"
-			autocomplete="off"
-			enterkeyhint="done"
-			aria-label="Add a to-do"
-			aria-describedby={read ? undefined : `${id}-h`}
-			placeholder={ex('todo')}
-			onkeydown={(e) => {
-				if (e.key !== 'Escape') return;
-				e.preventDefault();
-				onclose(true);
-			}}
-		/>
-		{#if read}<button>Add</button>{/if}
-	</form>
+{#snippet line(cls: string)}
+	<input
+		class={cls}
+		bind:this={box}
+		bind:value={text}
+		maxlength="200"
+		autocomplete="off"
+		enterkeyhint="done"
+		aria-label="Add a to-do"
+		aria-describedby={read ? undefined : `${id}-h`}
+		placeholder={ex('todo')}
+		onkeydown={(e) => {
+			if (e.key !== 'Escape') return;
+			e.preventDefault();
+			onclose(true);
+		}}
+	/>
+{/snippet}
+
+<!-- What was read, or what was just added, or what can be written. -->
+{#snippet under()}
 	{#if read}
 		<p class="said">
 			<strong>{read.text}</strong>
@@ -146,7 +157,7 @@
 					><span class="vh">How often</span><span class="shown" aria-hidden="true">{habit ? `a habit, ${repeatWords(read.repeat)}` : repeatWords(read.repeat)}</span><select
 						value={habit ? 'habit' : 'repeat'}
 						onchange={(e) => {
-							habit = e.currentTarget.value === 'habit';
+							wanted = e.currentTarget.value === 'habit';
 							if (e.currentTarget.value === 'once') change({ repeat: null });
 							if (e.currentTarget.value === 'typed') pickDay('any');
 						}}><option value="repeat">{repeatWords(read.repeat)}, as a to-do</option>{#if read.repeat.kind !== 'year'}<option value="habit">{repeatWords(read.repeat)}, as a habit with a streak</option>{/if}<option value="once">just once</option>{#if said && said.whole !== said.text}<option value="typed">not a repeat: keep the words as typed</option>{/if}</select
@@ -166,14 +177,41 @@
 			{/if}
 		</p>
 		{#if place}<p class="meta muted">{place}</p>{/if}
-		{#if read.repeat && !habit && oftenEnough(read.repeat)}<p class="meta muted">That often, a habit may suit it better: it keeps a streak. <button type="button" class="link" onclick={() => (habit = true)}>Make it a habit</button></p>{/if}
+		{#if read.repeat && !habit && oftenEnough(read.repeat)}<p class="meta muted">That often, a habit may suit it better: it keeps a streak. <button type="button" class="link" onclick={() => (wanted = true)}>Make it a habit</button></p>{/if}
 	{:else if just}
-		<p class="meta" id="{id}-h">{just.words} <button type="button" class="link" onclick={() => (just?.undo(), (just = null), box?.focus())}>Undo</button></p>
+		<p class="meta just" id="{id}-h">{just.words} <button type="button" class="link" onclick={() => (just?.undo(), (just = null), box?.focus())}>Undo</button></p>
 	{:else}
 		<p class="meta muted" id="{id}-h">Say when, or leave it out: “by Friday”, “every Tuesday”. “Packing: socks, charger” makes a list.</p>
 	{/if}
 	<p class="vh" role="status">{spoken}</p>
-</div>
+{/snippet}
+
+{#if at === 'sheet'}
+	<SheetPart name="To-do">
+		<form class="todo-box in-sheet" onsubmit={submit}>
+			{@render line('')}
+			{@render under()}
+			{#if read}<button class="primary">{habit ? 'Add habit' : 'Add to-do'}</button>{/if}
+		</form>
+	</SheetPart>
+{:else}
+	<div
+		class="todo-box"
+		role="group"
+		aria-label="Add a to-do"
+		bind:this={form}
+		onfocusout={(e) => {
+			if (!text.trim() && !form?.contains(e.relatedTarget as Node | null)) left();
+		}}
+	>
+		<form class="ghost-slot todo-slot" onsubmit={submit}>
+			<span aria-hidden="true">+</span>
+			{@render line('inline-text name')}
+			{#if read}<button>Add</button>{/if}
+		</form>
+		{@render under()}
+	</div>
+{/if}
 
 <style>
 	p {
@@ -236,6 +274,19 @@
 		outline: var(--focus-width) solid var(--focus-ring);
 		outline-offset: var(--focus-width);
 		border-radius: var(--radius-mark);
+	}
+	/* In a sheet what is read back is there to be tapped: the words are as tall as a thumb needs, and what adds it as wide
+	   as the part. */
+	.in-sheet :is(.said, .word) {
+		min-height: var(--target-touch);
+	}
+	.in-sheet > .just.meta {
+		color: var(--ink);
+	}
+	.in-sheet > button {
+		min-height: var(--target-act);
+		margin-block-start: var(--space-tight);
+		font-weight: 600;
 	}
 	@media (hover: hover) {
 		.word:hover .shown {

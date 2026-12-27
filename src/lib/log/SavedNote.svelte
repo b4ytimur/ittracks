@@ -18,7 +18,8 @@
 		rows = 3,
 		foot,
 		value = $bindable(untrack(() => text)),
-		onsend
+		onsend,
+		onwrite
 	}: {
 		/** The note as it is kept now. */
 		text: string;
@@ -37,6 +38,8 @@
 		value?: string;
 		/** Each save, as it is sent: the text it keeps. */
 		onsend?: (text: string) => void;
+		/** What it says, as it is typed, for a second place that shows it. */
+		onwrite?: (text: string) => void;
 	} = $props();
 
 	let saved = untrack(() => text);
@@ -64,6 +67,7 @@
 	$effect(() => {
 		void value;
 		untrack(() => {
+			onwrite?.(value);
 			if (value === saved) return;
 			clearTimeout(timer);
 			timer = setTimeout(save, 1200);

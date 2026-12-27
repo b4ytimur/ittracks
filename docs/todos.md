@@ -4,7 +4,7 @@ A to-do is something to do once: call the dentist, post a parcel, buy milk. It i
 
 ## Write one
 
-Press **+** at the top of Today, or **Add a to-do** at the end of the card, write, and press Enter. The box stays open for the next one; Escape closes it. Say when in the same line if there is a when, in English or German:
+Press **+** at the top of Today, or **Add a to-do** at the end of the card, write, and press Enter. The box stays open for the next one; Escape closes it. On a phone the box is in the sheet **+** opens ([On a phone](phone.md#today)). Say when in the same line if there is a when, in English or German:
 
 | You write | You get |
 | --- | --- |

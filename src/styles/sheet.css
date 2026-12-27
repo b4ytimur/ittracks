@@ -9,6 +9,8 @@
                <div class="ways" role="menu" aria-label="Log Spanish"> … the items a .menu has (menu.css), drawn for a thumb … </div>
              </div>
            </dialog>
+   .over-keys: a phone's keyboard is up; the sheet stands on it (--keys: how much of the screen it covers) and is no taller
+   than what is left over it (--room).
    .icon-button is a mark alone, 44 by 44, no edge and no fill: a phone's + and ⋯ in the title line, a sheet's ×. */
 
 /* ---------- The sheet: raised, on the screen's bottom edge, as tall as what is in it ---------- */
@@ -19,6 +21,8 @@
 	overflow-y: auto; overscroll-behavior: contain; /* the page behind never scrolls with it */
 	font-size: var(--font-size-body); line-height: 1.5rem; font-weight: 400; text-align: start; white-space: normal; /* wherever it is opened from */
 }
+.sheet.over-keys { margin-block-end: var(--keys); max-block-size: calc(var(--room) - var(--space-group)); }
+.sheet.over-keys > .sheet-body { padding-block-end: var(--space-group); } /* the home bar is under the keys */
 .sheet::backdrop { background: var(--scrim); }
 .sheet-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-group); padding: var(--space-group) var(--space-group) calc(var(--space-section) + env(safe-area-inset-bottom)); }
 .sheet-head { display: flex; align-items: flex-start; gap: var(--space-inline); }

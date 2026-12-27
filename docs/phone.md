@@ -18,7 +18,7 @@ A tap anywhere else on the row opens its **sheet**: when and where, its streak, 
 
 What isn't for now is folded into one line each under the list, with its count: **To-dos**, **Breaking and limiting**, **Tracking**, **Prepare for tomorrow**, **Not due today**, **Paused**, **Started later** and **Done**. Press a line to open it; it stays as you leave it. A habit you finish keeps its place for a moment, then goes under **Done**.
 
-- **+** adds: a to-do, a habit, a Task, a log of a past day, or a note for today.
+- **+** opens a [sheet](#sheets) with a line to write a [to-do](todos.md) in. What it read stands under the line, with its day to change, over **Add to-do**. The sheet stays open for the next one and says what it added, with **Undo**. Under **Something else** are a habit, a Task, a log of a past day, and a note for today, which is written in the same place.
 - **⋯** opens with the [view's sentence](views-and-edit-mode.md#filters-and-saved-views), with every word a wider screen has: the view, what it shows, how it is arranged, how rows look, the number on a row and where done habits go. Under it are **Another day**, which shows the days block, **[Look ahead](logging.md#look-ahead)**, the days to come, the focus timer, and **Arrange**, which brings the ⠿ grips to put habits in your order.
 - **What a view shows** is the same on every screen. **How it looks** can differ: a word you pick on a phone is that view's own on a phone, and a wider screen keeps its own. Until you pick one, a view looks as it does there, but for two words that start quieter: rows say no number where they would say the streak, and what is done is folded.
 - **Open rows** and **every line** show a habit's lines under its name, as on a wider screen. **What this row says**, in a row's sheet, ticks each line on or off, and gives that one habit a number of its own.
@@ -146,7 +146,7 @@ They are on **More**, under the pages: one folded line for each group (**Your da
 
 ## Sheets
 
-A row of a list, a line of a habit or a setting, a **⋯** and a word of the sentence under the title each open a sheet from the bottom of the screen: the same choices as on a wider screen, each a row a thumb can hit. A tap beside the sheet, its **×** or Esc closes it.
+A row of a list, a line of a habit or a setting, a **⋯** and a word of the sentence under the title each open a sheet from the bottom of the screen: the same choices as on a wider screen, each a row a thumb can hit. A tap beside the sheet, its **×** or Esc closes it. While you type, it stands on the keyboard.
 
 Every sheet is laid out the same way:
 
