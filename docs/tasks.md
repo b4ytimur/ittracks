@@ -20,7 +20,7 @@ On a Task's row in the Library, **⋯** holds **Rename**, **Duplicate** (the cop
 
 ## Make a Task
 
-**Library → New task**, or **+ New Task…** in a Slot of the habit editor. **New task** from a Collection puts the Task in it: a hand-picked one takes it in, and a smart one gives it its tags and Area, so it matches.
+**Library → New task**, or **+ New Task…** in a Slot of the habit editor. **New task** from a Collection puts the Task in it: a hand-picked one takes it in, and a smart one gives it its tags and Area, so it matches. A phone asks only the name and what you write down each time: see [On a phone](phone.md#new-task).
 
 1. **Start from a type** to get its fields. Point at a type, or move to it with Tab, to read what it logs: **Timed** (minutes, with the built-in timer), **Count** (one number), **Yes or no** (nothing to fill in), the types your [packs](packs.md) brought, and types you saved yourself. A type replaces the fields so far, and **Undo** in the band puts them back. A saved Task with no fields can start from a type too.
 2. Give it a **Name**, and optionally an **Area** and **Collections**. **+ New Area** and **+ New Collection** make one where you are; smart Collections are named there, since they pick their Tasks by their rules.

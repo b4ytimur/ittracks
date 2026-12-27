@@ -90,7 +90,7 @@
 /* What is filled in or picked in a sheet is as tall as a thumb needs, on the 44 of its buttons; one that names a height
    of its own (a large number) keeps it. */
 .sheet-body :where(select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'])) { min-block-size: var(--target-touch); }
-.sheet-body :is(.row, .l-cluster) > button:not(.quiet, .link, .icon-button) { min-block-size: var(--target-touch); }
+.sheet-body :is(.row, .l-cluster, .chips, .options) > button:not(.quiet, .link, .icon-button, .toggle) { min-block-size: var(--target-touch); }
 /* So is a box or a circle with its words: the words wrap beside it, never under it. */
 .sheet-body label:not(.check, [hidden]):has(> :is([type='checkbox'], [type='radio'])) { display: flex; align-items: flex-start; gap: var(--space-inline); padding-block: calc((var(--target-touch) - 1lh) / 2); }
 .sheet-body label:not(.check) > :is([type='checkbox'], [type='radio']) { flex: none; font: inherit; margin: calc((1lh - 1rem) / 2) 0; inline-size: 1rem; block-size: 1rem; }

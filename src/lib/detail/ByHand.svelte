@@ -2,6 +2,7 @@
 	// Something new, set up by hand on a phone: what it is called, one question with its answers in rows, and one large
 	// button. Its own page opens next, with everything else, so nothing more is asked here. What it makes is the caller's.
 	import type { Snippet } from 'svelte';
+	import { keepEnter } from '#lib/keep-enter.ts';
 	import OneOf from '#lib/ui/OneOf.svelte';
 
 	let {
@@ -45,14 +46,15 @@
 		problem = await make();
 		busy = false;
 	}
-	/** Enter goes on to the question, and makes nothing yet. */
-	const next = (e: KeyboardEvent) => e.key === 'Enter' && (e.preventDefault(), box?.blur());
+	/** Enter puts the keyboard away: the question comes next. */
+	const next = (e: KeyboardEvent) => e.key === 'Enter' && box?.blur();
 </script>
 
-<form class="by-hand" onsubmit={press} novalidate>
+<!-- Anything changed, also in a sheet of what is under an answer, takes the problem away; Enter in one of its boxes makes nothing. -->
+<form class="by-hand" onsubmit={press} oninput={() => (problem = '')} novalidate {@attach keepEnter}>
 	<div class="field">
 		<label class="by-ask" for="{uid}-n">What is it called?</label>
-		<input id="{uid}-n" bind:this={box} bind:value={name} {placeholder} maxlength="120" autocomplete="off" enterkeyhint="done" aria-invalid={problem && !name.trim() ? 'true' : undefined} aria-describedby={problem ? `${uid}-p` : undefined} oninput={() => (problem = '')} onkeydown={next} />
+		<input id="{uid}-n" bind:this={box} bind:value={name} {placeholder} maxlength="120" autocomplete="off" enterkeyhint="done" aria-invalid={problem && !name.trim() ? 'true' : undefined} aria-describedby={problem ? `${uid}-p` : undefined} onkeydown={next} />
 	</div>
 	{#if options.length}
 		<div class="field">
@@ -78,7 +80,7 @@
 		margin: 0;
 		color: var(--ink);
 		font-size: var(--font-size-body);
-		line-height: 1.5rem;
+		line-height: inherit;
 		font-weight: 600;
 	}
 	.by-hand > .field > input {

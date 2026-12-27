@@ -78,9 +78,11 @@
 	const views = $derived(data.views);
 	/** The habits the app icon's menu can take anew: those a quick log logs. */
 	const quick = $derived(data.habits.filter((h) => h.quick));
+	const phone = readPhone();
 	const groups = $derived(
 		settingGroups({
 			...s,
+			phone: phone.current,
 			today: data.today,
 			username: data.username,
 			areas: data.areas,
@@ -145,7 +147,6 @@
 	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
 	// svelte-ignore state_referenced_locally
 	const wide = wideQuery(data.wide);
-	const phone = readPhone();
 	const ofLine = (id: string) => groups.find((g) => g.lines.some((l) => l.id === id))?.id;
 	const chosen = $derived.by(() => {
 		const g = page.url.searchParams.get('g');
@@ -440,8 +441,8 @@
 		<p class="meta"><a href="/history?notes">Everything you wrote</a> is in History.</p>
 	{:else if id === 'newhabits'}
 		<div class="option-row">
-			<label class="check"><input type="checkbox" class="pick" checked={s.guidedSetup} aria-describedby="guided-h" onchange={(e) => save('newhabits', { guidedSetup: e.currentTarget.checked }, e.currentTarget.checked ? 'New habits ask how to start.' : 'New habits open the full page.')} /> Ask how to start</label>
-			<p class="field-hint meta" id="guided-h">From the Gallery, step by step, as a copy, or blank.</p>
+			<label class="check"><input type="checkbox" class="pick" checked={s.guidedSetup} aria-describedby="guided-h" onchange={(e) => save('newhabits', { guidedSetup: e.currentTarget.checked }, e.currentTarget.checked ? 'New habits ask how to start.' : phone.current ? 'New habits ask for a name and a kind.' : 'New habits open the full page.')} /> Ask how to start</label>
+			<p class="field-hint meta" id="guided-h">{phone.current ? 'Said in a line, from the Gallery, as a copy, or by hand. Off, it is by hand at once.' : 'From the Gallery, step by step, as a copy, or blank.'}</p>
 		</div>
 		<div class="field">
 			<span class="label" id="nl-l">Lines every new one starts with</span>

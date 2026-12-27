@@ -14,6 +14,7 @@
 		title,
 		open = $bindable(false),
 		row = true,
+		act = '',
 		held = false,
 		was = '',
 		effect: effectText = '',
@@ -33,6 +34,8 @@
 		title?: string;
 		open?: boolean;
 		row?: boolean;
+		/** A word at the row's end, where a tap on it isn't expected ("Change", in a list that is picked from). */
+		act?: string;
 		/** Changed, and waiting for its Save. */
 		held?: boolean;
 		/** What it said before. */
@@ -65,6 +68,7 @@
 		<button type="button" class="su-open" aria-haspopup="dialog" onclick={() => (open = true)}>
 			<span class="su-lab"><span class="su-label meta">{label}</span>{#if held}<span class="tag pending"><span aria-hidden="true">→ </span>not saved</span>{/if}</span>
 			<span class="su-words">{words}</span>
+			{#if act}<span class="su-act">{act}</span>{/if}
 		</button>
 		{#if problem && !open}<p class="error meta" role="alert">{problem}</p>{/if}
 	{/if}

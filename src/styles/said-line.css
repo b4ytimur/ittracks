@@ -74,6 +74,12 @@ html.pinned .su-value.open[data-stick] > .su-said { top: var(--titlebar-height);
 button.su-open::before { content: none; }
 .su-open:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
 .su-open > .su-words { inline-size: 100%; overflow-wrap: anywhere; line-height: 1.5rem; }
+.su-open:has(> .su-act) { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-group); }
+.su-open > .su-act { grid-area: 1 / 2 / span 2; align-self: center; color: var(--accent-ink); font-size: var(--font-size-meta); }
+/* In a list that is picked from (OneOf), under the row picked: its words go on under that row's. */
+.ways > .su-rows { padding-block: 0 var(--space-inline); }
+.ways > .su-rows .su-open { padding-inline-start: var(--space-group); }
+.ways > .su-rows > .error { padding: 0 var(--space-group) var(--space-inline); }
 .su-row > .error, .su-foot { padding: 0 var(--space-group) var(--space-inline) calc(var(--space-group) + var(--space-section) + var(--space-tight)); }
 .su-rows { padding-block: var(--space-inline); }
 .su-rows > .elist { --gap: 0px; margin-block: 0; }

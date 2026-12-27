@@ -58,6 +58,8 @@ describe('the words of a setting', () => {
 		expect(words('private')).toBe('No passcode: they show on every page.');
 		expect(words('private', { private: { passcode: true, canPassword: true } })).toBe('A passcode hides them on every page.');
 		expect(words('dust')).toBe('Drifting.');
+		// Set up by hand, a new habit is the full page, and on a phone its name and kind.
+		expect([{}, { guidedSetup: false }, { guidedSetup: false, phone: true }].map((o) => words('newhabits', o))).toEqual(['Ask how to start.', 'Open the full page.', 'Ask for a name and a kind.']);
 		expect(words('dust', { still: true })).toBe('Still.');
 		expect(words('dust', { lessMotion: true })).toBe('Still: this device asks for less motion.');
 		expect(words('theme')).toBe('Stone, light or dark as this device is.');

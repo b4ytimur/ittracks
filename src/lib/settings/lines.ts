@@ -27,6 +27,8 @@ export interface Now {
 	dayNote: boolean;
 	journalOff: boolean;
 	guidedSetup: boolean;
+	/** Read on a phone, where a new habit set up by hand is its name and kind, not the full page. */
+	phone?: boolean;
 	/** Hints that are done with, and '*' while every hint is off. */
 	hints: string[];
 	units: UnitKind[];
@@ -151,7 +153,7 @@ export function settingGroups(s: Now): Group[] {
 			title: 'What you track',
 			lines: [
 				{ id: 'areas', label: 'Areas', words: s.areas.length ? `${names(s.areas.map((a) => a.name), 6)}.` : 'None yet.', says: 'An Area, such as {area}, gathers habits and Tasks; views filter, group and colour by it. Deleting one keeps what was in it.', also: 'colour color colors icon symbol emoji order rename delete life groups' },
-				{ id: 'newhabits', label: 'New habits', words: s.guidedSetup ? 'Ask how to start.' : 'Open the full page.', says: 'What + Habit opens, and which lines every new habit shows from the start.', also: 'guided setup editor sections gallery' },
+				{ id: 'newhabits', label: 'New habits', words: s.guidedSetup ? 'Ask how to start.' : s.phone ? 'Ask for a name and a kind.' : 'Open the full page.', says: 'What + Habit opens, and which lines every new habit shows from the start.', also: 'guided setup editor sections gallery' },
 				{ id: 'units', label: 'Units', words: `${names(s.units.filter((k) => !k.off).map((k) => (k.id === TIME ? k.name : `${k.name} in ${k.shown}`)), 6)}.`, says: 'Every number you log can have a unit, and it can be any word. Units of one kind convert into each other; a word that is in no kind never does.', also: `kinds convert step ${s.units.flatMap((k) => k.units.flatMap((x) => [x.name, ...x.also])).join(' ')}` },
 				{ id: 'measures', label: 'Measures', words: s.measures.some((m) => !m.off) ? `${names(s.measures.filter((m) => !m.off).map((m) => m.name))}.` : 'None yet.', says: 'A measure works a number out of the fields you log, such as {formula}. Stats cards count logs by it, and a Task’s records list the ones you want.', also: `formula stats records ${s.measures.map((m) => m.name).join(' ')} epley brzycki lombardi` },
 				{ id: 'groupings', label: 'Groupings', words: `${names(s.groupings.map((g) => g.name))}.`, says: 'A grouping’s members are tags a Task carries, each at a level that says how much; Stats can split a card by them.', also: `tags levels stats muscle groups ${s.groupings.flatMap((g) => [g.one, ...g.levels.map((l) => l.name)]).join(' ')}` },
