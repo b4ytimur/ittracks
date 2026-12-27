@@ -100,7 +100,7 @@ These settings belong to the server, not to your data: they are not in an export
 **Other apps → Say anything** turns on the box in the panel of a phone's **+** where you say in your own words what you did, what you want to know or what should change ([On a phone](phone.md#say-anything)). Claude, which Anthropic runs, reads what you say, so it needs a key of yours:
 
 1. Make one in the [Claude Console](https://platform.claude.com/settings/keys). It is billed there for what you use, apart from any Claude subscription, and you can set a monthly limit.
-2. Paste it into **Key from Anthropic** and press **Turn it on**. The key is checked with Anthropic first, and kept only if it works. After that only its last four characters are shown.
+2. Paste it into **Your key from Anthropic** and press **Turn it on**. The key is checked with Anthropic first, and kept only if it works. After that only its last four characters are shown.
 
 - **Which model reads it**: **Haiku 5.5** is quick and costs a fraction of a cent for each sentence. **Sonnet 5.6** is slower, better with long or tangled requests, and costs a few cents for each.
 - **Turn it off** deletes the key from here. To end the key itself, delete it in the Claude Console.

@@ -105,20 +105,18 @@ export class Talk {
 		turn.told!.cards = turn.told!.cards.map((c) => (c.id === card.id ? card : c));
 	}
 
-	/** The panel was closed: what is answered is no news the next time. Words not sent, a sentence being read and a card nobody answered stay. */
+	/** The panel was closed: what is over is no news the next time. Words not sent, a sentence being read and one with a card nobody answered stay. */
 	rest() {
 		this.used = false;
-		if (!this.busy && !this.turns.some((t) => t.told?.cards.some((c) => c.state === 'open'))) {
-			this.turns = [];
-			this.problem = '';
-		}
+		this.problem = '';
+		this.turns = this.turns.filter((t) => !t.told || t.told.cards.some((c) => c.state === 'open'));
 	}
 }
 
 /** What came of a sentence, in one line for a screen reader, or for the band once the panel is closed. */
 export function toldWords(t: Told): string {
 	return [
-		t.saved && `Saved: ${t.saved.rows.map((r) => `${r.name}, ${r.what}`).join('; ')}.`,
+		t.saved && `Saved: ${t.saved.rows.map((r) => `${r.name}, ${r.what}${r.was ? `, was ${r.was}` : ''}`).join('; ')}.`,
 		...t.cards.filter((c) => c.state === 'open').map((c) => c.title),
 		t.answer,
 		t.trouble

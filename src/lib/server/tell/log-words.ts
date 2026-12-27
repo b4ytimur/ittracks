@@ -85,9 +85,9 @@ export function savedRows(was: DayRead, now: DayRead, date: ISODate, today: ISOD
 	if ((now.several || after.length > 1) && fresh.length && now.log?.status !== 'skipped')
 		for (const [name, words] of fresh) {
 			const old = replaced ? before.find(([n]) => n === name)?.[1] : undefined;
-			rows.push({ name: nameOn(`${now.habit} · ${name}`, date, today), what: old ? `${words}, was ${old}` : words });
+			rows.push({ name: nameOn(`${now.habit} · ${name}`, date, today), what: words, ...(old ? { was: old } : {}) });
 		}
-	else if (standing(was) !== standing(now)) rows.push({ name: nameOn(now.habit, date, today), what: replaced && was.log ? `${standing(now)}, was ${lower(standing(was))}` : standing(now) });
+	else if (standing(was) !== standing(now)) rows.push({ name: nameOn(now.habit, date, today), what: standing(now), ...(replaced && was.log ? { was: standing(was) } : {}) });
 	const note = now.log?.notes?.trim();
 	if (note && note !== was.log?.notes?.trim()) rows.push({ name: nameOn(`${now.habit} · Note`, date, today), what: excerpt(added(was.log?.notes ?? '', note)) });
 	return rows.length ? rows : [{ name: nameOn(now.habit, date, today), what: standing(now) }];
@@ -103,5 +103,3 @@ export function changeLine(was: DayRead, now: DayRead, date: ISODate, today: ISO
 
 /** Only what was put to a note. */
 export const added = (was: string, now: string): string => (was.trim() && now.startsWith(was.trimEnd()) ? now.slice(was.trimEnd().length).trim() : now);
-
-const lower = (s: string) => (/^(Done|Skipped|Missed|Logged|Nothing)\b/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);

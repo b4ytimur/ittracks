@@ -68,17 +68,17 @@
 	}
 </script>
 
-<SheetPart name="What Anthropic gets" blocks>
+<SheetPart name="What Anthropic gets" wide="group" blocks>
 	<p class="meta">What you say, the names of your habits, Tasks and to-dos, how today stands, and what a question needs read, such as a month of logs or a note. Private habits stay out of all of it. By default Anthropic deletes it within 30 days and trains no model on it.</p>
 </SheetPart>
-<SheetPart name="Your key" blocks>
+<SheetPart name="Your key from Anthropic" wide="group" blocks>
 	{#if now && !changing}
 		<p class="meta">A key that ends in <code>{now.hint}</code>. It is kept on this server only, outside the database, so no backup or export has it.</p>
 		<div><button type="button" onclick={() => another(true)}>Use another key</button></div>
 	{:else}
 		<form class="l-stack" onsubmit={keep}>
 			<div class="field">
-				<label class="label" for="{uid}-key">Key from Anthropic</label>
+				<label class="vh" for="{uid}-key">Your key from Anthropic</label>
 				<p class="field-hint meta" id="{uid}-h">Make one in the <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">Claude Console</a>. Anthropic bills what it uses there, apart from any Claude subscription; you can set a limit there too.</p>
 				<input id="{uid}-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300" placeholder="sk-ant-…" aria-describedby="{uid}-h" required bind:this={box} bind:value={key} />
 			</div>

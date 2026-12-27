@@ -5,6 +5,8 @@
 export interface Row {
 	name: string;
 	what: string;
+	/** What it corrected. */
+	was?: string;
 }
 /** What one sentence saved, taken back with one Undo. */
 export interface Saved {

@@ -152,7 +152,7 @@ Off until you give it a key: see [Settings](settings.md#say-anything), and [Priv
 - **A card with an edge** is a change that waits for you: what it was and what it will be, with **No** and a button that makes it. A change to a habit, a holiday, writing over or removing a log you made before, and more than five logs in one go always ask. A change you agreed to has its **Undo** too.
 - **An answer** to a question stands under those, in heavier words. The app works out the numbers; the assistant picks which ones to ask for, and can be wrong.
 
-"No, ninety, not eighty" right after a log corrects that log. **Say something else** goes on in the same conversation; it is forgotten 15 minutes after you last used it, or once you close the sheet with nothing waiting for an answer. With no connection your words stay in the box to send again, and a sentence that did arrive is never done twice.
+"No, ninety, not eighty" right after a log corrects that log. **Say something else** goes on in the same conversation; it is forgotten 15 minutes after you last used it, or once you close the sheet. A change nobody has answered yet is still there when you open it again. With no connection your words stay in the box to send again, and a sentence that did arrive is never done twice.
 
 It can't delete a habit or a Task for good (it offers to archive instead), and doesn't touch keys, your password or backups. It is never told of [private habits](integrations.md#private-habits).
 

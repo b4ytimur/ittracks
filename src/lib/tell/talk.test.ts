@@ -82,14 +82,19 @@ describe('a conversation', () => {
 		expect(sent.slice(1).map((s) => s.op)).toEqual(['card', 'card', 'undo']);
 	});
 	it('forgets what is over once the panel closes, and keeps what isn’t', async () => {
-		const { talk, say } = talking(told({ answer: 'ok' }), told({ cards: [card('a')] }));
+		const { talk, say } = talking(told({ answer: 'ok' }), told({ cards: [card('a')] }), told({ cards: [card('a')], answer: 'ok' }));
 		await say('one');
 		talk.text = 'half a sen';
 		talk.rest();
 		expect([talk.turns.length, talk.text, talk.used]).toEqual([0, 'half a sen', false]);
 		await say('two');
+		await say('three');
 		talk.rest();
-		expect(talk.turns).toHaveLength(1);
+		expect(talk.turns.map((t) => t.said)).toEqual(['two']);
+		const reading = say('four');
+		talk.rest();
+		expect(talk.turns.map((t) => t.said)).toEqual(['two', 'four']);
+		await reading.catch(() => {});
 	});
 	it('is one line for a screen reader', () => {
 		expect(toldWords(told({ saved: { id: 's', rows: [{ name: 'Water', what: '2 of 8 glasses' }], undone: false }, cards: [card('Read')], answer: 'And a card.' }))).toBe('Saved: Water, 2 of 8 glasses. Change Read? And a card.');

@@ -57,7 +57,7 @@ function brain(...sentences: Beat[][]): Brain {
 const say = (b: Brain, talk?: string, id = randomUUID()) => tell(app, b, { id, talk, say: 'something' });
 const once = (...beats: Beat[]) => say(brain(beats));
 const act = (name: string, input: Obj) => runAgreed(app, name, input) as Obj;
-const rows = (t: Told) => t.saved?.rows.map((r) => `${r.name}: ${r.what}`);
+const rows = (t: Told) => t.saved?.rows.map((r) => `${r.name}: ${r.what}${r.was ? `, was ${r.was}` : ''}`);
 const lines = (t: Told, i = 0) => t.cards[i].lines.map((l) => [l.name, l.was, l.now]);
 const summary = (name: string, date = today) => ((act('logs', { habits: [name], from: date, to: date }).rows as Obj[])[0]?.summary ?? null) as string | null;
 const status = (name: string, date = today) => ((act('logs', { habits: [name], from: date, to: date }).rows as Obj[])[0]?.status ?? null) as string | null;
@@ -129,6 +129,10 @@ describe('what only adds something', () => {
 		expect(rows(t)).toEqual(['Running, yesterday: Skipped', 'No smoking: 1 slip, Bar', 'No smoking: Craving resisted', 'To-do · Shopping: Milk, Eggs, tomorrow', 'Note: Long day.']);
 		expect(undo(app, { talk: t.talk, what: t.saved!.id })).toMatchObject({ saved: { undone: true } });
 		expect([status('Running', day(1)), db.select().from(slip).all(), db.select().from(craving).all(), loadTodos(me, today), getDayNote(me, today)]).toEqual(['missed', [], [], [], '']);
+	});
+	it('needs no word from the assistant, whose “OK” is never passed off as something saved', async () => {
+		expect(await once([['log_done', { habit: 'Floss' }]], 'OK')).toMatchObject({ saved: { rows: [{ name: 'Floss' }] }, answer: '' });
+		expect(await once('Ok.')).toMatchObject({ saved: null, answer: 'Nothing was saved.' });
 	});
 	it('says when there is nothing to change, and saves nothing', async () => {
 		act('log_done', { habit: 'Floss' });
@@ -258,7 +262,7 @@ describe('what is asked first', () => {
 		]);
 		expect(lines(t, 2)).toEqual([['Holiday', undefined, 'Sat 3 Jan to Sat 10 Jan (Away)']]);
 		expect(lines(t, 3)).toEqual([['Schedule', undefined, 'Every day']]);
-		expect(lines(t, 4)).toEqual([['Archived', 'no', 'yes']]);
+		expect(lines(t, 4)).toEqual([['Leaves your lists, keeps every log', undefined, undefined]]);
 		expect(lines(t, 5)[0][0]).toBe('Floss');
 		expect((act('describe', { compact: true }).habits as Obj[]).map((h) => h.name)).not.toContain('Stretching');
 

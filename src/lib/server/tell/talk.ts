@@ -124,7 +124,8 @@ async function answer(actor: Actor, brain: Brain, talk: Talk, say: string): Prom
 			if (n >= STEPS) throw new BrainError('long');
 			step = await talk.mind.results(results, signal);
 		}
-		text = step.text;
+		// “OK”: it has nothing to add to what the app says was saved.
+		text = /^ok[.!]?$/i.test(step.text) ? '' : step.text;
 	} catch (e) {
 		if (!(e instanceof BrainError)) console.error('“Say anything” failed', e);
 		trouble = e instanceof BrainError ? e.message : TROUBLE.other;

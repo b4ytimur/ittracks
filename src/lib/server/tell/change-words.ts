@@ -21,7 +21,7 @@ const LABEL: Record<string, string> = {
 	logButton: 'Button on Today', unlogged: 'A day nobody logs', identities: 'Identity', ifThen: 'If and then', slipMeans: 'What counts as a slip', progression: 'Raising the goal', prep: 'To prepare',
 	streakRule: 'Streak', inGroup: 'Inside', fromLevel: 'From level', dayStart: 'The day starts', ranges: 'Parts of the day', pastDays: 'Days back that can be logged', nudgeYesterday: 'Asks about yesterday',
 	dayNote: 'Note for the day', guidedSetup: 'Guided setup', taskTypes: 'Task types', habitStatsTabs: 'Stats of a habit', todayNumbers: 'Numbers on Today', shortcuts: 'App icon’s menu',
-	shortcutsWaiting: 'Waiting for the menu', myTemplates: 'My templates', vacations: 'Holiday', pauses: 'Pause', packs: 'Starter packs', perSet: 'Each set', sameDay: 'Logged twice a day', direction: 'Kind'
+	myTemplates: 'My templates', vacations: 'Holiday', pauses: 'Pause', packs: 'Starter packs', perSet: 'Each set', sameDay: 'Logged twice a day', direction: 'Kind'
 };
 const labelOf = (key: string) => LABEL[key] ?? (key.charAt(0).toUpperCase() + key.slice(1)).replace(/([a-z])([A-Z])/g, (_, a, b) => `${a} ${b.toLowerCase()}`);
 
@@ -102,9 +102,10 @@ function compare(was: Facts, now: Facts): (Line & { key: string })[] {
 	});
 }
 
-/** The account's own things: a list says what goes and what comes. */
+/** The account's own things: a list says what goes and what comes. What only waits to go back on the icon's menu is no change to say. */
 function accountLines(was: Obj, now: Obj): Line[] {
 	return [...new Set([...Object.keys(was), ...Object.keys(now)])].flatMap((k): Line[] => {
+		if (k === 'shortcutsWaiting') return [];
 		const [a, b] = [was[k], now[k]];
 		if (Array.isArray(a) && Array.isArray(b)) {
 			const [as, bs] = [a.map(say), b.map(say)];
@@ -137,7 +138,13 @@ export function setupLines({ changes, before, after }: SetupPreview, today: ISOD
 			for (const f of c.changed ?? [])
 				if (!own.some((l) => (SHOWN_AS[f] ?? [f]).some((k) => l.key === k || l.key.startsWith(`${k}.`)))) own.push({ key: f, name: labelOf(f), now: 'changed' });
 		if (!own.length && !t.was) own = [{ key: 'new', name: 'New', now: called }];
-		lines.push(...own.map(({ key: _, name, ...l }) => ({ name: several ? `${called} · ${name}` : name, ...l })));
+		lines.push(
+			...own.map(({ key, name, ...l }): Line => {
+				const archived = key === 'archived' && t.was && (l.now === 'yes' ? 'Leaves your lists, keeps every log' : 'Back on your lists');
+				if (archived) return several ? { name: called, now: archived } : { name: archived };
+				return { name: several ? `${called} · ${name}` : name, ...l };
+			})
+		);
 	}
 	lines.push(...accountLines((before.account as Obj) ?? {}, (after.account as Obj) ?? {}));
 	if (before.views || after.views) lines.push(...accountLines((before.views as Obj) ?? {}, (after.views as Obj) ?? {}));

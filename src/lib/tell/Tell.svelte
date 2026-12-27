@@ -81,7 +81,7 @@
 	{#if told.saved}
 		{@const s = told.saved}
 		<SheetPart name={s.undone ? 'Taken back' : 'Saved'}>
-			{@render lines(s.rows.map((r) => ({ name: r.name, now: r.what })), s.undone)}
+			{@render lines(s.rows.map(({ name, what: now, was }) => ({ name, now, was })), s.undone)}
 			{#each s.kept ?? [] as why (why)}<p class="meta">{why}</p>{/each}
 			{#if !s.undone}<button type="button" onclick={() => talk.undo(t, s)}>Undo</button>{/if}
 		</SheetPart>
@@ -97,7 +97,8 @@
 			</SheetPart>
 		</div>
 	{/each}
-	{#if told.answer}<p class="answer">{told.answer}</p>{/if}
+	<!-- The answer to a question is what was asked for; beside what was saved it is a remark, and wrong once that is taken back. -->
+	{#if told.answer && !told.saved?.undone}<p class={told.saved || told.cards.length ? 'remark' : 'answer'}>{told.answer}</p>{/if}
 	{#if told.trouble}<p class="notice">{told.trouble}</p>{/if}
 {/snippet}
 
@@ -128,6 +129,7 @@
 				></textarea>
 				{#if talk.problem}<p class="notice" role="alert">{talk.problem}</p>{/if}
 				{#if talk.text.trim()}<button class="primary">Send</button>
+				{:else if talk.turns.length}<p class="meta" id="{id}-h">Or put the last one right: “No, ninety, not eighty”.</p>
 				{:else}<p class="meta" id="{id}-h">Type it, or tap the microphone on your keyboard: “Two glasses of water and my vitamins”.</p>{/if}
 			</form>
 		</SheetPart>
@@ -215,9 +217,12 @@
 		font-weight: 600;
 	}
 	.answer {
+		font-weight: 600;
+	}
+	.answer,
+	.remark {
 		font-size: var(--font-size-body);
 		line-height: 1.5rem;
-		font-weight: 600;
 		white-space: pre-line;
 		overflow-wrap: anywhere;
 	}
