@@ -13,7 +13,7 @@ import { db } from '../db';
 import { getConfig } from '../config';
 import * as s from '../db/schema';
 import { upgradeRows } from '../db/upgrade';
-import { getSettings } from '../settings';
+import { getSettings, getViews } from '../settings';
 import { replacesAll } from '../worked-out';
 import { zip } from '#lib/zip.js';
 import { describeSchedule } from '#lib/describe.ts';
@@ -27,6 +27,7 @@ function fullExport(actor: Actor) {
 }
 import { emit } from './events';
 import { toldTo } from './told';
+import { viewsSeen } from './views-seen';
 import { readStats } from '#lib/stats/model.ts';
 import { listLogs, listValues, withPartRows, type LogRow, type ValueRow } from './read';
 import { depthOf } from '#lib/engine/tree.ts';
@@ -175,8 +176,8 @@ function withoutNotes(rows: Rows): Rows {
 }
 
 /**
- * The rows for a key without private access: a private habit deleted for good left its events, and cards in Stats. Only
- * the cards that count nothing any more go, so what is restored from the file has all that still works.
+ * The rows for a key without private access: a private habit deleted for good left its events, cards in Stats and views.
+ * Only the cards that count nothing any more and the views kept to it go, so what is restored from the file has all that still works.
  */
 function asTold(actor: Actor, rows: Rows): Rows {
 	const told = toldTo(actor);
@@ -187,8 +188,9 @@ function asTold(actor: Actor, rows: Rows): Rows {
 	});
 	const there = <T,>(byHabit: Record<string, T>) => Object.fromEntries(Object.entries(byHabit).filter(([h]) => told.habits.has(h)));
 	const settings = (rows.settings ?? []).map((r) => {
-		const data = r.data as typeof s.settings.$inferSelect.data;
-		if (!data.stats) return r;
+		let data = r.data as typeof s.settings.$inferSelect.data;
+		if (data.views) data = { ...data, views: viewsSeen(actor, getViews(actor.accountId)).views };
+		if (!data.stats) return { ...r, data };
 		const st = readStats(data.stats);
 		const boards = st.boards.map((b) => ({ ...b, cards: b.cards.filter((c) => !c.filter.habits.length || c.filter.habits.some((h) => told.habits.has(h))) }));
 		return { ...r, data: { ...data, stats: { ...st, boards, habitCards: there(st.habitCards), headlines: there(st.headlines) } } };
