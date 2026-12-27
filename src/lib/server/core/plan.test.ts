@@ -162,6 +162,15 @@ describe('setup: progression', () => {
 		expect(habitNamed('Workout').progressionFrom).toBeNull();
 	});
 
+	it('raises only the Tasks it names, and says how many stay', () => {
+		setup([{ op: 'add_task', task: { name: 'Dips', metrics: [{ name: 'Reps', type: 'count' }] } }, { op: 'slot', habit: 'Workout', set: { taskId: 'Dips', targets: { Reps: 5 } } }], { apply: true });
+		const p = setup([{ op: 'progression', habit: 'Workout', answer: 'raise', tasks: ['Dips'] }]);
+		expect(p.summary).toEqual(['Raise the targets of “Workout” by 1 step: Dips: Reps 5→6 (1 more Task stays as it is)']);
+		setup([{ op: 'progression', habit: 'Workout', answer: 'raise', tasks: ['Dips'] }], { apply: true, check: p.check });
+		expect(reps()).toBe(10);
+		fails(() => setup([{ op: 'progression', habit: 'Workout', answer: 'raise', tasks: ['Plank'] }]), 'invalid', /Plank/);
+	});
+
 	it('not yet keeps the targets and counts again from today', () => {
 		const a = setup([{ op: 'progression', habit: 'Workout', answer: 'not_yet' }], { apply: true });
 		expect(a.summary).toEqual(['Keep the targets of “Workout”; the count toward the next raise starts again today']);

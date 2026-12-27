@@ -98,7 +98,7 @@ const html = (state: Record<string, unknown>, more: Record<string, unknown> = {}
 };
 
 describe("Today's raise suggestion", () => {
-	const progression = { hits: 6, by: 5, unit: 'percent', changes: ['Read: Pages 10→11'] };
+	const progression = { hits: 6, by: 5, unit: 'percent', changes: [{ slots: ['s1'], name: 'Read', what: 'Pages 10→11' }] };
 	it('answers in place with Raise and Not yet, each naming the habit', () => {
 		const b = html({ rows: 'full' }, { build: [item('h1', 'Read', { progression })] });
 		expect(b).toContain("You've hit your targets 6 times in a row. Raise them by 5%? Read: Pages 10→11");
