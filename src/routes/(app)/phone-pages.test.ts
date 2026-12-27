@@ -175,7 +175,7 @@ describe('Stats on a phone', () => {
 	it('a habit’s Stats tab draws its cards the same way', () => {
 		const tab = { habit: { id: 'h1', name: 'Read', direction: 'build' }, customized: true, items, headline: null, catalog, measures: [], hidden: [], suggested: [], gallery: [] };
 		expect(seen(draw(HabitStats, tab))).not.toMatch(/More for |aria-label="Move |class="sentence/);
-		expect(choices(sheet(draw(HabitStats, tab), 'Read'))[0]).toBe('Arrange');
+		expect(choices(sheet(draw(HabitStats, tab), 'Stats'))[0]).toBe('Arrange');
 		expect(draw(HabitStats, tab, false)).toMatch(/More for Done[\s\S]*class="sentence|class="sentence[\s\S]*More for Done/);
 	});
 });

@@ -1,7 +1,7 @@
 /* DayList: a phone's lists. Rows stand in one card, a line between two, not a card each; a row is its name, one line under
    it and one circle that logs it, and a tap anywhere else on it opens its sheet. What isn't for now is folded into lines of
    one more card. Owns .day-list, .log-circle with its .log-disc and .log-ring, .fold-lines with .fold-part, .fold-line,
-   .fold-name and .fold-body.
+   .fold-name, .fold-says and .fold-body.
    Markup: <div class="card day-list"><ul class="elist" aria-label="Today"> … EditableList's rows (list-row.css), each
              <li data-key="…" class="[done] [just-done]"><div class="card"><div class="slot"></div>
                <div class="content"><button type="button" class="name" aria-haspopup="dialog">Spanish</button>
@@ -79,7 +79,8 @@ button.log-circle::before, a.log-circle::before { content: none; }
 
 /* ---------- The folded lists: one card, a line each ---------- */
 .card.fold-lines { --elev: var(--shadow-float-low); padding: 0; }
-.fold-part + .fold-part { border-block-start: 1px solid var(--line); }
+.fold-part + .fold-part, .fold-lines > .elist > li:not(:first-child, .dragging) > .fold-part, .fold-lines > .fold-part + .elist > li:not(.dragging) > .fold-part { border-block-start: 1px solid var(--line); }
+.fold-lines > .elist { --gap: 0px; margin-block: 0; }
 .fold-part > h2 { margin: 0; font: inherit; }
 button.fold-line {
 	display: flex; align-items: center; justify-content: flex-start; gap: var(--space-inline); inline-size: 100%; min-block-size: calc(13 * var(--pitch)); padding: 0 var(--space-group);
@@ -89,6 +90,12 @@ button.fold-line {
 .fold-line > .chev { flex: none; }
 .fold-line > .fold-name { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
 .fold-line > .meta { color: var(--ink-muted); }
+/* What it comes to, under its name, on one line; the two stand clear of the lines round them. */
+.fold-line:has(.fold-says) { padding-block: var(--space-inline); }
+.fold-says { display: block; overflow: hidden; color: var(--ink-muted); text-overflow: ellipsis; white-space: nowrap; }
+/* Its grip, while the lines can be moved: before the ›, in the card's own inset. */
+.fold-part > .gripped { display: flex; align-items: center; padding-inline-start: var(--space-inline); }
+.gripped > .fold-line { min-inline-size: 0; padding-inline-start: var(--space-inline); }
 .fold-body { border-block-start: 1px solid var(--line); }
 /* In it a list is only its rows: the card is the lines'. */
 .fold-body .day-list.card, .fold-body .day-list { border: 0; border-radius: 0; background: none; --elev: 0 0 transparent; }

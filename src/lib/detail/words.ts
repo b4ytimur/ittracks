@@ -60,3 +60,14 @@ export const raiseWords = (p: HabitForm['progression']) =>
 export const listWords = (xs: string[], empty = '') => xs.map((x) => x.trim()).filter(Boolean).join(', ') || empty;
 /** A note's first line, without its marks. */
 export const noteWords = (s: string) => s.trim().split('\n').find((l) => l.trim())?.replace(/^[#>\-*\s]+/, '').replace(/\*\*|__|`/g, '').slice(0, 160) ?? '';
+
+/** A line without its full stop, to stand beside others: "Monday to Saturday". */
+export const bare = (s: string) => s.trim().replace(/\.$/, '');
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+/** What a folded part of the page holds, by name: "Levels, today’s button and raise targets", "Identity, treat and 3 more". */
+export function briefWords(names: string[], opts: { names?: boolean } = {}): string {
+	const xs = names.map((x, i) => (i && !opts.names ? lower(x) : x));
+	if (xs.length <= 1) return xs[0] ?? '';
+	if (xs.length <= 3) return `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
+	return `${xs.slice(0, 2).join(', ')} and ${xs.length - 2} more`;
+}

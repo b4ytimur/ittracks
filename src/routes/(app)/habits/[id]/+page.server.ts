@@ -25,6 +25,8 @@ import { raiseTargets } from '#lib/server/day-plan.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
 import { appActor } from '#lib/server/core/actor.ts';
 import { ownedHabit } from '#lib/server/owned.ts';
+import { chainOf } from '#lib/server/chain.ts';
+import { sinceStart } from '#lib/detail/chain-days.ts';
 import { deviceTarget } from '#lib/server/notify.ts';
 import { trash } from '#lib/server/trash.ts';
 import { addPause, removePause } from '#lib/server/pauses.ts';
@@ -80,6 +82,15 @@ function raiseOf(accountId: string, id: string) {
 	if (!h || h.archived || h.deleteAfter || h.direction !== 'build' || h.scoring === 'track') return null;
 	return raiseFor(h);
 }
+
+/** How many weeks a habit's page on a phone shows over its lines, at most: none from before it began. */
+const WEEKS_SHOWN = 5;
+const goesOf = (accountId: string, id: string, today: string) => {
+	const h = ownedHabit(accountId, id);
+	if (!h) return null;
+	const { days, figures } = chainOf(accountId, h, WEEKS_SHOWN, today);
+	return { days: sinceStart(days, h.startDate), figures };
+};
 
 const blank = (today: string): HabitForm => ({
 	name: '',
@@ -247,6 +258,8 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 		archived: !isNew && !!ownedHabit(accountId, params.id)?.archived,
 		/** The raise Today suggests now, if any: the Raise targets line answers it too (Today's /?/raise and /?/notYet). */
 		raise: isNew ? null : raiseOf(accountId, params.id),
+		/** How it goes: its last weeks and the figures over them, at the top of its page on a phone. */
+		goes: isNew ? null : goesOf(accountId, params.id, userToday(accountId, cookies.get('tz'))),
 		/** Deleted: when it goes for good. Until then it can be put back. */
 		deleteAfter: isNew ? null : (ownedHabit(accountId, params.id)?.deleteAfter?.getTime() ?? null),
 		pauses: isNew

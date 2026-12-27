@@ -21,6 +21,8 @@
 	import { beforeNavigate, goto, invalidate } from '$app/navigation';
 	import type { ActionData, PageData } from './$types';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
+	import SaidSheet from '#lib/detail/SaidSheet.svelte';
+	import GoesCard from '#lib/detail/GoesCard.svelte';
 	import DeviceReminders from '#lib/settings/DeviceReminders.svelte';
 	import { noReminder, reminderBody, reminderWords } from '#lib/reminder.ts';
 	import { customOrder, everySection, fitsIn, KINDS, LINES_FOR, movedSections, SECTIONS, type Kind, type Section } from '#lib/detail/sections.ts';
@@ -32,6 +34,10 @@
 	import { PRIVACY } from '#lib/private/shown.ts';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
+	import Sheet from '#lib/ui/Sheet.svelte';
+	import Ways from '#lib/ui/Ways.svelte';
+	import FoldLine from '#lib/ui/FoldLine.svelte';
+	import { readPhone } from '#lib/wide.ts';
 	import RecordTabs from '#lib/detail/RecordTabs.svelte';
 	import { dismiss, runAction, showError, showToast, undoApi, undoThen, undoWith } from '#lib/toast.svelte.ts';
 	import { deserialize, type SubmitFunction } from '$app/forms';
@@ -45,7 +51,7 @@
 	import { HABIT_CHILDREN, takeAddedElsewhere } from '#lib/child-sets.ts';
 	import { knownAfter, ordered } from '#lib/known.ts';
 	import OptionList from '#lib/OptionList.svelte';
-	import { describeAsks, describeSchedule, lengthText } from '#lib/describe.ts';
+	import { describeAsks, describeSchedule, lengthText, weekdaysInARow } from '#lib/describe.ts';
 	import FillRuleEditor from './FillRuleEditor.svelte';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import { limitFrom, limitOn, nextDrop } from '#lib/engine/limit.ts';
@@ -81,6 +87,12 @@
 		/** Start over from what the server has, with these lines open, and focus on the first of `focus` there when it fell. */
 		onreset: (open?: string[], seed?: ScheduleForm | null, focus?: string[]) => unknown;
 	} = $props();
+	/**
+	 * On a phone a habit's page starts with how it goes, and all of the habit is folded under it: a part is a line, a line
+	 * of it a row, and a tap on a row opens its controls in a sheet. A new habit keeps its lines open where they stand.
+	 */
+	const phone = readPhone();
+	const folded = $derived(phone.current && !data.isNew);
 	/** Areas made from the Area line, until the page's data has them. */
 	let madeAreas = $state<{ id: string; name: string }[]>([]);
 
@@ -840,7 +852,8 @@
 			await underway.get(id);
 			if (await saveLine(id)) continue;
 			raising = false;
-			opened[id] = true;
+			if (folded) openLine(id);
+			else opened[id] = true;
 			const why = elsewhere?.id === id ? 'Choose which to keep in the notice.' : problems[id] ? 'Its line says why.' : 'Try again once it is saved.';
 			return void showError(`Targets aren’t raised: ${LINES[id].label} isn’t saved, and the raise starts from it. ${why}`, () => void raiseNow());
 		}
@@ -944,14 +957,16 @@
 	});
 	onMount(() => {
 		try {
+			// On a phone the part it is in opens, and its row says it isn't saved: no sheet comes up by itself.
+			const back = (ids: string[]) => (folded ? [...new Set(ids.map((id) => partKey(partOf(id) ?? 'when')))] : ids);
 			const d = JSON.parse(localStorage.getItem(HELD) ?? 'null') as { at: number; ids: string[]; set: Partial<HabitForm>; was: Partial<HabitForm> } | null;
 			// Only over the values it was made from.
 			if (d && Object.keys(d.was).every((k) => ordered(d.was[k as Key]) === ordered(base[k as Key]))) {
 				// The schedule's controls are made from it, so the page starts over with it once.
-				if (d.set.schedule && !seed) return void onreset(d.ids, d.set.schedule);
+				if (d.set.schedule && !seed) return void onreset(back(d.ids), d.set.schedule);
 				const { schedule: _, ...rest } = d.set;
 				Object.assign(h, rest);
-				for (const id of d.ids) opened[id] = true;
+				for (const id of back(d.ids)) opened[id] = true;
 				// Kept a moment ago, as another line was saved: nothing came back from another visit.
 				if (Date.now() - d.at > 60_000) cameBack = new Date(d.at).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 			}
@@ -965,9 +980,10 @@
 		if (LINES[id].fields.includes('schedule')) {
 			// The schedule's own controls start over with the page.
 			forgetHeld();
-			onreset(Object.keys(opened).filter((k) => opened[k]));
+			onreset(Object.keys(opened).filter((k) => opened[k] && !(folded && k === id)), null, folded ? [`#line-${id} button`] : []);
 			return;
 		}
+		if (folded) opened[id] = false;
 		Object.assign(h, pick(base, LINES[id].fields));
 		problems[id] = '';
 	}
@@ -1071,7 +1087,7 @@
 		warnings: uniq(ruleCheck.warnings.filter((i) => lineOf(i) === id).map((i) => i.reason))
 	});
 	/** Where a line's problems show: in it while it is open (What you do always), at the end otherwise. */
-	const besideIt = (id: string) => id === 'what' ? sections.includes('what') : !!opened[id];
+	const besideIt = (id: string) => (id === 'what' ? sections.includes('what') && (!folded || !!opened[partKey('what')]) : !!opened[id]);
 
 	// ----- Hints: each stands by its thing, until that is used or Got it is pressed -----
 	const numbered = $derived(h.variants.some((v) => v.slots.some((x) => x.taskId && metricsByTask[x.taskId]?.length)));
@@ -1197,7 +1213,8 @@
 		prep: 'steps shown on Today the day before it is due.',
 		reframe: 'a line to see on its card.',
 		notes: 'your own notes, in Markdown.',
-		inside: 'it counts in a group or routine too, and shows inside it on Today.'
+		inside: 'it counts in a group or routine too, and shows inside it on Today.',
+		private: 'its name, logs and notes stay out of sight.'
 	};
 	const turn = untrack(turnNow);
 	/** Under the + row while no + is pointed at or in focus: what the buttons do, said a different way each turn, and
@@ -1210,7 +1227,8 @@
 		if (data.isNew && !data.newLines[pageKind]?.includes(id)) addedHere++;
 		pillAt = null;
 		added[id] = true;
-		opened[id] = true;
+		if (folded) openLine(id);
+		else opened[id] = true;
 		if (id === 'levels') h.levels.enabled = true;
 		if (id === 'raise') h.progression ??= { after: 6, by: 5, unit: 'percent' };
 		if (id === 'cost' && !h.cost) {
@@ -1288,10 +1306,24 @@
 	};
 	// Only where the sections show (the full editor): the step-by-step new habit has none to reset.
 	const resetOrder = $derived<Way[]>(mode === 'full' && customOrder(data.detail[pageKind]) ? [{ label: 'Reset section order', onselect: () => void resetSections() }] : []);
+	/** A pause under way or still to come, said under the title. */
+	const pauseAhead = $derived(data.pauses.find((p) => p.end >= data.today));
+	const pauseWords = $derived(!pauseAhead ? '' : pauseAhead.start <= data.today ? `Paused until ${shortDate(pauseAhead.end)}` : `Paused from ${shortDate(pauseAhead.start)}`);
+	let pausing = $state<Sheet>();
+	let linking = $state<Sheet>();
 	const menu = $derived<(Way | '-')[]>(
 		data.isNew
 			? resetOrder
 			: [
+					// On a phone what isn't one of the habit's lines has its sheet here.
+					...(folded
+						? [
+								{ label: 'Rename', onselect: () => (opened.name = true) },
+								...(build ? [{ label: pauseAhead ? 'Pauses' : 'Pause', value: pauseWords || undefined, onselect: () => pausing?.show() }] : []),
+								...(!build || !isGroupKind ? [{ label: 'App icon and quick link', onselect: () => linking?.show() }] : []),
+								'-' as const
+							]
+						: []),
 					{ label: 'Duplicate', href: `/habits/new?from=${data.id}` },
 					...(s0?.kind !== 'group' || data.inside.some((x) => !x.archived)
 						? [
@@ -1318,7 +1350,74 @@
 		const r = await runAction(to ? '/habits?/archive' : '/habits?/unarchive', { id: HABIT });
 		if (!r.ok) return void showError(r.error ?? `${h.name} wasn’t ${to ? 'archived' : 'unarchived'}: the server didn’t answer. Try again.`);
 		showToast(to ? `Archived ${h.name}. Its logs are kept.` : `${h.name} is back on Today.`, undoWith(to ? '/habits?/unarchive' : '/habits?/archive', { id: HABIT }));
-		await startOver('.titlebar [aria-haspopup="menu"]');
+		await startOver('.titlebar [aria-haspopup]');
+	}
+
+	// ----- On a phone: the parts of the page as folded lines, each with what it comes to -----
+	type Part = 'when' | Section;
+	/** The lines in each part that show now, in their order. What you do has its Tasks instead. */
+	const linesIn = $derived<Record<Part, string[]>>({
+		when: [build ? 'days' : 'limit', ...['when', 'remind', 'instead'].filter(shows)],
+		what: [],
+		counts: ['levels', 'streak', 'quick', 'raise'].filter(shows),
+		slip: ['means', 'feelings', ...['cost'].filter(shows)],
+		keeps: ['identity', 'treat', 'reward', 'prep', 'reframe'].filter(shows),
+		about: [...(shows('notes') ? ['notes'] : []), 'area', ...['private', 'inside'].filter(shows), 'started', 'kind']
+	});
+	const partTitle = (p: Part) => (p === 'when' ? (build ? 'When' : 'Quit or cut down') : sectionTitle(p));
+	const partOf = (id: string) => (Object.keys(linesIn) as Part[]).find((p) => linesIn[p].includes(id));
+	/** Open parts stand among the open lines, so they come back with them when the page starts over. */
+	const partKey = (p: Part) => `part-${p}`;
+	/** What a folded part comes to, in a line. A change in it that isn't saved says so first. */
+	function brief(p: Part): string {
+		const waits = heldIds.find((id) => linesIn[p].includes(id));
+		if (waits) return `${LINES[waits].label}: not saved`;
+		if (p === 'when') return whenWords;
+		if (p === 'what') {
+			if (isRoutine) return 'The habits inside it';
+			if (h.variants.length > 1) return W.briefWords(h.variants.map((v) => v.name), { names: true });
+			const slots = h.variants[0]?.slots ?? [];
+			return slots.length === 1 ? [slotName(slots[0]), slotWords(slots[0])].filter(Boolean).join(' · ') : W.briefWords(slots.map(slotName), { names: true }) || 'Nothing to fill in';
+		}
+		if (p === 'about') return h.areaId ? `${W.bare(now.area)} · since ${now.started}` : `Since ${now.started}`;
+		return W.briefWords(linesIn[p].map((id) => LINES[id].label));
+	}
+	/** Open a line in its sheet, and the part it stands in under it. */
+	function openLine(id: string) {
+		const p = partOf(id);
+		if (p) opened[partKey(p)] = true;
+		opened[id] = true;
+	}
+	/** The parts and their Tasks can be dragged: entered from the ⋯. */
+	let arranging = $state(false);
+	let adding = $state<Sheet>();
+	/** Its days and its time of the day, or its limit: "Monday to Saturday · 07:30". */
+	const whenWords = $derived(build ? [weekdaysInARow(schedule) || W.bare(now.days), cue.time ?? cue.range].filter(Boolean).join(' · ') : W.bare(now.limit));
+	/** Under the title: that, a pause, and that something waits for its Save. */
+	const phoneHint = $derived([whenWords, pauseWords, heldIds.length ? 'A change isn’t saved yet' : ''].filter(Boolean).join(' · '));
+	/** What Add a line offers: the lines this habit doesn't have, each with what it does. */
+	const addWays = $derived<(Way | '-')[]>([
+		...toAdd.map((id) => ({ label: optional[id].word, value: ADDS[id] ? ADDS[id].charAt(0).toUpperCase() + ADDS[id].slice(1) : undefined, onselect: () => add(id) })),
+		...(build && !isGroupKind && !isRoutine
+			? [
+					...(data.tags.length ? [{ label: 'Auto-filled Task', value: 'A Slot that picks a Task by its tags each time.', onselect: () => addTaskHere(h.variants[0].slots, true) }] : []),
+					{ label: 'Another Variant', value: `A version with Tasks of its own, such as ${ex('variantPair')}.`, onselect: () => (addVariant(), (opened[partKey('what')] = true)) }
+				]
+			: [])
+	]);
+	/** A Task's own row opens in a sheet, as a line does. */
+	const slotKey = (x: { id: string }) => `slot-${x.id}`;
+	/** Its row goes with it, so focus goes to the line of its part. */
+	function dropSlot(v: HabitForm['variants'][number], s: Slot) {
+		opened[slotKey(s)] = false;
+		v.slots = v.slots.filter((x) => x !== s);
+		void tick().then(() => document.querySelector<HTMLElement>(`section[aria-label="${partTitle('what')}"] .fold-line`)?.focus());
+	}
+	function addTaskHere(slots: Slot[], open: boolean) {
+		opened[partKey('what')] = true;
+		if (tasks.length || open) addSlot(slots, open);
+		else newTaskSlot(slots);
+		opened[slotKey(slots.at(-1)!)] = true;
 	}
 
 	// ----- Habits inside a group or routine, put there from its page: at once, with Undo -----
@@ -1370,14 +1469,16 @@
 		if (!r.ok) return void (pauseProblem = r.error ?? 'The pause wasn’t saved: the server didn’t answer. Try again.');
 		pauseNote = '';
 		showToast(`Paused ${h.name}, ${pauseSaid(p)}.`, undoWith(`/habits/${HABIT}?/unpause`, { id: r.data!.paused }));
-		await startOver('#pause form button');
+		pausing?.close();
+		await startOver('#pause form button', '.titlebar [aria-haspopup]');
 	}
 	async function removePause(p: { id: string; start: string; end: string; note: string | null }) {
 		const r = await runAction(`/habits/${HABIT}?/unpause`, { id: p.id });
 		if (!r.ok) return void (pauseProblem = r.error ?? 'The pause wasn’t removed: the server didn’t answer. Try again.');
 		pauseProblem = '';
 		showToast(`Removed the pause, ${pauseSaid(p)}. Its days count again.`, undoWith(`/habits/${HABIT}?/pause`, { start: p.start, end: p.end, note: p.note ?? '' }));
-		await startOver('#pause [data-unpause]', '#pause form button');
+		pausing?.close();
+		await startOver('#pause [data-unpause]', '#pause form button', '.titlebar [aria-haspopup]');
 	}
 </script>
 
@@ -1407,6 +1508,146 @@
 		oninput={(e) => (x[key] = e.currentTarget.value ? Number(e.currentTarget.value) : null)}
 		aria-label="{word} sets"
 	/>
+{/snippet}
+
+<!-- One Slot: its Task or its rule, its sets, the levels it is part of, and its targets. -->
+{#snippet slotBody(s: Slot, v: HabitForm['variants'][number])}
+	{#if s.fillRule}
+		<FillRuleEditor bind:rule={s.fillRule} tags={data.tags} tasks={data.taskTags ?? []} />
+	{:else}
+		{@const mine = tasksHere(s)}
+		{@const rest = tasks.filter((t) => !mine.some((m) => m.id === t.id) && (t.id === s.taskId || found(t.name, taskFind[s.id])))}
+		{#if tasks.length > FIND_FROM}
+			<!-- Enter here narrows the list; it never saves the whole habit. -->
+			<label>Find a Task <input type="search" value={taskFind[s.id] ?? ''} oninput={(e) => (taskFind[s.id] = e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), document.getElementById(`slot-task-${s.id}`)?.focus())} placeholder={ex('taskSearch')} /></label>
+		{/if}
+		<label
+			>Task
+			<select
+				id="slot-task-{s.id}"
+				value={s.taskId ?? ''}
+				onchange={(e) => {
+					if (e.currentTarget.value === '__new') {
+						newTaskFor = s.id;
+						newTaskName = taskFind[s.id]?.trim() ?? '';
+						e.currentTarget.value = s.taskId ?? '';
+					} else s.taskId = e.currentTarget.value || null;
+				}}
+			>
+				<option value="" disabled>Pick a Task</option>
+				{#if mine.length}
+					<optgroup label="In this habit">{#each mine as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>
+					{#if rest.length}<optgroup label="Library">{#each rest as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>{/if}
+				{:else}
+					{#each rest as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+				{/if}
+				<option value="__new">+ New Task…</option>
+			</select>
+		</label>
+		{#if !s.taskId && newTaskFor !== s.id}<p class="meta muted">{taskFind[s.id]?.trim() && !rest.length ? 'No Task by that name: pick + New Task to make it. ' : ''}This Slot is kept once a Task is picked.</p>{/if}
+	{/if}
+	{#if newTaskFor === s.id}
+		<div class="card stack newtask">
+			<label
+				>New Task name <input
+					id="new-task-{s.id}"
+					bind:value={newTaskName}
+					placeholder={ex('task')}
+					maxlength="120"
+					onkeydown={(e) => {
+						// Enter makes the Task here, never saves the whole habit; Esc lets it go.
+						if (e.key === 'Enter') (e.preventDefault(), void createTask(s));
+						else if (e.key === 'Escape') (e.preventDefault(), cancelTask(s, v.slots));
+					}}
+				/></label
+			>
+			<div class="chips">
+				{#each data.types as type (type.key)}
+					<button type="button" class="toggle" aria-pressed={newTaskType === type.key} onclick={() => (newTaskType = type.key)}>{type.name}</button>
+				{/each}
+			</div>
+			<p class="muted meta">{data.types.find((x) => x.key === newTaskType)?.description}</p>
+			<div class="row">
+				<button type="button" onclick={() => createTask(s)}>Make it and use it</button>
+				<button type="button" onclick={() => cancelTask(s, v.slots)}>Cancel</button>
+			</div>
+			{#if newTaskError}<p class="error" role="alert">{newTaskError}</p>{/if}
+		</div>
+	{/if}
+	{#if s.taskId && !repeating.has(s.taskId) && data.withParts.includes(s.taskId)}
+		<label
+			>Rounds
+			<input
+				class="w-num"
+				type="number"
+				min="0"
+				max="50"
+				value={s.sets ?? ''}
+				oninput={(e) => (s.sets = e.currentTarget.value ? Number(e.currentTarget.value) : null)}
+			/>
+		</label>
+	{:else if (!s.taskId || repeating.has(s.taskId)) && !levelSets(s)}
+		<label
+			>Target sets
+			<input
+				class="w-num"
+				type="number"
+				min="0"
+				max="50"
+				value={s.sets ?? ''}
+				oninput={(e) => (s.sets = e.currentTarget.value ? Number(e.currentTarget.value) : null)}
+			/>
+		</label>
+	{/if}
+	<!-- With Levels, which days the Task is part of (engine/levels.ts): a short day leaves some out, a Stretch day adds extras. -->
+	{#if h.levels.enabled && scored}
+		<div class="chips" role="group" aria-label="Days it is part of" aria-describedby="from-{s.id}">
+			{#each FROM_LEVELS as w (w.value ?? 'auto')}
+				<button type="button" class="toggle" aria-pressed={(s.fromLevel ?? null) === w.value} onclick={() => fromLevel(s, w.value)}>{w.label}</button>
+			{/each}
+		</div>
+		<p class="field-hint meta" id="from-{s.id}">{FROM_LEVELS.find((w) => w.value === (s.fromLevel ?? null))?.says}</p>
+	{/if}
+	<!-- A tracker has no goal to aim for (rule T2). -->
+	{#if scored && !s.fillRule && s.taskId && metricsByTask[s.taskId]?.length}
+		<!-- One hint in What you do at a time: this one waits while the Variants' hint stands at its top. -->
+		<Hint id="habit-targets" when={s.id === targetHintAt && !variantsHintShows} />
+		<table class="targets">
+			<thead>
+				<tr>
+					<th></th>
+					{#if h.levels.enabled}<th>Minimum</th>{/if}
+					<th>Target</th>
+					{#if h.levels.enabled}<th>Stretch</th>{/if}
+				</tr>
+			</thead>
+			<tbody>
+				<!-- With Levels, sets are a row of the table: each level can ask for its own number of sets. -->
+				{#if levelSets(s)}
+					<tr>
+						<td>Sets</td>
+						<td>{#if onMinimumDay(s)}{@render setsBox(s, 'minSets', 'Minimum')}{:else}<span class="muted" aria-label="Not on a Minimum day">–</span>{/if}</td>
+						<td>{@render setsBox(s, 'sets', 'Target')}</td>
+						<td>{@render setsBox(s, 'stretchSets', 'Stretch')}</td>
+					</tr>
+				{/if}
+				{#each metricsByTask[s.taskId] as m (m.id)}
+					<tr>
+						<td>{m.name}{m.unit ? ` (${m.unit})` : ''}{m.less ? ', at most' : ''}</td>
+						{#if h.levels.enabled}<td>{#if onMinimumDay(s)}{@render targetBox(s.minTargets, m, 'minimum', s.id)}{:else}<span class="muted" aria-label="Not on a Minimum day">–</span>{/if}</td>{/if}
+						<td>{@render targetBox(s.targets, m, 'target', s.id)}</td>
+						{#if h.levels.enabled}<td>{@render targetBox(s.stretchTargets, m, 'stretch', s.id)}</td>{/if}
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+		{#if Object.entries(badTimes).some(([k, v]) => v && k.startsWith(`${s.id}:`))}
+			<p class="error meta" role="alert">Type a time such as 37:30, 1:02:30 or 37.5. The target keeps its last time until then.</p>
+		{/if}
+		{#if metricsByTask[s.taskId].some((m) => m.less)}
+			<p class="meta muted">Less is better for a field marked “at most”: a day at or under its target is done.{h.levels.enabled ? ' Its Minimum is the most that still counts, its Stretch the least.' : ''}</p>
+		{/if}
+	{/if}
 {/snippet}
 
 {#snippet whatYouDo()}
@@ -1452,144 +1693,7 @@
 								{#if !openSlots[s.id]}
 									{#if slotWords(s)}<p class="meta su-slot-words">{slotWords(s)}</p>{/if}
 								{:else}
-									<div class="stack su-slot-body">
-					{#if s.fillRule}
-						<FillRuleEditor bind:rule={s.fillRule} tags={data.tags} tasks={data.taskTags ?? []} />
-					{:else}
-						{@const mine = tasksHere(s)}
-						{@const rest = tasks.filter((t) => !mine.some((m) => m.id === t.id) && (t.id === s.taskId || found(t.name, taskFind[s.id])))}
-						{#if tasks.length > FIND_FROM}
-							<!-- Enter here narrows the list; it never saves the whole habit. -->
-							<label>Find a Task <input type="search" value={taskFind[s.id] ?? ''} oninput={(e) => (taskFind[s.id] = e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), document.getElementById(`slot-task-${s.id}`)?.focus())} placeholder={ex('taskSearch')} /></label>
-						{/if}
-						<label
-							>Task
-							<select
-								id="slot-task-{s.id}"
-								value={s.taskId ?? ''}
-								onchange={(e) => {
-									if (e.currentTarget.value === '__new') {
-										newTaskFor = s.id;
-										newTaskName = taskFind[s.id]?.trim() ?? '';
-										e.currentTarget.value = s.taskId ?? '';
-									} else s.taskId = e.currentTarget.value || null;
-								}}
-							>
-								<option value="" disabled>Pick a Task</option>
-								{#if mine.length}
-									<optgroup label="In this habit">{#each mine as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>
-									{#if rest.length}<optgroup label="Library">{#each rest as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>{/if}
-								{:else}
-									{#each rest as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-								{/if}
-								<option value="__new">+ New Task…</option>
-							</select>
-						</label>
-						{#if !s.taskId && newTaskFor !== s.id}<p class="meta muted">{taskFind[s.id]?.trim() && !rest.length ? 'No Task by that name: pick + New Task to make it. ' : ''}This Slot is kept once a Task is picked.</p>{/if}
-					{/if}
-					{#if newTaskFor === s.id}
-						<div class="card stack newtask">
-							<label
-								>New Task name <input
-									id="new-task-{s.id}"
-									bind:value={newTaskName}
-									placeholder={ex('task')}
-									maxlength="120"
-									onkeydown={(e) => {
-										// Enter makes the Task here, never saves the whole habit; Esc lets it go.
-										if (e.key === 'Enter') (e.preventDefault(), void createTask(s));
-										else if (e.key === 'Escape') (e.preventDefault(), cancelTask(s, v.slots));
-									}}
-								/></label
-							>
-							<div class="chips">
-								{#each data.types as type (type.key)}
-									<button type="button" class="toggle" aria-pressed={newTaskType === type.key} onclick={() => (newTaskType = type.key)}>{type.name}</button>
-								{/each}
-							</div>
-							<p class="muted meta">{data.types.find((x) => x.key === newTaskType)?.description}</p>
-							<div class="row">
-								<button type="button" onclick={() => createTask(s)}>Make it and use it</button>
-								<button type="button" onclick={() => cancelTask(s, v.slots)}>Cancel</button>
-							</div>
-							{#if newTaskError}<p class="error" role="alert">{newTaskError}</p>{/if}
-						</div>
-					{/if}
-					{#if s.taskId && !repeating.has(s.taskId) && data.withParts.includes(s.taskId)}
-						<label
-							>Rounds
-							<input
-								class="w-num"
-								type="number"
-								min="0"
-								max="50"
-								value={s.sets ?? ''}
-								oninput={(e) => (s.sets = e.currentTarget.value ? Number(e.currentTarget.value) : null)}
-							/>
-						</label>
-					{:else if (!s.taskId || repeating.has(s.taskId)) && !levelSets(s)}
-						<label
-							>Target sets
-							<input
-								class="w-num"
-								type="number"
-								min="0"
-								max="50"
-								value={s.sets ?? ''}
-								oninput={(e) => (s.sets = e.currentTarget.value ? Number(e.currentTarget.value) : null)}
-							/>
-						</label>
-					{/if}
-					<!-- With Levels, which days the Task is part of (engine/levels.ts): a short day leaves some out, a Stretch day adds extras. -->
-					{#if h.levels.enabled && scored}
-						<div class="chips" role="group" aria-label="Days it is part of" aria-describedby="from-{s.id}">
-							{#each FROM_LEVELS as w (w.value ?? 'auto')}
-								<button type="button" class="toggle" aria-pressed={(s.fromLevel ?? null) === w.value} onclick={() => fromLevel(s, w.value)}>{w.label}</button>
-							{/each}
-						</div>
-						<p class="field-hint meta" id="from-{s.id}">{FROM_LEVELS.find((w) => w.value === (s.fromLevel ?? null))?.says}</p>
-					{/if}
-					<!-- A tracker has no goal to aim for (rule T2). -->
-					{#if scored && !s.fillRule && s.taskId && metricsByTask[s.taskId]?.length}
-						<!-- One hint in What you do at a time: this one waits while the Variants' hint stands at its top. -->
-						<Hint id="habit-targets" when={s.id === targetHintAt && !variantsHintShows} />
-						<table class="targets">
-							<thead>
-								<tr>
-									<th></th>
-									{#if h.levels.enabled}<th>Minimum</th>{/if}
-									<th>Target</th>
-									{#if h.levels.enabled}<th>Stretch</th>{/if}
-								</tr>
-							</thead>
-							<tbody>
-								<!-- With Levels, sets are a row of the table: each level can ask for its own number of sets. -->
-								{#if levelSets(s)}
-									<tr>
-										<td>Sets</td>
-										<td>{#if onMinimumDay(s)}{@render setsBox(s, 'minSets', 'Minimum')}{:else}<span class="muted" aria-label="Not on a Minimum day">–</span>{/if}</td>
-										<td>{@render setsBox(s, 'sets', 'Target')}</td>
-										<td>{@render setsBox(s, 'stretchSets', 'Stretch')}</td>
-									</tr>
-								{/if}
-								{#each metricsByTask[s.taskId] as m (m.id)}
-									<tr>
-										<td>{m.name}{m.unit ? ` (${m.unit})` : ''}{m.less ? ', at most' : ''}</td>
-										{#if h.levels.enabled}<td>{#if onMinimumDay(s)}{@render targetBox(s.minTargets, m, 'minimum', s.id)}{:else}<span class="muted" aria-label="Not on a Minimum day">–</span>{/if}</td>{/if}
-										<td>{@render targetBox(s.targets, m, 'target', s.id)}</td>
-										{#if h.levels.enabled}<td>{@render targetBox(s.stretchTargets, m, 'stretch', s.id)}</td>{/if}
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-						{#if Object.entries(badTimes).some(([k, v]) => v && k.startsWith(`${s.id}:`))}
-							<p class="error meta" role="alert">Type a time such as 37:30, 1:02:30 or 37.5. The target keeps its last time until then.</p>
-						{/if}
-						{#if metricsByTask[s.taskId].some((m) => m.less)}
-							<p class="meta muted">Less is better for a field marked “at most”: a day at or under its target is done.{h.levels.enabled ? ' Its Minimum is the most that still counts, its Stretch the least.' : ''}</p>
-						{/if}
-					{/if}
-									</div>
+									<div class="stack su-slot-body">{@render slotBody(s, v)}</div>
 								{/if}
 							</div>
 						{/snippet}
@@ -1958,7 +2062,7 @@
 	<!-- A tracker is judged by nothing, so it can't be a group, hold habits or sit in one (rules T1, checkLinks). -->
 	{@const noTrack = isGroupKind ? 'A group is judged by the habits inside it, so it can’t be a tracker' : isRoutine ? 'It holds habits, and a tracker counts nothing for them' : h.parentId ? 'Take it out of its group or routine first' : ''}
 	<fieldset class="card">
-		<legend class="muted">Kind</legend>
+		<legend class="muted" class:vh={folded}>Kind</legend>
 		<label style="color: var(--ink)"
 			><input type="radio" name="type" checked={type === 'build'} onchange={() => ((h.direction = 'build'), (h.scoring = 'habit'))} disabled={!!directionLocked && h.direction !== 'build'} /> Build: something to do</label
 		>
@@ -2324,17 +2428,18 @@
 	</label>
 {/snippet}
 
-{#snippet line(id: string, body: Snippet, o: { lead?: boolean; question?: Snippet; effect?: string } = {})}
+{#snippet line(id: string, body: Snippet, o: { lead?: boolean; question?: Snippet; effect?: string; row?: boolean; title?: string } = {})}
 	{@const l = LINES[id]}
 	{#snippet ask()}
 		<Hint id="habit-held" when={heldIds[0] === id} />
 		{@render o.question?.()}
 	{/snippet}
-	<SaidLine
+	{@const Line = folded ? SaidSheet : SaidLine}
+	<Line
 		{id}
 		label={l.label}
 		words={now[id] || 'Nothing yet.'}
-		lead={o.lead}
+		{...folded ? { row: o.row ?? true, title: o.title } : { lead: o.lead }}
 		bind:open={() => !!opened[id], (v) => (opened[id] = v)}
 		held={holds(id)}
 		was={before[id]}
@@ -2348,7 +2453,7 @@
 	>
 		{@render body()}
 		{@render issueLines(id)}
-	</SaidLine>
+	</Line>
 {/snippet}
 
 {#snippet issueLines(id: string)}
@@ -2357,18 +2462,55 @@
 	{#each is.warnings as reason (reason)}<p class="meta">Heads up: {reason}</p>{/each}
 {/snippet}
 
+<!-- Its Tasks on a phone: a row each, opened in a sheet; with several Variants, under the name of each. -->
+{#snippet whatOnPhone()}
+	<EditableList items={h.variants} key={(v) => v.id} label={(v) => v.name || 'Variant'} layout="bare" ariaLabel="Variants" onmove={arranging && h.variants.length > 1 ? (_, order) => (h.variants = order.map((k) => h.variants.find((v) => v.id === k)!)) : undefined}>
+		{#snippet row(v, ctx)}
+			<div class="su-rows">
+				{#if h.variants.length > 1}
+					<div class="su-variant">
+						{@render ctx.grip?.()}
+						<strong>{v.name}</strong>
+						<button type="button" class="icon-button" aria-label="Change {v.name}" aria-haspopup="dialog" onclick={() => (opened[slotKey(v)] = true)}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" aria-hidden="true"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" /></svg></button>
+					</div>
+					<SaidSheet id="variant-{v.id}" label={v.name} words="" title="Variant" row={false} bind:open={() => !!opened[slotKey(v)], (on) => (opened[slotKey(v)] = on)} removeLabel={usedVariant(v.id) ? 'Archive: past days keep it' : 'Remove'} onremove={() => ((opened[slotKey(v)] = false), removeVariant(v))}>
+						<label>Name of the Variant <input bind:value={v.name} required maxlength="120" /></label>
+						<div class="l-cluster"><button type="button" onclick={() => ((opened[slotKey(v)] = false), duplicateVariant(h.variants.indexOf(v)))}>Duplicate it</button></div>
+					</SaidSheet>
+				{/if}
+				<EditableList items={v.slots} key={(x) => x.id} label={(x) => slotName(x)} layout="bare" ariaLabel="Tasks{h.variants.length > 1 ? ` of ${v.name}` : ''}" onmove={arranging && v.slots.length > 1 ? (_, order) => (v.slots = order.map((k) => v.slots.find((x) => x.id === k)!)) : undefined}>
+					{#snippet row(s, sctx)}
+						<div class="su-moved">
+							{@render sctx.grip?.()}
+							<SaidSheet id="slot-{s.id}" label={slotName(s)} words={slotWords(s) || (s.taskId || s.fillRule ? 'No target' : 'Kept once a Task is picked')} bind:open={() => !!opened[slotKey(s)], (on) => (opened[slotKey(s)] = on)} onremove={() => dropSlot(v, s)}>
+								{@render slotBody(s, v)}
+							</SaidSheet>
+						</div>
+					{/snippet}
+				</EditableList>
+				<div class="su-foot">
+					{#if isRoutine}<p class="muted meta">Its Tasks are the habits inside it: {@render insideNames()}.</p>
+					{:else}
+						<button type="button" onclick={() => addTaskHere(v.slots, false)}>+ Task</button>
+						{#if !v.slots.length}<p class="muted meta">No Tasks: you just tick it off.</p>{/if}
+					{/if}
+				</div>
+			</div>
+		{/snippet}
+	</EditableList>
+	{#each archivedVariants as v (v.id)}
+		<p class="meta muted su-foot">{v.name} is archived. <button type="button" class="quiet" aria-label="Bring back {v.name}" onclick={() => bringBack(v)}>Bring back</button></p>
+	{/each}
+	{@render issueLines('what')}
+	{#if problems.what}<p class="error meta" role="alert">{problems.what}</p>{/if}
+{/snippet}
+
 {#snippet whatSection()}
 	{@render whatYouDo()}
 	{@render issueLines('what')}
 	{#if problems.what}<p class="error meta" role="alert">{problems.what}</p>{/if}
 {/snippet}
-{#snippet countsSection()}
-	<div class="card su-lines">
-		{#if shows('levels')}{@render line('levels', levelsPart)}{/if}
-		{#if shows('streak')}{@render line('streak', streakPart)}{/if}
-		{#if shows('quick')}{@render line('quick', quickPart)}{/if}
-		{#if shows('raise')}{@render line('raise', raisePart)}{/if}
-	</div>
+{#snippet raiseAsk()}
 	{#if data.raise && shows('raise') && !off('progression')}
 		{@const p = data.raise}
 		<!-- What Today asks of this habit now, answered here too. -->
@@ -2380,6 +2522,15 @@
 			</span>
 		</div>
 	{/if}
+{/snippet}
+{#snippet countsSection()}
+	<div class="card su-lines">
+		{#if shows('levels')}{@render line('levels', levelsPart)}{/if}
+		{#if shows('streak')}{@render line('streak', streakPart)}{/if}
+		{#if shows('quick')}{@render line('quick', quickPart)}{/if}
+		{#if shows('raise')}{@render line('raise', raisePart)}{/if}
+	</div>
+	{@render raiseAsk()}
 {/snippet}
 {#snippet slipSection()}
 	<div class="card su-lines">
@@ -2448,14 +2599,91 @@
 	{/if}
 	<Hint id={addRowHints} when={addRowHints.length > 0} />
 
+	{@render everyNew()}
+	{@render wrongElsewhere()}
+{/snippet}
+
+{#snippet everyNew()}
 	<details class="disclosure new-lines">
 		<summary class="meta"><span class="chev" aria-hidden="true">›</span>On every new {KINDS[pageKind]}</summary>
 		<div>{@render startToggles()}</div>
 	</details>
+{/snippet}
 
-	<!-- What a closed line has wrong: an open one says it where it stands. -->
+<!-- What a closed line has wrong: an open one says it where it stands. -->
+{#snippet wrongElsewhere()}
 	{#each uniq(ruleCheck.errors.filter((i) => !besideIt(lineOf(i))).map((i) => i.reason)) as reason (reason)}<p class="error">{reason}</p>{/each}
 	{#each uniq(ruleCheck.warnings.filter((i) => !besideIt(lineOf(i))).map((i) => i.reason)) as reason (reason)}<p class="meta">Heads up: {reason}</p>{/each}
+{/snippet}
+
+<!-- A line of the habit by its name, with the question it asks where it asks one. -->
+{#snippet lineOn(id: string)}
+	{@render line(id, { name: namePart, days: schedulePart, limit: limitPart, when: cuePart, remind: remindPart, instead: insteadPart, levels: levelsPart, streak: streakPart, quick: quickPart, raise: raisePart, means: meansPart, feelings: feelingsPart, cost: costPart, identity: identityPart, treat: treatPart, reward: rewardPart, prep: prepPart, reframe: reframePart, notes: notesPart, area: areaPart, private: privatePart, inside: insidePart, started: startField, kind: typePart }[id]!, {
+		...(id === 'days' || id === 'started' ? { question: appliesQuestion } : {}),
+		...(id === 'inside' ? { question: moveQuestion, effect: movedIn && moveApplies === 'past' ? `Its past days count in ${parent?.name} too.` : undefined } : {}),
+		...(id === 'name' ? { row: false, title: 'Rename' } : {})
+	})}
+{/snippet}
+
+{#snippet pausePart()}
+	<p class="muted meta">Paused days aren't due and never break the streak; a pause over past days takes back the misses counted for them. For a break from every habit, use <a href="/settings#vacation">Vacation</a> in Settings.</p>
+	{#each data.pauses as p (p.id)}
+		<div class="row" style="align-items: center">
+			<span class="grow">{pauseSaid(p)}{p.end < data.today ? ' (past)' : ''}</span>
+			<button type="button" class="quiet" data-unpause aria-label="Remove the pause, {pauseSaid(p)}" onclick={() => removePause(p)}>Remove</button>
+		</div>
+	{/each}
+	<div class="chips" role="group" aria-label="Dates for a pause">
+		{#each PAUSE_PRESETS as q (q.label)}<button type="button" class="toggle" aria-pressed={pauseFrom === q.from && pauseTo === q.to} onclick={() => ((pauseFrom = q.from), (pauseTo = q.to))}>{q.label}</button>{/each}
+	</div>
+	<form class="row" onsubmit={(e) => (e.preventDefault(), void addPause())}>
+		<label class="grow">From <input type="date" bind:value={pauseFrom} onchange={() => pauseTo < pauseFrom && (pauseTo = pauseFrom)} required /></label>
+		<label class="grow">To <input type="date" bind:value={pauseTo} min={pauseFrom || undefined} required /></label>
+		<label class="grow">Note <input bind:value={pauseNote} maxlength="120" placeholder="Optional, such as {ex('vacation').toLowerCase()}" /></label>
+		<button>Pause</button>
+	</form>
+	{#if pauseProblem}<p class="error" role="alert">{pauseProblem}</p>{/if}
+{/snippet}
+<!-- Ways to log it from outside the app. -->
+{#snippet linkPart()}
+	<label class="check pin"><input type="checkbox" class="pick" checked={pinned} onchange={(e) => setPinned(e.currentTarget.checked)} /> In the app icon's menu (long-press the icon{build ? '' : '; a tap logs a slip'})</label>
+	<p class="meta">
+		Quick link for bookmarks or a QR code: <a href="/q/{data.id}">/q/{data.id.slice(0, 8)}…</a>.
+		{#if build}Add <code>?go=1</code> to log “same as last time” in one tap.{:else}Add <code>?value=1</code> to log a slip in one tap, or <code>?craving=1</code> for a craving you resisted.{/if}
+	</p>
+{/snippet}
+
+<!-- On a phone: how it goes, then the whole habit as folded parts of one card. -->
+{#snippet phonePage()}
+	{#if problems.name && !opened.name}<p class="error meta" role="alert">{problems.name}</p>{/if}
+	{#if data.goes}<GoesCard figures={data.goes.figures} days={data.goes.days} today={data.today} />{/if}
+	<nav class="goes-on" aria-label="This habit">
+		<a class="button" href="/habits/{data.id}/chain">Whole chain</a>
+		<a class="button" href="/habits/{data.id}/stats">Stats</a>
+	</nav>
+	{@render raiseAsk()}
+	<div class="card fold-lines">
+		{@render part('when')}
+		<EditableList items={sections} key={(x) => x} label={sectionTitle} layout="bare" class="parts" ariaLabel="Parts of this habit, in this order {everyOne}" onmove={arranging && sections.length > 1 ? (m, order) => (void moveSection(m.key as Section, order as Section[]), true) : undefined}>
+			{#snippet row(x, ctx)}{@render part(x, ctx.grip)}{/snippet}
+		</EditableList>
+	</div>
+	<button type="button" class="add-line" onclick={() => adding?.show()}>Add a line</button>
+	{@render wrongElsewhere()}
+
+	{@render lineOn('name')}
+	<Sheet bind:this={adding} title="Add a line">
+		<div class="ways ways-told"><Ways items={addWays} onpick={() => adding?.close()} /></div>
+		{@render everyNew()}
+	</Sheet>
+	{#if build}<Sheet bind:this={pausing} title="Pause {h.name}"><div class="stack" id="pause">{@render pausePart()}</div></Sheet>{/if}
+	<Sheet bind:this={linking} title="App icon and quick link">{@render linkPart()}</Sheet>
+{/snippet}
+{#snippet part(x: Part, grip?: Snippet)}
+	<FoldLine title={partTitle(x)} line={brief(x)} {grip} open={!!opened[partKey(x)]} onfold={() => (opened[partKey(x)] = !opened[partKey(x)])}>
+		{#if x === 'what'}{@render whatOnPhone()}
+		{:else}<div class="su-rows">{#each linesIn[x] as id (id)}{@render lineOn(id)}{/each}</div>{/if}
+	</FoldLine>
 {/snippet}
 
 {#snippet namePart()}
@@ -2525,8 +2753,9 @@
 <TitleLine
 	title={data.isNew ? (data.copiedFrom ? `Copy of ${data.copiedFrom}` : 'New habit') : h.name || 'Habit'}
 	back={{ href: '/habits', label: 'Habits' }}
-	hint={data.isNew ? (data.fromTask && build ? `It starts with ${data.fromTask.name} under What you do.` : undefined) : `${now.days && build ? now.days : now.limit} ${heldIds.length ? 'A change isn’t saved yet.' : ''}`.trim()}
+	hint={folded ? phoneHint : data.isNew ? (data.fromTask && build ? `It starts with ${data.fromTask.name} under What you do.` : undefined) : `${now.days && build ? now.days : now.limit} ${heldIds.length ? 'A change isn’t saved yet.' : ''}`.trim()}
 	more={menu}
+	state={folded && (sections.length > 1 || h.variants.some((v) => v.slots.length > 1)) ? { label: 'Arrange', pressed: arranging, onchange: (on) => (arranging = on), hint: 'Drag ⠿ to move a part or a Task.' } : undefined}
 />
 {#if !data.isNew}<RecordTabs habit={data.id} at="details" />{/if}
 {#if typeof data.justAdded === 'string' && !addedSeen}
@@ -2536,6 +2765,8 @@
 			>{#if isGroupKind || ruleShown}<a class="quiet" href="/habits/new?parent={data.id}">+ New habit inside</a>{/if}<a class="quiet" href="/habits/new?from={data.id}">Add another like it</a><button type="button" class="quiet" onclick={() => (addedSeen = true)}>Got it</button></span
 		>
 	</div>
+{:else if folded}
+	<!-- A phone's page says what it is by its parts: no tour and no tips over them. -->
 {:else if !data.isNew}
 	<Tour id="habit-page" />
 {:else if mode === 'full'}
@@ -2561,15 +2792,11 @@
 	<div class="notice"><span class="notice-text">Some options on this habit blocked each other, so they read differently here: {data.fixed.join('; ')}.</span></div>
 {/if}
 
-{#if !data.isNew}
+{#if folded}
+	{@render phonePage()}
+{:else if !data.isNew}
 	{@render lines()}
-	{#if !build || !isGroupKind}
-		<label class="check pin"><input type="checkbox" class="pick" checked={pinned} onchange={(e) => setPinned(e.currentTarget.checked)} /> In the app icon's menu (long-press the icon{build ? '' : '; a tap logs a slip'})</label>
-		<p class="meta">
-			Quick link for bookmarks or a QR code: <a href="/q/{data.id}">/q/{data.id.slice(0, 8)}…</a>.
-			{#if build}Add <code>?go=1</code> to log “same as last time” in one tap.{:else}Add <code>?value=1</code> to log a slip in one tap, or <code>?craving=1</code> for a craving you resisted.{/if}
-		</p>
-	{/if}
+	{#if !build || !isGroupKind}{@render linkPart()}{/if}
 {:else}
 <form method="POST" action="?/save" class="stack" id="habit-form" {@attach keepEnter} use:enhance={keepOnError}>
 	<input type="hidden" name="payload" value={payload} />
@@ -2683,27 +2910,9 @@
 </form>
 {/if}
 
-{#if !data.isNew && h.direction === 'build' && mode === 'full'}
+{#if !data.isNew && !folded && h.direction === 'build' && mode === 'full'}
 	<GroupHeading title="Pauses" />
-	<section class="card stack" id="pause">
-		<p class="muted meta">Paused days aren't due and never break the streak; a pause over past days takes back the misses counted for them. For a break from every habit, use <a href="/settings#vacation">Vacation</a> in Settings.</p>
-		{#each data.pauses as p (p.id)}
-			<div class="row" style="align-items: center">
-				<span class="grow">{pauseSaid(p)}{p.end < data.today ? ' (past)' : ''}</span>
-				<button type="button" class="quiet" data-unpause aria-label="Remove the pause, {pauseSaid(p)}" onclick={() => removePause(p)}>Remove</button>
-			</div>
-		{/each}
-		<div class="chips" role="group" aria-label="Dates for a pause">
-			{#each PAUSE_PRESETS as q (q.label)}<button type="button" class="toggle" aria-pressed={pauseFrom === q.from && pauseTo === q.to} onclick={() => ((pauseFrom = q.from), (pauseTo = q.to))}>{q.label}</button>{/each}
-		</div>
-		<form class="row" onsubmit={(e) => (e.preventDefault(), void addPause())}>
-			<label class="grow">From <input type="date" bind:value={pauseFrom} onchange={() => pauseTo < pauseFrom && (pauseTo = pauseFrom)} required /></label>
-			<label class="grow">To <input type="date" bind:value={pauseTo} min={pauseFrom || undefined} required /></label>
-			<label class="grow">Note <input bind:value={pauseNote} maxlength="120" placeholder="Optional, such as {ex('vacation').toLowerCase()}" /></label>
-			<button>Pause</button>
-		</form>
-		{#if pauseProblem}<p class="error" role="alert">{pauseProblem}</p>{/if}
-	</section>
+	<section class="card stack" id="pause">{@render pausePart()}</section>
 {/if}
 {/if}
 
@@ -2741,6 +2950,31 @@
 	.blocked,
 	.pin {
 		margin-block: var(--space-group) var(--space-inline);
+	}
+	/* On a phone: the two pages about how it goes, side by side under it, then the parts. */
+	.goes-on {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--space-inline);
+		margin-block: var(--space-inline) var(--space-section);
+	}
+	.goes-on > a,
+	.add-line {
+		min-block-size: var(--target-touch);
+	}
+	.add-line {
+		margin-block-start: var(--space-group);
+	}
+	.su-variant {
+		display: flex;
+		align-items: center;
+		gap: var(--space-inline);
+		padding-inline: var(--space-group) var(--space-tight);
+	}
+	.su-variant > strong {
+		flex: 1;
+		min-inline-size: 0;
+		overflow-wrap: anywhere;
 	}
 	.add-more {
 		margin-block: var(--space-section) var(--space-group);

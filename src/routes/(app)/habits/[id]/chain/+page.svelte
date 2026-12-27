@@ -3,41 +3,24 @@
 	import { tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { weekdayNames } from '#lib/describe.ts';
+	import { sinceStart } from '#lib/detail/chain-days.ts';
 	import RecordTabs from '#lib/detail/RecordTabs.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
+	import { readPhone } from '#lib/wide.ts';
 
 	let { data } = $props();
+	/** On a phone it is a week a line, as on the habit's own page, so a day is wide enough for a thumb. */
+	const phone = readPhone();
 
-	type Cell = (typeof data.cells)[number]['cell'];
-	const label = (c: Cell) =>
-		c.kind === 'done'
-			? `done${c.level !== 'target' ? ` at ${c.level}` : ''}`
-			: c.kind === 'missed'
-				? c.forgiven
-					? 'missed, forgiven'
-					: 'missed'
-				: c.kind === 'rest'
-					? 'not due'
-					: c.kind === 'unlogged'
-						? 'not logged'
-						: c.kind === 'before'
-							? 'before you started'
-							: c.kind;
+	/** The weeks drawn: a phone leaves out the ones before the habit began. */
+	const days = $derived(phone.current ? sinceStart(data.days, data.startDate) : data.days);
+	const weeks = $derived(days.length / 7);
+	const lastWeeks = $derived(weeks === 1 ? 'this week' : `last ${weeks} weeks`);
 	const columns = (n: number) => Array.from({ length: n }, (_, w) => w);
 	const nice = dayFormat({ weekday: 'short', day: 'numeric', month: 'short' });
 	const monthName = dayFormat({ month: 'short' });
-	const breakLabel = (x: { kind: string; count: number }) =>
-		x.kind === 'clean'
-			? 'clean'
-			: x.kind === 'slip' || x.kind === 'within'
-				? `${x.count} slip${x.count === 1 ? '' : 's'}${x.kind === 'within' ? ', within limit' : ''}`
-				: x.kind === 'before'
-					? 'before you started'
-					: 'still to come';
 	// The first date of each week column, to label where a month starts.
-	const weekDates = $derived(
-		columns(data.weeks).map((w) => (data.direction === 'break' ? data.days[w * 7]?.date : data.cells[w * 7]?.date) ?? '')
-	);
+	const weekDates = $derived(columns(weeks).map((w) => tiles[w * 7]?.date ?? ''));
 	/** Past days link to the day page, today to Today. */
 	const hrefOf = (d: string) =>
 		d > data.today || d < data.startDate || !data.canBackfill ? null : d === data.today ? '/' : `/?day=${d}`;
@@ -48,43 +31,25 @@
 	};
 
 	/** One day of the grid: its date, its mark, what it says and where it leads. */
-	const tiles = $derived(
-		(data.direction === 'break' ? data.days : data.cells).map((x) => {
-			const b = 'kind' in x ? x : null;
-			const c = 'cell' in x ? x.cell : null;
-			const mark = b
-				? b.kind
-				: c!.kind === 'done'
-					? c!.level === 'target'
-						? 'done'
-						: c!.level
-					: c!.kind === 'missed' && c!.forgiven
-						? 'forgiven'
-						: c!.kind;
-			return {
-				date: x.date,
-				mark: ['rest', 'before', 'future', 'ahead'].includes(mark) ? null : mark,
-				says: b ? breakLabel(b) : label(c!),
-				href: hrefOf(x.date)
-			};
-		})
-	);
+	const tiles = $derived(days.map((x) => ({ ...x, href: hrefOf(x.date) })));
 	/** The day being read. One press reads it, the next opens it. */
-	let at = $state(untrack(() => Math.max(0, tiles.findIndex((x) => x.date === data.today))));
+	let read = $state(untrack(() => data.today));
+	const at = $derived(Math.max(0, tiles.findIndex((x) => x.date === read)));
 	let reading = $state(false);
 	let grid = $state<HTMLElement>();
 	function press(i: number) {
 		if (reading && at === i && tiles[i].href) return void goto(tiles[i].href!);
-		at = i;
+		read = tiles[i].date;
 		reading = true;
 	}
 	function keys(e: KeyboardEvent) {
-		const by = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[e.key];
+		const [day, week] = phone.current ? [1, 7] : [7, 1];
+		const by = { ArrowUp: -week, ArrowDown: week, ArrowLeft: -day, ArrowRight: day }[e.key];
 		if (!by) return;
 		e.preventDefault();
 		const to = at + by;
 		if (to < 0 || to >= tiles.length) return;
-		at = to;
+		read = tiles[to].date;
 		reading = true;
 		tick().then(() => grid?.querySelector<HTMLElement>(`[data-i="${to}"]`)?.focus());
 	}
@@ -92,16 +57,20 @@
 
 <svelte:head><title>{data.name} chain · ittracks</title></svelte:head>
 
-<TitleLine title={data.name} back={{ href: '/habits', label: 'Habits' }} hint={`Last ${data.weeks} weeks${data.summary ? ` · ${data.summary}` : ''}`} />
+<TitleLine
+	title={phone.current ? 'Whole chain' : data.name}
+	back={phone.current ? { href: `/habits/${data.id}`, label: data.name } : { href: '/habits', label: 'Habits' }}
+	hint={[...(phone.current ? [data.name, lastWeeks] : [`Last ${weeks} weeks`]), ...(data.summary ? [data.summary] : [])].join(' · ')}
+/>
 <RecordTabs habit={data.id} at="chain" />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="grid" style="--weeks: {data.weeks}" role="group" aria-label="The last {data.weeks} weeks, a column a week" bind:this={grid} onkeydown={keys}>
+<div class="grid" class:by-week={phone.current} style="--weeks: {weeks}" role="group" aria-label="{weeks === 1 ? 'This week' : `The last ${weeks} weeks`}, a {phone.current ? 'line' : 'column'} a week" bind:this={grid} onkeydown={keys}>
 	<span aria-hidden="true"></span>
-	{#each columns(data.weeks) as w (w)}<span class="month note muted" aria-hidden="true">{monthLabel(w)}</span>{/each}
+	{#each columns(weeks) as w (w)}<span class="month note muted" aria-hidden="true">{monthLabel(w)}</span>{/each}
 	{#each weekdayNames as day, d (day)}
-		<span class="weekday note muted" aria-hidden="true">{d % 2 === 0 ? day : ''}</span>
-		{#each columns(data.weeks) as w (w)}
+		<span class="weekday note muted" aria-hidden="true">{phone.current || d % 2 === 0 ? day : ''}</span>
+		{#each columns(weeks) as w (w)}
 			{@const i = w * 7 + d}
 			{@const x = tiles[i]}
 			<button type="button" class="cell" data-i={i} tabindex={i === at ? 0 : -1} aria-pressed={reading && i === at} aria-label="{nice(x.date)}: {x.says}" onclick={() => press(i)}>
@@ -114,7 +83,7 @@
 <p class="hi-read" role="status">
 	{#if reading}
 		{nice(tiles[at].date)}: {tiles[at].says}.
-		{#if tiles[at].href}<a href={tiles[at].href}>{'group' in data && data.group ? 'Log the habits inside it' : tiles[at].date === data.today ? 'Open Today' : 'Log or change it'}</a>{/if}
+		{#if tiles[at].href}<a href={tiles[at].href}>{data.group ? 'Log the habits inside it' : tiles[at].date === data.today ? 'Open Today' : 'Log or change it'}</a>{/if}
 	{:else}
 		<span class="muted">Press a day to read it, again to open it.</span>
 	{/if}
@@ -133,6 +102,24 @@
 		gap: 2px;
 		align-items: center;
 		max-width: 30rem;
+	}
+	/* A week a line: the same children, laid down column by column. */
+	.by-week {
+		grid-auto-flow: column;
+		grid-template-columns: 2.2rem repeat(7, minmax(0, 1fr));
+		grid-template-rows: auto repeat(var(--weeks), var(--target-touch));
+	}
+	.by-week > .weekday {
+		min-inline-size: 0;
+		overflow: hidden; /* at 200% text a day has room for its first letters */
+		text-align: center;
+	}
+	.by-week > .cell {
+		block-size: 100%;
+	}
+	.by-week > .cell > i[data-day] {
+		width: 24px;
+		height: 24px;
 	}
 	.month {
 		white-space: nowrap;

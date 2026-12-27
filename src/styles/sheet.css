@@ -1,5 +1,6 @@
 /* Sheet: a modal sheet from the bottom of a phone's screen (Sheet.svelte), and the list of things to choose in it. Owns
-   .sheet with its .sheet-body, .sheet-head, .sheet-words and .sheet-title, .ways, and .icon-button.
+   .sheet with its .sheet-body, .sheet-head, .sheet-words and .sheet-title, .ways (.ways-told: what each does under it),
+   and .icon-button.
    Markup: <dialog class="sheet" aria-labelledby="…" tabindex="-1">
              <div class="sheet-body">
                <header class="sheet-head"><div class="sheet-words"><h2 class="sheet-title" id="…">Spanish</h2> [p.meta …]</div>
@@ -51,6 +52,9 @@
 .ways > .menu-ghost { color: var(--ink-muted); }
 .ways > :focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
 .ways > .menu-head { padding-block: var(--space-inline) 0; color: var(--ink-muted); font-size: var(--font-size-meta); line-height: 1.25rem; }
+/* Rows that say what each one does: always under its name, so the names stand in one column. */
+.ways-told > button { flex-flow: column nowrap; align-items: flex-start; justify-content: center; }
+.ways-told .menu-note { color: var(--ink-muted); }
 /* Between two groups: a line with 8 on each side, where one between two rows has none. */
 .ways > hr { inline-size: 100%; margin: var(--space-inline) 0; border: 0; border-block-start: 1px solid var(--line-inset); }
 
@@ -60,6 +64,14 @@
 /* What the thing has to say about itself, a line each. */
 .sheet-says { display: grid; gap: var(--space-tight); }
 .sheet-says > p { margin: 0; }
+
+/* What is filled in or picked in a sheet is as tall as a thumb needs, on the 44 of its buttons; one that names a height
+   of its own (a large number) keeps it. */
+.sheet-body :where(select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'])) { min-block-size: var(--target-touch); }
+.sheet-body :is(.row, .l-cluster) > button:not(.quiet, .link, .icon-button) { min-block-size: var(--target-touch); }
+/* So is a box or a circle with its words: the words wrap beside it, never under it. */
+.sheet-body label:not(.check, [hidden]):has(> :is([type='checkbox'], [type='radio'])) { display: flex; align-items: flex-start; gap: var(--space-inline); padding-block: calc((var(--target-touch) - 1lh) / 2); }
+.sheet-body label:not(.check) > :is([type='checkbox'], [type='radio']) { flex: none; font: inherit; margin: calc((1lh - 1rem) / 2) 0; inline-size: 1rem; block-size: 1rem; }
 
 /* A question with its answers side by side (Choice). */
 .sheet-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-tight); }

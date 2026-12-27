@@ -35,6 +35,19 @@ What isn't for now is folded into one line each under the list, with its count: 
 
 A habit with one Task and no sets (minutes read, a page) has its fields on the page itself, with **Finish** under them.
 
+## A habit's page
+
+It opens with how the habit goes: its streak and the share of days kept in large numbers (days since a slip for one you break, how many logs for a [tracker](habits.md#trackers)), over its last five weeks, a line a week and a mark a day. A newer habit shows the weeks it has. Under that:
+
+- **Whole chain** opens every day of the last 12 weeks: tap a day to read it, again to open it. **Stats** opens the habit's [cards](stats.md). **‹** on both goes back to the habit.
+- The habit itself is folded into one line for each part: **When**, **What you do**, **How it counts**, **What keeps you at it** and **About**, each saying what it holds. Press one to open it.
+- **A tap on a line of a part** opens its sheet, with everything that can be changed there. A change saves by itself, with **Undo**; **Done** closes the sheet. A change that would [rewrite past days](habits.md#a-habits-page) waits for **Save** in the sheet. Closed before that, it is kept, and its line says **not saved**.
+- **+ Task** in **What you do** adds one; a tap on a Task sets its targets. With more than one [Variant](habits.md#what-you-do-variants-slots-and-targets) each is a name with its Tasks under it, and its own **⋯** renames, duplicates or removes it.
+- **Add a line** lists what the habit doesn't have yet, each with what it does: a time and place, a reminder, Levels, a treat, another Variant. **On every new habit** is under it.
+- **⋯** holds **Arrange** (the parts and the Tasks get their ⠿), **Rename**, **Pause**, **App icon and quick link**, and what the page offers on a wider screen.
+
+A new habit starts as on a wider screen, one line under the other.
+
 ## Habits and the Library
 
 One card for each Area, each habit or Task a row with its name and one line; a tap opens it. The Library keeps its search box. Everything else is in the **⋯**:
@@ -52,7 +65,7 @@ Two buttons, the range and the board, over the board's cards. A card is its titl
 - The board's button lists the boards, then makes, copies, renames, moves or deletes one.
 - **⋯** holds **Arrange** (each card gets its ⠿), the board's **Filter**, [Insights](stats.md#insights) and the CSV of every log. While the Filter is on, a line under the title says so.
 
-A habit's own **Stats** tab draws its cards the same way.
+A habit's own **Stats** draw their cards the same way.
 
 ## History
 

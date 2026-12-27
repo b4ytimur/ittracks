@@ -1,4 +1,5 @@
-/* DayTile: one day as a mark. Owns i[data-day] (the mark), .day-week (seven days in a line) and .day-cell (a calendar cell).
+/* DayTile: one day as a mark. Owns i[data-day] (the mark), .day-week (seven days in a line), .day-cell (a calendar cell) and
+   .goes (a habit's last weeks under its figures).
      seven days           <div class="day-week" role="group" aria-label="The last seven days"> a .day-cell each </div>
      a calendar cell      <a class="day-cell" href="/?day=2026-11-16" aria-label="16 Nov: 5 of 5 done. Go to that day.">
                             <span class="note">Mon</span><i data-day="done"></i><span class="note num">16</span></a>
@@ -104,6 +105,20 @@ button.day-cell { border: 0; background: none; }
 	:is(a, button).day-cell:hover { background: var(--surface-hover); }
 	:is(a, button).day-cell:hover > .muted { color: var(--ink); }
 }
+
+/* ---------- How a habit goes, on its page on a phone (GoesCard): its figures over its last weeks, a line a week ---------- */
+.goes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-group); padding: var(--space-group); }
+.notice + .goes { margin-block-start: var(--space-group); }
+.goes-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: var(--space-inline) var(--space-group); }
+.goes-figures > p { display: grid; margin: 0; }
+.goes-figure { font-size: var(--font-size-figure-lg); line-height: 2.5rem; font-weight: 700; }
+.goes-figures .meta { color: var(--ink-muted); }
+/* A day is as wide as its weekday's column and 20 tall; the line between two weeks leaves today's bar its room. */
+.goes-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-inline) var(--space-tight); }
+.goes-days > .note { text-align: center; }
+.goes-days > i { block-size: calc(5 * var(--pitch)); border-radius: var(--radius-mark); }
+/* A day with nothing to mark keeps its place in the picture: an outline, as a calendar draws a day still to come. */
+.goes-days > i:not([data-day]) { box-shadow: inset 0 0 0 1px var(--line); }
 
 /* ---------- Forced colours: fills, gradients and shadows would be dropped, so the marks keep their own drawing
    and every colour in it becomes CanvasText. One remap covers every state, the halo, the today bar and the spark. */

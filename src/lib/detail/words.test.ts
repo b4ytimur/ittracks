@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { celebrateWords, costWords, cueWords, insteadWords, jarWords, levelWords, limitWords, noteWords, raiseWords, streakWords, treatWords } from './words';
+import { bare, briefWords, celebrateWords, costWords, cueWords, insteadWords, jarWords, levelWords, limitWords, noteWords, raiseWords, streakWords, treatWords } from './words';
 import { defaultLevels, emptyCue } from '#lib/forms.ts';
 
 describe('what a line of a habit says', () => {
@@ -34,5 +34,13 @@ describe('what a line of a habit says', () => {
 		expect(celebrateWords({ celebrate: true, message: 'Another one', jar: null })).toBe('Says: Another one');
 		expect(raiseWords({ after: 6, by: 1, unit: 'steps' })).toBe('After 6 times at target, up a step.');
 		expect(noteWords('\n## Why\n**Because**')).toBe('Why');
+	});
+	it('a folded part, in one line', () => {
+		expect(bare('Every day.')).toBe('Every day');
+		expect(briefWords([])).toBe('');
+		expect(briefWords(['Levels'])).toBe('Levels');
+		expect(briefWords(['Levels', 'Today’s button', 'Raise targets'])).toBe('Levels, today’s button and raise targets');
+		expect(briefWords(['Identity', 'Treat', 'Celebrate and jar', 'The day before'])).toBe('Identity, treat and 2 more');
+		expect(briefWords(['Bench press', 'Squat'], { names: true })).toBe('Bench press and Squat');
 	});
 });
