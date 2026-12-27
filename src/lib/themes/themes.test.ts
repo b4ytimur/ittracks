@@ -58,10 +58,24 @@ describe('a theme always light or always dark', () => {
 		expect(css).toContain('color-scheme:light');
 		expect(css).toContain('font-palette:normal');
 	});
-	it('leaves the ground to the device’s forced colours and More contrast, after its own', () => {
+	it('gives way to the device’s forced colours and More contrast, after its own', () => {
 		const css = themeCss({ id: 'tide', scheme: 'device', def: presetOf('tide')! });
 		expect(css.indexOf('prefers-contrast: more')).toBeGreaterThan(css.indexOf('prefers-color-scheme: dark'));
 		expect(css).toMatch(/forced-colors: active\)\{:root:root\{--ground-dots:none/);
+	});
+	it('More contrast takes the grain and the corners and leaves the pattern and the dust, so every word reads better', () => {
+		const strip = (f: string) => readFileSync(f, 'utf8').replace(/\/\*[^]*?\*\//g, '');
+		const inBlock = (css: string) => css.split('@media (prefers-contrast: more)')[1].split('@media')[0];
+		for (const css of [strip('src/tokens.css'), themeCss({ id: 'tide', scheme: 'device', def: presetOf('tide')! })])
+			expect([...inBlock(css).matchAll(/(--[\w-]+): ?none/g)].map((m) => m[1])).toEqual(['--ground-grain', '--surface-grain', '--ground-vignette']);
+		expect(inBlock(strip('src/styles/ground.css'))).toMatch(/^\s*\{\s*\.vignette \{ display: none; \}\s*\}\s*$/);
+		for (const p of PRESETS)
+			for (const mode of MODES) {
+				const c = coloursOf(p, mode);
+				const g = groundOf(p);
+				const [usual, more] = [g, { ...g, grain: false, corners: false }].map((on) => worstGround(c.page, c.dots, c.corners, on));
+				for (const word of ['text', 'quiet', 'accentText'] as const) expect(contrast(c[word], more), `${p.id} ${mode} ${word}`).toBeGreaterThanOrEqual(contrast(c[word], usual));
+			}
 	});
 	it('is for the screen: paper is black on white in every theme', () => {
 		for (const scheme of ['device', 'light', 'dark'] as const) expect(themeCss({ id: 'tide', scheme, def: presetOf('tide')! })).toMatch(/^@media screen\{:root:root\{[^]*\}\}$/);

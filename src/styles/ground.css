@@ -81,6 +81,13 @@
 	.mote[data-path='b']:not([data-soft]) { left: round(calc(100% - var(--space-group) + var(--mote-x) * var(--space-group)), 1px); }
 	.mote:is([data-path='a'], [data-path='b']):not([data-soft]) > i { --speck-low: calc(1.5 * var(--dust-low)); --speck-high: calc(1.5 * var(--dust-high)); }
 	.vignette { background-size: 200% 140%; background-position: center top; }
+	/* The pattern a second time in the two sides alone, on body's own: a module's shadow falls on them and takes most of
+	   a dot away, above all in dark. No word stands there. */
+	.ground::before {
+		content: ''; position: absolute; inset: 0; z-index: var(--z-ground);
+		background: var(--ground-dots) 0 0 / var(--ground-pitch) var(--ground-pitch) round repeat;
+		clip-path: polygon(0 0, var(--space-group) 0, var(--space-group) 100%, calc(100% - var(--space-group)) 100%, calc(100% - var(--space-group)) 0, 100% 0, 100% 100%, 0 100%);
+	}
 }
 @media (max-width: 39.99rem) and (prefers-reduced-motion: no-preference) {
 	.mote:is([data-path='a'], [data-path='b']):not([data-soft]) { animation-name: dust-up, dust-sway-little; }
@@ -88,9 +95,10 @@
 @keyframes dust-up { 0% { translate: 0 0; opacity: 0; } 15%, 85% { opacity: 1; } 100% { translate: 0 calc(-12 * var(--ground-pitch)); opacity: 0; } }
 @keyframes dust-sway-little { from { transform: none; } to { transform: translateX(calc(0.1667 * var(--ground-pitch))); } }
 
-/* Each preference that takes the ground's veils away also takes the dust and the vignette's layer, so nothing is left to
-   draw or composite. Each is its own block: joined with and, a condition the browser doesn't know would turn the whole
+/* Each preference that takes the ground's veils away also takes the vignette's layer, so nothing is left to draw or
+   composite. Forced colours and reduced transparency take the dust too; more contrast leaves it, as it leaves the dots
+   (tokens.css). Each is its own block: joined with and, a condition the browser doesn't know would turn the whole
    query off. They come after the motion block, so they win over its display. */
 @media (forced-colors: active) { .dust, .vignette { display: none; } }
-@media (prefers-contrast: more) { .dust, .vignette { display: none; } }
+@media (prefers-contrast: more) { .vignette { display: none; } }
 @media (prefers-reduced-transparency: reduce) { .dust, .vignette { display: none; } }

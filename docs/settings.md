@@ -38,7 +38,7 @@ A row that is half made, such as a kind with no unit yet or a grouping with no n
 - **Theme**: thirteen themes, each a tile showing it light on the left and dark on the right: Stone (the app's own colours), Graphite, Mono, Paper, Sepia, Sage, Forest, Tide, Night, Dusk, Rose, Neon and High contrast. Press one and the whole app takes it, with Undo in the band. These never change. In High contrast, words read at 7 to 1 or more, on a plain ground with no dots or grain.
 - **Yours**: themes of your own, up to 30, each with **Edit**. **New theme**, at the end, starts one from the theme in use and opens it in the editor; it isn't in use until you press **Use this theme**.
 
-A device's **forced colours** still win over any theme, and its **More contrast** and **Reduce transparency** still take the dots, grain and corners off the ground, as they do in Stone.
+A device's own settings still win over any theme, Stone too. **Forced colours** take the whole ground away. **More contrast** (an iPhone calls it Increase Contrast) takes the grain and the dark corners, so words stand out more, and leaves the dots and the dust; for a page with nothing behind the words, use a theme with no **Pattern** and no **Dust**, such as a copy of **High contrast**. **Reduce transparency** takes the grain, the corners and the dust, and leaves the dots. **Reduce motion** takes the dust.
 
 ### The theme editor
 

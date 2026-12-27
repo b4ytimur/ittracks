@@ -1,7 +1,7 @@
 // A theme as the page's tokens. Stone as the device has it is tokens.css itself, so it adds nothing; any other theme, or
 // one always light or always dark, is a <style> the root layout writes into the head, so the page is painted in it from
 // its first frame. Its rules are :root:root, so they hold over tokens.css's own wherever the browser puts that, and the
-// device's forced colours, More contrast and Reduced transparency take the ground away after them as tokens.css does.
+// device's forced colours, More contrast and Reduced transparency take from the ground after them what tokens.css takes.
 import { coloursOf, CORNERS, DOTS, GRID, GROUND, groundOf, MODES, rgba, toneOf, type Colours, type Ground, type Mode, type Scheme, type ThemeDef } from './model.ts';
 import { STONE } from './presets.ts';
 
@@ -97,12 +97,13 @@ export function tokensOf(c: Colours, mode: Mode, g: Ground = GROUND): Record<str
 }
 
 const block = (selector: string, tokens: Record<string, string>) => `${selector}{${Object.entries(tokens).map(([k, v]) => `${k}:${v}`).join(';')}}`;
-const NO_GROUND = { '--ground-dots': 'none', '--ground-grain': 'none', '--surface-grain': 'none', '--ground-vignette': 'none' };
+/** What lies over the page and the cards, and dulls them: both grains and the corners. */
+const NO_VEILS = { '--ground-grain': 'none', '--surface-grain': 'none', '--ground-vignette': 'none' };
 /** tokens.css's preference blocks again, after the theme's, so they win over it as they win over Stone. */
 const PREFERENCES =
-	`@media (forced-colors: active){${block(':root:root', NO_GROUND)}}` +
-	`@media (prefers-contrast: more){${block(':root:root', NO_GROUND)}}` +
-	`@media (prefers-reduced-transparency: reduce){${block(':root:root', { '--ground-grain': 'none', '--surface-grain': 'none', '--ground-vignette': 'none' })}}`;
+	`@media (forced-colors: active){${block(':root:root', { '--ground-dots': 'none', ...NO_VEILS })}}` +
+	`@media (prefers-contrast: more){${block(':root:root', NO_VEILS)}}` +
+	`@media (prefers-reduced-transparency: reduce){${block(':root:root', NO_VEILS)}}`;
 
 /** The page's CSS for a theme and how light or dark it is: '' for Stone as the device has it. On the screen only: paper is
  * black on white in every theme (tokens.css's print block). */
