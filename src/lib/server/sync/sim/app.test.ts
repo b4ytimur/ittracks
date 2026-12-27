@@ -3,15 +3,17 @@
 import { eq } from 'drizzle-orm';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { undoClears, undoFilled } from '../../core/log';
+import { logDone, undoClears, undoFilled } from '../../core/log';
 import type { Actor } from '../../core/actor';
 import { exportJson } from '../../core/export';
 import type { OccRow } from '../../core/day';
+import { restoreLogs, takeBack, withDayCopies } from '../../core/day-copies';
 import { db } from '../../db';
 import { occurrence } from '../../db/schema';
 import { act, appOp, HISTORIES, open, routineDay, routineOp, soloOp, type Act, type AppOp } from './app-ops';
 import type { AppCopy } from './app-copy';
 import { openAppGroup } from './app-group';
+import { undoRoutine, withRoutineUndo } from '../../routine-day';
 import { boardsOf, saveStats, statsContext } from '../../stats';
 import { ACCOUNT } from './world';
 
@@ -158,6 +160,40 @@ describe('devices with the whole app', () => {
 		} finally {
 			g.close();
 		}
+	});
+
+	it('take back what was done in a routine, also once it was sent with the plan it was done against', async () => {
+		const g = openApps(2);
+		const [phone, laptop] = g.apps;
+		const { morning, water } = phone.world.habits;
+		await g.step({ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'today' });
+		await g.step({ r: 0, k: 'open' });
+		const dayOf = (a: AppCopy, id: string) => a.sqlite.prepare('SELECT id, habit_id AS habitId, date, status, goals FROM occurrence WHERE habit_id = ? AND date = ?').get(id, a.today()) as { id: string; habitId: string; date: string; status: string; goals: string | null };
+		const taps: [name: string, tap: () => () => unknown][] = [
+			['its Undo', () => {
+				const { undo } = withRoutineUndo(dayOf(phone, morning), () => logDone(phone.actor, { habit: morning, how: 'targets' }));
+				return () => undoRoutine(phone.actor, dayOf(phone, morning), undo!);
+			}],
+			['the undo of a log tool', () => {
+				const day = [{ habitId: morning, date: phone.today() }];
+				const { undo } = withDayCopies(phone.actor, day, 'Done', () => logDone(phone.actor, { habit: morning, how: 'targets' }));
+				return () => restoreLogs(phone.actor, undo!);
+			}],
+			['Undo without a copy', () => {
+				const day = { habitId: morning, date: phone.today() };
+				withDayCopies(phone.actor, [day], 'Done', () => logDone(phone.actor, { habit: morning, how: 'targets' }));
+				return () => takeBack(phone.actor, day);
+			}]
+		];
+		for (const [name, tap] of taps) {
+			const back = phone.as(tap);
+			await g.agree();
+			for (const a of g.apps) expect(dayOf(a, water), name).toMatchObject({ status: 'done', goals: expect.any(String) });
+			phone.as(back);
+			await g.agree();
+			for (const a of [phone, laptop]) expect([dayOf(a, water).status, dayOf(a, morning).status], name).toEqual(['due', 'due']);
+		}
+		g.close();
 	});
 
 	it('keep what one of them made of the boards Stats starts with, where another opens Stats for the first time after', async () => {

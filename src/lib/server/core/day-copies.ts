@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, lt } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, occurrence, undoSnapshot } from '../db/schema';
-import { restore, snapshot, type Snapshot } from '../backfill';
+import { restore, sameLog, snapshot, type Snapshot } from '../backfill';
 import { syncTree, userToday } from '../today';
 import type { Level } from '#lib/engine/streak.ts';
 import { ActionError, canSeeHabit, requireScope, type Actor } from './actor';
@@ -91,11 +91,8 @@ export function keepDay(actor: Actor, before: Snapshot): string {
 export function keptDay(actor: Actor, id: string): { before: Snapshot; changed: boolean } | null {
 	const row = db.select().from(undoSnapshot).where(and(eq(undoSnapshot.id, id), eq(undoSnapshot.accountId, actor.accountId))).get();
 	const kept = (row?.data as DayKept | undefined)?.day;
-	return kept ? { before: kept.before, changed: !same(kept.after, snapshot(kept.before.habitId, kept.before.date)) } : null;
+	return kept ? { before: kept.before, changed: !sameLog(kept.after, snapshot(kept.before.habitId, kept.before.date)) } : null;
 }
-
-/** What a copy says of a day besides the plan it kept: a plan changed since doesn't make it another day. */
-const logOf = (s: Snapshot) => ({ ...s, occ: s.occ && { ...s.occ, goals: null, kept: null } });
 
 /**
  * Take back the last change to a habit's day that kept a copy (a tap on Today, a finished past day, a log tool): the day
@@ -113,7 +110,7 @@ export function takeBack(actor: Actor, day: Day, id?: string): boolean {
 	for (const row of rows) {
 		const b = row.data as LogBatch;
 		if (!Array.isArray(b?.logs) || b.undone) continue;
-		const k = b.logs.find((x) => x.after.habitId === day.habitId && x.after.date === day.date && same(logOf(x.after), logOf(now)));
+		const k = b.logs.find((x) => x.after.habitId === day.habitId && x.after.date === day.date && sameLog(x.after, now));
 		if (!k) continue;
 		const today = userToday(actor.accountId, actor.tz);
 		const put = () => restore(actor.accountId, k.before);
@@ -135,7 +132,7 @@ export function restoreLogs(actor: Actor, id: string) {
 	const name = (habitId: string) => db.select({ name: habit.name }).from(habit).where(eq(habit.id, habitId)).get()?.name ?? 'A deleted habit';
 	const today = userToday(actor.accountId, actor.tz);
 	// Which days are still as the change left them, looked at before any is put back.
-	const ready = b.logs.filter((k) => same(snapshot(k.after.habitId, k.after.date), k.after));
+	const ready = b.logs.filter((k) => sameLog(snapshot(k.after.habitId, k.after.date), k.after));
 	const restored: { habit: string; date: string; now: DayState }[] = [];
 	const kept: string[] = b.logs.filter((k) => !ready.includes(k)).map((k) => `${name(k.before.habitId)} on ${k.before.date}: logged again since, so it stays as it is`);
 	db.transaction(() => {

@@ -209,6 +209,12 @@ const snapshotSchema = daySchema.extend({ below: z.array(daySchema).max(200).opt
 export type Snapshot = z.infer<typeof snapshotSchema>;
 type DaySnapshot = z.infer<typeof daySchema>;
 
+/** Whether two copies of a day say the same, besides the plan it kept: a plan kept or changed since doesn't make it another day. */
+export function sameLog(a: Snapshot, b: Snapshot): boolean {
+	const logged = ({ occ, below, ...day }: Snapshot): unknown => ({ ...day, occ: occ && { ...occ, goals: undefined, kept: undefined }, below: below?.map(logged) });
+	return JSON.stringify(logged(a)) === JSON.stringify(logged(b));
+}
+
 /** A copy of one habit's day: its Occurrence and Entries, or null when there is none. */
 export function snapshot(habitId: string, date: string): Snapshot {
 	const below = insideRoutine(habitId, date).map((id) => daySnapshot(id, date));
@@ -276,12 +282,11 @@ export function restoreUnchanged(accountId: string, rawBefore: unknown, rawAfter
 	if (!before.success || !after.success) return false;
 	const { below: was = [], ...own } = before.data;
 	const { below: left = [], ...ownLeft } = after.data;
-	const same = (a: DaySnapshot, b: DaySnapshot) => JSON.stringify(a) === JSON.stringify(b);
 	for (const b of was) {
 		const a = left.find((x) => x.habitId === b.habitId && x.date === b.date);
-		if (a && !same(a, b) && same(a, daySnapshot(b.habitId, b.date))) restoreDay(accountId, b);
+		if (a && !sameLog(a, b) && sameLog(a, daySnapshot(b.habitId, b.date))) restoreDay(accountId, b);
 	}
-	if (same(ownLeft, daySnapshot(own.habitId, own.date))) restoreDay(accountId, own);
+	if (sameLog(ownLeft, daySnapshot(own.habitId, own.date))) restoreDay(accountId, own);
 	return true;
 }
 
