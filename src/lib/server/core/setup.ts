@@ -34,8 +34,8 @@ import { metricsFromType, PLAIN_TASK_TYPES } from '#lib/task-types.ts';
 import { changeViews } from '../views';
 import { DEFAULT_VIEW, emptyState, FEATURES, GROUPS, HABIT_LINES, LINES, ROWS, PAGE_LABEL, PAGES, SECTIONS, SORTS, STATS, TEMPLATES, WIDGETS, DONE_MODES, type ViewSettings } from '#lib/views.ts';
 import { trash } from '../trash';
-import { previewRaise, raiseFor, userToday } from '../today';
-import { notYet, raiseTargets } from '../day-plan';
+import { raiseFor, userToday } from '../today';
+import { notYet, raiseSome } from '../day-plan';
 import { LOGS_FOLLOW, type LogsFollow } from '../progress';
 import { ActionError, canSeeHabit, requireScope, type Actor } from './actor';
 import { get as getPath } from '#lib/rules/core.ts';
@@ -74,7 +74,7 @@ export const setupChange = z.discriminatedUnion('op', [
 	// One Slot at a time, so changing a target doesn't mean sending every Variant and Slot again:
 	// set alone adds one, slot and set change it, slot and delete take it out (as measure and area do).
 	z.object({ op: z.literal('slot'), habit: ref, variant: variantPick, slot: slotPick.optional(), set: fields.optional(), at: z.number().int().min(1).max(200).optional(), delete: z.literal(true).optional(), logsFollow }),
-	z.object({ op: z.literal('progression'), habit: ref, answer: z.enum(['raise', 'not_yet']).describe("Today's raise suggestion: raise the targets, or not yet.") }),
+	z.object({ op: z.literal('progression'), habit: ref, answer: z.enum(['raise', 'not_yet']).describe("Today's raise suggestion: raise the targets, or not yet."), tasks: z.array(ref).min(1).max(100).optional() }),
 	z.object({ op: z.literal('add_task'), key, task: fields }),
 	z.object({ op: z.literal('edit_task'), task: ref, set, units: z.record(z.string(), z.enum(['convert', 'relabel'])).optional() }),
 	z.object({
@@ -875,15 +875,25 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 		const suggested = raiseFor(h);
 		const by = `${h.progression.by}${h.progression.unit === 'percent' ? '%' : h.progression.by === 1 ? ' step' : ' steps'}`;
 		const variants = db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, id), eq(variant.archived, false))).all();
-		const lines = c.answer === 'raise' ? previewRaise(h.progression, variants.map((v) => v.id)) : [];
-		const { undo } = withSnapshot(run.accountId, id, () => (c.answer === 'raise' ? raiseTargets(run.actor, h, run.today) : notYet(run.actor, id, run.today)));
+		const aimed = db.select({ id: slot.id, taskId: slot.taskId, targets: slot.targets }).from(slot).where(inArray(slot.variantId, variants.map((v) => v.id))).all().filter((s) => Object.keys(s.targets ?? {}).length);
+		const slots =
+			c.answer === 'raise' && c.tasks
+				? c.tasks.flatMap((t) => {
+						const taskId = run.task(t);
+						const of = aimed.filter((s) => s.taskId === taskId).map((s) => s.id);
+						if (!of.length) throw new ActionError('invalid', `“${t}” has no target to raise in “${h.name}”.`);
+						return of;
+					})
+				: null;
+		const { result, undo } = withSnapshot(run.accountId, id, () => (c.answer === 'raise' ? raiseSome(run.actor, h, run.today, slots) : notYet(run.actor, id, run.today)));
+		const lines = result?.lines ?? [];
 		run.undo.push({ k: 'habit', snapshot: undo });
 		run.touched.habits.add(id);
 		return {
 			op: c.op,
 			summary:
 				c.answer === 'raise'
-					? `Raise the targets of “${h.name}” by ${by}${lines.length ? `: ${lines.join('; ')}` : ''}`
+					? `Raise the targets of “${h.name}” by ${by}${lines.length ? `: ${lines.join('; ')}` : ''}${result?.left ? ` (${result.left} more ${result.left === 1 ? 'Task stays as it is' : 'Tasks stay as they are'})` : ''}`
 					: `Keep the targets of “${h.name}”; the count toward the next raise starts again today`,
 			habitId: id,
 			warnings: suggested ? [] : [`Today doesn't suggest a raise for “${h.name}” yet: it waits for ${h.progression.after} logs at Target or better in a row.`]

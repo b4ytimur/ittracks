@@ -112,11 +112,16 @@ describe("A habit's ⋯ and Today's suggestion", () => {
 		expect(empty).not.toContain('Share as a template');
 	});
 	it('answers a raise Today suggests under the Raise targets line, with Raise and Not yet', () => {
-		const raise = { hits: 6, by: 5, unit: 'percent', changes: ['Push-ups: Reps 10→11'] };
+		const raise = { hits: 6, by: 5, unit: 'percent', changes: [{ slots: ['s1'], name: 'Push-ups', what: 'Reps 10→11' }] };
 		const b = html({ habit: habit({ progression: { after: 6, by: 5, unit: 'percent' } }), raise });
 		expect(b).toContain('Today suggests raising the targets: they were hit 6 times in a row. Raise them by 5%? Push-ups: Reps 10→11');
 		expect(b).toContain('aria-label="Raise the targets of Gym"');
 		expect(b).toContain('aria-label="Not yet for Gym"');
+		expect(b).not.toContain('Choose…');
+		// Several Tasks: all of them at once, or which ones.
+		const two = html({ habit: habit({ progression: { after: 6, by: 5, unit: 'percent' } }), raise: { ...raise, changes: [...raise.changes, { slots: ['s2'], name: 'Bench', what: 'Weight 60→63 kg' }] } });
+		expect(two).toContain('aria-label="Raise all of the targets of Gym"');
+		expect(two).toContain('aria-label="Choose which targets of Gym to raise"');
 		// Nothing suggested, or the feature off: no notice.
 		expect(html({ habit: habit({ progression: { after: 6, by: 5, unit: 'percent' } }) })).not.toContain('Today suggests raising');
 		expect(html({ habit: habit({ progression: { after: 6, by: 5, unit: 'percent' } }), raise, hidden: ['progression'] })).not.toContain('Today suggests raising');

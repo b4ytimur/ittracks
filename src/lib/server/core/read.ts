@@ -17,6 +17,7 @@ import { prepare, describeLog, insteadOf, type Prepared } from '#lib/stats/engin
 import { insteadLine } from '#lib/log/places.ts';
 import { describeSchedule, groupRuleText } from '#lib/describe.ts';
 import { progressText } from '#lib/engine/progress.ts';
+import { raiseText } from '#lib/engine/progression.ts';
 import { rollupText } from '#lib/engine/rollup.ts';
 import { progressForIds } from '../progress';
 import { bestStreak, streak, type StreakRule } from '#lib/engine/streak.ts';
@@ -735,7 +736,7 @@ export function today(actor: Actor) {
 			.map((p) => ({ habitId: p.habitId, habit: p.name, date: p.date, steps: p.items })),
 		raise: build.flatMap((h) => {
 			const r = raiseFor(h);
-			return r ? [{ habitId: h.id, habit: h.name, hits: r.hits, changes: r.changes }] : [];
+			return r ? [{ habitId: h.id, habit: h.name, hits: r.hits, changes: r.changes.map(raiseText) }] : [];
 		})
 	};
 }

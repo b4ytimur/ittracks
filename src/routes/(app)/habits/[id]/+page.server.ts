@@ -21,7 +21,9 @@ import { dropUnusedTasks, listTagNames, listTasks, saveTask } from '#lib/server/
 import { listAreas } from '#lib/server/repo/areas.ts';
 import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, iconTap, pinnable, setPinned } from '#lib/server/settings.ts';
 import { history, previewRaise, raiseFor, userToday } from '#lib/server/today.ts';
-import { raiseTargets } from '#lib/server/day-plan.ts';
+import { raiseSome } from '#lib/server/day-plan.ts';
+import { ActionError } from '#lib/server/core/actor.ts';
+import { fewLines } from '#lib/engine/progression.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
 import { appActor } from '#lib/server/core/actor.ts';
 import { ownedHabit } from '#lib/server/owned.ts';
@@ -363,19 +365,28 @@ export const actions: Actions = lockActions({
 	},
 	/**
 	 * Raise targets now, by the habit's own step, without waiting for Today to suggest it: one raise, the same as
-	 * accepting a suggestion (Target and Stretch in every Slot; past logs keep what they aimed for), with its Undo.
+	 * accepting a suggestion (Target and Stretch in every Slot, or only in the ones sent as `slot`; past logs keep what
+	 * they aimed for), with its Undo. With several Tasks to raise and none sent, nothing changes yet: it answers with the
+	 * list to pick from.
 	 */
-	raiseNow: ({ locals, params, cookies }) => {
+	raiseNow: async ({ request, locals, params, cookies }) => {
 		const accountId = locals.account!.id;
 		const h = ownedHabit(accountId, params.id);
 		if (!h) error(404);
 		if (!h.progression) return fail(400, { error: 'Targets aren’t raised: set how much to raise them by first.' });
+		const only = (await request.formData()).getAll('slot').map(String);
 		const variants = db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, h.id), eq(variant.archived, false))).all();
-		const raised = previewRaise(h.progression, variants.map((v) => v.id));
-		if (!raised.length) return fail(400, { error: 'Targets aren’t raised: no Task under What you do has a number target yet.' });
+		const lines = previewRaise(h.progression, variants.map((v) => v.id));
+		if (!lines.length) return fail(400, { error: 'Targets aren’t raised: no Task under What you do has a number target yet.' });
+		if (!only.length && lines.length > 1) return { pick: lines };
 		const tz = cookies.get('tz');
-		const { undo } = withSnapshot(accountId, h.id, () => raiseTargets(appActor(accountId, tz), h, userToday(accountId, tz)));
-		return { raised, undo };
+		try {
+			const { result, undo } = withSnapshot(accountId, h.id, () => raiseSome(appActor(accountId, tz), h, userToday(accountId, tz), only.length ? only : null));
+			return { raised: fewLines(result.lines), left: result.left, undo };
+		} catch (e) {
+			if (e instanceof ActionError) return fail(400, { error: e.message });
+			throw e;
+		}
 	},
 	/** Identity created from inside the editor; the page adds it to the Habit. */
 	identity: async ({ request, locals }) => {

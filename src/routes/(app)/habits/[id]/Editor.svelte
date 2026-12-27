@@ -83,7 +83,9 @@
 	import NewOnPhone from '#lib/detail/NewOnPhone.svelte';
 	import type { Kind as SaidKind } from '#lib/say/read.ts';
 	import { startedLine, startSaid, undoStart } from '#lib/say/started.ts';
-	import { answerRaise, type RaiseAnswer } from '#lib/log/raise.ts';
+	import { answerRaise, raiseSaid, type RaiseAnswer } from '#lib/log/raise.ts';
+	import RaiseAsk from '#lib/log/RaiseAsk.svelte';
+	import type { RaiseLine } from '#lib/engine/progression.ts';
 
 	let {
 		data,
@@ -864,7 +866,14 @@
 	 * it. A save under way is waited for. When either line isn't saved, nothing is raised, and its line stays as typed.
 	 */
 	let raising = $state(false);
-	async function raiseNow() {
+	/** The Tasks a raise now would change, asked about while there are several. */
+	let raisePick = $state<RaiseLine[] | null>(null);
+	// A target or a step changed since: the list says what isn't so any more.
+	$effect(() => {
+		void [JSON.stringify(h.variants), JSON.stringify(h.progression)];
+		untrack(() => (raisePick = null));
+	});
+	async function raiseNow(slots: string[] | null = null) {
 		if (raising) return;
 		raising = true;
 		for (const id of ['what', 'raise']) {
@@ -876,20 +885,23 @@
 			const why = elsewhere?.id === id ? 'Choose which to keep in the notice.' : problems[id] ? 'Its line says why.' : 'Try again once it is saved.';
 			return void showError(`Targets aren’t raised: ${LINES[id].label} isn’t saved, and the raise starts from it. ${why}`, () => void raiseNow());
 		}
-		const r = await runAction<{ raised: string[]; undo: string }>('?/raiseNow', {});
+		const r = await runAction<{ raised?: string[]; left?: number; undo: string; pick?: RaiseLine[] }>('?/raiseNow', (slots ?? []).map((s): [string, string] => ['slot', s]));
 		raising = false;
-		if (!r.ok || !r.data) return void showError(r.error ?? 'Targets aren’t raised: the app can’t be reached. Try again.', () => void raiseNow());
-		const { raised, undo } = r.data;
+		if (!r.ok || !r.data) return void showError(r.error ?? 'Targets aren’t raised: the app can’t be reached. Try again.', () => void raiseNow(slots));
+		// Several Tasks: which of them, first.
+		raisePick = r.data.pick ?? null;
+		if (raisePick) return;
+		const { raised, left, undo } = r.data;
 		const name = h.name;
 		await startOver('[data-raise-now]', '#line-raise .fold');
-		showToast(`Raised the targets of ${name}: ${raised.join('; ')}.`, undoThen(undoApi('/api/undo', { id: undo }, { says: { 409: `${name} changed again since, so its targets are left as they are.` } }), () => onreset()));
+		showToast(raiseSaid('raise', name, { lines: raised, left }), undoThen(undoApi('/api/undo', { id: undo }, { says: { 409: `${name} changed again since, so its targets are left as they are.` } }), () => onreset()));
 	}
 	/** Today's suggestion, answered here: Raise or Not yet, as on Today, with Undo; the page starts over from what is saved. */
 	let answering = $state(false);
-	async function answerHere(a: RaiseAnswer) {
+	async function answerHere(a: RaiseAnswer, slots: string[] | null = null) {
 		if (answering) return;
 		answering = true;
-		await answerRaise(a, { id: data.id, name: h.name }, () => startOver('[data-raise-now]', '#line-raise .fold'));
+		await answerRaise(a, { id: data.id, name: h.name }, () => startOver('[data-raise-now]', '#line-raise .fold'), slots);
 		answering = false;
 	}
 	/** Lines just added with a starting value nobody typed yet (+ Cost's 1): not saved until they are. */
@@ -2499,6 +2511,9 @@
 						<button type="button" data-raise-now aria-disabled={raising} onclick={() => void raiseNow()}>{raising ? 'Raising…' : 'Raise targets now'}</button>
 						<span class="meta muted">One raise by {h.progression.by}{h.progression.unit === 'percent' ? '%' : h.progression.by === 1 ? ' step' : ' steps'}, without waiting for a suggestion.</span>
 					</div>
+					{#if raisePick}
+						<RaiseAsk name={h.name} said="Which targets?" changes={raisePick} choosing busy={raising} no="Cancel" onraise={(slots) => void raiseNow(slots ?? raisePick!.flatMap((c) => c.slots))} onno={() => ((raisePick = null), void tick().then(() => document.querySelector<HTMLElement>('[data-raise-now]')?.focus()))} />
+					{/if}
 				{/if}
 			{/if}
 {/snippet}
@@ -2596,13 +2611,7 @@
 	{#if data.raise && shows('raise') && !off('progression')}
 		{@const p = data.raise}
 		<!-- What Today asks of this habit now, answered here too. -->
-		<div class="notice raise-ask">
-			<span class="notice-text meta">Today suggests raising the targets: they were hit {p.hits} times in a row. Raise them by {p.by}{p.unit === 'percent' ? '%' : p.by === 1 ? ' step' : ' steps'}?{p.changes.length ? ` ${p.changes.join(' · ')}` : ''}</span>
-			<span class="notice-acts">
-				<button type="button" class="quiet" aria-label="Raise the targets of {h.name}" aria-disabled={answering} onclick={() => void answerHere('raise')}>Raise</button>
-				<button type="button" class="quiet" aria-label="Not yet for {h.name}" aria-disabled={answering} onclick={() => void answerHere('notYet')}>Not yet</button>
-			</span>
-		</div>
+		<div class="raise-now-ask"><RaiseAsk name={h.name} said="Today suggests raising the targets: they were hit {p.hits} times in a row. Raise them by {p.by}{p.unit === 'percent' ? '%' : p.by === 1 ? ' step' : ' steps'}?" changes={p.changes} busy={answering} onraise={(slots) => void answerHere('raise', slots)} onno={() => void answerHere('notYet')} /></div>
 	{/if}
 {/snippet}
 {#snippet countsSection()}
@@ -3179,7 +3188,7 @@
 		margin-block: 0;
 	}
 	/* Today's suggestion stands under the line it answers. */
-	.raise-ask {
-		margin-block-start: var(--space-group);
+	.raise-now-ask {
+		margin-block: var(--space-group);
 	}
 </style>

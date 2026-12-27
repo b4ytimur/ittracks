@@ -36,6 +36,8 @@
 /* On the ground (a page notice, a hint, a tour, Today's day band) it stands over the floats' shadows (EL.3). Inside a
    card, on a shelf or in a sheet (a dialog) it sits on that surface, where no float's shadow falls. */
 .notice:not(:is(.card, .shelf, dialog) .notice) { position: relative; z-index: 1; }
+/* On a phone nothing stands between a page's notice and the card below, so it keeps its own space. */
+@media (width < 40rem) { main > .notice { margin-block-end: var(--space-group); } }
 /* In a row the verbs always sit under the words (D3.24). */
 .lines > .notice > .notice-acts { flex-basis: 100%; }
 

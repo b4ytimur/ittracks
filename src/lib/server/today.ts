@@ -37,7 +37,7 @@ import { orderByCue } from '#lib/engine/stack.ts';
 import { topTriggers, type Trigger } from '#lib/engine/triggers.ts';
 import { addDays, weekStart } from '#lib/engine/dates.ts';
 import { limitOn, nextDrop, periodOn, usedIn, withinStreak } from '#lib/engine/limit.ts';
-import { hitsInARow, raise, type Progression } from '#lib/engine/progression.ts';
+import { hitsInARow, raise, type Progression, type RaiseLine } from '#lib/engine/progression.ts';
 import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
 import type { LogButton } from '#lib/log/usual.ts';
 import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
@@ -960,7 +960,7 @@ export interface TodayItem {
 	bundle: { reward: string; strict: boolean } | null;
 	reward: { celebrate: boolean; message: string; jar: { total: number; unit: string; goal: string } | null } | null;
 	/** Targets have been hit this many times in a row; suggest raising them. */
-	progression: { hits: number; by: number; unit: 'percent' | 'steps'; changes: string[] } | null;
+	progression: { hits: number; by: number; unit: 'percent' | 'steps'; changes: RaiseLine[] } | null;
 	/** Started on the log screen and saved, not finished yet. */
 	inProgress: boolean;
 	countsAlready: boolean;
@@ -1396,30 +1396,47 @@ export function raiseFor(h: { id: string; progression: Progression | null; progr
 	return progressionFor(h.progression, marks, h.progressionFrom, variants.map((v) => v.id));
 }
 
-/** What Raise would change, as "Bench press: Reps 8→9, Weight 80→84", one line per Task. */
-export function previewRaise(p: Progression, variantIds: string[]): string[] {
+/**
+ * What Raise would change, a line for each Task ("Bench press: Reps 8→9, Weight 80→84"), so one can be raised alone. A
+ * Task with other targets in another Variant has a line for each, with the Variant's name.
+ */
+export function previewRaise(p: Progression, variantIds: string[]): RaiseLine[] {
 	if (!variantIds.length) return [];
+	const named = db.select({ id: variant.id, name: variant.name }).from(variant).where(inArray(variant.id, variantIds)).orderBy(asc(variant.sortOrder)).all();
+	const variants = named.map((v) => v.id);
 	const slots = db
 		.select()
 		.from(slot)
 		.where(inArray(slot.variantId, variantIds))
 		.orderBy(asc(slot.sortOrder))
 		.all()
-		.filter((s) => s.taskId && s.targets && Object.keys(s.targets).length);
-	const lines: string[] = [];
+		.filter((s) => s.taskId && s.targets && Object.keys(s.targets).length)
+		.sort((a, b) => variants.indexOf(a.variantId) - variants.indexOf(b.variantId));
+	const lines: (RaiseLine & { taskId: string; variantId: string })[] = [];
 	for (const s of slots) {
 		const t = db.select({ name: task.name }).from(task).where(eq(task.id, s.taskId!)).get();
 		const names = new Map(
-			db.select({ id: metric.id, name: metric.name }).from(metric).where(and(eq(metric.taskId, s.taskId!), eq(metric.archived, false))).all().map((m) => [m.id, m.name])
+			db.select({ id: metric.id, name: metric.name }).from(metric).where(and(eq(metric.taskId, s.taskId!), eq(metric.archived, false))).orderBy(asc(metric.sortOrder)).all().map((m) => [m.id, m.name])
 		);
 		const next = raise(s.targets!, p, stepsOf(Object.keys(s.targets!)));
-		const parts = Object.entries(s.targets!)
-			.filter(([k]) => names.has(k))
-			.map(([k, v]) => `${names.get(k)} ${v}→${next[k]}`);
-		const line = `${t?.name ?? 'Task'}: ${parts.join(', ')}`;
-		if (parts.length && !lines.includes(line)) lines.push(line);
+		// In the Task's own order, so the same targets read the same in every Variant.
+		const what = [...names]
+			.filter(([k]) => s.targets![k] !== undefined)
+			.map(([k, name]) => `${name} ${s.targets![k]}→${next[k]}`)
+			.join(', ');
+		if (!what) continue;
+		const same = lines.find((l) => l.taskId === s.taskId && l.what === what);
+		if (same) same.slots.push(s.id);
+		else lines.push({ slots: [s.id], name: t?.name ?? 'Task', what, taskId: s.taskId!, variantId: s.variantId });
 	}
-	return lines.length > 4 ? [...lines.slice(0, 3), `and ${lines.length - 3} more`] : lines;
+	// The lines of one Task together, where its first one stands.
+	const first = (l: (typeof lines)[number]) => lines.findIndex((x) => x.taskId === l.taskId);
+	return lines
+		.toSorted((a, b) => first(a) - first(b))
+		.map((l) => {
+			const others = lines.some((x) => x !== l && x.taskId === l.taskId && x.variantId !== l.variantId);
+			return { slots: l.slots, name: `${l.name}${others ? ` (${named.find((v) => v.id === l.variantId)?.name})` : ''}`, what: l.what };
+		});
 }
 
 /** Prep checklists for build habits due tomorrow. */

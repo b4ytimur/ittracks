@@ -13,6 +13,20 @@ export interface Progression {
 	unit: 'percent' | 'steps';
 }
 
+/** One line of what a raise changes, and the Slots it is about. */
+export interface RaiseLine {
+	slots: string[];
+	/** The Task, "Bench press", with the Variant's name when it has other targets in another one. */
+	name: string;
+	/** "Reps 8→9, Weight 80→84" */
+	what: string;
+}
+/** "Bench press: Reps 8→9, Weight 80→84" */
+export const raiseText = (l: RaiseLine) => `${l.name}: ${l.what}`;
+
+/** The lines in a sentence: all of a few, else the first three and how many more. */
+export const fewLines = (lines: string[]): string[] => (lines.length > 4 ? [...lines.slice(0, 3), `and ${lines.length - 3} more`] : lines);
+
 /** Done at Target or Stretch, in a row from the newest, since `since` (exclusive). */
 export function hitsInARow(marks: Mark[], since: ISODate | null): number {
 	let n = 0;

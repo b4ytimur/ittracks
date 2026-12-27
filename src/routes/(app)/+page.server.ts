@@ -3,7 +3,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { craving, habit, occurrence, slip, slot, variant } from '#lib/server/db/schema.ts';
-import { emptyExtra, loadPrep, loadToday, previewRaise, recount, timeIn, userToday } from '#lib/server/today.ts';
+import { emptyExtra, loadPrep, loadToday, recount, timeIn, userToday } from '#lib/server/today.ts';
 import { DAY_HEADER, sayDay } from '#lib/copy.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
 import { addDays } from '#lib/engine/dates.ts';
@@ -27,7 +27,8 @@ import { ActionError, type Actor } from '#lib/server/core/actor.ts';
 import { routineActor, tapActor } from '#lib/server/core/http.ts';
 import { countedSince, refusal, saidSince } from '#lib/server/core/waited.ts';
 import { undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
-import { notYet, raiseTargets, startEarly, tickPrep, unstartEarly } from '#lib/server/day-plan.ts';
+import { fewLines } from '#lib/engine/progression.ts';
+import { notYet, raiseSome, startEarly, tickPrep, unstartEarly } from '#lib/server/day-plan.ts';
 import { contentOf } from '#lib/server/stale.ts';
 import { revOf } from '#lib/logrev.ts';
 import type { Parts } from '#lib/parts.ts';
@@ -535,19 +536,20 @@ export const actions: Actions = lockActions({
 		tickPrep(actorOf(locals, cookies), h, item, field(f, 'done') === 'true', userToday(locals.account!.id, cookies.get('tz')));
 	},
 	/**
-	 * Accept a progression suggestion, on Today or the habit's page: raise Target and Stretch in every Slot. It answers
-	 * with what was raised ("Bench press: Reps 8→9") and the Undo that puts the targets and the count back (/api/undo).
+	 * Accept a progression suggestion, on Today or the habit's page: raise Target and Stretch in every Slot, or only in
+	 * the ones sent (`slot`, a raise for one Task). It answers with what was raised ("Bench press: Reps 8→9"), how many
+	 * Tasks stay as they are (`left`) and the Undo that puts the targets and the count back (/api/undo).
 	 */
 	raise: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
 		const accountId = locals.account!.id;
 		const h = ownedHabit(accountId, field(f, 'habit'));
 		if (!h) error(404);
-		if (!h.progression) return fail(400, { error: `The targets of ${h.name} aren’t raised: it has no Raise targets line any more.` });
-		const variants = db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, h.id), eq(variant.archived, false))).all();
-		const lines = previewRaise(h.progression, variants.map((v) => v.id));
-		const { undo } = withSnapshot(accountId, h.id, () => raiseTargets(actorOf(locals, cookies), h, userToday(accountId, cookies.get('tz'))));
-		return { raised: { habit: h.id, name: h.name, lines }, undo };
+		const only = f.getAll('slot').map(String);
+		return answer(() => {
+			const { result, undo } = withSnapshot(accountId, h.id, () => raiseSome(actorOf(locals, cookies), h, userToday(accountId, cookies.get('tz')), only.length ? only : null));
+			return { raised: { habit: h.id, name: h.name, lines: fewLines(result.lines), left: result.left }, undo };
+		});
 	},
 	/** Not yet: the targets stay, and the count starts again from today. It answers with the Undo that brings the suggestion back. */
 	notYet: async ({ request, locals, cookies }) => {

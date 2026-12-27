@@ -6,6 +6,8 @@ describe('answering a raise', () => {
 	it('says what each target became, or that it was raised when there is nothing to list', () => {
 		expect(raiseSaid('raise', 'Strong', { lines: ['Push-ups: Reps 10→12', 'Plank: Time 60→66'] })).toBe('Raised the targets of Strong: Push-ups: Reps 10→12; Plank: Time 60→66.');
 		expect(raiseSaid('raise', 'Strong')).toBe('Raised the targets of Strong.');
+		expect(raiseSaid('raise', 'Strong', { lines: ['Push-ups: Reps 10→12'], left: 1 })).toBe('Raised the targets of Strong: Push-ups: Reps 10→12. The other stays as it is.');
+		expect(raiseSaid('raise', 'Strong', { lines: ['Push-ups: Reps 10→12'], left: 2 })).toBe('Raised the targets of Strong: Push-ups: Reps 10→12. The other 2 stay as they are.');
 	});
 	it('says Not yet keeps them, and when it asks again', () => {
 		expect(raiseSaid('notYet', 'Strong', { after: 6 })).toBe('Kept the targets of Strong. It asks again after 6 more times in a row at Target or better.');

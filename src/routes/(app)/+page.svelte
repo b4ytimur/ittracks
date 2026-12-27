@@ -37,6 +37,7 @@
 	import { pick } from '#lib/examples.ts';
 	import { EMPTY_TODAY_LINES } from '#lib/hints/start.ts';
 	import { answerRaise, type RaiseAnswer } from '#lib/log/raise.ts';
+	import RaiseAsk from '#lib/log/RaiseAsk.svelte';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import EarlyAsk from '#lib/log/EarlyAsk.svelte';
 	import SavedNote from '#lib/log/SavedNote.svelte';
@@ -629,11 +630,11 @@
 
 	/** Raise or Not yet, from a row: at once, said in the band with Undo; the line goes, so focus waits on the row's name. */
 	const answering = new SvelteSet<string>();
-	async function answer(a: RaiseAnswer, item: { habitId: string; name: string }) {
+	async function answer(a: RaiseAnswer, item: { habitId: string; name: string }, slots: string[] | null = null) {
 		if (answering.has(item.habitId)) return;
 		answering.add(item.habitId);
 		aboutSheet?.close();
-		await answerRaise(a, { id: item.habitId, name: item.name }, refreshAll);
+		await answerRaise(a, { id: item.habitId, name: item.name }, refreshAll, slots);
 		answering.delete(item.habitId);
 		void keepFocus(nameOf(item.habitId));
 	}
@@ -1766,19 +1767,12 @@
 	{#if item.progression && st === 'due' && (phone.current ? featureOn('progression') && !view.hide.includes('progression') : listed(item.habitId, 'progression'))}
 		{@const p = item.progression}
 		{@const off = view.hide.includes('progression')}
-		<div class="notice" class:line-off={off}>
-			<span class="notice-text meta"
-				>You've hit your targets {p.hits} times in a row. Raise them by {p.by}{p.unit === 'percent' ? '%' : p.by === 1 ? ' step' : ' steps'}? {p.changes.join(' · ')}</span
-			>
-			<span class="notice-acts">
-				<!-- A row opened with › answers it too while this view hides the line. -->
-				{#if !off || open}
-					<button type="button" class="quiet" aria-label="Raise the targets of {item.name}" aria-disabled={answering.has(item.habitId)} onclick={() => answer('raise', item)}>Raise</button>
-					<button type="button" class="quiet" aria-label="Not yet for {item.name}" aria-disabled={answering.has(item.habitId)} onclick={() => answer('notYet', item)}>Not yet</button>
-				{/if}
+		<!-- A row opened with › answers it too while this view hides the line. -->
+		<RaiseAsk name={item.name} said="You've hit your targets {p.hits} times in a row. Raise them by {p.by}{p.unit === 'percent' ? '%' : p.by === 1 ? ' step' : ' steps'}?" changes={p.changes} {off} answers={!off || open} busy={answering.has(item.habitId)} onraise={(slots) => answer('raise', item, slots)} onno={() => answer('notYet', item)}>
+			{#snippet more()}
 				{#if open && !phone.current}<button type="button" class="quiet" aria-label="{off ? 'Show' : 'Hide'} {LINE_SAID.progression} in this view" onclick={() => flipLine('progression')}>{off ? 'Show' : 'Hide'}</button>{/if}
-			</span>
-		</div>
+			{/snippet}
+		</RaiseAsk>
 	{/if}
 {/snippet}
 
@@ -2454,13 +2448,10 @@
 			flex: 1;
 		}
 	}
-	/* A kind of line this view hides, in an open row: struck. On the card the words are muted too; in the inset (sunken,
-	   where nothing muted sits) they stay ink. */
-	.line-off > span:not(.notice-acts) {
+	/* A kind of line this view hides, in an open row: struck. In the inset (sunken, where nothing muted sits) the words stay
+	   ink; on the card a notice's are muted too (RaiseAsk). */
+	.line-off > span {
 		text-decoration: line-through;
-	}
-	.notice.line-off > span:not(.notice-acts) {
-		color: var(--ink-muted);
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.today-line .chev {

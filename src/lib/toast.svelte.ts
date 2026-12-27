@@ -237,16 +237,17 @@ export const viewStep = (body: Record<string, unknown>): Step => ({ api: '/api/v
 export const undoSteps = (...undos: Replayable[]) => replayUndo(undos.flatMap((u) => u.replay));
 
 /** Post a form action from code, as SvelteKit's enhance would. */
-export async function postAction(action: string, fields: Record<string, string>) {
+export async function postAction(action: string, fields: Record<string, string> | [string, string][]) {
 	const body = new FormData();
-	for (const [k, v] of Object.entries(fields)) body.set(k, v);
+	// As pairs, a name can come several times (several boxes ticked).
+	for (const [k, v] of Array.isArray(fields) ? fields : Object.entries(fields)) body.append(k, v);
 	return ask(action, { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } });
 }
 
 /** Post a form action from code and say whether it worked, with what it returned. Offline counts as not. */
 export async function runAction<T = Record<string, unknown>>(
 	action: string,
-	fields: Record<string, string>
+	fields: Record<string, string> | [string, string][]
 ): Promise<{ ok: boolean; data?: T; error?: string }> {
 	try {
 		const r = await postAction(action, fields);

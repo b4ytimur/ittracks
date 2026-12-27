@@ -5,11 +5,11 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, max, ne, sql } from 'drizzle-orm';
 import { db } from './db';
 import { entry, habit, metric, occurrence, prepTick, slot, task, taskPart, taskTag, variant, type SlotGoals } from './db/schema';
-import { candidates, createOccurrence, emptyExtra, ensurePicks, pickForVariant } from './today';
+import { candidates, createOccurrence, emptyExtra, ensurePicks, pickForVariant, previewRaise } from './today';
 import { getGroups } from './settings';
 import { kidsOn } from './rollup';
 import { keepGoals, stepsOf } from './progress';
-import { raise, type Progression } from '#lib/engine/progression.ts';
+import { raise, raiseText, type Progression } from '#lib/engine/progression.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { pickNext, seededTie, type FillRule } from '#lib/engine/fill.ts';
 import { ActionError, type Actor } from './core/actor';
@@ -246,8 +246,26 @@ export function swapLibrary(accountId: string, occ: { id: string; date: string }
 /** A Task with parts inside: its places come from the server, so a swap to it shows only once it is saved there. */
 export const hasParts = (taskId: string) => !!db.select({ id: taskPart.id }).from(taskPart).where(and(eq(taskPart.taskId, taskId), eq(taskPart.archived, false))).get();
 
-/** Raise: Target and Stretch go up in every Slot by the habit's progression; logs before keep what they aimed for. */
-export function raiseTargets(actor: Actor, h: { id: string; progression: Progression | null }, today: string) {
+/**
+ * Raise the targets, all of them or only some Slots' (`only`: a raise for Bench alone), and say what was raised and how
+ * many Tasks stay as they are. The count toward the next suggestion starts again for the habit either way.
+ */
+export function raiseSome(actor: Actor, h: { id: string; name: string; progression: Progression | null }, today: string, only: readonly string[] | null = null): { lines: string[]; left: number } {
+	if (!h.progression) throw new ActionError('invalid', `The targets of ${h.name} aren’t raised: it has no Raise targets line any more.`);
+	const variants = db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, h.id), eq(variant.archived, false))).all();
+	const all = previewRaise(h.progression, variants.map((v) => v.id));
+	const now = only ? all.filter((l) => l.slots.some((s) => only.includes(s))) : all;
+	// One of them went or lost its target since the list was read: nothing is raised by half.
+	if (only && (!now.length || only.some((s) => !all.some((l) => l.slots.includes(s))))) throw new ActionError('conflict', `The targets of ${h.name} aren’t raised: its Tasks changed since. Look at the list again.`);
+	raiseTargets(actor, h, today, now.length < all.length ? now.flatMap((l) => l.slots) : null);
+	return { lines: now.map(raiseText), left: all.length - now.length };
+}
+
+/**
+ * Raise: Target and Stretch go up in every Slot (or only in those given) by the habit's progression; logs before keep
+ * what they aimed for.
+ */
+export function raiseTargets(actor: Actor, h: { id: string; progression: Progression | null }, today: string, only: readonly string[] | null = null) {
 	const p = h.progression;
 	if (!p) throw new ActionError('invalid', 'That habit has no progression.');
 	db.transaction((tx) => {
@@ -255,6 +273,7 @@ export function raiseTargets(actor: Actor, h: { id: string; progression: Progres
 		keepGoals(tx, variants.map((v) => v.id));
 		for (const v of variants)
 			for (const s of tx.select().from(slot).where(eq(slot.variantId, v.id)).all()) {
+				if (only && !only.includes(s.id)) continue;
 				// By steps, each target rises by its own field's step: 2.5 kg, 1 rep.
 				const steps = stepsOf([...Object.keys(s.targets ?? {}), ...Object.keys(s.stretchTargets ?? {})], tx);
 				tx.update(slot)
