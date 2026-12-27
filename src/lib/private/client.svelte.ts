@@ -1,7 +1,7 @@
 // Private habits in the browser: the passcode asked over the page (PrivateLock, from TitleLine), sent to /private's actions, and
 // hidden again after ten minutes with nothing done (the app's layout). The server holds what is shown, so this only asks
 // and reloads; see src/lib/server/private-lock.ts.
-import { getContext, setContext } from 'svelte';
+import { getContext, setContext, untrack } from 'svelte';
 import type { Way } from '#lib/ui/MenuButton.svelte';
 import { browser } from '$app/env';
 import { deserialize } from '$app/forms';
@@ -29,6 +29,16 @@ const KEY = Symbol('privacy');
 /** The app's layout hands every page what it says of private habits; a page drawn on its own (a test) has none. */
 export const setPrivacy = (read: () => PagePrivacy) => setContext(KEY, read);
 export const readPrivacy = () => getContext(KEY) as (() => PagePrivacy) | undefined;
+/** Runs once private habits show on the page that is open: its data has just loaded again, now with them. Hiding loads the page afresh. */
+export function whenShown(run: () => void) {
+	const privacy = readPrivacy();
+	let shown = untrack(() => privacy?.().shown);
+	$effect(() => {
+		const now = privacy?.().shown;
+		if (now && !shown) untrack(run);
+		shown = now;
+	});
+}
 
 /** The passcode asked over the page shown (PrivateLock): open from a hidden row's name or ⋯, a page's ⋯, or the band after
  * they hid (askPasscode). */

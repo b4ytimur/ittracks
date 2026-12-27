@@ -18,6 +18,7 @@
 		habits,
 		show: saved,
 		habit: savedHabit,
+		withheld,
 		chosen = null,
 		href,
 		todayCount = null,
@@ -33,6 +34,8 @@
 		habits: { id: string; name: string }[];
 		show: Show;
 		habit: string | null;
+		/** While private habits are hidden: a mark of the one it is kept to, which an Undo sends back (server/shown-views.ts). */
+		withheld?: string;
 		/** The day the page is on (the Day page's), ringed. */
 		chosen?: string | null;
 		/** Where pressing a day goes; null leaves it a picture. */
@@ -137,10 +140,10 @@
 		['year', 'Last 12 months', 'the last 12 months']
 	];
 	// The server changes only the field sent, so an Undo puts back its own and keeps the other as a later choice left it.
-	type Field = { show: Show } | { habit: string | null };
+	type Field = { show: Show } | { habit: string | null; withheld?: string };
 	const patch = (days: Field) => ({ op: 'patch', today: { days } });
 	async function choose(s: Show | null, h?: string | null) {
-		const before = { show, lens };
+		const before = { show, lens, withheld };
 		if (s) {
 			show = s;
 			if (s === 'seven') at = chosen ?? today;
@@ -151,7 +154,7 @@
 		// The page loads what was saved, so a block it draws again (the strip, the other column) starts from it.
 		void refreshAll();
 		if (s) showToast(`The days now show ${SHOWS.find(([k]) => k === s)?.[2]}.`, () => put({ show: before.show }));
-		else showToast(lensName ? `The days now count ${lensName} only.` : 'The days now count every habit.', () => put({ habit: before.lens }));
+		else showToast(lensName ? `The days now count ${lensName} only.` : 'The days now count every habit.', () => put({ habit: before.lens, withheld: before.withheld }));
 	}
 	/** An Undo: its one field back (the band then loads the page again). False when it was not kept, and the band says so. */
 	async function put(days: Field) {

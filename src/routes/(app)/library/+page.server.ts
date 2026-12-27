@@ -8,10 +8,10 @@ import { duplicateTask, listTagNames, listTasks, renameTask, setTaskArchived, ta
 import { trash } from '#lib/server/trash.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import { collectionTasks, listCollections } from '#lib/server/repo/collections.ts';
-import { getViews } from '#lib/server/settings.ts';
 import { initialState } from '#lib/views.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { lockable, lockActions } from '#lib/server/withhold.ts';
+import { shownViews } from '#lib/server/shown-views.ts';
 
 export const load: PageServerLoad = lockable(({ locals, url, cookies }) => {
 	const accountId = locals.account!.id;
@@ -19,7 +19,7 @@ export const load: PageServerLoad = lockable(({ locals, url, cookies }) => {
 	const tasks = listTasks(accountId, { archived: true, deleted: true });
 	const usage = taskUsage(accountId);
 	const collections = listCollections(accountId);
-	const views = getViews(accountId);
+	const views = shownViews(locals);
 	// The old ?archived link still works: it turns the archived on, as the sentence's "and the archived" does.
 	const initial = initialState(views, 'library');
 	if (url.searchParams.has('archived')) initial.archived = true;

@@ -22,6 +22,7 @@
 	import { units } from '#lib/units-here.ts';
 	import { groups as tagGroups } from '#lib/groupings-here.ts';
 	import { STARTERS, fromTemplate, groupBy, keepsEmptyAreas, sameState, type ViewState } from '#lib/views.ts';
+	import { whenShown } from '#lib/private/client.svelte.ts';
 	import { tick } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { exList } from '#lib/turn.svelte.ts';
@@ -45,14 +46,18 @@
 
 	// Search, filters and sort are a view: remembered between visits and savable by name.
 	let views = $state(untrack(() => data.views));
-	let view = $state(
-		untrack(() => {
-			const v = data.initial;
-			const c = page.url.searchParams.get('collection');
-			return c ? { ...v, collection: c } : v;
-		})
-	);
+	const opening = () => {
+		const v = data.initial;
+		const c = page.url.searchParams.get('collection');
+		return c ? { ...v, collection: c } : v;
+	};
+	let view = $state(untrack(opening));
 	let sentenceBar = $state<ReturnType<typeof ViewSentence>>();
+	whenShown(() => {
+		if (sentenceBar) return sentenceBar.shownAgain(data.views);
+		views = data.views;
+		view = opening();
+	});
 	/** The one Area the list is kept to, when it is kept to one: a new Task starts in it, and a smart Collection can keep to it. */
 	const oneArea = $derived(view.areas.length === 1 && view.areas[0] !== '' ? view.areas[0] : null);
 	/** A Collection by name, as the side column says it: one inside another reads "Parent › Child". */

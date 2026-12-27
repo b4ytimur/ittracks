@@ -31,6 +31,7 @@
 	import { inSentence } from '#lib/echo.ts';
 	import { goneAt } from '#lib/undelete.ts';
 	import { fromTemplate, groupBy, keepsEmptyAreas, manualOrder, passes, sameState, type HabitLineKey, type ViewState } from '#lib/views.ts';
+	import { whenShown } from '#lib/private/client.svelte.ts';
 
 	let { data } = $props();
 
@@ -60,6 +61,11 @@
 		if (await sentenceBar?.switchTo(id)) viewDismissed = true;
 	}
 	let view = $state(untrack(() => data.initial));
+	whenShown(() => {
+		if (sentenceBar) return sentenceBar.shownAgain(data.views);
+		views = data.views;
+		view = data.initial;
+	});
 	/**
 	 * A change to the view from the side column: said in the band with Undo and Keep as new view, as the sentence's words
 	 * are. Pressing what is on already changes nothing, so the band says nothing.

@@ -30,6 +30,8 @@ import {
 	emptyState,
 	identityNames,
 	identityIdIn,
+	pageState,
+	wholeAgain,
 	type LineKey,
 	type ViewSettings,
 	type ViewState
@@ -589,5 +591,17 @@ describe('a view on a phone (onPhone)', () => {
 		expect(read.saved[0].state.phone).toEqual({ group: 'area', num: 'week' });
 		expect(readViews({ ...raw, today: { ...raw.today, phone: { group: 'none', num: false } } }).defaults.today.phone).toBeUndefined();
 		expect(readViews(JSON.parse(JSON.stringify(read)))).toEqual(read);
+	});
+});
+
+describe('a page\'s Default once private habits show', () => {
+	const stored = viewState.parse({ habit: 'quit', identity: 'I am free', areas: ['circle'], sort: 'oldest' });
+	it('is kept to what it was again, beside what was changed meanwhile', () => {
+		const hidden = pageState.parse({ sort: 'newest', collection: 'legs', withheld: 'hquit' });
+		expect(wholeAgain(hidden, stored)).toEqual({ ...stored, sort: 'newest', collection: 'legs' });
+		expect(wholeAgain({ ...hidden, habit: 'jog' }, { ...stored, habit: 'jog' }).habit).toBe('jog');
+	});
+	it('is so too after Reset view, which starts afresh without the mark', () => {
+		expect(wholeAgain(pageState.parse({}), stored)).toEqual({ ...stored, sort: '' });
 	});
 });

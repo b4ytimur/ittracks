@@ -23,7 +23,7 @@ import { usedRanges } from '#lib/server/repo/ranges.ts';
 import { addTag, moveTag, removeTag, renameTag } from '#lib/server/repo/tags.ts';
 import { addPause, changePause, pausesOf, removePause } from '#lib/server/pauses.ts';
 import { listVacations } from '#lib/server/repo/vacations.ts';
-import { getGroupings, getKinds, getNewLines, getPacks, getSettings, getViews, iconTap, setPins, waitingPins } from '#lib/server/settings.ts';
+import { getGroupings, getKinds, getNewLines, getPacks, getSettings, iconTap, setPins, waitingPins } from '#lib/server/settings.ts';
 import { getStats, seedFields } from '#lib/server/stats.ts';
 import { suggestions } from '#lib/stats/seed.ts';
 import { userToday } from '#lib/server/today.ts';
@@ -38,6 +38,7 @@ import { byName } from '#lib/server/db/order.ts';
 import { scriptPath } from '#lib/server/mcp-bundle.ts';
 import { homedir } from 'node:os';
 import { keepWithheld, lockable, lockActions, seenOf, showWay } from '#lib/server/withhold.ts';
+import { shownViews } from '#lib/server/shown-views.ts';
 
 /** The number fields each habit can take a value for, so the link builder can offer them. */
 function numberFields(habitIds: string[]): Record<string, string[]> {
@@ -120,7 +121,7 @@ export const load: PageServerLoad = lockable(async ({ locals, cookies, url }) =>
 	const accountId = locals.account!.id;
 	const all = getSettings(accountId);
 	const { dayStart, ranges, pastDays, nudgeYesterday, dayNote, guidedSetup, hints } = all;
-	const views = getViews(accountId);
+	const views = shownViews(locals);
 	const s = getStats(accountId);
 	const { seen } = seenOf(locals);
 	const habits = listHabits(accountId).map((h) => ({ id: h.id, name: h.name, direction: h.direction, range: h.cue?.range ?? null, quick: quickLogs(h), private: h.private, ...(h.direction === 'break' ? { iconTap: iconTap(all, h.id) } : {}) }));
