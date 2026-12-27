@@ -39,6 +39,8 @@ export interface Settings {
 	views?: ViewSettings;
 	/** Habits offered as home screen shortcuts, in order. */
 	pinned: string[];
+	/** Habits to break whose shortcut counts a resisted craving; the others' log a slip. By id. */
+	iconTaps?: Record<string, 'resisted'>;
 	/** Task types: the ones the packs brought and the ones you saved. */
 	taskTypes: TaskType[];
 	/** Hints that were there once and are done with (src/lib/hints.ts). */
@@ -233,6 +235,14 @@ export function pinsNow(accountId: string): { menu: string[]; over: string[]; wa
 		return h && (h.archived || h.deleteAfter !== null) ? [{ id, deleted: h.deleteAfter !== null }] : [];
 	});
 	return { menu: shown.slice(0, MAX_PINS), over: shown.slice(MAX_PINS), waiting };
+}
+
+/** What a tap on a habit to break logs in the app icon's menu. Kept while it is out of the menu, too. */
+export type IconTap = 'slip' | 'resisted';
+export const iconTap = (s: Pick<Settings, 'iconTaps'>, habitId: string): IconTap => s.iconTaps?.[habitId] ?? 'slip';
+export function setIconTap(accountId: string, habitId: string, tap: IconTap) {
+	const { [habitId]: _, ...rest } = getSettings(accountId).iconTaps ?? {};
+	saveSettings(accountId, { iconTaps: tap === 'slip' ? rest : { ...rest, [habitId]: tap } });
 }
 
 /** Whether the account's habit can be pinned anew from the app: one its quick link logs (`quickLogs`), so not a group. */

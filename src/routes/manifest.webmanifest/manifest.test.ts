@@ -4,10 +4,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { habit, slip } from '#lib/server/db/schema.ts';
+import { craving, habit, slip } from '#lib/server/db/schema.ts';
 import { createAccount } from '#lib/server/auth.ts';
 import { saveHabit } from '#lib/server/repo/habits.ts';
-import { setPinned } from '#lib/server/settings.ts';
+import { setIconTap, setPinned } from '#lib/server/settings.ts';
 import { habitForm } from '#lib/forms.ts';
 import { GET } from './+server';
 import { load } from '../(app)/q/[habit]/+page.server';
@@ -49,7 +49,7 @@ const follow = (url: string, habit: string) => {
 		expect(thrown).toMatchObject({ status: 303, location: '/' });
 	}
 	const raw = Object.values(jar)[0];
-	return raw ? (JSON.parse(raw) as { kind: string; text: string; slip?: string }) : null;
+	return raw ? (JSON.parse(raw) as { kind: string; text: string; slip?: string; craving?: string }) : null;
 };
 
 describe('the app icon menu', () => {
@@ -67,6 +67,20 @@ describe('the app icon menu', () => {
 		expect(said?.text).toContain('Snacks: slip logged');
 	});
 
+	it('counts a resisted craving instead when it is set to, with what Undo needs', async () => {
+		setIconTap(me, snacks, 'resisted');
+		const s = (await shortcuts()).find((x) => x.url.startsWith(`/q/${snacks}`))!;
+		expect(s).toMatchObject({ name: 'Resisted: Snacks', url: `/q/${snacks}?craving=1` });
+		const before = db.select().from(slip).where(eq(slip.habitId, snacks)).all().length;
+		const said = follow(s.url, snacks);
+		const resisted = db.select().from(craving).where(eq(craving.habitId, snacks)).all();
+		expect(resisted).toHaveLength(1);
+		expect(said).toMatchObject({ kind: 'did', text: 'Snacks: craving resisted', craving: resisted[0].id });
+		expect(db.select().from(slip).where(eq(slip.habitId, snacks)).all()).toHaveLength(before);
+		setIconTap(me, snacks, 'slip');
+		expect((await shortcuts()).map((x) => x.name)).toContain('Log a slip: Snacks');
+	});
+
 	it('leaves out a pinned habit that is archived or deleted, so the next takes its place', async () => {
 		const v = crypto.randomUUID();
 		const walk = saveHabit(me, null, habitForm.parse({ name: 'Walk', direction: 'build', startDate: start, variants: [{ id: v, name: 'A', slots: [] }], schedule: { kind: 'interval', every: 1, start, variantId: v } }), start)!;
@@ -75,6 +89,6 @@ describe('the app icon menu', () => {
 		db.update(habit).set({ deleteAfter: new Date(Date.now() + 60_000) }).where(eq(habit.id, walk)).run();
 		expect((await shortcuts()).map((s) => s.name)).not.toContain('Log Walk');
 		db.update(habit).set({ deleteAfter: null, archived: true }).where(eq(habit.id, reading)).run();
-		expect((await shortcuts()).map((s) => s.name)).toEqual(['Today', 'Log a slip: Snacks']);
+		expect((await shortcuts()).map((s) => s.name)).toEqual(['Log a slip: Snacks', 'Today']);
 	});
 });

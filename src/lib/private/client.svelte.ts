@@ -6,7 +6,7 @@ import type { Way } from '#lib/ui/MenuButton.svelte';
 import { browser } from '$app/env';
 import { deserialize } from '$app/forms';
 import { invalidateAll } from '$app/navigation';
-import { announce, hushBand, privateNow, showToast } from '#lib/toast.svelte.ts';
+import { announce, claimBand, hushBand, privateNow, showToast } from '#lib/toast.svelte.ts';
 import { forgetNames } from '#lib/trail.svelte.ts';
 import { rowOf } from '#lib/ui/focus.ts';
 
@@ -190,11 +190,15 @@ export function watchIdle(): () => void {
 	};
 }
 
+/** Whether bandFollows has run on this page yet. */
+let following = false;
 /** Keep the band in step with what is private and shown now: hushed while shown, cleared of it once hidden (a reload, another
  * tab), and of what it said while other habits were private. The names of the steps ‹ goes back to go then too. */
 export function bandFollows({ shown, set }: Pick<PagePrivacy, 'shown' | 'set'>) {
 	if (!shown && privateNow.set !== undefined && set !== privateNow.set) forgetNames();
 	privateNow.shown = shown;
 	privateNow.set = set;
+	if (!following) claimBand();
+	following = true;
 	hushBand();
 }

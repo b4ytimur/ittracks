@@ -129,6 +129,7 @@ export const SETTINGS = {
 	scheme: 'whole',
 	ranges: 'whole',
 	pinned: 'whole',
+	iconTaps: 'keys',
 	packs: 'whole',
 	hints: 'whole',
 	areasSeeded: 'whole',

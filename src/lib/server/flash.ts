@@ -11,7 +11,9 @@ const flash = z.object({
 	/** Its Undo also takes out what it logged. */
 	clear: z.boolean().optional(),
 	/** A slip it logged on a habit to break: its Undo takes that slip out. */
-	slip: z.string().max(64).optional()
+	slip: z.string().max(64).optional(),
+	/** A resisted craving it counted: its Undo takes that out. */
+	craving: z.string().max(64).optional()
 });
 export type Flash = z.infer<typeof flash>;
 

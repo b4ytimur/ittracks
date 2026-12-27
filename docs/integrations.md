@@ -65,10 +65,11 @@ Anyone with a link that has a key in it can log with it. Keep such links private
 2. To be asked for the amount each time, add **Ask for Input** (Number) first, and put its answer in place of the value in the link.
 3. Add **Show Result** or **Speak Text** with the contents, and turn on **Answer in plain text** on the settings page.
 4. Name it like you would say it ("Log water") to use it with Siri. For an NFC tag: Automation → NFC → run this shortcut.
+5. For a button on the home screen, open the shortcut's menu and pick **Add to Home Screen**. A tap on it logs without opening ittracks: with `&craving=1`, it counts a craving you resisted.
 
 ### Android, QR codes and home screen
 
-An app such as HTTP Shortcuts or Tasker can call the link from a home screen button or an NFC tag. An NFC tag or QR code that just holds the link opens it in the browser, which logs and shows the result. Habits with **Add to home screen shortcuts** ticked appear when you long-press the app icon.
+An app such as HTTP Shortcuts or Tasker can call the link from a home screen button or an NFC tag. An NFC tag or QR code that just holds the link opens it in the browser, which logs and shows the result. Habits [in the app icon's menu](settings.md#app-icon-shortcuts) appear when you long-press the app icon.
 
 ## AI assistants (MCP)
 

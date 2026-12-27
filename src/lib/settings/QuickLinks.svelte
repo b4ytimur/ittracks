@@ -77,6 +77,7 @@
 			<li>To be asked for the amount each time, add <em>Ask for Input</em> (Number) first, and put its answer in place of the value in the link.</li>
 			<li>Add <em>Show Result</em> or <em>Speak Text</em> with the contents, and turn on “Answer in plain text” above.</li>
 			<li>Name it like you would say it (“{ex('linkName')}”) to use it with Siri. For a tag: Automation → NFC → run this shortcut.</li>
+			<li>For a button on the home screen, open the shortcut's menu and pick <em>Add to Home Screen</em>. A tap on it logs without opening ittracks.</li>
 		</ol>
 	</details>
 	<details class="disclosure">

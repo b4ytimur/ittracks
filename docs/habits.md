@@ -112,7 +112,7 @@ Also on the page:
 - **Notes**: Markdown. See [Notes and journal](notes-and-journal.md).
 - **+ Today’s button**: what the button on Today does for this habit, for habits with Tasks. See [Today's button](#todays-button).
 - **+ Private**: **Keep it private** keeps the habit, its logs and notes (and, for a group or routine, the habits inside it) from apps and AI assistants whose key has no private access. See [Private habits](integrations.md#private-habits). With a passcode it is hidden in the app too, from the moment you tick it, so its page then asks for the passcode: see [Hide private habits on screen](#hide-private-habits-on-screen).
-- **In the app icon's menu**: the habit appears when you long-press the app icon. Tapping it opens its quick log for today; for a habit to break it logs one slip, with Undo on Today. The menu holds four.
+- **In the app icon's menu**: the habit appears when you long-press the app icon. Tapping it opens its quick log for today; for a habit to break it logs **a slip** or counts **a resisted craving**, whichever you pick under the box, with Undo on Today. The menu holds four. See [App icon shortcuts](settings.md#app-icon-shortcuts).
 - The habit's **quick-log link**: `?go=1` logs "same as last time"; for a habit to break, `?value=1` logs a slip and `?craving=1` a craving you resisted. See [Integrations](integrations.md#quick-log-links).
 
 Features you never use can be hidden app-wide in **Settings → Features**. See [Views](views-and-edit-mode.md#switch-features-off).

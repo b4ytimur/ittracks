@@ -66,10 +66,13 @@ describe('Settings › App icon shortcuts', () => {
 		expect(b).toContain('Add a habit first');
 		expect(b).toContain('A group can’t');
 	});
-	it('says a habit to break logs a slip from the menu', () => {
-		const b = html(Shortcuts, { pinned: ['s1'], habits: [{ id: 's1', name: 'Snacks', direction: 'break' }, ...habits] });
-		expect(b).toContain('>Snacks<');
+	it('says what a tap on a habit to break logs, and its ⋯ offers the other', () => {
+		const b = html(Shortcuts, { pinned: ['s1'], habits: [{ id: 's1', name: 'Snacks', iconTap: 'slip' }] });
 		expect(b).toContain('A tap logs a slip.');
+		expect(b).toContain('Count a resisted craving instead');
+		const c = html(Shortcuts, { pinned: ['s1'], habits: [{ id: 's1', name: 'Snacks', iconTap: 'resisted' }] });
+		expect(c).toContain('A tap counts a resisted craving.');
+		expect(c).toContain('Log a slip instead');
 	});
 });
 

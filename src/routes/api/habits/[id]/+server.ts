@@ -5,7 +5,7 @@ import { db } from '#lib/server/db/index.ts';
 import { habit } from '#lib/server/db/schema.ts';
 import { habitPatch, patchHabit } from '#lib/server/habit-patch.ts';
 import { ownedHabit } from '#lib/server/owned.ts';
-import { pinnable, setPinned } from '#lib/server/settings.ts';
+import { pinnable, setIconTap, setPinned } from '#lib/server/settings.ts';
 import { userToday } from '#lib/server/today.ts';
 import type { RequestHandler } from './$types';
 import { gateApi, lockedJson } from '#lib/server/withhold.ts';
@@ -23,6 +23,11 @@ export const PATCH: RequestHandler = async ({ request, locals, params, cookies }
 		const { was, dropped } = setPinned(locals.account.id, params.id, p.data.pinned);
 		const name = dropped ? (db.select({ name: habit.name }).from(habit).where(eq(habit.id, dropped)).get()?.name ?? null) : null;
 		return lockedJson(locals, { ok: true, was, dropped: dropped && name ? { id: dropped, name } : null });
+	}
+	if (p.data.iconTap) {
+		if (ownedHabit(locals.account.id, params.id)?.direction !== 'break') return lockedJson(locals, { error: 'Only a habit to break has slips and cravings to log.' }, { status: 400 });
+		setIconTap(locals.account.id, params.id, p.data.iconTap);
+		return lockedJson(locals, { ok: true });
 	}
 	const r = patchHabit(locals.account.id, params.id, p.data, userToday(locals.account.id, cookies.get('tz')));
 	if ('error' in r) return lockedJson(locals, { error: r.error }, { status: r.status });
