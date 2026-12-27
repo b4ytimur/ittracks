@@ -24,6 +24,7 @@ import { usedRanges } from '#lib/server/repo/ranges.ts';
 import { addTag, moveTag, removeTag, renameTag } from '#lib/server/repo/tags.ts';
 import { addPause, changePause, pausesOf, removePause } from '#lib/server/pauses.ts';
 import { listVacations } from '#lib/server/repo/vacations.ts';
+import { forgetTell, keepTell, tellSetting } from '#lib/server/tell/key.ts';
 import { getGroupings, getKinds, getNewLines, getPacks, getSettings, iconTap, setPins, waitingPins } from '#lib/server/settings.ts';
 import { getStats, seedFields } from '#lib/server/stats.ts';
 import { suggestions } from '#lib/stats/seed.ts';
@@ -168,6 +169,8 @@ export const load: PageServerLoad = lockable(async ({ locals, cookies, url }) =>
 		habitFields: numberFields(habits.map((h) => h.id)),
 		keys: listKeys(accountId).map((k) => (forHidden(k.habitIds) ? { ...k, name: 'A key for private habits', habitIds: [] } : k)),
 		scopes: SCOPES,
+		/** "Say anything": its model and the end of its key; null while it is off. */
+		tell: tellSetting(accountId),
 		backup: {
 			plan: getPlan(),
 			state: getBackupState(),
@@ -416,6 +419,23 @@ export const actions: Actions = lockActions({
 		const id = String((await request.formData()).get('id') ?? '');
 		if (!revokeKey(locals.account!.id, id)) return fail(404, { error: 'That key is already gone.' });
 		return { revoked: true };
+	},
+	/** Turns "Say anything" on with a `key`, or gives the one it has another `model`. */
+	tell: async ({ request, locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		const f = await request.formData();
+		const key = f.get('key');
+		try {
+			await keepTell(locals.account.id, { key: key === null ? undefined : String(key).trim(), model: String(f.get('model') ?? '') });
+		} catch (e) {
+			if (e instanceof ActionError) return fail(e.status, { error: e.message });
+			throw e;
+		}
+	},
+	/** Takes its key out, which turns it off. */
+	tellOff: async ({ locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		forgetTell(locals.account.id);
 	},
 	/** Logs out another device, by its `id`, or every other one. */
 	logOutElsewhere: async ({ request, locals, cookies }) => {

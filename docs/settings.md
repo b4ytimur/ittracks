@@ -95,6 +95,18 @@ To put a copy back on a server, stop the app, delete `ittracks.db-wal` and `ittr
 
 These settings belong to the server, not to your data: they are not in an export, and restoring an export doesn't change them.
 
+## Say anything
+
+**Other apps → Say anything** turns on the box in the panel of a phone's **+** where you say in your own words what you did, what you want to know or what should change ([On a phone](phone.md#say-anything)). Claude, which Anthropic runs, reads what you say, so it needs a key of yours:
+
+1. Make one in the [Claude Console](https://platform.claude.com/settings/keys). It is billed there for what you use, apart from any Claude subscription, and you can set a monthly limit.
+2. Paste it into **Key from Anthropic** and press **Turn it on**. The key is checked with Anthropic first, and kept only if it works. After that only its last four characters are shown.
+
+- **Which model reads it**: **Haiku 5.5** is quick and costs a fraction of a cent for each sentence. **Sonnet 5.6** is slower, better with long or tangled requests, and costs a few cents for each.
+- **Turn it off** deletes the key from here. To end the key itself, delete it in the Claude Console.
+
+Each account on a server has a key of its own. [Privacy](privacy.md#say-anything) says what is sent and what never is.
+
 ## This app
 
 Only in the desktop app. **Check for updates** is on at first: ittracks asks GitHub for the newest release a little after it starts and then once a day. Turned off, it asks nothing, and new versions are on the Releases page. See [Updates](desktop.md#updates).

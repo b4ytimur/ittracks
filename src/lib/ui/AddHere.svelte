@@ -11,6 +11,8 @@
 		past: boolean;
 		/** The day has a note, or can have one. */
 		note: boolean;
+		/** "Say anything" is on: there is a key for it. */
+		tell: boolean;
 	}
 </script>
 
@@ -42,4 +44,4 @@
 	);
 </script>
 
-<AddSheet todo={can.todos ? { today: can.today, reminds: can.reminds } : null} {items} bind:this={sheet} />
+<AddSheet tell={can.tell} todo={can.todos ? { today: can.today, reminds: can.reminds } : null} {items} bind:this={sheet} />
