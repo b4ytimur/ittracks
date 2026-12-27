@@ -1,5 +1,5 @@
 /* DayTile: one day as a mark. Owns i[data-day] (the mark), .day-week (seven days in a line), .day-cell (a calendar cell) and
-   .goes (a habit's last weeks under its figures).
+   .goes (a habit's last weeks, or a Task's last times, under its figures) with .goes-line.
      seven days           <div class="day-week" role="group" aria-label="The last seven days"> a .day-cell each </div>
      a calendar cell      <a class="day-cell" href="/?day=2026-11-16" aria-label="16 Nov: 5 of 5 done. Go to that day.">
                             <span class="note">Mon</span><i data-day="done"></i><span class="note num">16</span></a>
@@ -112,11 +112,19 @@ button.day-cell { border: 0; background: none; }
 .goes-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: var(--space-inline) var(--space-group); }
 .goes-figures > p { display: grid; margin: 0; }
 .goes-figure { font-size: var(--font-size-figure-lg); line-height: 2.5rem; font-weight: 700; }
+.goes-figures[data-long] .goes-figure { font-size: var(--font-size-figure); line-height: 2rem; }
+@media (max-width: 22rem) { .goes-figure { font-size: var(--font-size-figure); line-height: 2rem; } } /* two stay side by side */
 .goes-figures .meta { color: var(--ink-muted); }
 /* A day is as wide as its weekday's column and 20 tall; the line between two weeks leaves today's bar its room. */
 .goes-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-inline) var(--space-tight); }
 .goes-days > .note { text-align: center; }
 .goes-days > i { block-size: calc(5 * var(--pitch)); border-radius: var(--radius-mark); }
+/* A Task's last times (TaskGoes): a mark each on one line, or a bar a week, over the first and the last day. */
+.goes-line { display: grid; gap: var(--space-tight); }
+.goes-line > svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+.goes-line polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.goes-line :is(circle, rect) { fill: var(--accent); }
+.goes-line > .meta { display: flex; justify-content: space-between; gap: var(--space-inline); margin: 0; color: var(--ink-muted); }
 /* A day with nothing to mark keeps its place in the picture: an outline, as a calendar draws a day still to come. */
 .goes-days > i:not([data-day]) { box-shadow: inset 0 0 0 1px var(--line); }
 

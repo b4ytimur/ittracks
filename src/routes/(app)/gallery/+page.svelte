@@ -1,26 +1,36 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { refreshAll } from '$app/navigation';
+	// Ready-made habits and the ones you keep, by what you want. On a phone each want is one folded line, and a habit under
+	// it a row: + adds it as it comes, and a tap opens it in a sheet, with what it asks. A search, or a pack, lists its
+	// habits at once. The filters are in the ⋯ there, and the box to say your own opens from the last row.
+	import { tick, untrack, type ComponentProps } from 'svelte';
+	import { goto, preloadData, refreshAll } from '$app/navigation';
 	import { CATEGORY_ORDER, WANTS } from '#lib/gallery/wants.ts';
 	import { pick } from '#lib/examples.ts';
 	import { GALLERY_LINES } from '#lib/hints/start.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import { addFrom } from '#lib/say/add.ts';
 	import Box from '#lib/say/Box.svelte';
+	import TemplateAdd from '#lib/say/TemplateAdd.svelte';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { ex, turnNow } from '#lib/turn.svelte.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import { readPhone } from '#lib/wide.ts';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import FoldLine from '#lib/ui/FoldLine.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import Hint from '#lib/ui/Hint.svelte';
+	import LogCircle from '#lib/ui/LogCircle.svelte';
+	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import Sheet from '#lib/ui/Sheet.svelte';
 
 	let { data } = $props();
 	const phone = readPhone();
 
 	let q = $state('');
-	let days = $state<'' | 'few' | 'most'>('');
-	let minutes = $state<'' | '15' | '30' | '60'>('');
+	const DAYS = [{ value: '', label: 'Any days' }, { value: 'few', label: '3 days or fewer' }, { value: 'most', label: '4 days or more' }] as const;
+	const MINUTES = [{ value: '', label: 'Any time' }, { value: '15', label: '15 min or less' }, { value: '30', label: '30 min or less' }, { value: '60', label: 'An hour or less' }] as const;
+	let days = $state<(typeof DAYS)[number]['value']>('');
+	let minutes = $state<(typeof MINUTES)[number]['value']>('');
 	let noEquipment = $state(false);
 	let problem = $state('');
 	let busy = $state('');
@@ -58,6 +68,8 @@
 		[i.inside ? `${i.inside + 1} habits` : '', i.direction === 'break' ? 'to stop' : '', i.daysPerWeek ? (i.daysPerWeek === 7 ? 'daily' : `${i.daysPerWeek} days a week`) : '', i.minutesPerDay ? `${i.minutesPerDay} min` : '', i.equipment.join(', '), asks(i.asks)]
 			.filter(Boolean)
 			.join(' · ');
+	/** This page, as it was opened: where adding one stays. */
+	const here = $derived(data.pack ? `/gallery?pack=${data.pack.id}` : '/gallery');
 	/** As it comes: its questions keep their suggestions. */
 	async function add(i: Item) {
 		if (busy) return;
@@ -65,7 +77,7 @@
 		const body = new FormData();
 		body.set('plain', 'on');
 		body.set('addAreas', 'on');
-		problem = await addFrom(`/gallery/${i.slug}?/add`, body, data.pack ? `/gallery?pack=${data.pack.id}` : '/gallery');
+		problem = await addFrom(`/gallery/${i.slug}?/add`, body, here);
 		busy = '';
 	}
 
@@ -82,17 +94,40 @@
 	$effect(() => {
 		if (data.yours.length) untrack(() => retireHint('gallery-yours'));
 	});
-	/** Start the search that found nothing as a habit of your own, in the box below. */
-	function sayIt() {
+	/** Start the search that found nothing as a habit of your own, in the box below; a phone draws the box now. */
+	async function sayIt() {
 		say = q.trim();
+		saying = true;
+		await tick();
 		document.querySelector<HTMLInputElement>('#gallery-say input')?.focus();
+	}
+
+	// A phone's own: the box is there once it is asked for, one want is open at a time, and a habit opens in a sheet.
+	let saying = $state(false);
+	let open = $state('');
+	const words = (all: readonly { value: string; label: string }[], v: string) => all.find((o) => o.value === v)!.label;
+	const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+	const only = $derived([days && words(DAYS, days), minutes && words(MINUTES, minutes), noEquipment && 'Nothing needed'].filter((t) => typeof t === 'string' && t).map((t) => lower(t as string)));
+	/** The habit whose sheet is open: its own page's data, and its facts. */
+	let seen = $state.raw<{ data: ComponentProps<typeof TemplateAdd>['data']; facts: string } | null>(null);
+	let sheet = $state<Sheet>();
+	async function see(e: MouseEvent, i: Item) {
+		if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+		e.preventDefault();
+		const href = `/gallery/${i.slug}`;
+		const r = await preloadData(href).catch(() => null);
+		// One that asks for the passcode, or can't be read here, opens as a page.
+		if (r?.type !== 'loaded' || r.status !== 200) return void goto(href);
+		seen = { data: r.data as ComponentProps<typeof TemplateAdd>['data'], facts: facts(i) };
+		await tick();
+		sheet?.show();
 	}
 </script>
 
 <svelte:head><title>Gallery · ittracks</title></svelte:head>
 
-<TitleLine title="Gallery" back={phone.current ? { href: '/settings', label: 'More' } : { href: '/habits', label: 'Habits' }} hint={line} />
-<Hint id="gallery-yours" when={!data.yours.length && data.habitCount > 0 && !data.pack} />
+<TitleLine title="Gallery" back={phone.current ? { href: '/settings', label: 'More' } : { href: '/habits', label: 'Habits' }} hint={!phone.current ? line : only.length ? `Shows only: ${only.join(', ')}` : undefined} view={filters} />
+<Hint id="gallery-yours" when={!phone.current && !data.yours.length && data.habitCount > 0 && !data.pack} />
 
 {#if data.pack}
 	{@const p = data.pack}
@@ -110,14 +145,29 @@
 	<input id="gallery-q" type="search" bind:value={q} placeholder={searchHint} autocomplete="off" />
 	{#if q}<button type="button" class="quiet glyph search-clear focus-inset" aria-label="Clear search" onclick={() => (q = '')}>×</button>{/if}
 </div>
-<div class="l-cluster filters">
-	<select bind:value={days} aria-label="Days per week"><option value="">Any days</option><option value="few">3 days or fewer</option><option value="most">4 days or more</option></select>
-	<select bind:value={minutes} aria-label="Time per day"><option value="">Any time</option><option value="15">15 min or less</option><option value="30">30 min or less</option><option value="60">An hour or less</option></select>
+{#if !phone.current}<div class="l-cluster filters">
+	<select bind:value={days} aria-label="Days per week">{#each DAYS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}</select>
+	<select bind:value={minutes} aria-label="Time per day">{#each MINUTES as o (o.value)}<option value={o.value}>{o.label}</option>{/each}</select>
 	<label class="check"><input type="checkbox" class="pick" bind:checked={noEquipment} /> Nothing needed</label>
-</div>
+</div>{/if}
 {#if problem}<p class="error" role="alert">{problem}</p>{/if}
 
-{#each groups as g (g.title)}
+{#if phone.current}
+	<div class="found">
+		{#if !groups.length}
+			<EmptyState kind="filtered" text="Nothing matches." onclear={filtered ? clear : undefined} />
+			{#if q.trim() && !saying}<button type="button" onclick={sayIt}>Make “{q.trim()}” a habit of your own</button>{/if}
+		{:else if q.trim() || data.pack}
+			{@render rows(groups.flatMap((g) => g.items), 'Habits')}
+		{:else}
+			<div class="card fold-lines">
+				{#each groups as g (g.title)}
+					<FoldLine title={g.title} count={g.items.length} open={open === g.title} onfold={() => (open = open === g.title ? '' : g.title)}>{@render rows(g.items, g.title)}</FoldLine>
+				{/each}
+			</div>
+		{/if}
+	</div>
+{:else}{#each groups as g (g.title)}
 	<section class="ob-sec" aria-label={g.title}>
 		<GroupHeading title={g.title} count={String(g.items.length)} />
 		<ul class="elist">
@@ -137,11 +187,58 @@
 {:else}
 	<EmptyState kind="filtered" text="Nothing matches." onclear={filtered ? clear : undefined} />
 	{#if q.trim()}<p class="meta"><button type="button" class="link" onclick={sayIt}>Make “{q.trim()}” a habit of your own</button></p>{/if}
-{/each}
+{/each}{/if}
 
-<section class="ob-sec" id="gallery-say" aria-label="A habit of your own">
-	<Box question="Not here? Say it in a line" bind:text={say} areas={data.areas} />
-</section>
+{#if !phone.current || saying}
+	<section class="ob-sec" id="gallery-say" aria-label="A habit of your own">
+		<Box question="Not here? Say it in a line" bind:text={say} areas={data.areas} />
+	</section>
+{:else if groups.length}
+	<div class="card ways ways-told own"><button type="button" onclick={sayIt}><span class="menu-label">Not here? Say it in a line</span><span class="menu-note meta">Make a habit of your own</span></button></div>
+{/if}
+
+{#if phone.current}
+	<Sheet title={seen?.data.template.name ?? ''} line={seen?.facts} bind:this={sheet}>
+		{#if seen}
+			{#if seen.data.template.description}<p class="about">{seen.data.template.description.split('\n')[0]}</p>{/if}
+			{#key seen}<TemplateAdd data={seen.data} sentence={false} to={here} ongone={() => sheet?.close()} />{/key}
+		{/if}
+	</Sheet>
+{/if}
+
+<!-- A phone's rows: the name opens the habit in a sheet, + adds it as it comes. -->
+{#snippet rows(items: Item[], label: string)}
+	<div class="card day-list">
+		<ul class="elist" aria-label={label}>
+			{#each items as i (i.slug)}
+				<li>
+					<div class="card">
+						<div class="content">
+							<a class="name" href="/gallery/{i.slug}" aria-haspopup="dialog" onclick={(e) => see(e, i)}>{i.name}</a>
+							<p class="meta-line meta">{facts(i) || i.description}</p>
+						</div>
+						<div class="verb"><LogCircle name={i.name} act={{ label: 'Add', onselect: () => add(i) }} part={0} /></div>
+					</div>
+				</li>
+			{/each}
+		</ul>
+	</div>
+{/snippet}
+<!-- A phone's filters, in the ⋯: each says what it lets through, and opens what else it can. -->
+{#snippet filters()}
+	<div class="ways ways-said">
+		<MenuButton label="Days a week: {words(DAYS, days)}" menuLabel="Days a week" items={DAYS.map((o) => ({ label: o.label, checked: o.value === days, onselect: () => (days = o.value) }))}>
+			{#snippet trigger()}<span class="menu-label">Days a week</span><span class="menu-note">{words(DAYS, days)}</span>{/snippet}
+		</MenuButton>
+		<MenuButton label="Time a day: {words(MINUTES, minutes)}" menuLabel="Time a day" items={MINUTES.map((o) => ({ label: o.label, checked: o.value === minutes, onselect: () => (minutes = o.value) }))}>
+			{#snippet trigger()}<span class="menu-label">Time a day</span><span class="menu-note">{words(MINUTES, minutes)}</span>{/snippet}
+		</MenuButton>
+		<MenuButton label="What it needs: {noEquipment ? 'Nothing needed' : 'Anything'}" menuLabel="What it needs" items={[false, true].map((none) => ({ label: none ? 'Nothing needed' : 'Anything', checked: none === noEquipment, onselect: () => (noEquipment = none) }))}>
+			{#snippet trigger()}<span class="menu-label">What it needs</span><span class="menu-note">{noEquipment ? 'Nothing needed' : 'Anything'}</span>{/snippet}
+		</MenuButton>
+	</div>
+	<button type="button" class="primary sheet-act" onclick={(e) => e.currentTarget.closest('dialog')?.close()}>Show {yours.length + shown.length}</button>
+{/snippet}
 
 <style>
 	.filters {
@@ -149,6 +246,12 @@
 	}
 	.filters select {
 		width: auto;
+	}
+	.found {
+		margin-block-start: var(--space-inline);
+	}
+	.own {
+		margin-block-start: var(--space-group);
 	}
 	ul {
 		list-style: none;

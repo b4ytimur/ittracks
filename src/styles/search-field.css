@@ -32,5 +32,8 @@
 .result-line { margin-block-start: var(--space-inline); color: var(--ink-muted); overflow-wrap: anywhere; }
 .shelf .result-line, .band .result-line { color: var(--ink); } /* ink by S.2; ink-muted is 5.79:1 on light sunken */
 
+/* A phone's box is as tall as a thumb needs. */
+@media (max-width: 39.99rem) { .search input { min-block-size: var(--target-touch); } }
+
 /* Coarse pointers: a hidden label that wraps the input grows its area to 44px, as a visible one does (Field). */
 /* Forced colours: the box's edge is Field's CanvasText, the × is text. Reduced motion: nothing moves. */

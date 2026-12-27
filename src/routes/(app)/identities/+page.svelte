@@ -3,15 +3,21 @@
 	// this list and a sentence opens nothing, so it is always arranged: tap a sentence to change it, its grip moves it,
 	// Delete is the row's one verb, and the slot at the end adds one. Under each sentence are its habits: + Habit gives it
 	// another and × takes one off, each with Undo. No mode.
+	// On a phone it is one quiet list, a row for each sentence with its habits and its week, and a tap opens the rest in a
+	// sheet: each habit with its ×, Add a habit, Change the sentence, Delete. + writes a new one, and Arrange, in the ⋯,
+	// brings the grips.
+	import { tick } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import { runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { ex } from '#lib/turn.svelte.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import { keepFocus } from '#lib/ui/focus.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
+	import Sheet from '#lib/ui/Sheet.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import { readPhone } from '#lib/wide.ts';
 
@@ -61,6 +67,7 @@
 	async function remove(i: Row) {
 		const r = await run<{ deleted: object }>('delete', { id: i.id });
 		if (r?.deleted) showToast(`Deleted “${i.statement}”. Its habits stay.`, undoWith('/identities?/restore', { deleted: JSON.stringify(r.deleted) }));
+		if (quiet) await keepFocus(list.length ? '.day-list button.name' : '[data-add]');
 	}
 	async function move(ids: string[], said: string) {
 		const was = list.map((i) => i.id);
@@ -75,15 +82,77 @@
 		if (on) retireHint('identities-habits');
 		showToast(on ? `${h.name} stands for “${i.statement}” now.` : `${h.name} no longer stands for “${i.statement}”. Its logs stay.`, undoWith(`/identities?/${on ? 'unlink' : 'link'}`, fields));
 	}
+
+	// A phone's own: the grips only while arranging, and the sheets, one for the sentence that was tapped and one for a new.
+	let arranging = $state(false);
+	const quiet = $derived(phone.current && !arranging);
+	const week = (n: number) => `${times(n)} this week`;
+	const rowLine = (i: Row) => [i.habits.map((h) => h.name).join(', ') || 'No habit stands for it yet', i.week ? week(i.week) : ''].filter(Boolean).join(' · ');
+	let sheet = $state<Sheet>();
+	let newSheet = $state<Sheet>();
+	let openId = $state('');
+	/** The one in the sheet; it stays drawn as the sheet closes. */
+	const seen = $derived(list.find((i) => i.id === openId));
+	/** Its sentence, while it is being changed. */
+	let changing = $state(false);
+	let words = $state('');
+	async function see(i: Row) {
+		openId = i.id;
+		changing = false;
+		await tick();
+		sheet?.show();
+	}
+	async function write(sentence: string, on?: Sheet) {
+		words = sentence;
+		if (on) on.show();
+		else changing = true;
+		await tick();
+		document.querySelector<HTMLInputElement>('dialog[open] .sentence > input')?.focus();
+	}
+	function changed(e: SubmitEvent) {
+		e.preventDefault();
+		const i = seen;
+		const statement = words.trim();
+		if (!i || !statement) return;
+		changing = false;
+		sheet?.close();
+		if (statement !== i.statement) void rename(i, statement);
+	}
+	function written(e: SubmitEvent) {
+		e.preventDefault();
+		if (!words.trim()) return;
+		newSheet?.close();
+		void add(words);
+	}
 </script>
 
 <svelte:head><title>Identities · ittracks</title></svelte:head>
 
-<TitleLine title="Identities" back={phone.current ? { href: '/settings', label: 'More' } : { href: '/habits', label: 'Habits' }} hint={list.length ? 'Who you want to be, and the habits that stand for each. Press a sentence to change it.' : 'Who you want to be, as sentences, and the habits that stand for each.'} />
+<TitleLine title="Identities" back={phone.current ? { href: '/settings', label: 'More' } : { href: '/habits', label: 'Habits' }} hint={phone.current ? 'Who you want to be, and the habits that show it.' : list.length ? 'Who you want to be, and the habits that stand for each. Press a sentence to change it.' : 'Who you want to be, as sentences, and the habits that stand for each.'}
+	add={phone.current ? { label: 'New identity', onclick: () => void write('', newSheet) } : undefined}
+	state={phone.current && list.length > 1 ? { label: 'Arrange', pressed: arranging, onchange: (on: boolean) => (arranging = on), hint: 'Drag ⠿ to move one. Press a sentence to change it.' } : undefined}
+/>
 
-<Hint id="identities-habits" when={list.length > 0 && !list.some((i) => i.habits.length)} />
+<Hint id="identities-habits" when={!phone.current && list.length > 0 && !list.some((i) => i.habits.length)} />
 {#if !list.length}<EmptyState text="None yet. Write one as a sentence, such as “{ex('identity')}”." />{/if}
-<EditableList
+{#if quiet}
+	{#if list.length}
+		<div class="card day-list">
+			<ul class="elist" aria-label="Identities">
+				{#each list as i (i.id)}
+					<li>
+						<div class="card">
+							<div class="content">
+								<button type="button" class="name" aria-haspopup="dialog" onclick={() => see(i)}>{i.statement}</button>
+								<p class="meta-line meta">{rowLine(i)}</p>
+							</div>
+						</div>
+					</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+{:else}<EditableList
 	items={list}
 	key={(i) => i.id}
 	label={(i) => i.statement}
@@ -92,7 +161,7 @@
 	onmove={(_, ids, text) => (void move(ids, text), true)}
 	onremove={remove}
 	removeLabel="Delete"
-	onadd={add}
+	onadd={phone.current ? undefined : add}
 	addLabel="New identity"
 	addPlaceholder={ex('identity')}
 	addMaxlength={120}
@@ -102,7 +171,7 @@
 		<p class="meta-line meta">{evidence(i)}</p>
 	{/snippet}
 	{#snippet lines(i)}
-		<div class="l-cluster">
+		{#if !phone.current}<div class="l-cluster">
 			{#each i.habits as h (h.id)}
 				<span class="habit-of meta"><a href="/habits/{h.id}">{h.name}</a><button type="button" class="quiet glyph" aria-label="Take {h.name} off “{i.statement}”" onclick={() => link(i, h, false)}>×</button></span>
 			{/each}
@@ -114,15 +183,89 @@
 					></span
 				>
 			{/if}
-		</div>
+		</div>{/if}
 	{/snippet}
-</EditableList>
+</EditableList>{/if}
+
+{#if phone.current}
+	<Sheet title={seen?.statement ?? ''} line={seen && evidence(seen)} bind:this={sheet}>
+		{#if seen}
+			{@const i = seen}
+			{#if i.habits.length}
+				<ul class="shown-by" aria-label="Habits for “{i.statement}”">
+					{#each i.habits as h (h.id)}
+						<li>
+							<a href="/habits/{h.id}">{h.name}{#if h.week}{' '}<span class="meta">· {week(h.week)}</span>{/if}</a>
+							<button type="button" class="icon-button" aria-label="Take {h.name} off “{i.statement}”" onclick={() => (sheet?.close(), void link(i, h, false))}
+								><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button
+							>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if changing}{@render sentence('Change the sentence', 'Done', changed)}
+			{:else}
+				<div class="ways">
+					{#if free(i).length}
+						<MenuButton label="Add a habit to “{i.statement}”" menuLabel="Add a habit" items={free(i).map((h) => ({ label: h.name, onselect: () => (sheet?.close(), void link(i, h, true)) }))}>
+							{#snippet trigger()}<span class="menu-label">Add a habit</span>{/snippet}
+						</MenuButton>
+					{/if}
+					<button type="button" onclick={() => write(i.statement)}><span class="menu-label">Change the sentence</span></button>
+					<button type="button" onclick={() => (sheet?.close(), void remove(i))}><span class="menu-label">Delete</span></button>
+				</div>
+			{/if}
+		{/if}
+	</Sheet>
+	<Sheet title="New identity" line="A sentence about who you want to be" bind:this={newSheet}>{@render sentence('New identity', 'Add', written)}</Sheet>
+{/if}
+
+{#snippet sentence(label: string, done: string, onsubmit: (e: SubmitEvent) => void)}
+	<form class="sentence" {onsubmit}>
+		<input aria-label={label} bind:value={words} maxlength="120" placeholder={ex('identity')} autocomplete="off" enterkeyhint="done" />
+		<button class="primary" aria-disabled={!words.trim()}>{done}</button>
+	</form>
+{/snippet}
 
 <style>
 	.habit-of {
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-tight);
+	}
+	/* In a sheet: each habit a row that opens it, and its × a thumb's size at the end. */
+	.shown-by {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.shown-by > li {
+		display: flex;
+		align-items: center;
+		min-block-size: calc(13 * var(--pitch));
+		border-block-start: 1px solid var(--line);
+	}
+	.shown-by a {
+		flex: 1;
+		min-inline-size: 0;
+		padding-block: calc((var(--target-touch) - 1lh) / 2);
+		color: var(--ink);
+		font-weight: 600;
+		text-decoration: none;
+		overflow-wrap: anywhere;
+	}
+	.shown-by a > .meta {
+		font-weight: 400;
+	}
+	.shown-by .icon-button {
+		margin-inline-end: calc(-1 * var(--space-inline));
+	}
+	.sentence {
+		display: grid;
+		gap: var(--space-group);
+	}
+	.sentence > button {
+		min-block-size: var(--target-act);
 	}
 	/* The menu hangs from here. */
 	.habit-add {
