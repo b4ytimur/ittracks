@@ -31,7 +31,9 @@ A habit with **Keep it private** ticked on its page (**+ Private**) is kept from
 
 Such a key is told how many habits it doesn't see (`access.privateLeftOut` in describe), so an assistant doesn't take what it sees for everything. Day notes and saved templates belong to no habit, so a key with Notes access still reads them. A full export holds everything, so a key without private access can't download one while any habit is private.
 
-Every change, from the app or a key, also goes into an append-only event log that records where it came from (the app, a key, a link, the MCP server, a reminder or an import).
+That stays so once a private habit is deleted for good. Nothing says any more whether a deleted habit was private, so such a key gets no event, and no Stats card, about any habit that is gone (a full export made with it leaves them out too), and habits that were inside a private one are marked private themselves. What a setup change did is told in words only to the key that made it. The Tasks, Areas and identities a private habit leaves behind are ordinary ones from then on: delete those too if their names say too much.
+
+Every log, skip and undo, from the app or a key, and every bulk change or change an assistant makes also goes into an append-only event log that records where it came from (the app, a key, a link, the MCP server, a reminder or an import). A habit or Task you edit by hand isn't in it, apart from a field's change of unit.
 
 ## Quick-log links
 

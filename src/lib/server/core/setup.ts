@@ -140,6 +140,7 @@ class Keys {
 class Run {
 	readonly made = { habits: new Map<string, string>(), tasks: new Map<string, string>() };
 	readonly touched = { habits: new Set<string>(), tasks: new Set<string>(), views: false };
+	readonly about = { habits: new Set<string>(), tasks: new Set<string>() };
 	readonly undo: UndoStep[] = [];
 	constructor(
 		readonly actor: Actor,
@@ -983,6 +984,7 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 		const file = shareFile(run.accountId, id, { name: c.name, description: c.description, seen: (h) => canSeeHabit(run.actor, h), seenTask: (t) => !run.kept.has(t) });
 		if (!file) throw new ActionError('not_found', `No habit “${c.habit}”.`);
 		const saved = saveTemplate(run.accountId, file);
+		run.about.habits.add(id);
 		run.undo.push({ k: 'saved', id: saved });
 		return { op: c.op, summary: `Keep “${file.name}” in My templates (Gallery), with ${plural(file.tasks.length, 'Task')}${file.children.length ? ` and ${plural(file.children.length, 'habit')} inside` : ''}`, habitId: id };
 	}
@@ -1143,7 +1145,8 @@ export function runSetup(actor: Actor, input: SetupInput) {
 		const id = randomUUID();
 		const summary = r.changes.map((c) => c.summary);
 		db.insert(undoSnapshot).values({ id, accountId: actor.accountId, data: { setup: r.run.undo, summary, today } }).run();
-		emit(actor, 'setup.applied', { data: { undo: id, summary, habits: [...r.run.touched.habits], tasks: [...r.run.touched.tasks] } });
+		const both = (k: 'habits' | 'tasks') => [...new Set([...r.run.touched[k], ...r.run.about[k]])];
+		emit(actor, 'setup.applied', { data: { undo: id, summary, habits: both('habits'), tasks: both('tasks') } });
 		return {
 			preview: false,
 			undo: id,

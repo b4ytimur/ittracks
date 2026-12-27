@@ -52,14 +52,14 @@ export const POST: RequestHandler = async ({ request, locals, cookies }) => {
 		return lockedJson(locals, { result: computeCard(card, P, ctx), issues: checkCard(card, sc), card });
 	}
 
-	// A change to a hidden private habit's own cards, or to a board that holds a card about one: its Undo couldn't put that card back.
+	// A change to a hidden private habit's own cards, or to a board that holds a card kept back with them: its Undo couldn't put that card back.
 	gateApi(locals, 'habit' in b && typeof b.habit === 'string' ? b.habit : 'where' in b && 'habit' in b.where ? b.where.habit : null);
 	const locked = locals.privacy?.locked;
 	if (locked?.size && b.op === 'board.delete') {
 		const s = getStats(accountId);
 		const all = s.boards.find((x) => x.id === b.id)?.cards.length ?? 0;
 		const shown = boardsWithout(accountId, s, statsContext(accountId, tz, locked).P, locked).boards.find((x) => x.id === b.id)?.cards.length ?? 0;
-		if (shown < all) error(403, 'This board has a card about a private habit: show your private habits first.');
+		if (shown < all) error(403, 'This board has a card that is kept back while private habits are hidden: show them first.');
 	}
 	try {
 		const r = changeStats(accountId, b, tz);

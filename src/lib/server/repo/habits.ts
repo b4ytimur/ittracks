@@ -29,6 +29,8 @@ import { mapSchedule } from '#lib/template.ts';
 import { routineTurnFor, type RoutineTurn } from '../routine-start';
 import { dropMisses, rejudge } from '../today';
 import { byName } from '../db/order';
+import { privateHabitIds } from '../core/private';
+import { carriesOver } from '../worked-out';
 
 /** What the habit rules need to know from the database. */
 export function habitCtx(f: HabitForm): HabitCtx {
@@ -629,8 +631,11 @@ export function deleteHabit(accountId: string, id: string) {
 	const cuts = [...(own.earlierSchedules ?? []), ...(own.earlierParents ?? [])].map((e) => e.until);
 	// The habits inside move to the top level. One that followed this habit gets its days.
 	const plans = followersEver(id).map((k) => ({ id: k.id, ...plansWithout({ ...k, schedule: k.schedule as Schedule }, id, (date) => daysOf(id, date), cuts) }));
+	// They stay as private as they were in it.
+	const bared = privateHabitIds(accountId).has(id) ? db.select({ id: habit.id }).from(habit).where(and(eq(habit.parentId, id), eq(habit.private, false))).all() : [];
 	db.transaction((tx) => {
 		for (const { id: kid, ...plan } of plans) tx.update(habit).set(plan).where(eq(habit.id, kid)).run();
+		for (const kid of bared) carriesOver([{ table: 'habit', key: [kid.id] }], () => tx.update(habit).set({ private: true }).where(eq(habit.id, kid.id)).run());
 		tx.delete(habit)
 			.where(and(eq(habit.id, id), eq(habit.accountId, accountId)))
 			.run();
