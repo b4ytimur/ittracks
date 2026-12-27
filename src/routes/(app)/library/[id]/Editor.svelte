@@ -850,10 +850,10 @@
 	</SheetPart>
 {/snippet}
 {#snippet areaPart()}
-	<SheetPart name="Area" named={false}><AreaChips areas={data.areas} bind:value={t.areaId} onadd={(a) => (madeAreas = [...madeAreas, a])} /></SheetPart>
+	<SheetPart name="Area" named={false}><AreaChips rows={phone.current} areas={data.areas} bind:value={t.areaId} onadd={(a) => (madeAreas = [...madeAreas, a])} /></SheetPart>
 {/snippet}
 {#snippet collectionsPart()}
-	<SheetPart name="Collections" named={false}><CollectionChips collections={data.collections} bind:value={t.collectionIds} onadd={(c) => (madeCollections = [...madeCollections, c])} /></SheetPart>
+	<SheetPart name="Collections" named={false}><CollectionChips rows={phone.current} collections={data.collections} bind:value={t.collectionIds} onadd={(c) => (madeCollections = [...madeCollections, c])} /></SheetPart>
 {/snippet}
 {#snippet notesPart()}
 	<SheetPart name="How to" named={false}><NoteBox bind:value={t.notes} label="How to" hint="Markdown. Shows as “How to” on the log screen: {ex('howTo')}." /></SheetPart>
@@ -1669,7 +1669,6 @@
 	:global(.sheet-part) .log-settings > summary .muted {
 		display: block;
 		font-size: var(--font-size-meta);
-		line-height: 1.25rem;
 	}
 	:global(.sheet-part) .log-settings > summary strong {
 		font-weight: 600;

@@ -627,6 +627,9 @@
 	}
 	const levelSets = (x: Slot) => h.levels.enabled && scored && !x.fillRule && !!x.taskId && repeating.has(x.taskId) && !!metricsByTask[x.taskId]?.length;
 
+	/** A Slot with a box of its own for its sets, or its rounds. */
+	const asksSets = (x: Slot) => (!x.taskId || repeating.has(x.taskId) ? !levelSets(x) : data.withParts.includes(x.taskId));
+
 	/** From this many Tasks in the Library, a Slot's picker has a box to find one by name. */
 	const FIND_FROM = 12;
 	/** What is typed in each Slot's find box. */
@@ -717,6 +720,8 @@
 	/** Put inside a group or routine, with past days: from today on (the default), or its past days too. */
 	let moveApplies = $state<'today' | 'past'>('today');
 	const movedIn = $derived(!data.isNew && !!h.parentId && h.parentId !== base.parentId && savedStart < data.today);
+	/** What counting its past days there too comes to. */
+	const movedPast = $derived(`Its days from ${shortDate(savedStart)} count in ${parent?.name}.${parent && !parent.routine && parent.startDate > savedStart ? ` ${parent.name}'s Started on moves back to ${shortDate(savedStart)}.` : ''}`);
 	/** Which days a line's change is for. */
 	const appliesOf = (id: string): 'today' | 'past' =>
 		id === 'inside' && movedIn ? moveApplies : id === 'days' || id === 'started' || id === 'inside' ? (scheduleEdited ? scheduleApplies : 'today') : 'today';
@@ -1588,32 +1593,44 @@
 
 <!-- One Slot, piece by piece: a new Task made for it, its sets or rounds, the levels it is part of, and its targets. -->
 {#snippet slotNewTask(s: Slot, v: HabitForm['variants'][number])}
-	{#if newTaskFor === s.id}
+	{#snippet nameBox(word: string)}
+		<label
+			>{word} <input
+				id="new-task-{s.id}"
+				bind:value={newTaskName}
+				placeholder={ex('task')}
+				maxlength="120"
+				onkeydown={(e) => {
+					// Enter makes the Task here, never saves the whole habit; Esc lets it go.
+					if (e.key === 'Enter') (e.preventDefault(), void createTask(s));
+					else if (e.key === 'Escape') (e.preventDefault(), cancelTask(s, v.slots));
+				}}
+			/></label
+		>
+	{/snippet}
+	{#snippet makeIt()}
+		<div class="row">
+			<button type="button" onclick={() => createTask(s)}>Make it and use it</button>
+			<button type="button" onclick={() => cancelTask(s, v.slots)}>Cancel</button>
+		</div>
+		{#if newTaskError}<p class="error" role="alert">{newTaskError}</p>{/if}
+	{/snippet}
+	{#if newTaskFor === s.id && phone.current}
+		<SheetPart name="New Task">{@render nameBox('Its name')}</SheetPart>
+		<SheetPart name="What you log each time">
+			<SheetPick label="What you log each time" bind:value={newTaskType} options={data.types.map((x) => ({ value: x.key, label: x.name, note: x.description }))} />
+			{@render makeIt()}
+		</SheetPart>
+	{:else if newTaskFor === s.id}
 		<div class="card stack newtask">
-			<label
-				>New Task name <input
-					id="new-task-{s.id}"
-					bind:value={newTaskName}
-					placeholder={ex('task')}
-					maxlength="120"
-					onkeydown={(e) => {
-						// Enter makes the Task here, never saves the whole habit; Esc lets it go.
-						if (e.key === 'Enter') (e.preventDefault(), void createTask(s));
-						else if (e.key === 'Escape') (e.preventDefault(), cancelTask(s, v.slots));
-					}}
-				/></label
-			>
+			{@render nameBox('New Task name')}
 			<div class="chips">
 				{#each data.types as type (type.key)}
 					<button type="button" class="toggle" aria-pressed={newTaskType === type.key} onclick={() => (newTaskType = type.key)}>{type.name}</button>
 				{/each}
 			</div>
 			<p class="muted meta">{data.types.find((x) => x.key === newTaskType)?.description}</p>
-			<div class="row">
-				<button type="button" onclick={() => createTask(s)}>Make it and use it</button>
-				<button type="button" onclick={() => cancelTask(s, v.slots)}>Cancel</button>
-			</div>
-			{#if newTaskError}<p class="error" role="alert">{newTaskError}</p>{/if}
+			{@render makeIt()}
 		</div>
 	{/if}
 {/snippet}
@@ -1746,7 +1763,7 @@
 		{@const mine = tasksHere(s)}
 		{@const all = [...mine, ...tasks.filter((t) => !mine.some((m) => m.id === t.id))]}
 		{@const hits = all.filter((t) => found(t.name, taskFind[s.id]))}
-		{#if newTaskFor === s.id}<SheetPart name="New Task">{@render slotNewTask(s, v)}</SheetPart>
+		{#if newTaskFor === s.id}{@render slotNewTask(s, v)}
 		{:else}
 			<SheetPart name="Which Task" note={s.taskId ? '' : 'It is kept once a Task is picked.'}>
 				{#if tasks.length > FIND_FROM}<input type="search" aria-label="Find a Task" placeholder="Find a Task, such as {ex('taskSearch')}" value={taskFind[s.id] ?? ''} oninput={(e) => (taskFind[s.id] = e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && e.preventDefault()} />{/if}
@@ -1758,7 +1775,7 @@
 		{/if}
 	{/if}
 	{#if s.fillRule || s.taskId}
-		{#if s.fillRule || !levelSets(s) || (scored && metricsByTask[s.taskId ?? '']?.length)}
+		{#if s.fillRule || asksSets(s) || (scored && metricsByTask[s.taskId ?? '']?.length)}
 			<SheetPart name="How much" note={scored && !s.fillRule && metricsByTask[s.taskId ?? '']?.length ? 'An empty box sets no target.' : ''}>
 				{@render slotSets(s)}
 				{@render slotTargets(s)}
@@ -2231,7 +2248,7 @@
 
 {#snippet areaPart()}
 	{#if phone.current}
-		<SheetPart name="Area" named={false}><AreaChips areas={data.areas} bind:value={h.areaId} onadd={(a) => (madeAreas = [...madeAreas, a])} icons /></SheetPart>
+		<SheetPart name="Area" named={false}><AreaChips rows={phone.current} areas={data.areas} bind:value={h.areaId} onadd={(a) => (madeAreas = [...madeAreas, a])} icons /></SheetPart>
 	{:else}
 	<div>
 		<span class="muted meta">Area</span>
@@ -2332,7 +2349,7 @@
 			<label class="grow"
 				>Slips a day before you started
 				<input type="number" min="0" step="any" value={h.cost.perDay ?? ''}
-					oninput={(e) => h.cost && (h.cost.perDay = numOrNull(e.currentTarget.value))} placeholder="optional, such as {ex('slipsADay')}" />
+					oninput={(e) => h.cost && (h.cost.perDay = numOrNull(e.currentTarget.value))} placeholder={phone.current ? ex('slipsADay') : `optional, such as ${ex('slipsADay')}`} />
 			</label>
 		</div>
 		</SheetPart>
@@ -2404,7 +2421,10 @@
 {/snippet}
 
 {#snippet appliesQuestion()}
-	{#if scheduleEdited}
+	{#if scheduleEdited && phone.current}
+		<p class="sp-name">For which days</p>
+		<SheetPick label="Which days this change is for" bind:value={scheduleApplies} options={[{ value: 'today', label: 'From today on', note: 'Earlier days keep the plan they had.' }, { value: 'past', label: 'To past days too', note: 'Missed days are counted again. Everything you logged stays.' }]} />
+	{:else if scheduleEdited}
 		<div class="stack" role="radiogroup" aria-label="Which days this change is for">
 			<label class="check"><input type="radio" class="choice" bind:group={scheduleApplies} value="today" /> <span>From today on <span class="meta">Earlier days keep the plan they had.</span></span></label>
 			<label class="check"><input type="radio" class="choice" bind:group={scheduleApplies} value="past" /> <span>To past days too <span class="meta">Missed days are counted again. Everything you logged stays.</span></span></label>
@@ -2413,12 +2433,15 @@
 {/snippet}
 
 {#snippet moveQuestion()}
-	{#if movedIn}
+	{#if movedIn && phone.current}
+		<p class="sp-name">Which days count in {parent?.name}</p>
+		<SheetPick label="Which days it counts in {parent?.name}" bind:value={moveApplies} options={[{ value: 'today', label: 'From today on', note: 'The days before keep where it was.' }, { value: 'past', label: 'Past days too', note: movedPast }]} />
+	{:else if movedIn}
 		<div class="stack" role="radiogroup" aria-label="Which days it counts in {parent?.name}">
 			<label class="check"><input type="radio" class="choice" bind:group={moveApplies} value="today" /> <span>From today on <span class="meta">The days before keep where it was.</span></span></label>
 			<label class="check"
 				><input type="radio" class="choice" bind:group={moveApplies} value="past" />
-				<span>Past days too <span class="meta">Its days from {shortDate(savedStart)} count in {parent?.name}.{parent && !parent.routine && parent.startDate > savedStart ? ` ${parent.name}'s Started on moves back to ${shortDate(savedStart)}.` : ''}</span></span></label
+				<span>Past days too <span class="meta">{movedPast}</span></span></label
 			>
 		</div>
 	{/if}
@@ -2886,7 +2909,7 @@
 		<WayGroups told items={addWays} onpick={() => adding?.close()} />
 		{@render everyNew()}
 	</Sheet>
-	{#if build}<Sheet bind:this={pausing} title="Pause {h.name}"><div class="stack" id="pause">{@render pausePart()}</div></Sheet>{/if}
+	{#if build}<Sheet bind:this={pausing} title="Pause {h.name}"><div class="su-body" id="pause">{@render pausePart()}</div></Sheet>{/if}
 	<Sheet bind:this={linking} title="App icon and quick link">{@render linkPart()}</Sheet>
 {/snippet}
 {#snippet part(x: Part, grip?: Snippet)}

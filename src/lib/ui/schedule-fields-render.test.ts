@@ -3,6 +3,7 @@
 import { expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 vi.mock('$app/state', () => ({ page: { data: { hints: [] } } }));
+import { PHONE_SCREEN } from '#lib/wide.ts';
 import ScheduleFields from './ScheduleFields.svelte';
 
 const html = (props: Record<string, unknown>) =>
@@ -44,4 +45,16 @@ it('says each turn of a rotation by week as a week, with no rest days', () => {
 	expect(b).toContain('Week 2');
 	expect(b).not.toContain('Rest days after');
 	expect(b).toContain('Order: each turn is a week');
+});
+
+it('on a phone asks each question by its name, and has the usual weeks as the picker’s first choices', () => {
+	const draw = (phone: boolean) =>
+		(render as (c: unknown, o: { props: Record<string, unknown>; context: Map<unknown, unknown> }) => { body: string })(ScheduleFields, {
+			props: { value: rotation([['a', 1], ['b', 0]]), variants: [A, B], start: '2026-12-07', quick: [{ value: 'weekdays', label: 'Weekdays' }] },
+			context: new Map([[PHONE_SCREEN, { current: phone }]])
+		}).body.replace(/<!--.*?-->/g, '');
+	const b = draw(true);
+	expect([...b.matchAll(/<span class="sp-name[^"]*"[^>]*>([^<]+)</g)].map((m) => m[1])).toEqual(['How often', 'Order', 'If you miss a day', 'Counted from']);
+	expect(b).toMatch(/<optgroup label="Often used"><option value="weekdays">Weekdays/);
+	expect(draw(false)).not.toMatch(/sp-name|Often used/);
 });

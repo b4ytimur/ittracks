@@ -23,7 +23,7 @@
 /* A template's questions on a phone: a card of them, a row each, its name and its answer in grey at the end. A value is
    written in place; one with choices is a button (.ob-row) that opens them under it (.ob-choices). What it adds and how it
    works fold, each in a card of its own. */
-.card.ob-rows { margin-block: 0; padding: 0; gap: 0; --elev: var(--shadow-float-low); }
+.card.ob-rows { margin-block: 0; padding: 0; gap: 0; }
 .ob-rows > .ob-said { padding: var(--space-inline) var(--space-group); }
 .ob-rows > .field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-group); margin: 0; padding: 0 var(--space-group); border-block-start: 1px solid var(--line); }
 .ob-rows > .field:first-child { border-block-start: 0; }
@@ -35,7 +35,7 @@ button.ob-row { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: cen
 .ob-choices { flex-basis: 100%; display: grid; gap: var(--space-inline); padding-block-end: var(--space-group); }
 .ob-choices[hidden] { display: none; }
 .ob-choices input { min-block-size: var(--target-touch); }
-.card.ob-fold { margin-block-start: calc(3 * var(--pitch)); padding: 0 var(--space-group); --elev: var(--shadow-float-low); }
+.card.ob-fold { margin-block-start: calc(3 * var(--pitch)); padding: 0 var(--space-group); }
 .ob-fold > summary { min-block-size: calc(13 * var(--pitch)); }
 .ob-fold[open] { padding-block-end: var(--space-group); }
 .ob-fold > .ob-sec { margin-block-start: 0; }

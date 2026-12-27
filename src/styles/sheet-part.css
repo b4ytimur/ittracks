@@ -9,8 +9,7 @@
 
 /* ---------- The sheet is ground, as a page is, and each part a card on it ---------- */
 .sheet:has(.sheet-part, .card.ways) { background: var(--surface-page); }
-:is(.sheet-body, .sheet .su-body):has(.sheet-part, .card.ways), .sheet .stack:has(> .sheet-part), .sheet .way-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(3 * var(--pitch)); }
-.sheet .stack:has(> .sheet-part) > * { margin-block: 0; }
+:is(.sheet-body, .sheet .su-body):has(.sheet-part, .card.ways), .sheet .way-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(3 * var(--pitch)); }
 .card.sheet-part { display: grid; grid-template-columns: minmax(0, 1fr); min-inline-size: 0; padding: calc(3 * var(--pitch)) var(--space-group); --elev: var(--shadow-float-low); }
 .sheet-part > h3 { margin: 0; font: inherit; }
 /* The question is the one heavy line; its answers are plain ink, a word on them small and muted. */
@@ -33,9 +32,12 @@
 .sheet-part .row:has(> label) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 :is(.sheet-part, .sheet-part .row, .sheet-part .stack, .sheet-part .sp-line, .sheet-part details) > label:not(.sp-one) { margin: 0; color: var(--ink); font-size: var(--font-size-body); line-height: 1.5rem; }
 :is(.sheet-part, .sheet-part .row, .sheet-part .stack, .sheet-part .sp-line, .sheet-part details) > label:not(.sp-one):has(> :is(select, .w-num, .w-time, .w-text, [type='number'], [type='time'], [type='date'])) {
-	display: flex; align-items: center; justify-content: space-between; gap: var(--space-group); min-block-size: calc(13 * var(--pitch));
+	display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--space-group); min-block-size: calc(13 * var(--pitch)); /* large text: the box goes under its word */
 }
-:is(.sheet-part, .sheet-part .row, .sheet-part .stack, .sheet-part .sp-line, .sheet-part details) > label:not(.sp-one) > :is(.w-num, .w-time, .w-text, [type='number'], [type='time'], [type='date']) { flex: none; margin: 0; }
+:is(.sheet-part, .sheet-part .row, .sheet-part .stack, .sheet-part .sp-line, .sheet-part details) > label:not(.sp-one) > :is(.w-num, .w-time, .w-text, [type='number'], [type='time'], [type='date']) { flex: none; margin: 0; max-inline-size: 100%; }
+.sheet-part label:not(.sp-one) > [type='number'] { inline-size: var(--field-num); }
+.sheet-part label:not(.sp-one) > [type='date'] { inline-size: var(--field-text); }
+.sheet-part .field > input { max-inline-size: 100%; }
 /* A line under another of the same question: a hairline, never a gap as wide as the one between two questions. */
 :is(.sheet-part, .sheet-part .row, .sheet-part .stack) > label + label:has(> :is(select, input:not([type='checkbox'], [type='radio']))) { border-block-start: 1px solid var(--line); }
 /* Words need the whole line: the box under what it is. */
@@ -60,18 +62,30 @@
 .sheet-part > .sp-line:last-child { border-block-end: 0; }
 .sheet-part .sp-add > select { inline-size: 100%; text-align: start; text-align-last: start; }
 
+/* A button of a part takes a thumb, wherever in it it stands. */
+.sheet-part :is(.row, .l-cluster, .chips, .stack, .elist) > button:not(.quiet, .link, .icon-button, .toggle), .sheet-part > button { min-block-size: var(--target-touch); }
+
 /* One control the name is the label of: under it, as wide as the part. */
 .sheet-part > .sp-one { display: block; margin: 0; color: var(--ink); }
 .sheet-part > .sp-one > select { display: block; inline-size: 100%; min-block-size: var(--target-touch); color: var(--ink); text-align: start; text-align-last: start; }
 .sheet-part > .sp-one:has(> select)::after { inset-block-end: calc(var(--target-touch) / 2 - 0.125rem); }
-.sheet-part > .sp-one > :is(input, textarea) { margin-block-start: var(--space-tight); }
+.sheet-part > .sp-one > :is(input, textarea) { margin-block-start: var(--space-tight); max-inline-size: 100%; }
 
 /* ---------- Numbers by level (.targets): three small boxes under their levels, so the names keep the line ---------- */
-.card.sheet-part .targets { inline-size: 100%; }
+.card.sheet-part .targets { inline-size: 100%; border-collapse: collapse; }
 .card.sheet-part .targets th { color: var(--ink-muted); font-size: var(--font-size-meta); font-weight: 400; }
 .card.sheet-part .targets td { padding: var(--space-tight) 0; font-size: var(--font-size-body); overflow-wrap: anywhere; }
 .card.sheet-part .targets :is(th, td):not(:first-child) { inline-size: calc(17 * var(--pitch)); padding-inline-start: var(--space-inline); text-align: center; }
 .card.sheet-part .targets input { inline-size: 100%; padding-inline: var(--space-tight); text-align: center; }
+/* Large text leaves no line for a name and three boxes: the name stands over them. */
+.card.sheet-part:has(.targets) { container-type: inline-size; }
+@container (width < 14rem) {
+	.card.sheet-part .targets tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--space-inline); }
+	.card.sheet-part .targets :is(td, th):not(:first-child) { inline-size: auto; padding-inline-start: 0; }
+	.card.sheet-part .targets td:first-child { grid-column: 1 / -1; }
+	.card.sheet-part .targets th:first-child { display: none; }
+	.card.sheet-part .targets th { min-inline-size: 0; overflow-wrap: anywhere; }
+}
 
 /* ---------- One of a few, or several of many: rows that reach the frame's edges ---------- */
 .sheet-part > .ways { margin: 0 calc(-1 * var(--space-group)); }
@@ -81,7 +95,7 @@
 .ways > .blocked-way { color: var(--ink-muted); cursor: not-allowed; }
 
 /* The groups of a menu, or of what a row can do (WayGroups): a card each, and its name over its rows. */
-.sheet .card.ways { --elev: var(--shadow-float-low); }
+.sheet .card:is(.ways, .ob-rows, .ob-fold) { --elev: var(--shadow-float-low); }
 .card.ways > .sp-name { margin: 0; padding: calc(3 * var(--pitch)) var(--space-group) 0; }
 .card.ways > .sp-name + :is(a, button) { border-block-start-color: transparent; }
 
@@ -91,6 +105,8 @@
 .sheet .su-body > .card.ways > button { min-block-size: var(--target-act); }
 /* What waits for its Save is one more part: its frame is the part's. */
 .sheet .sheet-part > .su-held { border: 0; padding: 0; gap: var(--space-inline); }
+.sheet-part > .su-held > .ways { margin: calc(-1 * var(--space-inline)) calc(-1 * var(--space-group)) 0; border-block-end: 1px solid var(--line); }
+.sheet-part > .su-held > .ways > label { padding-inline: var(--space-group); }
 
 /* ---------- A list that can be put in order: flat rows, a line between two ---------- */
 /* Outside a part each row is a part itself (a Task's fields). */

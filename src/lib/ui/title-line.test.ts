@@ -181,7 +181,7 @@ describe('TitleLine on a phone', () => {
 		const view = createRawSnippet(() => ({ render: () => '<p class="view-sentence">Shows every habit</p>' }));
 		const b = html({ view, state: select(false) });
 		expect(b).toMatch(/<button type="button" class="icon-button" aria-label="More on Habits" aria-haspopup="dialog"/);
-		expect(b).toMatch(/<dialog class="sheet".*view-sentence.*<div class="ways">.*Select.*Gallery.*<\/dialog>/s);
+		expect(b).toMatch(/<dialog class="sheet".*view-sentence.*<div class="card ways">.*Select.*Gallery.*<\/dialog>/s);
 		expect(html({ view }, false)).not.toContain('view-sentence');
 	});
 	it('while it is on, Done stands alone in the actions and the line says what a tap does', () => {
