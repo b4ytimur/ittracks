@@ -47,8 +47,23 @@ it('shows inside the sides of a phone’s page at any width: a column of dots, a
 	expect(cut).toEqual([]);
 	const phone = ground.slice(ground.indexOf('@media (max-width: 39.99rem)'));
 	// Under the cards' shadow a dot is drawn twice: the same pattern, laid out as body's, kept to the two sides.
-	const twice = phone.match(/\.ground::before \{([^}]*)\}/)![1];
-	expect(twice).toMatch(/background: var\(--ground-dots\) 0 0 \/ var\(--ground-pitch\) var\(--ground-pitch\) round repeat;/);
+	const twice = phone.match(/\.ground::before[^{]*\{([^}]*)\}/)![1];
+	expect(twice).toMatch(/background: var\(--ground-dots\) 0 var\(--ground-from, 0\) \/ var\(--ground-pitch\) var\(--ground-pitch\) round repeat;/);
 	expect(twice).toMatch(/clip-path: polygon\([^;]*var\(--space-group\)[^;]*calc\(100% - var\(--space-group\)\)/);
 	for (const path of ['a', 'b']) expect(phone).toMatch(new RegExp(String.raw`\.mote\[data-path='${path}'\]:not\(\[data-soft\]\) \{ left: [^;]*var\(--space-group\)`));
+});
+
+it('carries on past a phone’s page at both ends, without making it longer', () => {
+	const css = readFileSync('src/styles/ground.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+	const phone = css.slice(css.indexOf('@media (max-width: 39.99rem)'));
+	const rule = (selector: string) => phone.split(`\t${selector} {`)[1].split('}')[0];
+	expect(drawn).toContain('<div class="ends"><div></div><div></div></div>');
+	expect(css.slice(0, css.indexOf('@media (max-width: 39.99rem)'))).toMatch(/\.ends \{ display: none; \}/);
+	// Contained, what stands past the page is no part of what it scrolls; on layers of their own, the page doesn't cut them off.
+	expect(rule('.ends')).toMatch(/contain: layout;/);
+	expect(rule('.ends > div')).toMatch(/will-change: transform;/);
+	// Body's two layers in body's order, from a bottom edge that is a whole number of pitches from the page's top.
+	expect(rule('.ends > div')).toMatch(/background: var\(--ground-dots\) 0 100% \/ var\(--ground-pitch\) var\(--ground-pitch\) round repeat padding-box, var\(--ground-grain\) 0 100% \/ 256px 256px padding-box;/);
+	expect(rule('.ends')).toMatch(/--past: calc\(\d+ \* var\(--ground-pitch\)\);/);
+	expect(rule('.ends > :last-child')).toMatch(/bottom: calc\(100% - round\(up, 100%, var\(--ground-pitch\)\) - var\(--past\)\);/);
 });
