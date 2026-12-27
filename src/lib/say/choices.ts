@@ -28,7 +28,7 @@ const DAYS: Days[] = [
 	...[1, 2, 3, 4, 5].map((times): Days => ({ kind: 'times', times, period: 'week' })),
 	{ kind: 'times', times: 1, period: 'month' }
 ];
-const TIMES: Pick<Said, 'part' | 'time'>[] = [
+const TIMES: Pick<Said, 'part' | 'time' | 'more'>[] = [
 	{ part: null, time: null },
 	{ part: 'Morning', time: null },
 	{ part: 'Afternoon', time: null },
@@ -50,9 +50,10 @@ export function saidParts(read: SaidHere, said: Said, areas: { id: string; name:
 	const kind = kindOf(read);
 	// A tracker keeps no amount, so its amount goes from the line too; the amount brings it back.
 	const kinds = (Object.keys(KIND_WORDS) as Kind[]).map((k): Choice => ({ key: k, said: KIND_WORDS[k], alone: `Something ${KIND_WORDS[k]}`, change: { stop: k === 'stop', track: k === 'track', ...(k === 'track' ? { amount: null } : {}) } }));
-	const amount = (s: Pick<Said, 'amount' | 'unit'>) => worded(amountWords(s), { amount: s.amount, unit: s.unit });
+	const amount = (s: Pick<Said, 'amount' | 'unit'>) => worded(amountWords({ ...s, more: read.more }), { amount: s.amount, unit: s.unit });
 	const days = (d: Days) => worded(daysWords(d), { days: d });
-	const time = (t: Pick<Said, 'part' | 'time'>) => worded(partWords(t), { part: t.part, time: t.time });
+	// A tracker asks once a day.
+	const time = (t: Pick<Said, 'part' | 'time' | 'more'>) => worded(partWords(kind === 'track' ? { ...t, more: undefined } : t), { part: t.part, time: t.time, more: t.more });
 	const area = (a: { id: string; name: string } | null): Choice => ({ key: a?.id ?? '', said: a ? `in ${a.name}` : 'no Area', alone: a?.name ?? 'None', change: { areaId: a?.id ?? null } });
 	return [
 		part('kind', 'What kind', kinds.find((c) => c.key === kind)!, kinds),
