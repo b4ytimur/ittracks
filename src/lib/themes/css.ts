@@ -104,7 +104,8 @@ const PREFERENCES =
 	`@media (prefers-contrast: more){${block(':root:root', NO_GROUND)}}` +
 	`@media (prefers-reduced-transparency: reduce){${block(':root:root', { '--ground-grain': 'none', '--surface-grain': 'none', '--ground-vignette': 'none' })}}`;
 
-/** The page's CSS for a theme and how light or dark it is: '' for Stone as the device has it. */
+/** The page's CSS for a theme and how light or dark it is: '' for Stone as the device has it. On the screen only: paper is
+ * black on white in every theme (tokens.css's print block). */
 export function themeCss(look: { id: string; scheme: Scheme; def: ThemeDef }): string {
 	if (look.id === STONE && look.scheme === 'device') return '';
 	const of = (mode: Mode) => tokensOf(coloursOf(look.def, mode), mode, groundOf(look.def));
@@ -113,7 +114,7 @@ export function themeCss(look: { id: string; scheme: Scheme; def: ThemeDef }): s
 		look.scheme === 'device'
 			? block(':root:root', of('light')) + `@media (prefers-color-scheme: dark){${block(':root:root', of('dark'))}}`
 			: block(':root:root', { ...of(look.scheme), 'font-palette': look.scheme === 'dark' ? '--pixels-dark' : 'normal' });
-	return css + PREFERENCES;
+	return `@media screen{${css}${PREFERENCES}}`;
 }
 
 /** What the bar over the page takes (theme-color: a phone's status bar, a browser's own): the page's colour, so it reads as

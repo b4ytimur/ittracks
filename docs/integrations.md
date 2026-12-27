@@ -165,6 +165,6 @@ curl -H "Authorization: Bearer itk_…" "http://localhost:3000/api/v1/export?for
 
 Use `format=json` for the full backup. Without **Notes** access, notes, journal entries and text values are left out of the export.
 
-Other exports: one habit as a [template](templates.md), the [journal as Markdown](notes-and-journal.md#export-to-obsidian), and [every log as CSV](stats.md#download-your-logs) from Stats.
+Other exports: one habit as a [template](templates.md), the [journal as Markdown](notes-and-journal.md#export-to-obsidian), [every log as CSV](stats.md#download-your-logs) from Stats, and [a page to print](logging.md#a-page-to-print) for the habits and dates you pick.
 
 The actions behind the MCP server (`/api/v1/actions`) are still changing and aren't documented for other uses yet.

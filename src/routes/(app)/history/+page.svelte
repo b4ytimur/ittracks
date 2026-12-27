@@ -190,6 +190,7 @@
 		...(phone.current && !finding ? [{ label: 'Search', onselect: openSearch }] : []),
 		...(phone.current && data.journal && !data.notesOnly ? [{ label: 'Notes only', onselect: () => void goto('/history?notes') }] : []),
 		{ label: views.history.values ? 'Hide what a log holds' : 'Show what a log holds', onselect: () => setValues(!views.history.values) },
+		{ label: 'A page to print', href: '/print' },
 		...(data.journal ? [{ label: 'Export the journal', href: '/journal/export' }] : [])
 	]}
 />

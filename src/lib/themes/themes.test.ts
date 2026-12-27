@@ -63,6 +63,9 @@ describe('a theme always light or always dark', () => {
 		expect(css.indexOf('prefers-contrast: more')).toBeGreaterThan(css.indexOf('prefers-color-scheme: dark'));
 		expect(css).toMatch(/forced-colors: active\)\{:root:root\{--ground-dots:none/);
 	});
+	it('is for the screen: paper is black on white in every theme', () => {
+		for (const scheme of ['device', 'light', 'dark'] as const) expect(themeCss({ id: 'tide', scheme, def: presetOf('tide')! })).toMatch(/^@media screen\{:root:root\{[^]*\}\}$/);
+	});
 	it('High contrast has a plain ground', () => {
 		const t = tokensOf(coloursOf(presetOf('contrast')!, 'light'), 'light', groundOf(presetOf('contrast')!));
 		expect([t['--ground-dots'], t['--ground-grain'], t['--ground-vignette']]).toEqual(['none', 'none', 'none']);

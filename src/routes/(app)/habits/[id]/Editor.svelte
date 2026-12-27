@@ -20,6 +20,7 @@
 <script lang="ts">
 	import { ex, exList, exLevels, turnNow } from '#lib/turn.svelte.ts';
 	import { pick as pickOne } from '#lib/examples.ts';
+	import { printHref } from '#lib/print/print.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
 	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
@@ -1421,6 +1422,7 @@
 							]
 						: []),
 					{ label: 'Duplicate', href: `/habits/new?from=${data.id}` },
+					{ label: 'A page to print', value: 'What was logged, by day, for dates you choose.', href: printHref({ habits: [data.id] }) },
 					...(s0?.kind !== 'group' || data.inside.some((x) => !x.archived)
 						? [
 								{ label: 'Share as a template', href: `/habits/${data.id}/share` },

@@ -42,6 +42,7 @@
 @import './styles/password-field.css';
 @import './styles/file-picker.css';
 @import './styles/onboard-screen.css';
+@import './styles/print.css';
 
 * { box-sizing: border-box; }
 /* A hidden private habit's name is its scramble, written in the Private Use Area (src/lib/private/scramble.ts). This
