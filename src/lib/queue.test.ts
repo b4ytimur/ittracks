@@ -165,4 +165,11 @@ describe('a +1 adds', () => {
 		expect([...w.finished].sort()).toEqual(['o2', 'o5']);
 		expect(Object.fromEntries(w.taps)).toEqual({ o1: 1 });
 	});
+	it('a number put at a total waits as that total, with the taps made after it, and replaces an earlier one', () => {
+		const q = (id: string, url: string, fields: [string, string][]): Queued => ({ id, url, fields, label: 'Water', at: 0 });
+		const w = waitingOn([q('a', '/?/plus', [['occurrence', 'o1']]), q('b', '/?/amount', [['occurrence', 'o1'], ['value', '6']]), q('c', '/?/plus', [['occurrence', 'o1']])]);
+		expect([Object.fromEntries(w.set), Object.fromEntries(w.taps), [...w.finished]]).toEqual([{ o1: 6 }, { o1: 1 }, []]);
+		const amount = (id: string, value: string) => keyOf({ id, url: '/?/amount', fields: [['occurrence', 'o1'], ['value', value]] });
+		expect(amount('a', '4')).toBe(amount('b', '6'));
+	});
 });

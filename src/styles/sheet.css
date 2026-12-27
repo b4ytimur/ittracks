@@ -69,6 +69,10 @@
 /* What its row does, as one large button. */
 .sheet-body > .sheet-act { inline-size: 100%; min-block-size: var(--target-act); font-size: var(--font-size-body); font-weight: 600; }
 
+/* A past day's number between − and +, in the large button's place (NumberField at its large size): an empty box's 0 is as
+   large as the number that takes its place. */
+.sheet-fill .lg-value::placeholder { font-size: inherit; font-weight: inherit; }
+
 /* What the thing has to say about itself, a line each. */
 .sheet-says { display: grid; gap: var(--space-tight); }
 .sheet-says > p { margin: 0; }

@@ -376,15 +376,20 @@ const keepsAt = (o: OccRow, target: number | null): number | null =>
 const entriesOf = (occurrenceId: string) => db.select().from(entry).where(eq(entry.occurrenceId, occurrenceId)).orderBy(asc(entry.sortOrder)).all();
 const accountOf = (o: { habitId: string }) => db.select({ a: habit.accountId }).from(habit).where(eq(habit.id, o.habitId)).get()!.a;
 
+/** Where a habit's one number stands after a tap: what it holds now, and whether that makes the log done. */
+export interface Counted {
+	value: number;
+	target: number;
+	unit: string;
+	done: boolean;
+	less: boolean;
+}
+
 /**
- * +1 from Today, for a habit with one number to reach: add one step to the value logged so
- * far (or take one away with `by: -1`), and judge the log by it (putLogged).
+ * A habit with one number to reach: put its log at another number, worked out from what it holds now (`to`), and judge
+ * the log by it (putLogged). Null when it has no such number.
  */
-export function plusOne(
-	occurrenceId: string,
-	by: 1 | -1 = 1,
-	today?: string
-): { value: number; target: number; unit: string; done: boolean; less: boolean } | null {
+export function countTo(occurrenceId: string, to: (before: number, step: number) => number, today?: string): Counted | null {
 	const o = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!o) return null;
 	const slots = slotsFor([o], towards).get(o.id) ?? [];
@@ -393,12 +398,14 @@ export function plusOne(
 	const m = amount.metric;
 	const mine = entriesOf(o.id);
 	const before = loggedValue(mine, amount.slot.taskId, m.id);
-	const step = plusStep(m, getUnits(accountOf(o)));
-	const value = Math.max(0, Math.round((before + by * step) * 1000) / 1000);
-	const done = putLogged(o, amount.slot, m, value, amount.target, mine, by < 0, today, undefined, keepsAt(o, amount.target));
+	const value = Math.max(0, Math.round(to(before, plusStep(m, getUnits(accountOf(o)))) * 1000) / 1000);
+	const done = putLogged(o, amount.slot, m, value, amount.target, mine, value < before || value === 0, today, undefined, keepsAt(o, amount.target));
 	const unit = m.unit || (m.type === 'duration' ? 'min' : m.name.toLowerCase());
 	return { value, target: amount.target, unit, done, less: m.better === 'less' };
 }
+
+/** +1 from Today: one step more than the log holds, or one less with `by: -1`. */
+export const plusOne = (occurrenceId: string, by: 1 | -1 = 1, today?: string) => countTo(occurrenceId, (before, step) => before + by * step, today);
 
 /** What a log's time field holds and counts toward, for the focus timer (engine/progress.ts timeField). */
 export interface Timed {

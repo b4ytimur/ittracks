@@ -151,6 +151,17 @@ describe('taps of one phone, and of two', () => {
 		expect(await tap('done', b, at('08:00'))).toMatchObject(REFUSED);
 		expect([rowOn(a).status, rowOn(b).status]).toEqual(['skipped', 'skipped']);
 	});
+	it('a number put at a total goes over nothing said since, unless it says the same', async () => {
+		const p = pages('Novel', 5);
+		const h = daily('Read a novel', {}, [p.slot]);
+		clock('12:00');
+		await tap('amount', h, undefined, { value: '3' });
+		clock('18:00');
+		expect(await tap('amount', h, at('08:00'), { value: '4' })).toMatchObject(REFUSED);
+		expect(await tap('amount', h, at('08:00'), { value: '3' })).toBeUndefined();
+		await tap('amount', h, at('13:00'), { value: '4' });
+		expect(said(h).filter((e) => e.startsWith('value.logged'))).toEqual(['value.logged 12:00', 'value.logged 13:00']);
+	});
 	it('a +1 always counts', async () => {
 		const p = pages('Book', 5);
 		const h = daily('Novel', {}, [p.slot]);

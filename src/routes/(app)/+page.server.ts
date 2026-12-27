@@ -24,14 +24,14 @@ import { occurrenceOn, restore, snapshot, startFrom, unloggedOn, windowFor } fro
 import { isRealDate, logWindow } from '#lib/engine/backfill.ts';
 import { ActionError, type Actor } from '#lib/server/core/actor.ts';
 import { tapActor } from '#lib/server/core/http.ts';
-import { refusal, saidSince } from '#lib/server/core/waited.ts';
+import { countedSince, refusal, saidSince } from '#lib/server/core/waited.ts';
 import { undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { notYet, raiseTargets, startEarly, tickPrep, unstartEarly } from '#lib/server/day-plan.ts';
 import { contentOf } from '#lib/server/stale.ts';
 import { revOf } from '#lib/logrev.ts';
 import type { Parts } from '#lib/parts.ts';
 import { letSeveral } from '#lib/server/progress.ts';
-import { addSlip, doneOcc, focusOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
+import { addSlip, countOcc, doneOcc, focusOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
 import { buildDay, change, occurrenceFor } from '#lib/server/core/day.ts';
 import { keepDay, keptDay, takeBack, withDayCopies } from '#lib/server/core/day-copies.ts';
 import { isRoutine } from '#lib/server/rollup.ts';
@@ -376,6 +376,27 @@ export const actions: Actions = lockActions({
 				plus: { occurrence: o.occ.id, habit: o.habit.name, by, ...r },
 				...(r.done && by > 0 && o.occ.status !== 'done' ? { finished: o.habit.id } : {})
 			};
+		});
+	},
+	/**
+	 * A habit's one number, put at a total: a past day filled in with − and + (or typed) and sent once, instead of a tap
+	 * for each. One that waited is refused when something else was said of that day since. Its Undo sends the day's `copy`
+	 * instead, and the day is put back as it was, unless it changed since.
+	 */
+	amount: async ({ request, locals, cookies }) => {
+		const f = await request.formData();
+		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		if (!o) error(404);
+		const actor = actorOf(locals, cookies);
+		const back = field(f, 'copy');
+		if (back) return answer(() => (takeBack(actor, { habitId: o.habit.id, date: o.occ.date }, back) ? { back: { occurrence: o.occ.id, habit: o.habit.name } } : fail(400, { error: 'Not undone: that day changed since.' })));
+		const to = field(f, 'value').trim() === '' ? NaN : Number(field(f, 'value'));
+		if (!Number.isFinite(to) || to < 0) return fail(400, { error: 'A number of 0 or more.' });
+		return answer(() => {
+			if (countedSince(actor, o.occ, to)) return;
+			const { result, copy } = tapped(actor, o, () => countOcc(actor, o.occ, { to }));
+			if (!result) return fail(400, { error: `${o.habit.name} has no single number to count.` });
+			return { plus: { occurrence: o.occ.id, habit: o.habit.name, ...result, copy } };
 		});
 	},
 	/**
