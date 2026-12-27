@@ -122,6 +122,50 @@ describe('Undo puts a day back exactly as it was', () => {
 	});
 });
 
+describe("a past day's number, put at a total in one go", () => {
+	const put = (id: string, value: number | string, date = d(-1)) => post('amount', { occurrence: occ(id, date), value: String(value) });
+	it('fills in a missed day with one change, and its Undo takes all of it back', async () => {
+		const id = amount('Glasses of yesterday', { target: 6 });
+		expect(at(id, d(-1))).toEqual(['missed', null, null]);
+		const r = await put(id, 6);
+		expect(r.plus).toMatchObject({ value: 6, done: true });
+		expect(at(id, d(-1))).toEqual(['done', 6, null]);
+		const undo = { occurrence: occ(id, d(-1)), copy: r.plus!.copy! };
+		await post('amount', undo);
+		expect(at(id, d(-1))).toEqual(['missed', null, null]);
+		expect(valuesOn(id, d(-1))).toEqual([]);
+		// Changed since: what is there now stays.
+		const again = await put(id, 5);
+		await put(id, 6);
+		expect(await post('amount', { ...undo, copy: again.plus!.copy! })).toMatchObject({ status: 400 });
+		expect(at(id, d(-1))).toEqual(['done', 6, null]);
+	});
+	it('judges the day by the number, up and down, at the level it reaches, and leaves nothing at 0', async () => {
+		const id = amount('Walk of yesterday', { target: 30, min: 10 });
+		await put(id, 12);
+		expect(at(id, d(-1))).toEqual(['done', 12, 'minimum']);
+		await put(id, 35);
+		expect(at(id, d(-1)).slice(0, 2)).toEqual(['done', 35]);
+		await put(id, 5);
+		expect(at(id, d(-1)).slice(0, 2)).toEqual(['missed', 5]);
+		await put(id, 0);
+		expect([at(id, d(-1))[0], valuesOn(id, d(-1))]).toEqual(['missed', []]);
+	});
+	it('keeps none of a most: 0 is a day held to it, and over it is not', async () => {
+		const id = amount('Coffee of yesterday', { target: 2, less: true });
+		await put(id, 0);
+		expect(at(id, d(-1)).slice(0, 2)).toEqual(['done', 0]);
+		await put(id, 4);
+		expect(at(id, d(-1)).slice(0, 2)).toEqual(['missed', 4]);
+	});
+	it('counts for the day it names, and says what is no number', async () => {
+		const id = amount('Tea of two days ago', { target: 3 });
+		await put(id, 3, d(-2));
+		expect([at(id, d(-2))[0], at(id, d(-1))[0], at(id, today)[0]]).toEqual(['done', 'missed', 'due']);
+		for (const bad of ['', 'six', '-1']) expect(await put(id, bad)).toMatchObject({ status: 400 });
+	});
+});
+
 describe('one tap never lowers what is there', () => {
 	it('a Minimum over more than the Minimum, and a Done over less than the most', async () => {
 		const id = amount('Cardio', { target: 30, min: 15, stretch: 45 });

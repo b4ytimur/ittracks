@@ -8,7 +8,7 @@
 	import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { outbox } from '#lib/outbox.svelte.ts';
+	import { outbox, save as saveNow } from '#lib/outbox.svelte.ts';
 	import { money, unitFor } from '#lib/stats/format.ts';
 	import { plainText } from '#lib/markdown.ts';
 	import { waitingOn } from '#lib/queue.ts';
@@ -38,18 +38,22 @@
 	import { EMPTY_TODAY_LINES } from '#lib/hints/start.ts';
 	import { answerRaise, type RaiseAnswer } from '#lib/log/raise.ts';
 	import NoteBox from '#lib/NoteBox.svelte';
+	import EarlyAsk from '#lib/log/EarlyAsk.svelte';
 	import SavedNote from '#lib/log/SavedNote.svelte';
 	import Box from '#lib/say/Box.svelte';
 	import Start from '#lib/say/Start.svelte';
 	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
 	import { defaultStep } from '#lib/task-types.ts';
 	import { units } from '#lib/units-here.ts';
+	import { readerFor } from '#lib/time-text.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import LogControl, { type Way } from '#lib/ui/LogControl.svelte';
 	import Choice from '#lib/ui/Choice.svelte';
 	import FoldLine from '#lib/ui/FoldLine.svelte';
+	import OldLevels from './OldLevels.svelte';
+	import AmountStepper from '#lib/ui/AmountStepper.svelte';
 	import LogCircle from '#lib/ui/LogCircle.svelte';
 	import LogSheet from '#lib/ui/LogSheet.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
@@ -62,7 +66,7 @@
 	import { focusOn, keepFocus, rowOf } from '#lib/ui/focus.ts';
 	import { focus as timer, focusOn as focusTimerOn, openFocus } from '#lib/focus/focus.svelte.ts';
 	import { mergeOrder } from '#lib/ui/list.ts';
-	import { cueClock } from '#lib/engine/day.ts';
+	import { cueClock, isEarly, type AsksEarly } from '#lib/engine/day.ts';
 	import { timeline, type Slot } from '#lib/engine/stack.ts';
 	import { usualWay } from '#lib/log/usual.ts';
 	import type { Level } from '#lib/engine/streak.ts';
@@ -187,13 +191,14 @@
 			for (const id of now) waited.add(id);
 		});
 	});
-	/** A habit's one number with the taps that wait added: two taps offline on 3 of 8 glasses show 5 of 8. */
+	/** Its number is still on the way in: taps, or a total, that wait to be sent. */
+	const numberWaits = (id: string) => (waiting.taps.get(id) ?? 0) !== 0 || waiting.set.has(id);
+	/** A habit's one number with what waits for it: two taps offline on 3 of 8 glasses show 5 of 8, a day put at 6 shows 6. */
 	const shownProgress = (item: Item) => {
 		const p = item.progress;
-		const taps = item.occurrence ? (waiting.taps.get(item.occurrence.id) ?? 0) : 0;
-		if (p?.kind !== 'amount' || !taps) return p;
-		const step = p.step ?? defaultStep(p.type, p.unit, units());
-		return { ...p, value: Math.max(0, Math.round((p.value + taps * step) * 1000) / 1000) };
+		const id = item.occurrence?.id;
+		if (p?.kind !== 'amount' || !id || !numberWaits(id)) return p;
+		return { ...p, value: Math.max(0, Math.round(((waiting.set.get(id) ?? p.value) + (waiting.taps.get(id) ?? 0) * stepBy(p)) * 1000) / 1000) };
 	};
 	/**
 	 * Logs finished or skipped offline and still waiting in the outbox show that here. A +1 waiting leaves its row
@@ -204,7 +209,7 @@
 		new Map<string, 'done' | 'skipped'>([
 			...[...waiting.finished].map((id): [string, 'done' | 'skipped'] => [id, waiting.skipped.has(id) ? 'skipped' : 'done']),
 			...data.build.flatMap((b): [string, 'done'][] => {
-				const p = b.occurrence && waiting.taps.get(b.occurrence.id) ? shownProgress(b) : null;
+				const p = b.occurrence && numberWaits(b.occurrence.id) ? shownProgress(b) : null;
 				return p?.kind === 'amount' && !p.less && meets(p.value, p.target, false) ? [[b.occurrence!.id, 'done']] : [];
 			})
 		])
@@ -229,6 +234,7 @@
 			if (f.kind === 'notDue') notDue = f;
 			else if (f.kind === 'error') showError(f.text);
 			else if (f.kind === 'did' && f.slip) showToast(f.text, undoWith('/?/unslip', { id: f.slip }));
+			else if (f.kind === 'did' && f.craving) showToast(f.text, undoWith('/?/uncraving', { id: f.craving }));
 			else showToast(f.text, f.kind === 'did' && f.occurrence ? undoWith('/?/undo', { occurrence: f.occurrence, clear: f.clear ? '1' : '' }) : undefined, f.kind === 'did' ? f.occurrence : undefined);
 		});
 	});
@@ -332,6 +338,29 @@
 		const p = data.past && !locked && b.occurrence?.status === 'done' ? b.progress : null;
 		return p?.kind === 'amount' && !p.less && isPartial(p);
 	};
+	/** A tap held until its habit's question is answered (EarlyAsk): what it would have sent, and when. */
+	let asking = $state.raw<{ id: string; asks: AsksEarly; now: string; yes: Pick<Way, 'action' | 'fields' | 'submit'> } | null>(null);
+	/**
+	 * A habit can ask before it is logged long before its time: such a tap waits under its row, and goes through once
+	 * answered. A day with something counted already has its answer.
+	 */
+	const asksFirst =
+		(item: Item, submit: SubmitFunction): SubmitFunction =>
+		(input) => {
+			const clock = nowTime();
+			const p = shownProgress(item);
+			if (data.past || !isEarly(item.early, clock) || (p?.kind === 'amount' && p.value > 0)) return submit(input);
+			input.cancel();
+			const go: SubmitFunction = (again) => {
+				asking = null;
+				return submit(again);
+			};
+			asking = { id: item.occurrence!.id, asks: item.early, now: clock, yes: { action: input.action.search, fields: Object.fromEntries([...input.formData].map(([k, v]) => [k, String(v)])), submit: go } };
+		};
+	function notYet(item: Item) {
+		asking = null;
+		void keepFocus(nameOf(item.habitId));
+	}
 	const quick = (occurrenceId: string, name: string, kind: 'done' | 'skipped' = 'done') =>
 		queueable(`${name}`, {
 			onQueued: () => {
@@ -344,6 +373,12 @@
 			after: afterDid
 		});
 
+	type Counted = { occurrence: string; copy?: string | null; value: number; target: number; unit: string; done: boolean; less?: boolean };
+	/** "Water: 5 of 6 glasses." */
+	const countedText = (name: string, p: Counted) => {
+		const n = (x: number) => String(Math.round(x * 100) / 100);
+		return `${name}: ${n(p.value)} of ${p.less ? 'at most ' : ''}${n(p.target)}${p.unit ? ` ${p.unit}` : ''}${p.done && meets(p.value, p.target, !!p.less) ? '. Done!' : '.'}`;
+	};
 	/** +1 from Today: count one more toward the target, with Undo taking that tap back. */
 	const plus = (occurrenceId: string, name: string) =>
 		queueable(`${name}`, {
@@ -356,12 +391,11 @@
 			},
 			after: (result) => {
 				if (result.type !== 'success') return;
-				const p = result.data?.plus as { occurrence: string; copy?: string | null; value: number; target: number; unit: string; done: boolean; less?: boolean } | undefined;
+				const p = result.data?.plus as Counted | undefined;
 				if (!p) return;
 				retireHint('log-amount');
-				const n = (x: number) => String(Math.round(x * 100) / 100);
 				const undo = undoWith('/?/plus', { occurrence: p.occurrence, by: '-1', copy: p.copy ?? '' });
-				const entry = showToast(`${name}: ${n(p.value)} of ${p.less ? 'at most ' : ''}${n(p.target)}${p.unit ? ` ${p.unit}` : ''}${p.done && meets(p.value, p.target, !!p.less) ? '. Done!' : '.'}`, undo);
+				const entry = showToast(countedText(name, p), undo);
 				const item = data.build.find((b) => b.occurrence?.id === p.occurrence);
 				// Done folds away on a phone: the row that just filled up stands for the hold, so its circle is seen to turn into a ✓.
 				if (item && p.done && phone.current) celebrate(item.habitId, entry, undo);
@@ -370,6 +404,39 @@
 				if (item) void keepPlusFocus(item.habitId);
 			}
 		});
+	/**
+	 * A past day's number, put at what its − and + came to (AmountStepper): one change with one Undo, however many steps it
+	 * took. False when the day doesn't hold it, so the box shows what the day does.
+	 */
+	async function fill(item: Item, to: number): Promise<boolean> {
+		const id = item.occurrence!.id;
+		const was = shownProgress(item);
+		// None of something to reach is what an empty day says already; none of a most is worth saying.
+		if (to === 0 && was?.kind === 'amount' && !was.value && !was.less) return false;
+		const a = await saveNow('/?/amount', [['occurrence', id], ['value', String(to)]], item.name);
+		if (a.kind === 'refused') {
+			showError(`Not saved for ${item.name}: ${a.why}`);
+			return false;
+		}
+		if (a.kind === 'later') {
+			const p = shownProgress(data.build.find((b) => b.occurrence?.id === id) ?? item);
+			showToast(`Counted for ${item.name}${p ? `: ${progressText(p)}` : ''}. It will sync when you're back online.`);
+			return true;
+		}
+		const p = a.data?.plus as Counted | undefined;
+		if (p) {
+			const undo = p.copy ? undoWith('/?/amount', { occurrence: id, copy: p.copy }) : undefined;
+			const entry = showToast(countedText(item.name, p), undo);
+			// Full: the row holds its place for a moment, so its − and + don't go from under the finger unseen.
+			if (p.done && meets(p.value, p.target, !!p.less)) {
+				celebrate(item.habitId, entry, undo);
+				celebrateUp(item);
+			}
+		}
+		await refreshAll();
+		void keepPlusFocus(item.habitId);
+		return true;
+	}
 	/**
 	 * Resisted, now or earlier: said in the band, with Undo. The earlier form closes, and focus waits on the row's name.
 	 * Offline it waits in the outbox like a +1: each tap carries its own id, day and time, so it counts once, for the
@@ -459,8 +526,9 @@
 			...(what ? ['-' as const, { label: `${what} ${when}…`, onselect: () => (listOpen = listOpen === b.habitId ? null : b.habitId) }] : [])
 		];
 	}
+	const stepBy = (p: { type: string; unit: string; step: number | null }) => p.step ?? defaultStep(p.type, p.unit, units());
 	const stepLabel = (p: { type: string; unit: string; step: number | null }) => {
-		const step = p.step ?? defaultStep(p.type, p.unit, units());
+		const step = stepBy(p);
 		return `+${step}${p.unit ? ` ${unitFor(step, p.unit)}` : ''}`;
 	};
 
@@ -910,7 +978,7 @@
 			timerOn(o.id),
 			says ? doneWhen(item, st) : null,
 			// Tapped offline: it shows as done (or counted) at once, and says it still waits to reach the server.
-			waiting.finished.has(o.id) || (waiting.taps.get(o.id) ?? 0) !== 0 ? 'Waits to sync' : null,
+			waiting.finished.has(o.id) || numberWaits(o.id) ? 'Waits to sync' : null,
 			open && view.group !== 'area' ? areaOf(item.areaId)?.name : null,
 			st === 'due' && item.inProgress ? (item.countsAlready ? 'Counts already' : 'In progress') : null,
 			says && item.multiVariant ? o.variantName : null,
@@ -1046,13 +1114,22 @@
 	/** Its step toward its one number ("+1 glass", "+5 min"), or null. */
 	const stepOf = (item: Item): Way | null => {
 		const p = item.progress?.kind === 'amount' && !pending[item.occurrence!.id] ? item.progress : null;
-		return p && { label: stepLabel(p), action: '?/plus', fields: { occurrence: item.occurrence!.id }, submit: plus(item.occurrence!.id, item.name) };
+		return p && { label: stepLabel(p), action: '?/plus', fields: { occurrence: item.occurrence!.id }, submit: asksFirst(item, plus(item.occurrence!.id, item.name)) };
+	};
+	/**
+	 * A past day's row that counts a step at a time: its number, for the − and + that stand in the +1's place there. The day
+	 * is over, so what it came to is known, and filled in in one go. Null for every other row.
+	 */
+	const fillOf = (item: Item, st: string) => {
+		if (!data.past || locked || !(counting(item) || (isOpen(st) && waysOf(item).act.action === '?/plus'))) return null;
+		const p = shownProgress(item);
+		return p?.kind === 'amount' ? p : null;
 	};
 	/** The usual way to log a habit, and the others. */
 	function waysOf(item: Item): { act: Way; ways: (Way | '-')[] } {
 		const o = item.occurrence!;
 		const fields = { occurrence: o.id };
-		const log = quick(o.id, item.name);
+		const log = asksFirst(item, quick(o.id, item.name));
 		// Started early with nothing in it yet: Not today takes the start back, where a Skip would use up the rotation's turn.
 		const skip: Way = item.startedEarly
 			? { label: 'Not today', action: '?/unearly', fields, submit: notToday }
@@ -1062,7 +1139,7 @@
 		// and note on the log screen.
 		const note = noteWays(item);
 		const details: Way[] =
-			!o.slotCount && note.length ? note : [{ label: !o.slotCount ? 'Add a note…' : item.progress?.kind === 'amount' && o.fieldCount <= 1 ? 'Add an amount…' : 'Open the log', href: `/log/${o.id}` }, ...note];
+			!o.slotCount && note.length ? note : [{ label: !o.slotCount ? 'Add a note…' : item.progress?.kind === 'amount' && o.fieldCount <= 1 && !data.past ? 'Add an amount…' : 'Open the log', href: `/log/${o.id}` }, ...note];
 		const post = o.slotCount ? '?/quick' : '?/done';
 		// A past day nothing is logged on yet can be logged as another of its Variants (done another way that day): Log opens
 		// one with Tasks, Done logs one with nothing to fill in. A log holding anything, missed or not, keeps its Variant.
@@ -1204,7 +1281,7 @@
 		return [
 			timerOn(o.id),
 			st === 'skipped' ? 'Skipped' : doneWhen(item, st),
-			waiting.finished.has(o.id) || (waiting.taps.get(o.id) ?? 0) !== 0 ? 'Waits to sync' : null,
+			waiting.finished.has(o.id) || numberWaits(o.id) ? 'Waits to sync' : null,
 			// A number says it is under way by itself.
 			st === 'due' && item.inProgress && !p ? (item.countsAlready ? 'Counts already' : 'In progress') : null,
 			item.multiVariant ? o.variantName : null,
@@ -1232,6 +1309,8 @@
 		warn?: string;
 		/** A habit of the day, whose targets it may suggest to raise. */
 		item?: Item;
+		/** Its number is filled in here (fillOf), with how the day stands. */
+		fills?: string;
 	}
 	const openPage = (item: { habitId: string; name: string }): Way => ({ label: `Open ${item.name}`, href: `/habits/${item.habitId}/chain` });
 	/** Rows of its sheet that belong together: a card of them, named where it holds more than one. */
@@ -1246,7 +1325,9 @@
 			const st = item.group ? groupNow(item).status : statusOf(item.occurrence!);
 			const c = circleOf(item);
 			const open = isOpen(st);
-			const act = !c ? undefined : c.done ? c.undo && { ...c.undo, quiet: true } : c.act && largeAct(c.act);
+			const fills = !!fillOf(item, st);
+			// A past day's number is filled in in the sheet itself, in the large button's place.
+			const act = !c || fills ? undefined : c.done ? c.undo && { ...c.undo, quiet: true } : c.act && largeAct(c.act);
 			// Undo is the button already.
 			const all = (open ? waysOf(item).ways : doneWays(item, st)).filter((w): w is Way => w !== '-' && w.label !== 'Undo');
 			// Skip is the last way of an open one, and no way to log it: it stands with the timer.
@@ -1258,6 +1339,7 @@
 				note: cueNote(item.cue),
 				act,
 				ways: [...together(open ? 'Other ways to log it' : 'This log', all.slice(0, last)), ...together(open ? 'Do it later, or not today' : 'Go on with it', [...timerWays(item), ...all.slice(last)]), '-', openPage(item)],
+				fills: fills ? st : undefined,
 				says: rowLines(item, st, true).filter((l) => l.k !== 'cue' && l.k !== 'levels' && !view.hide.includes(l.k)).map((l) => l.text),
 				warn: item.atRisk && st === 'due' ? `You missed last time. Don't miss twice${item.levels ? ': even the Minimum counts' : ''}.` : undefined,
 				item
@@ -1370,6 +1452,7 @@
 	{#if aboutNow}
 		{@const a = aboutNow}
 		<LogSheet title={a.title} line={a.line} note={a.note} act={a.act} ways={a.ways} bind:this={aboutSheet}>
+			{#if a.item && a.fills}<div class="sheet-fill">{@render fillNumber(a.item, a.fills, true)}</div>{/if}
 			{#if a.warn}<div class="sheet-says"><p class="warn">{a.warn}</p></div>{/if}
 			{#if a.item}{@render raising(a.item, true)}{/if}
 			{#if a.says.length}<SheetPart name="What {a.title} says" named={false}><div class="sheet-says">{#each a.says as line, i (i)}<p class="meta">{line}</p>{/each}</div></SheetPart>{/if}
@@ -1414,6 +1497,8 @@
 		>
 	</div>
 {/if}
+
+{#if data.oldLevels?.length}<OldLevels habits={data.oldLevels} today={data.now} />{/if}
 
 {#if data.askDay}
 	<div class="notice" role="note">
@@ -1704,6 +1789,9 @@
 {/snippet}
 
 {#snippet dayRowNote(item: Item)}
+	{#if asking && asking.id === item.occurrence?.id && isOpen(statusOf(item.occurrence))}
+		<div class="row-line">{#key asking}<EarlyAsk name={calledAs(item)} {...asking} onno={() => notYet(item)} />{/key}</div>
+	{/if}
 	{#if data.past && !item.group && item.occurrence}
 		<!-- A past day's note, opened from the row's ⋯ (Add a note…): it keeps itself, and the day stays as it is. -->
 		{@const id = item.occurrence.id}
@@ -1728,6 +1816,12 @@
 	{/if}
 {/snippet}
 
+<!-- A past day's number between − and +, typed or stepped, sent once (fill). -->
+{#snippet fillNumber(item: Item, st: string, large: boolean)}
+	{@const p = fillOf(item, st)}
+	{#if p}{#key item.occurrence!.id}<AmountStepper name={calledAs(item)} value={p.value || null} step={stepBy(p)} unit={p.unit} {large} read={readerFor(p.unit, units())} onset={(to) => fill(item, to)} />{/key}{/if}
+{/snippet}
+
 {#snippet verb(item: Item)}
 	{@const o = item.occurrence!}
 	{@const st = item.group ? groupNow(item).status : statusOf(o)}
@@ -1736,6 +1830,9 @@
 	{:else if locked && isOpen(st)}
 		<!-- A day only looked at: what it came to, in the control's place, as a logged row says Done. -->
 		<LogControl name={calledAs(item)} done={{ word: 'Missed', said: 'Missed', skipped: true, mark: '–' }} />
+	{:else if fillOf(item, st)}
+		{#snippet filling()}{@render fillNumber(item, st, false)}{/snippet}
+		<LogControl name={calledAs(item)} number={filling} ways={isOpen(st) ? withTimer(item, waysOf(item).ways) : doneWays(item, st)} />
 	{:else if isOpen(st)}
 		{@const w = waysOf(item)}
 		<LogControl name={calledAs(item)} act={w.act} ways={withTimer(item, w.ways)} primary={item.habitId === upNext} />

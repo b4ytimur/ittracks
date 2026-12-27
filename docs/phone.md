@@ -13,7 +13,7 @@ One list with everything that is due, each habit a row: its name, one line (what
 | A word (**Log**, **Minimum**, **Resisted**…) | Does what the habit's [button](logging.md#logging-a-habit) says: **Log** opens the log, the others count at once |
 | Green with a ✓, or an arrow for a skipped day | Takes the log or the skip back, with **Undo** |
 
-A tap anywhere else on the row opens its **sheet**: when and where, its streak, the same log as one large button, and every other way to log it (a level, **Add an amount…**, **Focus on this**, **Skip today**). Its last line opens the habit's page. A suggestion to raise the targets waits in the sheet too; the row says **Raise?**.
+A tap anywhere else on the row opens its **sheet**: when and where, its streak, the same log as one large button, and every other way to log it (a level, **Add an amount…**, **Focus on this**, **Skip today**). Its last line opens the habit's page. On a past day a habit that counts steps has its number there between **−** and **+**, to [fill in in one go](logging.md#log-a-past-day). A suggestion to raise the targets waits in the sheet too; the row says **Raise?**.
 
 What isn't for now is folded into one line each under the list, with its count: **To-dos**, **Breaking and limiting**, **Tracking**, **Prepare for tomorrow**, **Not due today**, **Paused**, **Started later** and **Done**. Press a line to open it; it stays as you leave it. A habit you finish keeps its place for a moment, then goes under **Done**.
 

@@ -8,9 +8,9 @@
 	import { timeIn } from '#lib/engine/day.ts';
 	import Said from '#lib/private/Said.svelte';
 	import type { Aim } from './clock';
-	import { aimsOn, answerStop, asked, giveTo, nameOf, type Asked } from './focus.svelte';
+	import { aimsOn, answerStop, asked, giveTo, nameOf, type Asked, type Seen } from './focus.svelte';
 
-	let { shown = false, privateIds = [] }: { shown?: boolean; privateIds?: string[] } = $props();
+	let { shown = false, privateIds = [] }: { shown?: Seen; privateIds?: string[] } = $props();
 
 	const uid = $props.id();
 	let dialog = $state<HTMLDialogElement>();

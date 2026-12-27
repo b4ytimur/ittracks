@@ -13,6 +13,7 @@ import { account, authSession, privateLock, privateShown } from './db/schema';
 import { hasNoPassword, sessionIdOf } from './auth';
 import { WORDS } from './private-words';
 import { privateHabitIds } from './core/private';
+import { getSettings } from './settings';
 import { PASSCODE_TRIES, waitAfter } from './throttle';
 
 /** The cookie holding a shown token. No expiry: the browser drops it when it closes. */
@@ -169,6 +170,8 @@ export interface Privacy {
 	shown: boolean;
 	/** Kept from this page: `all` while locked, else none. */
 	locked: ReadonlySet<string>;
+	/** Locked, and set to leave no sign of them on Today and in routines (Settings › Private habits). */
+	quiet: boolean;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -178,7 +181,8 @@ export function privacyOf(accountId: string, sessionToken: string | undefined, t
 	const all = privateHabitIds(accountId);
 	const passcode = all.size > 0 && hasPasscode(accountId);
 	const shown = passcode && readShown(sessionToken, token, now);
-	return { passcode, all, shown, locked: passcode && !shown ? all : NONE };
+	const locked = passcode && !shown ? all : NONE;
+	return { passcode, all, shown, locked, quiet: locked.size > 0 && !!getSettings(accountId).privateQuiet };
 }
 
 /** A mark of which habits a passcode hides, another one whenever that changes; none while nothing hides. */

@@ -11,7 +11,7 @@ import { clearDay, kidsDueOn } from '../backfill';
 import { getSettings } from '../settings';
 import { clockOf } from '../stats';
 import { getDayNote, saveDayNote } from '../journal';
-import { addMinutes, finishAs, plusOne, progressForIds, targetsAt } from '../progress';
+import { addMinutes, countTo, finishAs, progressForIds, targetsAt } from '../progress';
 import type { Parts } from '#lib/parts.ts';
 import { positionsOf } from '../positions';
 import { place } from '#lib/engine/parts.ts';
@@ -241,7 +241,8 @@ export function timesAhead(actor: Actor, date: string, habitIds: string[]): Map<
 /** What a routine's day still has open: each habit inside, with its time when that is still ahead today. Empty for any other habit. */
 export function leftOpen(actor: Actor, occ: Pick<OccRow, 'habitId' | 'date'>): LeftOpen[] {
 	if (!isRoutine(occ.habitId, occ.date)) return [];
-	const open = kidsOn(occ.habitId, occ.date).filter((k) => !k.occ.extra && (k.occ.status === 'due' || k.occ.status === 'missed'));
+	const kids = kidsOn(occ.habitId, occ.date);
+	const open = (actor.quiet ? within(actor, kids) : kids).filter((k) => !k.occ.extra && (k.occ.status === 'due' || k.occ.status === 'missed'));
 	const later = timesAhead(actor, occ.date, open.map((k) => k.habit.id));
 	return open.map((k) => ({ habit: actor.hidden?.has(k.habit.id) ? 'A private habit' : k.habit.name, at: later.get(k.habit.id) ?? null }));
 }
@@ -308,21 +309,31 @@ function clearOne(actor: Actor, habitId: string, schedule: ScheduleForm, date: s
 /** The level a log is kept at now. */
 const levelNow = (occId: string) => db.select({ level: occurrence.level }).from(occurrence).where(eq(occurrence.id, occId)).get()?.level ?? null;
 
-/** +1 (or −1) toward a habit's one target, from Today. Reaching the target finishes it; going over a most reopens it. */
-export function plusOcc(actor: Actor, occ: OccRow, by: 1 | -1) {
+/**
+ * A habit's one number, counted from Today: +1 or −1 (`by`), or put at a number (`to`: a past day filled in in one go).
+ * Reaching the target finishes it; going over a most reopens it.
+ */
+export function countOcc(actor: Actor, occ: OccRow, change: { by: 1 | -1 } | { to: number }) {
 	const today = userToday(actor.accountId, actor.tz);
-	const r = plusOne(occ.id, by, today);
+	const plus = 'by' in change;
+	let before = 0;
+	const r = countTo(occ.id, (was, step) => ((before = was), plus ? was + change.by * step : change.to), today);
 	if (!r) return null;
 	const ended = occ.date < today;
-	emit(actor, 'value.logged', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, value: by, total: r.value, how: 'plus' } });
-	if (r.done && (by > 0 || ended) && occ.status !== 'done') {
+	const more = r.value > before || (!plus && r.value === before);
+	const how = plus ? 'plus' : 'amount';
+	emit(actor, 'value.logged', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, value: plus ? change.by : r.value, total: r.value, how } });
+	if (r.done && (more || ended) && occ.status !== 'done') {
 		finishedThen(actor, occ.id);
-		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: levelNow(occ.id), how: 'plus' } });
+		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: levelNow(occ.id), how } });
 	}
-	if (!r.done && (by < 0 || r.less || ended) && occ.status === 'done')
+	if (!r.done && (!more || r.less || ended) && occ.status === 'done')
 		emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: false } });
 	return r;
 }
+
+/** +1 (or −1) toward a habit's one target, from Today. */
+export const plusOcc = (actor: Actor, occ: OccRow, by: 1 | -1) => countOcc(actor, occ, { by });
 
 /**
  * The focus timer's minutes, added to the log's time field (or taken off, for an Undo, with a negative number). Reaching

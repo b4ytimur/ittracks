@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dayOrder, inRange, logicalDate, rangeAt, timeIn, todayIn } from './day';
+import { asksEarly, dayOrder, inRange, isEarly, logicalDate, rangeAt, timeIn, todayIn } from './day';
 
 describe('day start', () => {
 	it('counts the small hours as the day before', () => {
@@ -94,5 +94,40 @@ describe('pauses', () => {
 	});
 	it('a habit that comes back the day it went was never away', () => {
 		expect(backFrom(goneFrom(null, '2026-12-01'), '2026-12-01')).toBeNull();
+	});
+});
+
+describe('a habit that asks before an early log', () => {
+	const ranges = [{ name: 'Evening', start: '17:00', end: '22:00' }];
+	const cue = (time: string | null, askEarly: number | null = 2, range: string | null = null) => ({ cue: { time, range, askEarly } });
+	const none = () => null;
+
+	it('asks more than its hours before its time, and not from then on', () => {
+		const asks = asksEarly(cue('20:00'), none, ranges);
+		expect(asks).toEqual({ at: '20:00', part: null, hours: 2, dayStart: '00:00' });
+		expect(['08:12', '17:59', '18:00', '20:00', '23:30'].map((now) => isEarly(asks, now))).toEqual([true, true, false, false, false]);
+	});
+
+	it('goes by the day it is logged on, which can start after midnight', () => {
+		// 00:30 is still the evening before: the dose of 22:00 is late, not early.
+		expect(isEarly(asksEarly(cue('22:00'), none, ranges, '04:00'), '00:30')).toBe(false);
+		// With the day starting at midnight it is the next day's dose.
+		expect(isEarly(asksEarly(cue('22:00'), none, ranges), '00:30')).toBe(true);
+	});
+
+	it('takes a part of the day from its start, and says its name', () => {
+		expect(asksEarly(cue(null, 3, 'Evening'), none, ranges)).toEqual({ at: '17:00', part: 'Evening', hours: 3, dayStart: '00:00' });
+		expect(asksEarly(cue(null, 3, 'Gone'), none, ranges)).toBeNull();
+	});
+
+	it('is off until it is turned on', () => {
+		expect(asksEarly(cue('20:00', null), none, ranges)).toBeNull();
+		expect(isEarly(null, '08:00')).toBe(false);
+	});
+
+	it('without a time of its own goes by what it is in; with one, by itself', () => {
+		const above = (id: string) => (id === 'evening' ? { ...cue('20:00'), parentId: null } : null);
+		expect(asksEarly({ cue: null, parentId: 'evening' }, above, ranges)?.at).toBe('20:00');
+		expect(asksEarly({ ...cue('09:00', null), parentId: 'evening' }, above, ranges)).toBeNull();
 	});
 });

@@ -22,7 +22,9 @@ export const habitPatch = z.object({
 	/** It rewrites past days: keep what it replaces, for its Undo. */
 	keep: z.boolean().default(false),
 	/** In the app icon's menu: a setting, not part of the habit. */
-	pinned: z.boolean().optional()
+	pinned: z.boolean().optional(),
+	/** What a tap on it there logs, for a habit to break. */
+	iconTap: z.enum(['slip', 'resisted']).optional()
 });
 export type HabitPatch = z.infer<typeof habitPatch>;
 

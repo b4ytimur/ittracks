@@ -85,7 +85,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// Private habits: kept from the page while locked. A quick-log link's key keeps them as the key does (core/private.ts).
 	if (event.locals.actor?.source === 'link') {
 		const hidden = event.locals.actor.hidden ?? new Set<string>();
-		event.locals.privacy = { passcode: hidden.size > 0, all: hidden, shown: false, locked: hidden };
+		event.locals.privacy = { passcode: hidden.size > 0, all: hidden, shown: false, locked: hidden, quiet: false };
 	} else if (event.locals.account) event.locals.privacy = privacyOf(event.locals.account.id, event.cookies.get(SESSION_COOKIE), event.cookies.get(SHOWN_COOKIE));
 	const response = await resolve(event);
 	// The key is in this page's address: don't pass it on to other sites as a referrer.

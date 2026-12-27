@@ -39,6 +39,7 @@ const data = (more: Record<string, unknown> = {}) => ({
 	detail: {},
 	hidden: [],
 	pinned: false,
+	iconTap: 'slip',
 	archived: false,
 	deleteAfter: null,
 	pauses: [],
@@ -265,7 +266,10 @@ describe('Building a habit by hand', () => {
 	});
 	it('puts a habit to break in the app icon’s menu too, with its own quick links', () => {
 		const b = html({ habit: habit({ direction: 'break', variants: [], schedule: null }) });
-		expect(b).toContain("In the app icon's menu (long-press the icon; a tap logs a slip)");
+		expect(b).toContain("In the app icon's menu (long-press the icon)");
+		expect(b).not.toContain('A tap there logs');
+		const inMenu = html({ habit: habit({ direction: 'break', variants: [], schedule: null }), pinned: true, iconTap: 'resisted' });
+		expect(inMenu).toMatch(/A tap there logs.*aria-pressed="false">A slip<.*aria-pressed="true">A resisted craving</s);
 		expect(b).toContain('<code>?craving=1</code>');
 	});
 	it('leaves out + Auto-filled until the Library has tags, and says where they come from', () => {

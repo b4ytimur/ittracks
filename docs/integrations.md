@@ -46,7 +46,16 @@ A link that logs as soon as it is opened: from a Shortcut, Siri, an NFC tag, a Q
 - `&key=itk_…` lets it work without signing in.
 - `&reply=text` answers with one plain line ("Drink water: 6 of 8 glasses") that Siri can read out.
 
-Programs can POST to the same address with the key in an `Authorization: Bearer itk_…` header instead of the link. Opening the same link twice within a few seconds logs once.
+Programs can POST to the same address with the key in an `Authorization: Bearer itk_…` header instead of the link, and the options as JSON (`Content-Type: application/json`). Opening the same link twice within a few seconds logs once.
+
+### Sent twice, counted once
+
+A program on a shaky connection may send a log again because no answer came, though the first one arrived. To make that safe, give each log an id of its own: add `&id=` with any text to the link (up to 200 characters), or send it as `id` in the body or as an `Idempotency-Key` header. For a day, the same log sent again with the same id counts once: it gets the first answer, with "counted already" at the end (`repeated: true` in the JSON).
+
+- Make a new id for every log, such as the time to the second, a counter or a random number, and keep it while the program tries again. A link with a fixed id would count once a day.
+- In HTTP Shortcuts (Android), Tasker or Home Assistant, put a variable with the time or a random number after `&id=`. In a script: `curl --retry 5 --retry-all-errors -H "Authorization: Bearer itk_…" "https://<your server>/q/<habit id>?value=250&id=$(date +%s)"`.
+- On an iPhone, add **Format Date** (the current date, with seconds) before **Get Contents of URL**, and put it after `&id=`. The phone may send a link again by itself when the connection drops.
+- A log that was refused isn't kept, so it can be sent again with the same id once what was wrong is fixed.
 
 Anyone with a link that has a key in it can log with it. Keep such links private, and revoke the key if one gets out.
 
@@ -56,10 +65,11 @@ Anyone with a link that has a key in it can log with it. Keep such links private
 2. To be asked for the amount each time, add **Ask for Input** (Number) first, and put its answer in place of the value in the link.
 3. Add **Show Result** or **Speak Text** with the contents, and turn on **Answer in plain text** on the settings page.
 4. Name it like you would say it ("Log water") to use it with Siri. For an NFC tag: Automation → NFC → run this shortcut.
+5. For a button on the home screen, open the shortcut's menu and pick **Add to Home Screen**. A tap on it logs without opening ittracks: with `&craving=1`, it counts a craving you resisted.
 
 ### Android, QR codes and home screen
 
-An app such as HTTP Shortcuts or Tasker can call the link from a home screen button or an NFC tag. An NFC tag or QR code that just holds the link opens it in the browser, which logs and shows the result. Habits with **Add to home screen shortcuts** ticked appear when you long-press the app icon.
+An app such as HTTP Shortcuts or Tasker can call the link from a home screen button or an NFC tag. An NFC tag or QR code that just holds the link opens it in the browser, which logs and shows the result. Habits [in the app icon's menu](settings.md#app-icon-shortcuts) appear when you long-press the app icon.
 
 ## AI assistants (MCP)
 
@@ -109,11 +119,12 @@ Claude on the web and on phones, and ChatGPT, can only reach a server on the int
 
 ### What it can do
 
-The tools come from your server, so the file never needs updating, and a key only sees the tools it may use.
+The tools come from your server, so a new tool needs no new file, and a key only sees the tools it may use.
 
 - **Understand**: `describe` explains what is tracked (archived habits only with `archived: true`; `compact: true` gives ids and names only, for a first look); `today`, `logs`, `values` and `record` read days, logs and single records.
 - **Analyse**: `habit_summary`, `series` and `correlate` do the maths on the server; `stats_describe`, `stats_trend`, `stats_compare` and `stats_groups` run real statistics (confidence intervals, trends with a change point, t-tests, Mann-Whitney, Fisher's exact test, Kruskal-Wallis and ANOVA, effect sizes), each with n, a plain reading and caveats. Answers carry refs (`log:<id>`, `day:<date>`…) the assistant can cite and open.
 - **Log** (needs Log): `log_done`, `log_value`, `log_task`, `log_skip`, `log_undo`, `log_slip`, `remove_slip`, `log_craving`, `log_plan` (what Today and the log screen do without logging: tick tomorrow's prep, start a resting rotation early, swap or re-pick a day's Task), and `bulk` / `bulk_undo` ([Bulk editing](bulk-editing.md)).
+- **A lost connection** doesn't log twice: when no answer comes, the script sends the same call again, and the server counts it once. When it gives up, it tells the assistant that it may ask again, and that counts once too. An older copy of the script or the extension doesn't do this: download it again to update it.
 - **Log many at once** (needs Log): `log_many` takes a list of logs (a value backfilled over many days, several habits done today, a value changed on many logs). It shows each one before and after first and saves nothing; once you agree it logs all of them or none, and `log_restore` puts every day back as it was, for a day. An entry it can't log (no such habit, a day that isn't there yet) comes back with what is wrong, beside the ones it can. A day logged again since stays as it is. `log_undo` gives an undo id too, so a log taken away by mistake comes back with its values, time and level. Every log tool answers the day before and after the call (status, level, progress, time) and whether it changed anything. An argument a tool doesn't have, or a time that isn't one, is refused with what it takes, so nothing is left out without a word.
 - **Notes** (needs Notes): `search_notes`, `write_day_note`, `write_log_note`.
 - **Set up** (needs Edit): `setup_guide`, `setup_read`, `setup` and `setup_undo`. See below.

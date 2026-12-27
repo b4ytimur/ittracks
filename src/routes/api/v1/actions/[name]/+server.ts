@@ -1,7 +1,8 @@
-// Run one v1 action: POST a JSON body with its input. See GET /api/v1/actions for the list.
+// Run one v1 action: POST a JSON body with its input. See GET /api/v1/actions for the list. One that changes something
+// can carry an Idempotency-Key: sent again with the same one, it counts once and gets the first answer.
 import { json } from '@sveltejs/kit';
-import { runAction } from '#lib/server/core/actions.ts';
-import { answer, apiActor, bearer, fail, unauthorized } from '#lib/server/core/http.ts';
+import { changesData, runAction } from '#lib/server/core/actions.ts';
+import { answer, answerOnce, apiActor, bearer, fail, unauthorized } from '#lib/server/core/http.ts';
 import { ActionError } from '#lib/server/core/actor.ts';
 import type { RequestHandler } from './$types';
 
@@ -18,5 +19,7 @@ export const POST: RequestHandler = async (event) => {
 	} catch {
 		return fail(new ActionError('invalid', 'The body is not valid JSON.'));
 	}
-	return answer(() => runAction(actor, event.params.name, input));
+	const { name } = event.params;
+	const run = () => runAction(actor, name, input);
+	return changesData(name) ? answerOnce(actor, event.request, [name, input], run) : answer(run);
 };

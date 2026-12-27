@@ -25,6 +25,7 @@ import {
 	settle,
 	renew,
 	skipBreak,
+	goalSaid,
 	spanSaid,
 	start,
 	STILL,
@@ -183,6 +184,7 @@ describe('another habit mid-round', () => {
 
 	it('says a span of focus time, and how a stretch ended', () => {
 		expect([spanSaid(5), spanSaid(59), spanSaid(60), spanSaid(63), spanSaid(125)]).toEqual(['5 min', '59 min', '1 h 00 min', '1 h 03 min', '2 h 05 min']);
+		expect([goalSaid(45), goalSaid(60), goalSaid(240), goalSaid(150)]).toEqual(['45 min', '1 h', '4 h', '2 h 30 min']);
 		expect(WHY_SAID).toEqual({ round: 'a round', stop: 'stopped', break: 'cut short', mode: 'cut short', switch: 'switched' });
 	});
 });

@@ -3,7 +3,7 @@
 	// slot at the end opens the others while there is room; one is added only when it is pressed or picked with Enter,
 	// never as the arrows pass it.
 	// Each change is said in the band with Undo. Only habits a quick link logs are offered: one to build that isn't a
-	// group, and one to break, whose shortcut logs a slip. The page passes those, and every habit pinned already, so a
+	// group, and one to break, whose shortcut logs a slip or counts a resisted craving, as its ⋯ says. The page passes those, and every habit pinned already, so a
 	// change here never drops one it doesn't offer (a habit's page or the assistant may have pinned it).
 	// A pinned habit that is archived or deleted waits under the list, off the menu and holding no place: it comes back
 	// with the habit, or Take out in its ⋯ lets it go.
@@ -16,7 +16,7 @@
 	import { keepRowFocus } from './row-acts';
 	import { MAX_PINS } from './lines';
 
-	type Habit = { id: string; name: string; direction?: string };
+	type Habit = { id: string; name: string; iconTap?: 'slip' | 'resisted' };
 	let {
 		pinned,
 		habits,
@@ -29,6 +29,9 @@
 		waiting?: (Habit & { deleted: boolean })[];
 		problem?: string;
 	} = $props();
+
+	const TAP = { slip: 'logs a slip', resisted: 'counts a resisted craving' };
+	const other = (t: 'slip' | 'resisted') => (t === 'slip' ? 'resisted' : 'slip');
 
 	let order = $state.raw<string[] | null>(null);
 	/** The pinned habits that are still there; an archived one waits off the menu. */
@@ -53,6 +56,14 @@
 		retireHint('settings-shortcuts');
 		await set([...list.map((x) => x.id), id], `${h.name} is in the app icon’s menu, ${list.length + 1} of ${MAX_PINS}.`);
 	}
+	/** What a tap on a habit to break logs from now on. */
+	async function tapLogs(h: Habit, iconTap: 'slip' | 'resisted') {
+		const res = await fetch(`/api/habits/${h.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ set: {}, was: {}, iconTap }) }).catch(() => null);
+		if (!res?.ok) return void (problem = `Not saved: ittracks can’t be reached, so a tap on ${h.name} logs what it did. Try again.`);
+		problem = '';
+		showToast(`A tap on ${h.name} ${TAP[iconTap]} now.`);
+		await refreshAll();
+	}
 	async function move(ids: string[], said: string) {
 		order = ids;
 		await set(ids, said);
@@ -70,8 +81,8 @@
 		ariaLabel="App icon shortcuts"
 		onmove={(_, ids, text) => (void move(ids, text), true)}
 	>
-		{#snippet actions(h)}<MenuButton class="quiet glyph" label="More for {h.name}" menuLabel={h.name} items={[{ label: 'Take out', onselect: () => void keepFocus(() => set(list.filter((x) => x.id !== h.id).map((x) => x.id), `${h.name} left the app icon’s menu.`)) }]} />{/snippet}
-		{#snippet row(h)}<a class="name" href="/habits/{h.id}">{h.name}</a>{#if h.direction === 'break'}<p class="meta-line meta">A tap logs a slip.</p>{/if}{#if over.has(h.id)}<p class="meta-line meta">Not in the menu yet: it holds {MAX_PINS}. Take one out to make room.</p>{/if}{/snippet}
+		{#snippet actions(h)}<MenuButton class="quiet glyph" label="More for {h.name}" menuLabel={h.name} items={[...(h.iconTap ? [{ label: h.iconTap === 'slip' ? 'Count a resisted craving instead' : 'Log a slip instead', onselect: () => void keepFocus(() => tapLogs(h, other(h.iconTap!))) }] : []), { label: 'Take out', onselect: () => void keepFocus(() => set(list.filter((x) => x.id !== h.id).map((x) => x.id), `${h.name} left the app icon’s menu.`)) }]} />{/snippet}
+		{#snippet row(h)}<a class="name" href="/habits/{h.id}">{h.name}</a>{#if h.iconTap}<p class="meta-line meta">A tap {TAP[h.iconTap]}.</p>{/if}{#if over.has(h.id)}<p class="meta-line meta">Not in the menu yet: it holds {MAX_PINS}. Take one out to make room.</p>{/if}{/snippet}
 	</EditableList>
 {/if}
 {#each waiting as w (w.id)}
@@ -92,7 +103,7 @@
 {:else if !habits.length}
 	<p class="meta">Add a habit first; then it can be put here. A group can’t: it has nothing of its own to log.</p>
 {/if}
-<p class="meta muted">On a phone, add ittracks to the home screen first; on a computer, install it from the browser’s menu.</p>
+<p class="meta muted">On an Android phone, add ittracks to the home screen first; on a computer, install it from the browser’s menu. An iPhone has no such menu for web apps: put a Shortcut with a <a href="/settings#links">quick-log link</a> on its home screen.</p>
 
 <style>
 	p {

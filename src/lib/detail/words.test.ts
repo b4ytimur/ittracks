@@ -8,6 +8,8 @@ describe('what a line of a habit says', () => {
 		expect(cueWords({ ...emptyCue(), range: 'Morning', place: 'in the park' })).toBe('In the morning, in the park.');
 		expect(cueWords({ ...emptyCue(), afterText: 'x' }, 'Spanish')).toBe('After Spanish.');
 		expect(cueWords(emptyCue())).toBe('');
+		expect(cueWords({ ...emptyCue(), time: '20:00', askEarly: 2 })).toBe('At 20:00. Asks before a log more than 2 hours early.');
+		expect(cueWords({ ...emptyCue(), range: 'Evening', askEarly: 1 })).toBe('In the evening. Asks before a log more than 1 hour early.');
 	});
 	it('levels and streak', () => {
 		expect(levelWords(defaultLevels())).toBe('Off.');

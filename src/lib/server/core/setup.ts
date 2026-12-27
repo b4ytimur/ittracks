@@ -996,6 +996,7 @@ function settingsOf(actor: Actor, id: string) {
 	return Object.fromEntries(
 		Object.entries({
 			cue: cue || null,
+			askEarly: f.cue.askEarly ? `asks in the app before a log more than ${f.cue.askEarly} h early` : null,
 			levels: f.levels.enabled ? { minimum: f.levels.minimum, target: f.levels.target, stretch: f.levels.stretch } : null,
 			reminder: f.remind ? (f.reminder?.time ?? 'on') : null,
 			logButton: f.logButton,

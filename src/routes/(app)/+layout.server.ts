@@ -13,7 +13,7 @@ import type { Cookies } from '@sveltejs/kit';
 
 /**
  * What every page says of private habits (the hint line under its title, TitleLine): whether the account has a passcode,
- * whether they are shown on this sign-in, how many are hidden now, and while shown which habits they are.
+ * whether they are shown on this sign-in, how many are hidden now, whether pages are to give no sign of them then, and while shown which habits they are.
  */
 function privacyFor(locals: App.Locals) {
 	const p = locals.privacy;
@@ -23,6 +23,7 @@ function privacyFor(locals: App.Locals) {
 		passcode: !link && hasPasscode(id),
 		shown: !!p?.shown,
 		hidden: link ? 0 : (p?.locked.size ?? 0),
+		quiet: !link && !!getSettings(id).privateQuiet,
 		ids: p?.shown ? [...p.all] : [],
 		set: p && privateSet(p),
 		canPassword: !link && passwordCanReset(id)
@@ -79,6 +80,7 @@ export const load: LayoutServerLoad = lockable(({ locals, cookies, depends }: Pa
 		privacy,
 		/** Set while the server knows of no reminders on this device's sign-in: the device says so if it has them on. */
 		remindKey: token && !link ? unheardOf(sessionIdOf(token)) : null,
-		focus: link ? null : focusNow(locals, cookies)
+		focus: link ? null : focusNow(locals, cookies),
+		focusGoal: getSettings(id).focusGoal ?? null
 	};
 }, { keep: focusKeep });

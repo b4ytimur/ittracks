@@ -570,6 +570,19 @@ describe('setup: the account', () => {
 		expect(r4.shortcuts).toEqual([]);
 	});
 
+	it('a pinned habit to break logs a slip, or a resisted craving when asked to, and the undo takes that back', () => {
+		setup([{ op: 'add_habit', habit: { name: 'Vaping', direction: 'break' } }, { op: 'pin', habit: 'Vaping' }], { apply: true });
+		const menu = () => (run('setup_read', { ref: 'settings' }) as unknown as ReturnType<typeof readAccount>).shortcuts;
+		expect(menu()).toMatchObject([{ name: 'Vaping', logs: 'slip' }]);
+		const r = setup([{ op: 'pin', habit: 'Vaping', logs: 'resisted' }], { apply: true });
+		expect(r.changes[0].summary).toContain('which counts a resisted craving');
+		expect(menu()).toMatchObject([{ name: 'Vaping', logs: 'resisted' }]);
+		run('setup_undo', { undo: r.undo });
+		expect(menu()).toMatchObject([{ name: 'Vaping', logs: 'slip' }]);
+		fails(() => setup([{ op: 'pin', habit: 'Running', logs: 'resisted' }]), 'invalid', /for a habit to break/);
+		setup([{ op: 'pin', habit: 'Vaping', pinned: false }], { apply: true });
+	});
+
 	it('undo of an identity added after one that said it was deleted: once the Delete is undone, the habits stay with it', () => {
 		setup([{ op: 'identity', identity: 'I row' }], { apply: true });
 		const row = (run('setup_read', { ref: 'settings' }) as unknown as ReturnType<typeof readAccount>).identities.find((i) => i.statement === 'I row')!;

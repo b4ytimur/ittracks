@@ -59,6 +59,10 @@ With [Levels](habits.md#levels) on, the level follows what was logged, however i
 
 A note stays on its day also when nothing was logged, such as a day of "3 times a week" you wrote about but didn't do. It changes nothing about what counts: the misses of a week that ended short are on the same days as without it. It also stays when the habit is paused on that day, or when its plan moves to another day.
 
+### Old logs an update corrected
+
+In older versions, a link, an AI tool or a tap on **+1** could finish a day that reached only the **Minimum** and still have it say Target. An update puts those logs right once: it keeps a copy of the database first ([Copies](settings.md#backups-line) lists it as **Before an update corrected old logs**), then sets their level to Minimum. Nothing else in them changes: the numbers, the day and the streak stay. Today says how many there were; **Which ones** lists them, each a link to its log, **Put them back** makes them say Target again, and **OK** closes the note. When no copy can be made, nothing is changed and the next start tries again.
+
 ## The log screen
 
 **Log** opens every Task in the habit's Variant for that day. A phone shows every set at once, each with a circle that logs it, and the open set's large numbers in a sheet: see [On a phone](phone.md#the-log).
@@ -114,7 +118,11 @@ There is one timer for all your devices, kept on the server. It runs on the devi
 
 On a keyboard, the full screen takes **Space** to pause and resume, **1** to **9** to pick a part, **B** to skip to a break and **Esc** to close.
 
-A private habit shows as its scramble on the timer while private habits are hidden, and its minutes still count.
+A private habit shows as its scramble on the timer while private habits are hidden, and its minutes still count. With [no sign of them](habits.md#hide-private-habits-on-screen) to be left, it reads **Focus time** and today's total leaves it out.
+
+#### All of today
+
+Under the clock, "2 h 10 min focused today" is everything the timer counted today: the rounds of every habit and focus time, with the round that runs. Minutes typed into a log aren't in it, and changing a log later doesn't change it; an **Undo** of a round does. **Set a goal** takes a time for the day ("4 h", "2:30", or a plain number of hours), and the line then says **Goal 4 h**, with a ✓ once the day has reached it. Press it to change the goal or take it away (**No goal**).
 
 #### Parts
 
@@ -138,6 +146,7 @@ A habit whose Choice picks one option has **⋯ → Split the time by What…** 
 Open a day from **Log a past day** on Today or History, a day in the [days block](#the-days-block) or History's last 12 months, **Log this day** in History, or a cell in a habit's chain. A past day is Today with a date: the same view, rows and controls, and a band that says which day what you log counts for, with the days either side and **Back to today**.
 
 - **Due that day**: each habit with the same control as on Today (the usual way, and the others behind **⋯**). A missed day stays open to log. **Same as last** copies the last log from before that day, never one from a later day. A habit with several Variants and nothing logged that day (missed with nothing in it) lists the others of the phase that day was in, in its **⋯** ("Log Pieces…" for one with Tasks; "Done as Pieces" for one with nothing to fill in), for a day done another way. On a logged row, **Undo** in its **⋯** takes the log away, values too, so it isn't judged done again; the band's **Undo** puts it back. A row logged after the fact says when it was entered ("Done, entered Tue, Dec 8"). The days block shows the week of the day you are on.
+- **− and +**: a habit with one number to reach (glasses of water, minutes read) has its number there in place of the **+1**, between **−** and **+**, since what the day came to is known by now. Press either, hold it to go on, or type the number; a time takes "1:30" too. It is saved once, a moment after you stop (at once with Enter), as one change with one **Undo**, and the day is judged by it: done, or missed when it falls short of what counts. 0 takes the number away again, except for a habit where [less is better](tasks.md#fields-metrics): there it is a day with none. On a phone they are in the row's sheet, and the circle still counts one step. A habit whose button you picked keeps that button.
 - **Not logged that day**: habits that weren't due, each with **Log** (or **Done anyway**), so you can log an extra day; their Variants behind **⋯**. A habit paused that day has **Log** too.
 - **Started later**: habits that start after this day. **Start from this day** moves their start back.
 - **Breaking**: **Resisted**, **Log a slip…** and the day's slips and cravings, as on Today (below).

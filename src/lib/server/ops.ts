@@ -1,7 +1,8 @@
 // A tap whose effect adds up (a +1) carries an id the device made when it was tapped. The outbox sends
 // a save again when no answer came, so one tap can arrive twice: the second time it gets the answer
 // the first one got, and nothing is applied again. Two taps have two ids, so both count.
-import { and, eq, lt } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { and, eq, like, lt } from 'drizzle-orm';
 import { db } from './db';
 import { opApplied } from './db/schema';
 
@@ -24,6 +25,30 @@ export function once<T>(accountId: string, op: string | null | undefined, apply:
 			db.insert(opApplied).values({ id: op, accountId, appliedAt: now, result: JSON.parse(JSON.stringify(result)) }).onConflictDoNothing().run();
 		}
 		return result;
+	});
+}
+
+/** How long a program can send a request again and get the first answer. */
+export const RETRY_KEEP_MS = 86_400_000;
+const RETRY = 'retry:';
+
+/**
+ * The same for a program (a link, a script, an AI tool) that sends a request again because no answer came: it gives the
+ * request an id of its own, and the same request (`what`) with the same key under the same id is answered as the first time,
+ * for a day. Another request under that id is run too, so nothing is lost when an id is used twice by mistake. What fails
+ * is not kept, so it can be tried again. Without an id every request counts.
+ */
+export function onceAsked<T>(who: { accountId: string; tokenId: string | null }, id: string | null, what: unknown, apply: () => T, now = new Date()): { result: T; repeated: boolean } {
+	if (id === null) return { result: apply(), repeated: false };
+	const { accountId, tokenId } = who;
+	const key = RETRY + createHash('sha256').update(JSON.stringify([accountId, tokenId, id, what])).digest('hex');
+	return db.transaction(() => {
+		db.delete(opApplied).where(and(like(opApplied.id, `${RETRY}%`), lt(opApplied.appliedAt, new Date(now.getTime() - RETRY_KEEP_MS)))).run();
+		const seen = db.select({ result: opApplied.result }).from(opApplied).where(and(eq(opApplied.id, key), eq(opApplied.accountId, accountId))).get();
+		if (seen) return { result: seen.result as T, repeated: true };
+		const result = apply();
+		db.insert(opApplied).values({ id: key, accountId, appliedAt: now, result: JSON.parse(JSON.stringify(result ?? null)) }).run();
+		return { result, repeated: false };
 	});
 }
 

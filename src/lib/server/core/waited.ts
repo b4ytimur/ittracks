@@ -5,6 +5,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { fail } from '@sveltejs/kit';
 import { db } from '../db';
 import { event, occurrence } from '../db/schema';
+import { progressForIds } from '../progress';
 import { isRoutine, kidsOn } from '../rollup';
 import { ActionError, type Actor } from './actor';
 import type { EventType } from './events';
@@ -44,6 +45,14 @@ export function saidSince(actor: Actor, day: { habitId: string; date: string }, 
 	}
 	if (isRoutine(day.habitId, day.date)) for (const k of kidsOn(day.habitId, day.date)) if (k.occ.status !== 'done' && k.occ.status !== 'skipped') saidSince(actor, k.occ, to);
 	return false;
+}
+
+/** The same before a habit's one number is put at `to`: true when it came to just that since, refused when it came to something else. */
+export function countedSince(actor: Actor, occ: Pick<typeof occurrence.$inferSelect, 'id' | 'habitId' | 'date'>, to: number): boolean {
+	if (!changedSince(actor, occ, ['value.logged', ...SAID])) return false;
+	const now = progressForIds([occ.id]).get(occ.id);
+	if (now?.kind === 'amount' && now.value === to) return true;
+	throw overtaken();
 }
 
 /** An action's refusal as a form's answer. `stale`: it can be kept over what changed. */

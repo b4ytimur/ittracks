@@ -158,6 +158,8 @@ export const habitRules = defineRules<HabitForm, HabitCtx>({
 	],
 	'cue.range': [onlyWhen(build, BUILD_ONLY, null), exclusive('cue.time', 'Pick a time or a part of the day, not both', { fixed: 'kept the time, cleared the part of the day' })],
 	'cue.place': [onlyWhen(build, BUILD_ONLY, null)],
+	// Early is against a time.
+	'cue.askEarly': [onlyWhen(build, BUILD_ONLY, null), onlyWhen((h) => !!(h.cue.time || h.cue.range), 'Set a time or a part of the day first', null)],
 	// H2: stack after one thing. Old data keeps the habit.
 	'cue.afterHabitId': [
 		onlyWhen(build, BUILD_ONLY, null),
@@ -344,6 +346,7 @@ export const habitPast = definePolicies<HabitForm>({
 	schedule: versioned('Earlier days keep the schedule they had, unless the change applies to past days too'),
 	'cue.time': display(),
 	'cue.range': display(),
+	'cue.askEarly': display(),
 	'cue.place': display(),
 	'cue.afterHabitId': display(),
 	'cue.afterText': display(),

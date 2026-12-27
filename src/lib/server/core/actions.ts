@@ -512,6 +512,7 @@ export const ACTIONS: ActionDef[] = [
 ];
 
 const byName = new Map(ACTIONS.map((a) => [a.name, a]));
+export const changesData = (name: string) => byName.get(name)?.kind === 'write';
 
 /** The argument a word was most likely meant as: the same letters but a few, or one inside the other ("habit", "habits"). */
 function closest(word: string, names: string[]): string | undefined {
@@ -584,6 +585,8 @@ export function catalog(actor: Actor) {
 		stable: false,
 		note: 'Internal and still changing: read this list rather than hard-coding it.',
 		access: accessOf(actor),
+		// A change sent again with the same Idempotency-Key header counts once: a program may retry one that got no answer.
+		safeRetries: true,
 		actions: ACTIONS.filter((a) => actor.scopes.has(a.scope)).map((a) => ({
 			name: a.name,
 			version: a.version,

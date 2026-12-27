@@ -6,12 +6,14 @@
 //   whichever tab or device sends it.
 // - A device the clock doesn't run on logs a round nobody ended as a whole one (`guess`). The device that ran it has the
 //   last word: its own minutes (0: thrown away) replace the guessed ones.
+import { and, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db } from './db';
+import { opApplied } from './db/schema';
 import { answered, once, reanswer } from './ops';
 import { uuidv5 } from './ids';
 import { ownedOccurrence } from './owned';
 import { userToday } from './today';
-import { dayOf, dropFocus, keepFocus, timedOn, type FocusLine, type FocusWhy } from './focus-time';
+import { dayOf, dropFocus, focusMinutes, keepFocus, timedOn, type FocusLine, type FocusWhy } from './focus-time';
 import { ActionError, type Actor } from './core/actor';
 import type { focusOcc } from './core/log';
 import type { Parts } from '#lib/parts.ts';
@@ -101,4 +103,37 @@ export function logRound(actor: Actor, given: Owned, r: Round, put: (o: Owned, m
 		const by = r.minutes - before.minutes;
 		return reanswer(accountId, r.op, by ? add(o, by, split) : { ...had, guess: undefined });
 	});
+}
+
+/**
+ * Every minute the timer counted for a day: its focus time, and the rounds that went to a habit's log of that day, less
+ * the ones taken off again (Undo). Minutes typed into a log aren't the timer's, so they don't count, and changing a log
+ * later doesn't change them. `without`: habits nothing is to be seen of. From the answers kept for each round (ops.ts),
+ * so for a day in the last weeks only.
+ */
+export function focusTotal(accountId: string, date: string, without: ReadonlySet<string> = new Set()): number {
+	const rows = db
+		.select({ id: opApplied.id, result: opApplied.result })
+		.from(opApplied)
+		.where(
+			and(
+				// A day begins at most a day before its date does in UTC, wherever the user is.
+				gte(opApplied.appliedAt, new Date(Date.parse(date) - 86_400_000)),
+				eq(opApplied.accountId, accountId),
+				sql`coalesce(${opApplied.result} ->> '$.on.date', ${opApplied.result} ->> '$.gave.line.date', ${opApplied.result} ->> '$.ungave.line.date') = ${date}`
+			)
+		)
+		.all() as { id: string; result: Partial<Rounded> & Partial<Record<'gave' | 'ungave', { minutes: number; habitId: string }>> }[];
+	const rounds = rows.filter((r) => r.result.on && r.result.minutes! > 0);
+	const undone = new Set<string>();
+	const undos = rounds.map((r) => undoId(r.id));
+	for (let i = 0; i < undos.length; i += 500)
+		for (const u of db.select({ id: opApplied.id }).from(opApplied).where(and(eq(opApplied.accountId, accountId), inArray(opApplied.id, undos.slice(i, i + 500)))).all()) undone.add(u.id);
+	const logged = rounds.reduce((a, r) => a + (without.has(r.result.on!.habitId) || undone.has(undoId(r.id)) ? 0 : r.result.minutes!), 0);
+	// Focus time given to a habit is a habit's now; given back, it is focus time again and counts there.
+	const given = rows.reduce((a, r) => {
+		const g = r.result.gave ?? r.result.ungave;
+		return a + (g && !without.has(g.habitId) ? g.minutes : 0);
+	}, 0);
+	return focusMinutes(accountId, date) + logged + given;
 }

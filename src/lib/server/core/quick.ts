@@ -3,10 +3,12 @@
 //   /q/<habit>?key=itk_…&field=Minutes&value=20
 //   /q/<habit>?key=itk_…                      done (copies the last log when it has Tasks)
 //   /q/<break habit>?key=itk_…                a slip (value = how many), or &craving=1
+// With &id=… (any text, new for each log) the same link sent again counts once.
 // The same link works signed in without a key. A key needs the "log" access and, if it is
 // limited to some habits, the habit has to be one of them.
 import type { Level } from '#lib/engine/streak.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
+import { onceAsked } from '../ops';
 import { ActionError, requireScope, type Actor } from './actor';
 import { findHabit } from './day';
 import { addSlip, logDone, logValue, resistCraving, type DoneHow, type LogResult } from './log';
@@ -23,6 +25,8 @@ export interface QuickParams {
 	date: string | null;
 	extra: boolean;
 	craving: boolean;
+	/** What the caller calls this one log, so that sending it again counts once. */
+	id: string | null;
 }
 
 /** One of these words, or nothing said. Any other is refused: left out, the link would log something else. */
@@ -33,7 +37,7 @@ const one = <T extends string>(name: string, v: string | null, allowed: readonly
 };
 
 /** What a posted body can say; a word that isn't one of them is refused (quickBody). */
-const WORDS = ['value', 'v', 'field', 'task', 'mode', 'how', 'go', 'level', 'date', 'extra', 'craving', 'reply', 'key'];
+const WORDS = ['value', 'v', 'field', 'task', 'mode', 'how', 'go', 'level', 'date', 'extra', 'craving', 'id', 'reply', 'key'];
 export function quickBody(body: Record<string, string>) {
 	const odd = Object.keys(body).find((k) => !WORDS.includes(k));
 	if (odd !== undefined) throw new ActionError('invalid', `“${odd.slice(0, 40)}” is nothing a quick log takes, so nothing was logged. It takes ${WORDS.filter((w) => w !== 'v' && w !== 'key').join(', ')}.`);
@@ -53,7 +57,8 @@ export function quickParams(get: (k: string) => string | null): QuickParams {
 		level: one('level', get('level'), ['minimum', 'target', 'stretch'] as const),
 		date: get('date')?.slice(0, 10) || null,
 		extra: flag('extra'),
-		craving: flag('craving')
+		craving: flag('craving'),
+		id: get('id')?.trim().slice(0, 200) || null
 	};
 }
 
@@ -76,6 +81,12 @@ const doneLine = (r: LogResult) =>
 		: r.missing?.length
 			? `${r.habit}: fill in ${r.missing.join(', ')} in the app`
 			: `${r.habit}: ${r.progress ?? r.status}`;
+
+/** The log of a link under the id it came with, if any: sent again, it says what the first one came to, and that it is counted. */
+export function quickOnce(actor: Actor, habitRef: string, { id, ...p }: QuickParams, run: () => QuickOutcome): QuickOutcome & { repeated?: boolean } {
+	const { result, repeated } = onceAsked(actor, id, ['q', findHabit(actor, habitRef).id, p], run);
+	return repeated ? { ...result, message: result.needsInput ? result.message : `${result.message} · counted already`, repeated } : result;
+}
 
 export function quickLog(actor: Actor, habitRef: string, p: QuickParams): QuickOutcome {
 	requireScope(actor, 'log');
@@ -105,7 +116,7 @@ export function quickLog(actor: Actor, habitRef: string, p: QuickParams): QuickO
 
 /**
  * The same link opened twice within a few seconds (a phone previewing it, then opening it)
- * logs once. Only for links followed with GET; a POST is always meant.
+ * logs once. Only for links followed with GET; a POST is always meant, unless it says its id (quickOnce).
  */
 const recent = new Map<string, { at: number; out: QuickOutcome }>();
 const REPEAT_MS = 15_000;

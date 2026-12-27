@@ -26,8 +26,8 @@ export interface DueHabit {
 	reminder: Reminder | null;
 	levels: { enabled: boolean; minimum: string } | null;
 	scoring?: string | null;
-	/** Private behind a passcode: its reminder never names it, or says its own words or where (src/lib/server/private-lock.ts). */
-	private?: boolean;
+	/** Private behind a passcode: its reminder never names it, or says its own words or where (src/lib/server/private-lock.ts); quiet: nor that it is private. */
+	private?: boolean | 'quiet';
 }
 
 export interface DueSource<H extends DueHabit = DueHabit> {
@@ -118,6 +118,6 @@ const due = <H extends DueHabit>(accountId: string, h: H, date: string, again: b
 	key,
 	prev,
 	msg: h.private
-		? { title: 'ittracks', body: `A private habit is due at ${time}.`, url: '/', tag: `habit-${h.id}`, actions: reminderActions({ ...h, levels: null }) }
+		? { title: 'ittracks', body: `${h.private === 'quiet' ? 'A' : 'A private'} habit is due at ${time}.`, url: '/', tag: `habit-${h.id}`, actions: reminderActions({ ...h, levels: null }) }
 		: { title: h.name, body: reminderBody(h), url: '/', tag: `habit-${h.id}`, actions: reminderActions(h) }
 });

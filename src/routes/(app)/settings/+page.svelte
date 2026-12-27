@@ -588,7 +588,7 @@
 			<div><button aria-disabled={busy}>Change password</button></div>
 		</form>
 	{:else if id === 'private'}
-		<Private passcode={data.privacy.passcode} canPassword={data.privacy.canPassword} />
+		<Private passcode={data.privacy.passcode} canPassword={data.privacy.canPassword} quiet={data.privacy.quiet} hidden={data.privacy.hidden > 0} />
 	{:else if id === 'devices'}
 		<SignedIn others={data.elsewhere} bind:problem={() => problem.devices ?? '', (v) => (problem.devices = v)} />
 	{:else if id === 'logout'}

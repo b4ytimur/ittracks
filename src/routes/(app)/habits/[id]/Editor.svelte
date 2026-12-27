@@ -120,6 +120,8 @@
 	let mode = $state(untrack(() => data.mode));
 	let step = $state(0);
 	let pinned = $state(untrack(() => data.pinned));
+	/** What a tap on a habit to break logs in the app icon's menu. */
+	let iconTap = $state(untrack(() => data.iconTap));
 	let tasks = $state(untrack(() => [...data.tasks]));
 	let metricsByTask = $state(untrack(() => ({ ...data.metrics })));
 	/** Tasks that log something per set; a Yes or no Task has no sets to aim for. */
@@ -313,7 +315,8 @@
 		place: h.cue.place?.trim() || null,
 		afterHabitId: afterMode === 'habit' ? h.cue.afterHabitId || null : null,
 		afterText: afterMode === 'text' ? h.cue.afterText?.trim() || null : null,
-		range: h.cue.range || null
+		range: h.cue.range || null,
+		askEarly: h.cue.time || h.cue.range ? h.cue.askEarly || null : null
 	});
 	const intention = $derived.by(() => {
 		const anchor = cue.afterHabitId
@@ -1162,7 +1165,7 @@
 	const build = $derived(h.direction === 'build');
 	/** Lines that show only while they hold something, or were just added. */
 	const optional: Record<string, { on: boolean; can: boolean; clear: () => void; word: string }> = $derived({
-		when: { on: !!now.when, can: build, clear: () => ((h.cue = { time: null, place: null, afterHabitId: null, afterText: null, range: null }), (afterMode = 'none'), h.reminder?.time || (h.remind = false)), word: 'When and where' },
+		when: { on: !!now.when, can: build, clear: () => ((h.cue = { time: null, place: null, afterHabitId: null, afterText: null, range: null, askEarly: null }), (afterMode = 'none'), h.reminder?.time || (h.remind = false)), word: 'When and where' },
 		remind: { on: h.remind || base.remind, can: build && !isGroupKind, clear: () => (h.remind = false), word: 'Reminder' },
 		instead: { on: !!now.instead, can: !build && !off('ifThen'), clear: () => (h.ifThen = { when: '', then: '', habitId: null }), word: 'Instead' },
 		levels: { on: scored && (h.levels.enabled || base.levels.enabled), can: scored && !isGroupKind && !off('levels'), clear: () => (h.levels.enabled = false), word: 'Levels' },
@@ -1424,6 +1427,15 @@
 		if (!a || a.status >= 400) {
 			pinned = !v;
 			showError(v ? `${h.name} isn’t in the app icon’s menu: that wasn’t saved. Try again.` : `${h.name} is still in the app icon’s menu: that wasn’t saved. Try again.`);
+		}
+	}
+	async function tapLogs(v: typeof iconTap) {
+		const was = iconTap;
+		iconTap = v;
+		const a = await send('pinned', { set: {}, was: {}, iconTap: v });
+		if (!a || a.status >= 400) {
+			iconTap = was;
+			showError(`A tap on ${h.name} logs what it did: that wasn’t saved. Try again.`);
 		}
 	}
 	/** Archive or unarchive here, at once, with Undo in the band. The page stays, saying it is archived. */
@@ -2129,6 +2141,16 @@
 		<p class="meta muted">A part of the day, such as {ex('part').toLowerCase()}, can stand in for a time once you set parts of the day in <a href="/settings#parts">Settings</a>.</p>
 	{/if}
 	</SheetPart>
+	{#if h.cue.time || h.cue.range}
+		<SheetPart name="Logged before its time">
+			<label class="check"
+				><input type="checkbox" class="pick" checked={!!h.cue.askEarly} onchange={(e) => (h.cue.askEarly = e.currentTarget.checked ? 2 : null)} /> Ask before I log it early</label
+			>
+			{#if h.cue.askEarly}
+				<label>More than this many hours early <input class="w-num" type="number" min="1" max="12" bind:value={h.cue.askEarly} /></label>
+			{/if}
+		</SheetPart>
+	{/if}
 	<SheetPart name="Where" control wide="label"><input value={h.cue.place ?? ''} oninput={(e) => (h.cue.place = e.currentTarget.value)} placeholder={ex('place')} /></SheetPart>
 	<SheetPart name="After" control wide="label" after={afterWhat}>
 		<select bind:value={afterMode}>
@@ -2876,8 +2898,19 @@
 <!-- Ways to log it from outside the app. -->
 {#snippet linkPart()}
 	<SheetPart name="App icon">
-	<label class="check pin"><input type="checkbox" class="pick" checked={pinned} onchange={(e) => setPinned(e.currentTarget.checked)} /> In the app icon's menu (long-press the icon{build ? '' : '; a tap logs a slip'})</label>
+	<label class="check pin"><input type="checkbox" class="pick" checked={pinned} onchange={(e) => setPinned(e.currentTarget.checked)} /> In the app icon's menu (long-press the icon)</label>
 	</SheetPart>
+	{#if !build && pinned && phone.current}
+		<SheetPart name="A tap there logs"><SheetPick label="A tap there logs" value={iconTap} onpick={tapLogs} options={[{ value: 'slip', label: 'A slip' }, { value: 'resisted', label: 'A resisted craving' }]} /></SheetPart>
+	{:else if !build && pinned}
+		<div class="field">
+			<span class="label" id="tap-l">A tap there logs</span>
+			<div class="chips" role="group" aria-labelledby="tap-l">
+				<button type="button" class="toggle" aria-pressed={iconTap === 'slip'} onclick={() => tapLogs('slip')}>A slip</button>
+				<button type="button" class="toggle" aria-pressed={iconTap === 'resisted'} onclick={() => tapLogs('resisted')}>A resisted craving</button>
+			</div>
+		</div>
+	{/if}
 	<SheetPart name="Quick link">
 	<p class="meta">
 		Quick link for bookmarks or a QR code: <a href="/q/{data.id}">/q/{data.id.slice(0, 8)}…</a>.

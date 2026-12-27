@@ -59,13 +59,15 @@ Changes save as you make them, also when you leave right after one. An **Undo** 
 
 ## App icon shortcuts
 
-**Settings → App icon shortcuts** lists the habits in the installed app's icon menu (long-press the icon), up to four, in the menu's order. Drag one's ⠿ (or tap it for **Move up** and **Move down**) to change the order, **Take out** in its **⋯** removes one, and **Add a habit**, the slot at the end, opens the others and adds the one you press while there is room. A habit to build can be put there, and so can one to break: a tap on it logs a slip. A group can't, since it has nothing of its own to log; one pinned already stays until you take it out. The line's words name every habit in the menu, in its order, a group pinned before included. When the menu is full, take one out first. Each change has Undo. On a habit's page, ticking a fifth takes the oldest out.
+**Settings → App icon shortcuts** lists the habits in the installed app's icon menu (long-press the icon), up to four, in the menu's order. Drag one's ⠿ (or tap it for **Move up** and **Move down**) to change the order, **Take out** in its **⋯** removes one, and **Add a habit**, the slot at the end, opens the others and adds the one you press while there is room. A habit to build can be put there, and so can one to break: a tap on it logs a slip, or counts a craving you resisted when you pick **Count a resisted craving instead** in its **⋯** (**Log a slip instead** goes back). Either way Today opens, says what was logged and offers Undo. A group can't, since it has nothing of its own to log; one pinned already stays until you take it out. The line's words name every habit in the menu, in its order, a group pinned before included. When the menu is full, take one out first. Each change to the list has Undo. On a habit's page, ticking a fifth takes the oldest out.
+
+The menu is there on Android and on a computer, once ittracks is installed. Android may show only the first three. An iPhone shows no such menu for web apps: put a Shortcut with a [quick-log link](integrations.md#iphone-shortcuts-siri-and-nfc) on the home screen there. It logs without opening the app.
 
 A habit in the menu that you archive or delete leaves the menu and holds no place in it, so the next one moves up. It waits under the list, marked **Archived** or **Deleted**, and comes back when the habit does, after the others: with the menu full, it is marked **Not in the menu yet** until you take one out, and never pushes out one you pinned while it was away. **Take out** in its **⋯** lets it go, and its Undo puts it back where it was.
 
 ## Two things that ask
 
-Everything acts at once with Undo, except what can't be undone:
+Everything acts at once with Undo, except what can't be undone (and a habit you set to [ask before an early log](habits.md#when-and-where)):
 
 - **Revoke** a key. Anything that uses it stops working.
 - **Replace my data** with a backup. What is here is downloaded first; if that download fails, nothing is replaced. A backup you restore keeps your login, keys and reminder devices.
@@ -80,12 +82,12 @@ Everything acts at once with Undo, except what can't be undone:
 
 - **How often**: **Off**, **Every hour**, **Every 6 hours**, **Every day** or **Every week**. The time counts from the last copy, so a server that was off makes one as soon as it is back.
 - **Folder on the server**: a whole path on the computer the app runs on, such as `/data/backups` (or `C:\Backups` on Windows). It is checked when you save it, and with copies on the first copy is made at once, so the line says straight away whether copies can be made there. In Docker, use `/data/backups` (the default) or a folder you mounted; a folder inside the container itself is refused, because rebuilding the app would delete it.
-- **Copies to keep**: the newest this many stay, and older copies in that folder are deleted. Only files named like a copy (`ittracks-backup-2026-11-26T15-13-04Z.db`, the time in UTC, or `ittracks-copy-…` for one made by hand) are ever counted or deleted. A copy from before a restore is never deleted.
+- **Copies to keep**: the newest this many stay, and older copies in that folder are deleted. Only files named like a copy (`ittracks-backup-2026-11-26T15-13-04Z.db`, the time in UTC, or `ittracks-copy-…` for one made by hand) are ever counted or deleted. A copy from before a restore or a correction is never deleted.
 - **Back up now** makes a copy at once, whether or not copies are on: before an update, for example. It is named `ittracks-copy-…` and listed as **Copy made by hand**.
 
 The line says when the last copy was made and how big it is, or why the last try failed. A failed try is tried again an hour later. When a folder that held copies is missing, as when its drive is not connected, nothing is written and the line says so; the app never makes that folder again by itself.
 
-**Copies** lists every copy, newest first: the automatic ones, and the ones **Restore from a backup** keeps of what was there before it replaced anything (`ittracks-before-restore-…`, in the server's backups folder). Each row says what made it, when and how big it is, and its **⋯** has **Download**. Copies made before a restore are never deleted by the app.
+**Copies** lists every copy, newest first: the automatic ones, and the ones **Restore from a backup** keeps of what was there before it replaced anything (`ittracks-before-restore-…`, in the server's backups folder), and the one an update makes before it [corrects old logs](logging.md#old-logs-an-update-corrected) (`ittracks-before-fix-…`, in the same folder). Each row says what made it, when and how big it is, and its **⋯** has **Download**. Copies made before a restore or a correction are never deleted by the app.
 
 In the desktop app, **Delete all ittracks data on this computer** deletes the database, every copy of it ittracks made and its log files, after a confirmation, then closes the app. See [Removing ittracks](desktop.md#removing-ittracks).
 
@@ -99,7 +101,7 @@ Only in the desktop app. **Check for updates** is on at first: ittracks asks Git
 
 ## Private habits
 
-**Account → Private habits** makes the passcode that hides private habits on every page, changes it, or sets a new one when it is forgotten (**Forgot it?**), with the recovery phrase or, on your own server, your sign-in password. In the desktop app it is the only line under Account. See [Hide private habits on screen](habits.md#hide-private-habits-on-screen).
+**Account → Private habits** makes the passcode that hides private habits on every page, changes it, or sets a new one when it is forgotten (**Forgot it?**), with the recovery phrase or, on your own server, your sign-in password. **Leave no sign of them on Today while they are hidden** takes their rows off Today as well. In the desktop app it is the only line under Account. See [Hide private habits on screen](habits.md#hide-private-habits-on-screen).
 
 ## Changing your password
 

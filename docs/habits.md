@@ -67,6 +67,7 @@ See [Schedules](schedules.md). **Started on** is the first day that can be logge
 Optional. A clear time and place make a habit easier to start.
 
 - **Time**, or **Or part of the day** (one or the other, not both). Part of the day shows once you have parts of the day in **Settings → Parts of the day**; until then the line points there.
+- **Ask before I log it early** shows once it has a time or a part of the day, and is off until you tick it: for what must not be taken hours too soon, such as medicine. Then a tap more than 2 hours before that time (you set how many, 1 to 12) logs nothing yet and asks: "Evening tablet is set for 20:00, and it is 08:12 now. Log it already?", with **Not yet** first. It asks on Today, on the log's **Finish** and **Same as last time**, and in a routine's log. A habit with no time of its own inside a routine or group asks by that one's time. Days gone by never ask, and neither does a number that has something counted today. A [quick-log link](integrations.md#quick-log-links), a reminder's **Done** and an AI tool don't ask.
 - **Where**, such as "in the kitchen".
 - **After**: **Another habit** or **Something else I do** ("after lunch"). This stacks the habit after something you already do.
 - **Reminder** is a line of its own. **Remind me** sends a push notification at the habit's time, or when its part of the day starts, or at a **Time of its own**. **What it says** replaces its words; until you write some, the box shows what it says now. You pick what it offers besides **Done**: **Minimum** (with Levels) and **Snooze 30 min**. It comes once a day; move its time later after it came, and it comes again at the new time. This device's permission stands in the same line; **Settings → Reminders** lists every habit's reminder.
@@ -112,7 +113,7 @@ Also on the page:
 - **Notes**: Markdown. See [Notes and journal](notes-and-journal.md).
 - **+ Today’s button**: what the button on Today does for this habit, for habits with Tasks. See [Today's button](#todays-button).
 - **+ Private**: **Keep it private** keeps the habit, its logs and notes (and, for a group or routine, the habits inside it) from apps and AI assistants whose key has no private access. See [Private habits](integrations.md#private-habits). With a passcode it is hidden in the app too, from the moment you tick it, so its page then asks for the passcode: see [Hide private habits on screen](#hide-private-habits-on-screen).
-- **In the app icon's menu**: the habit appears when you long-press the app icon. Tapping it opens its quick log for today; for a habit to break it logs one slip, with Undo on Today. The menu holds four.
+- **In the app icon's menu**: the habit appears when you long-press the app icon. Tapping it opens its quick log for today; for a habit to break it logs **a slip** or counts **a resisted craving**, whichever you pick under the box, with Undo on Today. The menu holds four. See [App icon shortcuts](settings.md#app-icon-shortcuts).
 - The habit's **quick-log link**: `?go=1` logs "same as last time"; for a habit to break, `?value=1` logs a slip and `?craving=1` a craving you resisted. See [Integrations](integrations.md#quick-log-links).
 
 Features you never use can be hidden app-wide in **Settings → Features**. See [Views](views-and-edit-mode.md#switch-features-off).
@@ -128,6 +129,14 @@ While they are hidden:
 - What you change meanwhile leaves their part as it was: Today's order, a Collection with one of their Tasks, the icon's pinned habits. A board with a card about one can't be deleted until they show.
 - **Show private habits**, in the **⋯** at the top of each page, asks for the passcode too. It asks on a screen of its own over the page (**Esc** or **Cancel** leaves it). Each character you type lights a square of the padlock. The right passcode shows every private habit on every page, on this device's sign-in only: the padlock opens, the screen lifts away, the made-up names turn into the real ones, and their rows say **Private**.
 - Reminders say "A private habit is due at 21:00.", never the name.
+
+**No sign of them.** The rows on Today say that something is hidden, if not what. To hide that too, tick **Leave no sign of them on Today while they are hidden** under **Settings → Account → Private habits** (off at first, and there once you have a passcode). Then, while they are hidden:
+
+- Today has no row for them, so they can't be logged until the passcode is given. A routine or group they are in counts only the others, on Today and in its log, and its **Done** and **Skip** leave them as they are. The question about yesterday and the days block leave them out too.
+- The **⋯** of a page has no **Show private habits**. **Settings → Account → Private habits** has it instead, and unticking the choice needs them to show first.
+- A sentence with one of their names, such as a day's note, says "something" in its place. A reminder says "A habit is due at 21:00.", the app icon's menu leaves them out, and the focus timer on one reads **Focus time**.
+
+What can still tell: Settings says there is a passcode, a link or the browser's back button to one of their pages asks for it, and so does a download that holds them. Some totals in History and Stats still count them.
 
 While they show, an open padlock sits after the **⋯** at the top of each page: it hides them again. They also hide after 10 minutes with nothing done, or when the browser or the app closes. Other tabs of the browser hide them at the same moment, and count what you do in any of them. The band then forgets what it said while they showed, and what it said before a habit was made private. After 5 wrong passcodes in a row, the next try waits a minute, and longer after each one more, up to 15 minutes.
 
