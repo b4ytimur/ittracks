@@ -55,7 +55,7 @@ import { habitStats, type HabitStats } from '#lib/engine/stats.ts';
 import { counts } from '#lib/engine/scoring.ts';
 import { lastValue } from './last-value';
 import type { Progress } from '#lib/engine/progress.ts';
-import { finishAs, progressFor, shortOfTarget, stepsOf, timedFor, verdictsFor, type Timed } from './progress';
+import { finishAs, keepLevel, levelReached, progressFor, shortOfTarget, stepsOf, timedFor, verdictsFor, type Timed } from './progress';
 import { isTick } from '#lib/engine/groups.ts';
 import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
@@ -236,7 +236,8 @@ function followsAt(h: Pick<Settling, 'id' | 'earlierSchedules'>, schedule: unkno
 /**
  * Past logs with something in them are judged by the habit's rule once their day is over: a
  * log left open is done when it counts and missed when it falls short, and so is a finished
- * one that falls short. Their values stay either way. Rows of days settled before are left.
+ * one that falls short. Their values stay either way. One left open has the level it reached
+ * from then on, as Finish gives it. Rows of days settled before are left.
  */
 function judgeEnded(h: Settling, today: string, paused: (d: string) => boolean) {
 	const rows = db
@@ -271,6 +272,7 @@ function judge(rows: { id: string; date: string; status: string }[], paused: (d:
 	const toSkipped = short.filter((o) => paused(o.date)).map((o) => o.id);
 	const toMissed = short.filter((o) => o.status !== 'missed' && !paused(o.date)).map((o) => o.id);
 	if (toDone.length) db.update(occurrence).set({ status: 'done' }).where(inArray(occurrence.id, toDone)).run();
+	for (const id of toDone) keepLevel(id);
 	if (toMissed.length) db.update(occurrence).set({ status: 'missed', finishedAt: null }).where(inArray(occurrence.id, toMissed)).run();
 	if (toSkipped.length) db.update(occurrence).set({ status: 'skipped', finishedAt: null }).where(inArray(occurrence.id, toSkipped)).run();
 }
@@ -309,7 +311,8 @@ export function dropMisses(where: SQL | undefined, q: Pick<typeof db, 'select' |
  * Today is a day that was settled as over already: it was opened on the next date, then "still Friday for you", a later
  * day start or another time zone took it back. What settling wrote on it is no longer so. A miss, and a day only
  * settling called done from a part of its target, are open again; a day opened after it with nothing in it goes. The
- * misses of a week or a waiting rotation that ended with it are counted again when it ends.
+ * misses of a week or a waiting rotation that ended with it are counted again when it ends. The level settling gave a
+ * day goes too, so that the day counts toward its Target again; one picked before is not told apart from it.
  */
 function dayCameBack(h: Settling, schedule: ScheduleForm, today: string) {
 	if (!h.settledThrough || h.settledThrough < today) return;
@@ -323,6 +326,8 @@ function dayCameBack(h: Settling, schedule: ScheduleForm, today: string) {
 	const gone = rows.filter((r) => untouched(r) && (r.date > today ? r.status === 'due' || r.status === 'missed' : from < today && r.status === 'missed')).map((r) => r.id);
 	const open = rows.filter((r) => r.date === today && !gone.includes(r.id) && (r.status === 'missed' || (r.status === 'done' && !r.finishedAt))).map((r) => r.id);
 	if (gone.length) db.delete(occurrence).where(inArray(occurrence.id, gone)).run();
+	const levelled = rows.filter((r) => r.status === 'done' && open.includes(r.id) && levelReached(r.id) !== undefined).map((r) => r.id);
+	if (levelled.length) db.update(occurrence).set({ level: null }).where(inArray(occurrence.id, levelled)).run();
 	if (open.length) db.update(occurrence).set({ status: 'due', finishedAt: null }).where(inArray(occurrence.id, open)).run();
 	h.settledThrough = addDays(from, -1);
 	db.update(habit).set({ settledThrough: h.settledThrough }).where(eq(habit.id, h.id)).run();

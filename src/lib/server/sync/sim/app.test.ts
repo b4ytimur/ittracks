@@ -156,7 +156,7 @@ describe('devices with the whole app', () => {
 		try {
 			for (const op of ops) await g.step(op);
 			const all = await g.agree();
-			for (const [day, what] of Object.entries(ends)) what ? expect(all[day], day).toMatchObject(what) : expect(all, day).not.toHaveProperty([day]);
+			for (const [day, what] of Object.entries(ends)) what ? expect({ level: null, ...(all[day] as object) }, day).toMatchObject(what) : expect(all, day).not.toHaveProperty([day]);
 		} finally {
 			g.close();
 		}

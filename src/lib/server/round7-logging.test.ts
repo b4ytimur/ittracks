@@ -9,7 +9,7 @@ import { db } from './db';
 import { entry, habit, occurrence } from './db/schema';
 import { createAccount } from './auth';
 import { saveSettings } from './settings';
-import { canRepeat, lastPlan, loadToday, raiseFor, settleAll, userToday } from './today';
+import { canRepeat, lastPlan, loadToday, raiseFor, rejudge, settleAll, userToday } from './today';
 import { saveHabit } from './repo/habits';
 import { saveTask } from './repo/tasks';
 import { habitForm, taskForm } from '#lib/forms.ts';
@@ -270,6 +270,57 @@ describe('a day that comes back', () => {
 		settleAll(me, tomorrow);
 		expect([at(id, today)[0], at(part, today)[0]]).toEqual(['missed', 'done']);
 		settleAll(me, today);
+	});
+
+	it('counts toward its Target again: the level its end gave it goes, and one that is only a name stays', () => {
+		const id = amount('Laps', { target: 8, min: 4 });
+		const named = amount('Hum', { target: 8 }, { levels: { enabled: true, minimum: 'A bit', target: '', stretch: '' } });
+		run('log_value', { habit: id, value: 5 });
+		run('log_value', { habit: named, value: 5 });
+		db.update(occurrence).set({ level: 'minimum' }).where(eq(occurrence.id, occ(named))).run();
+		settleAll(me, d(1));
+		expect([at(id, today), at(named, today)]).toEqual([['done', 5, 'minimum'], ['done', 5, 'minimum']]);
+		settleAll(me, today);
+		expect([at(id, today), at(named, today)]).toEqual([['due', 5, null], ['due', 5, 'minimum']]);
+		// One more is not the end of it: its Target is.
+		run('log_value', { habit: id, value: 1 });
+		expect(at(id, today)).toEqual(['due', 6, null]);
+		run('log_value', { habit: id, value: 2 });
+		expect(at(id, today)).toEqual(['done', 8, null]);
+	});
+});
+
+describe('a log left open when its day ends', () => {
+	it('has the level it reached, as one that was finished does', () => {
+		const days: [number, string | null, string][] = [[5, 'minimum', 'done'], [8, null, 'done'], [12, 'stretch', 'done'], [2, null, 'missed']];
+		const ids = days.map(([value], i) => {
+			const id = amount(`Open ${i}`, { target: 8, min: 4, stretch: 12 });
+			run('log_value', { habit: id, value });
+			// As a log of several Tasks is before Finish: all of it there, and still open.
+			db.update(occurrence).set({ status: 'due', finishedAt: null, level: null }).where(eq(occurrence.id, occ(id))).run();
+			return id;
+		});
+		settleAll(me, d(1));
+		expect(ids.map((id) => at(id, today))).toEqual(days.map(([value, level, status]) => [status, value, level]));
+		settleAll(me, today);
+	});
+
+	it('is measured by what it holds, not by the level picked for it', () => {
+		const id = amount('Picked', { target: 8, min: 4, stretch: 12 });
+		run('log_value', { habit: id, value: 5 });
+		db.update(occurrence).set({ level: 'stretch' }).where(eq(occurrence.id, occ(id))).run();
+		settleAll(me, d(1));
+		expect(at(id, today)).toEqual(['done', 5, 'minimum']);
+		settleAll(me, today);
+	});
+
+	it('gets it too when the rule starts to count such days', () => {
+		const id = amount('Rows', { target: 8, min: 4 }, { minimumCounts: false });
+		run('log_value', { habit: id, date: d(-1), value: 5 });
+		expect(at(id, d(-1))).toEqual(['missed', 5, null]);
+		db.update(habit).set({ minimumCounts: true }).where(eq(habit.id, id)).run();
+		rejudge(me, id, today);
+		expect(at(id, d(-1))).toEqual(['done', 5, 'minimum']);
 	});
 });
 
