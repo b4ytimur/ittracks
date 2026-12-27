@@ -247,6 +247,12 @@ function judgeEnded(h: Settling, today: string, paused: (d: string) => boolean) 
 	judge(rows, paused);
 }
 
+/** The same for one habit on its own, before any is settled: the routine it is in settles first, and asks what was done in it. */
+export function judgeOver(accountId: string, habitId: string, today: string) {
+	const [h, pauses] = [settlingOf(habitId), pausesForHabit(accountId, habitId)];
+	if (h) judgeEnded(h, today, (d) => !!pauseOn(pauses, habitId, d));
+}
+
 /** Days that are over, by what is logged in them. One with nothing in it is left. */
 function judge(rows: { id: string; date: string; status: string }[], paused: (d: string) => boolean) {
 	if (!rows.length) return;
@@ -337,10 +343,10 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 	// A day in a pause was never due. One whose plan carries over (a weekly target, a waiting
 	// rotation) was never missed on its own. Both go away. Each day by the plan it had, since
 	// phases and edits change it.
-	const left = db.select({ id: occurrence.id, date: occurrence.date, notes: occurrence.notes }).from(occurrence).where(stale).all();
+	const left = db.select({ id: occurrence.id, date: occurrence.date, notes: occurrence.notes, extra: occurrence.extra }).from(occurrence).where(stale).all();
 	// A routine's day that would go while something in it was done or skipped: that says what it was (see syncRoutine).
 	const acted = left.length ? actedInside(habitId, left.map((o) => o.date)) : new Set<string>();
-	const asks = left.filter((o) => !o.notes && acted.has(o.date) && noMiss({ ...h, schedule }, o.date, pauses)).map((o) => o.id);
+	const asks = left.filter((o) => !o.notes && acted.has(o.date) && (o.extra || noMiss({ ...h, schedule }, o.date, pauses))).map((o) => o.id);
 	const carried = left.filter((o) => !asks.includes(o.id) && (pauseOn(pauses, habitId, o.date) || carriesOver(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), o.date)));
 	const notDue = carried.filter((o) => o.notes).map((o) => o.id);
 	const over = carried.filter((o) => !o.notes).map((o) => o.id);
@@ -813,6 +819,9 @@ function ensureOwnToday(accountId: string, habitId: string, schedule: ScheduleFo
 	return createOccurrence(accountId, habitId, variantId, today);
 }
 
+/** The same, where Today opens. */
+const planToday = worksOut(ensureOwnToday);
+
 /**
  * A habit that follows its routine takes today from the routine's today, which can change
  * after it was planned: a waiting rotation moved on, the routine's schedule was edited. While
@@ -1059,7 +1068,7 @@ export const loadToday = whileUnchanged(function loadToday(accountId: string, to
 	const todayOf = new Map<string, ReturnType<typeof ensureToday>>();
 	for (const h of habits)
 		if (h.direction === 'build' && h.schedule && !groupIds.has(h.id)) {
-			if (!past) todayOf.set(h.id, ensureOwnToday(accountId, h.id, h.schedule as ScheduleForm, today));
+			if (!past) todayOf.set(h.id, planToday(accountId, h.id, h.schedule as ScheduleForm, today));
 			else {
 				// A past day is read as it was settled, misses filled in up to now; nothing is planned on it.
 				settle(accountId, h.id, h.schedule as ScheduleForm, now);

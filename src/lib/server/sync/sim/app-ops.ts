@@ -4,6 +4,7 @@ import { addDays } from '#lib/engine/dates.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
 import { and, asc, eq } from 'drizzle-orm';
 import { ActionError } from '../../core/actor';
+import { buildDay, occurrenceFor } from '../../core/day';
 import { exportJson, importReplace, type ExportFile } from '../../core/export';
 import { logDone, logSkip, logUndo, logValue, plusOcc, writeLogNote } from '../../core/log';
 import { db } from '../../db';
@@ -12,7 +13,8 @@ import { archiveHabit, moveHabit, unarchiveHabit } from '../../habit-actions';
 import { PastEditError } from '../../history';
 import { addPause, changePause, removePause } from '../../pauses';
 import { deleteHabit, getHabitForm, saveHabit } from '../../repo/habits';
-import { loadToday, settleAll } from '../../today';
+import { isRoutine } from '../../rollup';
+import { loadToday, settleAll, syncTree } from '../../today';
 import { trash, untrash } from '../../trash';
 import { HABIT_NAMES, type AppCopy, type HabitName } from './app-copy';
 import type { Step } from './app-group';
@@ -30,6 +32,7 @@ export type Act =
 	| ({ k: 'undo'; clear: boolean } & On)
 	| ({ k: 'value'; n: number; mode: 'add' | 'set' } & On)
 	| ({ k: 'note'; text: string } & On)
+	| ({ k: 'log anyway' } & On)
 	| { k: 'plus'; by: 1 | -1 }
 	| { k: 'open' }
 	| { k: 'schedule'; h: HabitName; to: 'daily' | 'other day' | 'twice a week' | 'weekend' }
@@ -234,6 +237,46 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		name: 'a group loses its only habit on one device, and gets it back from a backup on the other',
 		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 3, mode: 'add' }, { r: 0, k: 'back up' }, { r: 0, k: 'restore' }, { r: 0, k: 'move', h: 'water', into: null, applies: 'today' }, { r: 1, k: 'open' }, sync, { r: 0, k: 'restore' }],
 		ends: { '2026-12-14 water': { status: 'done' }, '2026-12-14 health': { status: 'done', rollup: '{"done":1,"total":1}' } }
+	},
+	{
+		name: 'a routine is paused on one device, where a habit in it is logged and opened again on the other',
+		ops: [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, sync, { r: 0, k: 'pause', h: 'morning', from: 0, days: 1 }, { r: 1, k: 'done', h: 'water', ago: 0, level: null }, { r: 0, k: 'pass', hours: 48 }, { r: 1, k: 'undo', h: 'water', ago: 2, clear: false }],
+		ends: { '2026-12-14 water': { status: 'done' }, '2026-12-14 morning': { status: 'done', rollup: '{"done":1,"total":1}' } }
+	},
+	{
+		name: 'a routine is skipped on a day it has no plan for, and a habit in it opened again, while the other device gives it one',
+		ops: [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, { r: 0, k: 'schedule', h: 'morning', to: 'other day' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'schedule', h: 'morning', to: 'daily' }, { r: 1, k: 'skip', h: 'morning', ago: 0 }, { r: 1, k: 'undo', h: 'water', ago: 0, clear: true }],
+		ends: { '2026-12-15 floss': { status: 'skipped' } }
+	},
+	{
+		name: 'a routine is marked done on a day it has no plan for, once all that was due in it is done and sent',
+		ops: [{ r: 0, k: 'schedule', h: 'morning', to: 'other day' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'floss', ago: 0, level: null }, sync, { r: 0, k: 'done', h: 'morning', ago: 0, level: null }],
+		ends: { '2026-12-15 morning': { status: 'done', extra: 1, rollup: '{"done":1,"total":1}' } }
+	},
+	{
+		name: 'the same, all before anything is sent',
+		ops: [{ r: 0, k: 'schedule', h: 'morning', to: 'other day' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'floss', ago: 0, level: null }, { r: 0, k: 'done', h: 'morning', ago: 0, level: null }],
+		ends: { '2026-12-15 morning': { status: 'done', extra: 1, rollup: '{"done":1,"total":1}' } }
+	},
+	{
+		name: 'the same, and later that day the routine gets a plan that has it',
+		ops: [{ r: 0, k: 'schedule', h: 'morning', to: 'other day' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'morning', ago: 0, level: null }, { r: 0, k: 'schedule', h: 'morning', to: 'daily' }],
+		ends: { '2026-12-15 morning': { status: 'done', extra: 1, rollup: '{"done":1,"total":1}' } }
+	},
+	{
+		name: 'the same, and the other device hears of it the day after',
+		ops: [{ r: 0, k: 'schedule', h: 'morning', to: 'other day' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'morning', ago: 0, level: null }, { r: 0, k: 'publish' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }],
+		ends: { '2026-12-15 morning': { status: 'done', extra: 1, rollup: '{"done":1,"total":1}' } }
+	},
+	{
+		name: 'the same, but not all that was due in it is done',
+		ops: [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, sync, { r: 1, k: 'schedule', h: 'morning', to: 'other day' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'floss', ago: 0, level: null }, { r: 1, k: 'log anyway', h: 'morning', ago: 0 }, { r: 0, k: 'pass', hours: 24 }],
+		ends: { '2026-12-15 floss': { status: 'done' }, '2026-12-15 morning': null }
+	},
+	{
+		name: 'the log of a routine is opened on such a day, and the habit in it is done on the other device',
+		ops: [{ r: 0, k: 'schedule', h: 'morning', to: 'other day' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'log anyway', h: 'morning', ago: 0 }, sync, { r: 1, k: 'done', h: 'floss', ago: 0, level: null }],
+		ends: { '2026-12-15 morning': { status: 'done', extra: 1, rollup: '{"done":1,"total":1}' } }
 	}
 ];
 
@@ -265,6 +308,7 @@ const acts = [
 	{ weight: 5, arbitrary: one('undo', { ...on, clear: fc.boolean() }) },
 	{ weight: 5, arbitrary: one('value', { h: fc.constant('water' as const), ago: on.ago, n: fc.integer({ min: 0, max: 4 }), mode: fc.constantFrom('add' as const, 'set' as const) }) },
 	{ weight: 2, arbitrary: one('note', { ...on, text: fc.constantFrom('', 'a', 'b') }) },
+	{ weight: 2, arbitrary: one('log anyway', on) },
 	{ weight: 3, arbitrary: one('plus', { by: fc.constantFrom(1 as const, 1 as const, -1 as const) }) },
 	{ weight: 6, arbitrary: one('open', {}) },
 	{ weight: 2, arbitrary: one('schedule', { h: fc.constantFrom('read' as const, 'run' as const, 'morning' as const, 'floss' as const), to: fc.constantFrom('daily' as const, 'other day' as const, 'twice a week' as const, 'weekend' as const) }) },
@@ -292,6 +336,32 @@ export const between = [
 ];
 /** One step on one of `size` devices, or on one that came later. */
 export const appOp = (size: number): fc.Arbitrary<AppOp> => fc.tuple(fc.nat(size), fc.oneof(...acts, ...between)).map(([r, op]) => ({ r, ...op }) as AppOp);
+/** The same around a routine: what is in it is logged, taken back and planned anew, on its days and on others. */
+export const routineOp = (size: number): fc.Arbitrary<AppOp> => {
+	const inIt = { h: fc.constantFrom('morning' as const, 'floss' as const, 'meditate' as const, 'water' as const), ago: fc.constantFrom(0, 0, 0, 1, 1, 2, 3) };
+	const op = fc.oneof(
+		{ weight: 6, arbitrary: one('done', { ...inIt, level: fc.constantFrom(null, 'minimum' as const) }) },
+		{ weight: 5, arbitrary: one('log anyway', { ...inIt, h: fc.constantFrom('morning' as const, 'morning' as const, 'floss' as const, 'water' as const) }) },
+		{ weight: 3, arbitrary: one('skip', inIt) },
+		{ weight: 6, arbitrary: one('undo', { ...inIt, clear: fc.boolean() }) },
+		{ weight: 1, arbitrary: one('note', { ...inIt, text: fc.constantFrom('', 'a') }) },
+		{ weight: 5, arbitrary: one('open', {}) },
+		{ weight: 2, arbitrary: one('schedule', { h: fc.constantFrom('morning' as const, 'floss' as const), to: fc.constantFrom('daily' as const, 'other day' as const, 'twice a week' as const, 'weekend' as const) }) },
+		{ weight: 1, arbitrary: one('unlogged', { h: fc.constantFrom('morning' as const, 'floss' as const), rule: fc.constantFrom('missed' as const, 'ignore' as const) }) },
+		{ weight: 1, arbitrary: one('move', { h: fc.constantFrom('water' as const, 'floss' as const), into: fc.constantFrom(null, 'morning' as const), applies: fc.constantFrom('today' as const, 'past' as const) }) },
+		{ weight: 1, arbitrary: one('pause', { h: fc.constantFrom(null, 'morning' as const, 'floss' as const), from: fc.integer({ min: -3, max: 1 }), days: fc.integer({ min: 1, max: 3 }) }) },
+		{ weight: 1, arbitrary: one('delete', { h: fc.constantFrom('floss' as const, 'meditate' as const) }) },
+		{ weight: 1, arbitrary: one('archive', { h: inIt.h, on: fc.boolean() }) },
+		{ weight: 1, arbitrary: one('back up', {}) },
+		{ weight: 1, arbitrary: one('restore', {}) },
+		{ weight: 7, arbitrary: one('publish', {}) },
+		{ weight: 7, arbitrary: one('pull', {}) },
+		{ weight: 3, arbitrary: one('sync', {}) },
+		{ weight: 5, arbitrary: one('pass', { hours: fc.constantFrom(1, 24, 24, 48) }) }
+	);
+	return fc.tuple(fc.nat(size - 1), op).map(([r, op]) => ({ r, ...op }) as AppOp);
+};
+
 /**
  * The same without a second device, less what the app itself settles by the order it happened in, and sync by what is
  * there: a routine that ignores the days nobody logged has a day in the app only where Today was open then; a log that
@@ -345,6 +415,11 @@ export function act(a: AppCopy, op: Act) {
 				return logValue(a.actor, { habit: id(op.h), date: day(op.ago), value: op.n, mode: op.mode, extra: true });
 			case 'note':
 				return writeLogNote(a.actor, { habit: id(op.h), date: day(op.ago), text: op.text, extra: true });
+			case 'log anyway': {
+				const occ = occurrenceFor(a.actor, buildDay(a.actor, id(op.h), day(op.ago)), { extra: true });
+				// Its log, as it opens.
+				return isRoutine(occ.habitId, occ.date) && syncTree(ACCOUNT, today);
+			}
 			case 'plus': {
 				const occ = db.select().from(occurrence).where(and(eq(occurrence.habitId, id('water')), eq(occurrence.date, today))).get();
 				return occ && plusOcc(a.actor, occ, op.by);
