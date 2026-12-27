@@ -116,7 +116,7 @@
 				<button type="button" class="shelf-fold meta" aria-expanded={older} aria-controls="{id}-o" onclick={() => (older = !older)}><span class="chev" aria-hidden="true">›</span>{s.older.length} {s.today.length || s.any.length ? 'more, ' : ''}here for over a week</button>
 				{#if older}<div id="{id}-o">{@render rows(s.older, 'To-dos here for over a week')}</div>{/if}
 			{/if}
-			{#if adding}<TodoBox {today} {reminds} beside onclose={closed} />
+			{#if adding}<TodoBox {today} {reminds} at="card" onclose={closed} />
 			{:else}<button type="button" class="ghost-slot todo-slot" bind:this={slot} onclick={() => (adding = true)}><span aria-hidden="true">+</span><span>Add a to-do</span></button>{/if}
 			{#if s.ask && !adding}
 				{@const t = s.ask}

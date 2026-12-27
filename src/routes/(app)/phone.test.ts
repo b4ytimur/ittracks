@@ -141,6 +141,27 @@ describe('Today on a phone', () => {
 		expect(b).toContain('Another day');
 		expect(b.indexOf('view-sentence')).toBeGreaterThan(b.indexOf('<dialog'));
 	});
+	it('writes a to-do in the sheet + opens, over what else can be added, never at the top of the page', () => {
+		const add = (more: Record<string, unknown>) => html([read], {}, more).split('<dialog').find((d) => d.includes('>Add</h2>')) ?? '';
+		const rows = (d: string) => [...d.matchAll(/<span class="menu-label">([^<]+)<\/span>/g)].map((m) => m[1]);
+		const own = add({ todos: [], todosDone: [], reminds: true, canBackfill: true, dayNote: '' });
+		expect(own.indexOf('<input')).toBeLessThan(own.indexOf('Something else'));
+		expect(own).toMatch(/<input[^>]*aria-label="Add a to-do"/);
+		expect(rows(own)).toEqual(['Habit', 'Task in the Library', 'Log a past day', 'Note for today']);
+		// Without To-dos there is no line for one, and nothing else to tell the rest from.
+		const bare = add({ todos: null, dayNoteOff: true });
+		expect(bare).not.toContain('<input');
+		expect(bare).not.toContain('Something else');
+		expect(rows(bare)).toEqual(['Habit', 'Task in the Library', 'Note for today']);
+	});
+	it('has the day note on the page once it has words, and a sheet of its own to write it in', () => {
+		const titles = (b: string) => [...b.matchAll(/<h2 class="sheet-title"[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1]);
+		const none = html([read], {}, { dayNote: '' });
+		expect(none).not.toContain('aria-label="Day note"');
+		expect(titles(none)).toContain('Note for today');
+		expect(html([read], {}, { dayNote: 'Slept well.' })).toMatch(/aria-label="Day note"[\s\S]*Slept well\./);
+		expect(titles(html([read], {}, { dayNote: '', past: true }))).toContain('Note for this day');
+	});
 	it('asks for the passcode at a hidden private habit, and never opens its sheet', () => {
 		const b = html([item('h5', '#####', { locked: true, occurrence: { id: 'o-h5', status: 'due', variantName: null, slotCount: 0, level: null } })]);
 		const names = [...b.matchAll(/<button type="button" class="(name[^"]*)" aria-haspopup="dialog" aria-label="([^"]*)"/g)];

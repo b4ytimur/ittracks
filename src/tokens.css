@@ -13,7 +13,8 @@
 	   never a fact, a state or a depth step. A grain is a 256px tile; the rule that lays it sets its size. The light tiles
 	   filter in sRGB, so their rows paint ink (#1c1917); the dark ones keep SVG's default, linear RGB. */
 	--ground-pitch: var(--space-section); /* the dots' pitch, so the grid follows the text size */
-	--ground-dots: radial-gradient(circle, rgba(28, 25, 23, 0.1) 1px, transparent 1.5px); /* one ink dot per pitch, at 10% */
+	--ground-dot: 1px; /* a dot's radius; a phone's are larger, below */
+	--ground-dots: radial-gradient(circle, rgba(28, 25, 23, 0.1) var(--ground-dot), transparent calc(var(--ground-dot) + 0.5px)); /* one ink dot per pitch, at 10% */
 	--ground-grain: var(--ground-grain-light);
 	--surface-grain: var(--surface-grain-light);
 	/* The tiles themselves, a pair per theme, so a theme that is always light or always dark (src/lib/themes/css.ts) takes
@@ -153,6 +154,11 @@
 @media (min-width: 64rem) {
 	:root { --page-width: 63.5rem; }
 }
+/* On a phone the ground is 16px at each side and the gaps between the modules: its dots are half as large again, and as
+   faint, since words stand on them too. */
+@media (max-width: 39.99rem) {
+	:root { --ground-dot: 1.5px; }
+}
 @media (prefers-color-scheme: dark) {
 	:root {
 		color-scheme: dark;
@@ -162,7 +168,7 @@
 		--surface-hover: #2e2a27;
 		--surface-tint: #2e2a27;
 		--surface-sunken: #141210;
-		--ground-dots: radial-gradient(circle, rgba(245, 245, 244, 0.16) 1px, transparent 1.5px);
+		--ground-dots: radial-gradient(circle, rgba(245, 245, 244, 0.16) var(--ground-dot), transparent calc(var(--ground-dot) + 0.5px));
 		--ground-grain: var(--ground-grain-dark);
 		--surface-grain: var(--surface-grain-dark);
 		--ground-vignette: radial-gradient(ellipse 75% 65% at 50% 38%, transparent 40%, rgba(0, 0, 0, 0.8) 100%);

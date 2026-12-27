@@ -69,6 +69,9 @@ body {
 	color: var(--ink);
 	font: var(--font-size-body)/1.5rem 'ittracks pixels', var(--font-sans);
 }
+/* A phone's page is as many whole pitches wide as fit, a hair wider or narrower each, so a column of dots runs down the
+   middle of both its sides. At their own pitch from the middle they fell on the screen's edge or under the cards. */
+@media (max-width: 39.99rem) { body { background-repeat: round repeat, repeat; background-position: 0 0; } }
 p:where(.meta-line, .row-line) { margin: 0; }
 h1 { font-size: var(--font-size-page-title); line-height: 2rem; margin: 0; overflow-wrap: anywhere; }
 h2 { font-size: var(--font-size-section-title); line-height: 1.5rem; margin: var(--space-section) 0 var(--space-inline); }
