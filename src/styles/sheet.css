@@ -23,7 +23,7 @@
 .sheet-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-group); padding: var(--space-group) var(--space-group) calc(var(--space-section) + env(safe-area-inset-bottom)); }
 .sheet-head { display: flex; align-items: flex-start; gap: var(--space-inline); }
 .sheet-words { flex: 1; min-inline-size: 0; }
-.sheet-words > p { margin: 0; }
+.sheet-words > p { margin: 0; color: var(--ink-muted); }
 .sheet-title { margin: 0; font-size: var(--font-size-section-title); line-height: 1.5rem; font-weight: 700; overflow-wrap: break-word; }
 /* The × stands in the corner: its mark ends on the sheet's inset and its middle is the title's first line. */
 .sheet-head > .icon-button { margin: calc((1.5rem - var(--target-touch)) / 2) calc(-1 * (var(--space-inline) + 2px)) calc((1.5rem - var(--target-touch)) / 2) 0; }
@@ -92,8 +92,8 @@
 .sheet-body :where(select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'])) { min-block-size: var(--target-touch); }
 .sheet-body :is(.row, .l-cluster, .chips, .options) > button:not(.quiet, .link, .icon-button, .toggle) { min-block-size: var(--target-touch); }
 /* So is a box or a circle with its words: the words wrap beside it, never under it. */
-.sheet-body label:not(.check, [hidden]):has(> :is([type='checkbox'], [type='radio'])) { display: flex; align-items: flex-start; gap: var(--space-inline); padding-block: calc((var(--target-touch) - 1lh) / 2); }
-.sheet-body label:not(.check) > :is([type='checkbox'], [type='radio']) { flex: none; font: inherit; margin: calc((1lh - 1rem) / 2) 0; inline-size: 1rem; block-size: 1rem; }
+.sheet-body label:not(.check, [hidden], .ways > label):has(> :is([type='checkbox'], [type='radio'])) { display: flex; align-items: flex-start; gap: var(--space-inline); padding-block: calc((var(--target-touch) - 1lh) / 2); }
+.sheet-body label:not(.check, .ways > label) > :is([type='checkbox'], [type='radio']) { flex: none; font: inherit; margin: calc((1lh - 1rem) / 2) 0; inline-size: 1rem; block-size: 1rem; }
 
 /* A question with its answers side by side (Choice). */
 .sheet-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-tight); }

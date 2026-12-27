@@ -13,8 +13,11 @@
 	import type { PlainScheduleForm } from '#lib/forms.ts';
 	import { weekdayNames } from '#lib/describe.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
+	import { readPhone } from '#lib/wide.ts';
 	import EditableList from './EditableList.svelte';
 	import Hint from './Hint.svelte';
+	import SheetPart from './SheetPart.svelte';
+	import SheetPick from './SheetPick.svelte';
 	import { fitVariants, isPlainKind, nextTurn, plainOfKind, rejoined, type Turn } from './schedule';
 
 	let {
@@ -22,6 +25,9 @@
 		kind = $bindable(value.kind),
 		variants,
 		more = [],
+		quick = [],
+		quickOn = null,
+		onquick,
 		inPhase = false,
 		hint = true,
 		start,
@@ -33,6 +39,13 @@
 		variants: { id: string; name: string }[];
 		/** More choices for the picker, after the four kinds of days of its own. */
 		more?: { value: string; label: string }[];
+		/**
+		 * Whole schedules picked by their name ("Weekdays"), with the one it is now. On a phone they are the picker's first
+		 * choices, so how often is asked once; on a wider screen the page has them as buttons over it.
+		 */
+		quick?: { value: string; label: string }[];
+		quickOn?: string | null;
+		onquick?: (value: string) => void;
 		/**
 		 * Inside a phase: its hints stand with the habit's own schedule, so phases never stack them, and a Variant added to
 		 * the habit doesn't join its rotation.
@@ -46,6 +59,16 @@
 		showStart?: boolean;
 		label?: string;
 	} = $props();
+
+	const phone = readPhone();
+	/** A kind picked by hand stays the answer, also while its days are those of a whole schedule. */
+	let byKind = $state(false);
+	const picked = $derived(phone.current && quickOn && !byKind ? quickOn : kind);
+	function answer(next: string) {
+		byKind = !quick.some((q) => q.value === next);
+		if (byKind) pick(next);
+		else onquick?.(next);
+	}
 
 	/** The last schedule of each kind, so switching back keeps what was set, with the habit's Variants at that time. */
 	const memo = new Map<string, { kept: PlainScheduleForm; had: string[] }>();
@@ -128,7 +151,12 @@
 
 {#snippet ownStart(words: string)}
 	{#if showStart && 'start' in value}
-		{#if ownDay || value.start !== start}
+		{#if phone.current}
+			<SheetPart name="Counted from" control>
+				<input class="w-text" type="date" bind:value={() => ('start' in value ? value.start : start), (v) => 'start' in value && (value.start = v)} />
+				{#snippet after()}{#if 'start' in value && value.start === start}<p class="part-note meta">The day it started.</p>{/if}{/snippet}
+			</SheetPart>
+		{:else if ownDay || value.start !== start}
 			<label>{words} <input class="w-text" type="date" bind:value={value.start} /></label>
 		{:else}
 			<p class="meta muted">Counted from the day it started. <button type="button" class="link" onclick={() => (ownDay = true)}>Count from another day</button></p>
@@ -136,133 +164,162 @@
 	{/if}
 {/snippet}
 
-<label
-	>{label}
-	<select value={kind} onchange={(e) => pick(e.currentTarget.value)}>
-		<option value="weekly">On fixed weekdays</option>
-		<option value="frequency">A number of times per week or month</option>
-		<option value="interval">Every few days</option>
-		<option value="rotation">Rotate through Variants</option>
-		{#each more as m (m.value)}<option value={m.value}>{m.label}</option>{/each}
+{#snippet whichVariant(t: { variantId: string; i: number })}
+	<!-- A Variant that is gone has left the order already (the editor drops its turns), so this is always one of them. -->
+	<select value={t.variantId} onchange={(e) => setTurn(t.i, { variantId: e.currentTarget.value })} aria-label="Variant in turn {t.i + 1}">
+		{#each variants as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
 	</select>
-</label>
+{/snippet}
 
-{#if shown && value.kind === 'weekly' && !many}
-	<!-- One Variant: a day is on or off. -->
-	<div class="chips week" role="group" aria-label="Days it is on">
-		{#each weekdayNames as day, d (day)}
-			<button type="button" class="toggle" aria-pressed={!!value.days[d]} onclick={() => toggleDay(d)}>{day}</button>
-		{/each}
-	</div>
-{:else if shown && value.kind === 'weekly'}
-	{#each weekdayNames as day, d (day)}
-		<div class="row">
-			<span style="width: 3rem">{day}</span>
-			<select
-				class="grow"
-				value={value.days[d] ?? ''}
-				onchange={(e) => {
-					if (value.kind !== 'weekly') return;
-					const v = e.currentTarget.value;
-					const days = { ...value.days };
-					if (v) days[d] = v;
-					else delete days[d];
-					value.days = days;
-				}}
-				aria-label="Variant on {day}"
-			>
-				<option value="">Rest</option>
-				{#each variants as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
-			</select>
-		</div>
-	{/each}
-{:else if shown && value.kind === 'frequency'}
-	<div class="row">
-		<label>Times <input class="w-num" type="number" min="1" max="31" bind:value={value.times} /></label>
-		<label class="grow"
-			>Per
-			<select bind:value={value.period}>
-				<option value="week">week</option>
-				<option value="month">month</option>
-			</select>
-		</label>
-	</div>
-{:else if shown && value.kind === 'interval'}
-	<div class="row">
-		<label>Every N days <input class="w-num" type="number" min="1" max="365" bind:value={value.every} /></label>
-	</div>
-	{@render ownStart('Counted from')}
-{:else if shown && value.kind === 'rotation'}
-	<label
-		>Rotate by
-		<select bind:value={value.step}>
-			<option value="variant">Variant, with rest days between them</option>
-			<option value="week">Week: a different Variant each week</option>
-		</select>
-	</label>
-	<div class="turns">
-		<span class="label">{byWeek ? 'Order: each turn is a week' : 'Order, with the rest days after each turn'}</span>
-		<Hint id="habit-rotation-order" when={!inPhase && hint} />
-		<EditableList
-			items={turns}
-			key={(t) => t.key}
-			label={(t) => `turn ${t.i + 1}, ${nameOf(t.variantId)}`}
-			rowCard
-			density="compact"
-			ariaLabel="Order of the rotation"
-			onmove={turns.length > 1 ? (_, keys) => moveTurns(keys) : undefined}
-			onremove={turns.length > 1 ? (t) => removeTurn(t.i) : undefined}
-		>
-			{#snippet row(t)}
-				<div class="turn">
-					<span class="num">{byWeek ? `Week ${t.i + 1}` : `${t.i + 1}.`}</span>
-					{#if many}
-						<!-- A Variant that is gone has left the order already (the editor drops its turns), so this is always one of them. -->
-						<select value={t.variantId} onchange={(e) => setTurn(t.i, { variantId: e.currentTarget.value })} aria-label="Variant in turn {t.i + 1}">
-							{#each variants as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
-						</select>
-					{:else}
-						<span>{nameOf(t.variantId)}</span>
-					{/if}
-					{#if !byWeek}
-						<label class="rest"
-							>then rest
-							<input
-								type="number"
-								min="0"
-								max="30"
-								class="w-num"
-								value={t.restDays}
-								oninput={(e) => setTurn(t.i, { restDays: Math.max(0, Math.min(30, Math.round(Number(e.currentTarget.value) || 0))) })}
-								aria-label="Rest days after turn {t.i + 1}, {nameOf(t.variantId)}"
-							/>
-							{t.restDays === 1 ? 'day' : 'days'}</label
-						>
-					{/if}
-				</div>
-			{/snippet}
-		</EditableList>
-		<button type="button" class="add-turn" onclick={addTurn}>+ Turn</button>
-	</div>
-	{#if value.step === 'variant'}
-		<fieldset class="card">
-			<legend class="muted">If you miss a day</legend>
-			<label style="color: var(--ink)"><input type="radio" bind:group={value.onMiss} value="wait" /> Wait: the Variant stays due until you do it</label>
-			<label style="color: var(--ink)"><input type="radio" bind:group={value.onMiss} value="skip" /> Skip ahead to the next Variant</label>
-		</fieldset>
-	{:else}
+{#snippet kinds()}
+	<option value="weekly">On fixed weekdays</option>
+	<option value="frequency">A number of times per week or month</option>
+	<option value="interval">Every few days</option>
+	<option value="rotation">Rotate through Variants</option>
+	{#each more as m (m.value)}<option value={m.value}>{m.label}</option>{/each}
+{/snippet}
+
+{#snippet weekdays()}
+	{#if shown && value.kind === 'weekly' && !many}
+		<!-- One Variant: a day is on or off. -->
 		<div class="chips week" role="group" aria-label="Days it is on">
 			{#each weekdayNames as day, d (day)}
-				<button type="button" class="toggle" aria-pressed={value.weekdays.includes(d)} onclick={() => toggleWeekday(d)}>{day}</button>
+				<button type="button" class="toggle" aria-pressed={!!value.days[d]} onclick={() => toggleDay(d)}>{day}</button>
 			{/each}
 		</div>
+	{:else if shown && value.kind === 'frequency'}
+		<div class="row">
+			<label>Times <input class="w-num" type="number" min="1" max="31" bind:value={value.times} /></label>
+			<label class="grow"
+				>Per
+				<select bind:value={value.period}>
+					<option value="week">week</option>
+					<option value="month">month</option>
+				</select>
+			</label>
+		</div>
+	{:else if shown && value.kind === 'interval'}
+		<div class="row">
+			<label>Every N days <input class="w-num" type="number" min="1" max="365" bind:value={value.every} /></label>
+		</div>
+	{:else if shown && value.kind === 'rotation'}
+		<label
+			>Rotate by
+			<select bind:value={value.step}>
+				<option value="variant">{phone.current ? 'Rest days between' : 'Variant, with rest days between them'}</option>
+				<option value="week">{phone.current ? 'A new one each week' : 'Week: a different Variant each week'}</option>
+			</select>
+		</label>
+	{/if}
+{/snippet}
+
+<SheetPart name={label} control wide="label" after={weekdays}>
+	<select value={picked} onchange={(e) => answer(e.currentTarget.value)}>
+		{#if phone.current && quick.length}
+			<optgroup label="Often used">{#each quick as q (q.value)}<option value={q.value}>{q.label}</option>{/each}</optgroup>
+			<optgroup label="Days of its own">{@render kinds()}</optgroup>
+		{:else}{@render kinds()}{/if}
+	</select>
+</SheetPart>
+
+{#if shown && value.kind === 'weekly' && many}
+	<SheetPart name="On which days">
+		{#each weekdayNames as day, d (day)}
+			<div class="row weekday">
+				<span style="width: 3rem">{day}</span>
+				<select
+					class="grow"
+					value={value.days[d] ?? ''}
+					onchange={(e) => {
+						if (value.kind !== 'weekly') return;
+						const v = e.currentTarget.value;
+						const days = { ...value.days };
+						if (v) days[d] = v;
+						else delete days[d];
+						value.days = days;
+					}}
+					aria-label="Variant on {day}"
+				>
+					<option value="">Rest</option>
+					{#each variants as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
+				</select>
+			</div>
+		{/each}
+	</SheetPart>
+{:else if shown && value.kind === 'interval'}
+	{@render ownStart('Counted from')}
+{:else if shown && value.kind === 'rotation'}
+	<SheetPart name="Order" note={byWeek ? 'Each turn is a week.' : 'With the rest days after each turn.'}>
+		<div class="turns">
+			{#if !phone.current}<span class="label">{byWeek ? 'Order: each turn is a week' : 'Order, with the rest days after each turn'}</span>{/if}
+			<Hint id="habit-rotation-order" when={!inPhase && hint} />
+			<EditableList
+				items={turns}
+				key={(t) => t.key}
+				label={(t) => `turn ${t.i + 1}, ${nameOf(t.variantId)}`}
+				rowCard
+				density="compact"
+				ariaLabel="Order of the rotation"
+				onmove={turns.length > 1 ? (_, keys) => moveTurns(keys) : undefined}
+				onremove={turns.length > 1 ? (t) => removeTurn(t.i) : undefined}
+			>
+				{#snippet row(t)}
+					<div class="turn">
+						<span class="num">{byWeek ? `Week ${t.i + 1}` : `${t.i + 1}.`}</span>
+						{#if many && phone.current}
+							<label class="turn-what">{@render whichVariant(t)}</label>
+						{:else if many}
+							{@render whichVariant(t)}
+						{:else}
+							<span>{nameOf(t.variantId)}</span>
+						{/if}
+						{#if !byWeek}
+							<label class="rest"
+								>then rest
+								<input
+									type="number"
+									min="0"
+									max="30"
+									class="w-num"
+									value={t.restDays}
+									oninput={(e) => setTurn(t.i, { restDays: Math.max(0, Math.min(30, Math.round(Number(e.currentTarget.value) || 0))) })}
+									aria-label="Rest days after turn {t.i + 1}, {nameOf(t.variantId)}"
+								/>
+								{t.restDays === 1 ? 'day' : 'days'}</label
+							>
+						{/if}
+					</div>
+				{/snippet}
+			</EditableList>
+			<button type="button" class="add-turn" onclick={addTurn}>+ Turn</button>
+		</div>
+	</SheetPart>
+	{#if value.step === 'variant'}
+		<SheetPart name="If you miss a day" wide="group">
+			<SheetPick
+				label="If you miss a day"
+				value={value.onMiss}
+				onpick={(v) => value.kind === 'rotation' && (value.onMiss = v)}
+				options={[
+					{ value: 'wait', label: 'Wait', note: 'the Variant stays due until you do it' },
+					{ value: 'skip', label: 'Skip ahead to the next Variant' }
+				]}
+			/>
+		</SheetPart>
+	{:else}
+		<SheetPart name="On which days">
+			<div class="chips week" role="group" aria-label="Days it is on">
+				{#each weekdayNames as day, d (day)}
+					<button type="button" class="toggle" aria-pressed={value.weekdays.includes(d)} onclick={() => toggleWeekday(d)}>{day}</button>
+				{/each}
+			</div>
+		</SheetPart>
 	{/if}
 	{@render ownStart('Rotation starts on')}
 {/if}
 
 {#if shown && (value.kind === 'frequency' || value.kind === 'interval') && many}
-	<label
-		>Variant
+	<SheetPart name="Variant" control wide="label">
 		<!-- A Variant that is gone saves as the first one, so it shows as the first one too. -->
 		<select
 			value={variants.some((v) => 'variantId' in value && v.id === value.variantId) ? value.variantId : variants[0]?.id}
@@ -270,7 +327,7 @@
 		>
 			{#each variants as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
 		</select>
-	</label>
+	</SheetPart>
 {/if}
 
 <style>
@@ -308,6 +365,17 @@
 		align-items: center;
 		gap: var(--space-tight);
 		color: var(--ink);
+	}
+	/* On a phone: which Variant on the first line, its rest days on the second. */
+	.turn-what {
+		flex: 1 1 60%;
+		margin: 0;
+	}
+	.turn-what > select {
+		inline-size: 100%;
+		color: var(--ink);
+		text-align: start;
+		text-align-last: start;
 	}
 	.rest > input {
 		margin-top: 0;
