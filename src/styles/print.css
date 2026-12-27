@@ -1,0 +1,9 @@
+/* Print: any page on paper is what is on it, without what moves around it. The dock (band and tabs), the ground, the
+   title line with its arrows, buttons and hint, and notices stay on the screen, and so does whatever a page marks .no-print.
+   The colours are tokens.css's print block. PrintPage lays out the one page made for paper. */
+@media print {
+	.dock, .ground, .title-steps, .titlebar, .hint-line, .notice, .refused, .no-print { display: none !important; }
+	.app { display: block; min-height: 0; }
+	.main { max-width: none; padding: 0; }
+	.page-cols { display: block; }
+}

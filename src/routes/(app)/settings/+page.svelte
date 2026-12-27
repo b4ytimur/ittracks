@@ -539,7 +539,7 @@
 	{:else if id === 'reminders'}
 		<Reminders device={data.device} devices={data.devices} reminders={data.reminders} bind:problem={() => problem.reminders ?? '', (v) => (problem.reminders = v)} />
 	{:else if id === 'download'}
-		<div class="l-cluster"><a class="button" href="/api/v1/export?format=json" download>Everything (JSON)</a><a class="button" href="/api/v1/export?format=csv" download>Tables (CSV)</a></div>
+		<div class="l-cluster"><a class="button" href="/api/v1/export?format=json" download>Everything (JSON)</a><a class="button" href="/api/v1/export?format=csv" download>Tables (CSV)</a><a class="button" href="/print">A page to print</a></div>
 	{:else if id === 'backups'}
 		<Backups plan={data.backup.plan} last={data.backup.state} container={data.backup.container} copies={data.backup.copies} shell={data.backup.shell} inGroup={data.backup.inGroup} also={alsoOn(data.sync)} bind:problem={() => problem.backups ?? '', (v) => (problem.backups = v)} />
 	{:else if id === 'restore'}

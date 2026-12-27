@@ -121,7 +121,7 @@ describe('History on a phone', () => {
 	it('has Search, Notes only and Select days in the ⋯', () => {
 		const s = sheet(draw(History, run(historyLoad, '/history')), 'History');
 		expect(s).toContain('view-sentence');
-		expect(choices(s)).toEqual(['Select days', 'Search', 'Notes only', 'Show what a log holds', 'Export the journal']);
+		expect(choices(s)).toEqual(['Select days', 'Search', 'Notes only', 'Show what a log holds', 'A page to print', 'Export the journal']);
 	});
 	it('a search is about many days, so it lists them, with the box', () => {
 		const b = seen(draw(History, run(historyLoad, '/history?q=read')));

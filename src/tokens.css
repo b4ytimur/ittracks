@@ -235,3 +235,20 @@
 		--ground-vignette: none;
 	}
 }
+/* On paper: black words on nothing, whatever the theme, and no ground. After every other block, so it holds over the dark one. */
+@media print {
+	:root {
+		color-scheme: light;
+		--surface-page: #ffffff;
+		--surface-raised: #ffffff;
+		--ground-dots: none;
+		--ground-grain: none;
+		--surface-grain: none;
+		--ground-vignette: none;
+		--ground-dust: none;
+		--ink: #000000;
+		--ink-muted: #44403c;
+		--line: #a8a29e;
+		--shadow-float-mid: 0 0 0 0 transparent;
+	}
+}

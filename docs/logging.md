@@ -168,6 +168,18 @@ Press a day to see it alone, with everything due on it, and **‹** and **›** 
 
 It is only to look at: a day can be logged once it is here. The days are worked out as if each thing is done on its day, today's too. A rotation that waits stays where it is when a day is missed, so the days after it move. Pauses, phases and changes that apply from a later day are counted in; trackers, limits and what you break have no due days and aren't there, nor are private habits while they are hidden.
 
+## A page to print
+
+**A page to print** puts what you logged on paper, day by day, to take along to an appointment or to keep. It is in History's **⋯**, in a habit's **⋯** (with that habit picked) and in **Settings → Download your data**.
+
+- **Dates**: the last 30 days, or any two dates.
+- **Habits**: tick the ones that go on the page, archived ones too.
+- **Notes**: whether the notes in their logs go along.
+
+A habit with numbers, choices or several Tasks is a table: a line for each day with its values, the days that were **Missed** or **Skipped**, and the note. A Task you only tick has a column of its own, ✓ or **no**. Where a log has several sets or more than six columns, one column says all that was logged. A habit that is only done or not lists the days it was missed, done in part or skipped, and a break habit its slips.
+
+**Print** opens your browser's own print window, which can save the page as a PDF too. The page is black on white in the dark theme as well, without the tabs. What you picked stands in the address, so a bookmark opens the same page; as long as you don't pick dates, it is always the last 30 days. Private habits are not on it, nor in its list, while they are hidden.
+
 ## Slips and cravings
 
 A break habit on Today shows its counter: days since the last slip, or days within the limit.

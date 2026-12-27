@@ -74,7 +74,7 @@ Everything acts at once with Undo, except what can't be undone (and a habit you 
 
 ## Backups
 
-**Download your data** has **Everything (JSON)**, a full backup that can be restored here or on another server, and **Tables (CSV)** for a spreadsheet. See [Integrations](integrations.md#export-and-import) for what is in them. **Restore from a backup** reads the file you pick, says what it holds, and changes nothing until you confirm.
+**Download your data** has **Everything (JSON)**, a full backup that can be restored here or on another server, **Tables (CSV)** for a spreadsheet, and [a page to print](logging.md#a-page-to-print). See [Integrations](integrations.md#export-and-import) for what is in them. **Restore from a backup** reads the file you pick, says what it holds, and changes nothing until you confirm.
 
 ### Backups line
 
