@@ -8,6 +8,7 @@ import type { Conn } from '../db';
 import { dayNote, habit, task, todo } from '../db/schema';
 import { secretsBeside } from '../secrets';
 import { keepUncounted, userToday } from '../today';
+import { keepDaysOff } from './days';
 import { checkAlone, configOf, hasLeft, memberOf, partsOf, saveConfig, setLeft, type SyncConfig } from './service';
 import { ownOf, type Own } from './own';
 import { syncDb } from './sync-db';
@@ -39,6 +40,7 @@ export function createGroup(conn: Conn, config: SyncConfig, schema: number, migr
 	const { db, capture, tables } = partsOf(conn, group, config, schema, migrations);
 	db.transaction(() => {
 		keepUncounted(config.account, userToday(config.account));
+		keepDaysOff();
 		capture.install();
 		saveConfig(conn, config);
 		begin(db, tables, { device: newId(), group, schema });

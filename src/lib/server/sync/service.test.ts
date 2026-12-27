@@ -14,8 +14,9 @@ import { startServer, type Booted } from '../boot';
 import { setConfigForTests } from '../config';
 import { loadServerConfig, type ServerConfig } from '../config-schema';
 import { appActor } from '../core/actor';
+import { buildDay, occurrenceFor } from '../core/day';
 import { exportJson, importReplace, keepTimeZone } from '../core/export';
-import { logDone, logSkip } from '../core/log';
+import { logDone, logSkip, writeLogNote } from '../core/log';
 import { connection, db, setConnection } from '../db';
 import { account, habit, occurrence } from '../db/schema';
 import { hostNotifier } from '../notify';
@@ -81,10 +82,10 @@ function person(): string {
 	saveSettings(id, { timeZone: 'UTC', dayStart: '00:00' });
 	return id;
 }
-function makeHabit(me: string, name: string): string {
+function makeHabit(me: string, name: string, { every = 1, ...more }: { every?: number; parentId?: string } = {}): string {
 	const v = randomUUID();
 	const today = userToday(me);
-	return saveHabit(me, null, habitForm.parse({ name, direction: 'build', startDate: addDays(today, -3), variants: [{ id: v, name: 'Main', slots: [] }], schedule: { kind: 'interval', every: 1, start: addDays(today, -3), variantId: v } }), today)!;
+	return saveHabit(me, null, habitForm.parse({ name, direction: 'build', startDate: addDays(today, -3), variants: [{ id: v, name: 'Main', slots: [] }], schedule: { kind: 'interval', every, start: addDays(today, -3), variantId: v }, ...more }), today)!;
 }
 const me = () => db.select({ id: account.id }).from(account).get()!.id;
 const statusOf = (habitId: string, ago = 0) => db.select().from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, addDays(userToday(me()), -ago)))).get()?.status;
@@ -197,6 +198,25 @@ describe('starting a group', () => {
 		person();
 		await joinGroup(connection(), storeAt(folder), group, schema, b.migrationsDir);
 		countAnew();
+		expect(days()).toEqual(before);
+	});
+
+	it('keeps a routine someone began today though its plan had nothing, when something in it changes later', async () => {
+		const { schema } = await start(computer('a'));
+		const mine = person();
+		const [today, app] = [userToday(mine), appActor(mine)];
+		const routine = makeHabit(mine, 'Morning', { every: 2 });
+		const [floss] = ['Floss', 'Stretch'].map((name) => makeHabit(mine, name, { parentId: routine }));
+		// It was planned yesterday, and is again tomorrow.
+		occurrenceFor(app, buildDay(app, routine, null), { extra: true });
+		logDone(app, { habit: floss });
+		const before = days();
+		expect(before).toContainEqual({ habit: 'Morning', date: today, status: 'due' });
+		createGroup(connection(), storeAt(folder), schema, './drizzle');
+		const sync = startSync(connection(), schema, './drizzle')!;
+		writeLogNote(app, { habit: floss, text: 'New brush' });
+		await sync.now();
+		await sync.stop();
 		expect(days()).toEqual(before);
 	});
 

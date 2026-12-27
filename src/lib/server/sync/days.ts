@@ -13,7 +13,7 @@ import { chunks, IDS } from '../chunks';
 import { db } from '../db';
 import { entry, habit, occurrence, pause, slot, variant } from '../db/schema';
 import { goalsNow } from '../progress';
-import { followDue } from '../rollup';
+import { followDue, isRoutine } from '../rollup';
 import { createOccurrence, followersOf, history, keepUncounted, scheduleAt, settleAll, userToday } from '../today';
 import type { Marks } from '../worked-out';
 
@@ -30,6 +30,22 @@ export const marksOf = (capture: Capture, account: string): Marks => ({
 			return out;
 		})
 });
+
+/**
+ * A day someone logged a routine on though its plan had none: only they brought it there, and how it went follows from
+ * the habits inside, so nothing on it would say it was theirs. It keeps the plan it had, which is none, and that does.
+ * `ids`: of these days only.
+ */
+export function keepDaysOff(ids?: string[]) {
+	const off = (of?: string[]) =>
+		db
+			.select({ id: occurrence.id, habitId: occurrence.habitId, date: occurrence.date })
+			.from(occurrence)
+			.where(and(eq(occurrence.extra, true), isNull(occurrence.goals), of && inArray(occurrence.id, of)))
+			.all();
+	const days = ids ? chunks(ids, IDS).flatMap((of) => off(of)) : off();
+	for (const { id, habitId, date } of days) if (isRoutine(habitId, date)) db.update(occurrence).set({ goals: {} }).where(eq(occurrence.id, id)).run();
+}
 
 const DAYS = 'occurrence';
 /** Cells of a habit that every one of its days is judged by. */
@@ -226,6 +242,7 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 	/** A Done goes with the plan it was done against, so that a plan changed meanwhile on another device doesn't judge it. */
 	function complete(rows: Pick<News, 'table' | 'key'>[]) {
 		const ids = rows.filter((r) => r.table === DAYS).map((r) => r.key[0] as string);
+		keepDaysOff(ids);
 		const plans = new Map<string, ReturnType<typeof goalsNow>>();
 		for (let i = 0; i < ids.length; i += AT_ONCE) {
 			const without = db
