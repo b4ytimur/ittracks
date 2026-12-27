@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
@@ -486,7 +487,7 @@ export const actions: Actions = lockActions({
 					if (!line) throw new ActionError('not_found', 'That focus time is gone: given or deleted already.');
 					const r = onDay(actor, o.occ, () => focusOcc(actor, o.occ, line.minutes));
 					if (!r) throw new ActionError('invalid', `${o.habit.name} has no time field to add minutes to.`);
-					return { gave: { line, occurrence: o.occ.id, habit: o.habit.name, minutes: line.minutes, ...r, rev: revOf(contentOf(o.occ)) } };
+					return { gave: { line, occurrence: o.occ.id, habitId: o.habit.id, habit: o.habit.name, minutes: line.minutes, ...r, rev: revOf(contentOf(o.occ)) } };
 				})
 			)
 		);
@@ -501,13 +502,14 @@ export const actions: Actions = lockActions({
 		if (typeof s === 'string') return fail(400, { error: s });
 		const actor = actorOf(locals, cookies);
 		return answer(() =>
-			once(accountId, field(f, 'op'), () =>
+			// Kept under an id of its own when it came without one, so the day's total knows of it (focus-log.ts focusTotal).
+			once(accountId, field(f, 'op') || randomUUID(), () =>
 				db.transaction(() => {
 					const k = keepFocus(accountId, s, actor.tz);
 					if (!k) throw new ActionError('conflict', 'That focus time can’t be put back.');
 					// Back already (sent twice): its minutes came off then.
 					const r = k.fresh ? onDay(actor, o.occ, () => focusOcc(actor, o.occ, -s.minutes)) : null;
-					return { ungave: { line: k.line, occurrence: o.occ.id, habit: o.habit.name, minutes: k.fresh ? -s.minutes : 0, ...r, rev: revOf(contentOf(o.occ)) } };
+					return { ungave: { line: k.line, occurrence: o.occ.id, habitId: o.habit.id, habit: o.habit.name, minutes: k.fresh ? -s.minutes : 0, ...r, rev: revOf(contentOf(o.occ)) } };
 				})
 			)
 		);

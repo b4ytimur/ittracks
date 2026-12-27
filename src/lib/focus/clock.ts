@@ -497,5 +497,8 @@ export const busy = (c: Clock | null) => !!c && (c.status === 'running' || c.sta
 /** "25 min", "1 h 03 min": a span of whole minutes, as focus time says it. */
 export const spanSaid = (minutes: number) => (minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`);
 
+/** A goal for the day in words: "4 h", "2 h 30 min". */
+export const goalSaid = (minutes: number) => (minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60} h` : spanSaid(minutes));
+
 /** How a stretch of focus time ended, as History says it beside its times. */
 export const WHY_SAID: Record<Log['why'], string> = { round: 'a round', stop: 'stopped', break: 'cut short', mode: 'cut short', switch: 'switched' };

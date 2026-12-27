@@ -131,6 +131,7 @@ export const SETTINGS = {
 	pinned: 'whole',
 	iconTaps: 'keys',
 	privateQuiet: 'whole',
+	focusGoal: 'whole',
 	packs: 'whole',
 	hints: 'whole',
 	areasSeeded: 'whole',

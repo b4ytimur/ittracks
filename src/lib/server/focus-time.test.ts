@@ -17,6 +17,9 @@ import { addDays } from '#lib/engine/dates.ts';
 import { appActor } from './core/actor';
 import { exportJson, importReplace } from './core/export';
 import { dayOf, dropFocus, focusByDay, focusDays, focusLine, focusMinutes, keepFocus, readStretch, timedOn } from './focus-time';
+import { focusTotal } from './focus-log';
+import { addMinutes } from './progress';
+import { patchSettings } from './settings-patch';
 import { actions } from '../../routes/(app)/+page.server';
 
 let me: string;
@@ -294,5 +297,60 @@ describe('an export', () => {
 		dropFocus(me, s.id);
 		importReplace(appActor(me), JSON.parse(JSON.stringify(file)));
 		expect(focusLine(me, s.id)).toMatchObject({ minutes: 30, why: 'round', date: addDays(today, -1) });
+	});
+});
+
+describe('all the timer counted on a day', () => {
+	const round = (occurrence: string, minutes: number, o: object = {}) => post('focus', { op: randomUUID(), occurrence, minutes, from: Date.now() - minutes * 60_000, why: 'round', ...o });
+
+	it('adds up every habit’s rounds and focus time, and nothing typed into a log', async () => {
+		const [start, before, theirs] = [focusTotal(me, today), focusTotal(me, addDays(today, -1)), focusTotal(other, today)];
+		const [a, b] = [habit('Algebra'), habit('Biology')];
+		const op = randomUUID();
+		await round(a.occ, 25, { op });
+		await round(b.occ, 40);
+		const s = { ...stretch(15), why: 'stop' as const };
+		keepFocus(me, s);
+		expect(focusTotal(me, today) - start).toBe(80);
+		// Sent twice, it counts once.
+		await round(a.occ, 25, { op });
+		// Minutes put into the log by hand are the log's, not the timer's.
+		addMinutes(b.occ, 30, today);
+		expect(focusTotal(me, today) - start).toBe(80);
+		// Without a habit nothing is to be seen of.
+		expect(focusTotal(me, today, new Set([b.habitId])) - start).toBe(40);
+		expect(focusTotal(me, addDays(today, -1))).toBe(before);
+		expect(focusTotal(other, today)).toBe(theirs);
+
+		// Undo takes a round off, once.
+		await post('focus', { occurrence: a.occ, minutes: -25, undo: op });
+		await post('focus', { occurrence: a.occ, minutes: -25, undo: op });
+		expect(focusTotal(me, today) - start).toBe(55);
+
+		// Given to a habit it is still counted, and so it is once that is undone, or deleted after.
+		await post('focusGive', { op: randomUUID(), line: s.id, occurrence: a.occ });
+		expect(focusTotal(me, today) - start).toBe(55);
+		await post('focusUngive', { occurrence: a.occ, ...s });
+		expect(focusTotal(me, today) - start).toBe(55);
+		dropFocus(me, s.id);
+		expect(focusTotal(me, today) - start).toBe(40);
+	});
+
+	it('takes the minutes of the device that ran a round in place of the guessed ones', async () => {
+		const start = focusTotal(me, today);
+		const h = habit('Chemistry');
+		const op = randomUUID();
+		await round(h.occ, 25, { op, guess: '1' });
+		expect(focusTotal(me, today) - start).toBe(25);
+		await round(h.occ, 10, { op });
+		expect(focusTotal(me, today) - start).toBe(10);
+	});
+
+	it('has a goal, a time within a day, or none', () => {
+		const set = (focusGoal: unknown, was: unknown) => patchSettings(me, { set: { focusGoal }, was: { focusGoal: was } });
+		expect(set(240, null)).toMatchObject({ now: { focusGoal: 240 } });
+		expect(set(1500, 240)).toEqual({ error: 'A day has 24 hours.' });
+		expect(set(120, null)).toEqual({ moved: ['focusGoal'] });
+		expect(set(null, 240)).toMatchObject({ was: { focusGoal: 240 }, now: { focusGoal: null } });
 	});
 });

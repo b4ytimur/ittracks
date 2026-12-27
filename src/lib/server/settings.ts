@@ -43,6 +43,8 @@ export interface Settings {
 	iconTaps?: Record<string, 'resisted'>;
 	/** While private habits are hidden, Today and the routines they are in show no sign of them (withhold.ts). */
 	privateQuiet?: boolean;
+	/** How many minutes of focus a day is to have, over every habit and focus time (the timer says how far it is). Unset: no goal. */
+	focusGoal?: number | null;
 	/** Task types: the ones the packs brought and the ones you saved. */
 	taskTypes: TaskType[];
 	/** Hints that were there once and are done with (src/lib/hints.ts). */

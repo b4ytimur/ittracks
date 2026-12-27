@@ -3,18 +3,19 @@
 	// Over the page and under the band, which says what each round added, with Undo; the tab pill steps aside while it is
 	// open. The habit it is for is picked at the top (or Focus time, for no habit); the track picks Focus, Break or Long break; the big
 	// button starts, pauses and resumes; the ones under it end a round early or a break. Its ⋯ counts up instead, throws
-	// a round away, or sets the lengths. On a keyboard: Space pauses and resumes, 1 to 9 pick a part, B skips to a break,
+	// a round away, or sets the lengths. Under it all, what the timer counted today and the goal for the day (FocusDay). On a keyboard: Space pauses and resumes, 1 to 9 pick a part, B skips to a break,
 	// Esc closes. While a round runs on a phone or a tablet, the screen stays awake. While the clock runs on another
 	// device it says so, and any press here moves it here.
 	import { tick } from 'svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
-	import { deviceWords, elapsed, face, GRACE, lengthOf, minutesOf, notSplit, partMinutes, partName, roundNo, spanSaid, STILL, stillThere, underway, unlogged, USUAL, type Aim, type Lengths } from './clock';
+	import { deviceWords, elapsed, face, goalSaid, GRACE, lengthOf, minutesOf, notSplit, partMinutes, partName, roundNo, spanSaid, STILL, stillThere, underway, unlogged, USUAL, type Aim, type Lengths } from './clock';
 	import {
 		asked as focusAsked,
 		aimsOn,
 		awayKind,
 		breakNow,
 		closeFocus,
+		counted,
 		focus,
 		moveHere,
 		myKind,
@@ -33,10 +34,13 @@
 		setLengths,
 		type Seen
 	} from './focus.svelte';
+	import FocusDay from './FocusDay.svelte';
+	import { saveSetting } from '#lib/settings/save.ts';
 	import Said from '#lib/private/Said.svelte';
 	import { scrambleOf } from '#lib/private/scramble.ts';
 
-	let { shown = false, privateIds = [] }: { shown?: Seen; privateIds?: string[] } = $props();
+	/** `goal`: the minutes of focus a day is to have, over everything; null: none (a setting, focusGoal). */
+	let { shown = false, privateIds = [], goal = null }: { shown?: Seen; privateIds?: string[]; goal?: number | null } = $props();
 
 	const clock = $derived(focus.clock);
 	const now = $derived(focus.now || Date.now());
@@ -137,6 +141,12 @@
 		return [];
 	});
 
+	// ----- All of today: what the timer counted, this round's time so far with it, and the goal -----
+	/** Time for a private habit nothing is to be seen of isn't in the total, here or once it is logged. */
+	const today = $derived(counted.minutes === null ? null : counted.minutes + (clock?.aim && !aim ? 0 : minutesOf(live)));
+	let aiming = $state(false);
+	const saveGoal = (next: number | null) => saveSetting({ focusGoal: next }, () => ({ focusGoal: goal }), next === null ? 'No goal for the day any more.' : `Goal for the day: ${goalSaid(next)} of focus.`);
+
 	let setting = $state(false);
 	const ways = $derived.by((): Way[] => [
 		{ label: `${rounds ? 'Count up instead' : 'Count down in rounds'}${!resting && minutesOf(live) >= 1 ? ` (logs the ${minutesOf(live)} min so far)` : ''}`, onselect: switchMode },
@@ -199,7 +209,7 @@
 	// A button that went away once pressed (Skip to break, Done under Lengths) hands focus to the big one, so the keys and
 	// a screen reader stay on the timer.
 	$effect(() => {
-		void [status, phase, rounds, going, asked, asking, setting, picking, away];
+		void [status, phase, rounds, going, asked, asking, setting, aiming, picking, away];
 		if (!focus.open) return;
 		void tick().then(() => {
 			if (focus.open && !focusAsked.now && (document.activeElement === document.body || !document.activeElement)) toBig();
@@ -223,6 +233,7 @@
 			setting = false;
 			picking = false;
 			asking = null;
+			aiming = false;
 			(from?.isConnected ? from : (document.querySelector<HTMLElement>('.focus-pin > .focus-tab') ?? document.querySelector<HTMLElement>('.titlebar > .focus-tab')))?.focus();
 		};
 	});
@@ -259,6 +270,7 @@
 			if (picking) void closePicker();
 			else if (setting) setting = false;
 			else if (asking) asking = null;
+			else if (aiming) aiming = false;
 			else closeFocus();
 			return;
 		}
@@ -343,6 +355,7 @@
 				</div>
 				{#if unsplit >= 1}<p class="focus-unsplit"><b class="num">{face(unsplit)}</b> not split{unsplitHint}</p>{/if}
 			{/if}
+			<FocusDay minutes={today} {goal} bind:editing={aiming} onsave={saveGoal} />
 			{#if asking && !parts}
 				<div class="focus-ask-split" role="group" aria-labelledby="focus-split-q">
 					<p id="focus-split-q"><b>Let {asking.name} take several parts?</b></p>

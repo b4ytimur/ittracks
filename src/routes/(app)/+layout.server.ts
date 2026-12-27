@@ -80,6 +80,7 @@ export const load: LayoutServerLoad = lockable(({ locals, cookies, depends }: Pa
 		privacy,
 		/** Set while the server knows of no reminders on this device's sign-in: the device says so if it has them on. */
 		remindKey: token && !link ? unheardOf(sessionIdOf(token)) : null,
-		focus: link ? null : focusNow(locals, cookies)
+		focus: link ? null : focusNow(locals, cookies),
+		focusGoal: getSettings(id).focusGoal ?? null
 	};
 }, { keep: focusKeep });
