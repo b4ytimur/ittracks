@@ -17,6 +17,11 @@ describe('the days block', () => {
 		expect(out).toMatch(/data-day="done"/);
 		expect(out).not.toContain('Nothing due');
 	});
+	it('opens a day to come where the page sends it, still drawn quieter', () => {
+		const out = draw('week');
+		expect(out).toMatch(/<a class="day-cell later[^"]*" href="\/day\/2026-11-28" aria-label="[^"]*still to come"/);
+		expect(draw('week', { href: () => null })).not.toContain('<a class="day-cell');
+	});
 	it('is named by its title; the picker inside starts with the words it shows', () => {
 		const out = draw('week');
 		expect(out).toMatch(/<h2[^>]*aria-label="Week 48"/);

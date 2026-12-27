@@ -23,7 +23,7 @@ interface Page extends Tab {
 }
 
 export const TAB_PAGES: Page[] = [
-	{ href: '/', route: '/(app)', label: 'Today', icon: 'M4.5 6h15v13.5h-15zM8.5 3.5V6M15.5 3.5V6M8.7 12.8l2.4 2.4 4.4-4.6' },
+	{ href: '/', route: '/(app)', label: 'Today', icon: 'M4.5 6h15v13.5h-15zM8.5 3.5V6M15.5 3.5V6M8.7 12.8l2.4 2.4 4.4-4.6', holds: ['/ahead'] },
 	{ href: '/habits', route: '/(app)/habits', label: 'Habits', icon: 'M17 3.5l3 3-3 3M20 6.5H8a4 4 0 0 0-4 4v1M7 20.5l-3-3 3-3M4 17.5h12a4 4 0 0 0 4-4v-1' },
 	{ href: '/library', route: '/(app)/library', label: 'Library', icon: 'M4.5 4.5h4.2v15H4.5zM8.7 4.5h4.2v15H8.7zM15 6l3-.8 3 13.4-3 .8z', beside: '/habits' },
 	{ href: '/history', route: '/(app)/history', label: 'History', icon: 'M4.6 12.5a7.5 7.5 0 1 0 2-5.6L4.5 9M4.5 5v4h4M12 8.5v4l2.7 1.6', holds: ['/journal'], beside: '/stats' },
@@ -45,8 +45,8 @@ export const tabsFor = (phone: boolean): Tab[] =>
 		? TAB_PAGES.filter((p) => !p.beside).map((p) => ({ ...p, ...p.phone, holds: [...(p.holds ?? []), ...(p.phone?.holds ?? []), ...besides(p.href).flatMap((b) => [b.href, ...(b.holds ?? [])])] }))
 		: TAB_PAGES;
 
-/** Whether a tab is the one lit at an address: its own page and what is under it, and the pages it holds. Today is only itself. */
-export const lit = (tab: Tab, path: string) => (tab.href === '/' ? path === '/' : [tab.href, ...(tab.holds ?? [])].some((h) => path.startsWith(h)));
+/** Whether a tab is the one lit at an address: its own page and what is under it, and the pages it holds. Nothing is under Today. */
+export const lit = (tab: Tab, path: string) => (tab.href === '/' ? path === '/' : path.startsWith(tab.href)) || (tab.holds ?? []).some((h) => path.startsWith(h));
 
 /** The pages that share a tab on a phone with the one at `href`, itself among them and the tab's own first; none when it has a tab alone. */
 export function pairAt(href: string): Tab[] {
