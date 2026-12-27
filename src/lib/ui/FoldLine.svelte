@@ -1,7 +1,7 @@
 <script lang="ts">
 	// One of a phone's folded lists: a line with its name and how many it holds, and its rows under it once open
-	// (day-list.css). Several stand in one card, a line between two, so what isn't for now takes one row each. One can hold
-	// more of them (History's earlier days).
+	// (day-list.css). Folded ones stand together as one card, a line between two, so what isn't for now takes one row each;
+	// an open one is a card of its own. One can hold more of them (History's earlier days).
 	import type { Snippet } from 'svelte';
 
 	let {
@@ -27,7 +27,7 @@
 	const uid = $props.id();
 </script>
 
-<section class="fold-part" aria-label={title}>
+<section class="card fold-part" class:open aria-label={title}>
 	<h2 class:gripped={!!grip}>
 		{@render grip?.()}<button type="button" class="fold-line" aria-expanded={open} aria-controls={open ? uid : undefined} onclick={onfold}><span class="chev" aria-hidden="true">›</span><span class="fold-name">{title}{#if line && !open}<span class="fold-says meta num">{line}</span>{/if}</span>{#if count}<span class="meta num">{count}</span>{/if}</button>
 	</h2>

@@ -8,6 +8,7 @@
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { ex } from '#lib/turn.svelte.ts';
 	import { addAreaNamed } from './area-add';
+	import SheetPick from './SheetPick.svelte';
 
 	type Area = { id: string; name: string; icon?: string | null };
 	let {
@@ -15,6 +16,7 @@
 		value = $bindable(),
 		label = 'Area',
 		icons = false,
+		rows = false,
 		onadd
 	}: {
 		areas: Area[];
@@ -23,12 +25,15 @@
 		label?: string;
 		/** Show each Area's icon before its name. */
 		icons?: boolean;
+		/** In a phone's sheet: a row for each, with a ✓ on the one chosen, in place of the chips. */
+		rows?: boolean;
 		/** A new Area was made here. */
 		onadd?: (a: Area) => void;
 	} = $props();
 
 	/** Made here and not yet in the page's data. */
 	let made = $state<Area[]>([]);
+	const uid = $props.id();
 	const all = $derived([...areas, ...made.filter((m) => !areas.some((a) => a.id === m.id))]);
 	let open = $state(false);
 	let name = $state('');
@@ -38,12 +43,16 @@
 	let chips = $state<HTMLElement>();
 	let opener = $state<HTMLButtonElement>();
 
+	const said = (a: Area) => `${icons && a.icon ? `${a.icon} ` : ''}${a.name}`;
+	/** The one chosen, as it stands on the page. */
+	const chosenOne = () => (rows ? document.querySelector<HTMLElement>(`input[name="${uid}"]:checked`) : chips?.querySelector<HTMLElement>('[aria-pressed="true"]'));
+
 	/** The box closes: focus goes to the chip chosen, or back to + New Area. */
 	async function close(chosen = false) {
 		open = false;
 		name = '';
 		await tick();
-		(chosen ? chips?.querySelector<HTMLElement>('[aria-pressed="true"]') : opener)?.focus();
+		(chosen ? chosenOne() : opener)?.focus();
 	}
 
 	/** Take a new Area back (its Undo). */
@@ -86,13 +95,18 @@
 </script>
 
 <!-- The choices are one track; + New Area is a verb, so it stands after the track, not in it. -->
+{#if rows}
+	<SheetPick {label} name={uid} bind:value options={[{ value: null, label: 'None' }, ...all.map((a) => ({ value: a.id as string | null, label: said(a) }))]} />
+	{#if !open}<button type="button" bind:this={opener} onclick={start}>+ New Area</button>{/if}
+{:else}
 <div class="l-cluster">
 	<div class="chips" role="group" aria-label={label} bind:this={chips}>
 		<button type="button" class="toggle" aria-pressed={!value} onclick={() => (value = null)}>None</button>
-		{#each all as a (a.id)}<button type="button" class="toggle" aria-pressed={value === a.id} onclick={() => (value = a.id)}>{icons && a.icon ? `${a.icon} ` : ''}{a.name}</button>{/each}
+		{#each all as a (a.id)}<button type="button" class="toggle" aria-pressed={value === a.id} onclick={() => (value = a.id)}>{said(a)}</button>{/each}
 	</div>
 	{#if !open}<button type="button" class="quiet" bind:this={opener} onclick={start}>+ New Area</button>{/if}
 </div>
+{/if}
 {#if open}
 	<div class="l-cluster">
 		<input

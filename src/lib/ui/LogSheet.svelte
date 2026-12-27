@@ -5,7 +5,8 @@
 	import type { Snippet } from 'svelte';
 	import { enhance } from '#lib/enhance.ts';
 	import Sheet from './Sheet.svelte';
-	import Ways, { type Way } from './Ways.svelte';
+	import WayGroups from './WayGroups.svelte';
+	import type { Way } from './Ways.svelte';
 
 	let {
 		title,
@@ -44,5 +45,5 @@
 	{#if act?.href}<a class="button sheet-act" class:primary={!act.quiet} href={act.href} onclick={close}>{act.label}</a>
 	{:else if act}<button type={act.action ? 'submit' : 'button'} class="sheet-act" class:primary={!act.quiet} form={act.action ? uid : undefined} onclick={() => (close(), act.onselect?.())}>{act.label}</button>{/if}
 	{@render children?.()}
-	{#if ways.length}<div class="ways"><Ways items={ways} onpick={close} /></div>{/if}
+	<WayGroups items={ways} onpick={close} />
 </Sheet>

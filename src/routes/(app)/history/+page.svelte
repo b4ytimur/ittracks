@@ -373,7 +373,7 @@
 					{/if}
 				</section>
 			{/if}
-			<div class="card fold-lines">
+			<div class="fold-lines">
 				<FoldLine title="Last 12 months" open={foldsOpen.year} onfold={() => foldPhone({ year: !foldsOpen.year })}>
 					<YearStrip bare today={data.today} first={data.block.first} counts={data.year.counts} href={dayHref} />
 				</FoldLine>

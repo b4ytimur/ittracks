@@ -19,6 +19,8 @@
 	import ByHand from '#lib/detail/ByHand.svelte';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
 	import SaidSheet from '#lib/detail/SaidSheet.svelte';
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import SheetPick from '#lib/ui/SheetPick.svelte';
 	import TaskGoes from '#lib/detail/TaskGoes.svelte';
 	import { chartName, taskGoes } from '#lib/detail/task-goes.ts';
 	import * as W from '#lib/detail/words.ts';
@@ -28,7 +30,7 @@
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import FoldLine from '#lib/ui/FoldLine.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
-	import Ways from '#lib/ui/Ways.svelte';
+	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import { readPhone } from '#lib/wide.ts';
 	import { focusOn, rowOf } from '#lib/ui/focus.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
@@ -842,22 +844,36 @@
 {/snippet}
 
 {#snippet namePart()}
-	<label class="label" for="task-name">Name</label>
-	<input id="task-name" bind:value={t.name} placeholder={ex('task')} maxlength="120" required />
+	<SheetPart name="Name" named={false}>
+		<label class="label" for="task-name">Name</label>
+		<input id="task-name" bind:value={t.name} placeholder={ex('task')} maxlength="120" required />
+	</SheetPart>
 {/snippet}
 {#snippet areaPart()}
-	<AreaChips areas={data.areas} bind:value={t.areaId} onadd={(a) => (madeAreas = [...madeAreas, a])} />
+	<SheetPart name="Area" named={false}><AreaChips rows={phone.current} areas={data.areas} bind:value={t.areaId} onadd={(a) => (madeAreas = [...madeAreas, a])} /></SheetPart>
 {/snippet}
 {#snippet collectionsPart()}
-	<CollectionChips collections={data.collections} bind:value={t.collectionIds} onadd={(c) => (madeCollections = [...madeCollections, c])} />
+	<SheetPart name="Collections" named={false}><CollectionChips rows={phone.current} collections={data.collections} bind:value={t.collectionIds} onadd={(c) => (madeCollections = [...madeCollections, c])} /></SheetPart>
 {/snippet}
 {#snippet notesPart()}
-	<NoteBox bind:value={t.notes} label="How to" hint="Markdown. Shows as “How to” on the log screen: {ex('howTo')}." />
+	<SheetPart name="How to" named={false}><NoteBox bind:value={t.notes} label="How to" hint="Markdown. Shows as “How to” on the log screen: {ex('howTo')}." /></SheetPart>
 {/snippet}
 {#snippet tagsPart()}
 	<Hint id="task-tags" when={!t.tags.length} />
 	<p class="meta muted">Auto-filled slots in a habit pick Tasks by these tags, and Stats can split by them. <a href="/settings#groupings">Groupings and levels</a> are in Settings.</p>
-	{#each t.tags as g, i (g.name)}
+	{#if phone.current && t.tags.length}
+		<SheetPart name="Its tags">
+			{#each t.tags as g, i (g.name)}
+				<div class="sp-line">
+					<label for="tag-level-{i}"><span>{g.name}{#if groupings.length > 1}<span class="meta muted"> · {groups().of(g.name).name}</span>{/if}</span>
+						<select id="tag-level-{i}" bind:value={g.level} aria-label="Level for {g.name}">{#each levelsOf(g.name, g.level) as l (l.id)}<option value={l.id}>{l.name}</option>{/each}</select></label
+					>
+					<button type="button" class="icon-button" aria-label="Remove {g.name}" onclick={() => t.tags.splice(i, 1)}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+				</div>
+			{/each}
+		</SheetPart>
+	{/if}
+	{#each phone.current ? [] : t.tags as g, i (g.name)}
 		<div class="row">
 			<span class="grow">{g.name}{#if groupings.length > 1}<span class="meta muted"> · {groups().of(g.name).name}</span>{/if}</span>
 			<select id="tag-level-{i}" bind:value={g.level} aria-label="Level for {g.name}" style="width: auto">
@@ -866,6 +882,7 @@
 			<button type="button" class="quiet" aria-label="Remove {g.name}" onclick={() => t.tags.splice(i, 1)}>Remove</button>
 		</div>
 	{/each}
+	<SheetPart name="Add a tag">
 	<div class="row">
 		<label class="grow"
 			>New tag <input bind:value={newTag} list="all-tags" maxlength="40" placeholder={ex('member')}
@@ -883,14 +900,19 @@
 				</label>
 			{/if}
 		{/if}
+		{#if phone.current}<label>How much <select bind:value={() => levelNow, (v) => (newLevel = v)}>{#each newLevels as l (l.id)}<option value={l.id}>{l.name}</option>{/each}</select></label>
+		{:else}
 		<select bind:value={() => levelNow, (v) => (newLevel = v)} aria-label="Level" style="width: auto">
 			{#each newLevels as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
 		</select>
-		<button type="button" onclick={() => void addTag()}>Add</button>
+		{/if}
+		<button type="button" onclick={() => void addTag()}>Add{phone.current ? ' this tag' : ''}</button>
 	</div>
 	{#if tagProblem}<p class="error meta" role="alert">{tagProblem}</p>{/if}
+	</SheetPart>
 {/snippet}
 {#snippet restPart()}
+	<SheetPart name="Rest" named={false}>
 	<div class="row">
 		<label class="grow" style="color: var(--ink)"
 			><input type="checkbox" bind:checked={t.restTimerEnabled} disabled={!!restBlock && !t.restTimerEnabled} /> Start a countdown after each {t.rowOne}</label
@@ -902,15 +924,29 @@
 			>
 		{/if}
 	</div>
+	</SheetPart>
 {/snippet}
 {#snippet wordsPart()}
 	{@const sample = ex('rowWords').split(' · ')}
+	<SheetPart name="Its words" named={false}>
 	<p class="meta">What this Task calls one row of what you log, and the pause between two. The log, its clock and the messages use them.</p>
 	<div class="row">
 		<label class="grow">One row <input bind:value={t.rowOne} maxlength="20" placeholder={sample[0]} /></label>
 		<label class="grow">Several rows <input bind:value={t.rowMany} maxlength="20" placeholder={sample[1]} /></label>
 		<label class="grow">The pause between rows <input bind:value={t.betweenName} maxlength="20" placeholder={sample[2]} /></label>
 	</div>
+	</SheetPart>
+{/snippet}
+{#snippet unitMeans(u: NonNullable<ReturnType<typeof unitEdit>>)}
+					<p class="muted meta" style="margin: var(--space-tight) 0 0">
+						{u.choice === 'convert'
+							? 'Every logged value, Slot target and the targets kept with past logs are converted when you save.'
+							: u.choice === 'relabel'
+								? 'Nothing is converted: 100 stays 100, now read as ' + (u.to || 'no unit') + '.'
+								: u.change.kind === 'convertible'
+									? 'Pick one to save.'
+									: `${u.from || 'No unit'} and ${u.to || 'no unit'} don't convert, so the numbers can only be kept. Pick it to save.`}
+					</p>
 {/snippet}
 {#snippet fieldsPart()}
 	<Hint id="task-fields-empty" when={!t.metrics.length && !typeKey && (!typeCard || seenHints().includes('task-type-start'))} />
@@ -924,12 +960,12 @@
 		onmove={(_, order) => (t.metrics = order.map((k) => t.metrics.find((m) => m.id === k)!))}
 	>
 		{#snippet row(m, ctx)}
-			<div class="field-row">
+			<div class="field-row" class:card={phone.current} class:sheet-part={phone.current}>
 				<div class="field-head">
 					<span class="slot">{@render ctx.grip?.()}</span>
 					<strong class="grow">{m.name || 'New field'}</strong>
 					<button type="button" class="quiet" aria-expanded={!!openFields[m.id]} aria-label="{openFields[m.id] ? 'Close' : 'Change'} {m.name || 'the new field'}" onclick={() => (openFields[m.id] = !openFields[m.id])}>{openFields[m.id] ? 'Close' : 'Change'}</button>
-					<button type="button" class="quiet" aria-label="{isLogged(m.id) ? 'Archive' : 'Remove'} {m.name || 'the new field'}" onclick={() => (t.metrics = t.metrics.filter((x) => x !== m))}>{isLogged(m.id) ? 'Archive' : 'Remove'}</button>
+					{#if !phone.current}<button type="button" class="quiet" aria-label="{isLogged(m.id) ? 'Archive' : 'Remove'} {m.name || 'the new field'}" onclick={() => (t.metrics = t.metrics.filter((x) => x !== m))}>{isLogged(m.id) ? 'Archive' : 'Remove'}</button>{/if}
 				</div>
 				{#if !openFields[m.id]}
 					<p class="meta field-words">{metricWords(m).replace(/^[^:]*: /, '')}</p>
@@ -940,9 +976,10 @@
 				<label class="grow"
 					>Type
 					<select bind:value={m.type} onchange={() => typeChanged(m)}>
-						{#each metricTypes as type (type)}<option value={type} disabled={!typeOk(m, type)}>{typeLabels[type]}</option>{/each}
+						{#each metricTypes as type (type)}<option value={type} disabled={!typeOk(m, type)}>{phone.current ? typeLabels[type].split(' (')[0] : typeLabels[type]}</option>{/each}
 					</select>
 				</label>
+				{#if phone.current && typeLabels[m.type].includes(' (')}<p class="meta type-means">{W.sentence(typeLabels[m.type].split(' (')[1].replace(')', ''))}</p>{/if}
 				{#if m.type === 'number' || m.type === 'count' || m.type === 'duration'}
 					<label>Unit <input class="w-text" bind:value={m.unit} maxlength="20" placeholder={m.type === 'duration' ? 'min' : m.type === 'count' ? ex('unitCount') : ex('unitNumber')} list="known-units" /></label>
 				{/if}
@@ -957,6 +994,19 @@
 			{:else if repeatsBlock(m) && !m.repeats}
 				<p class="muted meta">One value per log: {repeatsBlock(m)?.reason.toLowerCase()}.</p>
 			{:else}
+				{#if phone.current}
+					<SheetPart name="How often">
+						<SheetPick
+							label="How often {m.name || 'this field'} is logged"
+							value={m.repeats}
+							onpick={(v) => setRepeats(m, v)}
+							options={[
+								{ value: false, label: 'Once per log', note: 'one value for the whole log' },
+								{ value: true, label: `For each ${t.rowOne}`, note: `a value in every ${t.rowOne} of a log` }
+							]}
+						/>
+					</SheetPart>
+				{:else}
 				<div class="l-cluster">
 					<Segmented
 						label="How often {m.name || 'this field'} is logged"
@@ -968,10 +1018,25 @@
 					/>
 					<span class="meta muted">{m.repeats ? `A value in every ${t.rowOne} of a log.` : 'One value for the whole log.'}</span>
 				</div>
+				{/if}
 				<Hint id="task-per-row" when={m.id === firstOpen && !(m.type === 'choice' && namedOptions(m) < 2)} />
 			{/if}
 			{#if unitEdit(m)}
 				{@const u = unitEdit(m)!}
+				{#if phone.current}
+					<SheetPart name="Values it already has, in {u.from || 'no unit'}">
+						<SheetPick
+							label="Values {m.name || 'this field'} already has"
+							value={u.choice}
+							onpick={(v) => (unitChoices[m.id] = v!)}
+							options={[
+								...(u.change.kind === 'convertible' ? [{ value: 'convert' as const, label: 'Convert them', note: `100 ${u.from} becomes ${sample(u.change.factor)} ${u.to}` }] : []),
+								{ value: 'relabel' as const, label: 'Keep the numbers', note: `they were already in ${u.to || 'no unit'}` }
+							]}
+						/>
+						{@render unitMeans(u)}
+					</SheetPart>
+				{:else}
 				<fieldset class="card past">
 					<legend class="muted">Values {m.name || 'this field'} already has, in {u.from || 'no unit'}</legend>
 					{#if u.change.kind === 'convertible'}
@@ -982,19 +1047,13 @@
 					<label style="color: var(--ink)"
 						><input type="radio" name="unit-{m.id}" checked={u.choice === 'relabel'} onchange={() => (unitChoices[m.id] = 'relabel')} /> Keep the numbers: they were already in {u.to || 'no unit'}</label
 					>
-					<p class="muted meta" style="margin: var(--space-tight) 0 0">
-						{u.choice === 'convert'
-							? 'Every logged value, Slot target and the targets kept with past logs are converted when you save.'
-							: u.choice === 'relabel'
-								? 'Nothing is converted: 100 stays 100, now read as ' + (u.to || 'no unit') + '.'
-								: u.change.kind === 'convertible'
-									? 'Pick one to save.'
-									: `${u.from || 'No unit'} and ${u.to || 'no unit'} don't convert, so the numbers can only be kept. Pick it to save.`}
-					</p>
+					{@render unitMeans(u)}
 				</fieldset>
+				{/if}
 			{/if}
 			{#if m.type === 'choice'}
-				<span class="meta muted">Options</span>
+				<SheetPart name="Options">
+				{#if !phone.current}<span class="meta muted">Options</span>{/if}
 				<OptionList
 					bind:options={m.choices}
 					used={(id) => data.logged.options.includes(id)}
@@ -1031,8 +1090,10 @@
 						>
 					{/if}
 				{/if}
+				</SheetPart>
 			{/if}
 			{#if m.type === 'text'}
+				<SheetPart name="How long">
 				<label style="color: var(--ink)"
 					><input type="checkbox" bind:checked={m.long} disabled={!!longBlock(m) && !m.long} /> Several lines (Markdown), for a journal entry or a reflection</label
 				>
@@ -1069,9 +1130,10 @@
 						<p class="muted meta">Today's prompt: “{promptFor(m, today)}”</p>
 					{/if}
 				{/if}
+				</SheetPart>
 			{/if}
 			<details class="log-settings">
-				<summary class="meta">When logging<span class="muted">: {loggingSaid(m)}</span></summary>
+				<summary class="meta">{#if phone.current}<span class="chev" aria-hidden="true">›</span><span><strong>When logging</strong><span class="muted">{W.sentence(loggingSaid(m))}</span></span>{:else}When logging<span class="muted">: {loggingSaid(m)}</span>{/if}</summary>
 				{#if isNumeric(m)}
 					<div class="row">
 						{#if m.repeats}<label class="grow" style="color: var(--ink)"><input type="checkbox" bind:checked={m.times} /> Written after a ×, as in {timesSample(m)}</label>{/if}
@@ -1113,19 +1175,26 @@
 					><input type="checkbox" bind:checked={m.required} onchange={() => m.required && (m.quick = true)} /> Required before Finish</label
 				>
 				<label style="color: var(--ink)"
-					><input type="checkbox" bind:checked={m.quick} disabled={m.required} /> Show on quick logs <span class="meta">(the short logs from links, shortcuts and an assistant)</span></label
+					><input type="checkbox" bind:checked={m.quick} disabled={m.required} /> <span>Show on quick logs <span class="meta">(the short logs from links, shortcuts and an assistant)</span></span></label
 				>
 				{#if m.required}<p class="muted meta" style="margin: 0">{quickBlock({ ...m, quick: false })?.reason}.</p>{/if}
 			</details>
+			{#if phone.current}<div class="ways sp-end"><button type="button" onclick={() => (t.metrics = t.metrics.filter((x) => x !== m))}>{isLogged(m.id) ? 'Archive' : 'Remove'} {m.name || 'the new field'}</button></div>{/if}
 					</div>
 				{/if}
 				{#if unitEdit(m) && !openFields[m.id]}<p class="meta field-words">Its unit changes: open it to say what happens to what is logged.</p>{/if}
 			</div>
 		{/snippet}
 	</EditableList>
+	<SheetPart name="Add to it">
 	<div class="row">
 		<button type="button" onclick={() => addMetric()}>+ Field</button>
-		{#if fieldSources.length}
+		{#if phone.current && fieldSources.length}
+			<label class="sp-add"><select aria-label="Copy fields from another Task" value="" onchange={(e) => { void copyFields(e.currentTarget.value); e.currentTarget.value = ''; }}>
+				<option value="">Copy the fields of…</option>
+				{#each fieldSources as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+			</select></label>
+		{:else if fieldSources.length}
 			<!-- Picked, then copied with its button: arrow keys pass through the list without copying. A Task's fields come over whole, options and prompts too. -->
 			<select class="grow" bind:value={copyFrom} aria-label="Copy fields from another Task">
 				<option value="">Copy fields from…</option>
@@ -1135,6 +1204,7 @@
 		{/if}
 	</div>
 	{#if copyProblem}<p class="error meta" role="alert">{copyProblem}</p>{/if}
+	</SheetPart>
 	{#each takenOff as m (m.id)}
 		<p class="meta muted">{m.name} was taken off; its logs are kept. <button type="button" class="quiet" aria-label="Put back {m.name}" onclick={() => bringBack(m)}>Put back</button></p>
 	{/each}
@@ -1155,7 +1225,7 @@
 		onmove={(_, order) => (t.parts = order.map((k) => t.parts.find((p) => p.id === k)!))}
 	>
 		{#snippet row(p, ctx)}
-			<div class="field-row">
+			<div class="field-row" class:card={phone.current} class:sheet-part={phone.current}>
 				<div class="field-head">
 					<span class="slot">{@render ctx.grip?.()}</span>
 				{#if p.kind === 'step'}
@@ -1166,14 +1236,14 @@
 				{/if}
 					<button type="button" class="quiet" aria-label="{partLogged(p.id) ? 'Archive' : 'Remove'} {p.kind === 'step' ? p.name || 'the step' : (choiceOf(p.taskId)?.name ?? 'the Task')}" onclick={() => (t.parts = t.parts.filter((x) => x !== p))}>{partLogged(p.id) ? 'Archive' : 'Remove'}</button>
 				</div>
-				<div class="field-body">
+				<div class="field-body" class:stack={phone.current}>
 			{#if p.kind === 'task'}
 				{@const c = choiceOf(p.taskId)}
 				{@const nums = (c?.metrics ?? []).filter((m) => numericType(m.type))}
 				{#if c && (c.hasParts || c.metrics.some((m) => m.repeats))}
 					<label
 						>{c.metrics.some((m) => m.repeats) ? 'Sets' : 'Rounds'}
-						<span class="meta">{c.metrics.some((m) => m.repeats) ? '(how many rows of it each time)' : '(how many times through what is inside it)'}</span>
+						<span class="meta" hidden={phone.current}>{c.metrics.some((m) => m.repeats) ? '(how many rows of it each time)' : '(how many times through what is inside it)'}</span>
 						<input class="w-num" type="number" min="0" max="50" step="1" value={p.sets ?? ''} oninput={(e) => (p.sets = e.currentTarget.value ? Math.max(0, Math.round(Number(e.currentTarget.value))) : null)} />
 					</label>
 				{/if}
@@ -1202,8 +1272,16 @@
 			Targets set here apply in every habit that uses this Task. Minimum and Stretch count in habits with levels on.
 		</p>
 	{/if}
+	<SheetPart name="Add to it">
 	<div class="row">
 		<button type="button" onclick={addStep}>Add a step</button>
+		{#if phone.current}
+			<label class="sp-add"><select aria-label="A Task from your Library" value="" onchange={(e) => { const id = e.currentTarget.value; e.currentTarget.value = ''; if (id === 'new') addPart = id; else addLibraryPart(id); }}>
+				<option value="">Add a Task from your Library…</option>
+				{#each library as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+				<option value="new">+ A new Task…</option>
+			</select></label>
+		{:else}
 		<!-- Picked, then added with its button: arrow keys pass through the list without adding. -->
 		<select class="grow" bind:value={addPart} aria-label="A Task from your Library">
 			<option value="">Add a Task from your Library…</option>
@@ -1211,6 +1289,7 @@
 			<option value="new">+ A new Task…</option>
 		</select>
 		{#if addPart !== 'new'}<button type="button" disabled={!addPart} onclick={() => addLibraryPart(addPart)}>Add</button>{/if}
+		{/if}
 	</div>
 	{#if addPart === 'new'}
 		<div class="l-cluster">
@@ -1235,6 +1314,7 @@
 		</div>
 		{#if partProblem}<p class="error meta" role="alert">{partProblem}</p>{/if}
 	{/if}
+	</SheetPart>
 {/snippet}
 
 <TitleLine
@@ -1327,7 +1407,7 @@
 {#if byHand}
 	<ByHand bind:name={t.name} placeholder={exList('task', 2)} ask="What do you write down each time?" options={logWays} value={logs} onpick={pickLogs} under={logs === NOTHING ? undefined : holding} act="Make this Task" doing="Making…" make={makeByHand} />
 	<Sheet title="Copy the fields of" bind:this={copying}>
-		<div class="ways"><Ways items={fieldSources.map((l) => ({ label: l.name, onselect: () => void copyWhole(l.id) }))} onpick={() => copying?.close()} /></div>
+		<WayGroups items={fieldSources.map((l) => ({ label: l.name, onselect: () => void copyWhole(l.id) }))} onpick={() => copying?.close()} />
 	</Sheet>
 {:else if data.isNew}
 	<form method="POST" action="?/save" class="stack" {@attach keepEnter} use:enhance={() => saved}>
@@ -1371,7 +1451,7 @@
 {#snippet phonePage()}
 	{#if problems.name && !opened.name}<p class="error meta" role="alert">{problems.name}</p>{/if}
 	{#if goes}<TaskGoes {...goes} />{/if}
-	<div class="card fold-lines">
+	<div class="fold-lines">
 		{#each parts as p (p)}
 			<FoldLine title={partTitles[p]} line={brief(p)} open={!!opened[partKey(p)]} onfold={() => (opened[partKey(p)] = !opened[partKey(p)])}>
 				{#if p === 'times'}
@@ -1402,8 +1482,8 @@
 	{@render checks()}
 
 	{@render line('name', namePart)}
-	<Sheet bind:this={adding} title="Add a line"><div class="ways ways-told"><Ways items={addWays} onpick={() => adding?.close()} /></div></Sheet>
-	{#if t.metrics.length}<Sheet bind:this={typing} title="Save these fields as a Task type">{@render typeSave()}</Sheet>{/if}
+	<Sheet bind:this={adding} title="Add a line"><WayGroups told items={addWays} onpick={() => adding?.close()} /></Sheet>
+	{#if t.metrics.length}<Sheet bind:this={typing} title="Save these fields as a Task type"><SheetPart name="Save as a type" named={false}>{@render typeSave()}</SheetPart></Sheet>{/if}
 {/snippet}
 
 {#snippet typeSave()}
@@ -1560,6 +1640,38 @@
 	}
 	.field-body {
 		padding-block: var(--space-inline);
+	}
+	/* In a sheet a field is a frame: what it holds starts where the frame does, its parts a line across it apart. */
+	:global(.sheet-part) > .field-words {
+		margin-inline-start: calc(var(--handle-slot) + var(--space-inline));
+	}
+	:global(.sheet-part) > .field-body {
+		margin-inline-start: 0;
+		padding-block: 0;
+	}
+	:global(.sheet-part) .field-head {
+		min-block-size: var(--target-touch);
+	}
+	:global(.sheet-part) .log-settings {
+		margin: 0 calc(-1 * var(--space-group));
+		padding: 0 var(--space-group);
+		border-block-start: 1px solid var(--line);
+	}
+	:global(.sheet-part) .log-settings > summary {
+		display: flex;
+		gap: var(--space-inline);
+		min-block-size: var(--target-act);
+		align-items: center;
+		color: var(--ink);
+		font-size: var(--font-size-body);
+		list-style: none;
+	}
+	:global(.sheet-part) .log-settings > summary .muted {
+		display: block;
+		font-size: var(--font-size-meta);
+	}
+	:global(.sheet-part) .log-settings > summary strong {
+		font-weight: 600;
 	}
 	.score {
 		width: 4rem;

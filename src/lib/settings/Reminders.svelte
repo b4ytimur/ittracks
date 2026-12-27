@@ -1,5 +1,7 @@
 <script lang="ts">
 	// This device's reminders, and every habit's.
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import { readPhone } from '#lib/wide.ts';
 	import DeviceReminders from './DeviceReminders.svelte';
 	import { refreshAll } from '$app/navigation';
 	import { runAction, showToast } from '#lib/toast.svelte.ts';
@@ -18,6 +20,7 @@
 		reminders: { id: string; name: string; when: string; remind: boolean }[];
 		problem?: string;
 	} = $props();
+	const phone = readPhone();
 
 	/** The same setting as on the habit's page. */
 	async function set(h: (typeof reminders)[number], on: boolean): Promise<boolean> {
@@ -40,6 +43,7 @@
 	}
 </script>
 
+<SheetPart name="On this device" blocks>
 <DeviceReminders {device} bind:problem />
 {#if devices}
 	<div class="act-row">
@@ -47,14 +51,17 @@
 		<button type="button" onclick={test}>Send a test</button>
 	</div>
 {/if}
+</SheetPart>
 
 {#if reminders.length}
+	<SheetPart name="Habits">
 	<div class="field">
-		<span class="label">Habits</span>
+		{#if !phone.current}<span class="label">Habits</span>{/if}
 		{#each reminders as h (h.id)}
 			<div class="act-row"><span class="status-text"><a href="/habits/{h.id}">{h.name}</a> <span class="meta muted">· {at(h.when)}, {h.remind ? 'on' : 'off'}</span></span><button type="button" class="quiet" aria-label="{h.remind ? 'Turn off' : 'Turn on'} the reminder of {h.name}" onclick={() => toggle(h)}>{h.remind ? 'Turn off' : 'Turn on'}</button></div>
 		{/each}
 	</div>
+	</SheetPart>
 {:else}<p class="meta muted">A habit can remind you once it has a time or a part of the day, on its page.</p>{/if}
 
 <style>

@@ -81,8 +81,7 @@ describe('FoldLine, a list as one line', () => {
 describe('Choice, one question in a sheet', () => {
 	it('names its answers together and presses the one now', () => {
 		const b = draw(Choice, { label: 'Group habits', value: 'area', options: [{ value: 'none', label: 'By time' }, { value: 'area', label: 'By Area' }], onpick: () => {} });
-		const id = b.match(/<span class="meta" id="([^"]+)">Group habits<\/span>/)?.[1];
-		expect(b).toContain(`role="group" aria-labelledby="${id}"`);
+		expect(b).toContain('<div class="chips even" role="group" aria-label="Group habits">');
 		expect([...b.matchAll(/aria-pressed="(true|false)"><span data-reserve="([^"]+)"/g)].map((m) => [m[2], m[1]])).toEqual([['By time', 'false'], ['By Area', 'true']]);
 	});
 });

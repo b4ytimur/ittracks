@@ -58,7 +58,8 @@
 	import LogCircle from '#lib/ui/LogCircle.svelte';
 	import LogSheet from '#lib/ui/LogSheet.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
-	import Ways from '#lib/ui/Ways.svelte';
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import StatusTag from '#lib/ui/StatusTag.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -1313,6 +1314,8 @@
 		fills?: string;
 	}
 	const openPage = (item: { habitId: string; name: string }): Way => ({ label: `Open ${item.name}`, href: `/habits/${item.habitId}/chain` });
+	/** Rows of its sheet that belong together: a card of them, named where it holds more than one. */
+	const together = (name: string, rows: (Way | '-')[]): (Way | '-')[] => (rows.length > 1 ? [{ label: name, heading: true }, ...rows] : rows.length ? ['-', ...rows] : []);
 	/** What the open sheet says and offers, as the row stands now. */
 	const aboutNow = $derived.by((): About | null => {
 		if (!about) return null;
@@ -1328,7 +1331,7 @@
 			const act = !c || fills ? undefined : c.done ? c.undo && { ...c.undo, quiet: true } : c.act && largeAct(c.act);
 			// Undo is the button already.
 			const all = (open ? waysOf(item).ways : doneWays(item, st)).filter((w): w is Way => w !== '-' && w.label !== 'Undo');
-			// Skip stays the last way of an open one, after the timer.
+			// Skip is the last way of an open one, and no way to log it: it stands with the timer.
 			const last = open ? all.length - 1 : all.length;
 			return {
 				title: item.name,
@@ -1336,7 +1339,7 @@
 				line: [st === 'done' ? shortMeta(item).replace(/^Done(?! at)/, ended(item) ?? 'Done') : shortMeta(item), view.num === 'none' ? numberOf(item) : ''].filter(Boolean).join(' · '),
 				note: cueNote(item.cue),
 				act,
-				ways: [...all.slice(0, last), ...timerWays(item), ...all.slice(last), openPage(item)],
+				ways: [...together(open ? 'Other ways to log it' : 'This log', all.slice(0, last)), ...together(open ? 'Do it later, or not today' : 'Go on with it', [...timerWays(item), ...all.slice(last)]), '-', openPage(item)],
 				fills: fills ? st : undefined,
 				says: rowLines(item, st, true).filter((l) => l.k !== 'cue' && l.k !== 'levels' && !view.hide.includes(l.k)).map((l) => l.text),
 				warn: item.atRisk && st === 'due' ? `You missed last time. Don't miss twice${item.levels ? ': even the Minimum counts' : ''}.` : undefined,
@@ -1350,7 +1353,7 @@
 				title: b.name,
 				line: breakMeta(b, true),
 				act: resistedWay(b),
-				ways: [...breakWays(b), openPage(b)].filter((w) => w !== '-'),
+				ways: [...together('Other ways to log it', breakWays(b).slice(0, 2)), ...breakWays(b).slice(2), '-', openPage(b)],
 				says: [...breakLines(b).filter((l) => !view.hide.includes(l.k)).map((l) => l.text), ...(b.limit?.next ? [`${b.limit.next.max} from ${shortDate(b.limit.next.date)}`] : []), ...(b.top.length ? [`Most slips: ${b.top.slice(0, 2).map(triggerLine).join(' · ')}`] : [])],
 				warn: b.limit && b.limit.used > b.limit.max ? 'Over the limit.' : undefined
 			};
@@ -1364,8 +1367,11 @@
 			line: about.in === 'tracking' ? numberOf(item as (typeof data.tracking)[number], true) : restMeta(item as Resting),
 			act: log ? largeAct(log.act) : undefined,
 			ways: [
+				...together('Other ways to log it', [
 				...(early ? [{ label: 'multiVariant' in item && item.multiVariant ? `Start early: ${early.name}` : 'Start early', action: '?/early', fields: { habit: item.habitId, variant: early.id }, submit: startedEarly }] : []),
-				...(log?.ways ?? []),
+				...(log?.ways ?? [])
+				]),
+				'-',
 				openPage(item)
 			],
 			says: []
@@ -1443,14 +1449,14 @@
 {/snippet}
 
 {#if phone.current}
-	<Sheet title="Add" bind:this={addSheet}><div class="ways"><Ways items={adds} onpick={() => addSheet?.close()} /></div></Sheet>
+	<Sheet title="Add" bind:this={addSheet}><WayGroups items={adds} onpick={() => addSheet?.close()} /></Sheet>
 	{#if aboutNow}
 		{@const a = aboutNow}
 		<LogSheet title={a.title} line={a.line} note={a.note} act={a.act} ways={a.ways} bind:this={aboutSheet}>
 			{#if a.item && a.fills}<div class="sheet-fill">{@render fillNumber(a.item, a.fills, true)}</div>{/if}
 			{#if a.warn}<div class="sheet-says"><p class="warn">{a.warn}</p></div>{/if}
 			{#if a.item}{@render raising(a.item, true)}{/if}
-			{#if a.says.length}<div class="sheet-says">{#each a.says as line, i (i)}<p class="meta">{line}</p>{/each}</div>{/if}
+			{#if a.says.length}<SheetPart name="What {a.title} says" named={false}><div class="sheet-says">{#each a.says as line, i (i)}<p class="meta">{line}</p>{/each}</div></SheetPart>{/if}
 		</LogSheet>
 	{/if}
 {/if}
@@ -1529,7 +1535,7 @@
 			<Choice label="Group habits" value={view.group === 'area' ? 'area' : 'none'} options={[{ value: 'none', label: phoneOrder(kept) }, { value: 'area', label: 'By Area' }]} onpick={(group) => setPhone({ group })} />
 			<Choice label={phoneNumber(kept)} value={view.num === 'none' ? 'off' : 'on'} options={[{ value: 'off', label: 'Hidden' }, { value: 'on', label: 'Shown' }]} onpick={(v) => setPhone({ num: v === 'on' })} />
 			{@render sentenceOf()}
-			<div class="ways"><Ways items={dayWays} onpick={() => daySheet?.close()} /></div>
+			<WayGroups items={dayWays} onpick={() => daySheet?.close()} />
 		</Sheet>
 	{:else}
 		{@render sentenceOf()}
@@ -1609,7 +1615,7 @@
 	{@const todosLeft = todosHere && todos ? todos.filter((t) => isNow(t, data.now) && !t.doneOn).length : 0}
 	{@const hasTodos = todosHere && !!todos && (todos.length > 0 || data.todosDone.length > 0)}
 	{#if hasTodos || (!view.first && breakingShown.length) || trackingShown.length || rest || doneFold}
-		<div class="card fold-lines">
+		<div class="fold-lines">
 			{#if hasTodos && todos}<FoldLine title="To-dos" count={todosLeft} open={unfolded('todos')} onfold={() => unfold('todos')}><TodoCard {todos} done={data.todosDone} today={data.now} reminds={data.reminds} bare later={folded('todos-later')} onlater={() => fold('todos-later')} /></FoldLine>{/if}
 			{#if !view.first && breakingShown.length}<FoldLine title={limiting ? 'Breaking and limiting' : 'Breaking'} count={breakingShown.length} open={unfolded('breaking')} onfold={() => unfold('breaking')}>{@render breakingSection()}</FoldLine>{/if}
 			{#if trackingShown.length}<FoldLine title="Tracking" count={trackingShown.length} open={unfolded('tracking')} onfold={() => unfold('tracking')}>{@render trackingSection()}</FoldLine>{/if}

@@ -3,6 +3,8 @@
 	// Tasks the rule matches as it stands, so a rule that matches none is seen before a day comes up empty.
 	import { groups } from '#lib/groupings-here.ts';
 	import { matches } from '#lib/engine/fill.ts';
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import { readPhone } from '#lib/wide.ts';
 
 	interface Rule {
 		must: Record<string, number>;
@@ -19,6 +21,8 @@
 		/** The Library's Tasks, each with its tags and their levels. */
 		tasks?: { tags: Record<string, number> }[];
 	} = $props();
+
+	const phone = readPhone();
 
 	const matching = $derived(tasks.filter((t) => matches(rule, t.tags, (tag, level) => groups().rank(tag, level))).length);
 	const narrowed = $derived(Object.keys(rule.must).length + Object.keys(rule.mustNot).length > 0);
@@ -54,8 +58,39 @@
 	}
 </script>
 
+<!-- On a phone a tag is a line of its own: how much of it, and its ✕; picking another adds its line. -->
+{#snippet lines(name: string, map: Record<string, number>, levels: (tag: string) => { id: number; name: string }[], first: (tag: string) => number)}
+	<SheetPart {name}>
+		{#each Object.entries(map) as [t, lvl] (t)}
+			<div class="sp-line">
+				<label>{t} <select value={lvl} onchange={(e) => (map[t] = Number(e.currentTarget.value))}>{#each levels(t) as l (l.id)}<option value={l.id}>{l.name}</option>{/each}</select></label>
+				{@render away(t, () => remove(map, t))}
+			</div>
+		{/each}
+		{@render another(name, Object.keys(map), (t) => (map[t] = first(t)))}
+	</SheetPart>
+{/snippet}
+{#snippet away(t: string, onclick: () => void)}
+	<button type="button" class="icon-button" aria-label="Remove {t}" {onclick}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+{/snippet}
+{#snippet another(name: string, had: string[], onadd: (tag: string) => void)}
+	<label class="sp-add"
+		><select
+			aria-label="{name}: add a tag"
+			value=""
+			onchange={(e) => {
+				if (e.currentTarget.value) onadd(e.currentTarget.value);
+				e.currentTarget.value = '';
+			}}
+		>
+			<option value="">+ Add a tag</option>
+			{#each tags.filter((t) => !had.includes(t)) as t (t)}<option value={t}>{t}</option>{/each}
+		</select></label
+	>
+{/snippet}
+
 <div class="stack">
-	<p class="muted" style="margin: 0">
+	<p class="muted" class:meta={phone.current} style="margin: 0">
 		Picks a Task from your Library each time. You can reroll or swap it on the day.
 	</p>
 	{#if tags.length === 0}
@@ -67,6 +102,14 @@
 			{:else if matching === 0}No Task in your Library matches yet: take a tag out of Must have or Must not have.
 			{:else}{matching === 1 ? 'One Task' : `${matching} Tasks`} in your Library {matching === 1 ? 'matches' : 'match'}; one is picked each time.{/if}
 		</p>
+		{#if phone.current}
+			{@render lines('Must have', rule.must, (t) => levelsOf(t).map((l, i, all) => ({ id: l.id, name: i === all.length - 1 ? l.name : `at least ${l.name}` })), middle)}
+			{@render lines('Must not have', rule.mustNot, (t) => [{ id: 0, name: 'not at all' }, ...levelsOf(t).slice(0, -1).map((l) => ({ id: l.id, name: `at most ${l.name}` }))], () => 0)}
+			<SheetPart name="Prefer">
+				{#each rule.prefer as t, i (t)}<div class="sp-line"><span>{t}</span>{@render away(t, () => rule.prefer.splice(i, 1))}</div>{/each}
+				{@render another('Prefer', rule.prefer, (t) => rule.prefer.push(t))}
+			</SheetPart>
+		{:else}
 		<div>
 			<strong>Must have</strong>
 			<div class="chips">
@@ -127,5 +170,6 @@
 				<button type="button" onclick={addPrefer}>Add</button>
 			</div>
 		</div>
+		{/if}
 	{/if}
 </div>

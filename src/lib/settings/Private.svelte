@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Settings › Account › Private habits: make the passcode, change it, or set a new one with the recovery phrase (or,
 	// on a server, the sign-in password) when it is forgotten. Setting it anew makes a new phrase too.
+	import SheetPart from '#lib/ui/SheetPart.svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { askPasscodeFor, sendPrivate } from '#lib/private/client.svelte.ts';
 	import MakePasscode from '#lib/private/MakePasscode.svelte';
@@ -70,12 +71,15 @@
 </script>
 
 {#if phrase}
+	<SheetPart name="Your recovery phrase" blocks>
 	<!-- Made or set anew here: the phrase stays in view while the line is open, whatever the page reloads. -->
 	{#if reset}<p class="meta">Passcode set anew. Private habits are shown here; on every other sign-in they are hidden.</p>{/if}
 	<Phrase {phrase} />
+	</SheetPart>
 {:else if !passcode}
-	<MakePasscode intro="Private habits show on every page until there is one. With one, they hide until it is given." onmade={(p) => (phrase = p)} />
+	<SheetPart name="Make a passcode" blocks><MakePasscode intro="Private habits show on every page until there is one. With one, they hide until it is given." onmade={(p) => (phrase = p)} /></SheetPart>
 {:else}
+	<SheetPart name="On Today, while they are hidden">
 	{#if quiet && hidden}
 		<!-- No page's ⋯ offers it then, so this is the way to them. -->
 		<div class="private-sign"><button type="button" onclick={() => askPasscodeFor(shownHere)}>Show private habits</button></div>
@@ -86,6 +90,8 @@
 			{#if problem.quiet}<p class="error meta" role="alert">{problem.quiet}</p>{/if}
 		</div>
 	{/if}
+	</SheetPart>
+	<SheetPart name="Change the passcode">
 	<form class="l-stack" method="POST" action="/private?/change" onsubmit={(e) => send(e, 'change')} aria-label="Change the passcode">
 		<div class="field"><label class="label" for="{uid}-now">Passcode now</label><input id="{uid}-now" class="w-text" name="current" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required /></div>
 		<div class="field"><label class="label" for="{uid}-next">New passcode</label><p class="field-hint meta" id="{uid}-nh">At least 4 characters.</p><input id="{uid}-next" class="w-text" name="next" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" required minlength="4" aria-describedby="{uid}-nh" /></div>
@@ -95,6 +101,8 @@
 		</div>
 		<div><button aria-disabled={busy}>Change passcode</button></div>
 	</form>
+	</SheetPart>
+	<SheetPart name="Another way in" named={false}>
 	<details class="disclosure private-forgot">
 		<summary class="meta"><span class="chev" aria-hidden="true">›</span>Forgot it?</summary>
 		<form class="l-stack" method="POST" action="/private?/reset" onsubmit={(e) => send(e, 'reset')} aria-label="Set a new passcode">
@@ -121,6 +129,7 @@
 			<div><button aria-disabled={busy}>Set the new passcode</button></div>
 		</form>
 	</details>
+	</SheetPart>
 {/if}
 
 <style>
@@ -129,6 +138,9 @@
 	}
 	.private-sign {
 		margin-block-end: var(--space-group);
+	}
+	:global(.sheet-part) > .private-sign {
+		margin: 0;
 	}
 	.private-forgot {
 		margin-block-start: var(--space-group);

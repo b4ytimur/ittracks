@@ -19,6 +19,7 @@
 @import './styles/selection-bar.css';
 @import './styles/menu.css';
 @import './styles/sheet.css';
+@import './styles/sheet-part.css';
 @import './styles/log-control.css';
 @import './styles/day-list.css';
 @import './styles/notice.css';

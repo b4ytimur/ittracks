@@ -18,6 +18,8 @@
 	import InlineText from '#lib/ui/InlineText.svelte';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import { readPhone } from '#lib/wide.ts';
 
@@ -191,6 +193,7 @@
 	<Sheet title={seen?.statement ?? ''} line={seen && evidence(seen)} bind:this={sheet}>
 		{#if seen}
 			{@const i = seen}
+			<SheetPart name="Habits that show it">
 			{#if i.habits.length}
 				<ul class="shown-by" aria-label="Habits for “{i.statement}”">
 					{#each i.habits as h (h.id)}
@@ -203,21 +206,20 @@
 					{/each}
 				</ul>
 			{/if}
-			{#if changing}{@render sentence('Change the sentence', 'Done', changed)}
-			{:else}
+			{#if free(i).length}
 				<div class="ways">
-					{#if free(i).length}
-						<MenuButton label="Add a habit to “{i.statement}”" menuLabel="Add a habit" items={free(i).map((h) => ({ label: h.name, onselect: () => (sheet?.close(), void link(i, h, true)) }))}>
-							{#snippet trigger()}<span class="menu-label">Add a habit</span>{/snippet}
-						</MenuButton>
-					{/if}
-					<button type="button" onclick={() => write(i.statement)}><span class="menu-label">Change the sentence</span></button>
-					<button type="button" onclick={() => (sheet?.close(), void remove(i))}><span class="menu-label">Delete</span></button>
+					<MenuButton label="Add a habit to “{i.statement}”" menuLabel="Add a habit" items={free(i).map((h) => ({ label: h.name, onselect: () => (sheet?.close(), void link(i, h, true)) }))}>
+						{#snippet trigger()}<span class="menu-label">+ Add a habit</span>{/snippet}
+					</MenuButton>
 				</div>
+			{/if}
+			</SheetPart>
+			{#if changing}<SheetPart name="Change the sentence">{@render sentence('Change the sentence', 'Done', changed)}</SheetPart>
+			{:else}<WayGroups items={[{ label: 'Change the sentence', onselect: () => write(i.statement) }, { label: 'Delete this identity', onselect: () => (sheet?.close(), void remove(i)) }]} />
 			{/if}
 		{/if}
 	</Sheet>
-	<Sheet title="New identity" line="A sentence about who you want to be" bind:this={newSheet}>{@render sentence('New identity', 'Add', written)}</Sheet>
+	<Sheet title="New identity" line="A sentence about who you want to be" bind:this={newSheet}><SheetPart name="New identity" named={false}>{@render sentence('New identity', 'Add', written)}</SheetPart></Sheet>
 {/if}
 
 {#snippet sentence(label: string, done: string, onsubmit: (e: SubmitEvent) => void)}
