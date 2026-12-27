@@ -14,6 +14,8 @@ import { migrationState, preUpdateName, prunePreUpdate, readJournal, type Journa
 import { upgradeRows } from './db/upgrade';
 import { seedLocalSession } from './auth';
 import { restorePartialDays } from './today';
+import { correctOldLevels } from './old-levels';
+import { keepCopy } from './backups';
 import { startJobs } from './jobs';
 import { tellShell } from './shell-prefs';
 import { rekeyOccurrences } from './rekey';
@@ -144,6 +146,16 @@ function repair(now: Date) {
 	once('partial-days-restored-2', restorePartialDays);
 }
 
+/** Old logs whose level says more than they hold, put right once, with a copy kept first. Without room for one it waits for a later start. */
+async function correctLevels(cfg: ServerConfig, now: Date) {
+	try {
+		const n = await correctOldLevels(() => keepCopy('before-fix', now, cfg.backupsDir));
+		if (n) console.log(`Old logs whose level was corrected from Target to Minimum: ${n}. A copy from before is in ${cfg.backupsDir}.`);
+	} catch (e) {
+		console.warn('The level of old logs was not corrected, and will be tried at the next start', e);
+	}
+}
+
 export interface Booted {
 	schema: number;
 	/** For a database that is in a group. */
@@ -175,6 +187,7 @@ export async function startServer(cfg: ServerConfig, now = new Date()): Promise<
 		schema = await upToDate(conn, cfg, now);
 		setConnection(conn);
 		repair(now);
+		await correctLevels(cfg, now);
 		if (cfg.auth.mode === 'local') seedLocalSession(cfg.auth.sessionHash, now);
 		sync = startSync(conn, schema, cfg.migrationsDir);
 	} catch (e) {

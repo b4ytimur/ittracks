@@ -44,6 +44,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { lockable, lockActions, lockToday } from '#lib/server/withhold.ts';
 import { dropFocus, FOCUS_WHYS, keepFocus, readStretch, type FocusWhy } from '#lib/server/focus-time.ts';
 import { logRound } from '#lib/server/focus-log.ts';
+import { closeOldLevels, oldLevelsOf } from '#lib/server/old-levels.ts';
 import { changeTodo, doneLately, loadTodos } from '#lib/server/todos.ts';
 import { dayOrder } from '#lib/engine/day.ts';
 import { notifier } from '#lib/server/notify.ts';
@@ -111,6 +112,8 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request, s
 		reminds: !past && notifier().targets(accountId) > 0,
 		// Asked the first time it matters: after midnight, before most days start, with something to log.
 		firstRun: !past && showFirstRun(),
+		/** Old logs an update corrected from Target to Minimum, until they were looked at. */
+		oldLevels: past ? [] : oldLevelsOf(accountId, locals.privacy?.locked ?? new Set()),
 		askDay: !past && settings.dayStart === undefined && timeIn(tz || settings.timeZone) < LATE && listHabits(accountId).length > 0,
 		packs: getPacks(accountId),
 		habitCount: listHabits(accountId).length,
@@ -325,6 +328,10 @@ export const actions: Actions = lockActions({
 	/** The first-run greeting, put away. */
 	firstRunDone: async () => {
 		finishFirstRun();
+	},
+	/** The list of old logs an update corrected was looked at; `back` puts them as they were. */
+	oldLevels: async ({ request, locals }) => {
+		closeOldLevels(locals.account!.id, field(await request.formData(), 'back') === '1');
 	},
 	/** Mark a habit with nothing to log as done, straight from Today. */
 	done: async ({ request, locals, cookies }) => {

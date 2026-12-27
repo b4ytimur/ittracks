@@ -51,6 +51,7 @@
 	import LogControl, { type Way } from '#lib/ui/LogControl.svelte';
 	import Choice from '#lib/ui/Choice.svelte';
 	import FoldLine from '#lib/ui/FoldLine.svelte';
+	import OldLevels from './OldLevels.svelte';
 	import AmountStepper from '#lib/ui/AmountStepper.svelte';
 	import LogCircle from '#lib/ui/LogCircle.svelte';
 	import LogSheet from '#lib/ui/LogSheet.svelte';
@@ -1465,6 +1466,8 @@
 		>
 	</div>
 {/if}
+
+{#if data.oldLevels?.length}<OldLevels habits={data.oldLevels} today={data.now} />{/if}
 
 {#if data.askDay}
 	<div class="notice" role="note">

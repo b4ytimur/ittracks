@@ -59,6 +59,10 @@ With [Levels](habits.md#levels) on, the level follows what was logged, however i
 
 A note stays on its day also when nothing was logged, such as a day of "3 times a week" you wrote about but didn't do. It changes nothing about what counts: the misses of a week that ended short are on the same days as without it. It also stays when the habit is paused on that day, or when its plan moves to another day.
 
+### Old logs an update corrected
+
+In older versions, a link, an AI tool or a tap on **+1** could finish a day that reached only the **Minimum** and still have it say Target. An update puts those logs right once: it keeps a copy of the database first ([Copies](settings.md#backups-line) lists it as **Before an update corrected old logs**), then sets their level to Minimum. Nothing else in them changes: the numbers, the day and the streak stay. Today says how many there were; **Which ones** lists them, each a link to its log, **Put them back** makes them say Target again, and **OK** closes the note. When no copy can be made, nothing is changed and the next start tries again.
+
 ## The log screen
 
 **Log** opens every Task in the habit's Variant for that day. A phone shows every set at once, each with a circle that logs it, and the open set's large numbers in a sheet: see [On a phone](phone.md#the-log).
