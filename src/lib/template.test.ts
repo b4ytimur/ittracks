@@ -102,7 +102,7 @@ describe('templates', () => {
 
 	it('carries cues, levels, streak rule and identities as portable values', () => {
 		const { habit, identities, tasks } = fromTemplate(tpl, '2026-12-01');
-		expect(habit.cue).toEqual({ time: '07:00', place: 'at the gym', afterHabitId: null, afterText: 'Morning coffee', range: null });
+		expect(habit.cue).toEqual({ time: '07:00', place: 'at the gym', afterHabitId: null, afterText: 'Morning coffee', range: null, askEarly: null });
 		expect(habit.levels.minimum).toBe('One set');
 		expect(habit.streakRule).toEqual({ kind: 'grace', misses: 1, period: 'week' });
 		expect(habit.remind).toBe(false);

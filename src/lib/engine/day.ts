@@ -87,6 +87,28 @@ export function cueClock(cue: { time?: string | null; range?: string | null } | 
 	return (cue?.range && ranges.find((r) => r.name === cue.range)?.start) || null;
 }
 
+/** A habit that asks before it is logged long before its time: that time (the start of a part of the day, by its name) and the hours. */
+export interface AsksEarly {
+	at: string;
+	part: string | null;
+	hours: number;
+	dayStart: string;
+}
+type Timed = { cue: { time: string | null; range?: string | null; askEarly?: number | null } | null; parentId?: string | null };
+
+/** What a habit asks by: its own time, or without one that of the routine or group it is in. Null when that one doesn't ask. */
+export function asksEarly(h: Timed, above: (id: string) => Timed | null | undefined, ranges: DayRange[], dayStart = '00:00'): AsksEarly | null {
+	for (let x: Timed | null | undefined = h; x; x = x.parentId ? above(x.parentId) : null) {
+		const at = cueClock(x.cue, ranges);
+		if (at) return x.cue!.askEarly ? { at, part: x.cue!.time ? null : x.cue!.range!, hours: x.cue!.askEarly, dayStart } : null;
+	}
+	return null;
+}
+
+/** Logging it now, today, is one to ask about: longer before its time than it allows. */
+export const isEarly = (asks: AsksEarly | null | undefined, now: string): asks is AsksEarly =>
+	!!asks && dayOrder(asks.at, asks.dayStart) - dayOrder(now, asks.dayStart) > asks.hours * 60;
+
 /** A clock time still to come today, `now` being the time now and the day starting at `dayStart`. */
 export const stillAhead = (clock: string, now: string, dayStart = '00:00') => dayOrder(clock, dayStart) > dayOrder(now, dayStart);
 

@@ -194,10 +194,18 @@ export const cueForm = z.object({
 	place: shortText.nullable().default(null),
 	afterHabitId: id.nullable().default(null),
 	afterText: shortText.nullable().default(null),
-	range: z.string().trim().max(40).nullable().default(null)
+	range: z.string().trim().max(40).nullable().default(null),
+	askEarly: z
+		.number()
+		.int()
+		.min(1)
+		.max(12)
+		.nullable()
+		.default(null)
+		.describe('Hours, or null (never). A tap in the app that logs it today longer than this before its time or part of the day asks first. For what must not be taken early, such as medicine.')
 });
 export type CueForm = z.infer<typeof cueForm>;
-export const emptyCue = (): CueForm => ({ time: null, place: null, afterHabitId: null, afterText: null, range: null });
+export const emptyCue = (): CueForm => ({ time: null, place: null, afterHabitId: null, afterText: null, range: null, askEarly: null });
 
 export const streakRuleForm = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('strict') }),

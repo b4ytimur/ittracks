@@ -67,7 +67,7 @@ A habit in the menu that you archive or delete leaves the menu and holds no plac
 
 ## Two things that ask
 
-Everything acts at once with Undo, except what can't be undone:
+Everything acts at once with Undo, except what can't be undone (and a habit you set to [ask before an early log](habits.md#when-and-where)):
 
 - **Revoke** a key. Anything that uses it stops working.
 - **Replace my data** with a backup. What is here is downloaded first; if that download fails, nothing is replaced. A backup you restore keeps your login, keys and reminder devices.

@@ -12,7 +12,7 @@ import { isRoutine, kidsOn, markedBy } from './rollup';
 import { restoreUnchanged, snapshot } from './backfill';
 import type { Actor } from './core/actor';
 import { emit } from './core/events';
-import { syncTree, userToday } from './today';
+import { earlyOf, syncTree, userToday } from './today';
 
 /** The routine's day and the habits inside it due that day, or null when it isn't one. */
 export function routineDay(accountId: string, occurrenceId: string) {
@@ -35,6 +35,8 @@ export function routineSteps(accountId: string, occurrenceId: string) {
 		date: o.occ.date,
 		status: o.occ.status,
 		level: o.occ.level,
+		/** Asks before a log hours ahead of its time (engine/day.ts), as each habit inside does. */
+		early: earlyOf(accountId, o.habit.id),
 		count: o.occ.rollup && o.occ.status !== 'skipped' ? rollupText(o.occ.rollup) : null,
 		/** Its own Done or Skip marked habits inside it, so opening it again has something to take back. */
 		undoable: markedBy(accountId, o.occ).length > 0,
@@ -46,6 +48,7 @@ export function routineSteps(accountId: string, occurrenceId: string) {
 				status: k.occ.status,
 				level: k.occ.level,
 				progress: p ? progressText(p) : null,
+				early: earlyOf(accountId, k.habit.id),
 				/** A habit with Tasks is a whole log of its own; one without is done here. */
 				hasTasks: !!(k.occ.variantId && db.select({ id: slot.id }).from(slot).where(eq(slot.variantId, k.occ.variantId)).get()),
 				log: `/log/${k.occ.id}?back=${encodeURIComponent(`/log/${o.occ.id}`)}`

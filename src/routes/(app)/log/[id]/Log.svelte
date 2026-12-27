@@ -43,7 +43,9 @@
 	import { besides, carryOver, doneBefore, doneLine, fromDraft, keptText, loggedAt, notedDraft, placeKey, setsToDo, startedLog, swapGroups, swapText, usedText, waitingText, withBase, withWaiting, type Logged } from '#lib/log/places.ts';
 	import SwapSheet from '#lib/log/SwapSheet.svelte';
 	import NoteBox from '#lib/NoteBox.svelte';
+	import EarlyAsk from '#lib/log/EarlyAsk.svelte';
 	import SavedNote from '#lib/log/SavedNote.svelte';
+	import { isEarly, type AsksEarly } from '#lib/engine/day.ts';
 	import Markdown from '#lib/Markdown.svelte';
 	import { starterFor, untouched } from '#lib/journal.ts';
 	import { saveSetting } from '#lib/settings/save.ts';
@@ -747,6 +749,21 @@
 		});
 	}
 	let finishForm = $state<HTMLFormElement>();
+	/** A Finish hours ahead of the habit's time, held until its question is answered (EarlyAsk); once it is, not asked again here. */
+	let asking = $state.raw<{ asks: AsksEarly; now: string; yes: { onselect: () => void } } | null>(null);
+	let saidEarly = false;
+	/** True when the habit asks before a log this early: `go` then waits for the answer. */
+	function heldEarly(go: () => void): boolean {
+		const now = new Date().toTimeString().slice(0, 5);
+		if (saidEarly || !isOpen || !isEarly(data.early, now)) return false;
+		const onselect = () => {
+			saidEarly = true;
+			asking = null;
+			go();
+		};
+		asking = { asks: data.early, now, yes: { onselect } };
+		return true;
+	}
 	const unticked = $derived(untickedSets());
 	const suggested = $derived(suggestionsConfirmed ? [] : suggestedPlaces());
 	/** Required fields that are still empty: where each is (its place, field and row) and its name. */
@@ -1068,7 +1085,8 @@
 	/** Something is logged already, done before a swap too: Same as last saves it first and fills in only the rest. */
 	const started = $derived(startedLog(elsewhere(), items, log));
 
-	async function sameAsLast() {
+	const sameAsLast = () => void (heldEarly(() => void copyLast()) || copyLast());
+	async function copyLast() {
 		// What is ticked here is saved first, so it is kept.
 		const pending = saveTimer !== undefined;
 		dropAutosave();
@@ -2297,6 +2315,7 @@
 				void showMissing();
 				return;
 			}
+			if (heldEarly(() => finishForm?.requestSubmit())) return cancel();
 			endRest();
 			dropAutosave();
 			// Offline, or behind what still waits from offline (a swap): it waits too, so it comes after.
@@ -2329,6 +2348,7 @@
 	{#if canRepeat && !quickMode && !onPhone}
 		<button type="button" class="lg-wide" onclick={sameAsLast}>{started ? 'Fill the rest as last time and finish' : 'Same as last time'}</button>
 	{/if}
+	{#if asking && isOpen}{#key asking}<EarlyAsk name={data.habitName} {...asking} onno={() => ((asking = null), finishButton?.focus())} />{/key}{/if}
 	{/if}
 </div>
 </div>

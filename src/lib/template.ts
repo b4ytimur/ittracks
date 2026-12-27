@@ -657,7 +657,8 @@ export function fromTemplate(
 				place: th.cue?.place ?? null,
 				afterHabitId: null,
 				afterText: th.cue?.after ?? null,
-				range: th.cue?.range ?? null
+				range: th.cue?.range ?? null,
+				askEarly: null
 			},
 			// Version 1 files predate streak rules; they keep the strict rule they were made with.
 			streakRule: th.streakRule ?? (tpl.version === 1 ? { kind: 'strict' } : { kind: 'neverTwice' }),
