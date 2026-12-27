@@ -18,7 +18,6 @@ A tap anywhere else on the row opens its **sheet**: when and where, its streak, 
 
 What isn't for now is folded into one line each under the list, with its count: **To-dos**, **Breaking and limiting**, **Tracking**, **Prepare for tomorrow**, **Not due today**, **Paused**, **Started later** and **Done**. Press a line to open it; it stays as you leave it. A habit you finish keeps its place for a moment, then goes under **Done**.
 
-- **+** opens a [sheet](#sheets) with a line to write a [to-do](todos.md) in. What it read stands under the line, with its day to change, over **Add to-do**. The sheet stays open for the next one and says what it added, with **Undo**. Under **Something else** are a habit, a Task, a log of a past day, and a note for today, which is written in the same place.
 - **⋯** opens with the [view's sentence](views-and-edit-mode.md#filters-and-saved-views), with every word a wider screen has: the view, what it shows, how it is arranged, how rows look, the number on a row and where done habits go. Under it are **Another day**, which shows the days block, **[Look ahead](logging.md#look-ahead)**, the days to come, the focus timer, and **Arrange**, which brings the ⠿ grips to put habits in your order.
 - **What a view shows** is the same on every screen. **How it looks** can differ: a word you pick on a phone is that view's own on a phone, and a wider screen keeps its own. Until you pick one, a view looks as it does there, but for two words that start quieter: rows say no number where they would say the streak, and what is done is folded.
 - **Open rows** and **every line** show a habit's lines under its name, as on a wider screen. **What this row says**, in a row's sheet, ticks each line on or off, and gives that one habit a number of its own.
@@ -78,7 +77,7 @@ It opens as a habit's does. Its last time and its best stand in large numbers, o
 
 ## New Task
 
-**+** on the Library asks two things: what the Task is called, and **What do you write down each time?** The answers are a list:
+**+ → Task in the Library** asks two things: what the Task is called, and **What do you write down each time?** The answers are a list:
 
 - **Nothing to fill in**: you tick it off.
 - Each [Task type](tasks.md#make-a-task) you have, with the fields it brings.
@@ -101,7 +100,7 @@ A template you open from a link, or add from a file, asks in the same lines.
 
 ## Identities
 
-One list: each sentence with the habits that show it and how often you did them this week. A tap opens a sheet with its habits, each with **×** to take it off, **Add a habit**, **Change the sentence** and **Delete**. **+** writes a new one, and **⋯ → Arrange** brings the ⠿ grips. Every change has **Undo**.
+One list: each sentence with the habits that show it and how often you did them this week. A tap opens a sheet with its habits, each with **×** to take it off, **Add a habit**, **Change the sentence** and **Delete**. **+ → Identity** writes a new one, and **⋯ → Arrange** brings the ⠿ grips. Every change has **Undo**.
 
 ## Stats
 
@@ -137,10 +136,16 @@ They are on **More**, under the pages: one folded line for each group (**Your da
 - The magnifier beside the title finds a setting in any group.
 - **Set where they act**, the last line, names what is changed on its own page. A tap goes there.
 
+## Adding
+
+**+** in the middle of the bar at the bottom opens the same [sheet](#sheets) on every page:
+
+- **To-do**, a line to write a [to-do](todos.md) in. What it read stands under the line, with its day to change, over **Add to-do**. The sheet stays open for the next one and says what it added, with **Undo**.
+- **Something else**: a habit, a Task, a log of a past day and a note for today, which is written in a sheet of its own on Today. What the page you are on makes stands first: a card on Stats, a sentence on Identities, a Task in the Area the Library shows.
+
 ## The title line
 
 - **‹** before a page's name goes back to the page it belongs to: a log to Today, a habit to Habits.
-- **+** makes what the page is for: a habit, a Task, a card, or a log of a past day.
 - **⋯** holds everything else the page offers, **Select** and **Select days** too ([Bulk editing](bulk-editing.md)). While Select is on, **Done** stands in their place.
 - The focus timer's mark shows only while a round or a break runs.
 

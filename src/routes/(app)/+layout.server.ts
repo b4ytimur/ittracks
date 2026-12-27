@@ -1,9 +1,14 @@
 import { redirect } from '@sveltejs/kit';
 import { SESSION_COOKIE, sessionIdOf, signInPath } from '#lib/server/auth.ts';
-import { unheardOf } from '#lib/server/notify.ts';
-import { getGroupings, getKinds, getSettings, tagGroups } from '#lib/server/settings.ts';
+import { notifier, unheardOf } from '#lib/server/notify.ts';
+import { getGroupings, getKinds, getSettings, getViews, tagGroups } from '#lib/server/settings.ts';
 import { BAND_COOKIE, readFace } from '#lib/echo.ts';
 import type { LayoutServerLoad } from './$types';
+import { userToday } from '#lib/server/today.ts';
+import { addDays } from '#lib/engine/dates.ts';
+import { logWindow } from '#lib/engine/backfill.ts';
+import { isHidden } from '#lib/views.ts';
+import type { CanAdd } from '#lib/ui/AddHere.svelte';
 import { PRIVACY } from '#lib/private/shown.ts';
 import { lockable } from '#lib/server/withhold.ts';
 import { hasPasscode, passwordCanReset, privateSet } from '#lib/server/private-lock.ts';
@@ -54,6 +59,21 @@ function focusNow(locals: App.Locals, cookies: Cookies): { held: Held | null; aw
 const KEEP = new WeakMap<App.Locals, ReadonlySet<string>>();
 const focusKeep = ({ locals }: { locals: App.Locals }): ReadonlySet<string> => KEEP.get(locals) ?? new Set();
 
+/** What the + in a phone's bar can add, on every page (AddHere). */
+function canAdd(accountId: string, tz: string | undefined): CanAdd {
+	const settings = getSettings(accountId);
+	const views = getViews(accountId);
+	const today = userToday(accountId, tz);
+	return {
+		today,
+		dayStart: settings.dayStart ?? '00:00',
+		todos: !isHidden(views, 'todos'),
+		reminds: notifier().targets(accountId) > 0,
+		past: logWindow(addDays(today, -1), today, settings.pastDays) === 'ok',
+		note: !isHidden(views, 'journal')
+	};
+}
+
 export const load: LayoutServerLoad = lockable(({ locals, cookies, depends }: Parameters<LayoutServerLoad>[0]) => {
 	// A habit made private, or not any more, on its own page: every page's frame follows, and the page itself stays.
 	depends(PRIVACY);
@@ -68,6 +88,7 @@ export const load: LayoutServerLoad = lockable(({ locals, cookies, depends }: Pa
 	return {
 		account: link ? { id, username: '' } : locals.account,
 		linkOnly: link,
+		canAdd: link ? null : canAdd(id, cookies.get('tz')),
 		/** When this was read: a page from this device's copy, or one left open, is older than it looks (#lib/fresh.ts). */
 		readAt: Date.now(),
 		units: link ? [] : getKinds(id),

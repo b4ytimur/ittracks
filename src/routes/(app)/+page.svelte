@@ -23,7 +23,7 @@
 	import { addDays, daysBetween } from '#lib/engine/dates.ts';
 	import DayNote from '#lib/DayNote.svelte';
 	import TodoBox from '#lib/todos/TodoBox.svelte';
-	import AddSheet from '#lib/ui/AddSheet.svelte';
+	import { offerAdd } from '#lib/ui/adding.svelte.ts';
 	import TodoCard from '#lib/todos/TodoCard.svelte';
 	import { shown as shownTodos } from '#lib/todos/sync.svelte.ts';
 	import { isNow, shape } from '#lib/todos.ts';
@@ -1494,8 +1494,6 @@
 	/** A folded list is open on a phone: its key says so, where a wider screen's says it is folded. */
 	const unfolded = (k: string) => folded(`open:${k}`);
 	const unfold = (k: string) => fold(`open:${k}`);
-	/** The page's own two sheets: what can be added, and how Today shows. */
-	let addSheet = $state<AddSheet>();
 	let daySheet = $state<Sheet>();
 	/** The day's note, asked for from +: written in a sheet of its own. What is typed there is what the page shows. */
 	let noteSheet = $state<Sheet>();
@@ -1513,12 +1511,14 @@
 		document.querySelector<HTMLElement>('.sheet .daynote textarea')?.focus();
 		if (data.dayNoteOff) void addDayNote();
 	}
-	const adds = $derived<Way[]>([
-		{ label: 'Habit', href: '/habits/new' },
-		{ label: 'Task in the Library', href: '/library/new' },
-		...(data.canBackfill ? [{ label: 'Log a past day', href: dayHref(addDays(data.now, -1)) }] : []),
-		...(!locked && (data.dayNote !== null || data.dayNoteOff) ? [{ label: noteName, onselect: writeNote }] : [])
-	]);
+	const canNote = $derived(!locked && (data.dayNote !== null || data.dayNoteOff));
+	offerAdd(() => ({ note: canNote ? { label: noteName, onselect: writeNote } : null }));
+	// Asked for from another page: + there opens Today at its note.
+	onMount(() => {
+		if (location.hash !== '#note' || !phone.current || !canNote) return;
+		history.replaceState(history.state, '', location.pathname + location.search);
+		writeNote();
+	});
 	const dayWays = $derived<(Way | '-')[]>([
 		{ label: strip ? 'Hide the days' : 'Another day', onselect: () => ((strip = !strip), window.scrollTo({ top: 0 })) },
 		{ label: 'Look ahead', href: '/ahead' },
@@ -1551,9 +1551,6 @@
 <TitleLine {title} hint={dayLine} state={phone.current ? { label: 'Arrange', pressed: arranging, onchange: arrange, hint: 'Drag ⠿ to move a habit. Habits keeps the same order.' } : undefined}>
 	{#snippet actions()}
 		{#if phone.current}
-			<button type="button" class="icon-button" aria-label="Add" aria-haspopup="dialog" bind:this={writeButton} onclick={() => addSheet?.show()}
-				><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button
-			>
 			<button type="button" class="icon-button" aria-label="More on {title}" aria-haspopup="dialog" onclick={() => daySheet?.show()}
 				><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" aria-hidden="true"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" /></svg></button
 			>
@@ -1571,7 +1568,6 @@
 {/snippet}
 
 {#if phone.current}
-	<AddSheet todo={todos ? { today: data.now, reminds: !!data.reminds } : null} items={adds} bind:this={addSheet} />
 	<Sheet title={noteName} bind:this={noteSheet} bind:open={noteOpen}>
 		{#if noteOpen}<DayNote part date={data.today} text={noteNow} onwrite={noted} />{/if}
 		{#if dayNoteWhy}<p class="error">{dayNoteWhy}</p>{/if}

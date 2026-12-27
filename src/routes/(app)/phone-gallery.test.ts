@@ -116,11 +116,13 @@ describe('a template on a phone', () => {
 
 describe('Identities on a phone', () => {
 	it('is one list, a sentence a row with its habits and its week', () => {
-		const b = seen(draw(Identities, run(identitiesLoad, '/identities')));
+		const all = draw(Identities, run(identitiesLoad, '/identities'));
+		const b = seen(all);
 		expect(b).toMatch(/<button type="button" class="name[^"]*" aria-haspopup="dialog">I am someone who trains\.<\/button>/);
 		expect(words(b)).toContain('I am someone who trains. Gym · once this week');
 		expect(words(b)).toContain('I am a reader. No habit stands for it yet');
-		expect(b).toContain('aria-label="New identity"');
+		// Written in a sheet the bar's + opens.
+		expect(all).toMatch(/<h2 class="sheet-title"[^>]*>New identity<\/h2>/);
 		expect(b).not.toMatch(/aria-label="Move |Delete|\+ Habit/);
 	});
 	it('keeps every sentence open to change on a wider screen', () => {
