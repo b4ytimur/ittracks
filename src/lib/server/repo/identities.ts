@@ -86,7 +86,8 @@ export function restoreIdentity(accountId: string, d: DeletedIdentity) {
 export interface IdentityVotes {
 	id: string;
 	statement: string;
-	habits: { id: string; name: string }[];
+	/** The habits that stand for it, with their own votes this week. */
+	habits: { id: string; name: string; week: number }[];
 	week: number;
 	total: number;
 }
@@ -121,13 +122,14 @@ export function identityVotes(accountId: string, today: string, without?: Readon
 			]
 		: [];
 	const monday = weekStart(today);
+	const inWeek = (v: typeof votes) => v.filter((x) => x.date >= monday && x.date <= today).length;
 	return ids.map((i) => {
-		const mine = new Set(links.filter((l) => l.identityId === i.id).map((l) => l.habitId));
-		const v = votes.filter((x) => mine.has(x.habitId));
+		const mine = links.filter((l) => l.identityId === i.id);
+		const v = votes.filter((x) => mine.some((l) => l.habitId === x.habitId));
 		return {
 			...i,
-			habits: links.filter((l) => l.identityId === i.id).map((l) => ({ id: l.habitId, name: l.name })),
-			week: v.filter((x) => x.date >= monday && x.date <= today).length,
+			habits: mine.map((l) => ({ id: l.habitId, name: l.name, week: inWeek(v.filter((x) => x.habitId === l.habitId)) })),
+			week: inWeek(v),
 			total: v.length
 		};
 	});

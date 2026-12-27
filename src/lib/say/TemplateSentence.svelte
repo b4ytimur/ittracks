@@ -5,14 +5,19 @@
 	// for the server's add action. A reminder it suggests is offered, never turned on by itself.
 	// On a page that adds it, what matters changes before adding: the Area it goes in, and each Task's name (press it)
 	// or Leave out; the sentence and the list follow, as the server will add it (changeTasks, src/lib/template.ts).
+	// On a phone what it asks is a row each, with the answer it has now at its end: a value is changed in place, and one
+	// with choices opens them under its row. What it adds is folded. What is folded is still in the form.
+	import type { Snippet } from 'svelte';
 	import { describeSchedule, weekdayNames } from '#lib/describe.ts';
 	import { addDays, weekday } from '#lib/engine/dates.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import Markdown from '#lib/Markdown.svelte';
+	import { dayWords } from '#lib/settings/day.ts';
 	import { applyAnswers, changeTasks, fromTemplate, hasPlanStart, SUGGESTED_AREA, type TemplateAnswers, type TemplateFile } from '#lib/template.ts';
 	import AreaChips from '#lib/ui/AreaChips.svelte';
 	import Hint from '#lib/ui/Hint.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
+	import { readPhone } from '#lib/wide.ts';
 
 	let {
 		tpl,
@@ -22,7 +27,8 @@
 		areaNames = [],
 		areas,
 		brings = '',
-		hints = false
+		hints = false,
+		sentence = true
 	}: {
 		tpl: TemplateFile;
 		today: string;
@@ -38,7 +44,14 @@
 		brings?: string;
 		/** On a page that adds it, not in a preview: hints about its questions and Tasks, and its Tasks' names and Leave out. */
 		hints?: boolean;
+		/** Its name and days in a sentence; left out where they stand right above, as in the Gallery's sheet. */
+		sentence?: boolean;
 	} = $props();
+
+	const uid = $props.id();
+	const phone = readPhone();
+	/** On a phone: the row whose choices are open. */
+	let opened = $state('');
 
 	/** Its Tasks as changed here: new names by key, and those left out. */
 	let taskNames = $state<Record<string, string>>({});
@@ -65,6 +78,9 @@
 	const areaChoices = $derived([...(areas ?? []), ...(suggested && !ownSuggested(areas ?? []) ? [{ id: SUGGESTED_AREA, name: suggested }] : [])]);
 	// svelte-ignore state_referenced_locally
 	let area = $state<string | null>(ownSuggested(areas ?? [])?.id ?? (suggested ? SUGGESTED_AREA : null));
+	/** Made here, with + New Area. */
+	let madeAreas = $state<{ id: string; name: string }[]>([]);
+	const areaSaid = $derived([...areaChoices, ...madeAreas].find((a) => a.id === area)?.name ?? 'None');
 
 	// svelte-ignore state_referenced_locally
 	let name = $state(tpl.habit.name);
@@ -85,6 +101,8 @@
 		{ label: 'Next Monday', day: addDays(today, 7 - weekday(today)) }
 	]);
 
+	const startSaid = $derived(starts.find((d) => d.day === start)?.label ?? (start && dayWords(new Date(`${start}T12:00`))));
+
 	const toggleDay = (key: string, d: number) => {
 		const cur = (answers[key] as number[]) ?? [];
 		answers[key] = cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d].sort();
@@ -96,8 +114,9 @@
 	});
 	const setCount = (key: string, n: number) => (answers[key] = Array.from({ length: Math.min(7, Math.max(1, Math.round(n) || 1)) }, (_, i) => i));
 	const daysOf = (key: string) => (answers[key] as number[]) ?? [];
+	const daysSaid = (days: number[]) => days.map((d) => weekdayNames[d]).join(', ');
 	/** The file's own days, said when none are picked: adding keeps those. */
-	const fileDays = (key: string) => (tpl.questions.find((q) => q.key === key)?.default as number[] | undefined)?.map((d) => weekdayNames[d]).join(', ') ?? '';
+	const fileDays = (key: string) => daysSaid((tpl.questions.find((q) => q.key === key)?.default as number[] | undefined) ?? []);
 	/** The rest of its description after the line under the title, and the habit's own note: how it works. */
 	const more = $derived(tpl.description.split('\n').slice(1).join('\n').trim());
 	const how = $derived(!!(more || tpl.habit.notes.trim()));
@@ -141,9 +160,31 @@
 	const fields = (t: TemplateFile['tasks'][number]) => t.metrics.map((m) => `${lower(m.name)}${m.unit ? ` in ${m.unit}` : ''}`).join(', ') || 'a tick';
 </script>
 
-<Hint id="template-questions" when={hints && changed.questions.length > 0} />
-<div class="card ob-sent">
-	<p class="ob-said"><strong>{name.trim() || tpl.name}</strong>{stop ? ' · to stop. A slip is logged when it happens.' : ` · ${lower(made.days)}${cue ? ` · ${/^\d/.test(cue) ? `at ${cue}` : `in the ${cue.toLowerCase()}`}` : ''}`}</p>
+{#snippet dayChips(key: string)}
+	<div class="chips">
+		{#each weekdayNames as w, d (w)}<button type="button" class="toggle" aria-pressed={daysOf(key).includes(d)} onclick={() => toggleDay(key, d)}>{w}</button>{/each}
+	</div>
+{/snippet}
+{#snippet startDay()}
+	<div class="l-cluster">
+		<input id="tpl-start" type="date" class="w-text" name="start" bind:value={start} required />
+		<div class="chips" role="group" aria-label="Start on">
+			{#each starts as d (d.label)}<button type="button" class="toggle" aria-pressed={start === d.day} onclick={() => (start = d.day)}>{d.label}</button>{/each}
+		</div>
+	</div>
+	<p class="meta">{start < today ? 'A day before today puts you where the plan is now. Nothing before today counts.' : start > today ? 'Nothing is due before then.' : 'Today, unless you pick another day.'}</p>
+{/snippet}
+{#snippet areaPick()}<AreaChips areas={areaChoices} bind:value={area} label="Goes in" onadd={(a) => (madeAreas = [...madeAreas, a])} />{/snippet}
+<!-- On a phone, a question with choices: a row that says its answer and opens them under it. -->
+{#snippet row(id: string, label: string, now: string, body: Snippet<[string]>, arg = '')}
+	{@const open = opened === id || !now}
+	<button type="button" class="ob-row" aria-expanded={open} aria-controls="{uid}-{id}" onclick={() => (opened = open ? '' : id)}><span class="label">{label}</span><span class="ob-now">{now}</span></button>
+	<div class="ob-choices" id="{uid}-{id}" role="group" aria-label={label} hidden={!open}>{@render body(arg)}</div>
+{/snippet}
+
+<Hint id="template-questions" when={hints && !phone.current && changed.questions.length > 0} />
+<div class="card ob-sent" class:ob-rows={phone.current}>
+	{#if sentence}<p class="ob-said"><strong>{name.trim() || tpl.name}</strong>{stop ? ' · to stop. A slip is logged when it happens.' : ` · ${lower(made.days)}${cue ? ` · ${/^\d/.test(cue) ? `at ${cue}` : `in the ${cue.toLowerCase()}`}` : ''}`}</p>{/if}
 	<!-- A starting number for Tasks that are all left out is no longer asked. -->
 	{#each changed.questions as q (q.key)}
 		{#if q.kind === 'days' && perWeek}
@@ -153,15 +194,13 @@
 				{#each daysOf(q.key) as d (d)}<input type="hidden" name="q_{q.key}" value={d} />{/each}
 			</div>
 		{:else if q.kind === 'days'}
-			<div class="field" role="group" aria-label={q.label} aria-describedby={daysOf(q.key).length ? undefined : `q-${q.key}-none`}>
-				<span class="label">{q.label}</span>
-				<div class="chips">
-					{#each weekdayNames as w, d (w)}
-						{@const on = daysOf(q.key).includes(d)}
-						<button type="button" class="toggle" aria-pressed={on} onclick={() => toggleDay(q.key, d)}>{w}</button>
-						{#if on}<input type="hidden" name="q_{q.key}" value={d} />{/if}
-					{/each}
-				</div>
+			<div class="field" role={phone.current ? undefined : 'group'} aria-label={phone.current ? undefined : q.label} aria-describedby={daysOf(q.key).length || phone.current ? undefined : `q-${q.key}-none`}>
+				{#if phone.current}{@render row(q.key, q.label, daysSaid(daysOf(q.key)), dayChips, q.key)}
+				{:else}
+					<span class="label">{q.label}</span>
+					{@render dayChips(q.key)}
+				{/if}
+				{#each daysOf(q.key) as d (d)}<input type="hidden" name="q_{q.key}" value={d} />{/each}
 				{#if !daysOf(q.key).length}<p class="meta" id="q-{q.key}-none">Pick at least one day; with none it keeps {fileDays(q.key)}.</p>{/if}
 			</div>
 		{:else if q.kind === 'number'}
@@ -172,14 +211,11 @@
 	{/each}
 	{#if asks}
 		<div class="field">
-			<label class="label" for="tpl-start">Its plan starts on</label>
-			<div class="l-cluster">
-				<input id="tpl-start" type="date" class="w-text" name="start" bind:value={start} required />
-				<div class="chips" role="group" aria-label="Start on">
-					{#each starts as d (d.label)}<button type="button" class="toggle" aria-pressed={start === d.day} onclick={() => (start = d.day)}>{d.label}</button>{/each}
-				</div>
-			</div>
-			<p class="meta">{start < today ? 'A day before today puts you where the plan is now. Nothing before today counts.' : start > today ? 'Nothing is due before then.' : 'Today, unless you pick another day.'}</p>
+			{#if phone.current}{@render row('start', 'Its plan starts on', startSaid, startDay)}
+			{:else}
+				<label class="label" for="tpl-start">Its plan starts on</label>
+				{@render startDay()}
+			{/if}
 		</div>
 	{/if}
 	<div class="field">
@@ -189,8 +225,11 @@
 	</div>
 	{#if picking}
 		<div class="field">
-			<span class="label">Goes in</span>
-			<AreaChips areas={areaChoices} bind:value={area} label="Goes in" />
+			{#if phone.current}{@render row('area', 'Goes in', areaSaid, areaPick)}
+			{:else}
+				<span class="label">Goes in</span>
+				{@render areaPick()}
+			{/if}
 			<input type="hidden" name="area" value={area ?? ''} />
 			{#if area === SUGGESTED_AREA}<p class="meta">{suggested} is a new Area: adding this makes it.</p>{/if}
 		</div>
@@ -198,8 +237,8 @@
 </div>
 
 {#if how}
-	<details class="disclosure how">
-		<summary class="meta"><span class="chev" aria-hidden="true">›</span>How it works</summary>
+	<details class="disclosure {phone.current ? 'ob-fold' : 'how'}">
+		<summary class:meta={!phone.current}><span class="chev" aria-hidden="true">›</span>How it works</summary>
 		<div class="l-stack">
 			{#if more}<Markdown text={more} />{/if}
 			{#if tpl.habit.notes.trim()}<Markdown text={tpl.habit.notes} />{/if}
@@ -207,8 +246,7 @@
 	</details>
 {/if}
 
-<section class="ob-sec" aria-label="What it adds">
-	<h2 class="section-title">What it adds</h2>
+{#snippet adds()}
 	<ul class="adds">
 		{#each made.inside as c (c.key)}<li style:margin-inline-start="calc({c.depth - 1} * var(--space-indent))">{c.name} <span class="meta muted">· {lower(c.days)}</span></li>{/each}
 		{#each variants as v, i (i)}
@@ -223,7 +261,7 @@
 				<!-- Press its name to rename it; Leave out takes it (and the Tasks only it holds) out of what is added. -->
 				<li class="task">
 					<span class:muted={!kept}><InlineText value={shown} editing={!!kept} label="Rename {shown}" onsave={(v) => rename(t.key, v)} /></span>
-					<span class="meta muted">· {!kept ? (out ? 'left out' : 'left out with the Task it is in') : mine(shown) && !separate ? 'your Task, used as it is' : `logs ${fields(t)}`}</span>
+					<span class="meta muted">{phone.current ? '' : '· '}{!kept ? (out ? 'left out' : 'left out with the Task it is in') : mine(shown) && !separate ? 'your Task, used as it is' : `logs ${fields(t)}`}</span>
 					{#if kept || out}<button type="button" class="quiet" aria-label="{out ? 'Put back' : 'Leave out'} {shown}" onclick={() => leaveOut(t.key)}>{out ? 'Put back' : 'Leave out'}</button>{/if}
 					{#if taskNames[t.key]}<input type="hidden" name="task_{t.key}" value={taskNames[t.key]} />{/if}
 					{#if out}<input type="hidden" name="skip" value={t.key} />{/if}
@@ -242,14 +280,30 @@
 		>
 	{/if}
 	<!-- One hint place for the list: using your own Tasks first, when it does, then changing them. -->
-	<Hint id={reused.length ? ['template-reuse', 'template-tasks'] : ['template-tasks']} when={hints && tpl.tasks.length > 0} />
+	<Hint id={reused.length ? ['template-reuse', 'template-tasks'] : ['template-tasks']} when={hints && !phone.current && tpl.tasks.length > 0} />
 	{#if newAreas.length}
 		<label class="check"><input type="checkbox" class="pick" name="addAreas" bind:checked={addAreas} /> Add the {newAreas.length === 1 ? 'Area' : 'Areas'} {newAreas.join(', ')}{picking ? ' for its Tasks' : ''}</label>
 	{:else}<input type="hidden" name="addAreas" value="on" />{/if}
+{/snippet}
+<!-- The reminder it suggests: on a phone it stands outside the fold, as it is off until it is ticked. -->
+{#snippet reminder()}
 	{#if tpl.habit.remind && !stop && cue}
 		<label class="check"><input type="checkbox" class="pick" name="remind" bind:checked={remind} /> Remind me {cueWords}; the template suggests it</label>
 	{/if}
-</section>
+{/snippet}
+{#if phone.current}
+	<details class="disclosure ob-fold">
+		<summary><span class="chev" aria-hidden="true">›</span>What it adds</summary>
+		<div class="ob-sec">{@render adds()}</div>
+	</details>
+	{@render reminder()}
+{:else}
+	<section class="ob-sec" aria-label="What it adds">
+		<h2 class="section-title">What it adds</h2>
+		{@render adds()}
+		{@render reminder()}
+	</section>
+{/if}
 
 <style>
 	p {
@@ -272,5 +326,21 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0 var(--space-tight);
+	}
+	/* On a phone what it logs stands under the name, and Leave out is a thumb's size at the end. */
+	@media (max-width: 39.99rem) {
+		.task {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			gap: 0 var(--space-inline);
+			padding-block: var(--space-tight);
+		}
+		.task > .meta {
+			grid-row: 2;
+		}
+		.task > button {
+			grid-area: 1 / 2 / span 2;
+			min-block-size: var(--target-touch);
+		}
 	}
 </style>

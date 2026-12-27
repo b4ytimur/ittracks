@@ -1,4 +1,6 @@
 <script lang="ts">
+	// A Task's page: every line reads as what it is and opens where it stands, and what it has logged is charted under them.
+	// On a phone it starts with how it goes, and all of it is folded under that, as on a habit's page.
 	import { keepEnter } from '#lib/keep-enter.ts';
 	import { ex, exList, turnNow } from '#lib/turn.svelte.ts';
 	import { pick as turnPick } from '#lib/examples.ts';
@@ -15,8 +17,18 @@
 	import type { ActionResult, SubmitFunction } from '$app/forms';
 	import type { ActionData, PageData } from './$types';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
+	import SaidSheet from '#lib/detail/SaidSheet.svelte';
+	import TaskGoes from '#lib/detail/TaskGoes.svelte';
+	import { chartName, taskGoes } from '#lib/detail/task-goes.ts';
 	import * as W from '#lib/detail/words.ts';
+	import Markdown from '#lib/Markdown.svelte';
+	import { insteadLine } from '#lib/log/places.ts';
+	import { shortDay } from '#lib/stats/format.ts';
 	import EditableList from '#lib/ui/EditableList.svelte';
+	import FoldLine from '#lib/ui/FoldLine.svelte';
+	import Sheet from '#lib/ui/Sheet.svelte';
+	import Ways from '#lib/ui/Ways.svelte';
+	import { readPhone } from '#lib/wide.ts';
 	import { focusOn, rowOf } from '#lib/ui/focus.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
@@ -59,6 +71,9 @@
 	let madeTasks = $state<PageData['library']>([]);
 	let alive = true;
 	onDestroy(() => (alive = false));
+	const phone = readPhone();
+	/** On a phone the page is how it goes and folded parts. A new Task still has its form. */
+	const folded = $derived(phone.current && !data.isNew);
 
 	// The editor works on a local copy; the whole thing is sent as JSON on save.
 	let t = $state<TaskForm>(untrack(() => structuredClone(data.task)));
@@ -235,8 +250,9 @@
 		if (!data.isNew) {
 			retireHint('task-type-start');
 			if (!t.metrics.length) return;
-			opened.fields = true;
-			return void focusOn('#line-fields .fold');
+			// On a phone the part they are in opens, and no sheet comes up by itself.
+			opened[folded ? 'part-logs' : 'fields'] = true;
+			return void focusOn('#line-fields :is(.fold, .su-open)');
 		}
 		const replaced = was.metrics.filter((m) => m.name.trim()).length;
 		showToast(`Fields from ${type.name}${replaced ? `, in place of ${replaced} of yours` : ''}.`, () => {
@@ -262,8 +278,10 @@
 	/** A new type named as one of one's own already is (any case): it is saved in place of that one, said before and after. */
 	const sameType = $derived(!typeReplace && typeTarget && 'replaces' in typeTarget && typeTarget.replaces ? (mineTypes.find((x) => x.key === typeTarget.replaces) ?? null) : null);
 	const typePayload = $derived(JSON.stringify({ replace: typeReplace || null, type: typeFromTask(typeName || replaceName, t) }));
+	let typing = $state<Sheet>();
 	async function openTypeSave() {
-		typeOpen = true;
+		if (folded) typing?.show();
+		else typeOpen = true;
 		await tick();
 		document.getElementById('type-name')?.focus();
 	}
@@ -282,6 +300,7 @@
 			retireHint('task-save-type');
 			typeName = '';
 			typeReplace = '';
+			typing?.close();
 			const said = was ? `Saved the type ${name} in place of your earlier ${was.name}.` : `Saved the type ${name}. A new Task can start from it.`;
 			showToast(said, undoWith(`/library/${TASK}?/undoType`, { payload: JSON.stringify({ key, was }) }));
 		};
@@ -514,7 +533,7 @@
 	const toAdd = $derived(Object.keys(words).filter((id) => !shows[id] && (id !== 'rest' || !restBlock)));
 	function add(id: string) {
 		added[id] = true;
-		opened[id] = true;
+		openLine(id);
 		if (id === 'rest') t.restTimerEnabled = true;
 		// Its + goes away, so focus goes into the line's first control (past a hint's Got it), never to the page.
 		tick().then(() => {
@@ -523,15 +542,68 @@
 			[...(el?.querySelectorAll<HTMLElement>('.su-body input, .su-body select, .su-body textarea, .su-body button') ?? [])].find((x) => !x.closest('.ob-hint'))?.focus();
 		});
 	}
+
+	// ----- On a phone: the parts of the page as folded lines, each with what it comes to -----
+	type Part = 'times' | 'charts' | 'logs' | 'notes' | 'about';
+	/** The lines in each part that show now. Last times and the charts have none, and How to is only its words. */
+	const linesIn = $derived<Record<Part, string[]>>({
+		times: [],
+		charts: [],
+		logs: ['fields', ...(t.metrics.some((m) => m.repeats) || t.parts.some((p) => p.kind === 'task') ? ['words'] : []), ...['rest', 'parts'].filter((id) => shows[id])],
+		notes: shows.notes ? ['notes'] : [],
+		about: ['area', 'collections', ...(shows.tags ? ['tags'] : [])]
+	});
+	const items = $derived(data.history?.items ?? []);
+	const goes = $derived(taskGoes(items, data.task.name));
+	/** Its last times as they were logged, where it has rows; every other card is one of its charts. */
+	const times = $derived(items.find((i) => i.card.look.chart === 'sessions')?.result?.sessions ?? []);
+	const isRecords = (i: (typeof items)[number]) => i.card.look.chart === 'records';
+	/** Records first, and each by its own name: whose they are is the page's title. */
+	const charts = $derived(
+		items
+			.filter((i) => i.card.look.chart !== 'sessions')
+			.sort((a, b) => Number(isRecords(b)) - Number(isRecords(a)))
+			.map((i) => ({ ...i, card: { ...i.card, title: chartName(i.card.title, data.task.name) } }))
+	);
+	const partTitles = $derived<Record<Part, string>>({ times: 'Last times', charts: charts.some(isRecords) ? 'Records and charts' : 'Charts', logs: 'What you log', notes: 'How to', about: 'About' });
+	const parts = $derived((['times', 'charts', 'logs', 'notes', 'about'] as const).filter((p) => (p === 'times' ? times.length : p === 'charts' ? charts.length : linesIn[p].length)));
+	/** Open parts stand among the open lines, so they come back with them when the page starts over. */
+	const partKey = (p: Part) => `part-${p}`;
+	const partOf = (id: string) => parts.find((p) => linesIn[p].includes(id));
+	/** What a folded part comes to, in a line. A change in it that isn't saved says so first. */
+	function brief(p: Part): string {
+		const waits = linesIn[p].find((id) => holds(id) || problems[id]);
+		if (waits) return `${LINES[waits].label}: not saved`;
+		if (p === 'times') return `${shortDay(times[0].date)} · ${times[0].text}`;
+		if (p === 'charts') return charts.map((i) => i.card.title).join(' · ');
+		if (p === 'notes') return now.notes || 'Nothing yet';
+		if (p === 'about') return [W.bare(now.area), t.tags.map((g) => g.name).join(', ')].filter((x) => x && x !== 'None').join(' · ') || 'Area, Collections and tags';
+		if (!t.metrics.length) return t.parts.length ? W.bare(now.parts) : 'Nothing to fill in: you tick it off';
+		return `${W.briefWords(t.metrics.map((m) => m.name || 'A field'))}${t.metrics.every((m) => m.repeats) ? `, each ${t.rowOne}` : ''}`;
+	}
+	/** Open a line: on a phone the part it stands in is open under its sheet. */
+	function openLine(id: string) {
+		opened[id] = true;
+		const p = folded && partOf(id);
+		if (p) opened[partKey(p)] = true;
+	}
+	let adding = $state<Sheet>();
+	/** What Add a line offers: the lines this Task doesn't have, each with what it does, and its fields as a type. */
+	const addWays = $derived<Way[]>([
+		...toAdd.map((id) => ({ label: words[id], value: { rest: 'A countdown on the log screen', notes: 'Shows on the log screen', tags: 'Habits and Stats can pick and split by them', parts: 'Steps to tick off, and Tasks logged with it' }[id], onselect: () => add(id) })),
+		...(t.metrics.length ? [{ label: 'Save these fields as a Task type', value: 'A new Task can start from it', onselect: openTypeSave }] : [])
+	]);
 	const saveTypeWay = $derived<Way[]>(t.metrics.length ? [{ label: 'Save fields as a type…', onselect: openTypeSave }] : []);
 	const menu = $derived<(Way | '-')[]>(
 		data.isNew
 			? saveTypeWay
 			: [
+					// On a phone its name has its sheet here, and its fields as a type are in Add a line.
+					...(folded ? [{ label: 'Rename', onselect: () => (opened.name = true) }] : []),
 					// An archived Task isn't offered to habits until it is back.
 					...(data.archived ? [] : [{ label: 'Use in a new habit', href: `/habits/new?task=${data.taskId}` }]),
 					{ label: 'Duplicate', action: '?/duplicate' },
-					...saveTypeWay,
+					...(folded ? [] : saveTypeWay),
 					'-' as const,
 					data.archived ? { label: 'Unarchive', action: '?/unarchive' } : { label: 'Archive', onselect: archiveHere },
 					{ label: 'Delete', onselect: () => deleteHere('task', data.taskId, t.name, '/library') }
@@ -679,11 +751,12 @@
 <svelte:head><title>{data.isNew ? 'New task' : t.name} · ittracks</title></svelte:head>
 
 {#snippet line(id: string, b: Snippet, lead = false)}
-	<SaidLine
+	{@const Line = folded ? SaidSheet : SaidLine}
+	<Line
 		{id}
-		label={id === 'rest' ? t.betweenName : LINES[id].label}
+		label={id === 'rest' ? t.betweenName : folded && id === 'fields' ? 'Fields' : LINES[id].label}
 		words={now[id] || 'Nothing yet.'}
-		{lead}
+		{...folded ? { row: !['name', 'notes'].includes(id) } : { lead }}
 		bind:open={() => !!opened[id], (v) => (opened[id] = v)}
 		held={holds(id)}
 		was={before[id]}
@@ -694,7 +767,7 @@
 		oncancel={() => cancelLine(id)}
 	>
 		{@render b()}
-	</SaidLine>
+	</Line>
 {/snippet}
 
 {#snippet namePart()}
@@ -770,7 +843,7 @@
 {/snippet}
 {#snippet fieldsPart()}
 	<Hint id="task-fields-empty" when={!t.metrics.length && !typeKey && (!typeCard || seenHints().includes('task-type-start'))} />
-	<p class="meta">The values you fill in each time.{#if t.metrics.some((m) => m.repeats)} One logged for each {t.rowOne} gets a value in every {t.rowOne}.{/if}</p>
+	<p class="meta">The values you fill in each time.{#if t.metrics.some((m) => m.repeats)}{' '}One logged for each {t.rowOne} gets a value in every {t.rowOne}.{/if}</p>
 	<EditableList
 		items={t.metrics}
 		key={(m) => m.id}
@@ -994,10 +1067,10 @@
 	{#each takenOff as m (m.id)}
 		<p class="meta muted">{m.name} was taken off; its logs are kept. <button type="button" class="quiet" aria-label="Put back {m.name}" onclick={() => bringBack(m)}>Put back</button></p>
 	{/each}
-	<Hint id="task-save-type" when={typeWorth} />
+	<Hint id="task-save-type" when={typeWorth && !folded} />
 {/snippet}
 {#snippet partsPart()}
-	<Hint id="task-parts" when={!t.parts.length} />
+	<Hint id="task-parts" when={!t.parts.length && !folded} />
 	<p class="meta">
 		Steps you tick off, like “{ex('step')}”, and Tasks from your Library logged inside this one, like {ex('partsOf')}. A Task can sit inside several others.
 		{#if roundsHere}Sets on this Task, in a habit, repeat everything inside it as rounds.{/if}
@@ -1100,7 +1173,7 @@
 		? [
 				data.usage.habits.length ? `In ${data.usage.habits.map((h) => h.name).join(', ')}` : 'Not used in any habit',
 				data.usage.inside.length ? `inside ${data.usage.inside.map((p) => p.name).join(', ')}` : '',
-				data.usage.lastLogged ? `logged ${data.usage.timesLogged} ${data.usage.timesLogged === 1 ? 'time' : 'times'}, last on ${ago(data.usage.lastLogged)}` : ''
+				data.usage.lastLogged ? `logged ${data.usage.timesLogged} ${data.usage.timesLogged === 1 ? 'time' : 'times'}${folded && times.length ? '' : `, last on ${ago(data.usage.lastLogged)}`}` : ''
 			]
 				.filter(Boolean)
 				.join(' · ')
@@ -1168,6 +1241,10 @@
 			{#each toAdd as id (id)}<button type="button" onclick={() => add(id)}>+ {words[id]}</button>{/each}
 		</div>
 	{/if}
+	{@render checks()}
+{/snippet}
+<!-- What waits to be finished, and what doesn't fit together. -->
+{#snippet checks()}
 	{#if waiting.length}<p class="muted meta">{waiting.join(', ')} {waiting.length === 1 ? 'is' : 'are'} saved once finished: a field or step needs a name, and a Choice two options.</p>{/if}
 	{#each [...new Set([...ruleCheck.errors, ...(past?.errors ?? [])].map((i) => i.reason))] as reason (reason)}<p class="error">{reason}</p>{/each}
 	{#each [...new Set(ruleCheck.warnings.map((i) => i.reason))] as reason (reason)}<p class="muted meta">{reason}.</p>{/each}
@@ -1187,13 +1264,61 @@
 			</div>
 		</div>
 	</form>
+{:else if folded}
+	{@render phonePage()}
 {:else}
 	{@render lines()}
 {/if}
 
-{#if t.metrics.length}
-	<details class="disclosure save-type" bind:open={typeOpen}>
-		<summary><span class="chev" aria-hidden="true">›</span> Save these fields as a Task type</summary>
+{#snippet lineOn(id: string)}
+	{#if id === 'fields'}{@render line(id, fieldsPart)}
+	{:else if id === 'words'}{@render line(id, wordsPart)}
+	{:else if id === 'rest'}{@render line(id, restPart)}
+	{:else if id === 'parts'}{@render line(id, partsPart)}
+	{:else if id === 'area'}{@render line(id, areaPart)}
+	{:else if id === 'collections'}{@render line(id, collectionsPart)}
+	{:else if id === 'tags'}{@render line(id, tagsPart)}{/if}
+{/snippet}
+<!-- On a phone: how it goes, then all of the Task as folded parts of one card. -->
+{#snippet phonePage()}
+	{#if problems.name && !opened.name}<p class="error meta" role="alert">{problems.name}</p>{/if}
+	{#if goes}<TaskGoes {...goes} />{/if}
+	<div class="card fold-lines">
+		{#each parts as p (p)}
+			<FoldLine title={partTitles[p]} line={brief(p)} open={!!opened[partKey(p)]} onfold={() => (opened[partKey(p)] = !opened[partKey(p)])}>
+				{#if p === 'times'}
+					<ul class="times">
+						<!-- Unkeyed: one log can hold the same Task twice. -->
+						{#each times as s}
+							<li>
+								<strong class="num">{shortDay(s.date)}</strong>
+								{#if s.met === 1}<span class="tag strong">Target met</span>{:else if s.met !== null}<span class="tag">{s.met ? 'Partly met' : 'Not met'}</span>{/if}
+								<span class="num">{s.text}</span>
+								{#if s.instead}<span class="meta">{insteadLine(s.task, s.instead)}</span>{/if}
+							</li>
+						{/each}
+					</ul>
+				{:else if p === 'charts'}<div class="charts">{@render history(charts)}</div>
+				{:else if p === 'notes'}
+					<div class="how-to l-stack">
+						{#if t.notes.trim()}<Markdown text={t.notes} />{/if}
+						<button type="button" aria-haspopup="dialog" onclick={() => (opened.notes = true)}>{t.notes.trim() ? 'Change it' : 'Write it'}</button>
+						{#if problems.notes && !opened.notes}<p class="error meta" role="alert">{problems.notes}</p>{/if}
+					</div>
+					{@render line('notes', notesPart)}
+				{:else}<div class="su-rows">{#each linesIn[p] as id (id)}{@render lineOn(id)}{/each}</div>{/if}
+			</FoldLine>
+		{/each}
+	</div>
+	{#if addWays.length}<button type="button" class="add-line" onclick={() => adding?.show()}>Add a line</button>{/if}
+	{@render checks()}
+
+	{@render line('name', namePart)}
+	<Sheet bind:this={adding} title="Add a line"><div class="ways ways-told"><Ways items={addWays} onpick={() => adding?.close()} /></div></Sheet>
+	{#if t.metrics.length}<Sheet bind:this={typing} title="Save these fields as a Task type">{@render typeSave()}</Sheet>{/if}
+{/snippet}
+
+{#snippet typeSave()}
 		<div class="l-stack type-save">
 			<p class="meta muted">A type keeps these fields with their units, options and numbers, prompts and starter text, the row words and the countdown. A new Task can start from it.</p>
 			<form method="POST" action="?/saveType" class="row" use:enhance={typeSubmit}>
@@ -1216,14 +1341,24 @@
 			{#if (typeProblem && typeProblem !== typeClash) || form?.typeError}<p class="error meta" role="alert">{(typeProblem !== typeClash && typeProblem) || form?.typeError}</p>{/if}
 			<p class="meta muted">Types are changed in <a href="/settings#types">Settings › Task types</a>.</p>
 		</div>
+{/snippet}
+{#if t.metrics.length && !folded}
+	<details class="disclosure save-type" bind:open={typeOpen}>
+		<summary><span class="chev" aria-hidden="true">›</span> Save these fields as a Task type</summary>
+		{@render typeSave()}
 	</details>
 {/if}
 
-{#if data.history?.items.length}
+{#if items.length && !folded}
 	<details class="disclosure task-history" open>
 		<summary><span class="chev" aria-hidden="true">›</span> Last times</summary>
+		{@render history(items)}
+	</details>
+{/if}
+{#snippet history(cards: typeof items)}
+	{#if data.history}
 		<CardGrid
-			items={data.history.items}
+			items={cards}
 			where={{ board: '' }}
 			board={{ range: '90d', filter: { areas: [], tags: [], habit: null, identity: null, direction: 'all' } }}
 			catalog={data.history.catalog}
@@ -1234,8 +1369,8 @@
 			readonly
 			csv={(id) => `/stats/export?task=${data.taskId}&card=${id}`}
 		/>
-	</details>
-{/if}
+	{/if}
+{/snippet}
 
 <style>
 	p {
@@ -1247,6 +1382,55 @@
 	.task-history,
 	.save-type {
 		margin-block-start: var(--space-section);
+	}
+	/* On a phone: its last times, a line each with what was done under it; its How to, to read; the button after the card. */
+	.fold-lines {
+		margin-block-start: var(--space-group);
+	}
+	.times {
+		list-style: none;
+		margin: 0;
+		padding: var(--space-inline) 0;
+	}
+	.times > li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0 var(--space-inline);
+		padding: var(--space-inline) var(--space-group) var(--space-inline) calc(var(--space-group) + var(--space-section) + var(--space-tight));
+	}
+	.times > li > .num:not(strong),
+	.times > li > .meta {
+		flex-basis: 100%;
+		overflow-wrap: anywhere;
+	}
+	/* The part is their card: a chart to a row, a line between two. */
+	.charts :global(ul.cards) {
+		gap: 0;
+	}
+	.charts :global(ul.cards > li) {
+		grid-column: 1 / -1;
+	}
+	.charts :global(ul.cards > li + li) {
+		border-block-start: 1px solid var(--line);
+	}
+	.charts :global(ul.cards > li > .card) {
+		padding: var(--space-group);
+		border: 0;
+		border-radius: 0;
+		background: none;
+		--elev: 0 0 transparent;
+	}
+	.how-to {
+		padding: var(--space-group) var(--space-group) var(--space-group) calc(var(--space-group) + var(--space-section) + var(--space-tight));
+	}
+	.how-to > button {
+		align-self: start;
+		min-block-size: var(--target-touch);
+	}
+	.add-line {
+		min-block-size: var(--target-touch);
+		margin-block-start: var(--space-group);
 	}
 	.type-save {
 		--gap: var(--space-inline);
@@ -1282,6 +1466,11 @@
 	.log-settings summary {
 		cursor: pointer;
 		color: var(--accent-ink);
+	}
+	@media (max-width: 39.99rem) {
+		.log-settings summary {
+			padding-block: calc((var(--target-touch) - 1lh) / 2);
+		}
 	}
 	.log-settings[open] > * + * {
 		margin-top: var(--space-inline);

@@ -61,6 +61,32 @@ One card for each Area, each habit or Task a row with its name and one line; a t
 - **Arrange** brings the ⠿ grips and each row's own **⋯**: drag a habit or an Area to move it, and rename, archive or delete from the ⋯. On Habits it puts the list in **my order** first, with **Undo**. **Done** puts the list back to names and lines.
 - **Areas**, **Identities**, the **Gallery** and what else the page offers on a wider screen.
 
+## A Task's page
+
+It opens as a habit's does. Its last time and its best stand in large numbers, over a small line of its last times (a bar a week for what adds up); a Task logged once a day shows its own two numbers, such as this week's minutes. Under that, one line for each part, each saying what it holds:
+
+- **Last times**: the last five, each with what was done and whether the target was met.
+- **Records and charts**: the records first, then its charts. Without records it is **Charts**.
+- **What you log**, **How to** and **About**: a tap on a line opens its sheet, with everything that can be changed there. A change saves by itself, with **Undo**; one that touches what is already logged waits for **Save**.
+
+**Add a line** lists what the Task doesn't have yet (a How to, Tags, the countdown between sets, Steps and Tasks inside it), and **Save these fields as a Task type**. **⋯** holds **Rename** and what the page offers on a wider screen.
+
+## The Gallery
+
+Each thing you may want (**Get stronger**, **Learn something**, **Stop something**) is one folded line with how many habits it holds, your own templates first. One is open at a time, and a habit under it is a row:
+
+- **The + circle** adds the habit as it comes, with **Undo**. You stay where you are.
+- **A tap on its name** opens it in a sheet before you add it: what it is, and a line for each thing it asks, with the answer it has now. Change a number or a name in its line; days, a start and the Area open under theirs. **Add this habit** adds it and closes the sheet, **Add and change it** opens the habit's page next. **What it adds** lists its Tasks, to rename or leave out.
+- A search lists the habits that match at once, without the folded lines.
+- The three filters are in the **⋯**. While one is on, a line under the title says what shows.
+- **Not here? Say it in a line** at the end opens the box for a habit of your own.
+
+A template you open from a link, or add from a file, asks in the same lines.
+
+## Identities
+
+One list: each sentence with the habits that show it and how often you did them this week. A tap opens a sheet with its habits, each with **×** to take it off, **Add a habit**, **Change the sentence** and **Delete**. **+** writes a new one, and **⋯ → Arrange** brings the ⠿ grips. Every change has **Undo**.
+
 ## Stats
 
 Two buttons, the range and the board, over the board's cards. A card is its title and what it shows; the small ones stand two to a row and say only their number.
