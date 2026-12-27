@@ -46,5 +46,9 @@ it('shows inside the sides of a phone’s page at any width: a column of dots, a
 	for (let w = 320; w < 640; w++) if (w / Math.round(w / pitch) / 2 + radius > side || w / Math.round(w / pitch) / 2 < radius) cut.push(w);
 	expect(cut).toEqual([]);
 	const phone = ground.slice(ground.indexOf('@media (max-width: 39.99rem)'));
+	// Under the cards' shadow a dot is drawn twice: the same pattern, laid out as body's, kept to the two sides.
+	const twice = phone.match(/\.ground::before \{([^}]*)\}/)![1];
+	expect(twice).toMatch(/background: var\(--ground-dots\) 0 0 \/ var\(--ground-pitch\) var\(--ground-pitch\) round repeat;/);
+	expect(twice).toMatch(/clip-path: polygon\([^;]*var\(--space-group\)[^;]*calc\(100% - var\(--space-group\)\)/);
 	for (const path of ['a', 'b']) expect(phone).toMatch(new RegExp(String.raw`\.mote\[data-path='${path}'\]:not\(\[data-soft\]\) \{ left: [^;]*var\(--space-group\)`));
 });
