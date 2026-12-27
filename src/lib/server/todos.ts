@@ -14,7 +14,7 @@ import { after, idOf, ITEMS_MAX, leaves, nextDay, sameWhen, standing, TODO_MAX, 
 const ID = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 const DATE = z.string().refine(isRealDate, 'That day can’t be read.');
 const TIME = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'That time can’t be read.');
-const REPEAT = z.discriminatedUnion('kind', [
+export const REPEAT = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('every'), every: z.number().int().min(1).max(365) }),
 	z.object({ kind: z.literal('days'), days: z.array(z.number().int().min(0).max(6)).min(1).max(7) }),
 	z.object({ kind: z.literal('month'), day: z.number().int().min(1).max(31) }),

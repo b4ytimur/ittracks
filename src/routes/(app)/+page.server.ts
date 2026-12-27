@@ -38,6 +38,7 @@ import { momentsOn, timesIn } from '#lib/server/moments.ts';
 import { addSlip, countOcc, doneOcc, doneTime, focusOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
 import { buildDay, change, occurrenceFor } from '#lib/server/core/day.ts';
 import { keepDay, keptDay, takeBack, withDayCopies } from '#lib/server/core/day-copies.ts';
+import { goneBy } from '#lib/server/core/todo.ts';
 import { isRoutine } from '#lib/server/rollup.ts';
 import { emit, startedEarlyOn } from '#lib/server/core/events.ts';
 import { isGroup, planOn, variantsIn, type Schedule } from '#lib/engine/schedule.ts';
@@ -51,7 +52,6 @@ import { dropFocus, FOCUS_WHYS, keepFocus, readStretch, type FocusWhy } from '#l
 import { logRound } from '#lib/server/focus-log.ts';
 import { closeOldLevels, oldLevelsOf } from '#lib/server/old-levels.ts';
 import { changeTodo, doneLately, loadTodos } from '#lib/server/todos.ts';
-import { dayOrder } from '#lib/engine/day.ts';
 import { notifier } from '#lib/server/notify.ts';
 
 /** The signed-in person, as the core's actions and the event log see them. */
@@ -474,9 +474,7 @@ export const actions: Actions = lockActions({
 		} catch {
 			return fail(400, { error: 'That change can’t be read.' });
 		}
-		const { timeZone, dayStart = '00:00' } = getSettings(locals.account!.id);
-		const now = dayOrder(timeIn(cookies.get('tz') || timeZone), dayStart);
-		const r = changeTodo(locals.account!.id, change, isRealDate(on) && on < today && on >= addDays(today, -31) ? on : today, Date.now(), (time) => dayOrder(time, dayStart) <= now);
+		const r = changeTodo(locals.account!.id, change, isRealDate(on) && on < today && on >= addDays(today, -31) ? on : today, Date.now(), goneBy(locals.account!.id, cookies.get('tz')));
 		return 'error' in r ? fail(r.gone ? 404 : 400, { error: r.error }) : undefined;
 	},
 	/**
