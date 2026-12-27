@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Settings: one page of lines. Each opens where it stands and is saved as it is left, with Undo. A first visit has a
-	// short tour; after it, each group shows one hint at a time, beside the line it is about.
+	// short tour; after it, each group shows one hint at a time, beside the line it is about. On a phone it is More: the
+	// pages without a tab, then each group folded into one line, one open at a time, and a setting opens in a sheet.
 	import { tick, untrack } from 'svelte';
 	import { readPhone, wideQuery } from '#lib/wide.ts';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -10,6 +11,7 @@
 	import { openFocus } from '#lib/focus/focus.svelte.ts';
 	import { privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
+	import SaidSheet from '#lib/detail/SaidSheet.svelte';
 	import { LINES_FOR } from '#lib/detail/sections.ts';
 	import { PAST_DAYS_CHOICES } from '#lib/engine/backfill.ts';
 	import { outbox } from '#lib/outbox.svelte.ts';
@@ -53,6 +55,7 @@
 	import { showError, showToast } from '#lib/toast.svelte.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import FoldLine from '#lib/ui/FoldLine.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import { because, viewOp, viewTry } from '#lib/viewclient.ts';
 	import { FEATURES, PAGES, PAGE_LABEL, type FeatureKey, type Page } from '#lib/views.ts';
@@ -119,10 +122,10 @@
 		packs: data.packs.length ? undefined : 'settings-packs-first',
 		shortcuts: s.pinned.length || !quick.length ? undefined : 'settings-shortcuts'
 	});
-	/** One hint at a time in a group, once the tour is done with: the first open line's that isn't. */
+	/** One hint at a time in a group, once the tour is done with (a phone has none): the first open line's that isn't. */
 	function hinted(ls: Line[]): string | undefined {
 		const seen = seenHints();
-		if (!seen.includes('settings-tour')) return undefined;
+		if (!phone.current && !seen.includes('settings-tour')) return undefined;
 		return ls.find((l) => opened[l.id] && lineHint[l.id] && hintNow(seen, [lineHint[l.id]!]))?.id;
 	}
 	/** A line used is a hint done with. */
@@ -137,7 +140,8 @@
 
 	// ----- Which group shows (TS.15) -----
 	// One group at a time, each line closed until it is opened where it stands (SE.1). ?g= names it; a link to a line (#past) shows the line's group. On a wide
-	// screen the first group shows until another is pressed; on a phone the list of groups shows instead.
+	// screen the first group shows until another is pressed; on a narrower one the list of groups shows instead, and a group
+	// is a page of its own. On a phone the one shown is the one open in the list.
 	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
 	// svelte-ignore state_referenced_locally
 	const wide = wideQuery(data.wide);
@@ -150,6 +154,10 @@
 	});
 	const group = $derived(groups.find((g) => g.id === chosen));
 	const searching = $derived(!!q.trim());
+	/** The group shown is a page of its own. */
+	const alone = $derived(!!chosen && !wide.current && !phone.current);
+	/** On a phone: open a group where it stands, or fold it. The address says which, so Back finds it open. */
+	const fold = (id: string) => void goto(chosen === id ? '/settings' : `?g=${id}`, { replace: true, reset: false });
 
 	// ----- More: this page on a phone (#lib/tabs.ts) -----
 	// The pages without a tab stand over the groups, and finding a setting opens from its mark in the title line.
@@ -166,19 +174,21 @@
 	let problem = $state<Record<string, string>>({});
 	/** The lines opened, by id. They stay open across groups and searches, as they were left. */
 	let opened = $state<Record<string, boolean>>({});
-	/** A line open and in view, and focus on its first control. */
+	/** A line open and in view, and focus on its first control. A phone shows one sheet at a time, and it takes the focus. */
 	async function show(id: string) {
+		if (phone.current) opened = {};
 		opened[id] = true;
 		await tick();
 		document.getElementById(`line-${id}`)?.scrollIntoView({ block: 'center' });
-		document.querySelector<HTMLElement>(`#line-${id} > .su-body :is(input, select, button, a)`)?.focus({ preventScroll: true });
+		if (!phone.current) document.querySelector<HTMLElement>(`#line-${id} > .su-body :is(input, select, button, a)`)?.focus({ preventScroll: true });
 	}
 	/** A link from one line to another: the other's group, then the line. */
 	function go(id: string) {
 		const g = ofLine(id);
 		if (!g) return;
 		q = '';
-		void goto(`?g=${g}#${id}`);
+		if (page.url.hash === `#${id}`) void show(id);
+		else void goto(`?g=${g}#${id}`);
 	}
 	// A link to a line shows it.
 	$effect(() => {
@@ -201,7 +211,7 @@
 	/** It wasn't saved: say why, and show the line's controls as they are saved. */
 	async function failed(line: string, why: string, retry?: () => unknown) {
 		sayWhy(line, why, retry);
-		const controls = () => [...document.querySelectorAll<HTMLElement>(`#line-${line} > .su-body :is(input, button, select)`)];
+		const controls = () => [...document.querySelectorAll<HTMLElement>(`#line-${line} .su-body :is(input, button, select)`)];
 		const at = controls().indexOf(document.activeElement as HTMLElement);
 		drawn[line] = (drawn[line] ?? 0) + 1;
 		await tick();
@@ -219,7 +229,7 @@
 		forgetRetired();
 		// Show every hint again goes once none is retired: focus goes to Show hints, not to the page.
 		await tick();
-		if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('#line-hints > .su-body input')?.focus();
+		if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('#line-hints .su-body input')?.focus();
 	}
 	async function save(line: string, set: SettingsSet, done: string, renames?: Record<string, string>, unitRenames?: Record<string, string>) {
 		if (RETIRES[line]) retireHint(RETIRES[line]);
@@ -299,11 +309,10 @@
 	}
 </script>
 
-<svelte:head><title>{chosen && !wide.current ? `${group?.title ?? 'Set where they act'} · Settings` : phone.current ? 'More' : 'Settings'} · ittracks</title></svelte:head>
+<svelte:head><title>{alone ? `${group?.title ?? 'Set where they act'} · Settings` : phone.current ? 'More' : 'Settings'} · ittracks</title></svelte:head>
 
-{#if chosen && !wide.current}
-	<!-- A phone: a group is a page of its own. -->
-	<TitleLine title={group?.title ?? 'Set where they act'} back={{ href: '/settings', label: phone.current ? 'More' : 'Settings' }} hint={group ? `${group.lines.length} ${group.lines.length === 1 ? 'setting' : 'settings'}` : `${ELSEWHERE.length} places, each on its own page`} />
+{#if alone}
+	<TitleLine title={group?.title ?? 'Set where they act'} back={{ href: '/settings', label: 'Settings' }} hint={group ? `${group.lines.length} ${group.lines.length === 1 ? 'setting' : 'settings'}` : `${ELSEWHERE.length} places, each on its own page`} />
 {:else}
 	{#snippet findMark()}
 		<button type="button" class="icon-button" aria-label="Find a setting" aria-expanded={finding} onclick={find}
@@ -318,8 +327,8 @@
 		{#if searching}<p class="result-line meta" role="status">{found} {found === 1 ? 'setting' : 'settings'}</p>{/if}
 	</div>{/if}
 {/if}
-<!-- Outside the branches above, so it stays where it was when a step's link opens a group as a page of its own on a phone. -->
-{#if hintNow(seenHints(), ['settings-tour'])}<div class="page-wide se-tour"><Tour id="settings-tour" when={!searching} /></div>{/if}
+<!-- Outside the branches above, so it stays where it was when a step's link opens a group as a page of its own. A phone's lines say enough by themselves. -->
+{#if !phone.current && hintNow(seenHints(), ['settings-tour'])}<div class="page-wide se-tour"><Tour id="settings-tour" when={!searching} /></div>{/if}
 
 <div class="page-cols">
 	<div class="page-main">
@@ -328,19 +337,24 @@
 			{#each shown as g (g.id)}{@render groupLines(g.title, g.lines, true)}{/each}
 			{#if elsewhere.length}{@render places(elsewhere, true)}{/if}
 			{#if !found}<EmptyState kind="filtered" text="No setting matches “{q.trim()}”." clearLabel="Clear search" onclear={() => (q = '')} />{/if}
+		{:else if phone.current}
+			<nav class="card se-groups se-pages" aria-label="More pages">
+				<button type="button" class="se-group" aria-haspopup="dialog" onclick={openFocus}><span class="se-group-name">Focus timer</span></button>
+				{#each pages as p (p.href)}<a class="se-group" href={p.href}><span class="se-group-name">{p.label}</span></a>{/each}
+			</nav>
+			<GroupHeading title="Settings" />
+			<div class="card fold-lines">
+				{#each groups as g (g.id)}
+					<FoldLine title={g.title} open={chosen === g.id} onfold={() => fold(g.id)}><div class="su-rows se-rows">{@render rows(g.lines)}</div></FoldLine>
+				{/each}
+				<FoldLine title="Set where they act" open={chosen === 'elsewhere'} onfold={() => fold('elsewhere')}><div class="su-rows se-rows">{@render ways(ELSEWHERE)}</div></FoldLine>
+			</div>
 		{:else if chosen === 'elsewhere'}
 			{@render places(ELSEWHERE, wide.current)}
 		{:else if group}
 			{@render groupLines(group.title, group.lines, wide.current)}
 		{:else}
-			{#if phone.current}
-				<nav class="card se-groups se-pages" aria-label="More pages">
-					<button type="button" class="se-group" aria-haspopup="dialog" onclick={openFocus}><span class="se-group-name">Focus timer</span></button>
-					{#each pages as p (p.href)}<a class="se-group" href={p.href}><span class="se-group-name">{p.label}</span></a>{/each}
-				</nav>
-				<GroupHeading title="Settings" />
-			{/if}
-			<!-- A phone: the groups, each with what it is set to. -->
+			<!-- The groups, each with what it is set to. -->
 			<nav class="card se-groups" aria-label="Settings groups">
 				{#each groups as g (g.id)}
 					<a class="se-group" href="?g={g.id}"><span class="se-group-text"><span class="se-group-name">{g.title}</span><span class="se-group-says meta">{#each g.lines as l, i (l.id)}{i ? ' ' : ''}{l.label}: {exFill(l.words, l.id)}{/each}</span></span><span class="chev" aria-hidden="true">›</span></a>
@@ -362,27 +376,34 @@
 </div>
 
 {#snippet groupLines(title: string, ls: Line[], head: boolean)}
-	{@const hintAt = hinted(ls)}
 	<section class="se-sec su-sec" aria-label={title}>
 		{#if head}<GroupHeading {title} count={String(ls.length)} />{/if}
-		<div class="card su-lines">
-			{#each ls as l (l.id)}
-				<SaidLine id={l.id} label={l.label} words={exFill(l.words, l.id)} bind:open={() => !!opened[l.id], (v) => (opened[l.id] = v)} problem={problem[l.id]}>
-					{#if l.id !== 'password'}<p class="field-hint meta">{exFill(l.says, l.id)}</p>{/if}
-					{#if hintAt === l.id && lineHint[l.id]}<Hint id={lineHint[l.id]!} />{/if}
-					{#key drawn[l.id]}{@render body(l.id)}{/key}
-				</SaidLine>
-			{/each}
-		</div>
+		<div class="card {phone.current ? 'su-rows se-rows' : 'su-lines'}">{@render rows(ls)}</div>
 	</section>
+{/snippet}
+{#snippet rows(ls: Line[])}
+	{@const hintAt = hinted(ls)}
+	{@const One = phone.current ? SaidSheet : SaidLine}
+	{#each ls as l (l.id)}
+		<One id={l.id} label={l.label} words={exFill(l.words, l.id)} bind:open={() => !!opened[l.id], (v) => (opened[l.id] = v)} problem={problem[l.id]}>
+			{#if l.id !== 'password'}<p class="field-hint meta">{exFill(l.says, l.id)}</p>{/if}
+			{#if hintAt === l.id && lineHint[l.id]}<Hint id={lineHint[l.id]!} />{/if}
+			{#key drawn[l.id]}{@render body(l.id)}{/key}
+		</One>
+	{/each}
+{/snippet}
+<!-- On a phone, the same places as rows of the list: a tap goes there. -->
+{#snippet ways(list: typeof ELSEWHERE)}
+	{#each list as e (e.label)}<a class="su-open" href={e.href}><span class="su-label meta">{e.label}</span><span class="su-words">{e.phone ?? e.place}</span></a>{/each}
 {/snippet}
 
 {#snippet places(list: typeof ELSEWHERE, head: boolean)}
 	<section class="se-sec su-sec" aria-label="Set where they act">
 		{#if head}<GroupHeading title="Set where they act" count={String(list.length)} />{/if}
-		<ul class="card places">
+		{#if phone.current}<div class="card su-rows se-rows">{@render ways(list)}</div>
+		{:else}<ul class="card places">
 			{#each list as e (e.label)}<li><a href={e.href}>{e.label}</a> <span class="meta muted">{e.place}</span></li>{/each}
-		</ul>
+		</ul>{/if}
 	</section>
 {/snippet}
 

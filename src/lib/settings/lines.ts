@@ -242,12 +242,12 @@ export const revokeOffer = (keys: string[]) => ({
 export const passwordChanged = ({ signedOut, revoked }: { signedOut: number; revoked: number }) =>
 	['Password changed.', signedOut && `${signedOut === 1 ? 'One other device is' : `${signedOut} other devices are`} logged out.`, revoked && `${revoked === 1 ? 'Your key is' : `Your ${revoked} keys are`} revoked.`].filter(Boolean).join(' ');
 
-/** What is set where it acts: the place, and the way there. */
-export const ELSEWHERE: { label: string; place: string; href: string; also: string }[] = [
-	{ label: 'What a page shows, and its views', place: 'The sentence under each page’s title', href: '/', also: 'views filters sort group layout sections widgets lines rows done customize' },
-	{ label: 'View templates', place: 'The view’s name on Today, Habits, the Library or History, then Layout: …', href: '/', also: 'layout template minimal standard routine week first breaking first every number quitter data nerd starter' },
-	{ label: 'Stats boards', place: 'Stats, the boards’ ⋯', href: '/stats', also: 'cards open' },
-	{ label: 'Identities', place: 'Identities: each sentence and the habits that stand for it', href: '/identities', also: 'who you want to be sentence vote' }
+/** What is set where it acts: the place, and the way there. `phone` is the place on a phone, where that is another. */
+export const ELSEWHERE: { label: string; place: string; phone?: string; href: string; also: string }[] = [
+	{ label: 'What a page shows, and its views', place: 'The sentence under each page’s title', phone: 'The ⋯ of each page', href: '/', also: 'views filters sort group layout sections widgets lines rows done customize' },
+	{ label: 'View templates', place: 'The view’s name on Today, Habits, the Library or History, then Layout: …', phone: 'The ⋯ of Today, Habits, the Library or History: the view’s name, then Layout', href: '/', also: 'layout template minimal standard routine week first breaking first every number quitter data nerd starter' },
+	{ label: 'Stats boards', place: 'Stats, the boards’ ⋯', phone: 'Stats, the board’s name', href: '/stats', also: 'cards open' },
+	{ label: 'Identities', place: 'Identities: each sentence and the habits that stand for it', phone: 'Each sentence, and the habits that show it', href: '/identities', also: 'who you want to be sentence vote' }
 ];
 
 /** Every word typed is somewhere in the line. */

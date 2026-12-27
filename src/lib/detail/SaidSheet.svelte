@@ -50,6 +50,8 @@
 		question?: Snippet;
 	} = $props();
 
+	// Done closes the sheet itself, before its controls go: a box still being typed in then loses the focus and saves, also
+	// on a phone, where a tap on a button leaves it in the box.
 	let sheet = $state<Sheet>();
 	// Opened and closed from outside too: a line just added opens, one that was saved or taken away closes.
 	$effect(() => {
@@ -73,7 +75,7 @@
 				{#if problem}<p class="error meta" role="alert">{problem}</p>{/if}
 				<HeldChange {label} {held} {was} effect={effectText} {saving} {onsave} {oncancel} {onremove} {removeLabel} {question} />
 			</div>
-			{#if !held}<button type="button" class="sheet-act" onclick={() => (open = false)}>Done</button>{/if}
+			{#if !held}<button type="button" class="sheet-act" onclick={() => sheet?.close()}>Done</button>{/if}
 		{/if}
 	</Sheet>
 </div>
