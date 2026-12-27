@@ -226,5 +226,7 @@ describe('a reminder for a private habit behind a passcode', () => {
 		expect(d.msg.title).toBe('ittracks');
 		expect(d.msg.body).toBe('A private habit is due at 21:00.');
 		expect(JSON.stringify(d.msg)).not.toMatch(/Therapy|desk/);
+		h.private = 'quiet';
+		expect(dueBetween(src, new Date(at.getTime() - 120_000), at)[0].msg.body).toBe('A habit is due at 21:00.');
 	});
 });

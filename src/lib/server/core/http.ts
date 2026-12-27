@@ -29,6 +29,12 @@ export function pageActor(locals: App.Locals, tz?: string): Actor {
 /** The signed-in person as one of a page's actions: what waited on a device counts from when it was tapped. */
 export const tapActor = (locals: App.Locals, tz?: string): Actor => ({ ...appActor(locals.account!.id, tz), madeAt: locals.madeAt });
 
+/**
+ * The same, marking a routine: habits in it that are hidden with no sign of them (Privacy.quiet) stay as they are, as
+ * nobody could see that they were logged.
+ */
+export const routineActor = (locals: App.Locals, tz?: string): Actor => ({ ...tapActor(locals, tz), ...(locals.privacy?.quiet ? { hidden: locals.privacy.locked, quiet: true } : {}) });
+
 const NO_STORE = { 'cache-control': 'no-store' };
 
 export function fail(e: unknown) {

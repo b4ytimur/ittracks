@@ -30,16 +30,18 @@
 		stopFocus,
 		switchMode,
 		throwAway,
-		setLengths
+		setLengths,
+		type Seen
 	} from './focus.svelte';
 	import Said from '#lib/private/Said.svelte';
 	import { scrambleOf } from '#lib/private/scramble.ts';
 
-	let { shown = false, privateIds = [] }: { shown?: boolean; privateIds?: string[] } = $props();
+	let { shown = false, privateIds = [] }: { shown?: Seen; privateIds?: string[] } = $props();
 
 	const clock = $derived(focus.clock);
 	const now = $derived(focus.now || Date.now());
-	const aim = $derived(clock?.aim ?? null);
+	/** What the time is for; time for a private habit nothing is to be seen of looks like time for none. */
+	const aim = $derived(clock?.aim?.private && shown === 'quiet' ? null : (clock?.aim ?? null));
 	const name = $derived(nameOf(aim, shown));
 	const status = $derived(clock?.status ?? 'idle');
 	const phase = $derived(clock?.phase ?? 'focus');
@@ -69,7 +71,7 @@
 	/** A private habit's parts are named by their scramble while private habits are hidden. */
 	const hidden = $derived(!!aim?.private && !shown);
 	const partLabel = (o: { id: string; name: string }) => (hidden || !o.name ? scrambleOf(o.id) : o.name);
-	const part = $derived(clock && partName(clock) ? (hidden ? scrambleOf(clock.part!) : partName(clock)) : null);
+	const part = $derived(aim && partName(clock) ? (hidden ? scrambleOf(clock!.part!) : partName(clock)) : null);
 	const perMin = $derived(PER_MIN[aim?.unit ?? 'min'] ?? 1);
 	const partTimes = $derived(clock ? partMinutes(clock, now, perMin) : {});
 	const tiles = $derived(

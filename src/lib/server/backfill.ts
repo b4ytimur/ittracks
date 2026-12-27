@@ -77,12 +77,12 @@ export function startFrom(h: HabitRow, date: string) {
  * opened. Habits that carry over (frequency targets, waiting rotations) never miss a day,
  * so they are left out.
  */
-export function unloggedOn(accountId: string, date: string): string[] {
+export function unloggedOn(accountId: string, date: string, without?: ReadonlySet<string>): string[] {
 	const pauses = pausesOf(accountId);
 	return activeHabits(accountId, date)
 		.filter((h) => {
 			// A tracker asks, but a day it wasn't logged is nothing to catch up on.
-			if (h.direction !== 'build' || !h.schedule || !counts(h)) return false;
+			if (h.direction !== 'build' || !h.schedule || !counts(h) || without?.has(h.id)) return false;
 			// A routine's day is the habits inside it, which are listed themselves (as the days block counts).
 			if (isRoutine(h.id, date)) return false;
 			const schedule = scheduleAt(h, date);

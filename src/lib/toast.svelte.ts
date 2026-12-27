@@ -16,7 +16,7 @@ export type Posted = Entry & { from?: Element | null; hush?: boolean };
 
 /** Private habits are shown on this sign-in (the app's layout says so): what the band says now is hushed. `set`: which habits
  * are private, as a mark (Entry `under`). */
-export const privateNow: { shown: boolean; set?: string } = { shown: false };
+export const privateNow: { shown: boolean; quiet?: boolean; set?: string } = { shown: false };
 
 /**
  * `select` is what a page's select mode shows in the band instead. `note` is said without a line of its own. `hidden`:

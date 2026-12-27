@@ -8,7 +8,7 @@
 	// clock runs on another device, the words say so: "On your phone".
 	import { deviceWords, elapsed, faceWords, lengthOf, roundNo, stillThere, type Held, type Kind } from './clock';
 	import { spoken } from '#lib/private/scramble.ts';
-	import { aimWords, awayKind, focus, myKind, openFocus } from './focus.svelte';
+	import { aimWords, awayKind, focus, myKind, openFocus, type Seen } from './focus.svelte';
 
 	type Face = { held: Held | null; away: Kind | null; now: number } | null;
 	let {
@@ -17,7 +17,7 @@
 		running = false
 	}: {
 		initial?: Face;
-		shown?: boolean;
+		shown?: Seen;
 		/** Only while it runs, is paused or waits to start: a phone's title line, whose ⋯ opens it otherwise. */
 		running?: boolean;
 	} = $props();

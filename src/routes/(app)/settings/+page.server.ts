@@ -37,7 +37,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { byName } from '#lib/server/db/order.ts';
 import { scriptPath } from '#lib/server/mcp-bundle.ts';
 import { homedir } from 'node:os';
-import { keepWithheld, lockable, lockActions, seenOf } from '#lib/server/withhold.ts';
+import { keepWithheld, lockable, lockActions, seenOf, showWay } from '#lib/server/withhold.ts';
 
 /** The number fields each habit can take a value for, so the link builder can offer them. */
 function numberFields(habitIds: string[]): Record<string, string[]> {
@@ -396,7 +396,7 @@ export const actions: Actions = lockActions({
 		const scopes = f.getAll('scope').map(String).filter((s): s is Scope => (ALL_SCOPES as string[]).includes(s));
 		const name = String(f.get('name') ?? '');
 		// Such a key reads what the passcode hides, so making one needs it as seeing them here does.
-		if (scopes.includes('private') && locals.privacy?.locked.size) return fail(403, { error: 'Not made: your private habits are hidden. Show them first (Show private habits, in any page’s ⋯), then make a key that may see them.' });
+		if (scopes.includes('private') && locals.privacy?.locked.size) return fail(403, { error: `Not made: your private habits are hidden. Show them first (${showWay(locals)}), then make a key that may see them.` });
 		const made = createKey(locals.account!.id, { name, scopes, habitIds: f.get('limit') === 'some' ? f.getAll('habit').map(String) : null });
 		if ('error' in made) return fail(400, { error: made.error });
 		return { created: { id: made.id, name: name.trim(), secret: made.secret } };

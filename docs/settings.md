@@ -101,7 +101,7 @@ Only in the desktop app. **Check for updates** is on at first: ittracks asks Git
 
 ## Private habits
 
-**Account → Private habits** makes the passcode that hides private habits on every page, changes it, or sets a new one when it is forgotten (**Forgot it?**), with the recovery phrase or, on your own server, your sign-in password. In the desktop app it is the only line under Account. See [Hide private habits on screen](habits.md#hide-private-habits-on-screen).
+**Account → Private habits** makes the passcode that hides private habits on every page, changes it, or sets a new one when it is forgotten (**Forgot it?**), with the recovery phrase or, on your own server, your sign-in password. **Leave no sign of them on Today while they are hidden** takes their rows off Today as well. In the desktop app it is the only line under Account. See [Hide private habits on screen](habits.md#hide-private-habits-on-screen).
 
 ## Changing your password
 

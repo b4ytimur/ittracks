@@ -16,6 +16,7 @@ import {
 	showPrivate,
 	type Tried
 } from '#lib/server/private-lock.ts';
+import { saveSettings } from '#lib/server/settings.ts';
 import { waitWords } from '#lib/server/throttle.ts';
 import { lockable, lockActions } from '#lib/server/withhold.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -66,6 +67,13 @@ export const actions: Actions = lockActions({
 		cookies.delete(SHOWN_COOKIE, { path: '/' });
 		if (!scripted(e)) redirect(303, back(form.get('to')));
 		return { hidden: true };
+	},
+	/** Leave no sign of them on Today while they are hidden, or a row for each again: said only while they show, as the rows would tell. */
+	quiet: async ({ request, locals }) => {
+		const on = (await request.formData()).get('on') === '1';
+		if (!on && locals.privacy?.locked.size) return fail(403, { problem: 'Show your private habits first.' });
+		saveSettings(locals.account!.id, { privateQuiet: on });
+		return { quiet: on };
 	},
 	/** Make the account's passcode, the first time a habit is kept private: shown at once, with the recovery phrase to keep. */
 	make: async ({ request, locals, cookies, url }) => {

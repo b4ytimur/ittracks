@@ -130,6 +130,14 @@ While they are hidden:
 - **Show private habits**, in the **⋯** at the top of each page, asks for the passcode too. It asks on a screen of its own over the page (**Esc** or **Cancel** leaves it). Each character you type lights a square of the padlock. The right passcode shows every private habit on every page, on this device's sign-in only: the padlock opens, the screen lifts away, the made-up names turn into the real ones, and their rows say **Private**.
 - Reminders say "A private habit is due at 21:00.", never the name.
 
+**No sign of them.** The rows on Today say that something is hidden, if not what. To hide that too, tick **Leave no sign of them on Today while they are hidden** under **Settings → Account → Private habits** (off at first, and there once you have a passcode). Then, while they are hidden:
+
+- Today has no row for them, so they can't be logged until the passcode is given. A routine or group they are in counts only the others, on Today and in its log, and its **Done** and **Skip** leave them as they are. The question about yesterday and the days block leave them out too.
+- The **⋯** of a page has no **Show private habits**. **Settings → Account → Private habits** has it instead, and unticking the choice needs them to show first.
+- A sentence with one of their names, such as a day's note, says "something" in its place. A reminder says "A habit is due at 21:00.", the app icon's menu leaves them out, and the focus timer on one reads **Focus time**.
+
+What can still tell: Settings says there is a passcode, a link or the browser's back button to one of their pages asks for it, and so does a download that holds them. Some totals in History and Stats still count them.
+
 While they show, an open padlock sits after the **⋯** at the top of each page: it hides them again. They also hide after 10 minutes with nothing done, or when the browser or the app closes. Other tabs of the browser hide them at the same moment, and count what you do in any of them. The band then forgets what it said while they showed, and what it said before a habit was made private. After 5 wrong passcodes in a row, the next try waits a minute, and longer after each one more, up to 15 minutes.
 
 Making the passcode shows a recovery phrase of eight words, once: write it down. If you forget the passcode, **Forgot it?** under **Settings → Account → Private habits** sets a new one with the phrase, or on your own server with your sign-in password (the desktop app has none, so only the phrase works there). Either way you get a new phrase, and private habits hide on every other device.

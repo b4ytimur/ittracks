@@ -1,27 +1,28 @@
 // The days block and History's year strip: done and due on each day of a span, for every habit or one.
-import { and, eq, gte, isNull, lte, min, ne, or } from 'drizzle-orm';
+import { and, eq, gte, isNull, lte, min, ne, notInArray, or } from 'drizzle-orm';
 import { db } from './db';
 import { habit, occurrence } from './db/schema';
 import { addDays, weekStart } from '#lib/engine/dates.ts';
 import { isGroup } from '#lib/engine/schedule.ts';
 import { spanOf, yearStart, type Count, type Show } from '#lib/days/days.ts';
 
-const counted = (accountId: string) =>
+const counted = (accountId: string, without?: ReadonlySet<string>) =>
 	// As History's dayCount: a group's day is already counted in the habits inside it, a tracker's never counts and a log
 	// on a day off changes nothing. An archived habit's day left open (the day it was archived) never comes due, and a
 	// deleted one is gone everywhere, though it can still be put back.
-	and(eq(habit.accountId, accountId), isNull(habit.deleteAfter), eq(habit.scoring, 'habit'), isNull(occurrence.rollup), eq(occurrence.extra, false), or(eq(habit.archived, false), ne(occurrence.status, 'due')));
+	and(eq(habit.accountId, accountId), isNull(habit.deleteAfter), eq(habit.scoring, 'habit'), isNull(occurrence.rollup), eq(occurrence.extra, false), or(eq(habit.archived, false), ne(occurrence.status, 'due')), without?.size ? notInArray(habit.id, [...without]) : undefined);
 
 /**
  * Every day from `from` to `to`, each [done, due]; skipped days count for neither. With one habit its own row is the
- * day, a routine's too (it carries the rollup of the habits inside it).
+ * day, a routine's too (it carries the rollup of the habits inside it). `without`: habits it isn't to count, as no sign of
+ * them is to be seen (withhold.ts unseenHabits).
  */
-export function dayCounts(accountId: string, from: string, to: string, habitId: string | null = null): Record<string, Count> {
+export function dayCounts(accountId: string, from: string, to: string, habitId: string | null = null, without?: ReadonlySet<string>): Record<string, Count> {
 	const rows = db
 		.select({ date: occurrence.date, status: occurrence.status })
 		.from(occurrence)
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
-		.where(and(habitId ? and(eq(habit.accountId, accountId), eq(habit.id, habitId), eq(occurrence.extra, false)) : counted(accountId), gte(occurrence.date, from), lte(occurrence.date, to)))
+		.where(and(habitId ? and(eq(habit.accountId, accountId), eq(habit.id, habitId), eq(occurrence.extra, false)) : counted(accountId, without), gte(occurrence.date, from), lte(occurrence.date, to)))
 		.all();
 	const out: Record<string, Count> = {};
 	for (let d = from; d <= to; d = addDays(d, 1)) out[d] = [0, 0];
@@ -56,13 +57,13 @@ export function dayHabits(accountId: string): { id: string; name: string }[] {
  * every day back to it: the block fetches what else it steps to), the first day, the habits, and the saved choice with
  * a habit that is gone put back to all.
  */
-export function daysData(accountId: string, today: string, saved: { show: Show; habit: string | null }, at: string = today) {
-	const habits = dayHabits(accountId);
+export function daysData(accountId: string, today: string, saved: { show: Show; habit: string | null }, at: string = today, without?: ReadonlySet<string>) {
+	const habits = dayHabits(accountId).filter((h) => !without?.has(h.id));
 	const habitId = habits.some((h) => h.id === saved.habit) ? saved.habit : null;
 	// The span `show` puts round `at` and the week under it (the 12 months' week): from the first of them to the last.
 	// The 12 months' own span is this year's, counted already.
 	const ends = [...(saved.show === 'year' ? [] : spanOf(saved.show, at, today)), weekStart(at), addDays(weekStart(at), 6)].sort(), year = yearStart(today);
 	const lo = ends[0], last = ends[ends.length - 1], hi = last < today ? last : today;
-	const counts = { ...dayCounts(accountId, year, today, habitId), ...(lo < year ? dayCounts(accountId, lo, hi, habitId) : {}) };
+	const counts = { ...dayCounts(accountId, year, today, habitId, without), ...(lo < year ? dayCounts(accountId, lo, hi, habitId, without) : {}) };
 	return { today, first: firstDay(accountId), habits, show: saved.show, habit: habitId, counts };
 }

@@ -27,6 +27,8 @@ export interface Actor {
 	habitIds: ReadonlySet<string> | null;
 	/** Habits kept from it: private ones, and what is inside them, for a key without private access (core/private.ts). */
 	hidden?: ReadonlySet<string>;
+	/** What is kept from it isn't mentioned either. */
+	quiet?: boolean;
 	/** The browser's time zone, when known (the app sends it as a cookie). */
 	tz?: string;
 	/** The bulk change this is part of: every event written meanwhile carries it, so Undo finds them. */

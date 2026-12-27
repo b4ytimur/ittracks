@@ -18,6 +18,8 @@ export interface PagePrivacy {
 	passcode: boolean;
 	shown: boolean;
 	hidden: number;
+	/** While they are hidden, no page gives a sign of them: no row, no way in its ⋯, no name for the timer. Settings shows them. */
+	quiet?: boolean;
 	ids: string[];
 	/** Which habits are private, as a mark that changes when they do (server/private-lock.ts privateSet); none while none hides. */
 	set?: string;
@@ -75,13 +77,13 @@ export function askForDownloads(): () => void {
 	return () => removeEventListener('click', pressed, { capture: true });
 }
 
-/** What a page's ⋯ holds for private habits while any are hidden (option C: the line says nothing of them). */
-export const privateWays = (privacy: PagePrivacy | undefined): Way[] => (privacy?.hidden ? [{ label: 'Show private habits', onselect: askPasscode }] : []);
+/** What a page's ⋯ holds for private habits while any are hidden (the line says nothing of them); nothing where no sign of them is given. */
+export const privateWays = (privacy: PagePrivacy | undefined): Way[] => (privacy?.hidden && !privacy.quiet ? [{ label: 'Show private habits', onselect: askPasscode }] : []);
 
 export type Sent = { ok: true; data: Record<string, unknown> } | { ok: false; problem: string };
 
 /** Send one of /private's actions, and say what came of it. */
-export async function sendPrivate(action: 'show' | 'hide' | 'make' | 'change' | 'reset', fields: Record<string, string>): Promise<Sent> {
+export async function sendPrivate(action: 'show' | 'hide' | 'quiet' | 'make' | 'change' | 'reset', fields: Record<string, string>): Promise<Sent> {
 	const body = new FormData();
 	for (const [k, v] of Object.entries(fields)) body.set(k, v);
 	try {
@@ -132,8 +134,8 @@ export async function hidePrivate(idle = false) {
 	return sent;
 }
 
-/** They hid and the page loaded afresh: a screen reader hears so; after the idle ten minutes the band says it, with Show them. */
-export function sayHidden() {
+/** They hid and the page loaded afresh: a screen reader hears so; after the idle ten minutes the band says it, with Show them, unless no sign of them is given. */
+export function sayHidden(quiet = false) {
 	let hid: string | null;
 	try {
 		hid = sessionStorage.getItem(HID);
@@ -143,6 +145,7 @@ export function sayHidden() {
 	}
 	if (!hid) return;
 	if (hid === 'asked') return announce('Private habits hidden.');
+	if (quiet) return;
 	showToast('Private habits hidden again.', undefined, 'private', { label: 'Show them', run: askPasscode });
 }
 
@@ -194,9 +197,10 @@ export function watchIdle(): () => void {
 let following = false;
 /** Keep the band in step with what is private and shown now: hushed while shown, cleared of it once hidden (a reload, another
  * tab), and of what it said while other habits were private. The names of the steps ‹ goes back to go then too. */
-export function bandFollows({ shown, set }: Pick<PagePrivacy, 'shown' | 'set'>) {
+export function bandFollows({ shown, set, quiet }: Pick<PagePrivacy, 'shown' | 'set' | 'quiet'>) {
 	if (!shown && privateNow.set !== undefined && set !== privateNow.set) forgetNames();
 	privateNow.shown = shown;
+	privateNow.quiet = quiet;
 	privateNow.set = set;
 	if (!following) claimBand();
 	following = true;

@@ -2,14 +2,27 @@
 	// Settings › Account › Private habits: make the passcode, change it, or set a new one with the recovery phrase (or,
 	// on a server, the sign-in password) when it is forgotten. Setting it anew makes a new phrase too.
 	import { invalidateAll } from '$app/navigation';
-	import { sendPrivate } from '#lib/private/client.svelte.ts';
+	import { askPasscodeFor, sendPrivate } from '#lib/private/client.svelte.ts';
 	import MakePasscode from '#lib/private/MakePasscode.svelte';
 	import Phrase from '#lib/private/Phrase.svelte';
-	import { showToast } from '#lib/toast.svelte.ts';
+	import { announce, showToast } from '#lib/toast.svelte.ts';
+	import { focusOn } from '#lib/ui/focus.ts';
 
-	let { passcode, canPassword }: { passcode: boolean; canPassword: boolean } = $props();
+	let {
+		passcode,
+		canPassword,
+		quiet = false,
+		hidden = false
+	}: {
+		passcode: boolean;
+		canPassword: boolean;
+		/** Hidden, they leave no sign on Today. */
+		quiet?: boolean;
+		/** Some are hidden now. */
+		hidden?: boolean;
+	} = $props();
 	const uid = $props.id();
-	let problem = $state({ change: '', reset: '' });
+	let problem = $state({ change: '', reset: '', quiet: '' });
 	let busy = $state(false);
 	let phrase = $state('');
 	let reset = $state(false);
@@ -36,6 +49,24 @@
 			await invalidateAll();
 		}
 	}
+
+	/** Shown from here: its button is gone, so focus goes to the choice in its place. */
+	function shownHere() {
+		announce('Private habits show now.');
+		void focusOn(`#${CSS.escape(uid)}-q`);
+	}
+	/** Saved as it is ticked; a refusal puts the tick back. */
+	async function keepQuiet(e: Event & { currentTarget: HTMLInputElement }) {
+		const box = e.currentTarget;
+		problem.quiet = '';
+		const sent = await sendPrivate('quiet', { on: box.checked ? '1' : '' });
+		if (!sent.ok) {
+			problem.quiet = sent.problem;
+			box.checked = !box.checked;
+			return;
+		}
+		await invalidateAll();
+	}
 </script>
 
 {#if phrase}
@@ -45,6 +76,16 @@
 {:else if !passcode}
 	<MakePasscode intro="Private habits show on every page until there is one. With one, they hide until it is given." onmade={(p) => (phrase = p)} />
 {:else}
+	{#if quiet && hidden}
+		<!-- No page's ⋯ offers it then, so this is the way to them. -->
+		<div class="private-sign"><button type="button" onclick={() => askPasscodeFor(shownHere)}>Show private habits</button></div>
+	{:else}
+		<div class="private-sign">
+			<label class="check"><input id="{uid}-q" type="checkbox" class="pick" checked={quiet} aria-describedby="{uid}-qh" onchange={keepQuiet} /> Leave no sign of them on Today while they are hidden</label>
+			<p class="field-hint meta" id="{uid}-qh">No row, so nothing to log until you give the passcode, and no Show private habits in the ⋯ of a page: it is here instead.</p>
+			{#if problem.quiet}<p class="error meta" role="alert">{problem.quiet}</p>{/if}
+		</div>
+	{/if}
 	<form class="l-stack" method="POST" action="/private?/change" onsubmit={(e) => send(e, 'change')} aria-label="Change the passcode">
 		<div class="field"><label class="label" for="{uid}-now">Passcode now</label><input id="{uid}-now" class="w-text" name="current" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required /></div>
 		<div class="field"><label class="label" for="{uid}-next">New passcode</label><p class="field-hint meta" id="{uid}-nh">At least 4 characters.</p><input id="{uid}-next" class="w-text" name="next" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" required minlength="4" aria-describedby="{uid}-nh" /></div>
@@ -85,6 +126,9 @@
 <style>
 	.error:empty {
 		display: none;
+	}
+	.private-sign {
+		margin-block-end: var(--space-group);
 	}
 	.private-forgot {
 		margin-block-start: var(--space-group);

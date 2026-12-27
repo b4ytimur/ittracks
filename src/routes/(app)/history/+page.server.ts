@@ -23,7 +23,7 @@ import { insteadLine } from '#lib/log/places.ts';
 import { dayCounts, daysData } from '#lib/server/days.ts';
 import { yearStart } from '#lib/days/days.ts';
 import type { PageServerLoad } from './$types';
-import { lockable } from '#lib/server/withhold.ts';
+import { lockable, unseenHabits } from '#lib/server/withhold.ts';
 import { focusDays } from '#lib/server/focus-time.ts';
 import { todosDone } from '#lib/server/todos.ts';
 import { timeIn } from '#lib/engine/day.ts';
@@ -209,8 +209,8 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 		/** For yesterday's count under the title. */
 		yesterday: addDays(today, -1),
 		/** The days block in the side column, and the last 12 months across the top, every habit counted. */
-		block: daysData(accountId, today, views.today.days),
-		year: { open: views.history.year, counts: dayCounts(accountId, yearStart(today), today) },
+		block: daysData(accountId, today, views.today.days, today, unseenHabits(locals)),
+		year: { open: views.history.year, counts: dayCounts(accountId, yearStart(today), today, null, unseenHabits(locals)) },
 		history: shown,
 		/** The to-dos ticked on each shown day. */
 		todos: Object.fromEntries(shown.flatMap(([d]) => (todos[d] ? [[d, todos[d].map((t) => ({ id: t.id, text: t.text }))]] : []))) as Record<string, { id: string; text: string }[]>,
