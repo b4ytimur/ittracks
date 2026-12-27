@@ -323,6 +323,7 @@ export function lockedRow(item: TodayItem): TodayItem & { locked: true } {
 		earlyVariant: null,
 		multiVariant: false,
 		cue: { time: item.cue.time, place: null, after: null, range: null },
+		early: item.early?.part ? null : item.early,
 		afterHabitId: null,
 		upNext: false,
 		levels: null,

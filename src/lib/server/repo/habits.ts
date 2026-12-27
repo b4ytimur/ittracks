@@ -460,7 +460,8 @@ export function saveHabit(
 			place: f.cue.place || null,
 			afterHabitId: f.cue.afterHabitId,
 			afterText: f.cue.afterHabitId ? null : f.cue.afterText || null,
-			range: f.cue.range || null
+			range: f.cue.range || null,
+			...(f.cue.askEarly && (f.cue.time || f.cue.range) ? { askEarly: f.cue.askEarly } : {})
 		};
 		const values = {
 			name: f.name,

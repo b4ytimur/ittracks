@@ -44,7 +44,7 @@ import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
 import { activeOptions, optionName } from '#lib/options.ts';
 import { identitiesByHabit } from './repo/identities';
 import { getGroups, getSettings } from './settings';
-import { cueClock, dayOrder, timeIn, todayIn } from '#lib/engine/day.ts';
+import { asksEarly, cueClock, dayOrder, timeIn, todayIn, type AsksEarly } from '#lib/engine/day.ts';
 
 // Pure clock helpers, kept importable from here.
 export { timeIn, todayIn } from '#lib/engine/day.ts';
@@ -63,6 +63,14 @@ import { occurrenceIdOf } from './ids';
 import { worksOut } from './worked-out';
 import { byName } from './db/order';
 import { startedEarlyOn } from './core/events';
+
+/** What one habit asks by before a log hours ahead of its time; null when it doesn't ask. */
+export function earlyOf(accountId: string, habitId: string): AsksEarly | null {
+	const timed = (id: string) => db.select({ cue: habit.cue, parentId: habit.parentId }).from(habit).where(and(eq(habit.id, id), eq(habit.accountId, accountId))).get();
+	const h = timed(habitId);
+	const s = getSettings(accountId);
+	return h ? asksEarly(h, timed, s.ranges, s.dayStart) : null;
+}
 
 /** Today for an account: its time zone (from the browser, else saved) and day start. */
 export function userToday(accountId: string, tz?: string | undefined): string {
@@ -939,6 +947,8 @@ export interface TodayItem {
 	earlyVariant: { id: string; name: string } | null;
 	multiVariant: boolean;
 	cue: { time: string | null; place: string | null; after: string | null; range: string | null };
+	/** Asks before a log hours ahead of its time (engine/day.ts); null on most habits. */
+	early: AsksEarly | null;
 	afterHabitId: string | null;
 	/** Stacked after a Habit that is done today, and still due. */
 	upNext: boolean;
@@ -1228,6 +1238,7 @@ export const loadToday = whileUnchanged(function loadToday(accountId: string, to
 				after: anchor?.name ?? h.cue?.afterText ?? null,
 				range: h.cue?.range ?? null
 			},
+			early: past ? null : asksEarly(h, (id) => habits.find((x) => x.id === id), settings.ranges, dayStart),
 			afterHabitId: anchor?.id ?? null,
 			upNext: false,
 			levels: h.levels?.enabled

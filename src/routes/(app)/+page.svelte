@@ -38,6 +38,7 @@
 	import { EMPTY_TODAY_LINES } from '#lib/hints/start.ts';
 	import { answerRaise, type RaiseAnswer } from '#lib/log/raise.ts';
 	import NoteBox from '#lib/NoteBox.svelte';
+	import EarlyAsk from '#lib/log/EarlyAsk.svelte';
 	import SavedNote from '#lib/log/SavedNote.svelte';
 	import Box from '#lib/say/Box.svelte';
 	import Start from '#lib/say/Start.svelte';
@@ -64,7 +65,7 @@
 	import { focusOn, keepFocus, rowOf } from '#lib/ui/focus.ts';
 	import { focus as timer, focusOn as focusTimerOn, openFocus } from '#lib/focus/focus.svelte.ts';
 	import { mergeOrder } from '#lib/ui/list.ts';
-	import { cueClock } from '#lib/engine/day.ts';
+	import { cueClock, isEarly, type AsksEarly } from '#lib/engine/day.ts';
 	import { timeline, type Slot } from '#lib/engine/stack.ts';
 	import { usualWay } from '#lib/log/usual.ts';
 	import type { Level } from '#lib/engine/streak.ts';
@@ -336,6 +337,29 @@
 		const p = data.past && !locked && b.occurrence?.status === 'done' ? b.progress : null;
 		return p?.kind === 'amount' && !p.less && isPartial(p);
 	};
+	/** A tap held until its habit's question is answered (EarlyAsk): what it would have sent, and when. */
+	let asking = $state.raw<{ id: string; asks: AsksEarly; now: string; yes: Pick<Way, 'action' | 'fields' | 'submit'> } | null>(null);
+	/**
+	 * A habit can ask before it is logged long before its time: such a tap waits under its row, and goes through once
+	 * answered. A day with something counted already has its answer.
+	 */
+	const asksFirst =
+		(item: Item, submit: SubmitFunction): SubmitFunction =>
+		(input) => {
+			const clock = nowTime();
+			const p = shownProgress(item);
+			if (data.past || !isEarly(item.early, clock) || (p?.kind === 'amount' && p.value > 0)) return submit(input);
+			input.cancel();
+			const go: SubmitFunction = (again) => {
+				asking = null;
+				return submit(again);
+			};
+			asking = { id: item.occurrence!.id, asks: item.early, now: clock, yes: { action: input.action.search, fields: Object.fromEntries([...input.formData].map(([k, v]) => [k, String(v)])), submit: go } };
+		};
+	function notYet(item: Item) {
+		asking = null;
+		void keepFocus(nameOf(item.habitId));
+	}
 	const quick = (occurrenceId: string, name: string, kind: 'done' | 'skipped' = 'done') =>
 		queueable(`${name}`, {
 			onQueued: () => {
@@ -1089,7 +1113,7 @@
 	/** Its step toward its one number ("+1 glass", "+5 min"), or null. */
 	const stepOf = (item: Item): Way | null => {
 		const p = item.progress?.kind === 'amount' && !pending[item.occurrence!.id] ? item.progress : null;
-		return p && { label: stepLabel(p), action: '?/plus', fields: { occurrence: item.occurrence!.id }, submit: plus(item.occurrence!.id, item.name) };
+		return p && { label: stepLabel(p), action: '?/plus', fields: { occurrence: item.occurrence!.id }, submit: asksFirst(item, plus(item.occurrence!.id, item.name)) };
 	};
 	/**
 	 * A past day's row that counts a step at a time: its number, for the − and + that stand in the +1's place there. The day
@@ -1104,7 +1128,7 @@
 	function waysOf(item: Item): { act: Way; ways: (Way | '-')[] } {
 		const o = item.occurrence!;
 		const fields = { occurrence: o.id };
-		const log = quick(o.id, item.name);
+		const log = asksFirst(item, quick(o.id, item.name));
 		// Started early with nothing in it yet: Not today takes the start back, where a Skip would use up the rotation's turn.
 		const skip: Way = item.startedEarly
 			? { label: 'Not today', action: '?/unearly', fields, submit: notToday }
@@ -1759,6 +1783,9 @@
 {/snippet}
 
 {#snippet dayRowNote(item: Item)}
+	{#if asking && asking.id === item.occurrence?.id && isOpen(statusOf(item.occurrence))}
+		<div class="row-line">{#key asking}<EarlyAsk name={calledAs(item)} {...asking} onno={() => notYet(item)} />{/key}</div>
+	{/if}
 	{#if data.past && !item.group && item.occurrence}
 		<!-- A past day's note, opened from the row's ⋯ (Add a note…): it keeps itself, and the day stays as it is. -->
 		{@const id = item.occurrence.id}

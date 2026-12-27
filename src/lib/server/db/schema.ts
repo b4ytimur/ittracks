@@ -50,6 +50,8 @@ export interface Cue {
 	afterText: string | null;
 	/** A named part of the day from Settings, such as "Morning". */
 	range?: string | null;
+	/** Hours: logging it today longer than this before its time asks first. Null or none never asks. */
+	askEarly?: number | null;
 }
 
 /** What Minimum, Target and Stretch mean for this Habit, in the user's words. */

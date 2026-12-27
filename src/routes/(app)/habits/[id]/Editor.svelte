@@ -313,7 +313,8 @@
 		place: h.cue.place?.trim() || null,
 		afterHabitId: afterMode === 'habit' ? h.cue.afterHabitId || null : null,
 		afterText: afterMode === 'text' ? h.cue.afterText?.trim() || null : null,
-		range: h.cue.range || null
+		range: h.cue.range || null,
+		askEarly: h.cue.time || h.cue.range ? h.cue.askEarly || null : null
 	});
 	const intention = $derived.by(() => {
 		const anchor = cue.afterHabitId
@@ -1145,7 +1146,7 @@
 	const build = $derived(h.direction === 'build');
 	/** Lines that show only while they hold something, or were just added. */
 	const optional: Record<string, { on: boolean; can: boolean; clear: () => void; word: string }> = $derived({
-		when: { on: !!now.when, can: build, clear: () => ((h.cue = { time: null, place: null, afterHabitId: null, afterText: null, range: null }), (afterMode = 'none'), h.reminder?.time || (h.remind = false)), word: 'When and where' },
+		when: { on: !!now.when, can: build, clear: () => ((h.cue = { time: null, place: null, afterHabitId: null, afterText: null, range: null, askEarly: null }), (afterMode = 'none'), h.reminder?.time || (h.remind = false)), word: 'When and where' },
 		remind: { on: h.remind || base.remind, can: build && !isGroupKind, clear: () => (h.remind = false), word: 'Reminder' },
 		instead: { on: !!now.instead, can: !build && !off('ifThen'), clear: () => (h.ifThen = { when: '', then: '', habitId: null }), word: 'Instead' },
 		levels: { on: scored && (h.levels.enabled || base.levels.enabled), can: scored && !isGroupKind && !off('levels'), clear: () => (h.levels.enabled = false), word: 'Levels' },
@@ -2064,6 +2065,14 @@
 	{:else if !data.ranges.length}
 		<!-- Parts of the day are the account's own: none yet, so the way to them. -->
 		<p class="meta muted">A part of the day, such as {ex('part').toLowerCase()}, can stand in for a time once you set parts of the day in <a href="/settings#parts">Settings</a>.</p>
+	{/if}
+	{#if h.cue.time || h.cue.range}
+		<label class="check"
+			><input type="checkbox" class="pick" checked={!!h.cue.askEarly} onchange={(e) => (h.cue.askEarly = e.currentTarget.checked ? 2 : null)} /> Ask before I log it early</label
+		>
+		{#if h.cue.askEarly}
+			<label>More than this many hours early <input class="w-num" type="number" min="1" max="12" bind:value={h.cue.askEarly} /></label>
+		{/if}
 	{/if}
 	<label
 		>Where <input value={h.cue.place ?? ''} oninput={(e) => (h.cue.place = e.currentTarget.value)} placeholder={ex('place')} />

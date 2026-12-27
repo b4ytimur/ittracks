@@ -8,7 +8,7 @@ import { groupOfOccurrence, ownedOccurrence } from '#lib/server/owned.ts';
 import { isRoutine } from '#lib/server/rollup.ts';
 import { currentOccurrenceId, formerOccurrenceIds } from '#lib/server/rekey.ts';
 import { currentForm } from '#lib/server/habit-patch.ts';
-import { canRepeat, ensurePicks, lastEntries, lastPlan, recount, syncTree, userToday } from '#lib/server/today.ts';
+import { canRepeat, earlyOf, ensurePicks, lastEntries, lastPlan, recount, syncTree, userToday } from '#lib/server/today.ts';
 import { finishAs, timedFor } from '#lib/server/progress.ts';
 import { PATH_RE, place, startsRound } from '#lib/engine/parts.ts';
 import { aimFor, aimText, goneFrom } from '#lib/log/places.ts';
@@ -303,6 +303,8 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 		noteBase: past && o.occ.status !== 'done' ? { entries: content.entries, level: content.level } : null,
 		habitName: o.habit.name,
 		habitId: o.habit.id,
+		/** Finishing it hours ahead of its time asks first (engine/day.ts): today's open log only. */
+		early: !past && o.occ.status === 'due' ? earlyOf(accountId, o.habit.id) : null,
 		/** A past day: no autosave or timer, and Back goes to that day. */
 		past,
 		/** Today's log with a time field the focus timer adds to (progress.ts timedFor): its Focus on this. */

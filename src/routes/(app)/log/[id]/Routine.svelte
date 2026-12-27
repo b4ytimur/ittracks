@@ -13,7 +13,10 @@
 	import { ex } from '#lib/turn.svelte.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import Markdown from '#lib/Markdown.svelte';
+	import EarlyAsk from '#lib/log/EarlyAsk.svelte';
 	import SavedNote from '#lib/log/SavedNote.svelte';
+	import { isEarly, type AsksEarly } from '#lib/engine/day.ts';
+	import { keepFocus } from '#lib/ui/focus.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
 
 	let {
@@ -64,11 +67,26 @@
 		await refreshAll();
 		if (keyboard) tick().then(() => document.querySelector<HTMLElement>('.lg-act, .lg-finish')?.focus());
 	}
+	/** A Done hours ahead of its time, held until its question is answered. */
+	let asking = $state.raw<{ of: string; name: string; asks: AsksEarly; now: string; yes: { onselect: () => void } } | null>(null);
+	/** Do it, or where the habit asks before an early log, ask first. */
+	function unlessEarly(k: { occurrenceId: string; name: string; early: AsksEarly | null }, go: () => void) {
+		const now = new Date().toTimeString().slice(0, 5);
+		if (r.date !== today || !isEarly(k.early, now)) return go();
+		asking = { of: k.occurrenceId, name: k.name, asks: k.early, now, yes: { onselect: () => ((asking = null), go()) } };
+	}
+	function notYet() {
+		asking = null;
+		void keepFocus('.lg-act, .lg-finish');
+	}
+	const mark = (k: Step, keyboard = false) => unlessEarly(k, () => void act('stepDone', k.occurrenceId, `Logged ${k.name}.`, keyboard));
 	function done(k: Step, e: MouseEvent) {
 		if (just) return;
-		just = k.name;
-		setTimeout(() => (just = ''), 1000);
-		void act('stepDone', k.occurrenceId, `Logged ${k.name}.`, e.detail === 0);
+		unlessEarly(k, () => {
+			just = k.name;
+			setTimeout(() => (just = ''), 1000);
+			void act('stepDone', k.occurrenceId, `Logged ${k.name}.`, e.detail === 0);
+		});
 	}
 	// Back from a step's own log: say what it did.
 	onMount(async () => {
@@ -86,7 +104,7 @@
 	const menuOf = (k: Step): (Way | '-')[] =>
 		open(k.status)
 			? [
-					...(k.hasTasks ? [{ label: 'Mark it done', onselect: () => act('stepDone', k.occurrenceId, `Logged ${k.name}.`) }] : []),
+					...(k.hasTasks ? [{ label: 'Mark it done', onselect: () => mark(k) }] : []),
 					{ label: 'Skip', onselect: () => act('stepSkip', k.occurrenceId, `Skipped ${k.name}.`) },
 					// A habit with nothing to fill in can still take a level or a note on its own log.
 					...(k.hasTasks ? [] : [{ label: 'Open its log', href: k.log }])
@@ -95,7 +113,7 @@
 	const all = $derived<(Way | '-')[]>(
 		open(r.status)
 			? [
-					{ label: 'Mark the rest done', onselect: () => act('stepDone', r.occurrenceId, `Marked the rest of ${r.name} done.`) },
+					{ label: 'Mark the rest done', onselect: () => unlessEarly(r, () => void act('stepDone', r.occurrenceId, `Marked the rest of ${r.name} done.`)) },
 					{ label: 'Skip the rest', onselect: () => act('stepSkip', r.occurrenceId, `Skipped the rest of ${r.name}.`) }
 				]
 			: r.undoable
@@ -112,6 +130,8 @@
 	<div class="notice"><span class="notice-text">This day is further back than Settings allow logging, so it can only be looked at.</span><span class="notice-acts"><a class="quiet" href="/settings#past">Change it in Settings</a></span></div>
 {/if}
 <Hint id="log-routine" when={canLog && open(r.status)} />
+
+{#if asking?.of === r.occurrenceId}{#key asking}<EarlyAsk {...asking} onno={notYet} />{/key}{/if}
 
 <ul class="elist lg-page lg-places" aria-label="Habits in {r.name}">
 	{#each r.steps as k (k.occurrenceId)}
@@ -136,6 +156,7 @@
 							{:else}
 								<button type="button" class="lg-act primary" onclick={(e) => done(k, e)}><span class="name">Done<span class="vh"> with {k.name}</span></span></button>
 							{/if}
+							{#if asking?.of === k.occurrenceId}{#key asking}<EarlyAsk {...asking} onno={notYet} />{/key}{/if}
 						</div>
 					</div>
 				</div>

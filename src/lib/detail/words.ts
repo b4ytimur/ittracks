@@ -15,7 +15,8 @@ export function cueWords(c: HabitForm['cue'], afterName?: string): string {
 		c.time ? `at ${c.time}` : c.range ? `in the ${c.range.toLowerCase()}` : '',
 		place ? (/^(in|at|on|by|near|under|inside|outside)\s/i.test(place) ? place : `at ${place}`) : ''
 	].filter(Boolean);
-	return parts.length ? sentence(parts.join(', ')) : '';
+	const asks = c.askEarly && (c.time || c.range) ? ` Asks before a log more than ${times(c.askEarly, 'hour')} early.` : '';
+	return parts.length ? sentence(parts.join(', ')) + asks : '';
 }
 
 export function levelWords(l: HabitForm['levels']): string {
