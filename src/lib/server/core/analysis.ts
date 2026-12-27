@@ -35,6 +35,8 @@ export interface SeriesSpec {
 	source?: Source;
 	habits?: string[];
 	fields?: string[];
+	/** Of a time field shared out by a Choice: only the time this part had, by its option's name. */
+	part?: string;
 	task?: string | null;
 	tags?: string[];
 	measure?: string | null;
@@ -151,13 +153,23 @@ function bucketed(points: Point[], buckets: BucketInfo[]): Point[][] {
 
 const round = (v: number | null) => (v === null ? null : Math.round(v * 1000) / 1000);
 
+/** Each log's number as the time one part of it had (`shared`: the same card split by its parts): a log without that part had none of it, 0. */
+function partOnly(points: Point[], shared: Point[], part: string): Point[] {
+	const key = `o:${part.trim().toLowerCase()}`;
+	const had = new Map<string | null, number>();
+	for (const p of shared) if (p.series.some((s) => s.key === key)) had.set(p.occId, (had.get(p.occId) ?? 0) + p.value);
+	const seen = new Set<string | null>();
+	return points.filter((p) => !seen.has(p.occId) && seen.add(p.occId)).map((p) => ({ ...p, value: had.get(p.occId) ?? 0 }));
+}
+
 /** Work out one request: its buckets, its series and the points behind them (`only` leaves some out). */
 export function compute(actor: Actor, P: Prepared, spec: SeriesSpec, only: (p: Point) => boolean = () => true) {
 	const card = cardOf(actor, P, spec);
 	const range = rangeFor(actor, P, spec);
 	const stats = getStats(actor.accountId);
 	const ctx = ctxFor(range.today, stats);
-	const points = pointsFor(card, P, ctx, { from: range.from, to: range.to }).filter(only);
+	const all = pointsFor(card, P, ctx, { from: range.from, to: range.to });
+	const points = (spec.part ? partOnly(all, pointsFor({ ...card, split: 'option' }, P, ctx, { from: range.from, to: range.to }), spec.part) : all).filter(only);
 	const { unit, kind, share } = unitOf(card, P, ctx);
 	const scale = (v: number | null) => (v === null ? null : share ? v * 100 : v);
 	const how = card.overTime;

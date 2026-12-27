@@ -28,6 +28,8 @@ export interface InsightSpec {
 	combine: 'avg' | 'sum' | 'max';
 	habits?: string[];
 	fields?: string[];
+	/** Of a time field: only the time one part had, by its option's name (engine.ts timeByPart). */
+	part?: string;
 }
 
 /** One thing to ask about, with the words the answers use for it. */
@@ -53,7 +55,7 @@ export interface InsightInput {
 	/** counts: its days are done or missed (not a tracker). */
 	habits: { id: string; name: string; direction: 'build' | 'break'; archived: boolean; counts: boolean }[];
 	tasks: { id: string; name: string; archived: boolean; logged: number }[];
-	metrics: { id: string; taskId: string; name: string; type: string; repeats: boolean; scored?: boolean }[];
+	metrics: { id: string; taskId: string; name: string; type: string; repeats: boolean; scored?: boolean; /** A time field: the parts its time went to, as the options of its Choice are named now. */ parts?: { id: string; name: string }[] }[];
 }
 
 const NUMERIC = ['number', 'count', 'duration'];
@@ -126,6 +128,20 @@ export function insightMeasures(d: InsightInput): InsightMeasure[] {
 			habitId: null,
 			taskId: t.id
 		});
+		for (const p of m.parts ?? []) {
+			const its = `${m.name} of ${p.name} in ${t.name}`;
+			out.push({
+				key: `p:${m.id}:${p.id}`,
+				label: `${same ? m.name : `${m.name} · ${t.name}`} · ${p.name}${t.archived ? ' (archived)' : ''}`,
+				group: t.archived ? 'archived' : 'fields',
+				spec: { ...spec, part: p.name },
+				subject: its,
+				when: `with more ${its}`,
+				went: (up) => `${its} came out ${up ? 'higher' : 'lower'}`,
+				habitId: null,
+				taskId: t.id
+			});
+		}
 	}
 	const order = ['habits', 'breaking', 'fields', 'archived'];
 	return out.map((m, i) => ({ m, i })).sort((x, y) => order.indexOf(x.m.group) - order.indexOf(y.m.group) || x.i - y.i).map((x) => x.m);

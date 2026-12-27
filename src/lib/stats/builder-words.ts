@@ -83,7 +83,7 @@ export const sinceReady = (d: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(d) 
 const short = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** What one log gives, in the card's own words: "Each log gives its best set of Reps." */
-export function perLogSaid(perLog: string, o: { source: StatCard['what']['source']; field?: string; measure?: { name: string; formula: string } | null }): string {
+export function perLogSaid(perLog: string, o: { source: StatCard['what']['source']; field?: string; measure?: { name: string; formula: string } | null; /** Split by the parts of its time: the Choice they are options of. */ parts?: string | null }): string {
 	const f = o.field || 'the field';
 	if (o.measure) return `Each log gives ${o.measure.name}, worked out as ${short(o.measure.formula)}.`;
 	switch (perLog) {
@@ -94,7 +94,7 @@ export function perLogSaid(perLog: string, o: { source: StatCard['what']['source
 		case 'targetMet':
 			return 'A log that met its Target counts 1, one that didn’t counts 0.';
 		case 'value':
-			return `Each log gives the number logged for ${f}.`;
+			return o.parts ? `Each log gives the time each part of ${o.parts} had, and what no part had as “Not split”.` : `Each log gives the number logged for ${f}.`;
 		case 'sum':
 			return `Each log gives its sets of ${f} added up.`;
 		case 'best':

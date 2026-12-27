@@ -7,7 +7,7 @@ import { formulaProblem } from './formula';
 export interface Catalog {
 	habits: { id: string; name: string; direction: 'build' | 'break'; archived: boolean; areaId: string | null; hasCost: boolean; logged: number }[];
 	tasks: { id: string; name: string; areaId: string | null; tags: string[]; /** The measures it has the fields for, by id. */ measures: string[]; targets: boolean; logged: number }[];
-	metrics: { id: string; taskId: string; name: string; type: string; unit: string | null; repeats: boolean; targets: boolean; scored?: boolean; /** The kind its unit is in, or the unit itself. */ dim?: string }[];
+	metrics: { id: string; taskId: string; name: string; type: string; unit: string | null; repeats: boolean; targets: boolean; scored?: boolean; /** A time field: the Choice whose options share it out (lib/parts.ts), by name. */ parts?: string; /** The kind its unit is in, or the unit itself. */ dim?: string }[];
 	tags: string[];
 	groupings: { id: string; name: string; one: string }[];
 	areas: { id: string; name: string; icon: string; color: string }[];
@@ -22,6 +22,8 @@ export interface StatCtx {
 	repeats: boolean;
 	/** Every field read is a Choice with a number per option (mood 5 to 1). */
 	scored: boolean;
+	/** Every field read is time a Choice shares out, by its name ("What"). */
+	parts: string | null;
 	/** The fields read have units that can't be added together. */
 	mixedUnits: boolean;
 	/** A Task here has the fields the card's measure reads. */
@@ -44,6 +46,7 @@ export const emptyCtx = (): StatCtx => ({
 	fieldTypes: [],
 	repeats: false,
 	scored: false,
+	parts: null,
 	mixedUnits: false,
 	measureFits: true,
 	targets: true,
@@ -70,6 +73,18 @@ export function cardFields(card: StatCard, c: Catalog) {
 	return [];
 }
 
+/** The name of the Choice that shares out the time of the fields a card reads: null when a field has none, "part" when it isn't the same for all. */
+function partsWord(fields: Catalog['metrics']): string | null {
+	const names = [...new Set(fields.map((m) => m.parts?.trim() ?? ''))];
+	return !names.length || names.includes('') ? null : names.length === 1 ? names[0] : 'part';
+}
+
+/** What a breakdown is cut by when nothing is picked: the options of a Choice, the parts of a time, or else habits. */
+export function breakdownSplit(card: StatCard, c: Catalog): StatCard['split'] {
+	const fields = card.what.source === 'field' ? cardFields(card, c) : [];
+	return fields[0]?.type === 'choice' || partsWord(fields) ? 'option' : 'habit';
+}
+
 export function statCtx(card: StatCard, c: Catalog, opts: { hidden?: string[]; measures?: CustomMeasure[] } = {}): StatCtx {
 	const habits = c.habits.filter((h) => !card.filter.habits.length || card.filter.habits.includes(h.id));
 	const fields = cardFields(card, c);
@@ -86,6 +101,7 @@ export function statCtx(card: StatCard, c: Catalog, opts: { hidden?: string[]; m
 		fieldTypes: types,
 		repeats: fields.length > 0 && fields.every((f) => f.repeats),
 		scored: fields.length > 0 && fields.every((f) => f.scored),
+		parts: partsWord(fields),
 		mixedUnits: dims.size > 1 || types.length > 1,
 		measureFits: !m || tasks.some((t) => t.measures.includes(m.id)),
 		targets: card.what.source === 'field' ? fields.some((f) => f.targets) : tasks.some((t) => t.targets),
@@ -165,7 +181,7 @@ export function autoTitle(card: StatCard, c: Catalog, measures: CustomMeasure[])
 	const parts = [over ? `${subject}, ${over}` : subject];
 	const bucket = ['bars', 'line'].includes(card.look.chart) ? BUCKET_WORD[card.bucket] : '';
 	if (bucket) parts.push(bucket);
-	if (card.split !== 'none') parts.push(`by ${({ tag: (c.groupings.find((g) => g.id === card.grouping) ?? c.groupings[0])?.one ?? 'tag', part: 'part of the day', set: 'set number', option: 'option' } as Record<string, string>)[card.split] ?? card.split}`);
+	if (card.split !== 'none') parts.push(`by ${({ tag: (c.groupings.find((g) => g.id === card.grouping) ?? c.groupings[0])?.one ?? 'tag', part: 'part of the day', set: 'set number', option: partsWord(src === 'field' ? cardFields(card, c) : [])?.toLowerCase() ?? 'option' } as Record<string, string>)[card.split] ?? card.split}`);
 	const t = parts.join(' ');
 	return t.length > 60 ? `${t.slice(0, 57)}…` : t;
 }

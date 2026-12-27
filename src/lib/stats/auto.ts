@@ -5,7 +5,7 @@ import { makeCard, MAX_CARDS, newId, perLogOf, type Board, type CustomMeasure, t
 import { PACKS } from '../packs';
 import { measuresOf } from './catalog-of';
 import { compile, fieldsOf, FormulaError } from './formula';
-import { fits, groupsOf, type DsHabit, type DsMetric, type DsTask, type Prepared } from './engine';
+import { fits, groupsOf, partsChoice, type DsHabit, type DsMetric, type DsTask, type Prepared } from './engine';
 import { counts } from '../engine/scoring';
 
 type In = Omit<StatCardInput, 'id'>;
@@ -125,21 +125,23 @@ function taskCardsOf(P: Prepared, t: DsTask, opts: { habitId?: string }): StatCa
 	for (const m of ms) {
 		// What its measures are made of needs no card of its own.
 		if (auto.length && (m.type === 'duration' || m.type === 'number')) continue;
-		out.push(...fieldCards(t, m, filter));
+		out.push(...fieldCards(t, m, filter, partsChoice(P, m)));
 	}
 	if (ms.some((m) => m.repeats))
 		out.push(card({ title: `${t.name}: recent sessions`, what: { source: 'task', taskId: t.id }, perLog: 'sets', range: 'all', filter, look: { chart: 'sessions', size: 'wide', top: 5 } }));
 	return out;
 }
 
-function fieldCards(t: DsTask, m: DsMetric, filter: { habits?: string[] }): StatCard[] {
+/** `parts`: the Choice whose options share out a time field (engine.ts partsChoice). */
+function fieldCards(t: DsTask, m: DsMetric, filter: { habits?: string[] }, parts: DsMetric | null = null): StatCard[] {
 	const what = { source: 'field' as const, metrics: [m.id] };
 	const name = `${t.name}: ${m.name.toLowerCase()}`;
 	switch (m.type) {
 		case 'duration':
 			return [
 				card({ title: `${m.name} this week`, what, perLog: 'value', overTime: 'sum', range: 'week', filter, compare: { previous: true }, look: { chart: 'tile' } }),
-				card({ title: `${name} per week`, what, perLog: 'value', overTime: 'sum', bucket: 'week', range: '90d', filter, look: { chart: 'bars', size: 'wide' } })
+				card({ title: `${name} per week`, what, perLog: 'value', overTime: 'sum', bucket: 'week', range: '90d', filter, look: { chart: 'bars', size: 'wide' } }),
+				...(parts ? [card({ title: `${name} per week by ${parts.name.toLowerCase()}`, what, perLog: 'value', overTime: 'sum', bucket: 'week', split: 'option', range: '90d', filter, look: { chart: 'bars', size: 'wide', stacked: true } })] : [])
 			];
 		case 'count':
 			return m.repeats

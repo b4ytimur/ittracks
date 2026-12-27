@@ -26,7 +26,7 @@ function fullExport(actor: Actor) {
 	if (actor.hidden?.size) throw new ActionError('forbidden', 'A full export holds private habits too, so it needs a key with private access.');
 }
 import { emit } from './events';
-import { listLogs, listValues, type LogRow, type ValueRow } from './read';
+import { listLogs, listValues, withPartRows, type LogRow, type ValueRow } from './read';
 import { depthOf } from '#lib/engine/tree.ts';
 import { PATH_RE } from '#lib/engine/parts.ts';
 import { planRekey, type RekeyDay, type RekeyEntry, type RekeyPlan } from '#lib/rekey.ts';
@@ -238,8 +238,8 @@ day start. To restore an account, use the JSON export instead: these files can't
 | task | The Task; a step or a Task inside another shows where it sits, as \`Circuit › Push-ups\` |
 | set | 1, 2, 3… for a value logged per set; empty for one logged once per log |
 | round | The round of a Circuit (a Task whose parts repeat) it was logged in; empty outside rounds |
-| field | The field's name; \`Done\` for a ticked step or Yes/no Task |
-| type | number, count, duration, checkbox, choice, text, or tick |
+| field | The field's name; \`Done\` for a ticked step or Yes/no Task; \`What: Anki\` for the time one part of a log had |
+| type | number, count, duration, checkbox, choice, text, tick, or part (a share of the log's time: leave these out when you add up the time field) |
 | unit | kg, min, pages…; durations without a unit are minutes |
 | value | The value |
 | score | A choice's number (mood 5 to 1), when it has one |
@@ -280,7 +280,7 @@ export function exportCsvZip(actor: Actor): { body: Uint8Array; today: string } 
 		{ name: 'ittracks-export/README.md', text: README(notes, username, today) },
 		{
 			name: 'ittracks-export/values.csv',
-			text: csvOf(['ref', 'date', 'weekday', 'habit', 'status', 'variant', 'level', 'task', 'set', 'round', 'field', 'type', 'unit', 'value', 'score'], values.rows as unknown as Record<string, unknown>[])
+			text: csvOf(['ref', 'date', 'weekday', 'habit', 'status', 'variant', 'level', 'task', 'set', 'round', 'field', 'type', 'unit', 'value', 'score'], withPartRows(values.rows) as unknown as Record<string, unknown>[])
 		},
 		{
 			name: 'ittracks-export/logs.csv',
