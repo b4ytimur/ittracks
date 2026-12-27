@@ -104,6 +104,27 @@ describe('a Done tapped at 08:00 that arrives at 18:00', () => {
 		expect(rowOn(h)).toMatchObject({ status: 'done', finishedAt: at('08:00') });
 		expect(said(h).at(-1)).toBe('occurrence.done 08:00');
 	});
+	it('logs its own time of several, whatever was logged at another since', async () => {
+		const [a, b] = [pages('Tablets', 2).slot, pages('Tablets again', 1).slot];
+		const h = daily('Tablets', { cue: { time: '08:00' } }, [a, { ...b, time: '17:00' }]);
+		clock('17:00');
+		await tap('quick', h, undefined, { at: '17:00' });
+		expect(rowOn(h).status).toBe('due');
+		clock('18:00');
+		await tap('quick', h, at('08:00'), { at: '08:00' });
+		expect(rowOn(h).status).toBe('done');
+		// Sent again, it changes nothing.
+		expect(await tap('quick', h, at('08:00'), { at: '08:00' })).toBeUndefined();
+	});
+	it('is refused at one time of several when the day was skipped since', async () => {
+		const [a, b] = [pages('Drops', 2).slot, pages('Drops again', 1).slot];
+		const h = daily('Drops', { cue: { time: '08:00' } }, [a, { ...b, time: '17:00' }]);
+		clock('12:00');
+		await tap('skip', h);
+		clock('18:00');
+		expect(await tap('quick', h, at('08:00'), { at: '08:00' })).toMatchObject(REFUSED);
+		expect(rowOn(h).status).toBe('skipped');
+	});
 	it('changes nothing where the day was done since', async () => {
 		const h = daily('Stretch', { levels: { enabled: true, minimum: '', target: '', stretch: '' } });
 		clock('12:00');

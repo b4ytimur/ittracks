@@ -477,6 +477,8 @@ export const slot = sqliteTable('slot', {
 	 * or 'stretch' (only a Stretch day). Null goes by its numbers: in the Minimum when it has a Minimum of its own.
 	 */
 	fromLevel: text('from_level', { enum: ['minimum', 'target', 'stretch'] }),
+	/** Its own time of day, "HH:MM" (engine/moments.ts): a habit with several is done at each. Null goes by the habit's cue. */
+	time: text('time'),
 	sortOrder: integer('sort_order').notNull().default(0)
 });
 
@@ -557,6 +559,8 @@ export interface SlotGoals {
 	stretchSets?: number | null;
 	/** Absent in rows kept before a Slot named its lowest level: it went by its numbers then. */
 	fromLevel?: 'minimum' | 'target' | 'stretch' | null;
+	/** Absent in rows kept before a Slot had a time of its own. */
+	time?: string | null;
 }
 
 /** One row of Metric values for one Task, e.g. one gym set. */

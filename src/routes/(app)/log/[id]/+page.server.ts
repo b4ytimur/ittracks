@@ -10,6 +10,7 @@ import { currentOccurrenceId, formerOccurrenceIds } from '#lib/server/rekey.ts';
 import { currentForm } from '#lib/server/habit-patch.ts';
 import { canRepeat, earlyOf, ensurePicks, lastEntries, lastPlan, recount, syncTree, userToday } from '#lib/server/today.ts';
 import { finishAs, timedFor } from '#lib/server/progress.ts';
+import { momentOpen, momentsLeft, momentsOn } from '#lib/server/moments.ts';
 import { PATH_RE, place, startsRound } from '#lib/engine/parts.ts';
 import { aimFor, aimText, goneFrom } from '#lib/log/places.ts';
 import { partIdsIn, plannedSlots, positionsOf } from '#lib/server/positions.ts';
@@ -165,6 +166,20 @@ const FINISHED = 'This log is finished: its Tasks stay as logged.';
 /** Where to go back to: a page of this app, or null. */
 const safeBack = (v: string | null | undefined) => (v && /^\/(?!\/)[\w\-/.?=&%]*$/.test(v) && v.length <= 200 ? v : null);
 
+/**
+ * The times of a day done several times (engine/moments.ts) as its log shows them: those still to come wait behind a
+ * button, so Finish says nothing of them. A quick log shows the one it was opened for (`at`), else the one it is time for.
+ */
+function timesOnLog(accountId: string, occ: typeof occurrence.$inferSelect, tz: string | undefined, q: URLSearchParams): { clock: string | null; slotIds: string[]; shown: boolean }[] {
+	const moments = momentsOn(accountId, occ);
+	const open = occ.status !== 'done';
+	const at = q.get('at');
+	const asked = moments.find((m) => (m.clock ?? 'any') === at) ?? momentOpen(accountId, occ, tz, moments);
+	const later = open ? momentsLeft(accountId, occ, tz, moments) : [];
+	const shown = (m: (typeof moments)[number]) => (open && q.has('quick') && asked ? m === asked : m === asked || !later.includes(m));
+	return moments.map((m) => ({ clock: m.clock, slotIds: m.slotIds, shown: shown(m) }));
+}
+
 export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) => {
 	const accountId = locals.account!.id;
 	// An id the day had before it was rekeyed: its page is at the day's id, where its drafts are kept.
@@ -281,6 +296,7 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 	// Done in a Slot before it was swapped is shown in that Slot: only what has no place shown is gone from the habit.
 	const orphanNames = [...new Set(goneFrom(orphans, items).map((e) => e.taskId))].flatMap((id) => (orphanTasks[id] ? [orphanTasks[id].name] : []));
 	const content = contentOf(o.occ);
+	const times = timesOnLog(accountId, o.occ, cookies.get('tz'), url.searchParams);
 
 	return {
 		routine: null,
@@ -312,10 +328,12 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 		/** False for a past day outside the window in Settings: only a finished log can be changed. */
 		canLog,
 		/** Same as last time has something to copy (Today's own rule): never two ticks, nor another Variant's log. */
-		canRepeat: canRepeat(o.habit.id, { id: o.occ.id, date: o.occ.date, variantId: o.occ.variantId }),
+		canRepeat: !times.length && canRepeat(o.habit.id, { id: o.occ.id, date: o.occ.date, variantId: o.occ.variantId }),
 		back,
 		levels: o.habit.levels?.enabled ? o.habit.levels : null,
 		variantName: v?.name ?? null,
+		/** Its times, when it is done several times a day: the Slots of each, and whether that one is `shown` (engine/moments.ts). */
+		times,
 		/** Its Variant is one of several: the header names it ("W2 · Tue, Dec 8"); a habit's only one ("Main") goes unsaid. */
 		manyVariants: db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, o.habit.id), eq(variant.archived, false))).all().length > 1,
 		variantId: v?.id ?? null,
@@ -488,7 +506,10 @@ export const actions: Actions = lockActions({
 		// Finished: done when it counts under the habit's rule, at the level its values reached (5 minutes of a Minimum
 		// of 5 is a Minimum day, whatever chip was left on), else at the chip picked. A log that falls short stays
 		// open today, and is missed on a day that is over. Its values stay either way.
-		const status = p.finish ? finishAs(o.occ.id, today) : o.occ.status;
+		// One of its times is still to come, with nothing in it: the day stays open for that one, whatever is in the others.
+		const waits = p.finish && !past && o.occ.status !== 'done' && momentsLeft(actor.accountId, o.occ, actor.tz, momentsOn(actor.accountId, o.occ, p.level)).length > 0;
+		if (waits) db.update(occurrence).set({ status: o.occ.status, finishedAt: null }).where(eq(occurrence.id, o.occ.id)).run();
+		const status = waits || !p.finish ? o.occ.status : finishAs(o.occ.id, today);
 		// Corrected to less than counts: the day is open again and aims for its Target, not for the level its old values reached.
 		if (o.occ.status === 'done' && status !== 'done') db.update(occurrence).set({ level: null }).where(eq(occurrence.id, o.occ.id)).run();
 		const level = db.select({ level: occurrence.level }).from(occurrence).where(eq(occurrence.id, o.occ.id)).get()?.level ?? 'target';
@@ -496,7 +517,7 @@ export const actions: Actions = lockActions({
 		const ev = { habitId: o.habit.id, date: o.occ.date };
 		if (p.finish && status === 'done' && o.occ.status !== 'done')
 			emit(actor, 'occurrence.done', { ...ev, data: { occurrenceId: o.occ.id, level: level === 'target' ? null : level, how: 'log', entries: p.entries.length } });
-		else if (o.occ.status === 'done' && (!p.stay || p.finish)) emit(actor, 'log.saved', { ...ev, data: { occurrenceId: o.occ.id, entries: p.entries.length } });
+		else if (waits || (o.occ.status === 'done' && (!p.stay || p.finish))) emit(actor, 'log.saved', { ...ev, data: { occurrenceId: o.occ.id, entries: p.entries.length } });
 		// A past log can change what is due today (a weekly target met, a rotation moved on).
 		if (past && schedule) {
 			replanToday(locals.account!.id, o.habit.id, schedule, today, plan);
@@ -510,6 +531,8 @@ export const actions: Actions = lockActions({
 				const back = from ?? `/?day=${o.occ.date}`;
 				redirect(303, `${back}${back.includes('?') ? '&' : '?'}did=${o.occ.id}`);
 			}
+			// One of its times: Today says which are done.
+			if (waits) redirect(303, `/?did=${o.occ.id}`);
 			// Short of what counts: back on Today it shows how far it got, and stays open.
 			if (status !== 'done') redirect(303, `/?did=${o.occ.id}&short=${o.habit.minimumCounts ? 'minimum' : 'target'}`);
 			redirect(303, `/?did=${o.occ.id}&finished=${o.habit.id}`);

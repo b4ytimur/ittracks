@@ -42,6 +42,8 @@ export interface Top extends Goals {
 	slotId: string;
 	taskId: string | null;
 	sets: number | null;
+	/** The Slot's own time of day (engine/moments.ts). */
+	time?: string | null;
 }
 
 /** One place in a log: a Slot's Task, or a part at some depth (once per round). */
@@ -62,6 +64,8 @@ export interface Position extends Goals {
 	kids: number;
 	/** Its parts repeat once per set. */
 	rounds: number;
+	/** Its Slot's own time of day, "HH:MM"; null goes by the habit's cue (engine/moments.ts). */
+	time: string | null;
 }
 
 /** The path of a part inside the Task at `parent`, in a round when the parent repeats. */
@@ -109,7 +113,7 @@ const goalsOf = (g: Goals): Goals => ({ targets: g.targets, minTargets: g.minTar
 export function expand(tops: Top[], opts: ExpandOptions): Position[] {
 	const out: Position[] = [];
 	const walk = (
-		at: { path: string; slotId: string; partId: string | null; taskId: string; sets: number | null; goals: Goals },
+		at: { path: string; slotId: string; partId: string | null; taskId: string; sets: number | null; goals: Goals; time: string | null },
 		depth: number,
 		parent: string | null,
 		round: Position['round'],
@@ -121,19 +125,19 @@ export function expand(tops: Top[], opts: ExpandOptions): Position[] {
 				? opts.partsOf(at.taskId).filter((p) => (!p.archived || opts.keep?.(p.id)) && p.childTaskId !== at.taskId && !above.has(p.childTaskId))
 				: [];
 		const rounds = parts.length && !opts.perSet(at.taskId) && at.sets && at.sets > 1 ? Math.min(at.sets, 50) : 1;
-		out.push({ path: at.path, slotId: at.slotId, partId: at.partId, taskId: at.taskId, depth, parent, round, sets: at.sets, kids: parts.length, rounds, ...at.goals });
+		out.push({ path: at.path, slotId: at.slotId, partId: at.partId, taskId: at.taskId, depth, parent, round, sets: at.sets, kids: parts.length, rounds, time: at.time, ...at.goals });
 		const nextAbove = new Set([...above, at.taskId]);
 		for (let r = 1; r <= rounds; r++)
 			for (const p of parts)
 				walk(
-					{ path: childPath(at.path, rounds > 1 ? r : null, p.id), slotId: at.slotId, partId: p.id, taskId: p.childTaskId, sets: p.sets, goals: goalsOf(p) },
+					{ path: childPath(at.path, rounds > 1 ? r : null, p.id), slotId: at.slotId, partId: p.id, taskId: p.childTaskId, sets: p.sets, goals: goalsOf(p), time: at.time },
 					depth + 1,
 					at.path,
 					rounds > 1 ? { n: r, of: rounds } : null,
 					nextAbove
 				);
 	};
-	for (const t of tops) if (t.taskId) walk({ path: t.slotId, slotId: t.slotId, partId: null, taskId: t.taskId, sets: t.sets, goals: goalsOf(t) }, 0, null, null, new Set());
+	for (const t of tops) if (t.taskId) walk({ path: t.slotId, slotId: t.slotId, partId: null, taskId: t.taskId, sets: t.sets, goals: goalsOf(t), time: t.time ?? null }, 0, null, null, new Set());
 	return out;
 }
 

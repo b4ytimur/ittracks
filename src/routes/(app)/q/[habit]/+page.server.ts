@@ -78,7 +78,7 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies, re
 			return answer(e.code === 'not_due' ? { kind: 'notDue', text, ...(how ? { habit: h.id } : {}) } : { kind: 'error', text: e.message });
 		}
 		if (viaKey) return answer({ kind: 'did', text: out.message });
-		if (out.needsInput && out.occurrenceId) redirect(303, `/log/${out.occurrenceId}?quick`);
+		if (out.needsInput && out.occurrenceId) redirect(303, `/log/${out.occurrenceId}?quick${p.time && p.time !== 'all' ? `&at=${p.time}` : ''}`);
 		// Already done, or sent again under its id: say so instead of offering an Undo that would wipe that log.
 		if (out.repeated || (out.result as { already?: boolean }).already) return answer({ kind: 'already', text: out.message, occurrence: out.occurrenceId ?? undefined });
 		// A slip's Undo takes it out again, and so does a resisted craving's.

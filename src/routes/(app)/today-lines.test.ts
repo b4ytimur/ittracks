@@ -37,6 +37,7 @@ const item = (id: string, name: string, more: Record<string, unknown> = {}) => (
 	stats: habitStats([], '2026-11-27'),
 	last: null,
 	progress: null,
+	moments: [],
 	parentId: null,
 	group: null,
 	...more

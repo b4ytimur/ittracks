@@ -44,6 +44,8 @@ import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
 import { activeOptions, optionName } from '#lib/options.ts';
 import { identitiesByHabit } from './repo/identities';
 import { getGroups, getSettings } from './settings';
+import type { MomentOn } from '#lib/engine/moments.ts';
+import { momentsFor } from './moments';
 import { asksEarly, cueClock, dayOrder, timeIn, todayIn, type AsksEarly } from '#lib/engine/day.ts';
 
 // Pure clock helpers, kept importable from here.
@@ -57,7 +59,7 @@ import { lastValue } from './last-value';
 import type { Progress } from '#lib/engine/progress.ts';
 import { finishAs, keepLevel, levelReached, progressFor, shortOfTarget, stepsOf, timedFor, verdictsFor, type Timed } from './progress';
 import { isTick } from '#lib/engine/groups.ts';
-import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
+import { isStep, place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
 import { occurrenceIdOf } from './ids';
 import { worksOut } from './worked-out';
@@ -983,6 +985,8 @@ export interface TodayItem {
 	last: string | null;
 	/** How far along today's log is: "3 of 6 glasses" (with +1 on Today) or "2 of 4 steps". */
 	progress: Progress | null;
+	/** Its times that day, when it is done several times a day (engine/moments.ts): which are logged. Empty on most habits. */
+	moments: MomentOn[];
 	/** Today's time field, which the focus timer adds its minutes to (progress.ts timedFor), or null when it has none. */
 	timed: Timed | null;
 	/** The group this habit sits in, when that group is active. */
@@ -1069,7 +1073,7 @@ export const loadToday = whileUnchanged(function loadToday(accountId: string, to
 		: all;
 
 	let build: TodayItem[] = [];
-	const todayRows: Parameters<typeof progressFor>[0] = [];
+	const todayRows: (typeof occurrence.$inferSelect)[] = [];
 	/** Trackers: they keep what is logged and never count, so they stand apart from what is due. */
 	const tracking: TodayItem[] = [];
 	const resting: TodayItem[] = [];
@@ -1291,6 +1295,7 @@ export const loadToday = whileUnchanged(function loadToday(accountId: string, to
 			stats: counted ? habitStats(marks, today) : { ...habitStats(marks, today), consistency: null },
 			last: group ? null : (lastValue(h.id, today)?.text ?? null),
 			progress: null,
+			moments: [],
 			timed: null,
 			parentId: isParent(h.parentId) ? h.parentId : null,
 			group: group
@@ -1328,8 +1333,12 @@ export const loadToday = whileUnchanged(function loadToday(accountId: string, to
 
 	// Cue times first, in the order the day is lived, each stacked habit right after its anchor.
 	// A cue that names only a part of the day sorts at that part's start.
+	// One done several times a day stands at the first time that isn't logged yet.
+	const cueOf = new Map(habits.map((h) => [h.id, h.cue]));
+	const moments = momentsFor(todayRows, (id) => cueClock(cueOf.get(id), settings.ranges), dayStart);
+	for (const b of build) b.moments = (moments.get(b.occurrence?.id ?? '') ?? []).map(({ clock, done }) => ({ clock, done }));
 	const sortKey = (b: TodayItem) => {
-		const t = cueClock(b.cue, settings.ranges);
+		const t = b.moments.length ? (b.moments.find((m) => !m.done) ?? b.moments.at(-1)!).clock : cueClock(b.cue, settings.ranges);
 		return t ? String(dayOrder(t, dayStart)).padStart(4, '0') : null;
 	};
 	// A past day done at its Minimum still shows how far it is from the Target: a +1 there goes on counting toward it.
@@ -1537,9 +1546,8 @@ function needsInput(occurrenceId: string): boolean {
 }
 
 /** A Yes or no Task or a step: no fields and nothing inside, so logging it is a tick. */
-function isTickOnly(tx: Tx, p: Pick<Position, 'taskId' | 'kids'>): boolean {
-	return !p.kids && !tx.select({ id: metric.id }).from(metric).where(and(eq(metric.taskId, p.taskId), eq(metric.archived, false))).get();
-}
+const isTickOnly = (tx: Tx, p: Pick<Position, 'taskId' | 'kids'>): boolean => !p.kids && !hasFields(tx, p.taskId);
+const hasFields = (tx: Tx, taskId: string): boolean => !!tx.select({ id: metric.id }).from(metric).where(and(eq(metric.taskId, taskId), eq(metric.archived, false))).get();
 
 /**
  * A log keeps the plan it had when its Slots changed later (keepGoals). A Minimum or Stretch set after that isn't in
@@ -1571,13 +1579,14 @@ function levelsNow(tx: Tx, occ: typeof occurrence.$inferSelect, positions: Posit
  * One tap: done at a level with its targets. What is logged already stays: sets are added up to the level's count, and a
  * number only changes when the target asks more than it holds, so 25 minutes never become a Minimum's 15. Returns
  * 'needsInput' when a required field is still empty. `added` collects where in the log's order it wrote an entry, so an
- * Undo can take away exactly those.
+ * Undo can take away exactly those. `only`: one moment of a habit done several times a day (engine/moments.ts), by its
+ * Slots. Just those are logged, and the day stays open ('part') while another moment of that level has nothing in it.
  */
-export function quickDone(occurrenceId: string, level: Level | null, added: number[] = []): 'done' | 'needsInput' | 'gone' {
+export function quickDone(occurrenceId: string, level: Level | null, added: number[] = [], only: readonly string[] | null = null): 'done' | 'part' | 'needsInput' | 'gone' {
 	ensurePicks(occurrenceId);
 	const occ = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!occ) return 'gone';
-	db.transaction((tx) => {
+	const left = db.transaction((tx) => {
 		const have = tx.select().from(entry).where(eq(entry.occurrenceId, occ.id)).orderBy(asc(entry.sortOrder)).all();
 		let order = have.reduce((n, e) => Math.max(n, e.sortOrder + 1), 0);
 		const positions = levelsNow(tx, occ, positionsOf(occ, { q: tx }), level);
@@ -1586,10 +1595,12 @@ export function quickDone(occurrenceId: string, level: Level | null, added: numb
 		// only the places that have some, and a field without a Minimum number there is left empty rather than given its
 		// Target: nothing is logged that wasn't the plan for a short day. With nothing of its own anywhere, the level is a label.
 		const held = placesAt(positions, level, (p) => isTickOnly(tx, p));
+		// A moment the level holds nothing of (an evening left out of a short day) logs what the level does hold.
+		const now = only && positions.some((p) => held.has(p.path) && only.includes(p.slotId)) ? only : null;
 		// Every place in the level, parts and rounds included. "Done" means every step: a Yes or
 		// no Task and each step inside a Task is ticked.
 		for (const p of positions) {
-			if (!held.has(p.path)) continue;
+			if (!held.has(p.path) || (now && !now.includes(p.slotId))) continue;
 			const mine = here.get(p.path) ?? [];
 			const add = (values: Record<string, unknown>) => {
 				added.push(order);
@@ -1611,12 +1622,20 @@ export function quickDone(occurrenceId: string, level: Level | null, added: numb
 				else tx.update(entry).set({ values: atLeast(tx, once.values, values) }).where(eq(entry.id, once.id)).run();
 			}
 		}
+		if (now) {
+			const after = place(positions, tx.select().from(entry).where(eq(entry.occurrenceId, occ.id)).orderBy(asc(entry.sortOrder)).all());
+			const empty = (p: Position) => held.has(p.path) && isStep(p, hasFields(tx, p.taskId) ? 1 : 0) && !after.at.get(p.path)?.length && !after.orphans.some((e) => e.path === p.path);
+			// Fields with no target to fill in: this moment needs its numbers first.
+			if (positions.some((p) => now.includes(p.slotId) && empty(p))) return 'needsInput';
+			if (positions.some(empty)) return 'part';
+		}
 		tx.update(occurrence)
 			.set({ status: 'done', finishedAt: new Date(), level: level === 'target' ? null : level })
 			.where(eq(occurrence.id, occ.id))
 			.run();
+		return null;
 	});
-	return needsInput(occ.id) ? 'needsInput' : 'done';
+	return left ?? (needsInput(occ.id) ? 'needsInput' : 'done');
 }
 
 /** A place's once-per-log values with a level's targets put in where nothing is logged yet, or less than the target asks. */

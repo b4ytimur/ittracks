@@ -8,7 +8,7 @@
 // public API yet.
 import { z } from 'zod';
 import { accessOf, ActionError, requireScope, type Actor, type Scope } from './actor';
-import { addSlip, logDone, logSkip, logTask, logUndo, logValue, removeSlip, resistCraving, writeDayNote, writeLogNote } from './log';
+import { addSlip, doneTime, logDone, logSkip, logTask, logUndo, logValue, removeSlip, resistCraving, writeDayNote, writeLogNote } from './log';
 import { logPlan } from './plan';
 import { logMany, logManyInput } from './log-batch';
 import { answered, restoreLogs } from './day-copies';
@@ -276,8 +276,8 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'log',
 		title: 'Mark a habit done',
 		description:
-			'Mark a build habit done for a day. how: auto (default: copies the last log when the habit has Tasks, else a plain done), targets (logs the targets at a level), same (copies the last log; refused when there is none to copy), mark (keeps what is logged). If a required field is empty the log stays due and `missing` lists what to fill in. On a day already done nothing is logged (already: true); a level given that differs changes only its level, values and time stay. Like every log tool it answers the day after the call (status, level, progress, time), before (the same before it) and changed.',
-		input: z.object({ habit: habitRef, date, how: z.enum(['auto', 'targets', 'same', 'mark']).optional(), level, variant: z.string().max(200).optional(), extra }),
+			'Mark a build habit done for a day. how: auto (default: copies the last log when the habit has Tasks, else a plain done), targets (logs the targets at a level), same (copies the last log; refused when there is none to copy), mark (keeps what is logged). If a required field is empty the log stays due and `missing` lists what to fill in. A habit done several times a day (times in the answer, and in today) logs one of them: the one it is time for, or the one given as time ("20:00", "any", or "all" for the whole day); a past day is logged whole unless time says. On a day already done nothing is logged (already: true); a level given that differs changes only its level, values and time stay. Like every log tool it answers the day after the call (status, level, progress, time), before (the same before it) and changed.',
+		input: z.object({ habit: habitRef, date, how: z.enum(['auto', 'targets', 'same', 'mark']).optional(), level, variant: z.string().max(200).optional(), extra, time: doneTime.optional().describe('For a habit done several times a day.') }),
 		run: (a, i) => answered(a, i.habit, i.date, () => logDone(a, i))
 	}),
 	def({

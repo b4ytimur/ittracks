@@ -18,6 +18,8 @@
 	import { clockText, inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '#lib/log/plan.ts';
 	import { circuitsOf, roundWords, type Circuit } from '#lib/log/circuit.ts';
 	import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
+	import { momentWord } from '#lib/engine/moments.ts';
+	import { listTimes } from '#lib/detail/times.ts';
 	import type { Level } from '#lib/engine/streak.ts';
 	import { moveDayKeys } from '#lib/log/day-keys.ts';
 	import { cap, cellsOf, cursor, follow, rowsText, rowText, valueText, type Cell, type Cursor, type Field, type RowState } from '#lib/log/run.ts';
@@ -100,10 +102,18 @@
 		const s = places[placeKey(it)];
 		return it.saved.length > 0 || (!!s && (s.sets.some((x) => x.done) || !!s.tick || !!s.kept || !!s.own?.length));
 	};
+	/** Done several times a day (engine/moments.ts): the Slots of the times that wait, until all of them are asked for. */
+	let allTimes = $state(false);
+	const waiting = $derived(new Set(allTimes ? [] : data.times.filter((t) => !t.shown).flatMap((t) => t.slotIds)));
+	/** The times with nothing of them in the log here: "20:00". */
+	const waitingTimes = $derived(changing ? [] : data.times.filter((t) => t.slotIds.some((s) => waiting.has(s)) && !items.some((it) => t.slotIds.includes(it.slotId))).map((t) => momentWord(t.clock)));
+	/** What stands over a place: its time where that changes, and its round. */
+	const momentOf = (it: Item) => data.times.find((t) => t.slotIds.includes(it.slotId));
+	const overPlace = (it: Item, i: number) => [data.times.length && momentOf(it) && (!i || momentOf(items[i - 1]) !== momentOf(it)) ? momentWord(momentOf(it)!.clock) : '', it.roundHead ?? ''].filter(Boolean).join(' · ');
 	/** The places in the log: the level's, in the plan's order. */
-	const items = $derived(changing ? allItems : allItems.filter((it) => inLevel.has(it.path) || holds(it)));
+	const items = $derived(changing ? allItems : allItems.filter((it) => (inLevel.has(it.path) && !waiting.has(it.slotId)) || holds(it)));
 	/** Places of the plan the level leaves out, at the top: "7 Tasks aren't in the Minimum." */
-	const leftOut = $derived(changing ? 0 : allItems.filter((it) => it.depth === 0 && !items.includes(it)).length);
+	const leftOut = $derived(changing ? 0 : allItems.filter((it) => it.depth === 0 && !inLevel.has(it.path) && !items.includes(it)).length);
 	// A swap that leaves the outbox reached the server (or was refused there): the Slot shows what the server holds
 	// now, which this page loads again, as a page save that sends it first doesn't.
 	let waited: Record<string, string> = {};
@@ -1179,8 +1189,9 @@
 		items.forEach((it, i) => {
 			if (stationIn.has(i)) return;
 			const last = out.at(-1);
-			if (!it.roundHead && last && !last.sets && !isPlace(i)) last.at.push(i);
-			else out.push({ head: it.roundHead ?? '', sets: isPlace(i), at: [i] });
+			const head = overPlace(it, i);
+			if (!head && last && !last.sets && !isPlace(i)) last.at.push(i);
+			else out.push({ head, sets: isPlace(i), at: [i] });
 		});
 		return out;
 	});
@@ -2075,7 +2086,7 @@
 		{@const key = placeKey(it)}
 		{@const single = t ? shownMetrics(t.metrics.filter((m) => !m.repeats)) : []}
 		{#if stationIn.has(i)}<!-- in its round -->{:else}
-		{#if it.roundHead && !quickMode}<li class="lg-heading"><h2 class="card-title">{it.roundHead}</h2></li>{/if}
+		{#if overPlace(it, i) && !quickMode}<li class="lg-heading"><h2 class="card-title">{overPlace(it, i)}</h2></li>{/if}
 		{#if t && isYesNo(it)}
 			<!-- A tick is the whole log of a Yes-or-no Task or a step: a quick log keeps it too, or a checklist would save nothing. -->
 			<li class="row lg-row" class:done={log[i].tick} data-place={key} style:margin-inline-start="calc({it.depth} * var(--space-indent))">
@@ -2241,6 +2252,12 @@
 
 <div class="lg-end" class:lg-editing={editing}>
 	{#if items.length === 0}<p class="empty-first">Nothing to log here. Add Tasks to it in <a href="/habits/{data.habitId}">the habit's editor</a>, or finish it as it is.</p>{/if}
+	{#if waitingTimes.length && stage === 'run' && !quickMode}
+		<div class="notice lg-before">
+			<span class="notice-text">{listTimes(waitingTimes)} {waitingTimes.length === 1 ? 'is' : 'are'} still to come: the day stays open for {waitingTimes.length === 1 ? 'it' : 'them'}.</span>
+			<span class="notice-acts"><button type="button" class={onPhone ? 'lg-touch' : 'quiet'} onclick={() => (allTimes = true)}>Show {waitingTimes.length === 1 ? 'it' : 'them'} here</button></span>
+		</div>
+	{/if}
 	{#if data.orphanNames.length && !quickMode}
 		<p class="notice"><span class="notice-text meta">This log also has values for {data.orphanNames.join(', ')}, which {data.orphanNames.length === 1 ? 'is' : 'are'} no longer in this habit. They are kept.</span></p>
 	{/if}
@@ -2348,7 +2365,7 @@
 		}}
 	>
 		<input type="hidden" name="payload" value={payload(true)} />
-		<button class="lg-finish" class:primary={rowsHere ? tally.done === tally.all : !setsLeft || quickMode} bind:this={finishButton} aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter">{quickMode ? 'Save' : rowsHere && tally.done < tally.all ? `Finish with ${tally.done} of ${tally.all}` : 'Finish'}</button>
+		<button class="lg-finish" class:primary={rowsHere ? tally.done === tally.all : !setsLeft || quickMode} bind:this={finishButton} aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter">{quickMode || waitingTimes.length ? 'Save' : rowsHere && tally.done < tally.all ? `Finish with ${tally.done} of ${tally.all}` : 'Finish'}</button>
 	</form>
 	{#if canRepeat && !quickMode && !onPhone}
 		<button type="button" class="lg-wide" onclick={sameAsLast}>{started ? 'Fill the rest as last time and finish' : 'Same as last time'}</button>
@@ -2465,6 +2482,9 @@
 	   out of reach while changing the plan. */
 	.lg-editing :is(.lg-form, .lg-wide, .lg-before, .lg-level) {
 		visibility: hidden;
+	}
+	.lg-touch {
+		min-block-size: var(--target-touch);
 	}
 	.lg-heading {
 		list-style: none;

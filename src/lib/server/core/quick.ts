@@ -2,16 +2,18 @@
 //   /q/<habit>?key=itk_…&value=250            add 250 to the habit's one number
 //   /q/<habit>?key=itk_…&field=Minutes&value=20
 //   /q/<habit>?key=itk_…                      done (copies the last log when it has Tasks)
+//   /q/<habit>?key=itk_…&time=20:00           one time of a habit done several times a day
 //   /q/<break habit>?key=itk_…                a slip (value = how many), or &craving=1
 // With &id=… (any text, new for each log) the same link sent again counts once.
 // The same link works signed in without a key. A key needs the "log" access and, if it is
 // limited to some habits, the habit has to be one of them.
 import type { Level } from '#lib/engine/streak.ts';
+import { momentsText } from '#lib/engine/moments.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { onceAsked } from '../ops';
 import { ActionError, requireScope, type Actor } from './actor';
 import { findHabit } from './day';
-import { addSlip, logDone, logValue, resistCraving, type DoneHow, type LogResult } from './log';
+import { addSlip, doneTime, logDone, logValue, resistCraving, type DoneHow, type LogResult } from './log';
 
 export interface QuickParams {
 	value: string | null;
@@ -23,6 +25,8 @@ export interface QuickParams {
 	how: DoneHow | null;
 	level: Level | null;
 	date: string | null;
+	/** Which time of a habit done several times a day: "20:00", "any" or "all". */
+	time: string | null;
 	extra: boolean;
 	craving: boolean;
 	/** What the caller calls this one log, so that sending it again counts once. */
@@ -36,8 +40,14 @@ const one = <T extends string>(name: string, v: string | null, allowed: readonly
 	return v as T;
 };
 
+const timeOfDay = (v: string | null): string | null => {
+	if (!v) return null;
+	if (!doneTime.safeParse(v).success) throw new ActionError('invalid', `“${v.slice(0, 40)}” is no time. Use one like 20:00, any or all. Nothing was logged.`);
+	return v;
+};
+
 /** What a posted body can say; a word that isn't one of them is refused (quickBody). */
-const WORDS = ['value', 'v', 'field', 'task', 'mode', 'how', 'go', 'level', 'date', 'extra', 'craving', 'id', 'reply', 'key'];
+const WORDS = ['value', 'v', 'field', 'task', 'mode', 'how', 'go', 'level', 'date', 'time', 'extra', 'craving', 'id', 'reply', 'key'];
 export function quickBody(body: Record<string, string>) {
 	const odd = Object.keys(body).find((k) => !WORDS.includes(k));
 	if (odd !== undefined) throw new ActionError('invalid', `“${odd.slice(0, 40)}” is nothing a quick log takes, so nothing was logged. It takes ${WORDS.filter((w) => w !== 'v' && w !== 'key').join(', ')}.`);
@@ -56,6 +66,7 @@ export function quickParams(get: (k: string) => string | null): QuickParams {
 		how: one('how', get('how'), ['auto', 'targets', 'same', 'mark'] as const) ?? (flag('go') ? 'auto' : null),
 		level: one('level', get('level'), ['minimum', 'target', 'stretch'] as const),
 		date: get('date')?.slice(0, 10) || null,
+		time: timeOfDay(get('time')),
 		extra: flag('extra'),
 		craving: flag('craving'),
 		id: get('id')?.trim().slice(0, 200) || null
@@ -75,12 +86,17 @@ export interface QuickOutcome {
 	result: unknown;
 }
 
+/** "1 of 2 done, next 20:00". */
+const timesLine = (times: NonNullable<LogResult['times']>) => momentsText(times.map((t) => ({ clock: t.time === 'any' ? null : t.time, done: t.done })), null);
+
 const doneLine = (r: LogResult) =>
 	r.status === 'done'
 		? `${r.habit}: ${r.already ? 'already done' : 'done'}${r.progress ? ` (${r.progress})` : ''}`
 		: r.missing?.length
 			? `${r.habit}: fill in ${r.missing.join(', ')} in the app`
-			: `${r.habit}: ${r.progress ?? r.status}`;
+			: r.times
+				? `${r.habit}: ${timesLine(r.times)}${r.already ? ' (nothing logged now)' : ''}`
+				: `${r.habit}: ${r.progress ?? r.status}`;
 
 /** The log of a link under the id it came with, if any: sent again, it says what the first one came to, and that it is counted. */
 export function quickOnce(actor: Actor, habitRef: string, { id, ...p }: QuickParams, run: () => QuickOutcome): QuickOutcome & { repeated?: boolean } {
@@ -110,7 +126,7 @@ export function quickLog(actor: Actor, habitRef: string, p: QuickParams): QuickO
 		const done = r.status === 'done' && !isTracker(h);
 		return { habit: h.name, message: `${h.name}: ${line}${done ? ' · done' : ''}`, needsInput: false, occurrenceId: r.occurrenceId, result: r };
 	}
-	const r = logDone(actor, { habit: h.id, date: p.date, how: p.how ?? 'auto', level: p.level, extra: p.extra });
+	const r = logDone(actor, { habit: h.id, date: p.date, how: p.how ?? 'auto', level: p.level, extra: p.extra, time: p.time });
 	return { habit: h.name, message: doneLine(r), needsInput: !!r.missing?.length, occurrenceId: r.occurrenceId, result: r };
 }
 

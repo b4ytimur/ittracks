@@ -6,7 +6,7 @@ import { db } from './db';
 import { entry, habit, metric, occurrence, slot, task, type SlotGoals } from './db/schema';
 import { getUnits } from './settings';
 import { positionsFor } from './positions';
-import { place, slotOfPath, type Position } from '#lib/engine/parts.ts';
+import { isStep, place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { isTick } from '#lib/engine/groups.ts';
 import { meetsLevel, ownsLevel, placesAt, type PlaceLog } from '#lib/engine/levels.ts';
 import { amountTarget, easierThan, timeField, isPartial, loggedValue, meets, progressOf, verdict, type Progress, type ProgressMetric, type ProgressSlot, type Verdict } from '#lib/engine/progress.ts';
@@ -173,8 +173,14 @@ export function verdictsFor(ids: string[]): Map<string, Verdict> {
 	return out;
 }
 
+/** What a place holds, and whether it is a step of the log (engine/parts.ts) with something logged in it. */
+export interface PlaceHeld extends PlaceLog {
+	step: boolean;
+	held: boolean;
+}
+
 /** What each place of these logs holds (engine/levels.ts), by Occurrence: its Tasks' numbers, its sets and its ticks. */
-function placeLogs(occs: OccRow[]): Map<string, { places: Position[]; at: (p: { path: string }) => PlaceLog; logged: boolean }> {
+export function placeLogs(occs: OccRow[]): Map<string, { places: Position[]; at: (p: { path: string }) => PlaceHeld; logged: boolean }> {
 	const positions = positionsFor(occs);
 	const taskIds = [...new Set([...positions.values()].flat().map((p) => p.taskId))];
 	const fields = new Map<string, { id: string; type: string; repeats: boolean; better: string | null }[]>();
@@ -201,7 +207,7 @@ function placeLogs(occs: OccRow[]): Map<string, { places: Position[]; at: (p: { 
 			const mine = entries.get(o.id) ?? [];
 			const { at, orphans } = place(places, mine);
 			const byPath = new Map(
-				places.map((p): [string, PlaceLog] => {
+				places.map((p): [string, PlaceHeld] => {
 					const here = (at.get(p.path) ?? []).map((e) => e.values);
 					const own = fields.get(p.taskId) ?? [];
 					return [
@@ -212,7 +218,9 @@ function placeLogs(occs: OccRow[]): Map<string, { places: Position[]; at: (p: { 
 							once: here.find((v) => v._summary === true) ?? {},
 							other: orphans.filter((e) => e.path === p.path && e.values._summary !== true).length,
 							tickOnly: !p.kids && !own.length,
-							ticked: here.length > 0
+							ticked: here.length > 0,
+							step: isStep(p, own.length),
+							held: [...here, ...orphans.filter((e) => e.path === p.path).map((e) => e.values)].some((v) => !(v._summary === true && Object.keys(v).length === 1))
 						}
 					];
 				})
@@ -562,7 +570,7 @@ export function keepSlots(tx: Tx, gone: (typeof slot.$inferSelect)[]) {
 		const paths = tx.select({ path: entry.path }).from(entry).where(eq(entry.occurrenceId, o.id)).all();
 		const mine = gone.filter((s) => paths.some((e) => e.path && slotOfPath(e.path) === s.id));
 		if (!mine.length) continue;
-		const kept = { ...o.kept, ...Object.fromEntries(mine.map((s) => [s.id, { sortOrder: s.sortOrder, taskId: s.taskId ?? o.picks?.[s.id] ?? null, sets: null, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null, fromLevel: null }])) };
+		const kept = { ...o.kept, ...Object.fromEntries(mine.map((s) => [s.id, { sortOrder: s.sortOrder, taskId: s.taskId ?? o.picks?.[s.id] ?? null, sets: null, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null, fromLevel: null, time: s.time }])) };
 		tx.update(occurrence).set({ kept }).where(eq(occurrence.id, o.id)).run();
 	}
 }
@@ -596,7 +604,7 @@ export function followPlan(tx: Tx, variantIds: string[], which: Exclude<LogsFoll
 		const kept = {
 			...o.kept,
 			...Object.fromEntries(
-				gone.map(([id, g]) => [id, { sortOrder: g.sortOrder, taskId: o.picks?.[id] ?? g.taskId, sets: null, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null, fromLevel: null }])
+				gone.map(([id, g]) => [id, { sortOrder: g.sortOrder, taskId: o.picks?.[id] ?? g.taskId, sets: null, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null, fromLevel: null, time: g.time ?? null }])
 			)
 		};
 		tx.update(occurrence)
@@ -611,7 +619,7 @@ export function followPlan(tx: Tx, variantIds: string[], which: Exclude<LogsFoll
 export function goalsNow(tx: Pick<Tx, 'select'>, variantId: string): Record<string, SlotGoals> {
 	const slots = tx.select().from(slot).where(eq(slot.variantId, variantId)).orderBy(asc(slot.sortOrder)).all();
 	return Object.fromEntries(
-		slots.map((s, i) => [s.id, { sortOrder: i, taskId: s.taskId, sets: s.sets, targets: s.targets, minTargets: s.minTargets, stretchTargets: s.stretchTargets, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel }])
+		slots.map((s, i) => [s.id, { sortOrder: i, taskId: s.taskId, sets: s.sets, targets: s.targets, minTargets: s.minTargets, stretchTargets: s.stretchTargets, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel, time: s.time }])
 	);
 }
 

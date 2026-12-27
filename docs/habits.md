@@ -67,10 +67,20 @@ See [Schedules](schedules.md). **Started on** is the first day that can be logge
 Optional. A clear time and place make a habit easier to start.
 
 - **Time**, or **Or part of the day** (one or the other, not both). Part of the day shows once you have parts of the day in **Settings → Parts of the day**; until then the line points there.
+- **+ Another time**, under a habit's time or part of the day, is for what you do several times a day, such as a tablet at 08:00 and 20:00: one habit, one streak, and a tick for each time. See [several times a day](#several-times-a-day).
 - **Ask before I log it early** shows once it has a time or a part of the day, and is off until you tick it: for what must not be taken hours too soon, such as medicine. Then a tap more than 2 hours before that time (you set how many, 1 to 12) logs nothing yet and asks: "Evening tablet is set for 20:00, and it is 08:12 now. Log it already?", with **Not yet** first. It asks on Today, on the log's **Finish** and **Same as last time**, and in a routine's log. A habit with no time of its own inside a routine or group asks by that one's time. Days gone by never ask, and neither does a number that has something counted today. A [quick-log link](integrations.md#quick-log-links), a reminder's **Done** and an AI tool don't ask.
 - **Where**, such as "in the kitchen".
 - **After**: **Another habit** or **Something else I do** ("after lunch"). This stacks the habit after something you already do.
-- **Reminder** is a line of its own. **Remind me** sends a push notification at the habit's time, or when its part of the day starts, or at a **Time of its own**. **What it says** replaces its words; until you write some, the box shows what it says now. You pick what it offers besides **Done**: **Minimum** (with Levels) and **Snooze 30 min**. It comes once a day; move its time later after it came, and it comes again at the new time. This device's permission stands in the same line; **Settings → Reminders** lists every habit's reminder.
+- **Reminder** is a line of its own. **Remind me** sends a push notification at the habit's time, or when its part of the day starts, or at a **Time of its own**. **What it says** replaces its words; until you write some, the box shows what it says now. You pick what it offers besides **Done**: **Minimum** (with Levels) and **Snooze 30 min**. It comes once a day, or once at each time for a habit done [several times a day](#several-times-a-day), where **Done** logs the time it came for and a time that is logged already sends none; move its time later after it came, and it comes again at the new time. This device's permission stands in the same line; **Settings → Reminders** lists every habit's reminder.
+
+### Several times a day
+
+**+ Another time** offers the next one (twelve hours on, then the middle of the longest wait) and copies what the habit has you do to it, with the same targets. Change the time in its box, or take it away with **Remove**; what was logged stays. A habit with nothing to fill in gets a Task by its own name, one tick for each time.
+
+- What each time holds stands under **What you do**: each Slot says its time, and can have targets of its own (two tablets in the morning, one in the evening) or go to another time.
+- **Done** logs the time it is now, never the whole day, and the day is done once every time is logged: see [Logging](logging.md#several-times-a-day). A day that ends with some of them logged is judged by the habit's [short-day rule](streaks.md#a-day-that-falls-short).
+- With several Variants the time goes on all of them. Take it out of one by removing its Slots there.
+- The habit's own **Time** is the first. A tracker, a group and a routine have no further times; a habit inside a routine can.
 
 Push needs HTTPS (or `localhost`). On iPhone and iPad it works only after adding the app to the Home Screen, and a reminder there has no buttons: tap it to open Today.
 

@@ -1,5 +1,6 @@
 // Look ahead in words: where a day still to come is looked at, what every day has alike, and what each line says.
 import { addDays, daysBetween, type ISODate } from '#lib/engine/dates.ts';
+import { listTimes } from '#lib/detail/times.ts';
 import type { AheadDay, AheadPage, AheadRow } from '#lib/server/ahead.ts';
 
 /** How many days the page lists. */
@@ -11,7 +12,7 @@ export const AHEAD_MAX = 62;
 export const aheadHref = (d: ISODate, today: ISODate): string | null => (d > today && daysBetween(today, d) <= AHEAD_MAX ? `/ahead?day=${d}` : null);
 
 /** What a row says beside its name: when, which Variant, what is due inside it. */
-export const rowSays = (r: AheadRow): string => [r.time, r.variant, r.inside.join(', ')].filter(Boolean).join(' · ');
+export const rowSays = (r: AheadRow): string => [listTimes(r.times), r.variant, r.inside.join(', ')].filter(Boolean).join(' · ');
 const same = (r: AheadRow) => `${r.habitId}|${rowSays(r)}`;
 
 /** The rows every one of these days has alike, so a list of days says them once; none with fewer than two days. */

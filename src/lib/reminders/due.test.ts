@@ -13,7 +13,7 @@ const habit = (o: Partial<DueHabit> = {}): DueHabit => ({
 });
 
 /** A source over plain data: sent rows (a snooze time, or the whole row) and statuses keyed `habit@date`. */
-function source(o: { habits?: DueHabit[]; sent?: Record<string, string | null | Sent>; status?: Record<string, string>; tz?: string; dayStart?: string } = {}): DueSource {
+function source(o: { habits?: DueHabit[]; sent?: Record<string, string | null | Sent>; status?: Record<string, string>; moments?: Record<string, [string, boolean][]>; tz?: string; dayStart?: string } = {}): DueSource {
 	return {
 		accounts: () => [{ id: 'me', timeZone: o.tz ?? 'UTC', dayStart: o.dayStart ?? '00:00', ranges: [{ name: 'Evening', start: '18:00', end: '23:00' }] }],
 		habits: () => o.habits ?? [habit()],
@@ -22,6 +22,7 @@ function source(o: { habits?: DueHabit[]; sent?: Record<string, string | null | 
 			const v = o.sent![`${h}@${d}`];
 			return typeof v === 'object' && v ? v : { againAt: v };
 		},
+		moments: (h, d) => o.moments?.[`${h}@${d}`]?.map(([clock, done]) => ({ clock, done })) ?? null,
 		status: (h, d) => o.status?.[`${h}@${d}`] ?? null
 	};
 }
@@ -97,5 +98,36 @@ describe('which reminders are due', () => {
 	it('an empty or backwards window has nothing in it', () => {
 		expect(dueBetween(source(), at('2026-11-22T07:00:00Z'), at('2026-11-22T07:00:00Z'))).toEqual([]);
 		expect(dueBetween(source(), at('2026-11-22T08:00:00Z'), at('2026-11-22T07:00:00Z'))).toEqual([]);
+	});
+});
+
+describe('a habit done several times a day', () => {
+	const pill = habit({ id: 'pill', name: 'Vitamin D', cue: { time: '08:00' }, times: ['08:00', '20:00'] });
+	const day = 'pill@2026-11-22';
+	it('is reminded at each of its times, and Done is about that one', () => {
+		const [d] = dueBetween(source({ habits: [pill] }), ...window('2026-11-22T08:00:00Z'));
+		expect(d).toMatchObject({ key: day, at: '08:00' });
+		expect(d.msg).toMatchObject({ body: '08:00', actions: [{ action: 'done@08:00', title: 'Done' }, { action: 'snooze' }] });
+		const later = source({ habits: [pill], sent: { [day]: { againAt: null, sentAt: '2026-11-22T08:00:03Z' } }, moments: { [day]: [['08:00', true], ['20:00', false]] } });
+		expect(dueBetween(later, ...window('2026-11-22T20:00:00Z'))).toMatchObject([{ key: `${day}@20:00`, at: '20:00', msg: { body: '20:00' } }]);
+	});
+	it('not at a time that is logged already, or that the day does not have', () => {
+		expect(keys(source({ habits: [pill], moments: { [day]: [['08:00', false], ['20:00', true]] } }), '2026-11-22T20:01:00Z')).toEqual([]);
+		expect(keys(source({ habits: [pill], moments: { [day]: [['08:00', false]] } }), '2026-11-22T20:01:00Z')).toEqual([]);
+	});
+	it('of two times that came while the computer slept, only the later is said', () => {
+		const close = habit({ id: 'pill', cue: { time: '08:00' }, times: ['08:00', '09:00'] });
+		expect(dueBetween(source({ habits: [close] }), ...window('2026-11-22T09:30:00Z')).map((d) => d.at)).toEqual(['09:00']);
+	});
+	it('comes back after a snooze unless it was logged since', () => {
+		const sent = { [day]: { againAt: '08:30', sentAt: '2026-11-22T08:00:03Z' } };
+		expect(dueBetween(source({ habits: [pill], sent, moments: { [day]: [['08:00', false], ['20:00', false]] } }), ...window('2026-11-22T08:30:00Z'))).toMatchObject([{ again: true, at: '08:00' }]);
+		expect(keys(source({ habits: [pill], sent, moments: { [day]: [['08:00', true], ['20:00', false]] } }), '2026-11-22T08:30:00Z')).toEqual([]);
+	});
+	it('with a reminder time of its own it comes once, for whatever is due then', () => {
+		const own = habit({ ...pill, reminder: { time: '07:30', text: '', minimum: true, snooze: false } });
+		const [d] = dueBetween(source({ habits: [own] }), ...window('2026-11-22T07:30:00Z'));
+		expect(d.at).toBeUndefined();
+		expect(d.msg.actions).toEqual([{ action: 'done', title: 'Done' }]);
 	});
 });

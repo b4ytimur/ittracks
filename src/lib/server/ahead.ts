@@ -4,6 +4,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { db } from './db';
 import { habit, occurrence, variant } from './db/schema';
 import { byName } from './db/order';
+import { timesPlanned } from './moments';
 import { getSettings } from './settings';
 import { history, loadToday, pausesOf } from './today';
 import { loadTodos } from './todos';
@@ -20,8 +21,8 @@ import { placedByPeriod } from '#lib/engine/unlogged.ts';
 export interface AheadRow {
 	habitId: string;
 	name: string;
-	/** When its cue says. */
-	time: string | null;
+	/** When its cue says; all of them for one done several times that day. */
+	times: string[];
 	/** The one due, for a habit with several Variants. */
 	variant: string | null;
 	/** For a group or a routine: what is due inside it, "Gym (Upper A)". */
@@ -74,6 +75,11 @@ export function loadAhead(accountId: string, today: ISODate, count: number, opts
 		variants.set(v.habitId, [...(variants.get(v.habitId) ?? []), v]);
 	const variantOf = (d: AheadDue) => ((of) => (of.length > 1 ? (of.find((v) => v.id === d.variantId)?.name ?? null) : null))(variants.get(d.id) ?? []);
 
+	const timesOf = (h: (typeof all)[number], d?: AheadDue): string[] => {
+		const own = cueClock(h.cue, ranges);
+		return timesPlanned(accountId, h.id, d?.variantId) ?? (own ? [own] : []);
+	};
+
 	const rowsOf = (due: AheadDue[]): { rows: AheadRow[]; count: number } => {
 		const on = new Map(due.map((d) => [d.id, d]));
 		// A group stands here while something inside it is due, whatever groups are between them.
@@ -87,12 +93,12 @@ export function loadAhead(accountId: string, today: ISODate, count: number, opts
 			const variant = d ? variantOf(d) : null;
 			const holds = nodes[i + 1]?.depth > depth;
 			if (!holds) count++;
-			if (!depth) rows.push({ id: h.id, habitId: h.id, name: h.name, time: cueClock(h.cue, ranges), variant, inside: [], afterId: h.cue?.afterHabitId ?? null });
+			if (!depth) rows.push({ id: h.id, habitId: h.id, name: h.name, times: timesOf(h, d), variant, inside: [], afterId: h.cue?.afterHabitId ?? null });
 			else if (!holds) rows.at(-1)!.inside.push(variant ? `${h.name} (${variant})` : h.name);
 		});
 		// In the order Today has them, by the clock of a day that may start late.
-		const inOrder = orderByCue(rows.map((r) => ({ ...r, time: r.time && String(dayOrder(r.time, dayStart)).padStart(4, '0'), said: r.time })));
-		return { rows: inOrder.map((r) => ({ habitId: r.habitId, name: r.name, time: r.said, variant: r.variant, inside: r.inside })), count };
+		const inOrder = orderByCue(rows.map((r) => ({ ...r, time: r.times.length ? String(dayOrder(r.times[0], dayStart)).padStart(4, '0') : null })));
+		return { rows: inOrder.map((r) => ({ habitId: r.habitId, name: r.name, times: r.times, variant: r.variant, inside: r.inside })), count };
 	};
 
 	const todos = opts.todos ? loadTodos(accountId, today).filter((t) => t.date && t.date > today && !t.someday && !t.doneOn) : [];
