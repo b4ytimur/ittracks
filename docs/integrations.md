@@ -147,7 +147,7 @@ What the assistant reads is sent to its provider, so pick the key's access with 
 **Settings → Data**:
 
 - **Everything (JSON)**: a full backup of habits, Tasks, every log, slip, note and setting. It imports here or on another ittracks server, keeping ids so links keep working.
-- **Tables (CSV)**: a zip of tidy tables (one row per logged value, per habit day, per habit and per field) with a README that explains every column. For Excel, Google Sheets, Python, R or an AI chat.
+- **Tables (CSV)**: a zip of tidy tables (one row per logged value and per part of a log's time, per habit day, per habit and per field) with a README that explains every column. For Excel, Google Sheets, Python, R or an AI chat.
 
 ### Restore
 

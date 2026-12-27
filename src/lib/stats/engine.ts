@@ -15,7 +15,7 @@ import { groupTable, readGroupings, type GroupTable } from '../groupings';
 import { effectiveUnit, STARTER, TIME_BASE, withShownUnits, type UnitTable } from '../units';
 import { parentPath, parsePath, withoutRounds } from '../engine/parts';
 import { meets } from '../engine/progress';
-import { partsOf as heldParts, partsSaid } from '../parts';
+import { partsOf as heldParts, partsSaid, splitOf } from '../parts';
 import { parentOn, type EarlierParent } from '../engine/tree';
 import { optionName, scoresOn, type ChoiceOption, type EarlierScores, type Scores } from '../options';
 import {
@@ -80,6 +80,8 @@ export interface DsMetric {
 	better?: 'more' | 'less' | null;
 	/** Choice fields: the options. Logs store an option's id. */
 	choices: ChoiceOption[] | null;
+	/** Choice fields: it can pick several, each with a share of the log's time (lib/parts.ts). */
+	several?: boolean;
 	/** Choice fields: a number per option id, for averages (J5). */
 	scores?: Scores | null;
 	/** Numbers an edit replaced, with the last day each applied. */
@@ -868,6 +870,55 @@ export function taskValue(perLog: string, l: Log, P: Prepared, ctx: Ctx): number
 	}
 }
 
+/**
+ * The Choice whose options share out a time field (lib/parts.ts): the one of its Task that picks several, or one that did
+ * when some of the logs were made. Null for a field that isn't the one time its Task logs.
+ */
+export function partsChoice(P: Prepared, m: DsMetric): DsMetric | null {
+	const mine = P.metricsByTask.get(m.taskId) ?? [];
+	if (m.type !== 'duration' || m.repeats || mine.filter((x) => x.type === 'duration' && !x.repeats).length !== 1) return null;
+	const choices = mine.filter((c) => c.type === 'choice' && !c.repeats);
+	return choices.find((c) => c.several) ?? choices.find((c) => (P.logsByTask.get(m.taskId) ?? []).some((l) => Object.keys(splitOf(l.single)[c.id] ?? {}).length > 0)) ?? null;
+}
+
+/**
+ * One log's time by the parts it went to, in the field's unit; what no part had is "Not split". A log whose Choice holds
+ * one option and no parts (from before it could pick several) gives that option all of it.
+ */
+export function timeByPart(c: DsMetric | null, row: Values, time: number): { value: number; series: SeriesTag }[] {
+	const held = c && (splitOf(row)[c.id] ?? (typeof row[c.id] === 'string' ? { [row[c.id] as string]: time } : {}));
+	const by = new Map<string, { value: number; series: SeriesTag }>();
+	let left = time;
+	for (const [id, n] of Object.entries(held ?? {})) {
+		const said = n > 0 ? optionSeries(c!, id) : null;
+		if (!said) continue;
+		by.set(said.key, { value: (by.get(said.key)?.value ?? 0) + n, series: said });
+		left -= n;
+	}
+	const rest = Math.round(left * 1000) / 1000;
+	return [...by.values(), ...(rest > 0 || !by.size ? [{ value: Math.max(0, rest), series: { key: 'none', label: 'Not split', w: 1, order: 1e9 } }] : [])];
+}
+
+/** The parts a time field's logs gave time to, as their options are named now, in the options' order. */
+export function partsUsed(P: Prepared, m: DsMetric): { id: string; name: string }[] {
+	const c = partsChoice(P, m);
+	if (!c) return [];
+	const used = new Map<string, SeriesTag>();
+	for (const l of P.logsByTask.get(m.taskId) ?? []) for (const row of singleRows(l)) for (const x of timeByPart(c, row, num(row[m.id]) ?? 0)) if (x.series.key !== 'none') used.set(x.series.key, x.series);
+	const idOf = (name: string) => ((c.choices ?? []).find((o) => !o.archived && o.name === name) ?? (c.choices ?? []).find((o) => o.name === name))!.id;
+	return [...used.values()].sort((a, b) => a.order - b.order).map((s) => ({ id: idOf(s.label), name: s.label }));
+}
+
+/** An option as a series: by its name now, so a renamed one keeps its past logs, and an archived one and a new one of the
+ *  same name count together, shown as the one offered now. */
+function optionSeries(m: DsMetric, id: string): SeriesTag | null {
+	const said = optionName(m.choices, id);
+	const name = said?.toLowerCase();
+	if (!said || !name) return null;
+	const at = (m.choices ?? []).findIndex((o) => !o.archived && o.name.toLowerCase() === name);
+	return { key: `o:${name}`, label: at >= 0 ? m.choices![at].name : said, w: 1, order: at >= 0 ? at : (m.choices ?? []).findIndex((o) => o.id === id) };
+}
+
 /** Every number a card reads in a range, one per log (or per set, slip or day). */
 export function pointsFor(card: StatCard, P: Prepared, ctx: Ctx, range: Range): Point[] {
 	const sc = scope(card, P, ctx);
@@ -915,6 +966,7 @@ export function pointsFor(card: StatCard, P: Prepared, ctx: Ctx, range: Range): 
 					for (let i = 0; i < left; i++) out.push({ date: o.date, value: 0, series, occId: o.id, habitId: habit.id, taskId: task.id, time: o.time });
 				}
 			}
+			const byPart = card.split === 'option' ? partsChoice(P, m) : null;
 			for (const l of P.logsByTask.get(m.taskId) ?? []) {
 				if (!inRange(l.occ.date) || !sc.logOk(l)) continue;
 				const base = { habit: l.habit, task: l.task, occ: l.occ, date: l.occ.date, time: l.occ.time };
@@ -949,19 +1001,13 @@ export function pointsFor(card: StatCard, P: Prepared, ctx: Ctx, range: Range): 
 						if (card.perLog === 'ticked') {
 							push(raw === true ? 1 : 0, series);
 						} else if (card.perLog === 'option') {
-							// Grouped by the option's name now: a renamed option keeps its past logs, and an
-							// archived option and a new one of the same name count together.
 							// A log of several parts counts for each option it holds, once.
 							const seen = new Set<string>();
 							for (const id of Object.keys(heldParts(row, m.id))) {
-								const name = optionName(m.choices, id)?.toLowerCase();
-								if (!name || seen.has(name)) continue;
-								seen.add(name);
-								// Shown as the option offered now, when one has that name.
-								const at = (m.choices ?? []).findIndex((o) => !o.archived && o.name.toLowerCase() === name);
-								const label = at >= 0 ? m.choices![at].name : optionName(m.choices, id)!;
-								if (card.split === 'option' || card.split === 'none')
-									push(1, [{ key: `o:${name}`, label, w: 1, order: at >= 0 ? at : (m.choices ?? []).findIndex((o) => o.id === id) }]);
+								const s = optionSeries(m, id);
+								if (!s || seen.has(s.key)) continue;
+								seen.add(s.key);
+								if (card.split === 'option' || card.split === 'none') push(1, [s]);
 							}
 							if (seen.size && card.split !== 'option' && card.split !== 'none') push(1, tagsFor(base));
 						} else if (card.perLog === 'score') {
@@ -971,7 +1017,9 @@ export function pointsFor(card: StatCard, P: Prepared, ctx: Ctx, range: Range): 
 							if (filled(raw)) push(1, series);
 						} else {
 							const v = m.type === 'checkbox' ? (raw === true ? 1 : raw === false ? 0 : null) : num(raw);
-							if (v !== null) push(m.type === 'checkbox' ? v : conv(v), series);
+							// Its time by the parts it went to (Anki, Vocabulary), and what no part had.
+							if (v !== null && card.split === 'option') for (const x of timeByPart(byPart, row, v)) push(conv(x.value), [x.series]);
+							else if (v !== null) push(m.type === 'checkbox' ? v : conv(v), series);
 						}
 					}
 				}

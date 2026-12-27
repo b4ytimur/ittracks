@@ -4,7 +4,7 @@ import { cardOf, correlation } from '#lib/server/core/analysis.ts';
 import { statsCompare, statsGroups, statsTrend } from '#lib/server/core/statistics.ts';
 import { ctxFor, getStats } from '#lib/server/stats.ts';
 import { habitTasks } from '#lib/stats/auto.ts';
-import { unitOf, type Prepared } from '#lib/stats/engine.ts';
+import { partsUsed, unitOf, type Prepared } from '#lib/stats/engine.ts';
 import { counts } from '#lib/engine/scoring.ts';
 import { changeWords, daysWords, insightMeasures, linkWords, trendBucket, trendWords, type Answer, type Ask, type InsightMeasure, type Unit } from '#lib/stats/insights.ts';
 import type { Actor } from '#lib/server/core/actor.ts';
@@ -17,7 +17,7 @@ export function measuresOf(P: Prepared): InsightMeasure[] {
 	return insightMeasures({
 		habits: P.ds.habits.map((h) => ({ id: h.id, name: h.name, direction: h.direction, archived: h.archived, counts: counts(h) })),
 		tasks: P.ds.tasks.map((t) => ({ id: t.id, name: t.name, archived: t.archived || (usedBefore.has(t.id) && !live.has(t.id)), logged: (P.logsByTask.get(t.id) ?? []).length })),
-		metrics: P.ds.metrics.map((m) => ({ id: m.id, taskId: m.taskId, name: m.name, type: m.type, repeats: m.repeats, scored: m.type === 'choice' && !!m.scores && Object.keys(m.scores).length > 0 }))
+		metrics: P.ds.metrics.map((m) => ({ id: m.id, taskId: m.taskId, name: m.name, type: m.type, repeats: m.repeats, scored: m.type === 'choice' && !!m.scores && Object.keys(m.scores).length > 0, parts: partsUsed(P, m) }))
 	});
 }
 

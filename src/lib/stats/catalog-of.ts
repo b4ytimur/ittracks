@@ -2,7 +2,7 @@
 // builder doesn't carry the engine.
 import type { Catalog } from './catalog';
 import { unitWord } from '../units';
-import { fits, groupsOf, unitOfMetric, unitsOf, type Prepared } from './engine';
+import { fits, groupsOf, partsChoice, unitOfMetric, unitsOf, type Prepared } from './engine';
 import type { CustomMeasure } from './model';
 import { seedMeasures } from './seed';
 
@@ -44,7 +44,8 @@ export function catalogOf(P: Prepared, extra: { areas: Catalog['areas']; identit
 			repeats: m.repeats,
 			targets: targeted.has(m.id),
 			dim: unitsOf(P).kindOf(unitOfMetric(m))?.id ?? `u:${unitWord(m.unit)}`,
-			scored: m.type === 'choice' && !!m.scores && Object.keys(m.scores).length > 0
+			scored: m.type === 'choice' && !!m.scores && Object.keys(m.scores).length > 0,
+			parts: partsChoice(P, m)?.name
 		})),
 		tags: [...new Set(P.ds.tasks.flatMap((t) => t.tags.map((x) => x.name)))].sort((a, b) => a.localeCompare(b)),
 		groupings: groupsOf(P).groupings.map(({ id, name, one }) => ({ id, name, one })),

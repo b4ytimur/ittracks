@@ -65,7 +65,7 @@ export const cardRules = defineRules<StatCard, StatCtx>({
 	split: [
 		check((f) => !SPLITS_FOR[src(f)].includes(f.split), "That split doesn't fit what this card reads"),
 		check((f, c) => f.split === 'set' && !c.repeats, 'Set number needs a field logged per set'),
-		check((f, c) => f.split === 'option' && !fieldTypes(c).includes('choice') && src(f) === 'field', 'Choice option needs a choice field'),
+		check((f, c) => f.split === 'option' && !fieldTypes(c).includes('choice') && !c.parts && src(f) === 'field', 'Choice option needs a choice field, or a time a Choice shares out in parts'),
 		check((f) => f.split === 'field' && f.what.metrics.length < 2, 'Split by field needs two or more fields'),
 		// R11
 		check((f, c) => f.split === 'level' && c.hidden.includes('levels'), 'Levels are switched off, so every log counts as Target', 'warn')
