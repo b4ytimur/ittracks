@@ -1,11 +1,13 @@
 // Today's logging controls as they draw: Log (or Done) on a habit that isn't due, today too, with its Variants behind
 // ⋯; a tracker's Log; a plain habit's note way; Resisted with its ⋯ (a slip, a craving earlier, the day's list); the
 // button a habit picks.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import { habitStats } from '#lib/engine/stats.ts';
 import { fromTemplate, viewState } from '#lib/views.ts';
 import Page from './+page.svelte';
+
+vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/'), data: {} } }));
 
 const item = (id: string, name: string, more: Record<string, unknown> = {}) => ({
 	habitId: id,
@@ -121,6 +123,20 @@ describe('Today: logging what has no log yet', () => {
 		const kept = html({ ...day, logged: ['o-h1'] });
 		expect(kept).not.toContain('Log Scales…');
 		expect(kept).not.toContain('Done as Rest');
+	});
+	it('fills in a past day’s number between − and +, once it counts too, and keeps the +1 for today and for a button picked', () => {
+		const p = { kind: 'amount', value: 0, target: 6, unit: 'glasses', name: 'Glasses', taskId: 't', metricId: 'm', type: 'count', step: null, less: false };
+		const water = (status: string, value: number, more: Record<string, unknown> = {}) => item('w', 'Water', { occurrence: { id: 'o-w', status, variantName: null, slotCount: 1, fieldCount: 1, level: null }, progress: { ...p, value }, ...more });
+		const past = (it: unknown, more: Record<string, unknown> = {}) => html({ today: '2026-11-25', past: true, build: [it], ...more });
+		const box = /<input type="text"[^>]*value="(\d*)"[^>]*aria-label="Water, glasses"/;
+		const missed = past(water('missed', 0));
+		expect(missed.match(box)?.[1]).toBe('');
+		expect(missed).toContain('aria-label="1 glass more, Water"');
+		expect(missed).not.toContain('+1 glass<');
+		expect(past(water('done', 4)).match(box)?.[1]).toBe('4');
+		// Full, looked at only, or logged another way: no number to fill in.
+		for (const b of [past(water('done', 6)), past(water('missed', 0), { window: 'far' }), past(water('missed', 0, { logButton: 'log' })), html({ build: [water('due', 0)] })]) expect(b).not.toMatch(box);
+		expect(html({ build: [water('due', 0)] })).toContain('+1 glass<');
 	});
 	it('opens a tracker’s log from Today, and offers a plain habit’s note in its ⋯', () => {
 		const b = html({ build: [item('h0', 'Read')], tracking: [item('t1', 'Mood', { occurrence: null })] });

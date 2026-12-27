@@ -84,19 +84,24 @@ export const ahead = (items: Queued[], q: Pick<Queued, 'url' | 'fields'>) =>
 	items.filter((x) => !x.refused && x.url.split('?')[0] === q.url.split('?')[0] && keyOf(x) !== keyOf(q)).map((x) => x.id);
 
 /**
- * What waits for each log, by its occurrence: finished (a Done, a Skip, a log's save that finishes it), or taps
- * toward its number (each +1 one more, a take-back one less). A +1 never finishes a log by itself: Today adds its
- * taps to the row's number, and the row is done only once they reach the target.
+ * What waits for each log, by its occurrence: finished (a Done, a Skip, a log's save that finishes it), its number put at
+ * a total (`set`, a past day filled in), or taps toward it (each +1 one more, a take-back one less; those made after a
+ * total go on from it). Neither finishes a log by itself: Today shows the number they come to, and the row is done only
+ * once it reaches the target.
  * A refused one waits for someone to look at it, so the row shows what the server has.
  */
-export function waitingOn(items: Queued[]): { finished: Set<string>; skipped: Set<string>; taps: Map<string, number> } {
+export function waitingOn(items: Queued[]): { finished: Set<string>; skipped: Set<string>; taps: Map<string, number>; set: Map<string, number> } {
 	const finished = new Set<string>();
 	const skipped = new Set<string>();
 	const taps = new Map<string, number>();
+	const set = new Map<string, number>();
 	for (const q of items) {
 		if (q.refused) continue;
 		const occ = field(q.fields, 'occurrence');
-		if (occ && adds(q.url)) taps.set(occ, (taps.get(occ) ?? 0) + (field(q.fields, 'by') === '-1' ? -1 : 1));
+		if (occ && q.url.endsWith('?/amount')) {
+			set.set(occ, Number(field(q.fields, 'value')));
+			taps.delete(occ);
+		} else if (occ && adds(q.url)) taps.set(occ, (taps.get(occ) ?? 0) + (field(q.fields, 'by') === '-1' ? -1 : 1));
 		else if (occ && !q.url.includes('undo')) {
 			finished.add(occ);
 			if (q.url.includes('skip')) skipped.add(occ);
@@ -106,7 +111,7 @@ export function waitingOn(items: Queued[]): { finished: Set<string>; skipped: Se
 			if (m && field(q.fields, 'payload')?.includes('"finish":true')) finished.add(m[1]);
 		}
 	}
-	return { finished, skipped, taps };
+	return { finished, skipped, taps, set };
 }
 
 /**
