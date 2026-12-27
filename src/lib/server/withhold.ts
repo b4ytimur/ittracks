@@ -24,7 +24,7 @@ import type { BreakItem, TodayItem, loadToday } from './today';
 export interface Plan {
 	/** The locked habits, and the Tasks only they use. */
 	ids: ReadonlySet<string>;
-	/** The Areas and identities only they have: their rows go, while a view or a card that is kept to one keeps its id, which says nothing. */
+	/** The Areas and identities only they have: their rows go, while a card that is kept to one keeps its id, which says nothing (views: shown-views.ts). */
 	rows: ReadonlySet<string>;
 	/** Field names only those Tasks have: a measure whose formula names one goes too. */
 	fields: ReadonlySet<string>;
@@ -53,7 +53,6 @@ export function planOf(locals: App.Locals): Plan | null {
 	const named = [
 		...db.select({ id: habit.id, name: habit.name }).from(habit).where(and(eq(habit.accountId, accountId), inArray(habit.id, habits))).all(),
 		...(tasks.length ? db.select({ id: task.id, name: task.name }).from(task).where(and(eq(task.accountId, accountId), inArray(task.id, tasks))).all() : []),
-		// A view that filters by one keeps its sentence, and is known by its scramble when it comes back (namedAgain).
 		...(identities.length ? db.select({ id: identity.id, name: identity.statement }).from(identity).where(and(eq(identity.accountId, accountId), inArray(identity.id, identities))).all() : [])
 	];
 	const names = named
@@ -62,7 +61,7 @@ export function planOf(locals: App.Locals): Plan | null {
 		// A short name is matched as written, so "Read" doesn't take every "read" in a sentence; a longer one in any case.
 		.map((n): [RegExp, string, string] => {
 			const name = n.name.trim();
-			return [new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, name.length > 4 ? 'giu' : 'gu'), name, privacy.quiet && !unseen.identities.has(n.id) ? SOMETHING : scrambleOf(n.id)];
+			return [new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, name.length > 4 ? 'giu' : 'gu'), name, privacy.quiet ? SOMETHING : scrambleOf(n.id)];
 		});
 	const plan: Plan = { ids: new Set([...habits, ...tasks]), rows: new Set([...unseen.areas, ...identities]), fields: unseen.fields, keep: new Set(), names };
 	PLANS.set(privacy, plan);
@@ -75,14 +74,6 @@ export function scrub(plan: Plan, text: string): string {
 	let out = text;
 	for (const [re, , scramble] of plan.names) out = out.replace(re, scramble);
 	return out;
-}
-
-/** What a page sent back, with an identity it only knew by its scramble named by its id again, as a view an assistant made keeps it. */
-export function namedAgain<T>(plan: Plan, sent: T): T {
-	const ids = new Map([...plan.rows].map((id) => [scrambleOf(id), id]));
-	const walk = (v: unknown): unknown =>
-		Array.isArray(v) ? v.map(walk) : isPlain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'identity' && typeof x === 'string' ? (ids.get(x) ?? x) : walk(x)])) : v;
-	return walk(sent) as T;
 }
 
 /** Whether a text or a file names a locked habit or Task, as a template kept from one does. */
@@ -105,13 +96,17 @@ export const seenNames = (locals: App.Locals, rows: { id: string; name: string }
 	return rows.filter((r) => !plan?.ids.has(r.id) && !plan?.rows.has(r.id)).map((r) => r.name.trim().toLowerCase());
 };
 
-/** A list of ids a page sent back whole, with the locked ones it never got put back in: each after what stood before it. */
+/** A list of ids a page sent back whole, with the locked ones it never got put back in. */
 export function keepWithheld(locals: App.Locals, was: readonly string[], sent: string[]): string[] {
 	const plan = planOf(locals);
-	if (!plan) return sent;
+	return plan ? putBackIn(was, sent, (id) => plan.ids.has(id)) : sent;
+}
+
+/** A list of ids with those it lacks and `lost` says put back in: each after what stood before it. */
+export function putBackIn(was: readonly string[], sent: readonly string[], lost: (id: string) => boolean): string[] {
 	const out = [...sent];
 	was.forEach((id, i) => {
-		if (!plan.ids.has(id) || out.includes(id)) return;
+		if (!lost(id) || out.includes(id)) return;
 		const before = was.slice(0, i).findLast((x) => out.includes(x));
 		out.splice(before === undefined ? 0 : out.indexOf(before) + 1, 0, id);
 	});

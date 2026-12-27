@@ -30,7 +30,7 @@
 	import Tour from '#lib/ui/Tour.svelte';
 	import { hintNow, type HintId } from '#lib/hints.ts';
 	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
-	import { askPasscode, askPasscodeFor, privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
+	import { askPasscode, askPasscodeFor, privateWays, readPrivacy, whenShown } from '#lib/private/client.svelte.ts';
 	import { LOCKED_NAME, spoken } from '#lib/private/scramble.ts';
 	import { dropClocksOf } from '#lib/log/clocks.svelte.ts';
 	import { ex, exFill, turnNow } from '#lib/turn.svelte.ts';
@@ -577,6 +577,11 @@
 	const phone = readPhone();
 	const view = $derived(phone.current ? onPhone(kept) : kept);
 	let sentenceBar = $state<ReturnType<typeof ViewSentence>>();
+	whenShown(() => {
+		if (sentenceBar) return sentenceBar.shownAgain(data.views);
+		views = data.views;
+		kept = initialState(views, 'today');
+	});
 	const featureOf: Partial<Record<LineKey, FeatureKey>> = {
 		levels: 'levels',
 		reframe: 'reframe',

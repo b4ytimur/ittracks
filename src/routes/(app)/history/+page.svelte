@@ -13,6 +13,7 @@
 	import { addDays } from '#lib/engine/dates.ts';
 	import { historyWords, sentence } from '#lib/view-words.ts';
 	import { fromTemplate } from '#lib/views.ts';
+	import { whenShown } from '#lib/private/client.svelte.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import type { HintId } from '#lib/hints.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
@@ -40,6 +41,11 @@
 	let views = $state(untrack(() => data.views));
 	let view = $state(untrack(() => data.initial));
 	let sentenceBar = $state<ReturnType<typeof ViewSentence>>();
+	whenShown(() => {
+		if (sentenceBar) return sentenceBar.shownAgain(data.views);
+		views = data.views;
+		view = data.initial;
+	});
 	/** Select days, the page's one second state. The Journal has none, so going there leaves it. */
 	let selecting = $state(false);
 	$effect.pre(() => {

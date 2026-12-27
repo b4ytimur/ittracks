@@ -57,7 +57,7 @@ export function dayHabits(accountId: string): { id: string; name: string }[] {
  * every day back to it: the block fetches what else it steps to), the first day, the habits, and the saved choice with
  * a habit that is gone put back to all.
  */
-export function daysData(accountId: string, today: string, saved: { show: Show; habit: string | null }, at: string = today, without?: ReadonlySet<string>) {
+export function daysData(accountId: string, today: string, saved: { show: Show; habit: string | null; withheld?: string }, at: string = today, without?: ReadonlySet<string>) {
 	const habits = dayHabits(accountId).filter((h) => !without?.has(h.id));
 	const habitId = habits.some((h) => h.id === saved.habit) ? saved.habit : null;
 	// The span `show` puts round `at` and the week under it (the 12 months' week): from the first of them to the last.
@@ -65,5 +65,5 @@ export function daysData(accountId: string, today: string, saved: { show: Show; 
 	const ends = [...(saved.show === 'year' ? [] : spanOf(saved.show, at, today)), weekStart(at), addDays(weekStart(at), 6)].sort(), year = yearStart(today);
 	const lo = ends[0], last = ends[ends.length - 1], hi = last < today ? last : today;
 	const counts = { ...dayCounts(accountId, year, today, habitId, without), ...(lo < year ? dayCounts(accountId, lo, hi, habitId, without) : {}) };
-	return { today, first: firstDay(accountId), habits, show: saved.show, habit: habitId, counts };
+	return { today, first: firstDay(accountId), habits, show: saved.show, habit: habitId, withheld: saved.withheld, counts };
 }

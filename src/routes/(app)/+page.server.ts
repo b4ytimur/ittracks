@@ -8,7 +8,7 @@ import { DAY_HEADER, sayDay } from '#lib/copy.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
 import { aheadHref } from '#lib/ahead/ahead.ts';
 import { addDays } from '#lib/engine/dates.ts';
-import { getPacks, getSettings, getViews, saveSettings } from '#lib/server/settings.ts';
+import { getPacks, getSettings, saveSettings } from '#lib/server/settings.ts';
 import { startHabit, unstart, unstartNamed } from '#lib/server/start.ts';
 import { takeFlash } from '#lib/server/flash.ts';
 import { listHabits } from '#lib/server/repo/habits.ts';
@@ -46,6 +46,7 @@ import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
 import { findOption, optionName } from '#lib/options.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { keptRows, lockable, lockActions, lockToday, unseenHabits } from '#lib/server/withhold.ts';
+import { shownViews } from '#lib/server/shown-views.ts';
 import { dropFocus, FOCUS_WHYS, keepFocus, readStretch, type FocusWhy } from '#lib/server/focus-time.ts';
 import { logRound } from '#lib/server/focus-log.ts';
 import { closeOldLevels, oldLevelsOf } from '#lib/server/old-levels.ts';
@@ -69,7 +70,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request, s
 	const tz = cookies.get('tz');
 	// Reminders run on the server, so it needs to know the user's time zone.
 	const settings = getSettings(accountId);
-	const views = getViews(accountId);
+	const views = shownViews(locals);
 	// Opening the app (home screen icon, bookmark, typed address) goes to the chosen start page.
 	// Links inside the app, like the Today tab, are same-origin and stay here.
 	if (views.startPage !== 'today' && request.headers.get('sec-fetch-site') === 'none' && !url.search)

@@ -1,6 +1,6 @@
 import { listHabits } from '#lib/server/repo/habits.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
-import { getSettings, getViews } from '#lib/server/settings.ts';
+import { getSettings } from '#lib/server/settings.ts';
 import { identitiesByHabit, listIdentities } from '#lib/server/repo/identities.ts';
 import { habitStats } from '#lib/engine/stats.ts';
 import { db } from '#lib/server/db/index.ts';
@@ -15,6 +15,7 @@ import { isTracker } from '#lib/engine/scoring.ts';
 import { lastValue } from '#lib/server/last-value.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { lockable, lockActions } from '#lib/server/withhold.ts';
+import { shownViews } from '#lib/server/shown-views.ts';
 
 export const load: PageServerLoad = lockable(({ locals, url, cookies }) => {
 	const accountId = locals.account!.id;
@@ -51,7 +52,7 @@ export const load: PageServerLoad = lockable(({ locals, url, cookies }) => {
 		.all())
 		variantsOf.set(v.habitId, [...(variantsOf.get(v.habitId) ?? []), { id: v.id, name: v.name }]);
 	// A view an assistant made names an identity by its id: the list filters and says it by its sentence.
-	const views = identityNames(getViews(accountId), listIdentities(accountId));
+	const views = identityNames(shownViews(locals), listIdentities(accountId));
 	// The old ?archived link still works: it turns the archived filter on.
 	const initial = initialState(views, 'habits');
 	if (url.searchParams.has('archived')) initial.archived = true;

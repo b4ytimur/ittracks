@@ -105,6 +105,16 @@ export const viewState = z.object({
 export type ViewState = z.infer<typeof viewState>;
 export const emptyState = (): ViewState => viewState.parse({});
 
+/**
+ * A view's state as a page holds it. `withheld`: what the view is kept to that the page isn't shown, since private habits
+ * are hidden, as a mark its changes and their Undo send back (server/shown-views.ts). It is never stored.
+ */
+export const pageState = viewState.extend({ withheld: str(4000).optional() });
+export type PageState = z.infer<typeof pageState>;
+
+/** A page's Default once private habits show: kept to what it was all along (`stored`), beside what was changed meanwhile. */
+export const wholeAgain = ({ withheld: _, ...s }: PageState, stored: ViewState): ViewState => ({ ...s, habit: s.habit ?? stored.habit, identity: s.identity ?? stored.identity, areas: stored.areas });
+
 export const savedView = z.object({
 	id: str(64),
 	name: str(40).min(1),
@@ -813,8 +823,8 @@ export function initialView(v: ViewSettings, page: Page): string {
 }
 
 /** The state a page opens with: a copy of its view's. */
-export function initialState(v: ViewSettings, page: Page): ViewState {
-	return viewState.parse(viewStateOf(v, page, initialView(v, page)) ?? {});
+export function initialState(v: ViewSettings, page: Page): PageState {
+	return pageState.parse(viewStateOf(v, page, initialView(v, page)) ?? {});
 }
 
 export const isHidden = (v: Pick<ViewSettings, 'hidden'>, f: FeatureKey) => v.hidden.includes(f);
