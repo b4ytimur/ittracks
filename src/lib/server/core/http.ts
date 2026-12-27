@@ -3,6 +3,7 @@
 import { json, type RequestEvent } from '@sveltejs/kit';
 import { ActionError, appActor, type Actor, type Source } from './actor';
 import { actorForKey } from './tokens';
+import { onceAsked } from '../ops';
 
 /** The key from `Authorization: Bearer itk_…` only: API calls never take a key in the address. */
 export function bearer(request: Request): string | null {
@@ -37,9 +38,28 @@ export function fail(e: unknown) {
 	return json({ ok: false, error: { code: 'server', message: 'Something went wrong on the server.' } }, { status: 500, headers: NO_STORE });
 }
 
+const ok = (result: unknown, more: object = {}) => json({ ok: true, result, ...more }, { headers: NO_STORE });
+
 export function answer(run: () => unknown) {
 	try {
-		return json({ ok: true, result: run() }, { headers: NO_STORE });
+		return ok(run());
+	} catch (e) {
+		return fail(e);
+	}
+}
+
+/** The id a program gives a request it may send again (the header many clients and tools set by themselves). */
+export function requestId(request: Request): string | null {
+	const id = request.headers.get('idempotency-key')?.trim();
+	if (id && id.length > 200) throw new ActionError('invalid', 'An Idempotency-Key has at most 200 characters.');
+	return id || null;
+}
+
+/** The answer to a request that changes something: one sent again under its id says `repeated`, with what it was answered then. */
+export function answerOnce(actor: Actor, request: Request, what: unknown, run: () => unknown) {
+	try {
+		const { result, repeated } = onceAsked(actor, requestId(request), what, run);
+		return ok(result, repeated ? { repeated } : {});
 	} catch (e) {
 		return fail(e);
 	}

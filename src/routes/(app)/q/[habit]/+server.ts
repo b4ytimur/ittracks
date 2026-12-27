@@ -5,9 +5,9 @@ import { json, text } from '@sveltejs/kit';
 import { ActionError, appActor, type Actor } from '#lib/server/core/actor.ts';
 import { findHabit } from '#lib/server/core/day.ts';
 import { actorForKey, keyFrom } from '#lib/server/core/tokens.ts';
-import { fail, unauthorized } from '#lib/server/core/http.ts';
+import { fail, requestId, unauthorized } from '#lib/server/core/http.ts';
 import { cameFromElsewhere } from '#lib/server/guard.ts';
-import { once, quickBody, quickLog, quickParams } from '#lib/server/core/quick.ts';
+import { once, quickBody, quickLog, quickOnce, quickParams } from '#lib/server/core/quick.ts';
 import type { RequestHandler } from './$types';
 import { maybeLocked, planOf, scrub, withhold } from '#lib/server/withhold.ts';
 
@@ -52,8 +52,9 @@ async function handle(event: Parameters<RequestHandler>[0], method: 'GET' | 'POS
 	try {
 		quickBody(body);
 		const p = quickParams((k) => body[k] ?? url.searchParams.get(k));
-		const run = () => quickLog(actor, params.habit, p);
-		const out = method === 'GET' ? once(`${actor.tokenId ?? actor.accountId}|${url.pathname}|${url.search}`, run) : run();
+		p.id ??= requestId(request);
+		const run = () => quickOnce(actor, params.habit, p, () => quickLog(actor, params.habit, p));
+		const out = method === 'GET' ? once(`${actor.tokenId ?? actor.accountId}|${url.pathname}|${url.search}|${p.id ?? ''}`, run) : run();
 		if ((body.reply ?? url.searchParams.get('reply')) === 'text') return text(key ? out.message : scrubbed(locals, out.message), { headers: { 'cache-control': 'no-store' } });
 		const answer = { ok: true, message: out.message, needsInput: out.needsInput, repeated: 'repeated' in out ? out.repeated : false, result: out.result };
 		return json(key ? answer : withhold(planOf(locals), answer), { headers: { 'cache-control': 'no-store' } });
