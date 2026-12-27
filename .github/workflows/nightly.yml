@@ -6,7 +6,8 @@ name: Nightly
 
 on:
   schedule:
-    - cron: '0 2 * * *'
+    # Not on the hour: GitHub is busiest then, and starts such runs late or drops them.
+    - cron: '23 2 * * *'
   workflow_dispatch:
 
 permissions:
