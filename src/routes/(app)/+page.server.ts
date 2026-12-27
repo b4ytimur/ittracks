@@ -6,6 +6,7 @@ import { craving, habit, occurrence, slip, slot, variant } from '#lib/server/db/
 import { emptyExtra, loadPrep, loadToday, recount, timeIn, userToday } from '#lib/server/today.ts';
 import { DAY_HEADER, sayDay } from '#lib/copy.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
+import { aheadHref } from '#lib/ahead/ahead.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { getPacks, getSettings, getViews, saveSettings } from '#lib/server/settings.ts';
 import { startHabit, unstart, unstartNamed } from '#lib/server/start.ts';
@@ -76,7 +77,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request, s
 	const now = userToday(accountId, tz);
 	// A past day is Today with a date (?day=): the same view, filters and logging, counting for that day.
 	const asked = url.searchParams.get('day');
-	if (asked !== null && (!isRealDate(asked) || asked >= now)) redirect(303, '/');
+	if (asked !== null && (!isRealDate(asked) || asked >= now)) redirect(303, (isRealDate(asked) && aheadHref(asked, now)) || '/');
 	const today = asked ?? now;
 	const past = today < now;
 	// The app opens here, so it may open on this device's copy while the day lasts.

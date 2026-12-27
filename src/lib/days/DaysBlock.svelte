@@ -205,13 +205,13 @@
 
 {#snippet day(d: string, inMonth = false)}
 	{@const m = markAt(d)}
-	{@const to = m === 'future' || m === 'before' ? null : href(d)}
+	{@const to = m === 'before' ? null : href(d)}
 	{@const says = d === chosen ? `${LONG.format(noon(d))}: ${wordsAt(d)}, the day you are on` : `${LONG.format(noon(d))}: ${wordsAt(d)}`}
 	{@const current = d === chosen ? 'page' : d === today ? 'date' : undefined}
 	{#if inMonth}
 		{#if to}<a class="days-tile" class:chosen={d === chosen} href={to} aria-label={says} aria-current={current} onclick={onused} onpointerenter={() => (hover = d)} onfocus={() => (hover = d)}><i data-day={m}></i></a>
 		{:else}<span class="days-tile" role="img" aria-label={says} aria-current={current} onpointerenter={() => (hover = d)}><i data-day={m}></i></span>{/if}
-	{:else if to}<a class="day-cell" class:chosen={d === chosen} href={to} aria-label={says} aria-current={current} onclick={onused}><span class="note">{WD.format(noon(d))}</span><i data-day={m}></i><span class="note num">{Number(d.slice(8))}</span></a>
+	{:else if to}<a class="day-cell" class:chosen={d === chosen} class:later={m === 'future'} href={to} aria-label={says} aria-current={current} onclick={onused}><span class="note">{WD.format(noon(d))}</span><i data-day={m}></i><span class="note num">{Number(d.slice(8))}</span></a>
 	{:else}<span class="day-cell" class:later={m === 'future' || m === 'before'} role="img" aria-label={says} aria-current={current}><span class="note">{WD.format(noon(d))}</span><i data-day={m}></i><span class="note num">{Number(d.slice(8))}</span></span>{/if}
 {/snippet}
 

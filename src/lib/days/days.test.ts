@@ -66,6 +66,8 @@ describe('the days block', () => {
 		expect(historyHref('2026-11-25', today, listed, 90, true, older)).toBe('#d-2026-11-25');
 		// Nothing logged today: the list has no today, so today goes to Today.
 		expect(historyHref(today, today, listed, 90, true, older)).toBe('/');
+		// A day to come is looked at in Look ahead.
+		expect(historyHref('2026-11-28', today, listed, 90, false, older)).toBe('/ahead?day=2026-11-28');
 		// Within the list's days but not drawn (filtered out, or nothing logged): its page.
 		expect(historyHref('2026-11-24', today, listed, 90, true, older)).toBe('/?day=2026-11-24');
 		// Older than the list goes: the list loaded back to it.

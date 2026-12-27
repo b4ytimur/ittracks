@@ -12,7 +12,7 @@ Below it are the [starter packs](packs.md), each opening the Gallery on its habi
 
 ### The days block
 
-The days block shows how your days went: on Today at the top of the side column (in a narrower window, press the date under the title; on a phone, **Another day** in the **⋯**), on a day's page, and in History's side column (on a phone, over the days). Each day is a mark: full when everything due was done, half when some of it was, a ring when none was, a small square for today while something is still due, and nothing on a day with nothing due. Press a day to go to it. **‹** and **›** step back and on, the title picks a week or a month, and **This week** (or **This month**) comes back.
+The days block shows how your days went: on Today at the top of the side column (in a narrower window, press the date under the title; on a phone, **Another day** in the **⋯**), on a day's page, and in History's side column (on a phone, over the days). Each day is a mark: full when everything due was done, half when some of it was, a ring when none was, a small square for today while something is still due, and nothing on a day with nothing due. Press a day to go to it; a day to come shows [what is due then](#look-ahead). **‹** and **›** step back and on, the title picks a week or a month, and **This week** (or **This month**) comes back.
 
 Its **⋯** chooses what it shows: **A week**, **Last seven days**, **A month** (a tile a day) or **Last 12 months** (a column a week), and whether it counts **All habits** or one. The choice is one for every page, and the line above the tabs says so, with **Undo**. History draws the last 12 months across the page, so there the block shows a week instead.
 
@@ -159,6 +159,14 @@ A value logged for a past day, here or through a [key](integrations.md) or [quic
 **Settings → Logging past days** sets how far back you can log: **Any time** (default), a month, a week, 3 days, **Yesterday only**, or **Off: only today can be logged**. Slips can always be added for a past day. **Ask about yesterday** shows a **Log yesterday** nudge on Today. **Hide** dismisses it until tomorrow.
 
 To skip a run of days at once (a sick week), see [Bulk editing](bulk-editing.md).
+
+## Look ahead
+
+**Look ahead**, in Today's **⋯**, shows what is due in the next two weeks, a card for each day: each habit with its time and the Variant that comes up, a group or a routine with what is due inside it, and the [to-dos](todos.md) for that day. What every day has alike stands once at the top, under **Every day**. A habit due so many times a week or a month has no days of its own, so it stands under **On days you choose**, with how often it is still to do.
+
+Press a day to see it alone, with everything due on it, and **‹** and **›** to the days beside it. A day to come in the [days block](#the-days-block) opens the same, up to two months ahead.
+
+It is only to look at: a day can be logged once it is here. The days are worked out as if each thing is done on its day, today's too. A rotation that waits stays where it is when a day is missed, so the days after it move. Pauses, phases and changes that apply from a later day are counted in; trackers, limits and what you break have no due days and aren't there, nor are private habits while they are hidden.
 
 ## Slips and cravings
 

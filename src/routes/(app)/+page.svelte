@@ -36,6 +36,7 @@
 	import { ex, exFill, turnNow } from '#lib/turn.svelte.ts';
 	import { pick } from '#lib/examples.ts';
 	import { EMPTY_TODAY_LINES } from '#lib/hints/start.ts';
+	import { aheadHref } from '#lib/ahead/ahead.ts';
 	import { answerRaise, type RaiseAnswer } from '#lib/log/raise.ts';
 	import RaiseAsk from '#lib/log/RaiseAsk.svelte';
 	import NoteBox from '#lib/NoteBox.svelte';
@@ -791,7 +792,7 @@
 	// other page).
 	const privacyOf = readPrivacy();
 	const todayMore = $derived.by(() => {
-		const own = [...(data.canBackfill ? [{ label: 'Log a past day', href: dayHref(addDays(data.now, -1)) }] : []), ...(!hidden('identities') ? [{ label: 'Identities', href: '/identities' }] : [])];
+		const own = [{ label: 'Look ahead', href: '/ahead' }, ...(data.canBackfill ? [{ label: 'Log a past day', href: dayHref(addDays(data.now, -1)) }] : []), ...(!hidden('identities') ? [{ label: 'Identities', href: '/identities' }] : [])];
 		const ways = privateWays(privacyOf?.());
 		return ways.length && own.length ? [...own, '-' as const, ...ways] : [...own, ...ways];
 	});
@@ -1400,6 +1401,7 @@
 	]);
 	const dayWays = $derived<(Way | '-')[]>([
 		{ label: strip ? 'Hide the days' : 'Another day', onselect: () => ((strip = !strip), window.scrollTo({ top: 0 })) },
+		{ label: 'Look ahead', href: '/ahead' },
 		{ label: 'Focus timer', onselect: () => openFocus() },
 		...privateWays(privacyOf?.())
 	]);
@@ -1472,7 +1474,7 @@
 {#snippet days()}
 	<!-- Today as the server counts a day (a skip is neither done nor due), with what was just pressed. -->
 	<!-- On a past day the counts are the server's: what is pressed here counts for the day shown, not today. -->
-	<DaysBlock {...data.block} chosen={data.past ? data.today : null} todayCount={data.past ? null : statusCount(dueLeaves.map((b) => statusOf(b.occurrence!)))} href={(d) => (d <= data.now && d !== data.today ? dayHref(d) : null)} onused={() => retire('days')} slotOpen={gripped && wide.current} />
+	<DaysBlock {...data.block} chosen={data.past ? data.today : null} todayCount={data.past ? null : statusCount(dueLeaves.map((b) => statusOf(b.occurrence!)))} href={(d) => (d > data.now ? aheadHref(d, data.now) : d !== data.today ? dayHref(d) : null)} onused={() => retire('days')} slotOpen={gripped && wide.current} />
 {/snippet}
 
 <!-- A past day is Today with a date: this band says which day what you log counts for, and the way on and back. -->

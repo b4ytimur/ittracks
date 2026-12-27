@@ -18,7 +18,7 @@ A tap anywhere else on the row opens its **sheet**: when and where, its streak, 
 What isn't for now is folded into one line each under the list, with its count: **To-dos**, **Breaking and limiting**, **Tracking**, **Prepare for tomorrow**, **Not due today**, **Paused**, **Started later** and **Done**. Press a line to open it; it stays as you leave it. A habit you finish keeps its place for a moment, then goes under **Done**.
 
 - **+** adds: a to-do, a habit, a Task, a log of a past day, or a note for today.
-- **⋯** changes how Today looks: **Group habits** in one list or **By Area**, and whether each row says its streak (or the number the view shows). Both are the phone's own, so a wider screen keeps what it has. Under them is the [view's sentence](views-and-edit-mode.md#filters-and-saved-views), here only what it shows and in which order; then **Another day**, which shows the days block, and the focus timer.
+- **⋯** changes how Today looks: **Group habits** in one list or **By Area**, and whether each row says its streak (or the number the view shows). Both are the phone's own, so a wider screen keeps what it has. Under them is the [view's sentence](views-and-edit-mode.md#filters-and-saved-views), here only what it shows and in which order; then **Another day**, which shows the days block, **[Look ahead](logging.md#look-ahead)**, the days to come, and the focus timer.
 - What a row says under it, a number of its own for one habit and the ⠿ grips are on a wider screen; what you set there holds here too, as does **My order**, which the Habits page sorts. When the view leaves habits out, a line under the date says what it shows.
 
 ## The log

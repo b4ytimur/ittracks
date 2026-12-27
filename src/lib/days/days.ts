@@ -1,5 +1,6 @@
 // The days block and History's year strip: which days a span holds, how each day looks, and what it says.
 import { addDays, daysBetween, weekStart, type ISODate } from '#lib/engine/dates.ts';
+import { aheadHref } from '#lib/ahead/ahead.ts';
 import type { DAYS_SHOWS } from '#lib/views.ts';
 
 export type Show = (typeof DAYS_SHOWS)[number];
@@ -92,9 +93,11 @@ export const statusCount = (statuses: string[]): Count => [statuses.filter((s) =
 
 /**
  * Where History sends a day: to it in the list when the list draws it, to the list loaded back that far when it is
- * older than the list goes and something was due, else today to Today and any other day to its page.
+ * older than the list goes and something was due, else today to Today and any other day to its page. A day to come is
+ * looked at in Look ahead, as far as that goes.
  */
-export function historyHref(d: ISODate, today: ISODate, listed: Set<string>, days: number, due: boolean, older: (days: number) => string): string {
+export function historyHref(d: ISODate, today: ISODate, listed: Set<string>, days: number, due: boolean, older: (days: number) => string): string | null {
+	if (d > today) return aheadHref(d, today);
 	if (listed.has(d)) return `#d-${d}`;
 	if (due && daysBetween(d, today) >= days) return `${older(daysBetween(d, today) + 1)}#d-${d}`;
 	return d === today ? '/' : `/?day=${d}`;
