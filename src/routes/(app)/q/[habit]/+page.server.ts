@@ -13,6 +13,7 @@ import { ActionError, appActor } from '#lib/server/core/actor.ts';
 import { buildDay, dayOf, findHabit, occurrenceFor } from '#lib/server/core/day.ts';
 import { withDayCopies } from '#lib/server/core/day-copies.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
+import { unshownOn } from '#lib/server/core/http.ts';
 import { doneOcc } from '#lib/server/core/log.ts';
 import { logsSomething, once, quickLog, quickOnce, quickParams } from '#lib/server/core/quick.ts';
 import { setFlash, type Flash } from '#lib/server/flash.ts';
@@ -38,7 +39,7 @@ function wouldLog(breaks: boolean, p: ReturnType<typeof quickParams>): string {
 
 export const load: PageServerLoad = lockable(({ locals, params, url, cookies, request }) => {
 	const accountId = locals.account!.id;
-	const actor = locals.actor ?? appActor(accountId, cookies.get('tz'));
+	const actor = locals.actor ?? { ...appActor(accountId, cookies.get('tz')), ...unshownOn(locals) };
 	const viaKey = actor.source === 'link';
 	/** Signed in, every answer is on Today; a link opened with a key alone answers here. */
 	const answer = (f: Flash): Answer => {

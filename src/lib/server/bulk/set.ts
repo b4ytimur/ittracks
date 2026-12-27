@@ -55,7 +55,7 @@ export const setFields: Run<'set'> = ({ actor, undo, report }, habits, input) =>
 	const areas = listAreas(actor.accountId);
 	// Values as stored: an Area named by the caller becomes its id, a part of the day its name as Settings spells it.
 	const stored = (k: string, v: unknown) =>
-		typeof v !== 'string' ? v : k === 'areaId' ? areaOf(actor.accountId, v) : k === 'cue.range' ? rangeOf(actor.accountId, v) : v;
+		typeof v !== 'string' ? v : k === 'areaId' ? areaOf(actor, v) : k === 'cue.range' ? rangeOf(actor.accountId, v) : v;
 	const values = Object.fromEntries(
 		Object.entries(input.set)
 			.filter(([, v]) => v !== undefined)

@@ -11,7 +11,7 @@ import { listAreas } from './repo/areas';
 import { candidates } from './today';
 import { matches, type FillRule } from '#lib/engine/fill.ts';
 import { templateFile, toTemplate, type InsideHabit, type ShareDetails, type TemplateFile } from '#lib/template.ts';
-import { scheduleDays, shareDetails, shareForm, shareStart, type ShareCtx, type ShareForm } from '#lib/share.ts';
+import { MAX_NUMBERS, scheduleDays, shareDetails, shareForm, shareStart, type ShareCtx, type ShareForm } from '#lib/share.ts';
 import { checkShare, shareRules } from '#lib/rules/share.ts';
 import { normalize } from '#lib/rules/core.ts';
 import { getGroups, getPacks } from './settings';
@@ -117,7 +117,7 @@ export function shareField(f: FormData): unknown {
  * checked on the server as on the page, and the file checked to import again.
  */
 export function sharedFile(accountId: string, habitId: string, raw: unknown, who: Pick<ShareOptions, 'seen' | 'seenTask'> = {}): { file: TemplateFile; form: ShareForm } | { status: 400 | 404 | 500; error: string } {
-	const sc = shareContext(accountId, habitId);
+	const sc = shareContext(accountId, habitId, who);
 	if (!sc) return { status: 404, error: 'Not found' };
 	const parsed = shareForm.safeParse(raw);
 	if (!parsed.success) return { status: 400, error: 'Could not read the share form.' };
@@ -130,18 +130,44 @@ export function sharedFile(accountId: string, habitId: string, raw: unknown, who
 	return { file, form };
 }
 
-/** What was sent, kept with the habit (downloaded or kept in the Gallery), so its next version starts from it. */
-export function keepShared(accountId: string, habitId: string, form: ShareForm) {
-	db.update(habitRow).set({ shared: form }).where(and(eq(habitRow.id, habitId), eq(habitRow.accountId, accountId))).run();
+/** What was sent, with what was kept before about Tasks its page left out (`who`): their fields in the questions, and whether they go along. */
+function withUnseen(accountId: string, habitId: string, form: ShareForm, who: Pick<ShareOptions, 'seen' | 'seenTask'>): ShareForm {
+	const all = shareContext(accountId, habitId);
+	const shown = shareContext(accountId, habitId, who);
+	const was = shareForm.safeParse(sharedBefore(accountId, habitId));
+	if (!all || !shown || !was.success) return form;
+	const lost = new Set(all.metrics.map((m) => m.id).filter((id) => !shown.metrics.some((m) => m.id === id)));
+	const numbers = form.numbers.map((n) => ({ ...n }));
+	for (const q of was.data.numbers) {
+		const metrics = q.metrics.filter((m) => lost.has(m));
+		if (!metrics.length) continue;
+		const same = numbers.find((n) => n.label === q.label);
+		if (same) same.metrics = [...same.metrics, ...metrics];
+		else if (numbers.length < MAX_NUMBERS) numbers.push({ ...q, metrics });
+	}
+	return {
+		...form,
+		numbers,
+		includePool: all.ctx.pool > 0 && !shown.ctx.pool ? was.data.includePool : form.includePool,
+		includeHowTo: all.ctx.howTo > 0 && !shown.ctx.howTo ? was.data.includeHowTo : form.includeHowTo
+	};
 }
+
+/** What was sent, kept with the habit (downloaded or kept in the Gallery), so its next version starts from it. `who`: what the page that sent it may show. */
+export function keepShared(accountId: string, habitId: string, form: ShareForm, who: Pick<ShareOptions, 'seen' | 'seenTask'> = {}) {
+	const shared = who.seen || who.seenTask ? withUnseen(accountId, habitId, form, who) : form;
+	db.update(habitRow).set({ shared }).where(and(eq(habitRow.id, habitId), eq(habitRow.accountId, accountId))).run();
+}
+
+const sharedBefore = (accountId: string, habitId: string): unknown =>
+	db.select({ shared: habitRow.shared }).from(habitRow).where(and(eq(habitRow.id, habitId), eq(habitRow.accountId, accountId))).get()?.shared;
 
 /**
  * What the Share page starts with: what was sent last, with the fields and Variants that are gone since taken out of
  * its questions; else the habit's own start (its name, Area, Tasks, How to notes and reminder, no questions).
  */
 export function shareStartFor(accountId: string, habitId: string, sc: { habit: { name: string; variants: { id: string }[] }; ctx: ShareCtx; metrics: { id: string }[] }): ShareForm {
-	const row = db.select({ shared: habitRow.shared }).from(habitRow).where(and(eq(habitRow.id, habitId), eq(habitRow.accountId, accountId))).get();
-	const was = shareForm.safeParse(row?.shared);
+	const was = shareForm.safeParse(sharedBefore(accountId, habitId));
 	if (!was.success) return shareStart(sc.habit.name, sc.ctx);
 	const fields = new Set(sc.metrics.map((m) => m.id));
 	const variants = new Set(sc.habit.variants.map((v) => v.id));
@@ -165,8 +191,8 @@ export interface ShareMetric {
 }
 
 /** What the Share page needs: the facts the form's rules read, the fields to ask about, and the pool. */
-export function shareContext(accountId: string, habitId: string) {
-	const tree = shareTree(accountId, habitId);
+export function shareContext(accountId: string, habitId: string, who: Pick<ShareOptions, 'seen' | 'seenTask'> = {}) {
+	const tree = shareTree(accountId, habitId, who.seen);
 	if (!tree) return null;
 	const { habit, inside } = tree;
 	const all = [habit, ...inside.map((c) => c.form)];
@@ -176,7 +202,7 @@ export function shareContext(accountId: string, habitId: string) {
 	for (const h of all)
 		for (const v of h.variants)
 			for (const s of v.slots) {
-				if (!s.taskId) continue;
+				if (!s.taskId || who.seenTask?.(s.taskId) === false) continue;
 				const t = getTaskForm(accountId, s.taskId);
 				if (!t) continue;
 				if (t.notes.trim()) withHowTo.add(s.taskId);
@@ -191,7 +217,7 @@ export function shareContext(accountId: string, habitId: string) {
 					metrics.push({ id: m.id, task: t.name, name: m.name, unit: m.unit || (m.type === 'duration' ? 'min' : ''), target });
 				}
 			}
-	const pool = [...new Set(all.flatMap((h) => poolTaskIds(accountId, h)))];
+	const pool = [...new Set(all.flatMap((h) => poolTaskIds(accountId, h)))].filter((id) => who.seenTask?.(id) !== false);
 	const poolTasks = pool.flatMap((id) => {
 		const t = getTaskForm(accountId, id);
 		return t ? [{ id, ...t }] : [];

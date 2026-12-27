@@ -149,14 +149,14 @@ function loadTask(id: string, kept: Set<string>) {
 }
 
 /** The Library, for the done lines' names, the plan editor and, in an open log, the swap picker: its Tags and last time too. */
-function libraryFor(accountId: string, occ: { id: string; date: string }, swaps: boolean) {
+function libraryFor(accountId: string, occ: { id: string; date: string }, swaps: boolean, without?: ReadonlySet<string>) {
 	const rows = db
 		.select({ id: task.id, name: task.name, archived: task.archived, rowOne: task.rowOne, rowMany: task.rowMany })
 		.from(task)
 		.where(and(eq(task.accountId, accountId), isNull(task.parentTaskId), isNull(task.deleteAfter)))
 		.orderBy(asc(task.name))
 		.all();
-	const { tags, last } = swaps ? swapLibrary(accountId, occ) : { tags: {}, last: {} };
+	const { tags, last } = swaps ? swapLibrary(accountId, occ, without) : { tags: {}, last: {} };
 	return rows.map((r) => ({ ...r, tags: tags[r.id] ?? [], last: last[r.id] ?? null }));
 }
 
@@ -204,6 +204,8 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 	// Its own note, the routine's day as a whole.
 	if (routine) return { routine, today, back, canLog: !past || windowFor(accountId, o.occ.date, today) === 'ok', note: o.occ.notes ?? '' };
 	const win = windowFor(accountId, o.occ.date, today);
+	// A Task here can be a private habit's too: what that one logged is not this log's last time while they are hidden.
+	const without = locals.privacy?.locked;
 	const v = o.occ.variantId
 		? db.select().from(variant).where(eq(variant.id, o.occ.variantId)).get()
 		: null;
@@ -256,8 +258,8 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 			fromLevel: p.fromLevel ?? null,
 			task: t,
 			saved: (placed.at.get(p.path) ?? []).map((e) => e.values).filter((v) => !(v._summary === true && Object.keys(v).length === 1)),
-			previous: lastEntries(p.taskId, o.occ.id, p.path),
-			lastPlan: lastPlan(p.taskId, o.occ)
+			previous: lastEntries(p.taskId, o.occ.id, p.path, { without }),
+			lastPlan: lastPlan(p.taskId, o.occ, without)
 		};
 	});
 	// An auto-filled Slot with no Task to match: shown, so it can be swapped. Only Slots of the
@@ -280,7 +282,7 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 			it.used = usedBefore(o.occ, it.slotId).filter((u) => u.taskId !== it.own && u.taskId !== it.task?.id);
 			for (const id of [...(it.task?.id === it.own ? [] : [it.own]), ...it.used.slice(0, 2).map((u) => u.taskId)]) {
 				const t = alts[id] || hasParts(id) ? null : taskOf(id);
-				if (t) alts[id] = { task: t, previous: lastEntries(id, o.occ.id, it.slotId) };
+				if (t) alts[id] = { task: t, previous: lastEntries(id, o.occ.id, it.slotId, { without }) };
 			}
 		}
 	// What this log holds that no place in it shows now (a part removed, a Slot swapped):
@@ -350,9 +352,10 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 			accountId,
 			[...items.flatMap((it) => (it.task ? [it.task.id] : [])), ...Object.keys(alts)],
 			o.occ.id,
-			o.occ.date
+			o.occ.date,
+			without
 		),
-		library: libraryFor(accountId, o.occ, o.occ.status !== 'done' && canLog)
+		library: libraryFor(accountId, o.occ, o.occ.status !== 'done' && canLog, without)
 	};
 });
 
@@ -577,7 +580,7 @@ export const actions: Actions = lockActions({
 		}
 		const fields = (id: string) => db.select().from(metric).where(and(eq(metric.taskId, id), eq(metric.archived, false))).orderBy(asc(metric.sortOrder)).all();
 		const to = fields(t.id);
-		const targets = aimFor(fields(s.taskId), s.targets ?? {}, to, today, lastEntries(t.id, o.occ.id, s.id));
+		const targets = aimFor(fields(s.taskId), s.targets ?? {}, to, today, lastEntries(t.id, o.occ.id, s.id, { without: locals.privacy?.locked }));
 		return { targets, aim: aimText(s.sets, to, targets) };
 	},
 

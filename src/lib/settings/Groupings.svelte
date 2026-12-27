@@ -22,12 +22,15 @@
 	let {
 		groupings,
 		tags,
+		unseen = [],
 		problem = $bindable(''),
 		onsave
 	}: {
 		groupings: Grouping[];
 		/** Every tag, the grouping it is in (null: the first), and the level each Task has it at. */
 		tags: { id: string; name: string; grouping: string | null; levels: number[] }[];
+		/** The tags only hidden private habits have: where they are and at which levels, with nothing that says which. */
+		unseen?: { grouping: string | null; levels: number[] }[];
 		problem?: string;
 		onsave: (groupings: Grouping[], said: string) => void;
 	} = $props();
@@ -46,10 +49,13 @@
 	});
 	let open = $state<Record<string, boolean>>({});
 
-	const membersOf = (g: Grouping) => tags.filter((t) => (groupings.some((x) => x.id === t.grouping) ? t.grouping : groupings[0].id) === g.id);
+	const isIn = (g: Grouping) => (t: { grouping: string | null }) => (groupings.some((x) => x.id === t.grouping) ? t.grouping : groupings[0].id) === g.id;
+	const membersOf = (g: Grouping) => tags.filter(isIn(g));
+	/** What keeps a grouping or a level: its members, and the tags this page isn't shown. */
+	const holdersOf = (g: Grouping) => [...membersOf(g), ...unseen.filter(isIn(g))];
 	const tasks = (n: number) => `${n} ${n === 1 ? 'Task' : 'Tasks'}`;
-	const inUse = (g: Grouping, l: GroupingLevel) => membersOf(g).reduce((n, t) => n + t.levels.filter((x) => x === l.id).length, 0);
-	const used = (g: Grouping) => membersOf(g).reduce((n, t) => n + t.levels.length, 0);
+	const inUse = (g: Grouping, l: GroupingLevel) => holdersOf(g).reduce((n, t) => n + t.levels.filter((x) => x === l.id).length, 0);
+	const used = (g: Grouping) => holdersOf(g).reduce((n, t) => n + t.levels.length, 0);
 	const shown = (g: Grouping) => g.levels.filter((l) => !l.off);
 	const words = (g: Grouping) => {
 		const n = membersOf(g).length;

@@ -113,7 +113,7 @@ export const pageState = viewState.extend({ withheld: str(4000).optional() });
 export type PageState = z.infer<typeof pageState>;
 
 /** A page's Default once private habits show: kept to what it was all along (`stored`), beside what was changed meanwhile. */
-export const wholeAgain = ({ withheld: _, ...s }: PageState, stored: ViewState): ViewState => ({ ...s, habit: s.habit ?? stored.habit, identity: s.identity ?? stored.identity, areas: stored.areas });
+export const wholeAgain = ({ withheld: _, ...s }: PageState, stored: ViewState): ViewState => ({ ...s, habit: s.habit ?? stored.habit, identity: s.identity ?? stored.identity, collection: s.collection ?? stored.collection, areas: stored.areas, tags: stored.tags });
 
 export const savedView = z.object({
 	id: str(64),

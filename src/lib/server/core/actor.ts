@@ -29,6 +29,8 @@ export interface Actor {
 	hidden?: ReadonlySet<string>;
 	/** What is kept from it isn't mentioned either. */
 	quiet?: boolean;
+	/** Habits hidden on the screen a tap came from: their own row logs them, but what they logged isn't copied into another habit's log. */
+	unshown?: ReadonlySet<string>;
 	/** The browser's time zone, when known (the app sends it as a cookie). */
 	tz?: string;
 	/** The bulk change this is part of: every event written meanwhile carries it, so Undo finds them. */

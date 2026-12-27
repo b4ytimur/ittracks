@@ -5,6 +5,7 @@
 import { error } from '@sveltejs/kit';
 import { DEFAULT_VIEW, PAGES, initialView, viewStateOf, type Own, type Page, type SavedView, type ViewSettings, type ViewState } from '#lib/views.ts';
 import { appActor } from './core/actor';
+import { listTags } from './repo/tags';
 import { toldWhole, untoldTo, type Untold } from './core/views-seen';
 import { getViews } from './settings';
 import { keepWithheld, planOf, putBackIn } from './withhold';
@@ -13,14 +14,20 @@ type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => !!x && typeof x === 'object' && !Array.isArray(x);
 
 /** What a view is kept to, or the days block (one habit). */
-type KeptTo = { habit: string | null; identity?: string | null; areas?: string[] };
-const PARTS = ['habit', 'identity', 'areas'] as const;
+type KeptTo = { habit: string | null; identity?: string | null; areas?: string[]; tags?: string[]; collection?: string | null };
+const PARTS = ['habit', 'identity', 'areas', 'tags', 'collection'] as const;
 
-/** What isn't told as one string: a letter and an id each, so nothing that looks for ids or names in the data finds one. */
-const markOf = (u: Untold) => [u.habit && `h${u.habit}`, u.identity && `i${u.identity}`, ...(u.areas ?? []).map((a) => `a${a}`)].filter(Boolean).join(' ');
-function readMark(mark: unknown): Untold {
+const low = (s: string) => s.trim().toLowerCase();
+
+/** What isn't told as one string: a letter and an id each, so nothing that looks for ids or names in the data finds one. A tag is known by its name, so its id stands for it. */
+function markOf(accountId: string, u: Untold) {
+	const tags = u.tags ? listTags(accountId).filter((t) => u.tags!.some((name) => low(name) === low(t.name))) : [];
+	return [u.habit && `h${u.habit}`, u.identity && `i${u.identity}`, u.collection && `c${u.collection}`, ...(u.areas ?? []).map((a) => `a${a}`), ...tags.map((t) => `t${t.id}`)].filter(Boolean).join(' ');
+}
+function readMark(accountId: string, mark: unknown): Untold {
 	const ids = (k: string) => (typeof mark === 'string' ? mark.split(' ') : []).filter((x) => x[0] === k).map((x) => x.slice(1));
-	return { habit: ids('h')[0], identity: ids('i')[0], areas: ids('a') };
+	const tags = ids('t');
+	return { habit: ids('h')[0], identity: ids('i')[0], collection: ids('c')[0], areas: ids('a'), tags: tags.length ? listTags(accountId).filter((t) => tags.includes(t.id)).map((t) => t.name) : [] };
 }
 
 /** Kept to nothing the page isn't told of. */
@@ -28,17 +35,22 @@ const without = <T extends KeptTo>(s: T, u: Untold): T => ({
 	...s,
 	...(u.habit ? { habit: null } : {}),
 	...(u.identity !== undefined ? { identity: null } : {}),
-	...(u.areas ? { areas: s.areas?.filter((a) => !u.areas!.includes(a)) } : {})
+	...(u.collection ? { collection: null } : {}),
+	...(u.areas ? { areas: s.areas?.filter((a) => !u.areas!.includes(a)) } : {}),
+	...(u.tags ? { tags: s.tags?.filter((t) => !u.tags!.includes(t)) } : {})
 });
+const more = (had: unknown, back: string[]) => [...new Set([...(Array.isArray(had) ? had : []), ...back])];
 /** Kept to it again, where the page didn't choose something else meanwhile. */
 const withIt = (s: Obj, u: Untold): Obj => ({
 	...s,
 	...(u.habit && !s.habit ? { habit: u.habit } : {}),
 	...(u.identity && !s.identity ? { identity: u.identity } : {}),
-	...(u.areas?.length ? { areas: [...new Set([...(Array.isArray(s.areas) ? s.areas : []), ...u.areas])] } : {})
+	...(u.collection && !s.collection ? { collection: u.collection } : {}),
+	...(u.areas?.length ? { areas: more(s.areas, u.areas) } : {}),
+	...(u.tags?.length ? { tags: more(s.tags, u.tags) } : {})
 });
 /** A state a page sent, made whole by its mark. */
-const whole = ({ withheld, ...s }: Obj): Obj => withIt(s, readMark(withheld));
+const whole = (accountId: string, { withheld, ...s }: Obj): Obj => withIt(s, readMark(accountId, withheld));
 
 /** What the page isn't told of a view, or null while nothing is hidden from it. */
 const untoldHere = (locals: App.Locals) => (planOf(locals) ? untoldTo({ ...appActor(locals.account!.id), hidden: locals.privacy!.locked }) : null);
@@ -52,7 +64,7 @@ export function shownViews(locals: App.Locals, v: ViewSettings = getViews(locals
 	if (!untold) return v;
 	const shown = <T extends KeptTo>(s: T): T => {
 		const u = untold(s);
-		return toldWhole(u) ? s : { ...without(s, u), withheld: markOf(u) };
+		return toldWhole(u) ? s : { ...without(s, u), withheld: markOf(locals.account!.id, u) };
 	};
 	const each = (r: Record<string, ViewState>) => Object.fromEntries(Object.entries(r).map(([p, s]) => [p, shown(s)]));
 	const hidden = hiddenViews(v, untold);
@@ -88,7 +100,7 @@ export function keptViews(locals: App.Locals, b: unknown): unknown {
 	/** By its mark, and while they are hidden by what is stored too: a page that starts afresh (Reset view) sends no mark. */
 	const state = (s: Obj, was: KeptTo | undefined): Obj => {
 		const u = was && untold ? untold(was) : {};
-		return withIt(whole(s), u.identity === null ? { ...u, identity: was!.identity } : u);
+		return withIt(whole(locals.account!.id, s), u.identity === null ? { ...u, identity: was!.identity } : u);
 	};
 
 	if (b.op === 'update' && isObj(b.state) && (PAGES as readonly unknown[]).includes(b.page)) {
@@ -129,7 +141,7 @@ const numbersToo = (now: ViewSettings, sent: Obj, ids: ReadonlySet<string>) => (
  */
 function viewsWhole(locals: App.Locals, now: ViewSettings, { withheld: _, ...v }: Obj, hidden: string[]): Obj {
 	const mine = locals.privacy?.all ?? new Set<string>();
-	const each = (r: unknown) => (isObj(r) ? Object.fromEntries(Object.entries(r).map(([p, s]) => [p, isObj(s) ? whole(s) : s])) : r);
+	const each = (r: unknown) => (isObj(r) ? Object.fromEntries(Object.entries(r).map(([p, s]) => [p, isObj(s) ? whole(locals.account!.id, s) : s])) : r);
 	const defaults = each(v.defaults);
 	const saved = (Array.isArray(v.saved) ? v.saved : []) as SavedView[];
 	const byId = new Map([...saved, ...now.saved].map((s) => [s.id, s]));
@@ -149,7 +161,7 @@ function viewsWhole(locals: App.Locals, now: ViewSettings, { withheld: _, ...v }
 						...t,
 						...(Array.isArray(t.order) ? { order: putBackIn(now.today.order, t.order, (id) => mine.has(id)) } : {}),
 						...(isObj(t.headlineFor) ? { headlineFor: numbersToo(now, t.headlineFor, mine) } : {}),
-						...(isObj(t.days) ? { days: whole(t.days) } : {})
+						...(isObj(t.days) ? { days: whole(locals.account!.id, t.days) } : {})
 					}
 				}
 			: {})

@@ -498,7 +498,7 @@
 	{:else if id === 'measures'}
 		<Measures measures={data.stats.measures} fields={data.stats.fields} suggestions={data.stats.suggestions} />
 	{:else if id === 'groupings'}
-		<Groupings groupings={s.groupings} tags={data.tags} bind:problem={() => problem.groupings ?? '', (v) => (problem.groupings = v)} onsave={(groupings, said) => save('groupings', { groupings }, said)} />
+		<Groupings groupings={s.groupings} tags={data.tags} unseen={data.tagsUnseen} bind:problem={() => problem.groupings ?? '', (v) => (problem.groupings = v)} onsave={(groupings, said) => save('groupings', { groupings }, said)} />
 	{:else if id === 'types'}
 		<TaskTypes types={s.taskTypes} plain={data.plainTypes} bind:problem={() => problem.types ?? '', (v) => (problem.types = v)} onsave={(taskTypes, said) => save('types', { taskTypes }, said)} />
 	{:else if id === 'packs'}

@@ -7,7 +7,7 @@ import { habit, occurrence, tag, task, taskTag } from '../db/schema';
 import { listAreas } from '../repo/areas';
 import { ActionError, type Actor } from '../core/actor';
 import { findHabit, visibleHabits, type HabitRow } from '../core/day';
-import { hiddenTasks } from '../core/private';
+import { hiddenTasks, unseenBy } from '../core/private';
 import { isRealDate } from '#lib/engine/backfill.ts';
 import type { BulkInput, TargetKind } from '#lib/bulk/catalog.ts';
 
@@ -22,9 +22,10 @@ export type Selected = { kind: 'habit'; rows: HabitRow[] } | { kind: 'task'; row
 
 type Selection = Pick<BulkInput, 'ids' | 'filter'>;
 
-/** An Area by id or name (any case). */
-export function areaOf(accountId: string, ref: string): string {
-	const areas = listAreas(accountId);
+/** An Area by id or name (any case), of those the actor is told of. */
+export function areaOf(actor: Actor, ref: string): string {
+	const u = unseenBy(actor);
+	const areas = listAreas(actor.accountId).filter((a) => !u.areas.has(a.id));
 	const a = areas.find((x) => x.id === ref) ?? areas.find((x) => x.name.trim().toLowerCase() === ref.trim().toLowerCase());
 	if (!a) throw new ActionError('invalid', `No Area called “${ref}”. Pick one of: ${areas.map((x) => x.name).join(', ')}.`);
 	return a.id;
@@ -75,7 +76,7 @@ function habits(actor: Actor, sel: Selection): HabitRow[] {
 		return sel.ids.map((ref) => findHabit(actor, ref)).filter((h) => !seen.has(h.id) && !!seen.add(h.id));
 	}
 	const f = sel.filter!;
-	const area = f.area ? areaOf(actor.accountId, f.area) : null;
+	const area = f.area ? areaOf(actor, f.area) : null;
 	return visibleHabits(actor, { archived: f.archived }).filter((h) => (!area || h.areaId === area) && (!f.direction || h.direction === f.direction));
 }
 
@@ -106,7 +107,7 @@ function tasks(actor: Actor, sel: Selection): TaskRow[] {
 		return [...out.values()];
 	}
 	const f = sel.filter!;
-	const area = f.area ? areaOf(actor.accountId, f.area) : null;
+	const area = f.area ? areaOf(actor, f.area) : null;
 	const tagged = f.tag
 		? new Set(
 				db

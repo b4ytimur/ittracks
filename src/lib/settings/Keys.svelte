@@ -83,7 +83,7 @@
 				<div class="act-row">
 					<div>
 						<strong>{k.name}</strong>
-						<p class="meta muted"><code>{k.hint}…</code> · {k.scopes.map((s) => scopeNames[s]).join(', ')} · {k.habitIds ? `only ${k.habitIds.map(habitName).join(', ')}` : 'every habit'}</p>
+						<p class="meta muted"><code>{k.hint}…</code> · {k.scopes.map((s) => scopeNames[s]).join(', ')} · {!k.habitIds ? 'every habit' : k.habitIds.length ? `only ${k.habitIds.map(habitName).join(', ')}` : 'only private habits'}</p>
 						<p class="meta muted">Made {when(k.createdAt)}, last used {when(k.lastUsedAt)}</p>
 					</div>
 					<div class="ask-slot"><Ask label="Revoke" text="Revoke “{k.name}”? Anything that uses it stops working, and it can't be brought back." act="Revoke {k.name}" onact={() => revoke(k)} /></div>

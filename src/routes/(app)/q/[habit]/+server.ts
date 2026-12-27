@@ -5,7 +5,7 @@ import { json, text } from '@sveltejs/kit';
 import { ActionError, appActor, type Actor } from '#lib/server/core/actor.ts';
 import { findHabit } from '#lib/server/core/day.ts';
 import { actorForKey, keyFrom } from '#lib/server/core/tokens.ts';
-import { fail, requestId, unauthorized } from '#lib/server/core/http.ts';
+import { fail, requestId, unauthorized, unshownOn } from '#lib/server/core/http.ts';
 import { cameFromElsewhere } from '#lib/server/guard.ts';
 import { once, quickBody, quickLog, quickOnce, quickParams } from '#lib/server/core/quick.ts';
 import type { RequestHandler } from './$types';
@@ -28,7 +28,7 @@ const found = (actor: Actor, ref: string) => {
 async function handle(event: Parameters<RequestHandler>[0], method: 'GET' | 'POST') {
 	const { request, url, params, locals, cookies } = event;
 	const key = keyFrom(request, url);
-	const actor = key ? actorForKey(key, 'link') : locals.account ? appActor(locals.account.id, cookies.get('tz')) : null;
+	const actor = key ? actorForKey(key, 'link') : locals.account ? { ...appActor(locals.account.id, cookies.get('tz')), ...unshownOn(locals) } : null;
 	if (!actor) return unauthorized(!!key);
 	// A page of another site can have a signed-in browser ask for this address without anyone opening it. The page of this
 	// link asks the person first (+page.server.ts); here there is nobody to ask.
