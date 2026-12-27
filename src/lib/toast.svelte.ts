@@ -115,6 +115,11 @@ export const showError = (text: string, retry?: Entry['retry']) => post({ text, 
 /** Hushed as privateNow has it: an entry from while other habits were private too, and none left while they are hidden. */
 const hushed = (entries: Posted[]) =>
 	entries.map((e) => (e.hush || e.under === privateNow.set ? e : { ...e, hush: true })).filter((e) => !e.hush || privateNow.shown);
+/** What a page said as it opened, before the layout could say which habits are private (its effects run after the page's):
+ * it was drawn with what is private now, so it goes with that. */
+export function claimBand() {
+	if (band.entries.some((e) => e.under === undefined)) set(band.entries.map((e) => (e.under === undefined ? { ...e, under: privateNow.set, ...(privateNow.shown ? { hush: true } : {}) } : e)));
+}
 /** Private habits hid again, or others are private now: what the band said that may name one goes, or goes once they hide. */
 export function hushBand() {
 	const next = hushed(band.entries);

@@ -154,6 +154,18 @@ describe('the band names no habit that is private now', () => {
 		expect(said()).toEqual(['Logged Gym.']);
 		expect(kept('acct-private-2')).toEqual(['Logged Gym.']);
 	});
+	it('what a page says as it opens stays, though the layout says only after it which habits are private', async () => {
+		vi.resetModules();
+		const toast = await import('#lib/toast.svelte.ts');
+		const { bandFollows } = await import('#lib/private/client.svelte.ts');
+		toast.showToast('Snacks: craving resisted', undo());
+		bandFollows({ shown: false, set: 'water' });
+		toast.keepBand('acct-private-3');
+		expect(toast.band.entries.map((e) => e.text)).toEqual(['Snacks: craving resisted']);
+		// Others are private now, and it may name one of them.
+		bandFollows({ shown: false, set: 'water,snacks' });
+		expect(toast.band.entries).toEqual([]);
+	});
 });
 
 describe('Hide keeps the band hidden until the next change', () => {

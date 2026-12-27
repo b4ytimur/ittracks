@@ -61,6 +61,7 @@ export const settingsRules = defineRules<Settings, SettingsCtx>({
 	/** View settings have their own registry: rules/views.ts. */
 	views: independent,
 	pinned: independent,
+	iconTaps: independent,
 	taskTypes: independent,
 	packs: independent,
 	hints: independent,

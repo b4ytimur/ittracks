@@ -23,7 +23,7 @@ import { usedRanges } from '#lib/server/repo/ranges.ts';
 import { addTag, moveTag, removeTag, renameTag } from '#lib/server/repo/tags.ts';
 import { addPause, changePause, pausesOf, removePause } from '#lib/server/pauses.ts';
 import { listVacations } from '#lib/server/repo/vacations.ts';
-import { getGroupings, getKinds, getNewLines, getPacks, getSettings, getViews, setPins, waitingPins } from '#lib/server/settings.ts';
+import { getGroupings, getKinds, getNewLines, getPacks, getSettings, getViews, iconTap, setPins, waitingPins } from '#lib/server/settings.ts';
 import { getStats, seedFields } from '#lib/server/stats.ts';
 import { suggestions } from '#lib/stats/seed.ts';
 import { userToday } from '#lib/server/today.ts';
@@ -123,7 +123,7 @@ export const load: PageServerLoad = lockable(async ({ locals, cookies, url }) =>
 	const views = getViews(accountId);
 	const s = getStats(accountId);
 	const { seen } = seenOf(locals);
-	const habits = listHabits(accountId).map((h) => ({ id: h.id, name: h.name, direction: h.direction, range: h.cue?.range ?? null, quick: quickLogs(h), private: h.private }));
+	const habits = listHabits(accountId).map((h) => ({ id: h.id, name: h.name, direction: h.direction, range: h.cue?.range ?? null, quick: quickLogs(h), private: h.private, ...(h.direction === 'break' ? { iconTap: iconTap(all, h.id) } : {}) }));
 	return {
 		username: locals.account!.username,
 		today: userToday(accountId, cookies.get('tz')),

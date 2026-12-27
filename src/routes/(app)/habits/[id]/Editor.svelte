@@ -118,6 +118,8 @@
 	let mode = $state(untrack(() => data.mode));
 	let step = $state(0);
 	let pinned = $state(untrack(() => data.pinned));
+	/** What a tap on a habit to break logs in the app icon's menu. */
+	let iconTap = $state(untrack(() => data.iconTap));
 	let tasks = $state(untrack(() => [...data.tasks]));
 	let metricsByTask = $state(untrack(() => ({ ...data.metrics })));
 	/** Tasks that log something per set; a Yes or no Task has no sets to aim for. */
@@ -1405,6 +1407,15 @@
 		if (!a || a.status >= 400) {
 			pinned = !v;
 			showError(v ? `${h.name} isn’t in the app icon’s menu: that wasn’t saved. Try again.` : `${h.name} is still in the app icon’s menu: that wasn’t saved. Try again.`);
+		}
+	}
+	async function tapLogs(v: typeof iconTap) {
+		const was = iconTap;
+		iconTap = v;
+		const a = await send('pinned', { set: {}, was: {}, iconTap: v });
+		if (!a || a.status >= 400) {
+			iconTap = was;
+			showError(`A tap on ${h.name} logs what it did: that wasn’t saved. Try again.`);
 		}
 	}
 	/** Archive or unarchive here, at once, with Undo in the band. The page stays, saying it is archived. */
@@ -2708,7 +2719,16 @@
 {/snippet}
 <!-- Ways to log it from outside the app. -->
 {#snippet linkPart()}
-	<label class="check pin"><input type="checkbox" class="pick" checked={pinned} onchange={(e) => setPinned(e.currentTarget.checked)} /> In the app icon's menu (long-press the icon{build ? '' : '; a tap logs a slip'})</label>
+	<label class="check pin"><input type="checkbox" class="pick" checked={pinned} onchange={(e) => setPinned(e.currentTarget.checked)} /> In the app icon's menu (long-press the icon)</label>
+	{#if !build && pinned}
+		<div class="field">
+			<span class="label" id="tap-l">A tap there logs</span>
+			<div class="chips" role="group" aria-labelledby="tap-l">
+				<button type="button" class="toggle" aria-pressed={iconTap === 'slip'} onclick={() => tapLogs('slip')}>A slip</button>
+				<button type="button" class="toggle" aria-pressed={iconTap === 'resisted'} onclick={() => tapLogs('resisted')}>A resisted craving</button>
+			</div>
+		</div>
+	{/if}
 	<p class="meta">
 		Quick link for bookmarks or a QR code: <a href="/q/{data.id}">/q/{data.id.slice(0, 8)}…</a>.
 		{#if build}Add <code>?go=1</code> to log “same as last time” in one tap.{:else}Add <code>?value=1</code> to log a slip in one tap, or <code>?craving=1</code> for a craving you resisted.{/if}

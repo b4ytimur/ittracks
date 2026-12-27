@@ -232,6 +232,7 @@
 			if (f.kind === 'notDue') notDue = f;
 			else if (f.kind === 'error') showError(f.text);
 			else if (f.kind === 'did' && f.slip) showToast(f.text, undoWith('/?/unslip', { id: f.slip }));
+			else if (f.kind === 'did' && f.craving) showToast(f.text, undoWith('/?/uncraving', { id: f.craving }));
 			else showToast(f.text, f.kind === 'did' && f.occurrence ? undoWith('/?/undo', { occurrence: f.occurrence, clear: f.clear ? '1' : '' }) : undefined, f.kind === 'did' ? f.occurrence : undefined);
 		});
 	});

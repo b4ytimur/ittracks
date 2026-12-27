@@ -8,7 +8,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, metric, pause, task, tag as tagTable } from '../db/schema';
 import { patchSettings, settingsNow, type SettingsSet } from '../settings-patch';
-import { getPacks, getSettings, getViews, pinsNow, saveSettings, setPinned } from '../settings';
+import { getPacks, getSettings, getViews, iconTap, pinsNow, saveSettings, setIconTap, setPinned } from '../settings';
 import { getStats } from '../stats';
 import { changeStats, rowNumber, type StatsChanged } from '../stats-change';
 import { addPause, pausesOf, removePause, restorePause, type PauseRow } from '../pauses';
@@ -52,7 +52,7 @@ export const ACCOUNT_CHANGES = [
 	z.object({ op: z.literal('tag'), tag: ref, grouping: z.string().max(200).nullable().optional(), name: z.string().trim().min(1).max(40).optional(), delete: z.boolean().optional() }),
 	z.object({ op: z.literal('pause'), habit: ref.optional(), from: day, to: day.optional(), note: z.string().max(120).optional(), remove: z.boolean().optional() }),
 	z.object({ op: z.literal('delete'), habit: ref.optional(), task: ref.optional() }),
-	z.object({ op: z.literal('pin'), habit: ref, pinned: z.boolean().optional() }),
+	z.object({ op: z.literal('pin'), habit: ref, pinned: z.boolean().optional(), logs: z.enum(['slip', 'resisted']).optional() }),
 	z.object({ op: z.literal('pack'), pack: ref, remove: z.boolean().optional() }),
 	z.object({ op: z.literal('collection'), collection: ref.optional(), set: fields.optional(), delete: z.boolean().optional() }),
 	z.object({ op: z.literal('remove_template'), template: ref })
@@ -75,7 +75,7 @@ export interface SetupRun {
 /** How to take one of these changes back. */
 export type AccountUndo =
 	| { k: 'settings'; was: SettingsSet; now: SettingsSet; renames: Record<string, string>; unitRenames: Record<string, string> }
-	| { k: 'json'; key: 'stats' | 'pinned'; before: unknown; after: unknown }
+	| { k: 'json'; key: 'stats' | 'pinned' | 'iconTaps'; before: unknown; after: unknown }
 	| { k: 'area'; added?: string; id?: string; before?: { name: string; color: string; icon: string }; deleted?: DeletedArea; order?: string[] }
 	| { k: 'identity'; added?: string; id?: string; before?: string; deleted?: DeletedIdentity; order?: string[] }
 	| { k: 'tag'; added?: string; removed?: typeof tagTable.$inferSelect; renamed?: { id: string; from: string }; moved?: { id: string; grouping: string | null } }
@@ -425,9 +425,17 @@ export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 		const { was: before, dropped } = setPinned(run.accountId, id, pinned);
 		const after = getSettings(run.accountId).pinned;
 		if (JSON.stringify(before) !== JSON.stringify(after)) run.undo.push({ k: 'json', key: 'pinned', before, after } satisfies AccountUndo);
+		if (c.logs) {
+			if (!breaks(id)) throw invalid('logs (slip or resisted) is for a habit to break. The shortcut of one to build opens its quick log.');
+			const taps = getSettings(run.accountId).iconTaps;
+			setIconTap(run.accountId, id, c.logs);
+			const now = getSettings(run.accountId).iconTaps;
+			if (!same(taps, now)) run.undo.push({ k: 'json', key: 'iconTaps', before: taps, after: now } satisfies AccountUndo);
+		}
+		const logs = c.logs === 'resisted' ? ', which counts a resisted craving' : c.logs ? ', which logs a slip' : '';
 		return {
 			op: c.op,
-			summary: pinned ? `Offer “${habitName(id)}” as a home screen shortcut` : `Stop offering “${habitName(id)}” as a home screen shortcut`,
+			summary: pinned ? `Offer “${habitName(id)}” as a home screen shortcut${logs}` : `Stop offering “${habitName(id)}” as a home screen shortcut`,
 			habitId: id,
 			warnings: dropped ? [`The menu holds four, so “${habitName(dropped)}” leaves it.`] : []
 		};
@@ -516,7 +524,7 @@ export function undoAccount(actor: Actor, u: AccountUndo, today: string): string
 			return null;
 		}
 		case 'json': {
-			const now = u.key === 'stats' ? (getSettings(accountId).stats ?? null) : getSettings(accountId).pinned;
+			const now = getSettings(accountId)[u.key] ?? null;
 			if (!same(now, u.after)) return u.key === 'stats' ? 'Stats changed again since, so it stays as it is now' : 'the shortcuts changed again since, so they stay as they are now';
 			saveSettings(accountId, { [u.key]: u.before ?? undefined });
 			return null;
@@ -633,6 +641,8 @@ export function accountOf(actor: Actor) {
 	};
 }
 
+const breaks = (id: string) => db.select({ direction: habit.direction }).from(habit).where(eq(habit.id, id)).get()?.direction === 'break';
+
 /**
  * The app icon's menu as it is: `shortcuts` are the four in it, in order. `shortcutsWaiting` are pinned but off it: past
  * the four until there is room, or archived or deleted until the habit is back.
@@ -681,7 +691,7 @@ export function readAccount(actor: Actor) {
 		tags: listTags(accountId).map((t) => ({ id: t.id, name: t.name, grouping: groupings.find((g) => g.id === t.grouping)?.name ?? null })),
 		vacations: pausesOf(accountId, null).map((p) => ({ from: p.start, to: p.end, note: p.note })),
 		pauses: pausesAll(actor),
-		...shortcutsOf(actor, (id) => ({ id, name: habitName(id) })),
+		...shortcutsOf(actor, (id) => ({ id, name: habitName(id), ...(breaks(id) ? { logs: iconTap(getSettings(accountId), id) } : {}) })),
 		packs: PACKS.map((p) => ({ id: p.id, name: p.name, brings: p.brings, in: getPacks(accountId).includes(p.id) })),
 		collections: listCollections(accountId).map((c) => ({ id: c.id, name: c.name, parent: c.parentId, filter: c.filter, tasks: collected(accountId, u, c.taskIds) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => ({ id: t.id, name: t.template.name })),

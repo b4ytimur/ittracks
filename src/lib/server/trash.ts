@@ -6,7 +6,7 @@ import { habit, task } from './db/schema';
 import { archiveHabit, unarchiveHabit } from './habit-actions';
 import { deleteHabit } from './repo/habits';
 import { deleteTask, setTaskArchived } from './repo/tasks';
-import { getSettings, saveSettings } from './settings';
+import { getSettings, saveSettings, setIconTap } from './settings';
 
 export const KEEP_MS = 24 * 60 * 60_000;
 const tables = { habit, task };
@@ -39,6 +39,7 @@ export function sweep(now = Date.now()): number {
 		deleteHabit(h.accountId, h.id);
 		const s = getSettings(h.accountId);
 		if (s.pinned.includes(h.id)) saveSettings(h.accountId, { pinned: s.pinned.filter((x) => x !== h.id) });
+		if (s.iconTaps?.[h.id]) setIconTap(h.accountId, h.id, 'slip');
 		n++;
 	}
 	for (const t of db.select({ id: task.id, accountId: task.accountId }).from(task).where(and(lt(task.deleteAfter, due), eq(task.archived, true))).all()) {

@@ -16,9 +16,10 @@ beforeAll(async () => {
 	me = await createAccount('habit-pin-route', 'correct horse battery');
 });
 
-const pin = (id: string, pinned: boolean) =>
+const pin = (id: string, pinned: boolean) => patch(id, { pinned });
+const patch = (id: string, change: object) =>
 	PATCH({
-		request: new Request(`http://localhost/api/habits/${id}`, { method: 'PATCH', body: JSON.stringify({ set: {}, was: {}, pinned }) }),
+		request: new Request(`http://localhost/api/habits/${id}`, { method: 'PATCH', body: JSON.stringify({ set: {}, was: {}, ...change }) }),
 		locals: { account: { id: me } },
 		params: { id },
 		cookies: { get: () => undefined }
@@ -36,4 +37,15 @@ it('pins a habit to break, refuses a group, and takes any one out', async () => 
 	saveSettings(me, { pinned: [snacks, group] });
 	expect((await pin(group, false)).status).toBe(200);
 	expect(getSettings(me).pinned).toEqual([snacks]);
+});
+
+it('says what a tap on a habit to break logs, and refuses it for one to build', async () => {
+	const smoking = saveHabit(me, null, habitForm.parse({ name: 'Smoking', direction: 'break', startDate: start, variants: [], schedule: null }), start)!;
+	const v = crypto.randomUUID();
+	const walk = saveHabit(me, null, habitForm.parse({ name: 'Walk', direction: 'build', startDate: start, variants: [{ id: v, name: 'A', slots: [] }], schedule: { kind: 'interval', every: 1, start, variantId: v } }), start)!;
+	expect((await patch(smoking, { iconTap: 'resisted' })).status).toBe(200);
+	expect(getSettings(me).iconTaps).toEqual({ [smoking]: 'resisted' });
+	expect((await patch(walk, { iconTap: 'resisted' })).status).toBe(400);
+	expect((await patch(smoking, { iconTap: 'slip' })).status).toBe(200);
+	expect(getSettings(me).iconTaps).toEqual({});
 });

@@ -19,7 +19,7 @@ import { feelingsUsed, habitLogged } from '#lib/server/history.ts';
 import { identityFor, listIdentities } from '#lib/server/repo/identities.ts';
 import { dropUnusedTasks, listTagNames, listTasks, saveTask } from '#lib/server/repo/tasks.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
-import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, pinnable, setPinned } from '#lib/server/settings.ts';
+import { getNewLines, getViews, getSettings, getTaskTypes, getUnits, iconTap, pinnable, setPinned } from '#lib/server/settings.ts';
 import { history, previewRaise, raiseFor, userToday } from '#lib/server/today.ts';
 import { raiseTargets } from '#lib/server/day-plan.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
@@ -255,6 +255,7 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 		detail: settings.detail ?? {},
 		hidden: getViews(accountId).hidden,
 		pinned: !isNew && settings.pinned.includes(params.id),
+		iconTap: iconTap(settings, params.id),
 		archived: !isNew && !!ownedHabit(accountId, params.id)?.archived,
 		/** The raise Today suggests now, if any: the Raise targets line answers it too (Today's /?/raise and /?/notYet). */
 		raise: isNew ? null : raiseOf(accountId, params.id),
