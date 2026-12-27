@@ -10,7 +10,7 @@ import { createAccount } from '../auth';
 import { getViews, saveSettings } from '../settings';
 import { changeViews } from '../views';
 import { listIdentities } from '../repo/identities';
-import { boardsWithout, getStats, statsContext } from '../stats';
+import { getStats, statsWithout } from '../stats';
 import { KEEP_MS, sweep } from '../trash';
 import { appActor, type Actor } from './actor';
 import { runAgreed } from './agreed';
@@ -421,7 +421,7 @@ describe('once no habit is private any more', () => {
 		expect(names(other())).toEqual(['Open walk', 'Sweets']);
 
 		// The app's Stats, while these are hidden behind the passcode, has no card of one that is gone either.
-		const cards = (locked: ReadonlySet<string>) => boardsWithout(them, getStats(them), statsContext(them, 'UTC', locked).P, locked).boards.flatMap((b) => b.cards.map((c) => c.title));
+		const cards = (locked: ReadonlySet<string>) => statsWithout(them, getStats(them), locked).boards.flatMap((b) => b.cards.map((c) => c.title));
 		expect(cards(new Set())).toContain('Secret vice count');
 		expect(cards(privateHabitIds(them))).not.toContain('Secret vice count');
 	});

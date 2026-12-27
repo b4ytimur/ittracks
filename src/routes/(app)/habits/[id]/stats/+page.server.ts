@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { ownedHabit } from '#lib/server/owned.ts';
-import { catalogFor, getStats, itemsFor, statsContext } from '#lib/server/stats.ts';
+import { catalogFor, getStats, itemsFor, statsContext, statsWithout } from '#lib/server/stats.ts';
 import { getViews } from '#lib/server/settings.ts';
 import { galleryCards, habitCards, headlineOptions, suggestedCards, taskCards, habitTasks } from '#lib/stats/auto.ts';
 import type { PageServerLoad } from './$types';
@@ -12,7 +12,7 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies }) => {
 	if (!owned) error(404, 'Habit not found');
 	const { P, today } = statsContext(accountId, cookies.get('tz'), locals.privacy?.locked);
 	const h = P.habits.get(owned.id)!;
-	const s = getStats(accountId);
+	const s = statsWithout(accountId, getStats(accountId), locals.privacy?.locked);
 	const custom = s.habitCards[h.id];
 	const cards = custom ?? habitCards(P, h);
 	const views = getViews(accountId);

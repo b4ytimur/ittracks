@@ -828,6 +828,9 @@ function resolveView(run: Run, raw: Obj): Obj {
 				target && st.identity === shown?.identity
 					? viewStateOf(all, page, target)!.identity
 					: pick('identity', listIdentities(run.accountId).map((i) => ({ id: i.id, name: i.statement })), u.identities, st.identity);
+		// A tag it was never shown can't have been taken out by it.
+		const untold = target ? (viewStateOf(all, page, target)?.tags ?? []).filter((t) => !shown?.tags.includes(t)) : [];
+		if (untold.length) st.tags = [...(Array.isArray(st.tags) ? st.tags : []), ...untold];
 		c.state = st;
 	}
 	return c;

@@ -2,7 +2,7 @@
 // rotation's next Variant early, swapping or picking again a Slot's Task for one day, and answering
 // Today's "raise the targets?" with Raise or Not yet. Today, the log screen and the AI tools
 // (core/plan.ts, and setup's progression change) all call these, so each works the same everywhere.
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, max, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, max, ne, notInArray, sql } from 'drizzle-orm';
 import { db } from './db';
 import { entry, habit, metric, occurrence, prepTick, slot, task, taskPart, taskTag, variant, type SlotGoals } from './db/schema';
 import { candidates, createOccurrence, emptyExtra, ensurePicks, pickForVariant, previewRaise } from './today';
@@ -208,13 +208,14 @@ export function usedBefore(occ: { id: string; variantId: string | null; date: st
 
 /**
  * What the swap picker says of each Task of the Library: its Tags (for "Like Bench press"), and when it was last
- * done before this log with the first set done that day in words ("50 kg × 8", or "" with none).
+ * done before this log with the first set done that day in words ("50 kg × 8", or "" with none). `without`: habits whose
+ * logs aren't read (private ones, while hidden).
  */
-export function swapLibrary(accountId: string, occ: { id: string; date: string }) {
+export function swapLibrary(accountId: string, occ: { id: string; date: string }, without?: ReadonlySet<string>) {
 	const tags: Record<string, string[]> = {};
 	for (const r of db.select({ taskId: taskTag.taskId, tagId: taskTag.tagId }).from(taskTag).innerJoin(task, eq(task.id, taskTag.taskId)).where(eq(task.accountId, accountId)).all())
 		(tags[r.taskId] ??= []).push(r.tagId);
-	const before = and(eq(occurrence.status, 'done'), lte(occurrence.date, occ.date), ne(occurrence.id, occ.id));
+	const before = and(eq(occurrence.status, 'done'), lte(occurrence.date, occ.date), ne(occurrence.id, occ.id), without?.size ? notInArray(occurrence.habitId, [...without]) : undefined);
 	const lastDay = db
 		.select({ taskId: entry.taskId, date: max(occurrence.date).as('last_date') })
 		.from(entry)

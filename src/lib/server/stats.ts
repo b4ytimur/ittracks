@@ -21,7 +21,7 @@ import { todayIn } from '#lib/engine/day.ts';
 import { appActor } from './core/actor';
 import { uuidv5 } from './ids';
 import { carriesOver } from './worked-out';
-import { cardSeen, limitDataset } from './core/limit';
+import { boardsSeen, cardSeen, limitDataset } from './core/limit';
 import { measureUnseen, unseenBy } from './core/private';
 import { value as formatValue } from '#lib/stats/format.ts';
 import { isGroup, type Schedule } from '#lib/engine/schedule.ts';
@@ -232,13 +232,25 @@ export function statsContext(accountId: string, tz?: string, locked?: ReadonlySe
 	return { ds, P, today: ds.today };
 }
 
-/** The boards as a page shows them while these habits are locked: without the cards about them, and the measures that name what only they log. */
-export function boardsWithout(accountId: string, s: StatsSettings, P: Prepared, locked: ReadonlySet<string> | undefined): StatsSettings {
+/**
+ * Stats as a page shows it while these habits are locked: without the cards about them (on a board, a habit's Stats tab or
+ * Today), the boards kept to them, and the measures that name what only they log. What a page sends back: shown-stats.ts.
+ */
+export function statsWithout(accountId: string, s: StatsSettings, locked: ReadonlySet<string> | undefined): StatsSettings {
 	if (!locked?.size) return s;
 	const actor = { ...appActor(accountId), hidden: locked };
 	const u = unseenBy(actor);
-	const seen = cardSeen(actor, u, new Set(P.ds.metrics.map((m) => m.id)), s.measures);
-	return { ...s, boards: s.boards.map((b) => ({ ...b, cards: b.cards.filter(seen) })), measures: s.measures.filter((m) => !measureUnseen(u, m)) };
+	const fields = db.select({ id: metric.id, taskId: metric.taskId }).from(metric).innerJoin(task, eq(metric.taskId, task.id)).where(eq(task.accountId, accountId)).all();
+	const seen = cardSeen(actor, u, new Set(fields.filter((m) => !u.tasks.has(m.taskId)).map((m) => m.id)), s.measures);
+	const boards = boardsSeen(actor, u, s.boards, seen);
+	return {
+		...s,
+		boards,
+		open: boards.some((b) => b.id === s.open) ? s.open : 'last',
+		measures: s.measures.filter((m) => !measureUnseen(u, m)),
+		habitCards: Object.fromEntries(Object.entries(s.habitCards).map(([h, cards]) => [h, cards.filter(seen)])),
+		headlines: Object.fromEntries(Object.entries(s.headlines).filter(([, c]) => seen(c)))
+	};
 }
 
 export interface StatItem {
@@ -267,14 +279,14 @@ export function itemsFor(
 	});
 }
 
-/** Today's headline numbers from habit Stats tabs ("Show on Today"), as text per habit. */
-export function headlineTexts(accountId: string, tz?: string): Record<string, string> {
-	const s = getStats(accountId);
+/** Today's headline numbers from habit Stats tabs ("Show on Today"), as text per habit. `locked`: habits kept from the page. */
+export function headlineTexts(accountId: string, tz?: string, locked?: ReadonlySet<string>): Record<string, string> {
 	// Skip the full read when no picked habit is still there (a headline left from a deleted habit).
 	const live = new Set(db.select({ id: habit.id }).from(habit).where(eq(habit.accountId, accountId)).all().map((h) => h.id));
-	const entries = Object.entries(s.headlines).filter(([habitId]) => live.has(habitId));
+	const s = statsWithout(accountId, getStats(accountId), locked);
+	const entries = Object.entries(s.headlines).filter(([habitId]) => live.has(habitId) && !locked?.has(habitId));
 	if (!entries.length) return {};
-	const { P, today } = statsContext(accountId, tz);
+	const { P, today } = statsContext(accountId, tz, locked);
 	const ctx = ctxFor(today, s);
 	// A number saved without a name (before names were kept) says what it shows, never ": 12 min".
 	const catalog = entries.some(([, c]) => !c.title.trim()) ? catalogFor(accountId, P) : null;
@@ -301,9 +313,9 @@ export interface Recap {
 /**
  * "Last time" and "best" for the Tasks on the log screen (R3): reads only those Tasks' logs,
  * so opening a log stays quick on a big account. Only logs up to `today` count, so a past
- * day's log shows what came before it.
+ * day's log shows what came before it. `without`: habits whose logs aren't read (private ones, while hidden).
  */
-export function recapFor(accountId: string, taskIds: string[], excludeOcc: string, today: string): Record<string, Recap> {
+export function recapFor(accountId: string, taskIds: string[], excludeOcc: string, today: string, without?: ReadonlySet<string>): Record<string, Recap> {
 	if (!taskIds.length) return {};
 	// Those Tasks and everything inside them, so "3 of 4 steps" counts.
 	const parts = partsOfTasks(taskIds);
@@ -322,7 +334,8 @@ export function recapFor(accountId: string, taskIds: string[], excludeOcc: strin
 		.from(entry)
 		.innerJoin(occurrence, eq(entry.occurrenceId, occurrence.id))
 		.where(and(inArray(entry.taskId, ids), eq(occurrence.status, 'done'), ne(occurrence.id, excludeOcc), lte(occurrence.date, today)))
-		.all();
+		.all()
+		.filter((r) => !without?.has(r.o.habitId));
 	const occs = [...new Map(rows.map((r) => [r.o.id, r.o])).values()];
 	const habitIds = [...new Set(occs.map((o) => o.habitId))];
 	const habits = habitIds.length ? db.select().from(habit).where(and(eq(habit.accountId, accountId), inArray(habit.id, habitIds))).all() : [];

@@ -36,8 +36,11 @@ export function listCollections(accountId: string): CollectionRow[] {
 	}));
 }
 
+/** What a Collection picks a Task by. */
+type Pickable = Pick<TaskSummary, 'id' | 'name' | 'areaId'> & { tags: { name: string }[] };
+
 /** Does a Task match a smart Collection's filter? Every part that is set must match. */
-export function matchesFilter(t: TaskSummary, f: CollectionFilter): boolean {
+export function matchesFilter(t: Pickable, f: CollectionFilter): boolean {
 	const tags = new Set(t.tags.map((g) => g.name.toLowerCase()));
 	if (f.tags.some((g) => !tags.has(g.toLowerCase()))) return false;
 	if (f.areaId && t.areaId !== f.areaId) return false;
@@ -46,7 +49,7 @@ export function matchesFilter(t: TaskSummary, f: CollectionFilter): boolean {
 }
 
 /** Task ids in a Collection, including its sub-Collections: only those among `tasks`, so an archived or deleted one left out there isn't counted. */
-export function collectionTasks(c: CollectionRow, all: CollectionRow[], tasks: TaskSummary[]): Set<string> {
+export function collectionTasks(c: CollectionRow, all: CollectionRow[], tasks: Pickable[]): Set<string> {
 	const ids = new Set<string>();
 	const listed = new Set(tasks.map((t) => t.id));
 	const add = (x: CollectionRow) => {

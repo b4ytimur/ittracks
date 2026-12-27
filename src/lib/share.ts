@@ -4,6 +4,9 @@ import { z } from 'zod';
 import type { ScheduleForm } from './forms';
 import type { ShareDetails, TemplateQuestion } from './template';
 
+/** The most number questions a template asks. */
+export const MAX_NUMBERS = 8;
+
 export const shareForm = z.object({
 	name: z.string().trim().min(1).max(120),
 	description: z.string().max(2000).default(''),
@@ -42,7 +45,7 @@ export const shareForm = z.object({
 				leave: z.array(z.string().max(64)).max(50).default([])
 			})
 		)
-		.max(8)
+		.max(MAX_NUMBERS)
 		.default([])
 });
 export type ShareForm = z.infer<typeof shareForm>;

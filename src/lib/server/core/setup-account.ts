@@ -26,7 +26,7 @@ import { customMeasure, isCustom, newId, perLogLabel, perLogOf, PER_LOG, type Cu
 import type { StatKey } from '#lib/views.ts';
 import { formulaProblem } from '#lib/stats/formula.ts';
 import { ActionError, canSeeHabit, seesAll, type Actor } from './actor';
-import { cardSeen } from './limit';
+import { boardsSeen, cardSeen } from './limit';
 import { hiddenTasks, knownHabits, measureUnseen, unseenBy, type Unseen } from './private';
 import { cardOf } from './analysis';
 import { preparedFor } from './read';
@@ -595,8 +595,8 @@ const todayShown = (accountId: string, headlines: Record<string, StatCard>) => {
 
 /**
  * Stats as this key sees it: without the cards about a habit kept from it (a private one), or about what only such a habit
- * logs, and without measures that name that. Cards outlive their habit, and once it is gone nothing says any more whether
- * it was private, so a key without private access doesn't get those either.
+ * logs, the boards kept to that, and measures that name it. Cards outlive their habit, and once it is gone nothing says any
+ * more whether it was private, so a key without private access doesn't get those either.
  */
 function statsSeen(actor: Actor, u: Unseen, st: StatsSettings): StatsSettings {
 	if (seesAll(actor) && actor.scopes.has('private')) return st;
@@ -606,13 +606,15 @@ function statsSeen(actor: Actor, u: Unseen, st: StatsSettings): StatsSettings {
 	return {
 		...st,
 		measures: st.measures.filter((m) => !measureUnseen(u, m)),
-		boards: st.boards.filter((b) => !b.filter.habit || known.has(b.filter.habit)).map((b) => ({ ...b, cards: b.cards.filter(seen) })),
+		boards: boardsSeen(actor, u, st.boards, seen),
 		habitCards: Object.fromEntries(ofKnown(st.habitCards).map(([h, cs]) => [h, cs.filter(seen)])),
-		headlines: Object.fromEntries(ofKnown(st.headlines))
+		headlines: Object.fromEntries(ofKnown(st.headlines).filter(([, c]) => seen(c)))
 	};
 }
 /** A Collection's Tasks by name, without those kept from this key. */
 const collected = (accountId: string, u: Unseen, taskIds: string[]) => taskIds.filter((id) => !u.tasks.has(id)).map((id) => taskName(accountId, id));
+/** The tags, without those only Tasks kept from this key have. */
+const tagsSeen = (accountId: string, u: Unseen) => listTags(accountId).filter((t) => !u.tags.has(low(t.name)));
 /** Habits' own things (Stats tabs, Today's numbers), without those kept from this key. */
 const seenHabits = <T,>(actor: Actor, rows: [string, T][]) => rows.filter(([h]) => canSeeHabit(actor, h));
 
@@ -630,7 +632,7 @@ export function accountOf(actor: Actor) {
 	const st = statsSeen(actor, u, getStats(accountId));
 	const shown = seenHabits(actor, todayShown(accountId, st.headlines));
 	const groupings = s.groupings!;
-	const all = listCollections(accountId);
+	const all = listCollections(accountId).filter((c) => !u.collections.has(c.id));
 	return {
 		dayStart: s.dayStart ?? null,
 		ranges: s.ranges,
@@ -647,7 +649,7 @@ export function accountOf(actor: Actor) {
 		todayNumbers: Object.fromEntries(shown.map(([h, c]) => [habitName(h), cardTitle(c, st.measures)])),
 		areas: listAreas(accountId).filter((a) => !u.areas.has(a.id)).map((a) => ({ name: a.name, color: a.color, icon: a.icon })),
 		identities: listIdentities(accountId).filter((i) => !u.identities.has(i.id)).map((i) => i.statement),
-		tags: listTags(accountId)
+		tags: tagsSeen(accountId, u)
 			.map((t) => ({ name: t.name, grouping: groupings.find((g) => g.id === t.grouping)?.name ?? null }))
 			.sort((a, b) => a.name.localeCompare(b.name)),
 		vacations: pausesOf(accountId, null).map((p) => ({ from: p.start, to: p.end, note: p.note })),
@@ -706,12 +708,12 @@ export function readAccount(actor: Actor) {
 		settings: { dayStart: s.dayStart ?? null, ranges: s.ranges, pastDays: s.pastDays, nudgeYesterday: s.nudgeYesterday, dayNote: s.dayNote, guidedSetup: s.guidedSetup, units: s.units, groupings, taskTypes: s.taskTypes },
 		areas: listAreas(accountId).filter((a) => !u.areas.has(a.id)).map((a) => ({ id: a.id, name: a.name, color: a.color, icon: a.icon })),
 		identities: listIdentities(accountId).filter((i) => !u.identities.has(i.id)),
-		tags: listTags(accountId).map((t) => ({ id: t.id, name: t.name, grouping: groupings.find((g) => g.id === t.grouping)?.name ?? null })),
+		tags: tagsSeen(accountId, u).map((t) => ({ id: t.id, name: t.name, grouping: groupings.find((g) => g.id === t.grouping)?.name ?? null })),
 		vacations: pausesOf(accountId, null).map((p) => ({ from: p.start, to: p.end, note: p.note })),
 		pauses: pausesAll(actor),
 		...shortcutsOf(actor, (id) => ({ id, name: habitName(id), ...(breaks(id) ? { logs: iconTap(getSettings(accountId), id) } : {}) })),
 		packs: PACKS.map((p) => ({ id: p.id, name: p.name, brings: p.brings, in: getPacks(accountId).includes(p.id) })),
-		collections: listCollections(accountId).map((c) => ({ id: c.id, name: c.name, parent: c.parentId, filter: c.filter, tasks: collected(accountId, u, c.taskIds) })),
+		collections: listCollections(accountId).filter((c) => !u.collections.has(c.id)).map((c) => ({ id: c.id, name: c.name, parent: c.parentId, filter: c.filter, tasks: collected(accountId, u, c.taskIds) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => ({ id: t.id, name: t.template.name })),
 		next: 'Change settings with setup (op settings, set: only the keys that change; a list is replaced whole). Areas, identities, tags, pauses, packs, Collections: setup_guide topic "account".'
 	};

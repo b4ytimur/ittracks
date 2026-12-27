@@ -5,7 +5,8 @@
 // - A habit's own pages (its page, Stats, chain, share, log, quick log) and a Task only they use go to /private, which
 //   asks for the passcode and comes back.
 // - Anything else about one of them is left out of what is sent: an object that names it (habitId, taskId, habit, id),
-//   an id of it in a list, an entry keyed by its id. So are the Areas and identities only they have. Today keeps a row for each, in whichever list it stands
+//   an id of it in a list, an entry keyed by its id. So is what only they have: Areas, identities, tags (a list of tag
+//   names goes through `seenTags`) and Collections. Today keeps a row for each, in whichever list it stands
 //   (lockedRow, lockedBreakRow), with the scramble in place of its name, its time, and its one-press log.
 // - Any name still left in a sentence (a note, a band message, an insight) becomes its scramble. The app's own words (a
 //   Gallery template) and what was just typed (a search) stay as they are, or the scramble would tell what it stands for.
@@ -24,8 +25,10 @@ import type { BreakItem, TodayItem, loadToday } from './today';
 export interface Plan {
 	/** The locked habits, and the Tasks only they use. */
 	ids: ReadonlySet<string>;
-	/** The Areas and identities only they have: their rows go, while a card that is kept to one keeps its id, which says nothing (views: shown-views.ts). */
+	/** The Areas, identities, tags and Collections only they have: their rows go, while what is kept to one keeps its id, which says nothing (views: shown-views.ts). */
 	rows: ReadonlySet<string>;
+	/** The names of those tags, in lower case. */
+	tags: ReadonlySet<string>;
 	/** Field names only those Tasks have: a measure whose formula names one goes too. */
 	fields: ReadonlySet<string>;
 	/** Locked rows a page keeps on purpose (Today's), marked `locked: true`. */
@@ -63,7 +66,14 @@ export function planOf(locals: App.Locals): Plan | null {
 			const name = n.name.trim();
 			return [new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, name.length > 4 ? 'giu' : 'gu'), name, privacy.quiet ? SOMETHING : scrambleOf(n.id)];
 		});
-	const plan: Plan = { ids: new Set([...habits, ...tasks]), rows: new Set([...unseen.areas, ...identities]), fields: unseen.fields, keep: new Set(), names };
+	const plan: Plan = {
+		ids: new Set([...habits, ...tasks]),
+		rows: new Set([...unseen.areas, ...identities, ...[...unseen.tags.values()].flat(), ...unseen.collections]),
+		tags: new Set(unseen.tags.keys()),
+		fields: unseen.fields,
+		keep: new Set(),
+		names
+	};
 	PLANS.set(privacy, plan);
 	return plan;
 }
@@ -91,10 +101,23 @@ export const seenOf = (locals: App.Locals) => {
 };
 
 /** Names already taken, in lower case, for a page that says when a template brings one again: a locked one isn't said to be there. */
-export const seenNames = (locals: App.Locals, rows: { id: string; name: string }[]) => {
+export const seenNames = (locals: App.Locals, rows: { id: string; name: string }[]) => seenRows(locals, rows).map((r) => r.name.trim().toLowerCase());
+
+/** Tag names for a page: without those only hidden Tasks have, whose names would give them away. */
+export const seenTags = (locals: App.Locals, tags: string[]) => {
 	const plan = planOf(locals);
-	return rows.filter((r) => !plan?.ids.has(r.id) && !plan?.rows.has(r.id)).map((r) => r.name.trim().toLowerCase());
+	return plan ? tags.filter((t) => !plan.tags.has(t.trim().toLowerCase())) : tags;
 };
+
+/** Rows a load works with by their id, without the ones left out of its answer. */
+export const seenRows = <T extends { id: string }>(locals: App.Locals, rows: T[]) => {
+	const plan = planOf(locals);
+	return plan ? rows.filter((r) => !plan.ids.has(r.id) && !plan.rows.has(r.id)) : rows;
+};
+
+/** Whether a Collection is kept back as things stand now: a change made since the request began can leave only locked Tasks in it. */
+export const lockedNow = (locals: App.Locals, collectionId: string) =>
+	!!locals.privacy?.locked.size && unseenBy({ ...appActor(locals.account!.id), hidden: locals.privacy.locked }).collections.has(collectionId);
 
 /** A list of ids a page sent back whole, with the locked ones it never got put back in. */
 export function keepWithheld(locals: App.Locals, was: readonly string[], sent: string[]): string[] {
@@ -189,10 +212,10 @@ export function withhold<T>(plan: Plan | null, data: T): T {
 /** Where a locked page sends the browser: the passcode, then back here. */
 export const privatePath = (url: URL) => `/private?to=${encodeURIComponent(url.pathname + url.search)}`;
 
-/** A page about a locked habit or Task: go and ask for the passcode. Nothing of the page is worked out first. */
+/** A page about a locked habit, a Task or a Collection only they have: go and ask for the passcode. Nothing of the page is worked out first. */
 export function gate(locals: App.Locals, id: string | null | undefined, url: URL) {
 	const plan = planOf(locals);
-	if (plan && id && plan.ids.has(id)) redirect(303, privatePath(url));
+	if (plan && id && (plan.ids.has(id) || plan.rows.has(id))) redirect(303, privatePath(url));
 }
 
 /** An endpoint about a locked habit: refused, with what to do. */

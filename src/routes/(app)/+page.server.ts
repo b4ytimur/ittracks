@@ -101,7 +101,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request, s
 		pastDays: settings.pastDays,
 		...loaded,
 		/** Number tiles picked on habit Stats tabs to show on Today: today's numbers, so not on a past day. */
-		headlines: past ? {} : headlineTexts(accountId, tz),
+		headlines: past ? {} : headlineTexts(accountId, tz, locals.privacy?.locked),
 		/** Past days can be logged (Settings). */
 		canBackfill,
 		// Build habits due yesterday that were never logged, for the nudge. Checked after

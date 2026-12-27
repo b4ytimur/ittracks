@@ -3,7 +3,7 @@
 import { listIdentities } from '../repo/identities';
 import type { ViewSettings, ViewState } from '#lib/views.ts';
 import { seesAll, type Actor } from './actor';
-import { knownHabits, unseenBy } from './private';
+import { knownHabits, unseenBy, type Unseen } from './private';
 
 export interface ViewsSeen {
 	views: ViewSettings;
@@ -16,27 +16,32 @@ export interface Untold {
 	habit?: string;
 	identity?: string | null;
 	areas?: string[];
+	/** By name, as the view has them. */
+	tags?: string[];
+	collection?: string;
 }
-type KeptTo = Partial<Pick<ViewState, 'habit' | 'identity' | 'areas'>>;
+type KeptTo = Partial<Pick<ViewState, 'habit' | 'identity' | 'areas' | 'tags' | 'collection'>>;
 
 const low = (s: string) => s.trim().toLowerCase();
 
 /**
- * What an actor isn't told of a view. A view outlives what it is kept to, and once a habit is deleted for good, or an
- * identity deleted, nothing says any more whether it was private: that isn't told either.
+ * What an actor isn't told of a view, or of a Stats board's filter. Either outlives what it is kept to, and once a habit
+ * is deleted for good, or an identity deleted, nothing says any more whether it was private: that isn't told either.
  */
-export function untoldTo(actor: Actor): (s: KeptTo) => Untold {
+export function untoldTo(actor: Actor, u: Unseen = unseenBy(actor)): (s: KeptTo) => Untold {
 	const known = knownHabits(actor);
-	const u = unseenBy(actor);
 	const identities = listIdentities(actor.accountId);
 	return (s) => {
 		const areas = (s.areas ?? []).filter((a) => u.areas.has(a));
+		const tags = (s.tags ?? []).filter((t) => u.tags.has(low(t)));
 		// The app keeps an identity by its sentence, an assistant by its id.
 		const identity = s.identity ? identities.find((i) => i.id === s.identity || low(i.statement) === low(s.identity!)) : undefined;
 		return {
 			...(s.habit && !known.has(s.habit) ? { habit: s.habit } : {}),
 			...(s.identity && (!identity || u.identities.has(identity.id)) ? { identity: identity?.id ?? null } : {}),
-			...(areas.length ? { areas } : {})
+			...(areas.length ? { areas } : {}),
+			...(tags.length ? { tags } : {}),
+			...(s.collection && u.collections.has(s.collection) ? { collection: s.collection } : {})
 		};
 	};
 }
@@ -47,10 +52,10 @@ export const toldWhole = (u: Untold) => !Object.keys(u).length;
 export function viewsSeen(actor: Actor, views: ViewSettings): ViewsSeen {
 	if (seesAll(actor) && actor.scopes.has('private')) return { views, leftOut: new Set() };
 	const untold = untoldTo(actor);
-	/** A page's Default has no name to give away, so it stays; its habit and Areas are ids, which say nothing, and so is its identity then. */
+	/** A page's Default has no name to give away, so it stays; what it is kept to is ids, which say nothing, and so is its identity then. A tag has only its name: it goes. */
 	const worded = (s: ViewState): ViewState => {
-		const { identity } = untold(s);
-		return identity === undefined ? s : { ...s, identity: identity ?? 'an identity this key is not shown' };
+		const { identity, tags } = untold(s);
+		return { ...s, ...(identity === undefined ? {} : { identity: identity ?? 'an identity this key is not shown' }), ...(tags ? { tags: s.tags.filter((t) => !tags.includes(t)) } : {}) };
 	};
 
 	const each = (r: Record<string, ViewState>) => Object.fromEntries(Object.entries(r).map(([p, s]) => [p, worded(s)]));

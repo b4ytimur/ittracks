@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, countDistinct, eq, inArray, isNull, max } from 'drizzle-orm';
+import { and, asc, countDistinct, eq, inArray, isNull, max, notInArray } from 'drizzle-orm';
 import { db } from '../db';
 import { collection, collectionTask, entry, habit, metric, occurrence, slot, tag, task, taskPart, taskTag, variant } from '../db/schema';
 import { name as nameRule, rowWords, type MetricForm, type PartForm, type TaskForm } from '#lib/forms.ts';
@@ -592,8 +592,8 @@ export interface TaskUsage {
 	timesLogged: number;
 }
 
-/** Which habits use each Task (directly or inside another Task), what it sits in, when it was last logged and how often. */
-export function taskUsage(accountId: string): Map<string, TaskUsage> {
+/** Which habits use each Task (directly or inside another Task), what it sits in, when it was last logged and how often. `without`: habits left out of all of that. */
+export function taskUsage(accountId: string, without?: ReadonlySet<string>): Map<string, TaskUsage> {
 	const out = new Map<string, TaskUsage>();
 	const get = (id: string) => out.get(id) ?? out.set(id, { habits: [], inside: [], lastLogged: null, timesLogged: 0 }).get(id)!;
 	const parts = db
@@ -615,7 +615,7 @@ export function taskUsage(accountId: string): Map<string, TaskUsage> {
 		.where(and(eq(habit.accountId, accountId), eq(variant.archived, false)))
 		.all();
 	for (const u of uses) {
-		if (!u.taskId) continue;
+		if (!u.taskId || without?.has(u.habitId)) continue;
 		// An archived habit still uses it, and says so; a deleted one waiting to go is gone already as far as the Library goes.
 		if (u.deleteAfter) continue;
 		const name = u.archived ? `${u.name} (archived)` : u.name;
@@ -629,7 +629,7 @@ export function taskUsage(accountId: string): Map<string, TaskUsage> {
 		.from(entry)
 		.innerJoin(occurrence, eq(entry.occurrenceId, occurrence.id))
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
-		.where(and(eq(habit.accountId, accountId), eq(occurrence.status, 'done')))
+		.where(and(eq(habit.accountId, accountId), eq(occurrence.status, 'done'), without?.size ? notInArray(habit.id, [...without]) : undefined))
 		.groupBy(entry.taskId)
 		.all();
 	for (const l of logs) {
