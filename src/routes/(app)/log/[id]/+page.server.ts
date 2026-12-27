@@ -18,7 +18,7 @@ import { recapFor } from '#lib/server/stats.ts';
 import { planOfToday, replanToday, snapshot, windowFor } from '#lib/server/backfill.ts';
 import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { ActionError, appActor, timeOf } from '#lib/server/core/actor.ts';
-import { tapActor } from '#lib/server/core/http.ts';
+import { routineActor, tapActor } from '#lib/server/core/http.ts';
 import { refusal, saidSince } from '#lib/server/core/waited.ts';
 import { hasParts, ownTask, rerollSlot, swapLibrary, swapSlot, usedBefore, type Used } from '#lib/server/day-plan.ts';
 import { emptyDayAgain } from '#lib/server/core/day.ts';
@@ -31,7 +31,7 @@ import { splitOf } from '#lib/parts.ts';
 import { revOf } from '#lib/logrev.ts';
 import type { Level } from '#lib/engine/streak.ts';
 import type { Actions, PageServerLoad } from './$types';
-import { gate, lockable, lockActions } from '#lib/server/withhold.ts';
+import { gate, lockable, lockActions, unseenHabits } from '#lib/server/withhold.ts';
 
 /** One place in the log (see engine/parts.ts): a Slot's Task, or a Task inside it. */
 export interface LogTask {
@@ -185,7 +185,7 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 	// A routine's day: the habits inside it are its places. Its own day follows them first (a step just finished on its
 	// own log), so its header says where it stands now.
 	if (isRoutine(o.habit.id, o.occ.date)) syncTree(accountId, today);
-	const routine = routineSteps(accountId, params.id);
+	const routine = routineSteps(accountId, params.id, unseenHabits(locals));
 	// Its own note, the routine's day as a whole.
 	if (routine) return { routine, today, back, canLog: !past || windowFor(accountId, o.occ.date, today) === 'ok', note: o.occ.notes ?? '' };
 	const win = windowFor(accountId, o.occ.date, today);
@@ -374,7 +374,7 @@ function step(event: Ev, f: FormData) {
 	// A day further back than Settings allow can only be looked at.
 	const today = userToday(accountId, event.cookies.get('tz'));
 	if (occ.date < today && windowFor(accountId, occ.date, today) !== 'ok') error(400, 'This day is too far back to log.');
-	return { occ, actor: tapActor(event.locals, event.cookies.get('tz')) };
+	return { occ, actor: routineActor(event.locals, event.cookies.get('tz')) };
 }
 
 /** A habit's own log, from the page's id. How far back it can change is write_log_note's to say. */

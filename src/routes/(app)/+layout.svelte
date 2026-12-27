@@ -15,7 +15,7 @@
 	import FocusPin from '#lib/focus/FocusPin.svelte';
 	import FocusScreen from '#lib/focus/FocusScreen.svelte';
 	import FocusAsk from '#lib/focus/FocusAsk.svelte';
-	import { closeFocus, focus, keepFocus, offerFocus, renewFocus, setTimer } from '#lib/focus/focus.svelte.ts';
+	import { closeFocus, focus, keepFocus, offerFocus, renewFocus, setTimer, type Seen } from '#lib/focus/focus.svelte.ts';
 	import { lit, TAB_PAGES, tabsFor } from '#lib/tabs.ts';
 	import { followTrail } from '#lib/trail.svelte.ts';
 	import { readPhone } from '#lib/wide.ts';
@@ -76,8 +76,10 @@
 
 	// Private habits shown: the band keeps nothing said meanwhile, and ten minutes with nothing done hide them again.
 	setPrivacy(() => data.privacy);
-	setTimer(() => (page.data.linkOnly ? null : { initial: data.focus, shown: data.privacy.shown }));
 	const shown = $derived(data.privacy.shown);
+	/** What the timer says of a private habit. */
+	const seen = $derived<Seen>(shown || (data.privacy.quiet ? 'quiet' : false));
+	setTimer(() => (page.data.linkOnly ? null : { initial: data.focus, shown: seen }));
 	$effect(() => {
 		if (shown) return watchIdle();
 	});
@@ -89,7 +91,7 @@
 		const now = data.privacy;
 		untrack(() => bandFollows(now));
 	});
-	$effect(sayHidden);
+	$effect(() => untrack(() => sayHidden(data.privacy.quiet)));
 
 	const account = $derived(data.account!.id);
 	// Their own values, so what starts with them doesn't start over each time the layout loads again.
@@ -193,7 +195,7 @@
 </script>
 
 <!-- A page with a hidden private habit draws its scramble in pixel type (app.css): fetched with the page, not after it. -->
-<svelte:head>{#if data.privacy.hidden}<link rel="preload" href="/fonts/ittracks-pixels.woff2" as="font" type="font/woff2" crossorigin="anonymous" />{/if}</svelte:head>
+<svelte:head>{#if data.privacy.hidden && !data.privacy.quiet}<link rel="preload" href="/fonts/ittracks-pixels.woff2" as="font" type="font/woff2" crossorigin="anonymous" />{/if}</svelte:head>
 
 <div class="app">
 	<Ground stillAtLoad={data.still} clock={data.dust} />
@@ -221,7 +223,7 @@
 		{/if}
 	</div>
 	<!-- The focus timer lives in each page's title line; while it runs and the line has scrolled away, its pin stays. -->
-	{#if !page.data.linkOnly}<FocusPin initial={data.focus} shown={data.privacy.shown} /><FocusScreen shown={data.privacy.shown} privateIds={data.privacy.ids} /><FocusAsk shown={data.privacy.shown} privateIds={data.privacy.ids} />{/if}
+	{#if !page.data.linkOnly}<FocusPin initial={data.focus} shown={seen} /><FocusScreen shown={seen} privateIds={data.privacy.ids} /><FocusAsk shown={seen} privateIds={data.privacy.ids} />{/if}
 </div>
 
 <style>

@@ -130,6 +130,7 @@ export const SETTINGS = {
 	ranges: 'whole',
 	pinned: 'whole',
 	iconTaps: 'keys',
+	privateQuiet: 'whole',
 	packs: 'whole',
 	hints: 'whole',
 	areasSeeded: 'whole',

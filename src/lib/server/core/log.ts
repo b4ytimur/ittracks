@@ -241,7 +241,8 @@ export function timesAhead(actor: Actor, date: string, habitIds: string[]): Map<
 /** What a routine's day still has open: each habit inside, with its time when that is still ahead today. Empty for any other habit. */
 export function leftOpen(actor: Actor, occ: Pick<OccRow, 'habitId' | 'date'>): LeftOpen[] {
 	if (!isRoutine(occ.habitId, occ.date)) return [];
-	const open = kidsOn(occ.habitId, occ.date).filter((k) => !k.occ.extra && (k.occ.status === 'due' || k.occ.status === 'missed'));
+	const kids = kidsOn(occ.habitId, occ.date);
+	const open = (actor.quiet ? within(actor, kids) : kids).filter((k) => !k.occ.extra && (k.occ.status === 'due' || k.occ.status === 'missed'));
 	const later = timesAhead(actor, occ.date, open.map((k) => k.habit.id));
 	return open.map((k) => ({ habit: actor.hidden?.has(k.habit.id) ? 'A private habit' : k.habit.name, at: later.get(k.habit.id) ?? null }));
 }

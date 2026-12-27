@@ -30,6 +30,7 @@ export function dbSource(n: Notifier): DueSource<Row> {
 		habits: (accountId) => {
 			// Private habits behind a passcode are due as "a private habit": a lock screen is anyone's to read.
 			const hidden = hasPasscode(accountId) ? privateHabitIds(accountId) : new Set<string>();
+			const asPrivate = getSettings(accountId).privateQuiet ? 'quiet' : true;
 			return db
 				.select()
 				.from(habit)
@@ -45,7 +46,7 @@ export function dbSource(n: Notifier): DueSource<Row> {
 					reminder: h.reminder,
 					levels: h.levels,
 					scoring: h.scoring,
-					private: hidden.has(h.id)
+					private: hidden.has(h.id) && asPrivate
 				}));
 		},
 		sent: (habitId, date) =>

@@ -23,7 +23,7 @@ import { headlineTexts } from '#lib/server/stats.ts';
 import { occurrenceOn, restore, snapshot, startFrom, unloggedOn, windowFor } from '#lib/server/backfill.ts';
 import { isRealDate, logWindow } from '#lib/engine/backfill.ts';
 import { ActionError, type Actor } from '#lib/server/core/actor.ts';
-import { tapActor } from '#lib/server/core/http.ts';
+import { routineActor, tapActor } from '#lib/server/core/http.ts';
 import { countedSince, refusal, saidSince } from '#lib/server/core/waited.ts';
 import { undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { notYet, raiseTargets, startEarly, tickPrep, unstartEarly } from '#lib/server/day-plan.ts';
@@ -41,7 +41,7 @@ import { scheduleOn } from '#lib/engine/unlogged.ts';
 import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
 import { findOption, optionName } from '#lib/options.ts';
 import type { Actions, PageServerLoad } from './$types';
-import { lockable, lockActions, lockToday } from '#lib/server/withhold.ts';
+import { keptRows, lockable, lockActions, lockToday, unseenHabits } from '#lib/server/withhold.ts';
 import { dropFocus, FOCUS_WHYS, keepFocus, readStretch, type FocusWhy } from '#lib/server/focus-time.ts';
 import { logRound } from '#lib/server/focus-log.ts';
 import { closeOldLevels, oldLevelsOf } from '#lib/server/old-levels.ts';
@@ -101,7 +101,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request, s
 		canBackfill,
 		// Build habits due yesterday that were never logged, for the nudge. Checked after
 		// loadToday, which settles yesterday first.
-		unlogged: !past && canBackfill && settings.nudgeYesterday ? unloggedOn(accountId, yesterday) : [],
+		unlogged: !past && canBackfill && settings.nudgeYesterday ? unloggedOn(accountId, yesterday, unseenHabits(locals)) : [],
 		// The Log screen sends you back here after Finish, so the reward can show.
 		finished: url.searchParams.get('finished'),
 		prep: past ? [] : loadPrep(accountId, today),
@@ -118,7 +118,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request, s
 		packs: getPacks(accountId),
 		habitCount: listHabits(accountId).length,
 		/** The days block, round the day shown. */
-		block: daysData(accountId, now, views.today.days, today),
+		block: daysData(accountId, now, views.today.days, today, unseenHabits(locals)),
 		/** What a quick link just did. */
 		flash: takeFlash(cookies),
 		/** A view an assistant made names an identity by its id: Today filters and says it by its sentence. */
@@ -142,8 +142,8 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request, s
 		/** On a past day, each log's note by its id, to add to or change from its row (the log's ?/note keeps it, its status as it is). */
 		notes: past ? notesOf(loaded.build.flatMap((b) => (b.occurrence && !('locked' in b) ? [b.occurrence.id] : []))) : {}
 	};
-	// A locked private habit keeps its row (withhold.ts lockToday), and nothing else of it is sent.
-}, { keep: ({ locals }) => locals.privacy?.locked ?? new Set() });
+	// A locked private habit keeps its row (withhold.ts lockToday), unless no sign of it is to be seen; nothing else of it is sent.
+}, { keep: ({ locals }) => keptRows(locals) });
 
 
 /** The notes these logs hold, by log; a log with none is left out. */
@@ -269,7 +269,8 @@ const open = (status: string | undefined) => status === 'due' || status === 'mis
 function ended(actor: Actor, o: { occ: { id: string; habitId: string; date: string }; habit: { id: string; name: string; minimumCounts: boolean } }, clear: boolean, undo?: string) {
 	const status = db.select({ status: occurrence.status }).from(occurrence).where(eq(occurrence.id, o.occ.id)).get()?.status;
 	const left = open(status) ? leftOpen(actor, o.occ) : [];
-	const short = open(status) && !left.length ? (o.habit.minimumCounts ? 'minimum' : 'target') : undefined;
+	// One left open only by a habit that isn't to be seen says nothing of it.
+	const short = open(status) && !left.length && !(actor.quiet && isRoutine(o.occ.habitId, o.occ.date)) ? (o.habit.minimumCounts ? 'minimum' : 'target') : undefined;
 	// A routine whose habits all wait (for their time, for values): nothing was marked, so there is nothing to undo.
 	const nothing = !!left.length && !!undo && unchanged(undo);
 	return { finished: status === 'done' ? o.habit.id : null, did: { occurrence: o.occ.id, habit: o.habit.name, clear, short, undo: nothing ? undefined : undo, left, nothing } };
@@ -338,7 +339,7 @@ export const actions: Actions = lockActions({
 		const f = await request.formData();
 		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
 		if (!o) error(404);
-		const actor = actorOf(locals, cookies);
+		const actor = routineActor(locals, cookies.get('tz'));
 		return answer(() => {
 			if (saidSince(actor, o.occ, 'done')) return;
 			const { undo } = tapped(actor, o, () => withRoutineUndo(o.occ, () => doneOcc(actor, o.occ, 'mark', levelOf(f)))).result;
@@ -573,7 +574,7 @@ export const actions: Actions = lockActions({
 		const f = await request.formData();
 		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
 		if (!o) error(404);
-		const actor = actorOf(locals, cookies);
+		const actor = routineActor(locals, cookies.get('tz'));
 		return answer(() => {
 			if (saidSince(actor, o.occ, 'skipped')) return;
 			const { undo } = tapped(actor, o, () => withRoutineUndo(o.occ, () => skipOcc(actor, o.occ))).result;

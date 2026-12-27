@@ -33,8 +33,10 @@ export const GET: RequestHandler = ({ locals }) => {
 			const h = rows.find((r) => r.id === id);
 			if (!h) continue;
 			const tap = h.direction === 'break' ? TAP[iconTap(settings, h.id)] : BUILD;
-			// The phone keeps this menu and shows it to anyone holding it: a private habit is in it without its name.
-			const name = locals.privacy?.passcode && locals.privacy.all.has(h.id) ? 'a private habit' : h.name;
+			// The phone keeps this menu and shows it to anyone holding it: a private habit is in it without its name, or not at all.
+			const kept = locals.privacy?.passcode && locals.privacy.all.has(h.id);
+			if (kept && settings.privateQuiet) continue;
+			const name = kept ? 'a private habit' : h.name;
 			shortcuts.push({ name: `${tap.says} ${name}`, short_name: name.slice(0, 12), url: `/q/${h.id}${tap.query}`, icons: icon });
 		}
 	}

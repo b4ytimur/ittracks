@@ -34,8 +34,11 @@ export const focus = $state<{ clock: C.Clock | null; read: boolean; open: boolea
 /** What the title line's timer starts from (FocusTab): the clock as the server read it, and whether private habits show. */
 export interface Timer {
 	initial: { held: C.Held | null; away: C.Kind | null; now: number } | null;
-	shown: boolean;
+	shown: Seen;
 }
+/** Whether private habits show; 'quiet': they are hidden, and time for one is to look like time for none. */
+export type Seen = boolean | 'quiet';
+const seenNow = (): Seen => privateNow.shown || (privateNow.quiet ? 'quiet' : false);
 export const TIMER = Symbol('focus timer');
 /** The app's layout hands each page's title line its timer; a page opened from a link only, or drawn on its own (a test), has
  * none. */
@@ -115,8 +118,11 @@ const here = () => !focus.on.device || focus.on.device === DEVICE;
 /** The kind of device the clock runs on while it is under way there and not here: "On your phone". */
 export const awayKind = (): C.Kind | null => (!here() && C.busy(focus.clock) ? focus.on.kind : null);
 
-/** A habit's name as the timer shows it: a private one's scramble while private habits are hidden. */
-export const nameOf = (aim: C.Aim | null, shown = privateNow.shown) => (!aim ? 'Focus time' : aim.private && (!shown || !aim.name) ? scrambleOf(aim.habitId) : aim.name);
+/** A habit's name as the timer shows it: a private one's scramble while private habits are hidden, or none. */
+export function nameOf(aim: C.Aim | null, shown: Seen = seenNow()): string {
+	if (!aim || (aim.private && shown === 'quiet')) return 'Focus time';
+	return aim.private && (!shown || !aim.name) ? scrambleOf(aim.habitId) : aim.name;
+}
 
 /**
  * A change to the clock, kept here and sent to every device. `own`: a press here, so the clock runs here from now on;
@@ -716,9 +722,9 @@ export async function splitTime(metricId: string): Promise<boolean> {
 }
 
 /** The tab's words for what the time is for: the habit, and the part on now ("Spanish · Anki"). */
-export function aimWords(c: C.Clock | null, shown = privateNow.shown): string {
+export function aimWords(c: C.Clock | null, shown: Seen = seenNow()): string {
 	const name = nameOf(c?.aim ?? null, shown);
-	const part = c?.aim?.private && !shown ? null : C.partName(c);
+	const part = c?.aim?.private && shown !== true ? null : C.partName(c);
 	return part ? `${name} · ${part}` : name;
 }
 

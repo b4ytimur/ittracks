@@ -3,7 +3,9 @@
 // the whole routine at once.
 import { eq } from 'drizzle-orm';
 import { progressText } from '#lib/engine/progress.ts';
-import { rollupText } from '#lib/engine/rollup.ts';
+import { rollupDay, rollupText } from '#lib/engine/rollup.ts';
+import { rollupRuleOf, type Schedule } from '#lib/engine/schedule.ts';
+import { scheduleOn } from '#lib/engine/unlogged.ts';
 import { db } from './db';
 import { slot } from './db/schema';
 import { ownedOccurrence } from './owned';
@@ -23,23 +25,26 @@ export function routineDay(accountId: string, occurrenceId: string) {
 }
 
 export type RoutineDay = NonNullable<ReturnType<typeof routineSteps>>;
-/** That day as its log shows it. */
-export function routineSteps(accountId: string, occurrenceId: string) {
+/** That day as its log shows it; `without`: habits inside it nothing is to be seen of, so it counts only the others. */
+export function routineSteps(accountId: string, occurrenceId: string, without?: ReadonlySet<string>) {
 	const day = routineDay(accountId, occurrenceId);
 	if (!day) return null;
-	const { o, kids } = day;
+	const { o } = day;
+	const kids = day.kids.filter((k) => !without?.has(k.habit.id));
+	const rule = rollupRuleOf(scheduleOn(o.habit.schedule as Schedule, o.habit.earlierSchedules, o.occ.date));
+	const now = kids.length < day.kids.length ? rollupDay(kids.map((k) => k.occ), rule, { past: o.occ.date < userToday(accountId) }) : o.occ.rollup && { ...o.occ.rollup, status: o.occ.status, level: o.occ.level };
 	const progress = progressForIds(kids.map((k) => k.occ.id));
 	return {
 		occurrenceId: o.occ.id,
 		name: o.habit.name,
 		date: o.occ.date,
-		status: o.occ.status,
-		level: o.occ.level,
+		status: now?.status ?? o.occ.status,
+		level: now ? now.level : o.occ.level,
 		/** Asks before a log hours ahead of its time (engine/day.ts), as each habit inside does. */
 		early: earlyOf(accountId, o.habit.id),
-		count: o.occ.rollup && o.occ.status !== 'skipped' ? rollupText(o.occ.rollup) : null,
+		count: now && now.status !== 'skipped' ? rollupText(now) : null,
 		/** Its own Done or Skip marked habits inside it, so opening it again has something to take back. */
-		undoable: markedBy(accountId, o.occ).length > 0,
+		undoable: markedBy(accountId, o.occ).some((k) => !without?.has(k.habit.id)),
 		steps: kids.map((k) => {
 			const p = progress.get(k.occ.id);
 			return {

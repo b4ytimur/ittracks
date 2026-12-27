@@ -41,6 +41,8 @@ export interface Settings {
 	pinned: string[];
 	/** Habits to break whose shortcut counts a resisted craving; the others' log a slip. By id. */
 	iconTaps?: Record<string, 'resisted'>;
+	/** While private habits are hidden, Today and the routines they are in show no sign of them (withhold.ts). */
+	privateQuiet?: boolean;
 	/** Task types: the ones the packs brought and the ones you saved. */
 	taskTypes: TaskType[];
 	/** Hints that were there once and are done with (src/lib/hints.ts). */

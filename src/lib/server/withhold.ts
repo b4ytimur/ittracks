@@ -33,6 +33,9 @@ export interface Plan {
 	names: [RegExp, string, string][];
 }
 
+/** What a sentence says in place of a locked name when no sign of it is to be seen. */
+const SOMETHING = 'something';
+
 const PLANS = new WeakMap<object, Plan | null>();
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -50,7 +53,7 @@ export function planOf(locals: App.Locals): Plan | null {
 	const named = [
 		...db.select({ id: habit.id, name: habit.name }).from(habit).where(and(eq(habit.accountId, accountId), inArray(habit.id, habits))).all(),
 		...(tasks.length ? db.select({ id: task.id, name: task.name }).from(task).where(and(eq(task.accountId, accountId), inArray(task.id, tasks))).all() : []),
-		// A view that filters by one keeps its sentence.
+		// A view that filters by one keeps its sentence, and is known by its scramble when it comes back (namedAgain).
 		...(identities.length ? db.select({ id: identity.id, name: identity.statement }).from(identity).where(and(eq(identity.accountId, accountId), inArray(identity.id, identities))).all() : [])
 	];
 	const names = named
@@ -59,7 +62,7 @@ export function planOf(locals: App.Locals): Plan | null {
 		// A short name is matched as written, so "Read" doesn't take every "read" in a sentence; a longer one in any case.
 		.map((n): [RegExp, string, string] => {
 			const name = n.name.trim();
-			return [new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, name.length > 4 ? 'giu' : 'gu'), name, scrambleOf(n.id)];
+			return [new RegExp(`(?<![\\p{L}\\p{N}])${escape(name)}(?![\\p{L}\\p{N}])`, name.length > 4 ? 'giu' : 'gu'), name, privacy.quiet && !unseen.identities.has(n.id) ? SOMETHING : scrambleOf(n.id)];
 		});
 	const plan: Plan = { ids: new Set([...habits, ...tasks]), rows: new Set([...unseen.areas, ...identities]), fields: unseen.fields, keep: new Set(), names };
 	PLANS.set(privacy, plan);
@@ -271,9 +274,12 @@ export function lockedJson(locals: App.Locals, data: unknown, init?: ResponseIni
 	return json(withhold(planOf(locals), data), init);
 }
 
+/** Where private habits are shown from, in words. */
+export const showWay = (locals: App.Locals) => (locals.privacy?.quiet ? 'in Settings, under Account › Private habits' : 'Show private habits, in any page’s ⋯');
+
 /** A download the app offers (an export, the journal): while private habits are locked it holds them too, so it waits. */
 export function gateDownload(locals: App.Locals) {
-	if (planOf(locals)) error(403, 'This download holds your private habits: show them first (Show private habits, in any page’s ⋯), then download it again.');
+	if (planOf(locals)) error(403, `This download holds your private habits: show them first (${showWay(locals)}), then download it again.`);
 }
 
 
@@ -343,6 +349,25 @@ export function lockedRow(item: TodayItem): TodayItem & { locked: true } {
 	};
 }
 
+/** Hidden habits of which no sign is to be seen, so what a page counts leaves them out; undefined when there are none. */
+export const unseenHabits = (locals: App.Locals): ReadonlySet<string> | undefined => (locals.privacy?.quiet ? locals.privacy.locked : undefined);
+
+/** The locked rows Today keeps: none of them where no sign of them is to be seen. */
+export const keptRows = (locals: App.Locals): ReadonlySet<string> => (unseenHabits(locals) ? new Set() : (locals.privacy?.locked ?? new Set()));
+
+/** Today without the locked habits at all. A routine or group they are in counts only the others. */
+function seenToday(loaded: ReturnType<typeof loadToday>, locked: ReadonlySet<string>): ReturnType<typeof loadToday> {
+	const seen = <T extends { habitId: string }>(rows: T[]) => rows.filter((b) => !locked.has(b.habitId));
+	const build = seen(loaded.build).map((b) => {
+		if (!b.group?.kids.some((id) => locked.has(id))) return b;
+		const kids = b.group.kids.filter((id) => !locked.has(id));
+		// Only locked ones are in it that day: its number would count them.
+		const none = !loaded.build.some((k) => kids.includes(k.habitId) && k.occurrence);
+		return { ...b, group: { ...b.group, kids, ...(none ? { done: 0, total: 0 } : {}) } };
+	});
+	return { ...loaded, build, tracking: seen(loaded.tracking), resting: seen(loaded.resting), paused: seen(loaded.paused), breaking: seen(loaded.breaking), later: seen(loaded.later) };
+}
+
 /**
  * Today with each locked private habit as a row of its own, in the list it stands in (lockedRow and lockedBreakRow,
  * above): due, to break, tracked, not due, paused or started later. A row logged without a log to fill in keeps
@@ -351,6 +376,7 @@ export function lockedRow(item: TodayItem): TodayItem & { locked: true } {
 export function lockToday(locals: App.Locals, loaded: ReturnType<typeof loadToday>, plain: ReadonlySet<string>) {
 	if (!planOf(locals)) return loaded;
 	const locked = locals.privacy!.locked;
+	if (locals.privacy!.quiet) return seenToday(loaded, locked);
 	const row = <T extends TodayItem>(b: T) => (locked.has(b.habitId) ? { ...lockedRow(b), plain: plain.has(b.habitId), pausedUntil: b.pausedUntil } : b);
 	return {
 		...loaded,
