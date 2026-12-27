@@ -11,14 +11,14 @@ import { saveSettings } from '../settings';
 import { userToday } from '../today';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, ActionError, type Actor } from './actor';
-import { runAction } from './actions';
+import { runAgreed } from './agreed';
 
 let me: string;
 let app: Actor;
 let today: string;
 
 type Row = Record<string, unknown>;
-const run = (name: string, input: unknown = {}) => runAction(app, name, input) as Row;
+const run = (name: string, input: unknown = {}) => runAgreed(app, name, input) as Row;
 const setup = (changes: unknown[], apply = false) => run('setup', { changes, ...(apply ? { apply: true } : {}) });
 const day = (back: number) => addDays(today, -back);
 const grams = (date: string, value = 5) => run('log_value', { habit: 'Creatine', field: 'Grams', date, value, mode: 'set' });

@@ -10,13 +10,13 @@ import { createAccount } from '../auth';
 import { saveSettings } from '../settings';
 import { getHabitForm } from '../repo/habits';
 import { appActor, ActionError, type Actor } from './actor';
-import { runAction } from './actions';
+import { runAgreed } from './agreed';
 
 let me: string;
 let app: Actor;
 
 type Row = Record<string, unknown>;
-const run = (name: string, input: unknown = {}) => runAction(app, name, input) as Row;
+const run = (name: string, input: unknown = {}) => runAgreed(app, name, input) as Row;
 const setup = (changes: unknown[], apply = false) => run('setup', { changes, ...(apply ? { apply: true } : {}) });
 const refused = (fn: () => unknown, text: RegExp) => {
 	try {

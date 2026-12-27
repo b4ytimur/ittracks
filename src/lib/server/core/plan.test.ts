@@ -10,7 +10,7 @@ import { createAccount } from '../auth';
 import { saveSettings } from '../settings';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, ActionError, type Actor } from './actor';
-import { runAction } from './actions';
+import { runAgreed } from './agreed';
 import { todayFor } from './log';
 import { buildDay, occurrenceFor } from './day';
 import { loadToday } from '../today';
@@ -20,7 +20,7 @@ let app: Actor;
 let today: string;
 
 type Answer = Record<string, any>;
-const run = (name: string, input: unknown) => runAction(app, name, input) as Answer;
+const run = (name: string, input: unknown) => runAgreed(app, name, input) as Answer;
 const setup = (changes: unknown[], more: Record<string, unknown> = {}) => run('setup', { changes, ...more });
 const habitNamed = (name: string) => db.select().from(habit).where(and(eq(habit.accountId, me), eq(habit.name, name))).get()!;
 const targetsOf = (name: string) => {

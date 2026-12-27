@@ -100,7 +100,7 @@ export type SetupChange = z.infer<typeof setupChange>;
 export const setupInput = z.object({
 	changes: z.array(setupChange).min(1).max(25),
 	apply: z.boolean().optional().describe('Leave out to preview.'),
-	check: z.string().max(80).optional().describe('With apply: the preview\'s check.')
+	check: z.string().max(80).optional().describe('The preview\'s check. Apply needs it.')
 });
 export type SetupInput = z.infer<typeof setupInput>;
 
@@ -1091,11 +1091,13 @@ function requireEvery(actor: Actor) {
 	if (actor.habitIds) throw new ActionError('forbidden', 'Setting up needs a key that can see every habit. This one is limited to some.');
 }
 
-/** Preview a setup request, or apply it with `apply: true`. */
+/** Preview a setup request, or apply it with `apply: true` and the check its preview gave: nothing is saved that wasn't shown. */
 export function runSetup(actor: Actor, input: SetupInput) {
 	requireScope(actor, 'edit');
 	requireScope(actor, 'read');
 	requireEvery(actor);
+	if (input.apply && !input.check)
+		throw invalid('Nothing was saved: preview first. Call setup with the same changes and without apply, show the user what it answers, and once they agree call it again with apply: true and the check from that answer.');
 	const today = userToday(actor.accountId, actor.tz);
 	const exec = () => {
 		const start = describe(actor);
@@ -1140,7 +1142,7 @@ export function runSetup(actor: Actor, input: SetupInput) {
 
 	return db.transaction(() => {
 		const r = exec();
-		if (input.check && input.check !== r.check)
+		if (input.check !== r.check)
 			throw new ActionError('conflict', 'Something changed since the preview (or the changes are not the same). Preview again and show the user the new result.');
 		const id = randomUUID();
 		const summary = r.changes.map((c) => c.summary);

@@ -7,12 +7,13 @@ import { createAccount } from '../auth';
 import { saveSettings } from '../settings';
 import { getHabitForm } from '../repo/habits';
 import { appActor, type Actor } from './actor';
-import { catalog, runAction } from './actions';
+import { catalog } from './actions';
+import { runAgreed } from './agreed';
 import { TEMPLATE_VERSION } from '#lib/template.ts';
 
 let app: Actor;
 type Row = Record<string, unknown>;
-const run = (name: string, input: unknown = {}) => runAction(app, name, input) as Row;
+const run = (name: string, input: unknown = {}) => runAgreed(app, name, input) as Row;
 const MEANS = 'Any cigarette, even one puff';
 const habitNamed = (d: Row, name: string) => (d.habits as Row[]).find((h) => h.name === name)!;
 

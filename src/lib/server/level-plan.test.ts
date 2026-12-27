@@ -14,7 +14,7 @@ import { saveTask } from './repo/tasks';
 import { habitForm, taskForm } from '#lib/forms.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
-import { runAction } from './core/actions';
+import { runAgreed } from './core/agreed';
 import { progressForIds } from './progress';
 import { isPartial } from '#lib/engine/progress.ts';
 import { TEMPLATE_VERSION } from '#lib/template.ts';
@@ -23,7 +23,7 @@ let me: string;
 let app: Actor;
 let today: string;
 const d = (n: number) => addDays(today, n);
-const run = (name: string, input: unknown = {}) => runAction(app, name, input) as Record<string, unknown>;
+const run = (name: string, input: unknown = {}) => runAgreed(app, name, input) as Record<string, unknown>;
 const rowOn = (habitId: string, date: string) => db.select().from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, date))).get()!;
 const save = (f: unknown) => saveHabit(me, null, habitForm.parse(f), today)!;
 

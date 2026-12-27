@@ -8,14 +8,14 @@ import { saveSettings } from '../settings';
 import { userToday } from '../today';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './actor';
-import { runAction } from './actions';
+import { runAgreed } from './agreed';
 
 let me: string;
 let app: Actor;
 let today: string;
 
 type Row = Record<string, unknown>;
-const run = (name: string, input: unknown = {}) => runAction(app, name, input) as Row;
+const run = (name: string, input: unknown = {}) => runAgreed(app, name, input) as Row;
 const described = (name: string) => (run('describe').habits as Row[]).find((h) => h.name === name)!;
 const summary = (name: string, days = 30) => (run('habit_summary', { days, habit: name }).habits as Row[])[0];
 

@@ -8,13 +8,13 @@ import { saveSettings } from '../settings';
 import { userToday } from '../today';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './actor';
-import { runAction } from './actions';
+import { runAgreed } from './agreed';
 import { quickBody, quickParams } from './quick';
 
 let app: Actor;
 let today: string;
 type Row = Record<string, unknown>;
-const run = (name: string, input: unknown = {}) => runAction(app, name, input) as Row;
+const run = (name: string, input: unknown = {}) => runAgreed(app, name, input) as Row;
 
 beforeAll(async () => {
 	migrate(db, { migrationsFolder: './drizzle' });

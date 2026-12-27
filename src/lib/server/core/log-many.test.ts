@@ -10,7 +10,7 @@ import { saveSettings } from '../settings';
 import { userToday } from '../today';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, ActionError, type Actor } from './actor';
-import { runAction } from './actions';
+import { runAgreed } from './agreed';
 import { actorForKey, createKey } from './tokens';
 
 let me: string;
@@ -19,7 +19,7 @@ let today: string;
 
 type Row = Record<string, unknown>;
 type Log = { habit: string; date: string; did?: string; value?: unknown; previous?: unknown; before: Row; after: Row; error?: string };
-const run = (name: string, input: unknown = {}) => runAction(app, name, input) as Row;
+const run = (name: string, input: unknown = {}) => runAgreed(app, name, input) as Row;
 const many = (entries: unknown[], more: Row = {}) => run('log_many', { entries, ...more }) as Row & { logs: Log[] };
 const day = (back: number) => addDays(today, -back);
 const occ = (name: string, date: string) => {
@@ -90,7 +90,7 @@ describe('log_many', () => {
 		const only = db.select({ id: habit.id }).from(habit).where(and(eq(habit.accountId, me), eq(habit.name, 'Vitamin D'))).get()!.id;
 		const made = createKey(me, { name: 'One', scopes: ['read', 'log'], habitIds: [only] });
 		if ('error' in made) throw new Error(made.error);
-		fails(() => runAction(actorForKey(made.secret)!, 'log_restore', { undo: r.undo }), 'not_found');
+		fails(() => runAgreed(actorForKey(made.secret)!, 'log_restore', { undo: r.undo }), 'not_found');
 		expect(run('log_restore', { undo: r.undo }).restored).toHaveLength(2);
 	});
 
