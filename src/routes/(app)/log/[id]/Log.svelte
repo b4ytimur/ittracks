@@ -900,7 +900,7 @@
 	const metricsOf = (it: Item) => repeatingOf(it) as Field[];
 
 	function doneRow(i: number, set: number, keyboard: boolean) {
-		retireHint('log-rows');
+		retireHint(phone.current ? 'phone-log' : 'log-rows');
 		const it = items[i];
 		const key = placeKey(it);
 		const c = circuits.get(i);
@@ -940,7 +940,7 @@
 		if (c) markRound(c, set, on);
 		else log[i].sets[set].done = on;
 		if (on) {
-			retireHint('log-rows');
+			retireHint(phone.current ? 'phone-log' : 'log-rows');
 			if (!c) places[key].sets = follow(log[i].sets, baseOf(i)?.sets ?? [], set, metricsOf(items[i]));
 			const t = items[i].task;
 			if (t?.restTimerEnabled && stage === 'run' && !data.past) startRest(t.restTimerSeconds, t.name, `/log/${data.occurrence.id}`, t.betweenName);
@@ -1791,7 +1791,7 @@
 {/if}
 <!-- One place for what the log screen teaches: its tour on a first log with rows, then one hint at a time. -->
 <Tour id="log-first" when={tourHere && !phone.current} />
-<Hint id={logHints} when={!touring && !editing && !phone.current} />
+<Hint id={phone.current ? 'phone-log' : logHints} when={!editing && (phone.current ? stage === 'run' && runPlaces.length > 0 && !setsDone : !touring)} />
 
 {#snippet phoneHint()}<span class="lg-now"><span>{phoneSaid}</span>{#if rowsHere && tally.all}<span class="num">{tally.done} of {tally.all} {tally.word}</span>{/if}</span>{/snippet}
 

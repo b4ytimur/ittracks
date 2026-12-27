@@ -85,9 +85,10 @@ describe('Habits on a phone', () => {
 });
 
 describe('the Library on a phone', () => {
-	it('says a Task’s tags in its line, and keeps the search box', () => {
+	it('says a Task’s tags with their levels, how many Tasks there are, and keeps the search box', () => {
 		const b = seen(draw(Library, run(libraryLoad, '/library')));
-		expect(words(b)).toContain('Lunges Legs, glutes');
+		expect(words(b)).toMatch(/Lunges .*Legs: \w+, glutes: \w+/);
+		expect(words(b)).toContain('Library 1 Task');
 		expect(b).toContain('type="search"');
 		expect(b).not.toMatch(/More on Lunges|aria-label="Move |view-sentence|side-fold/);
 	});

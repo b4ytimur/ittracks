@@ -179,9 +179,9 @@
 
 <TitleLine
 	title="History"
-	hint={phone.current ? (filtering && !data.notesOnly ? `Shows ${viewWords[0].shown}` : undefined) : data.notesOnly
+	hint={data.notesOnly
 		? `${days.length} ${days.length === 1 ? 'day' : 'days'} with something written`
-		: [`${withLogs} ${withLogs === 1 ? 'day' : 'days'} with logs`, yesterday.of ? `${yesterday.done} of ${yesterday.of} done yesterday` : ''].filter(Boolean).join(' · ')}
+		: [`${withLogs} ${withLogs === 1 ? 'day' : 'days'} with logs`, yesterday.of ? `${yesterday.done} of ${yesterday.of} done yesterday` : '', phone.current && filtering ? viewWords[0].shown : ''].filter(Boolean).join(' · ')}
 	state={data.notesOnly ? undefined : { label: 'Select days', pressed: selecting, onchange: (on) => ((selecting = on), on && retireHint('views-select-days')), hint: 'Tick days to skip them together.' }}
 	add={data.canBackfill ? { label: 'Log a past day', href: '/day' } : undefined}
 	addHidden={!!data.setup}
@@ -218,6 +218,7 @@
 	/>
 {/snippet}
 <!-- A phone has it in the ⋯. -->
+{#if phone.current && !data.notesOnly && data.history.length}<Hint id="phone-view" when={!selecting} />{/if}
 {#if !data.notesOnly && data.history.length && !phone.current}
 	{@render sentenceOf()}
 	<Hint id={hintIds} when={!selecting} />

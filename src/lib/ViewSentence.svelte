@@ -41,6 +41,7 @@
 	import { retireHint } from './hints-client.svelte';
 	import { fill, pick } from './examples';
 	import { turnNow } from './turn.svelte';
+	import { readPhone } from './wide';
 
 	let {
 		page,
@@ -64,6 +65,7 @@
 		say?: (s: ViewState) => string;
 	} = $props();
 
+	const phone = readPhone();
 	let active = $state(untrack(() => initialView(views, page)));
 	/** The view's name is a box where it stands: 'new' right after New view made it (with a hint), 'rename' from Rename. */
 	let naming = $state<'new' | 'rename' | null>(null);
@@ -125,7 +127,7 @@
 
 	function choose(w: Word, value: string) {
 		panel = null;
-		retireHint('views-sentence');
+		retireHint(phone.current ? 'phone-view' : 'views-sentence');
 		if (w.set) return w.set(value);
 		const o = w.options.find((x) => x.value === value);
 		if (o && !o.href) change(w.pick(value), o.said, o.name);
@@ -141,7 +143,7 @@
 			if (!('error' in back)) store(from, after);
 			return showError(`Couldn't keep it as a view${because('error' in r ? r.error : '')}. ${nameOf(from)} keeps the change.`);
 		}
-		retireHint('views-keep');
+		retireHint(phone.current ? 'phone-keep' : 'views-keep');
 		views = r.views;
 		active = r.id;
 		current = copy(after);
@@ -170,7 +172,7 @@
 			showError(`Couldn't make the view${because('error' in r ? r.error : '')}. ${nameOf(from)} is still the one shown.`);
 			return false;
 		}
-		retireHint('views-keep');
+		retireHint(phone.current ? 'phone-keep' : 'views-keep');
 		views = r.views;
 		active = r.id;
 		current = copy(state);
@@ -398,7 +400,7 @@
 	function itemsOf(w: Word): (Way | '-')[] {
 		const out: (Way | '-')[] = [];
 		w.options.forEach((o, i) => {
-			if (i && o.value !== '_' && w.options[i - 1].value !== '_' && kindOf(o.value) !== kindOf(w.options[i - 1].value)) out.push('-');
+			if (i && o.value !== '_' && w.options[i - 1].value !== '_' && kindOf(o.value) !== kindOf(w.options[i - 1].value)) out.push(o.group ? { label: o.group, heading: true } : '-');
 			// A choice that needs something first opens where that is set; one of several is ticked on its own; an act never.
 			if (o.href) out.push({ label: o.label, href: o.href });
 			else
@@ -570,6 +572,7 @@
 		background: none;
 		color: var(--ink);
 		font: inherit;
+		text-align: start; /* a word that wraps in large text */
 		cursor: pointer;
 	}
 	/* Under a coarse pointer a ruled word's hit area is its line (control-md), not Button's 44px: lines are 32px apart, so a
@@ -577,6 +580,15 @@
 	@media (pointer: coarse) {
 		.view-sentence :global(.word-button)::before {
 			inset-block: calc((100% - var(--control-md)) / 2);
+		}
+	}
+	/* In a sheet there is room for a thumb: the lines are a touch target apart, and a word takes the whole of its line. */
+	:global(.sheet) .sentence {
+		line-height: var(--target-touch);
+	}
+	@media (pointer: coarse) {
+		:global(.sheet) .view-sentence :global(.word-button)::before {
+			inset-block: calc((100% - var(--target-touch)) / 2);
 		}
 	}
 	.hint {

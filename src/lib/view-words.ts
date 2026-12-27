@@ -1,7 +1,7 @@
 // The words of a view's sentence (TS.1): "Default shows everything, by time, short rows with streaks, done at
 // the end." Each word is one select over the view's state; picking an option gives the next state. Pure, so the
 // sentence reads the same on the page, in the band and in tests.
-import { DONE_MODES, STATS, type StatKey, type ViewState } from './views';
+import { DONE_MODES, STATS, onPhone, pickedOnPhone, type StatKey, type ViewState } from './views';
 
 export interface WordOption {
 	value: string;
@@ -20,6 +20,8 @@ export interface WordOption {
 	checked?: boolean;
 	/** Something to do, never ticked ("with every line"). */
 	act?: boolean;
+	/** The name over it and the ones of its kind in the word's menu ("Collections"). Without it a line parts the kinds. */
+	group?: string;
 }
 export interface Word {
 	key: string;
@@ -80,7 +82,7 @@ export function inAreas(areas: Named[], ids: string[]): string {
 }
 
 /** One choice of a filter word: the state it gives, and, for one of several that can be on together, whether it is on. */
-type Choice = { value: string; label: string; state: Partial<ViewState>; name: string; checked?: boolean; act?: boolean };
+type Choice = { value: string; label: string; state: Partial<ViewState>; name: string; checked?: boolean; act?: boolean } & Pick<WordOption, 'note' | 'group'>;
 /** The Area choices of a filter word, each on or off by itself, then "in every Area" while any is on. */
 function areaChoices(s: ViewState, areas: Named[], value: (id: string) => string): Choice[] {
 	if (!areas.length && !s.areas.length) return [];
@@ -312,23 +314,18 @@ export function todayWords(s: ViewState, c: TodayCtx): Word[] {
 	return [whatWord(s, c), byWord(s, c), ...(grouped(s) ? [orderWord(s, c)] : []), rows, ...(s.rows === 'names' ? [] : [num]), done].map((w) => ({ ...w, options: w.options.map(noted) }));
 }
 
-/** Today's sentence on a phone: what the view shows and in which order. How rows look there is the phone's own (onPhone). */
-export function phoneWords(s: ViewState, c: TodayCtx): Word[] {
-	const now = orderOf(s);
-	const order: Word = {
-		key: 'order',
-		what: 'Its order',
-		value: now,
-		shown: BY[now].label + breakingSaid(s, c),
-		after: '.',
-		options: [...(Object.keys(ORDERS) as Order[]).map((k) => opt(k, BY[k].label, `is now ${BY[k].label}`)), ...breakingItem(s, c)],
-		pick: (v) => (v === 'breaking:first' ? { ...s, first: !s.first } : { ...s, sort: ORDERS[v as Order] })
-	};
-	return [whatWord(s, c), order].map((w) => ({ ...w, options: w.options.map(noted) }));
-}
-/** A phone's two questions about its rows: how they are grouped (in one list they keep the view's order), and which number each says. */
-export const phoneOrder = (s: ViewState) => cap(BY[orderOf(s)].label);
-export const phoneNumber = (s: ViewState) => `${cap(NUMS[s.num] || NUMS.streak)} on each row`;
+/** In my order on a phone: the grips come with Arrange, beside the sentence. */
+const PHONE_MINE = 'Arrange, under this, moves them. Shared with Habits.';
+/**
+ * Today's sentence on a phone: every word a wider screen has, read as the phone draws the view (onPhone). What it shows
+ * is the view's; a word of its look picked there is the phone's own, and the band says so.
+ */
+export const phoneWords = (s: ViewState, c: TodayCtx): Word[] =>
+	todayWords(onPhone(s), c).map((w) => ({
+		...w,
+		options: w.key === 'what' ? w.options : w.options.map((o) => ({ ...o, said: `${o.said} on a phone`, note: o.value === 'mine' ? PHONE_MINE : o.note })),
+		pick: (v) => pickedOnPhone(s, w.pick(v))
+	}));
 
 /** The shown words of a sentence, as one line of text ("everything, by time, short rows with streaks, done at the end."). */
 export const sentence = (words: Word[]) =>
@@ -359,7 +356,7 @@ function filterWord(s: ViewState, scopes: (Choice & { on: boolean })[], more: Ch
 			// The scope that is on already reads as the whole line above while more is on: listed once.
 			...scopes.filter((x) => pure || label(next(x)) !== shown).map((x) => opt(`scope:${x.value}`, label(next(x)), `now shows ${label(next(x))}`)),
 			// One of several that can be on together says itself ("in Fitness", ticked); one of a kind says the whole line.
-			...more.map((o) => ({ ...opt(`more:${o.value}`, o.checked === undefined && !o.act ? `${scope.label} ${o.label}` : o.label, `now shows ${label(next(o))}`, o.name), checked: o.checked, act: o.act }))
+			...more.map((o) => ({ ...opt(`more:${o.value}`, o.checked === undefined && !o.act ? `${scope.label} ${o.label}` : o.label, `now shows ${label(next(o))}`, o.name, o.note), checked: o.checked, act: o.act, group: o.group }))
 		],
 		pick: (v) => {
 			const o = all.find((x) => x.value === v);
@@ -462,10 +459,28 @@ export interface LibraryCtx {
 	collections?: Named[];
 	/** The page shows the archived Tasks while the view says so: "and the archived" can be said and picked. */
 	archived?: boolean;
+	/** The page has no column of Areas, Collections and tags beside its list, as on a phone: the words pick a Collection and
+	 *  the tags too, and each says how many Tasks it holds. By id, a tag by its name. */
+	column?: { tags: string[]; count: (kind: 'area' | 'collection' | 'tag', id: string) => number };
 }
 
-/** Library: "Default shows every Task tagged core, by Area, by name." Search, tags and Collections are set on the page and said here. */
+/** The Collections and tags as choices, for a page without its column: one Collection, and every tag that is on must match. */
+function columnChoices(s: ViewState, c: LibraryCtx): { areas: (id: string) => Partial<Choice>; more: Choice[] } {
+	const { column } = c;
+	if (!column) return { areas: () => ({}), more: [] };
+	const holds = (kind: 'area' | 'collection' | 'tag', id: string) => ((n) => `${n} ${n === 1 ? 'Task' : 'Tasks'}`)(column.count(kind, id));
+	return {
+		areas: (id) => ({ group: 'Areas', ...(id && id !== '-' ? { note: holds('area', id) } : {}) }),
+		more: [
+			...(c.collections ?? []).map((x) => ({ value: `c:${x.id}`, label: `in ${x.name}`, state: { collection: s.collection === x.id ? null : x.id }, name: x.name, checked: s.collection === x.id, note: holds('collection', x.id), group: 'Collections' })),
+			...column.tags.map((t) => ({ value: `t:${t}`, label: `tagged ${t}`, state: { tags: flip(s.tags, t) }, name: t, checked: s.tags.includes(t), note: holds('tag', t), group: 'Tags, all must match' }))
+		]
+	};
+}
+
+/** Library: "Default shows every Task tagged core, by Area, by name." Search is set on the page and said here, as are tags and Collections where they stand in its column. */
 export function libraryWords(s: ViewState, c: LibraryCtx): Word[] {
+	const column = columnChoices(s, c);
 	const label = (x: ViewState) => {
 		const coll = x.collection ? c.collections?.find((y) => y.id === x.collection)?.name : undefined;
 		return [
@@ -483,7 +498,8 @@ export function libraryWords(s: ViewState, c: LibraryCtx): Word[] {
 		s,
 		[{ value: 'all', label: 'every Task', state: { areas: [], tags: [], collection: null, query: '' }, name: 'Every Task', on: true }],
 		[
-			...areaChoices(s, c.areaList ?? [], (id) => `a:${id}`),
+			...areaChoices(s, c.areaList ?? [], (id) => `a:${id}`).map((x) => ({ ...x, ...column.areas(x.value.slice(2)) })),
+			...column.more,
 			...(c.archived ? [{ value: 'x:arch', label: s.archived ? 'without the archived' : 'and the archived', state: { archived: !s.archived }, name: s.archived ? 'Without archived' : 'With archived' }] : [])
 		],
 		label

@@ -126,8 +126,8 @@
 
 <svelte:head><title>Gallery · ittracks</title></svelte:head>
 
-<TitleLine title="Gallery" back={phone.current ? { href: '/settings', label: 'More' } : { href: '/habits', label: 'Habits' }} hint={!phone.current ? line : only.length ? `Shows only: ${only.join(', ')}` : undefined} view={filters} />
-<Hint id="gallery-yours" when={!phone.current && !data.yours.length && data.habitCount > 0 && !data.pack} />
+<TitleLine title="Gallery" back={phone.current ? { href: '/settings', label: 'More' } : { href: '/habits', label: 'Habits' }} hint={phone.current && only.length ? `Shows only: ${only.join(', ')}` : line} view={filters} />
+<Hint id="gallery-yours" when={!data.yours.length && data.habitCount > 0 && !data.pack} />
 
 {#if data.pack}
 	{@const p = data.pack}

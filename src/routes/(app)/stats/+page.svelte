@@ -349,7 +349,7 @@
 <div class="stats-page page-wide">
 	<TitleLine
 		title="Stats"
-		hint={phone.current ? (filterCount ? `Filter is on (${filterCount})` : undefined) : board ? `${board.cards.length} ${board.cards.length === 1 ? 'card' : 'cards'}` : ''}
+		hint={[board ? `${board.cards.length} ${board.cards.length === 1 ? 'card' : 'cards'}` : '', phone.current && filterCount ? `Filter is on (${filterCount})` : ''].filter(Boolean).join(' · ')}
 		add={board ? { label: 'New card', onclick: () => (adding = true) } : undefined}
 		addHidden={adding}
 		{more}
@@ -411,6 +411,7 @@
 
 		<!-- Above the cards, so not while the picker stands there with its own; the picker's waits for the tour. -->
 		<Hint id={drillable ? ['stats-words', 'stats-drill', 'stats-insights'] : ['stats-words', 'stats-insights']} when={!phone.current && !touring && !adding && board.cards.length > 0} />
+		{#if phone.current}<Hint id="phone-card" when={!adding && !arranging && board.cards.length > 0} />{/if}
 
 		<CardGrid
 			items={data.items}

@@ -19,7 +19,7 @@
 .day-list .elist > li > .card {
 	--indent-x: calc(var(--space-group) + (var(--depth, 1) - 1) * var(--space-indent));
 	position: relative; align-items: stretch; min-height: calc(16 * var(--pitch));
-	padding: 0; padding-inline-start: var(--indent-x);
+	padding: 0; padding-inline: var(--indent-x) var(--space-group);
 }
 /* A day's lists one after another (its habits, its slips, its to-dos) read as one. */
 .day-list > .elist + .elist { margin-block-start: 0; border-block-start: 1px solid var(--line); }
@@ -28,19 +28,20 @@
 .day-list .elist > li:not(:first-child, .dragging) > .card, .day-list .shelf > .elist > li > .card { border-block-start: 1px solid var(--line); }
 .day-list .elist > li > .card > .slot { align-items: center; }
 .day-list .elist > li > .card > .content { align-content: center; padding-block: var(--space-inline); margin-inline-end: 0; }
-/* With nothing at its end the words keep the row's own edge. */
-.day-list .elist > li > .card:not(:has(> .verb)) > .content { padding-inline-end: var(--space-group); }
-.day-list .elist > li > .card > .verb { align-self: stretch; align-items: stretch; }
+/* A circle's box reaches over the row's end, so the words keep that edge also where large text puts the circle under them. */
+.day-list .elist > li > .card > .verb { align-self: stretch; align-items: stretch; margin-inline-end: calc(-1 * var(--space-group)); }
 /* A verb that is words (Change, Start from this day) keeps the row's end. */
 .day-list .elist > li > .card > .verb:not(:has(> .log-circle)) { align-items: center; padding-inline-end: var(--space-group); }
 /* What hangs under a row: a form it opened, a note, what went wrong. */
-.day-list .elist > li > .card > .lines { padding: 0 var(--space-group) var(--space-inline) 0; }
-/* The name is the way in, and its box is the whole row; the circle stands over it. */
-.day-list .content > :is(button, a).name { min-height: 0; padding: 0; border: 0; background: none; color: var(--ink); text-align: start; font-weight: 600; line-height: 1.5rem; }
+.day-list .elist > li > .card > .lines { padding: 0 0 var(--space-inline); }
+/* The name is the way in, and its box is the whole row; the circle stands over it. A button is positioned (button.css), so
+   here it isn't: its box would be the name's words alone. */
+.day-list .content > :is(button, a).name { position: static; min-height: 0; padding: 0; border: 0; background: none; color: var(--ink); text-align: start; font-weight: 600; line-height: 1.5rem; }
 .day-list .content > :is(button, a).name::after { content: ''; position: absolute; inset: 0; }
 .day-list .content > :is(button, a).name:focus-visible { outline: none; }
 .day-list .content > :is(button, a).name:focus-visible::after { outline: var(--focus-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
-.day-list .elist > li > .card > :is(.verb, .lines) { position: relative; z-index: 1; }
+/* So does what hangs under it once it holds something to press; its words alone are the row's. */
+.day-list .elist > li > .card > :is(.verb, .lines:has(a, button, input, textarea)) { position: relative; z-index: 1; }
 .day-list .meta-line { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .day-list .meta-line > .warn { color: var(--warn); }
 .day-list .content > .tags { position: relative; }

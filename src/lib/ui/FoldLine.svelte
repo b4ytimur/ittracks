@@ -29,7 +29,7 @@
 
 <section class="card fold-part" class:open aria-label={title}>
 	<h2 class:gripped={!!grip}>
-		{@render grip?.()}<button type="button" class="fold-line" aria-expanded={open} aria-controls={open ? uid : undefined} onclick={onfold}><span class="chev" aria-hidden="true">›</span><span class="fold-name">{title}{#if line && !open}<span class="fold-says meta num">{line}</span>{/if}</span>{#if count}<span class="meta num">{count}</span>{/if}</button>
+		{#if grip}{@render grip()}{/if}<button type="button" class="fold-line" aria-expanded={open} aria-controls={open ? uid : undefined} onclick={onfold}><span class="chev" aria-hidden="true">›</span><span class="fold-name">{title}{#if line && !open}<span class="fold-says meta num">{line}</span>{/if}</span>{#if count}<span class="meta num">{count}</span>{/if}</button>
 	</h2>
 	{#if open}<div class="fold-body" id={uid}>{@render children()}</div>{/if}
 </section>

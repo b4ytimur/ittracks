@@ -1915,7 +1915,7 @@
 			<div class="holder variant">
 				{#if h.variants.length > 1}
 					<div class="card">
-						<div class="slot">{@render ctx.grip?.()}</div>
+						<div class="slot">{#if ctx.grip}{@render ctx.grip()}{/if}</div>
 						<div class="content"><input class="grow" aria-label="Name of the Variant" bind:value={v.name} required maxlength="120" /></div>
 						<div class="verb">
 							<MenuButton class="quiet glyph" label="More for {v.name}" items={[{ label: 'Duplicate', onselect: () => duplicateVariant(h.variants.indexOf(v)) }, { label: usedVariant(v.id) ? 'Archive' : 'Remove', value: usedVariant(v.id) ? 'Past days keep it.' : undefined, onselect: () => removeVariant(v) }]} />
@@ -1934,7 +1934,7 @@
 						{#snippet row(s, sctx)}
 							<div class="su-slot">
 								<div class="su-slot-head">
-									<span class="slot">{@render sctx.grip?.()}</span>
+									<span class="slot">{#if sctx.grip}{@render sctx.grip()}{/if}</span>
 									<strong class="grow">{slotName(s)}</strong>
 									<button type="button" class="quiet" aria-expanded={!!openSlots[s.id]} aria-label="{openSlots[s.id] ? 'Close' : 'Change'} {slotName(s)}" onclick={() => (openSlots[s.id] = !openSlots[s.id])}>{openSlots[s.id] ? 'Close' : 'Change'}</button>
 									<button type="button" class="quiet" aria-label="Remove {slotName(s)}" onclick={() => (v.slots = v.slots.filter((x) => x !== s))}>Remove</button>
@@ -2836,7 +2836,7 @@
 			<div class="su-rows">
 				{#if h.variants.length > 1}
 					<div class="su-variant">
-						{@render ctx.grip?.()}
+						{#if ctx.grip}{@render ctx.grip()}{/if}
 						<strong>{v.name}</strong>
 						<button type="button" class="icon-button" aria-label="Change {v.name}" aria-haspopup="dialog" onclick={() => (opened[slotKey(v)] = true)}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" aria-hidden="true"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" /></svg></button>
 					</div>
@@ -2853,7 +2853,7 @@
 				<EditableList items={v.slots} key={(x) => x.id} label={(x) => slotName(x)} layout="bare" ariaLabel="Tasks{h.variants.length > 1 ? ` of ${v.name}` : ''}" onmove={arranging && v.slots.length > 1 ? (_, order) => (v.slots = order.map((k) => v.slots.find((x) => x.id === k)!)) : undefined}>
 					{#snippet row(s, sctx)}
 						<div class="su-moved">
-							{@render sctx.grip?.()}
+							{#if sctx.grip}{@render sctx.grip()}{/if}
 							<SaidSheet id="slot-{s.id}" label={slotName(s)} words={slotWords(s) || (s.taskId || s.fillRule ? 'No target' : 'Kept once a Task is picked')} bind:open={() => !!opened[slotKey(s)], (on) => ((opened[slotKey(s)] = on), (pickingFor = null))} line={h.variants.length > 1 ? `In ${v.name}` : ''}>
 								{@render slotSheet(s, v)}
 							</SaidSheet>
@@ -3120,7 +3120,7 @@
 
 {#if mode === 'choose' && phone.current}
 	<TitleLine title="New habit" back={{ href: '/habits', label: 'Habits' }} hint={parent ? `It goes inside ${parent.name}.` : undefined} />
-	<NewOnPhone areas={data.areas} copies={copyable} inside={parent} {carried} />
+	<NewOnPhone areas={data.areas} copies={copyable} inside={parent} {carried} journal={!off('journal')} />
 {:else if byHand}
 	<TitleLine
 		title={data.copiedFrom ? `Copy of ${data.copiedFrom}` : data.make ? `New ${data.make}` : 'New habit'}
