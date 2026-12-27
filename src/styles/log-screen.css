@@ -94,6 +94,66 @@
 .lg-below { border-top: 1px solid var(--line-inset); }
 .lg-above { border-bottom: 1px solid var(--line-inset); }
 
+/* ---------- On a phone: every set in sight (SetTable), what is one thing to answer as rows (PlaceRow, day-list.css), and
+   each place's sheet ---------- */
+/* The line under the title: the plan at one end, how much of it is done at the other. */
+.lg-now { display: flex; justify-content: space-between; gap: var(--space-group); }
+.lg-now > .num { flex: none; color: var(--ink); }
+.lg-blocks { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-group); }
+.lg-blocks > .lg-round { position: relative; z-index: 1; margin: var(--space-inline) 0 calc(-1 * var(--space-inline)); } /* words on the ground, over the floats' shadows (EL.3) */
+/* A card for each place: its name and what it was last time on a line of 48, then a line of 52 for each set. */
+.card.lg-table { padding: 0; margin-inline-start: calc(var(--depth, 0) * var(--space-indent)); }
+.lg-table-head { margin: 0; font: inherit; }
+.lg-table-head > button.name {
+	display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: space-between; gap: 0 var(--space-group);
+	inline-size: 100%; min-height: calc(12 * var(--pitch)); padding: var(--space-tight) var(--space-group); border: 0; border-radius: var(--radius-card); background: none;
+	color: var(--ink); font-weight: 600; text-align: start; overflow-wrap: anywhere;
+}
+.lg-table-head > button.name > .meta { color: var(--ink-muted); font-weight: 400; }
+.lg-table > ul { margin: 0; padding: 0; list-style: none; }
+.lg-table > ul > li { display: flex; align-items: center; gap: var(--space-inline); min-block-size: calc(13 * var(--pitch)); padding-inline-start: var(--space-group); border-block-start: 1px solid var(--line); }
+.lg-table > ul > li > .meta { flex: none; min-inline-size: var(--space-group); color: var(--ink-muted); }
+/* A box for each value, as wide as the next; more than fit in a line go on a second one. */
+.lg-cells { flex: 1; min-inline-size: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.5rem), 1fr)); gap: var(--space-tight) var(--space-inline); padding-block: var(--space-tight); }
+.lg-cells:has(> :nth-child(3)) { font-size: var(--font-size-label); line-height: 1.25rem; }
+.lg-cells:has(> :nth-child(4)) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr)); }
+.lg-cells > button.lg-cell { min-inline-size: 0; font-size: inherit; line-height: inherit; min-height: var(--target-touch); padding: var(--space-tight); border-color: var(--line-inset); font-weight: 400; overflow-wrap: anywhere; }
+.lg-cells > button.lg-cell.blank { color: var(--ink-muted); }
+/* Done, its boxes lie flat: what is left to do keeps its edges. */
+.lg-table li.done > .lg-cells > button.lg-cell { border-color: transparent; background: none; }
+.lg-table .log-circle { margin-inline-start: calc(-1 * var(--space-inline)); }
+/* The rows done and to do: a number over a bar each, as wide as the next, 44 tall; more than fit go on a second line. */
+.lg-marks { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--target-touch), 1fr)); gap: 0 var(--space-inline); }
+.lg-marks > button.lg-mark {
+	position: relative; display: grid; place-items: center; min-width: 0; min-height: var(--target-touch); padding: 0 0 var(--space-tight);
+	border: 0; border-radius: var(--radius-mark); background: none; color: var(--ink-muted); font-size: var(--font-size-label); font-weight: 400;
+}
+.lg-marks > .lg-mark::after { content: ''; position: absolute; inset: auto 0 var(--space-tight); block-size: var(--space-tight); border-radius: var(--radius-mark); background: var(--line-inset); }
+.lg-marks > .lg-mark.done::after { background: var(--good); }
+.lg-marks > .lg-mark[aria-current] { color: var(--ink); font-weight: 600; }
+.lg-marks > .lg-mark[aria-current]:not(.done)::after { background: var(--ink); }
+.lg-marks > button.lg-mark-add { font-size: var(--glyph-lg); color: var(--ink); }
+.lg-marks > .lg-mark-add::after { content: none; }
+/* The rest between two sets, over the marks, so nothing under the thumb moves as it comes and goes. */
+.lg-rest { display: flex; align-items: center; gap: var(--space-inline); }
+.lg-rest > .num { flex: 1; font-weight: 600; }
+.lg-rest > button { min-height: var(--target-touch); }
+/* The open row in it: the sheet's own inset, a number to a line with its − and + at the sides, its name under it. */
+.sheet .lg-open { padding: 0; }
+.sheet .lg-open > .lg-fields:not(.lg-regular) { grid-template-columns: minmax(0, 1fr); }
+/* A round's stations run from edge to edge of the sheet, a line between two, as on a shelf. */
+.sheet .lg-stations > li > .card { border: 0; border-block-start: 1px solid var(--line); border-radius: 0; background: none; --elev: 0 0 transparent; }
+.sheet .lg-stations > li:last-child > .card { border-block-end: 1px solid var(--line); }
+.sheet .lg-once { padding: 0; border: 0; }
+.sheet .lg-open + .lg-once { padding-block-start: var(--space-group); border-block-start: 1px solid var(--line-inset); }
+/* What is filled in once is typed and stepped by a thumb there. */
+@media (max-width: 39.99rem) {
+	:is(.lg-once, .lg-station-fields) :is(input:not([type='checkbox']), select, .stepper > button, .timer button, .lg-focus) { min-height: var(--target-touch); }
+	:is(.lg-once, .lg-station-fields) .stepper > button { inline-size: var(--target-touch); }
+	.swap-sheet :is(input[type='search'], .swap-head > button) { min-height: var(--target-touch); }
+}
+.lg-told { display: grid; gap: var(--space-inline); margin: 0; padding: 0; list-style: none; }
+
 /* ---------- Motion ---------- */
 @media (prefers-reduced-motion: no-preference) {
 	.lg-words { animation: lg-in var(--duration-quick) var(--ease-standard); }

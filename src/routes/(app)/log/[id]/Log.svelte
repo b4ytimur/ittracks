@@ -3,21 +3,29 @@
 	import { enhance } from '#lib/enhance.ts';
 	import { beforeNavigate, goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import { onMount, tick, untrack } from 'svelte';
+	import { onMount, tick, untrack, type ComponentProps } from 'svelte';
 	import { online } from 'svelte/reactivity/window';
 	import { isLoopback, online as reachable } from '#lib/reachability.ts';
 	import Timer from './Timer.svelte';
 	import { focus as timer, focusOn as focusTimerOn, LOGGED_EVENT, type Logged as FocusLogged } from '#lib/focus/focus.svelte.ts';
 	import Place from '#lib/log/Place.svelte';
+	import PlaceRow from '#lib/log/PlaceRow.svelte';
+	import RestLine from '#lib/log/RestLine.svelte';
+	import SetEntry from '#lib/log/SetEntry.svelte';
+	import SetMarks from '#lib/log/SetMarks.svelte';
+	import SetTable from '#lib/log/SetTable.svelte';
 	import EditPlaces, { type EditPlace } from '#lib/log/EditPlaces.svelte';
 	import { clockText, inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '#lib/log/plan.ts';
 	import { circuitsOf, roundWords, type Circuit } from '#lib/log/circuit.ts';
 	import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
 	import type { Level } from '#lib/engine/streak.ts';
 	import { moveDayKeys } from '#lib/log/day-keys.ts';
-	import { cap, cursor, follow, rowsText, rowText, valueText, type Cursor, type Field, type RowState } from '#lib/log/run.ts';
+	import { cap, cellsOf, cursor, follow, rowsText, rowText, valueText, type Cell, type Cursor, type Field, type RowState } from '#lib/log/run.ts';
+	import Choice from '#lib/ui/Choice.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
+	import Sheet from '#lib/ui/Sheet.svelte';
+	import Ways from '#lib/ui/Ways.svelte';
 	import NumberField from '#lib/ui/NumberField.svelte';
 	import { endRest, startRest } from '#lib/rest.svelte.ts';
 	import { defaultStep } from '#lib/task-types.ts';
@@ -39,8 +47,8 @@
 	import Markdown from '#lib/Markdown.svelte';
 	import { starterFor, untouched } from '#lib/journal.ts';
 	import { saveSetting } from '#lib/settings/save.ts';
-	import { hasLog, isSuggestion, keepsSuggestions, onlySuggested, setByHand, type PlaceStart } from '#lib/prefill.ts';
-	import { clockKey, stopClock } from '#lib/log/clocks.svelte.ts';
+	import { hasLog, holdsValue, isSuggestion, keepsSuggestions, onlySuggested, setByHand, type PlaceStart } from '#lib/prefill.ts';
+	import { clockAt, clockKey, stopClock } from '#lib/log/clocks.svelte.ts';
 	import { withMinutes } from '#lib/log/timer.ts';
 	import { addParts, fitParts, mostTime, partsTotal, splitOf, SPLIT, type Parts } from '#lib/parts.ts';
 	import Hint from '#lib/ui/Hint.svelte';
@@ -50,6 +58,7 @@
 
 	import type { ActionData, PageData } from './$types';
 	import { backLabel } from '#lib/back.ts';
+	import { readPhone } from '#lib/wide.ts';
 
 	/** `onagain` opens the log anew from what the server has. */
 	let { data, form, onagain }: { data: Extract<PageData, { routine: null }>; form: ActionData; onagain: () => void } = $props();
@@ -61,7 +70,7 @@
 		summary: Values;
 		/** The tick of a Yes or no Task, or of a step (no fields and nothing inside). */
 		tick?: boolean;
-		/** A station of a round, answered by its tick: its values count, also those only suggested (or, false, none do). */
+		/** Answered by one tap (a station of a round, a place's circle on a phone): its values count, also those only suggested (or, false, none do). */
 		kept?: boolean;
 		/** Once-per-log fields set by hand: logged, even when the value is the suggested one (see src/lib/prefill.ts). */
 		own?: string[];
@@ -537,7 +546,11 @@
 		items.map((it) => ({ prefill: correcting ? {} : planned(it).summary, saved: it.saved.find(isSummary) ?? {}, savedAny: it.saved.length > 0 }))
 	);
 	/** A once-per-log field set by hand. */
-	const setOnce = (i: number, id: string, v: unknown) => void setByHand(log[i], id, v);
+	function setOnce(i: number, id: string, v: unknown) {
+		setByHand(log[i], id, v);
+		// Taken back by its circle, a place counts again once something is typed in it. A station waits for its tick.
+		if (log[i].kept === false && !stationIn.has(i)) log[i].kept = undefined;
+	}
 	/**
 	 * A level chip brings that level's plan (see engine/levels.ts): its places, and at each place still to log its sets
 	 * and numbers. Only rows not done come or go, and a count changed by hand stays. A number the level gives a field
@@ -696,7 +709,7 @@
 		}
 		// A long text field that still holds only its starter text counts as not written.
 		const longs = new Map(t.metrics.filter(isLong).map((m) => [m.id, m]));
-		const keep = stationIn.has(i) ? !!s.kept : (quickMode && finish) || keepsSuggestions(log, starts, i, { finish, confirmed: suggestionsConfirmed });
+		const keep = stationIn.has(i) ? !!s.kept : (quickMode && finish) || keepsSuggestions(log, starts, i, { finish, confirmed: suggestionsConfirmed, each: rowsHere });
 		const filled = Object.entries(s.kept === false ? {} : s.summary).filter(
 			([k, v]) =>
 				v !== '' &&
@@ -761,11 +774,13 @@
 		const gap = gapsAt()[0];
 		if (!gap) return;
 		const key = placeKey(items[gap.i]);
-		if (isPlace(gap.i)) openRow(gap.i, gap.set);
+		if (sheetOf[key]) openSheet(gap.i, gap.set);
+		else if (isPlace(gap.i)) openRow(gap.i, gap.set);
 		await tick();
 		const box = document.querySelector(`[data-place="${CSS.escape(key)}"]`);
 		const field =
 			box?.querySelector<HTMLElement>(`[data-field="${CSS.escape(gap.id)}"] :is(input:not([type='checkbox']), select, textarea, input)`) ??
+			box?.querySelector<HTMLElement>(`[data-field="${CSS.escape(gap.id)}"] .toggle`) ??
 			box?.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea');
 		field?.scrollIntoView({ block: 'center' });
 		field?.focus({ preventScroll: true });
@@ -793,6 +808,10 @@
 		return inRows(items[j]) ? s.sets.length > 0 && s.sets.every((x) => x.done) : (s.kept ?? hasLog(s, starts[j]));
 	}
 	const isPlace = (i: number) => !stationIn.has(i) && (inRows(items[i]) || circuits.has(i));
+	const phone = readPhone();
+	const onPhone = $derived(phone.current && !quickMode);
+	/** Its places are cards and rows. One place with a few fields and nothing beside it stands on the page itself. */
+	const rowsHere = $derived(onPhone && !(items.length === 1 && !isPlace(0) && !!items[0].task?.metrics.length));
 	const rowsAt = (i: number): RowState[] => circuits.get(i)?.rounds.map((r) => ({ done: r.every(answered), values: {} })) ?? log[i].sets;
 	const wordsAt = (i: number) => {
 		const t = items[i].task!;
@@ -984,6 +1003,7 @@
 		if (why) return showError(why);
 		picked = null;
 	}
+	const skipWays = $derived.by((): Way[] => (stage === 'run' && data.occurrence.status !== 'skipped' ? [{ label: data.past ? `Skip ${dateLabel}` : 'Skip today', onselect: () => void skipHere() }] : []));
 	/** In the title line's ⋯: how the places stand, as checked items, then Skip while it is still to log. */
 	const layoutWays = $derived.by((): (Way | '-')[] => {
 		const layouts: Way[] =
@@ -993,8 +1013,7 @@
 						{ label: 'All open', checked: layout === 'all', onselect: () => void setLayout('all') }
 					]
 				: [];
-		const skip: Way[] = stage === 'run' && data.occurrence.status !== 'skipped' ? [{ label: data.past ? `Skip ${dateLabel}` : 'Skip today', onselect: () => void skipHere() }] : [];
-		return [...layouts, ...(layouts.length && skip.length ? ['-' as const] : []), ...skip];
+		return [...layouts, ...(layouts.length && skipWays.length ? ['-' as const] : []), ...skipWays];
 	});
 	/**
 	 * Skip from the log: what is logged here is saved first and kept, then the day is skipped and you go back, where the
@@ -1125,6 +1144,187 @@
 		if (quickMode || layout === 'all' || !isPlace(i)) return false;
 		return row ? row.key !== placeKey(it) : stage === 'correct' || runPlaces.length > 1;
 	};
+	// ----- On a phone: every set in sight, a card for each place done in sets (SetTable) and a row for what is one thing to
+	// answer (PlaceRow); a circle logs, and a tap on anything else opens the place's sheet, with the large numbers -----
+
+	let sheetOf = $state<Record<string, Sheet | undefined>>({});
+	let sheetOpen = $state<Record<string, boolean>>({});
+	/** Open a place's sheet: at a row of it, else at the first still to do. */
+	function openSheet(i: number, set: number | null = null) {
+		if (isPlace(i)) openRow(i, set);
+		sheetOf[placeKey(items[i])]?.show();
+	}
+	/** In the plan's order: a card for each place in sets, and one card for what stands between two of them. */
+	const blocks = $derived.by(() => {
+		const out: { head: string; sets: boolean; at: number[] }[] = [];
+		items.forEach((it, i) => {
+			if (stationIn.has(i)) return;
+			const last = out.at(-1);
+			if (!it.roundHead && last && !last.sets && !isPlace(i)) last.at.push(i);
+			else out.push({ head: it.roundHead ?? '', sets: isPlace(i), at: [i] });
+		});
+		return out;
+	});
+	const onceOf = (it: Item) => it.task?.metrics.filter((m) => !m.repeats) ?? [];
+	/** A place with only once-per-log fields that has something that counts in them. */
+	const filled = (i: number) => holdsValue(log[i], starts[i]);
+	/** The row its sheet is at: the one open there, else the first still to do, else the last. */
+	const openAt = (it: Item, i: number): number => {
+		const rows = rowsAt(i);
+		const left = rows.findIndex((x) => !x.done);
+		return row?.key === placeKey(it) && rows[row.set] ? row.set : left >= 0 ? left : rows.length - 1;
+	};
+	/** A place is done: all of its sets, its tick, or something that counts in its fields. */
+	const did = (i: number) => (isPlace(i) ? rowsAt(i).length > 0 && rowsAt(i).every((x) => x.done) : isYesNo(items[i]) ? !!log[i].tick : filled(i));
+	/** How much of the log is done, a set or a place each: what its rows' circles say, added up. */
+	const tally = $derived.by(() => {
+		let all = doneElsewhere;
+		let done = doneElsewhere;
+		let sets = true;
+		items.forEach((it, i) => {
+			if (stationIn.has(i)) return;
+			const rows = isPlace(i) ? rowsAt(i) : isYesNo(it) ? [{ done: !!log[i].tick }] : onceOf(it).length ? [{ done: filled(i) }] : [];
+			if (rows.length && !isPlace(i)) sets = false;
+			all += rows.length;
+			done += rows.filter((x) => x.done).length;
+		});
+		return { all, done, word: sets ? allWords : 'done' };
+	});
+	/** The line under the name of a place that is one thing to answer: its values, else what there is to fill in. */
+	function lineOf(it: Item, i: number): string {
+		if (!it.task) return 'Nothing in your Library matches this place';
+		if (isYesNo(it)) return '';
+		const ms = onceOf(it);
+		// It only holds others: how many of them are done.
+		if (!ms.length) {
+			const end = items.findIndex((x, j) => j > i && x.depth <= it.depth);
+			const inside = items.flatMap((_, j) => (j > i && (end < 0 || j < end) && !stationIn.has(j) && (isPlace(j) || isYesNo(items[j]) || onceOf(items[j]).length) ? [j] : []));
+			return inside.length ? `${inside.filter((j) => did(j)).length} of ${inside.length} done` : '';
+		}
+		const timed = ms.some((m) => clockAt(clockKey(data.occurrence.id, m.id)));
+		const values = log[i].kept === false ? [] : ms.map((m) => (isLong(m) ? (isPrefill(i, m.id) || empty(log[i].summary[m.id]) ? '' : m.name) : valueText(m as Field, log[i].summary[m.id]))).filter(Boolean);
+		return [timed ? 'Timer on' : '', ...(values.length ? values : [ms.map((m) => m.name).join(', ')])].filter(Boolean).join(' · ');
+	}
+	/** What its circle does: a tick, or the values as they are suggested; full, a tap takes it back. */
+	function circleOf(it: Item, i: number): ComponentProps<typeof PlaceRow>['circle'] {
+		const live = stage !== 'read';
+		const s = log[i];
+		if (!it.task) return stage === 'run' ? { act: { label: 'Pick', onselect: () => pickFor(it) } } : undefined;
+		if (isYesNo(it)) return { act: live ? { label: 'Done', onselect: () => (s.tick = true) } : undefined, done: s.tick ? { said: 'Done', skipped: false } : undefined, undo: live ? { label: 'Undo', onselect: () => (s.tick = false) } : undefined };
+		const ms = onceOf(it);
+		if (!ms.length) return undefined;
+		if (filled(i)) return { done: { said: 'Logged', skipped: false }, undo: live ? { label: 'Undo', onselect: () => (s.kept = false) } : undefined };
+		if (!live) return undefined;
+		// Its suggested values in one tap, unless a field that has to be filled in has none.
+		const suggests = ms.some((m) => !isLong(m) && !empty(s.summary[m.id])) && !ms.some((m) => m.required && (empty(s.summary[m.id]) || isLong(m)));
+		return { act: suggests ? { label: 'Done', onselect: () => ((s.kept = true), retireHint('log-suggestions')) } : { label: 'Log', onselect: () => openSheet(i) } };
+	}
+	/** The large button of a place that is one thing to answer: what its fields hold counts, suggested or not. */
+	function answerWhole(i: number, on: boolean) {
+		const s = log[i];
+		if (isYesNo(items[i])) s.tick = on;
+		else if (onceOf(items[i]).some((m) => !isLong(m) && !empty(s.summary[m.id]))) s.kept = on;
+		sheetOf[placeKey(items[i])]?.close();
+	}
+	/** A place's rows as a table has them; a round says its stations in one box. */
+	const tableOf = (it: Item, i: number): { done: boolean; cells: Cell[] }[] => {
+		const c = circuits.get(i);
+		if (!c) return log[i].sets.map((x) => ({ done: x.done, cells: cellsOf(metricsOf(it), x.values) }));
+		return rowsAt(i).map((x, k) => {
+			const text = c.rounds[k].map((j) => [items[j].task?.name, stationText(j)].filter(Boolean).join(' ')).join(' · ');
+			return { done: x.done, cells: [{ id: 'round', text, said: text, blank: false }] };
+		});
+	};
+	/** A circle in the table: one set done, or taken back. With nothing in its boxes yet (a first time) it opens the sheet. */
+	function tickIn(i: number, set: number, on: boolean) {
+		const fields = metricsOf(items[i]);
+		if (!on) return tickRow(i, set, false);
+		if (!circuits.has(i) && fields.some((m) => m.type !== 'checkbox') && !rowText(fields, log[i].sets[set].values)) return openSheet(i, set);
+		doneRow(i, set, false);
+	}
+	const lastOf = (it: Item) => {
+		const text = rowsText(metricsOf(it), it.previous.filter((v) => !isSummary(v)).map((values) => ({ done: true, values })));
+		return text ? `Last ${text}` : '';
+	};
+	/** Another Task for a place, from its sheet or its circle: the sheet goes first, so focus comes back to the place. */
+	function pickFor(it: Item) {
+		sheetOf[placeKey(it)]?.close();
+		picking = { it, from: document.activeElement as HTMLElement | null };
+	}
+	/** What its sheet offers under the values: about the open row, then the Task here today, then the Task itself. */
+	function waysOf(it: Item, i: number): (Way | '-')[] {
+		const t = it.task;
+		const key = placeKey(it);
+		const shut = (then: () => void) => () => {
+			sheetOf[key]?.close();
+			then();
+		};
+		const rows = isPlace(i) ? rowsAt(i) : [];
+		const w = t && isPlace(i) ? wordsAt(i) : { one: '', many: '' };
+		const k = rows.length ? openAt(it, i) : -1;
+		const own = it.own;
+		const swapped = !!own && it.task?.id !== own;
+		const plan = own ? nameOf(own) : undefined;
+		const sets: Way[] =
+			stage === 'read'
+				? []
+				: [
+						...(rows[k]?.done ? [{ label: `Take back ${w.one} ${k + 1}`, onselect: () => tickRow(i, k, false) }] : []),
+						...(rows.length && !circuits.has(i) ? [{ label: `Remove ${w.one} ${rows.length}`, onselect: () => removeSet(i) }] : []),
+						...(isPlace(i) && !rows.length ? [{ label: `Add a ${w.one}`, onselect: () => addSet(i) }] : [])
+					];
+		if (stage !== 'read' && !rows.length && t && !isYesNo(it) && filled(i)) sets.push({ label: 'Take it back', onselect: shut(() => (log[i].kept = false)) });
+		const swaps: Way[] =
+			stage !== 'run' || it.depth
+				? []
+				: [
+						...(!own && it.open ? [{ label: 'Pick another', onselect: shut(() => void swapTask(it)) }] : []),
+						...(swapped && plan && !away(own) ? [{ label: `Back to ${plan}`, value: 'In the plan', onselect: shut(() => void swapTask(it, own)) }] : []),
+						{ label: `Swap for ${data.past ? dateLabel : 'today'}…`, onselect: () => pickFor(it) },
+						...(swapped && t && keepable(it.slotId) ? [{ label: `Keep ${t.name} in the plan`, onselect: shut(() => void keepOrSay(it.slotId, t.id)) }] : [])
+					];
+		const about: Way[] = t
+			? [...(t.notes.trim() ? [{ label: howTo === key ? 'Hide how to' : 'How to', onselect: () => (howTo = howTo === key ? null : key) }] : []), { label: 'Open the Task', href: `/library/${t.id}` }]
+			: [];
+		return [...sets, ...swaps, ...about];
+	}
+	/** Done in the sheet: it stays for the next set of this place, and goes after the last. */
+	function doneIn(i: number, set: number, keyboard: boolean) {
+		const key = placeKey(items[i]);
+		doneRow(i, set, keyboard);
+		if (rowsAt(i).every((x) => x.done)) sheetOf[key]?.close();
+	}
+	/** The note's box, once asked for or once it holds something; elsewhere it always stands there. */
+	let noting = $state(false);
+	const noteShown = $derived(!onPhone || noting || !!notes);
+	async function writeNote() {
+		noting = true;
+		await tick();
+		const box = document.querySelector<HTMLElement>('.lg-end textarea');
+		box?.scrollIntoView({ block: 'center' });
+		box?.focus({ preventScroll: true });
+	}
+	/** In the ⋯ there: the log in one go, the note, and Skip. */
+	const phoneWays = $derived.by((): Way[] => [
+		...(onPhone && canRepeat ? [{ label: started ? 'Fill the rest as last time and finish' : 'Same as last time', onselect: () => void sameAsLast() }] : []),
+		...(rowsHere && stage === 'run' && unticked > 1 ? [{ label: `Tick all ${unticked} ${allWords}`, onselect: tickAll }] : []),
+		...(!noteShown && stage !== 'read' ? [{ label: 'Write a note', onselect: () => void writeNote() }] : []),
+		...skipWays
+	]);
+	/** The line under the title there: the plan, the level, and a day that isn't today's or is over. */
+	const phoneSaid = $derived(
+		[
+			'manyVariants' in data && data.manyVariants ? data.variantName : null,
+			data.levels ? levelNames[level] : null,
+			[data.occurrence.status !== 'due' ? cap(data.occurrence.status) : data.past ? 'For' : '', data.past ? dateLabel : ''].filter(Boolean).join(' '),
+			{ idle: null, saving: null, saved: null, local: data.past ? null : 'Saved on this device', refused: 'Not saved' }[saveState]
+		]
+			.filter(Boolean)
+			.join(' · ')
+	);
+	/** At its end there: when what is here counts, where it isn't as soon as it is ticked. */
+	const countsWhen = $derived(!onPhone ? '' : correcting ? 'Saves as you change it.' : data.past && isOpen ? 'Kept on this device, not counted until you finish.' : '');
+
 	// ----- Change the plan: names, order and the plan's numbers, from now on; a row's place, for this log -----
 
 	const canEdit = $derived(stage === 'run' && !data.past && !quickMode && !!data.plan);
@@ -1278,7 +1478,7 @@
 		here = placeKey(now);
 		at = null;
 		await tick();
-		document.querySelector<HTMLElement>(`[data-place="${CSS.escape(here)}"] .lg-more`)?.focus();
+		document.querySelector<HTMLElement>(`[data-place="${CSS.escape(here)}"] :is(.lg-more, button.name)`)?.focus();
 	}
 	/**
 	 * Use another Task in a place's Slot for this log, or with none named, pick another for an
@@ -1447,6 +1647,7 @@
 	const timerHere = $derived(!!timer.clock && timer.clock.status !== 'idle' && timer.clock.aim?.occurrence === data.occurrence.id);
 	function focusHere(i: number, m: { id: string }) {
 		retireHint('log-timer');
+		sheetOf[placeKey(items[i])]?.close();
 		const t = data.timed!;
 		const value = typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id) ? (log[i].summary[m.id] as number) : t.value;
 		focusTimerOn({
@@ -1534,8 +1735,9 @@
 <TitleLine
 	title={quickMode ? `Quick log: ${data.habitName}` : data.habitName}
 	back={{ href: data.back, label: backLabel(data.back) }}
-	{hint}
-	more={layoutWays}
+	hint={onPhone ? phoneHint : hint}
+	more={onPhone ? phoneWays : layoutWays}
+	view={data.levels && !quickMode && stage !== 'read' ? levelChoice : undefined}
 	state={canEdit
 		? {
 				label: 'Change the plan',
@@ -1544,7 +1746,7 @@
 					changing = on;
 					if (on) retireHint('log-plan');
 				},
-				hint: `Changing ${data.variantName}, from now on. Esc also leaves.`,
+				hint: `Changing ${data.variantName}, from now on.${phone.current ? '' : ' Esc also leaves.'}`,
 				way: 'hint'
 			}
 		: undefined}
@@ -1556,8 +1758,15 @@
 	<div class="notice"><span class="notice-text">This day is further back than Settings allow logging, so it can only be looked at.</span><span class="notice-acts"><a class="quiet" href="/settings#past">Change it in Settings</a></span></div>
 {/if}
 <!-- One place for what the log screen teaches: its tour on a first log with rows, then one hint at a time. -->
-<Tour id="log-first" when={tourHere} />
-<Hint id={logHints} when={!touring && !editing} />
+<Tour id="log-first" when={tourHere && !phone.current} />
+<Hint id={logHints} when={!touring && !editing && !phone.current} />
+
+{#snippet phoneHint()}<span class="lg-now"><span>{phoneSaid}</span>{#if rowsHere && tally.all}<span class="num">{tally.done} of {tally.all} {tally.word}</span>{/if}</span>{/snippet}
+
+{#snippet levelWords()}{#if data.levels && (data.levels[level] || leftOut)}<p class="meta">{[data.levels[level], leftOut ? `${leftOut} ${leftOut === 1 ? 'Task isn’t' : 'Tasks aren’t'} in the ${levelNames[level]}.` : ''].filter(Boolean).join(' · ')}</p>{/if}{/snippet}
+
+<!-- On a phone the level stands in the ⋯'s sheet: the line under the title says which it is. -->
+{#snippet levelChoice()}<Choice label="Level" value={level} options={(['minimum', 'target', 'stretch'] as const).map((value) => ({ value, label: levelNames[value] }))} onpick={pickLevel} />{@render levelWords()}{/snippet}
 
 {#snippet onceFields(it: Item, i: number, metrics: Metric[])}
 	{#each metrics as m (m.id)}
@@ -1713,6 +1922,102 @@
 	{#if t && howTo === placeKey(it)}<div class="howto"><Markdown text={t.notes} small /></div>{/if}
 {/snippet}
 
+<!-- What to log on a phone: a card with every set of a place, and one card for what stands between two of those. -->
+{#snippet phonePlaces()}
+	<div class="lg-blocks">
+		{#each blocks as b (placeKey(items[b.at[0]]))}
+			{#if b.head}<h2 class="card-title lg-round">{b.head}</h2>{/if}
+			{#if b.sets}
+				{@const i = b.at[0]}
+				{@const it = items[i]}
+				<SetTable
+					id={placeKey(it)}
+					name={it.task?.name ?? ''}
+					last={circuits.has(i) ? '' : lastOf(it)}
+					depth={it.depth}
+					rows={tableOf(it, i)}
+					words={wordsAt(i)}
+					live={stage !== 'read'}
+					onopen={(k) => openSheet(i, k)}
+					ontick={(k, on) => tickIn(i, k, on)}>{@render sheetFor(it, i)}</SetTable
+				>
+			{:else}
+				<div class="card day-list">
+					<ul class="elist" aria-label="What to log">
+						{#each b.at as i (placeKey(items[i]))}
+							{@const it = items[i]}
+							<PlaceRow id={placeKey(it)} name={it.task?.name ?? 'No matching Task'} line={lineOf(it, i)} depth={it.depth} circle={circleOf(it, i)} onopen={() => openSheet(i)}>{@render sheetFor(it, i)}</PlaceRow>
+						{/each}
+					</ul>
+				</div>
+			{/if}
+		{/each}
+	</div>
+{/snippet}
+
+<!-- Drawn while it is closed too, so a timer in it goes on and Finish finds a box that can't be read. -->
+{#snippet sheetFor(it: Item, i: number)}
+	{@const key = placeKey(it)}
+	{@const k = isPlace(i) ? openAt(it, i) : -1}
+	{@const last = !circuits.has(i) && k >= 0 ? it.previous.filter((v) => !isSummary(v))[k] : undefined}
+	{@const lastText = last ? rowText(metricsOf(it), last) : ''}
+	<Sheet
+		title={it.task?.name ?? 'No matching Task'}
+		line={k >= 0 ? `${cap(wordsAt(i).one)} ${k + 1} of ${rowsAt(i).length}${lastText ? ` · last ${lastText}` : ''}` : it.task && !isYesNo(it) ? recapOf(it.task.id, true) : ''}
+		note={insteadOf(it)}
+		bind:open={() => !!sheetOpen[key], (v) => (sheetOpen[key] = v)}
+		bind:this={sheetOf[key]}>{@render inSheet(it, i, k, !!sheetOpen[key])}</Sheet
+	>
+{/snippet}
+
+{#snippet inSheet(it: Item, i: number, k: number, open: boolean)}
+	{@const t = it.task}
+	{@const c = circuits.get(i)}
+	{@const single = onceOf(it)}
+	{@const ways = waysOf(it, i)}
+	{#if t && isPlace(i)}
+		{#if stage === 'read'}
+			<ul class="lg-told" aria-label={cap(wordsAt(i).many)}>
+				{#each rowsAt(i) as x, n (n)}<li><span class="meta">{cap(wordsAt(i).one)} {n + 1}</span> <bdi dir="ltr">{(c ? c.rounds[n].map(stationText).filter(Boolean).join(' · ') : rowText(metricsOf(it), x.values)) || '–'}</bdi>{x.done ? ' ✓' : ''}</li>{/each}
+			</ul>
+		{:else}
+			{#if open && stage === 'run'}<RestLine />{/if}
+			{#if k >= 0}
+				<SetMarks rows={rowsAt(i)} open={k} words={wordsAt(i)} onopen={(n) => openRow(i, n)} onadd={c ? undefined : () => addSet(i)} />
+				<SetEntry
+					name={t.name}
+					head={false}
+					words={wordsAt(i)}
+					fields={c ? [] : repeatingOf(it).map((m) => ({ ...m, step: stepOf(m) }))}
+					sets={rowsAt(i)}
+					base={c ? [] : (baseOf(i)?.sets ?? [])}
+					previous={c ? [] : it.previous.filter((v) => !isSummary(v))}
+					open={k}
+					{stage}
+					toFinish={!setsLeft}
+					logged={logged?.key === placeKey(it) ? logged.set : null}
+					targetOf={(id) => targetAt(it, id)}
+					carried={carriedTo(it)}
+					onopen={(n) => (n === null && rowsAt(i).every((x) => x.done) ? sheetOf[placeKey(it)]?.close() : openRow(i, n))}
+					ondone={(n, keyboard) => doneIn(i, n, keyboard)}
+					onvalue={(n, id, v) => setValue(i, n, id, v)}
+					onfinish={() => (sheetOf[placeKey(it)]?.close(), goToFinish())}
+					text={c ? (n) => c.rounds[n].map(stationText).filter(Boolean).join(' · ') : undefined}
+					body={c ? stationsHere : undefined}
+				/>
+				{#snippet stationsHere(n: number)}{@render stations(c!, n, wordsAt(i).one)}{/snippet}
+			{/if}
+		{/if}
+	{/if}
+	{#if t && single.length}<div class="lg-once">{@render onceFields(it, i, single)}</div>{/if}
+	{@render extraOf(it)}
+	{#if t && !isPlace(i) && stage !== 'read' && (single.length || isYesNo(it))}
+		{#if did(i) && isYesNo(it)}<button type="button" class="sheet-act" onclick={() => answerWhole(i, false)}>Take it back</button>
+		{:else}<button type="button" class="sheet-act primary" onclick={() => answerWhole(i, true)}>Done</button>{/if}
+	{/if}
+	{#if ways.length}<div class="ways"><Ways items={ways} /></div>{/if}
+{/snippet}
+
 <!-- PageFrame's columns: on a wide screen the Tasks take the left column and the level and the log's end (the note,
      what Finish asks, Finish) stand in the side column, so the log uses the frame as Today does; one column below 64rem,
      in this order. -->
@@ -1720,7 +2025,8 @@
 {#snippet planHelp()}<p class="meta muted lg-help">Press a number to change it. A time reads 90 s, 2 min or 1:30; 0 or “no” turns a clock off.</p>{/snippet}
 <!-- Only when it holds the level: empty, its 16px under the hint line's 8 would be a gap no other screen has. While the
      plan changes, the level hides in place and the plan's help stands in its stead, so the Tasks don't move. -->
-{#if data.levels && !quickMode}
+{#if phone.current}{#if editing}{@render planHelp()}{/if}
+{:else if data.levels && !quickMode}
 	<div class="l-cluster lg-top" class:lg-editing={editing}>
 		{#if editing}{@render planHelp()}{/if}
 		<div class="lg-level" role="group" aria-label="Level">
@@ -1729,7 +2035,7 @@
 					<button type="button" class="toggle" aria-pressed={level === l} disabled={stage === 'read'} onclick={() => pickLevel(l)}>{levelNames[l]}</button>
 				{/each}
 			</div>
-			{#if data.levels[level] || leftOut}<p class="meta">{[data.levels[level], leftOut ? `${leftOut} ${leftOut === 1 ? 'Task isn’t' : 'Tasks aren’t'} in the ${levelNames[level]}.` : ''].filter(Boolean).join(' · ')}</p>{/if}
+			{@render levelWords()}
 		</div>
 	</div>
 {/if}
@@ -1737,6 +2043,8 @@
 <div class="lg-main">
 {#if editing}
 	<EditPlaces places={editPlaces} open={items.find((it) => placeKey(it) === row?.key)?.slotId ?? null} onorder={editOrder} onname={editName} onnumber={editNumber} onrows={editRows} onremove={editRemove} onadd={() => (adding = { from: document.activeElement as HTMLElement | null })} onreplace={(p) => (picking = { it: items.find((x) => x.slotId === p.id && x.depth === 0)!, from: document.activeElement as HTMLElement | null, plan: true })} />
+{:else if rowsHere}
+{@render phonePlaces()}
 {:else}
 <ul class="elist lg-page lg-places" aria-label="What to log">
 	{#each items as it, i (placeKey(it))}
@@ -1906,7 +2214,7 @@
 </div>
 
 <!-- With no level, the help ends the plan (the side column's top on a wide screen). -->
-{#if editing && !(data.levels && !quickMode)}{@render planHelp()}{/if}
+{#if editing && !phone.current && !(data.levels && !quickMode)}{@render planHelp()}{/if}
 
 <div class="lg-end" class:lg-editing={editing}>
 	{#if items.length === 0}<p class="empty-first">Nothing to log here. Add Tasks to it in <a href="/habits/{data.habitId}">the habit's editor</a>, or finish it as it is.</p>{/if}
@@ -1917,6 +2225,7 @@
 		<p class="meta">A quick log shows the fields marked for quick logs. <a href="/log/{data.occurrence.id}">Open the full log</a> for the rest: levels, swaps and the note.</p>
 	{:else}
 		{#if stage === 'read'}{#if notes}<Markdown text={notes} small />{/if}
+		{:else if !noteShown}<!-- Write a note, in the ⋯ -->
 		{:else if data.noteBase && stage === 'run'}
 			<!-- A past day not finished (skipped, missed or open): its note keeps itself, and the day stays as it is until Finish. -->
 			<SavedNote
@@ -1947,18 +2256,20 @@
 		</div>
 	</section>
 {/if}
-	{#if stage === 'run' && unticked}
+	<!-- A phone's rows say it with their circles, and Finish with its count. -->
+	{#if stage === 'run' && unticked && !rowsHere}
 		<div class="notice lg-before" data-tone={setsDone ? 'warn' : undefined}>
 			<span class="notice-text">{!setsDone ? `No ${oneWord} is ticked yet, so Finish would save none.` : unticked === 1 ? `1 planned ${oneWord} isn’t ticked, so it won’t be saved.` : `${unticked} planned ${allWords} aren’t ticked, so they won’t be saved.`}</span>
 			<span class="notice-acts"><button type="button" class="quiet" onclick={tickAll}>Tick {unticked === 1 ? 'it' : `all ${unticked}`}</button></span>
 		</div>
 	{/if}
-	{#if stage === 'run' && suggested.length}
+	{#if stage === 'run' && suggested.length && !rowsHere}
 		<div class="notice lg-before" data-tone="warn">
 			<span class="notice-text">{suggested.length > 4 ? `${suggested.slice(0, 4).join(', ')} and ${suggested.length - 4} more` : suggested.join(', ')} still {suggested.length === 1 ? 'shows' : 'show'} last time’s values or targets. Nothing is logged there, so it won’t be saved.</span>
 			<span class="notice-acts"><button type="button" class="quiet" onclick={() => ((suggestionsConfirmed = true), retireHint('log-suggestions'))}>Keep {suggested.length === 1 ? 'it' : 'them'}</button></span>
 		</div>
 	{/if}
+	{#if countsWhen}<p class="meta">{countsWhen}</p>{/if}
 	{#if stage === 'run'}
 	<form
 		method="POST"
@@ -1974,6 +2285,7 @@
 			if (unread) {
 				problem = `Fix “${unread.getAttribute('aria-label') ?? 'the number'}” or clear it: what it holds can't be read.`;
 				cancel();
+				sheetOf[unread.closest<HTMLElement>('[data-place]')?.dataset.place ?? '']?.show();
 				unread.scrollIntoView({ block: 'center' });
 				unread.focus({ preventScroll: true });
 				return;
@@ -2012,9 +2324,9 @@
 		}}
 	>
 		<input type="hidden" name="payload" value={payload(true)} />
-		<button class="lg-finish" class:primary={!setsLeft || quickMode} bind:this={finishButton} aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter">{quickMode ? 'Save' : 'Finish'}</button>
+		<button class="lg-finish" class:primary={rowsHere ? tally.done === tally.all : !setsLeft || quickMode} bind:this={finishButton} aria-keyshortcuts="Control+Enter Meta+Enter" title="Ctrl+Enter">{quickMode ? 'Save' : rowsHere && tally.done < tally.all ? `Finish with ${tally.done} of ${tally.all}` : 'Finish'}</button>
 	</form>
-	{#if canRepeat && !quickMode}
+	{#if canRepeat && !quickMode && !onPhone}
 		<button type="button" class="lg-wide" onclick={sameAsLast}>{started ? 'Fill the rest as last time and finish' : 'Same as last time'}</button>
 	{/if}
 	{/if}

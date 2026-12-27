@@ -13,6 +13,8 @@ export interface PlaceState {
 	tick?: boolean;
 	/** Once-per-log fields set by hand (typed, picked, timed): never a suggestion, whatever their value. */
 	own?: string[];
+	/** Answered by one tap (a station's tick, a place's circle on a phone): on, what it shows counts, suggested or not; off, none of it does. */
+	kept?: boolean;
 }
 
 /** What the screen started a place with. */
@@ -40,7 +42,11 @@ export function setByHand<S extends PlaceState>(s: S, id: string, v: unknown): S
 
 /** Something is logged at a place: a ticked set, a tick, something saved, or a value that isn't a suggestion. */
 export const hasLog = (s: PlaceState, start: PlaceStart): boolean =>
-	start.savedAny || !!s.tick || s.sets.some((x) => x.done) || Object.keys(s.summary).some((id) => !empty(s.summary[id]) && !isSuggestion(s, start, id));
+	s.kept ?? (start.savedAny || !!s.tick || s.sets.some((x) => x.done) || holdsValue(s, start));
+
+/** A once-per-log value that counts stands there: one that isn't a suggestion, or any once `kept` says so. */
+export const holdsValue = (s: PlaceState, start: PlaceStart): boolean =>
+	s.kept !== false && Object.keys(s.summary).some((id) => !empty(s.summary[id]) && (!!s.kept || !isSuggestion(s, start, id)));
 
 const suggests = (s: PlaceState, start: PlaceStart) => Object.keys(s.summary).some((id) => !empty(s.summary[id]) && isSuggestion(s, start, id));
 
@@ -51,18 +57,20 @@ const suggests = (s: PlaceState, start: PlaceStart) => Object.keys(s.summary).so
 export function onlySuggested(states: PlaceState[], starts: PlaceStart[]): number[] {
 	const logged = states.map((s, i) => hasLog(s, starts[i]));
 	if (!logged.some(Boolean)) return [];
-	return states.flatMap((s, i) => (!logged[i] && suggests(s, starts[i]) ? [i] : []));
+	return states.flatMap((s, i) => (!logged[i] && s.kept === undefined && suggests(s, starts[i]) ? [i] : []));
 }
 
 /**
  * Whether a place's suggested values are saved with it. Saving as you go leaves them out: they
  * are only suggestions until the log is finished. Finish keeps them at a place with something
  * logged, and everywhere when nothing at all was touched (finished as planned) or `confirmed`
- * (the answer to onlySuggested's question).
+ * (the answer to onlySuggested's question). `each`: every place shows whether it counts (a phone's circles), so an
+ * untouched one never does. A place answered by one tap is kept as it was answered, also as you go.
  */
-export function keepsSuggestions(states: PlaceState[], starts: PlaceStart[], i: number, opts: { finish: boolean; confirmed: boolean }): boolean {
+export function keepsSuggestions(states: PlaceState[], starts: PlaceStart[], i: number, opts: { finish: boolean; confirmed: boolean; each?: boolean }): boolean {
+	if (states[i].kept !== undefined) return states[i].kept!;
 	if (!opts.finish) return false;
 	if (opts.confirmed) return true;
 	const logged = states.map((s, j) => hasLog(s, starts[j]));
-	return logged[i] || !logged.some(Boolean);
+	return logged[i] || (!opts.each && !logged.some(Boolean));
 }

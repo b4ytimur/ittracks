@@ -2,6 +2,7 @@
 // what a row says. No Svelte here, so it can be tested.
 
 import { inReadingOrder, joinRow } from '../rowtext';
+import { unitFor } from '../stats/format';
 
 export interface RowState {
 	done: boolean;
@@ -26,6 +27,12 @@ export interface Field {
 	/** Written after a ×. */
 	times?: boolean;
 	choices: { id: string; name: string }[] | null;
+}
+/** A field as the open row draws it. */
+export interface LogField extends Field {
+	/** What − and + move it by. */
+	step: number;
+	required: boolean;
 }
 
 /** The open row: the one chosen, else the first left where you are, else the first left in the log. */
@@ -80,6 +87,23 @@ export function valueText(f: Field, v: unknown): string {
 	if (f.type === 'choice') return f.choices?.find((c) => c.id === v)?.name ?? '';
 	return isNumber(f) ? `${v}${unitOf(f) ? ` ${unitOf(f)}` : ''}` : String(v);
 }
+
+/** One value of a row in a box of its own. */
+export interface Cell {
+	id: string;
+	/** What the box shows: the value with its unit, or the field's name while it is empty. */
+	text: string;
+	/** The same for a screen reader, always with the field's name. */
+	said: string;
+	blank: boolean;
+}
+/** A row's values, a box each: "62.5 kg", "8 reps"; a field with no unit says its name after the number. */
+export const cellsOf = (fields: Field[], values: Record<string, unknown>): Cell[] =>
+	fields.map((f) => {
+		const v = valueText(f, values[f.id]);
+		const text = v && isNumber(f) && !unitOf(f) ? `${v} ${unitFor(Number(values[f.id]), f.name.toLowerCase())}` : v;
+		return { id: f.id, text: text || f.name, said: v ? `${f.name}, ${v}` : `${f.name}, empty`, blank: !v };
+	});
 
 /** A row's values in words: "62.5 kg × 8 · Overhand". */
 export function rowText(fields: Field[], values: Record<string, unknown>): string {

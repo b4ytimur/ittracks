@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cursor, difference, follow, rowText, rowsName, rowsText, skippedName, type Field, type RowState } from './run';
+import { cellsOf, cursor, difference, follow, rowText, rowsName, rowsText, skippedName, type Field, type RowState } from './run';
 
 const weight: Field = { id: 'w', name: 'Weight', type: 'number', unit: 'kg', prefill: 'last', choices: null };
 const reps: Field = { id: 'r', name: 'Reps', type: 'count', unit: null, prefill: 'target', times: true, choices: null };
@@ -76,5 +76,19 @@ describe('what a row says', () => {
 		expect(difference(7, 8, null)).toBe('−1');
 		expect(difference(8, 8, null)).toBe('');
 		expect(difference(8, null, null)).toBe('');
+	});
+});
+
+describe('a row in boxes', () => {
+	it('says each value with its unit, or its name where it has none', () => {
+		expect(cellsOf(fields, { w: 62.5, r: 8, g: 'o' })).toEqual([
+			{ id: 'w', text: '62.5 kg', said: 'Weight, 62.5 kg', blank: false },
+			{ id: 'r', text: '8 reps', said: 'Reps, 8', blank: false },
+			{ id: 'g', text: 'Overhand', said: 'Grip, Overhand', blank: false }
+		]);
+		expect(cellsOf([reps], { r: 1 })[0].text).toBe('1 rep');
+	});
+	it('shows the name of a field that is still empty', () => {
+		expect(cellsOf([weight], { w: null })).toEqual([{ id: 'w', text: 'Weight', said: 'Weight, empty', blank: true }]);
 	});
 });

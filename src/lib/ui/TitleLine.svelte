@@ -17,6 +17,8 @@
 	/** The arrows' glyphs: a chevron each way, drawn on a 20px square. */
 	const BACK = 'M12.5 4.5 7 10l5.5 5.5';
 	const FORWARD = 'M7.5 4.5 13 10l-5.5 5.5';
+	/** The one arrow a phone has, drawn on a 24px square as its other marks are. */
+	const BACK_MARK = 'M14.5 5l-7 7 7 7';
 
 	/** On while the state pins the line (html.pinned), which moves the stuck top of every heading under it (GroupHeading). */
 	export const pin = $state({ on: false });
@@ -35,8 +37,9 @@
 	// the hint line instead, and while it is on the title line holds one primary, Done, in the actions' place. While
 	// private habits show, an open padlock after the ⋯ hides them.
 	// On a phone the line keeps to what a thumb can hit: the add and the ⋯ are marks of 44px, a state is entered from the
-	// ⋯ and left by Done in the actions' place, the timer shows only while it runs, and the arrows only on a page under
-	// another (a page with a tab has its tab). What the page shows (its view's sentence) stands in the ⋯'s sheet there.
+	// ⋯ and left by Done in the actions' place, and the timer shows only while it runs. A page under another has one arrow
+	// there, ‹, a mark at the start of the title's own line (a page with a tab has its tab); with no › beside it, it can't
+	// read as a day's previous. What the page shows (its view's sentence) stands in the ⋯'s sheet there.
 	import { tick, type Snippet } from 'svelte';
 	import MenuButton, { type Way } from './MenuButton.svelte';
 	import Sheet from './Sheet.svelte';
@@ -53,7 +56,7 @@
 		pressed: boolean;
 		onchange: (pressed: boolean) => void;
 		hint: string;
-		/** 'hint': a quiet button with the label ends the hint line, no pressed button; while on, Done is the line's one primary. */
+		/** 'hint': a quiet button with the label ends the hint line, no pressed button; while on, Done is the line's one primary. A phone enters every state from the ⋯. */
 		way?: 'hint';
 	}
 	let {
@@ -112,8 +115,8 @@
 	const privacy = $derived(privateLine ? privacyOf?.() : undefined);
 	const hiddenNow = $derived(privacy?.hidden ?? 0);
 	const shownNow = $derived(!!privacy?.shown);
-	const fromHint = $derived(second?.way === 'hint');
-	const fromMenu = $derived(phone.current && !!second && !fromHint);
+	const fromHint = $derived(second?.way === 'hint' && !phone.current);
+	const fromMenu = $derived(phone.current && !!second);
 	const moreAll = $derived.by((): (Way | '-')[] => {
 		const ways = actions ? [] : privateWays(privacy);
 		const own: (Way | '-')[] = fromMenu ? [...all.map((s) => ({ label: s.label, onselect: () => go('press', s) })), ...more] : more;
@@ -170,10 +173,10 @@
 
 <svelte:window onscroll={measure} onkeydown={(e) => (go(e), measure())} onkeyup={measure} />
 
-{#snippet mark(d: string, wide = 1.75)}<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={wide} stroke-linecap="round" aria-hidden="true"><path {d} /></svg>{/snippet}
+{#snippet mark(d: string, wide = 1.75)}<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={wide} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path {d} /></svg>{/snippet}
 {#snippet dots()}{@render mark('M5.5 12h.01M12 12h.01M18.5 12h.01', 2.75)}{/snippet}
 
-{#if back || !phone.current}<nav class="title-steps" aria-label="Back and forward">
+{#if !phone.current}<nav class="title-steps" aria-label="Back and forward">
 	{#if backTo}<button type="button" class="title-step" aria-label="Back to {backTo.title}" title="Back to {backTo.title}" onclick={() => step(-1)}>{@render chevron(BACK)}</button>
 	{:else if back}<a class="title-step" href={back.href} aria-label="Back to {back.label}" title="Back to {back.label}">{@render chevron(BACK)}</a>
 	{:else}<button type="button" class="title-step" aria-label="Back" disabled>{@render chevron(BACK)}</button>{/if}
@@ -181,11 +184,15 @@
 	{:else}<button type="button" class="title-step" aria-label="Forward" disabled>{@render chevron(FORWARD)}</button>{/if}
 </nav>{/if}
 <header class="titlebar" class:titlebar-large={phone.current} class:stuck data-mode={on ? 'state' : 'use'} data-add-hidden={addHidden ? '' : null} onfocusin={measure} onfocusout={measure} bind:this={bar}>
+	{#if back && phone.current}
+		{#if backTo}<button type="button" class="icon-button title-back" aria-label="Back to {backTo.title}" onclick={() => step(-1)}>{@render mark(BACK_MARK, 2)}</button>
+		{:else}<a class="icon-button title-back" href={back.href} aria-label="Back to {back.label}">{@render mark(BACK_MARK, 2)}</a>{/if}
+	{/if}
 	<h1 class="page-title">{title}</h1>
 	{#if timer}<FocusTab initial={timer.initial} shown={timer.shown} running={phone.current} />{/if}
 	{#if (fromHint || fromMenu) && on}
 		<div class="title-actions" data-done><button type="button" class="primary" aria-describedby="{uid}-state" bind:this={done} onclick={() => go('press')}>Done</button></div>
-	{:else if actions || add || moreAll.length || shownNow}
+	{:else if actions || add || moreAll.length || shownNow || (view && phone.current)}
 		<div class="title-actions" inert={on}>
 			{@render actions?.()}
 			{#if add && phone.current}

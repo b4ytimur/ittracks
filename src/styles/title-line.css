@@ -11,6 +11,8 @@
        <button type="button" class="title-step" aria-label="Forward to Spanish" title="…">svg</button>
          or <button type="button" class="title-step" aria-label="Forward" disabled>svg</button>
      </nav>
+     On a phone the nav is gone: a page under another has <a|button class="icon-button title-back" aria-label="Back to
+     Habits"><svg 24px></a>, first in the header.
      <header class="titlebar" data-mode="use|state" [data-add-hidden]>
        h1.page-title, button.focus-tab (focus-tab.css), div.title-actions, then button.toggle
      </header>
@@ -72,7 +74,10 @@
 .titlebar > .title-actions { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); }
 /* On a phone the line is as tall as a mark of 44, in every state, and its actions are marks alone (Sheet's .icon-button):
    they touch, and the last one's mark ends on the page's edge. */
-.titlebar-large { min-block-size: calc(var(--target-touch) + 2 * var(--space-tight)); }
+.titlebar-large { flex-wrap: nowrap; min-block-size: calc(var(--target-touch) + 2 * var(--space-tight)); }
+/* A page under another starts with its ‹, whose point stands near the page's edge as the ⋯ ends near the other; the title
+   follows it with no gap of the line's own. A long title wraps beside them. */
+.titlebar > .title-back { margin-inline: calc(-1 * (var(--space-inline) + 2px)) calc(-1 * var(--space-group)); }
 .titlebar > .title-actions:has(> .icon-button) { gap: 0; margin-inline-end: calc(-1 * (var(--space-inline) + 2px)); }
 /* The padlock that hides private habits: no line of words to give it the ⋯'s height, so it takes control-md itself. */
 .titlebar > .title-actions > .title-hide { min-height: var(--control-md); }
