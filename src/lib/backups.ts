@@ -82,7 +82,7 @@ export function nextBackup(plan: BackupPlan, state: BackupState, now: Date): Dat
 /** A copy's file name: its time in UTC, so names sort by age. */
 export const backupName = (at: Date, kind: 'automatic' | 'by-hand' = 'automatic') => `${COPY_KINDS[kind].prefix}${at.toISOString().slice(0, 19).replace(/:/g, '-')}Z.db`;
 /** Only files named like a copy are ever counted or deleted; anything else in the folder is left alone. Copies made by
- *  hand count toward how many are kept like the automatic ones; a copy from before a restore is never deleted. */
+ *  hand count toward how many are kept like the automatic ones; a copy from before a restore or a correction is never deleted. */
 export const isBackupName = (name: string) => {
 	const k = readCopyName(name)?.kind;
 	return k === 'automatic' || k === 'by-hand';
@@ -98,11 +98,12 @@ export function pruneList(names: string[], keep: number): string[] {
 }
 
 /** What made a copy in the backups folder. Another kind is another row here and in COPY_KINDS. */
-export type CopyKind = 'automatic' | 'by-hand' | 'before-restore';
+export type CopyKind = 'automatic' | 'by-hand' | 'before-restore' | 'before-fix';
 export const COPY_KINDS: Record<CopyKind, { prefix: string; label: string }> = {
 	automatic: { prefix: 'ittracks-backup-', label: 'Automatic copy' },
 	'by-hand': { prefix: 'ittracks-copy-', label: 'Copy made by hand' },
-	'before-restore': { prefix: 'ittracks-before-restore-', label: 'Before a restore' }
+	'before-restore': { prefix: 'ittracks-before-restore-', label: 'Before a restore' },
+	'before-fix': { prefix: 'ittracks-before-fix-', label: 'Before an update corrected old logs' }
 };
 
 /** A copy as Settings › Backups lists it: by its name, never its path. */

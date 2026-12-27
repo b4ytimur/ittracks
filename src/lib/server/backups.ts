@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { db, sqlite } from './db';
 import { getConfig } from './config';
 import { appValue } from './db/schema';
-import { backupDue, backupName, COPY_KINDS, planProblem, pruneList, readCopyName, readPlan, sortCopies, type BackupPlan, type BackupState, type Copy } from '#lib/backups.ts';
+import { backupDue, backupName, COPY_KINDS, planProblem, pruneList, readCopyName, readPlan, sortCopies, type BackupPlan, type BackupState, type Copy, type CopyKind } from '#lib/backups.ts';
 
 const PLAN = 'backup-plan';
 const STATE = 'backup-state';
@@ -212,8 +212,8 @@ export function startBackups(): () => Promise<void> {
 	};
 }
 
-/** The copy kept before a restore replaces the data: its time in UTC, so names sort by age. */
-export const beforeRestoreName = (at: Date) => `${COPY_KINDS['before-restore'].prefix}${at.toISOString().slice(0, 19).replace(/:/g, '-')}Z.db`;
+/** A copy kept before something changes the data: its time in UTC, so names sort by age. */
+const keptName = (kind: CopyKind, at: Date) => `${COPY_KINDS[kind].prefix}${at.toISOString().slice(0, 19).replace(/:/g, '-')}Z.db`;
 
 /** The folders copies are in: the plan's, where automatic copies go, and the backups folder, where copies before a restore go. */
 const copyFolders = () => [...new Set([getPlan().folder, defaultFolder()].map((f) => resolve(f)))];
@@ -253,15 +253,15 @@ export function copyPath(file: string): string | null {
 }
 
 /**
- * A copy of the whole database in the backups folder, taken before a restore deletes anything.
+ * A copy of the whole database in the backups folder, taken before a restore deletes anything, or before an update
+ * corrects what older versions wrote.
  * Written under another name first, so a copy cut short never looks like one. Throws when it can't
  * be made: then nothing may be replaced.
  */
-export async function keepBeforeRestore(now = new Date()): Promise<string> {
-	const folder = defaultFolder();
+export async function keepCopy(kind: 'before-restore' | 'before-fix', now = new Date(), folder = defaultFolder()): Promise<string> {
 	// Two in the same second are two copies.
-	while (existsSync(join(folder, beforeRestoreName(now)))) now = new Date(now.getTime() + 1000);
-	const file = beforeRestoreName(now);
+	while (existsSync(join(folder, keptName(kind, now)))) now = new Date(now.getTime() + 1000);
+	const file = keptName(kind, now);
 	const part = join(folder, `${file}.partial`);
 	try {
 		mkdirSync(folder, { recursive: true });
@@ -277,3 +277,6 @@ export async function keepBeforeRestore(now = new Date()): Promise<string> {
 		throw new Error(say(e));
 	}
 }
+
+/** The copy kept before a restore replaces the data. */
+export const keepBeforeRestore = (now?: Date) => keepCopy('before-restore', now);

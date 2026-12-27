@@ -315,3 +315,32 @@ it('an update gives every event the id that an import of an older backup gives i
 	await stop();
 	expect(rows(c.dbPath, 'select uid, hlc from event order by seq')).toEqual([4, 7].map((seq) => ({ uid: olderEventId({ at: new Date(at).toISOString(), seq }), hlc: null })));
 });
+
+it('old logs that say Target and reach only the Minimum are corrected once, after a copy of the database is kept', async () => {
+	const c = serverConfig();
+	await boot(c);
+	await stop();
+	const d = new Database(c.dbPath);
+	d.exec(`
+		delete from app_value where key = 'old-levels';
+		insert into account (id, username, password_hash, created_at) values ('a1', 'me', 'x', 0);
+		insert into task (id, account_id, name, created_at) values ('t1', 'a1', 'Read', 0);
+		insert into metric (id, task_id, name, type, sort_order) values ('m1', 't1', 'Pages', 'number', 0);
+		insert into habit (id, account_id, name, direction, start_date, levels, minimum_counts, created_at) values ('h1', 'a1', 'Reading', 'build', '2026-12-01', '{"enabled":true,"minimum":"","target":"","stretch":""}', 1, 0);
+		insert into variant (id, habit_id, name, sort_order) values ('v1', 'h1', 'Main', 0);
+		insert into slot (id, variant_id, task_id, sort_order, targets, min_targets) values ('s1', 'v1', 't1', 0, '{"m1":20}', '{"m1":5}');
+		insert into occurrence (id, habit_id, date, variant_id, status) values ('o1', 'h1', '2026-12-01', 'v1', 'done'), ('o2', 'h1', '2026-12-02', 'v1', 'done');
+		insert into entry (id, occurrence_id, task_id, sort_order, "values") values ('e1', 'o1', 't1', 0, '{"m1":8,"_summary":true}'), ('e2', 'o2', 't1', 0, '{"m1":20,"_summary":true}');
+	`);
+	d.close();
+	const levels = (file: string) => rows(file, 'select date, level from occurrence order by date');
+	await boot(c, new Date('2026-12-27T10:00:00Z'));
+	await stop();
+	expect(levels(c.dbPath)).toEqual([{ date: '2026-12-01', level: 'minimum' }, { date: '2026-12-02', level: null }]);
+	const copies = () => readdirSync(c.backupsDir).filter((f) => /^ittracks-before-fix-.*\.db$/.test(f));
+	expect(copies()).toEqual(['ittracks-before-fix-2026-12-27T10-00-00Z.db']);
+	expect(levels(join(c.backupsDir, copies()[0]))).toEqual([{ date: '2026-12-01', level: null }, { date: '2026-12-02', level: null }]);
+	await boot(c, new Date('2026-12-28T10:00:00Z'));
+	await stop();
+	expect(copies()).toHaveLength(1);
+});
