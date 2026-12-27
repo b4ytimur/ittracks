@@ -69,6 +69,7 @@
 	import { lockedNow } from '#lib/rules/history.ts';
 	import AreaChips from '#lib/ui/AreaChips.svelte';
 	import Box from '#lib/say/Box.svelte';
+	import NewOnPhone from '#lib/detail/NewOnPhone.svelte';
 	import { answerRaise, type RaiseAnswer } from '#lib/log/raise.ts';
 
 	let {
@@ -2717,7 +2718,10 @@
 	<NoteBox bind:value={h.notes} label="Notes" hint="Markdown: why this habit matters, the plan, links." />
 {/snippet}
 
-{#if mode === 'choose'}
+{#if mode === 'choose' && phone.current}
+	<TitleLine title="New habit" back={{ href: '/habits', label: 'Habits' }} hint={parent ? `It goes inside ${parent.name}.` : undefined} />
+	<NewOnPhone areas={data.areas} copies={copyable} inside={parent} {carried} />
+{:else if mode === 'choose'}
 	<TitleLine title="New habit" back={{ href: '/habits', label: 'Habits' }} hint={parent ? `How do you want to start? It goes inside ${parent.name}.` : 'How do you want to start?'} />
 	<ul class="list start-ways">
 		<!-- Said in a line, as on Today: started at once, with Undo and Open it in the band. Not inside a group: it starts on its own. -->

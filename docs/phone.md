@@ -46,7 +46,11 @@ It opens with how the habit goes: its streak and the share of days kept in large
 - **Add a line** lists what the habit doesn't have yet, each with what it does: a time and place, a reminder, Levels, a treat, another Variant. **On every new habit** is under it.
 - **⋯** holds **Arrange** (the parts and the Tasks get their ⠿), **Rename**, **Pause**, **App icon and quick link**, and what the page offers on a wider screen.
 
-A new habit starts as on a wider screen, one line under the other.
+## New habit
+
+It opens with the box **What do you want to track?**: write the habit as you would say it ([First steps](README.md#first-steps) lists what it reads). What it understood stands under it, a line each: **Name**, **What kind**, **How much**, **How often**, **When**, and **Area** once you have Areas. Tap a line to change it, then **Start tracking**. The habit is on Today, with **Undo** and **Open it**; everything else about it is on its page. The box on Today and in the Gallery works the same way.
+
+While the box is empty, the [other ways to start](habits.md#create-a-habit) stand under it: **A ready-made habit**, **A copy of one of mine**, **A group or routine**, **Step by step** and **Every option at once**. The last two are the pages a wider screen has, one line under the other. A habit that goes inside a group or a routine has no box, only the ways that can put it there. Journals are among the ready-made habits.
 
 ## Habits and the Library
 
