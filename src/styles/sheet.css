@@ -1,6 +1,7 @@
 /* Sheet: a modal sheet from the bottom of a phone's screen (Sheet.svelte), and the list of things to choose in it. Owns
    .sheet with its .sheet-body, .sheet-head, .sheet-words and .sheet-title, .ways (.ways-told: what each does under it;
-   .ways-said: what each is now at its end; in a .card, on the page itself), and .icon-button.
+   .ways-said: what each is now at its end; in a .card, on the page itself; a label with a radio button: one of a few,
+   picked there), and .icon-button.
    Markup: <dialog class="sheet" aria-labelledby="…" tabindex="-1">
              <div class="sheet-body">
                <header class="sheet-head"><div class="sheet-words"><h2 class="sheet-title" id="…">Spanish</h2> [p.meta …]</div>
@@ -63,6 +64,19 @@
 .card.ways > :is(a, button) { padding-inline: var(--space-group); }
 .card.ways-told > :is(a, button) { min-block-size: calc(16 * var(--pitch)); }
 .card.ways-told > :is(a, button) > .menu-label { font-weight: 600; }
+/* One of a few, picked in the list itself (OneOf): a ✓ at the end of the row picked, where its name is the heavy one. What
+   belongs to it stands under its row. */
+.ways > label {
+	display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; align-content: center; gap: 0 var(--space-group); position: relative;
+	min-block-size: calc(16 * var(--pitch)); margin: 0; padding: var(--space-inline) var(--space-group);
+	border-block-start: 1px solid var(--line); color: var(--ink); font-size: var(--font-size-body); cursor: pointer;
+}
+.ways > label:first-child { border-block-start-color: transparent; }
+.ways > label > :is(.menu-label, .menu-note) { grid-column: 1; }
+.ways > label > .menu-check { grid-area: 1 / 2 / span 2; visibility: hidden; }
+.ways > label:has(> input:checked) > .menu-label { font-weight: 600; }
+.ways > label:has(> input:checked) > .menu-check { visibility: visible; }
+.ways > label:has(> input:focus-visible) { outline: var(--focus-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
 /* Between two groups: a line with 8 on each side, where one between two rows has none. */
 .ways > hr { inline-size: 100%; margin: var(--space-inline) 0; border: 0; border-block-start: 1px solid var(--line-inset); }
 

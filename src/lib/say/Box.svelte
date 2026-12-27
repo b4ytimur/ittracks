@@ -9,7 +9,7 @@
 	import { pick } from '#lib/examples.ts';
 	import { SAY_LINES } from '#lib/hints/start.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
-	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { showToast } from '#lib/toast.svelte.ts';
 	import { ex, exFill, turnNow } from '#lib/turn.svelte.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
@@ -18,7 +18,8 @@
 	import { units } from '#lib/units-here.ts';
 	import { readPhone } from '#lib/wide.ts';
 	import { saidParts, type SaidHere, type SaidPart } from './choices';
-	import { kindOf, limitWords, readHabit, type Kind } from './read';
+	import { kindOf, limitWords, readHabit } from './read';
+	import { startedLine, startSaid, undoStart } from './started';
 
 	let {
 		question = 'What do you want to track?',
@@ -39,9 +40,6 @@
 		quiet?: boolean;
 		onstarted?: (habit: string) => void;
 	} = $props();
-
-	/** What the server started (src/lib/server/start.ts), for the band and its Undo. */
-	type Started = { habit: string; task: string | null; name: string; part: { name: string; start: string; end: string } | null; undo: string };
 
 	const id = $props.id();
 	const phone = readPhone();
@@ -65,9 +63,6 @@
 		retireHint('start-say-words');
 	}
 
-	/** Where it shows on Today, for the band. */
-	const where = (k: Kind) => (k === 'stop' ? 'is on Today, under Breaking' : k === 'track' ? 'is on Today, under Tracking' : 'is on Today');
-
 	async function start(e: SubmitEvent) {
 		e.preventDefault();
 		if (busy) return;
@@ -75,23 +70,17 @@
 		if (!read) return void ((problem = 'Write what you want to track first.'), document.getElementById(`${id}-t`)?.focus());
 		busy = true;
 		problem = '';
-		const r = await runAction<{ started: Started }>('/?/start', { said: JSON.stringify(read) });
+		const r = await startSaid(read);
 		busy = false;
-		if (!r.ok || !r.data) return void (problem = r.error ?? 'Not started: the app couldn’t be reached. What you wrote is still here, so press Start tracking again.');
-		const { habit, name, part, undo } = r.data.started;
+		if ('error' in r) return void (problem = r.error || 'Not started: the app couldn’t be reached. What you wrote is still here, so press Start tracking again.');
 		const k = kind;
 		text = '';
 		own = {};
 		retireHint('start-say-words');
 		retireHint('start-tour');
-		showToast(
-			`${name} ${where(k)}.${part ? ` ${part.name} (${part.start}–${part.end}) is a new part of the day, in Settings.` : ''}`,
-			undoWith('/?/unstart', { undo }),
-			undefined,
-			{ label: 'Open it', run: () => goto(`/habits/${habit}`) }
-		);
+		showToast(startedLine(r, k), undoStart(r), undefined, { label: 'Open it', run: () => goto(`/habits/${r.habit}`) });
 		await refreshAll();
-		onstarted?.(habit);
+		onstarted?.(r.habit);
 	}
 </script>
 
