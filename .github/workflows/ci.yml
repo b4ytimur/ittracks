@@ -1,12 +1,12 @@
-# Runs on every pull request and push to main, except one that touches only the landing page
-# (site.yml). The type check fails when a form field has
+# Runs on every pull request, and on a push to main unless it touches only the landing page
+# (site.yml). Keep path filters off pull_request: main requires `check`, and a pull request
+# where it never starts could never merge. The type check fails when a form field has
 # no entry in its conflict-rule registry (src/lib/rules); the tests check the same against
 # the Zod schemas and test every rule.
 name: CI
 
 on:
   pull_request:
-    paths-ignore: ['site/**']
   push:
     branches: [main]
     paths-ignore: ['site/**']
