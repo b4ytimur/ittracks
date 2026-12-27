@@ -5,6 +5,7 @@ import { getGroupings, getKinds, getSettings, getViews, tagGroups } from '#lib/s
 import { BAND_COOKIE, readFace } from '#lib/echo.ts';
 import type { LayoutServerLoad } from './$types';
 import { userToday } from '#lib/server/today.ts';
+import { tellSetting } from '#lib/server/tell/key.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { logWindow } from '#lib/engine/backfill.ts';
 import { isHidden } from '#lib/views.ts';
@@ -70,7 +71,8 @@ function canAdd(accountId: string, tz: string | undefined): CanAdd {
 		todos: !isHidden(views, 'todos'),
 		reminds: notifier().targets(accountId) > 0,
 		past: logWindow(addDays(today, -1), today, settings.pastDays) === 'ok',
-		note: !isHidden(views, 'journal')
+		note: !isHidden(views, 'journal'),
+		tell: !!tellSetting(accountId)
 	};
 }
 

@@ -34,6 +34,7 @@
 	import Packs from '#lib/settings/Packs.svelte';
 	import Parts from '#lib/settings/Parts.svelte';
 	import QuickLinks from '#lib/settings/QuickLinks.svelte';
+	import SayAnything from '#lib/settings/SayAnything.svelte';
 	import Shortcuts from '#lib/settings/Shortcuts.svelte';
 	import { customPast, NEW_KINDS, NEW_LINE_WORDS, newLineChoices, readDays, type NewKind } from '#lib/settings/starts.ts';
 	import Reminders from '#lib/settings/Reminders.svelte';
@@ -83,7 +84,7 @@
 	const quick = $derived(data.habits.filter((h) => h.quick));
 	const phone = readPhone();
 	/** The settings that ask more than one thing: each question of theirs is a part by itself. The rest are one part. */
-	const IN_PARTS = ['past', 'newhabits', 'areas', 'theme', 'reminders', 'backups', 'templates', 'links', 'assistants', 'private', 'sync'];
+	const IN_PARTS = ['past', 'newhabits', 'areas', 'theme', 'reminders', 'backups', 'templates', 'links', 'tell', 'assistants', 'private', 'sync'];
 	const groups = $derived(
 		settingGroups({
 			...s,
@@ -102,6 +103,7 @@
 			notify: data.client.notify,
 			habits: data.habits.length,
 			keys: data.keys,
+			tell: data.tell?.model ?? null,
 			backup: data.backup,
 			elsewhere: data.elsewhere.length,
 			waiting: outbox.items.length,
@@ -568,6 +570,8 @@
 		<Keys keys={data.keys} habits={data.habits} scopes={data.scopes} bind:created={made} bind:problem={() => problem.keys ?? '', (v) => (problem.keys = v)} />
 	{:else if id === 'links'}
 		<QuickLinks habits={data.habits} fields={data.habitFields} origin={data.origin} {keyText} bind:secret={pasted} made={!!made} />
+	{:else if id === 'tell'}
+		<SayAnything now={data.tell} bind:problem={() => problem.tell ?? '', (v) => (problem.tell = v)} />
 	{:else if id === 'assistants'}
 		<Assistants origin={data.origin} discovery={data.client.mcpDiscovery} script={data.mcpScript} scopes={data.scopes} {keyText} keys={data.keys} />
 	{:else if id === 'scripts'}

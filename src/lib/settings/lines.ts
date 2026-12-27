@@ -8,6 +8,7 @@ import type { Grouping } from '#lib/groupings.ts';
 import { hintCount } from '#lib/hints.ts';
 import { PACKS } from '#lib/packs.ts';
 import { alsoOn, syncLine, type SyncNow } from './sync.ts';
+import { MODELS, type ModelId } from '#lib/tell/tell.ts';
 import { TIME, type UnitKind } from '#lib/units.ts';
 import { FEATURES, type FeatureKey } from '#lib/views.ts';
 import type { Scheme } from '#lib/themes/model.ts';
@@ -44,6 +45,8 @@ export interface Now {
 	notify: 'host' | 'webpush';
 	habits: number;
 	keys: { name: string }[];
+	/** "Say anything": the model it asks; null while it is off. */
+	tell: ModelId | null;
 	backup: { plan: BackupPlan; state: BackupState; copies: Copy[]; folder: string };
 	/** On how many other devices the account is signed in. */
 	elsewhere: number;
@@ -199,6 +202,7 @@ export function settingGroups(s: Now): Group[] {
 			id: 'apps',
 			title: 'Other apps',
 			lines: [
+				{ id: 'tell', label: 'Say anything', words: s.tell ? `On, with Claude ${MODELS[s.tell].name}.` : 'Off.', says: 'Say what you did, what you want to know or what should change, in the panel of a phone’s +, typed or with the keyboard’s microphone. It logs at once, with Undo, and shows a change before it is made. Claude, which Anthropic runs, reads what you say, so it needs a key of yours for it.', also: 'talk speak voice microphone mic dictate ai assistant claude anthropic api key haiku sonnet model ask chat' },
 				{ id: 'keys', label: 'Keys', words: s.keys.length ? `${names(s.keys.map((k) => k.name))}.` : 'None yet.', says: 'A key lets something else use ittracks as you: a Shortcut or a tag that logs, an assistant that reads your logs, a script that makes a backup. Each gets only what you pick.', also: 'api token integrations access revoke' },
 				{ id: 'links', label: 'Quick-log links', words: 'Log from a Shortcut, Siri, a tag or a QR code.', says: 'A link logs as soon as it is opened. Signed in, it works without a key. Anyone with a link that has a key in it can log with it, so keep it private.', also: 'nfc shortcut siri android automation integrations' },
 				{ id: 'assistants', label: 'AI assistants', words: 'Claude Desktop, Claude Code, Cursor and others.', says: 'They can read your habits, work out statistics on this server and point to the logs an answer rests on. They log and set things up only when you ask.', also: 'mcp claude chatgpt cursor vscode extension connector connect integrations' },

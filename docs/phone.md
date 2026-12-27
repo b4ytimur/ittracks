@@ -140,8 +140,21 @@ They are on **More**, under the pages: one folded line for each group (**Your da
 
 **+** in the middle of the bar at the bottom opens the same [sheet](#sheets) on every page:
 
+- **Say anything**, once it is [turned on](settings.md#say-anything): a box to say in your own words what you did, what you want to know or what should change. See [Say anything](#say-anything).
 - **To-do**, a line to write a [to-do](todos.md) in. What it read stands under the line, with its day to change, over **Add to-do**. The sheet stays open for the next one and says what it added, with **Undo**.
 - **Something else**: a habit, a Task, a log of a past day and a note for today, which is written in a sheet of its own on Today. What the page you are on makes stands first: a card on Stats, a sentence on Identities, a Task in the Area the Library shows.
+
+### Say anything
+
+Off until you give it a key: see [Settings](settings.md#say-anything), and [Privacy](privacy.md#say-anything) for what is sent where. Type in the box, or tap the microphone on your keyboard and talk, then press **Send**, in English or German. The rest of the sheet steps aside while you use it, and what came of each sentence stands under it:
+
+- **Saved** lists what was stored, with one **Undo** for all of it: logs, sets, skips, slips, notes and to-dos. These are the app's words for what is in your data now, not the assistant's.
+- **A card with an edge** is a change that waits for you: what it was and what it will be, with **No** and a button that makes it. A change to a habit, a holiday, writing over or removing a log you made before, and more than five logs in one go always ask. A change you agreed to has its **Undo** too.
+- **An answer** to a question stands under those, in heavier words. The app works out the numbers; the assistant picks which ones to ask for, and can be wrong.
+
+"No, ninety, not eighty" right after a log corrects that log. **Say something else** goes on in the same conversation; it is forgotten 15 minutes after you last used it, or once you close the sheet. A change nobody has answered yet is still there when you open it again. With no connection your words stay in the box to send again, and a sentence that did arrive is never done twice.
+
+It can't delete a habit or a Task for good (it offers to archive instead), and doesn't touch keys, your password or backups. It is never told of [private habits](integrations.md#private-habits).
 
 ## The title line
 

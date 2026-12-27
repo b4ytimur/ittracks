@@ -29,6 +29,7 @@ const now: Now = {
 	notify: 'webpush',
 	habits: 0,
 	keys: [],
+	tell: null,
 	backup: { plan: { every: 0, folder: '/data/backups', keep: 30 }, state: {}, copies: [], folder: '/data/backups' },
 	elsewhere: 0,
 	waiting: 0,
@@ -57,6 +58,8 @@ describe('the words of a setting', () => {
 		expect(words('logout', { waiting: 1 })).toBe('1 change on this device is not saved yet.');
 		expect(words('private')).toBe('No passcode: they show on every page.');
 		expect(words('private', { private: { passcode: true, canPassword: true } })).toBe('A passcode hides them on every page.');
+		expect(words('tell')).toBe('Off.');
+		expect(words('tell', { tell: 'claude-sonnet-5-6' })).toBe('On, with Claude Sonnet 5.6.');
 		expect(words('dust')).toBe('Drifting.');
 		// Set up by hand, a new habit is the full page, and on a phone its name and kind.
 		expect([{}, { guidedSetup: false }, { guidedSetup: false, phone: true }].map((o) => words('newhabits', o))).toEqual(['Ask how to start.', 'Open the full page.', 'Ask for a name and a kind.']);
