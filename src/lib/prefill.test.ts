@@ -1,6 +1,6 @@
 // What Finish keeps of the values the log screen suggests (last time's, or the targets).
 import { describe, expect, it } from 'vitest';
-import { hasLog, isSuggestion, keepsSuggestions, onlySuggested, setByHand, type PlaceStart, type PlaceState } from './prefill';
+import { hasLog, holdsValue, isSuggestion, keepsSuggestions, onlySuggested, setByHand, type PlaceStart, type PlaceState } from './prefill';
 
 const fresh = (prefill: Record<string, unknown>): PlaceStart => ({ prefill, saved: {}, savedAny: false });
 const at = (summary: Record<string, unknown>, done = false): PlaceState => ({ sets: [{ done, values: {} }], summary });
@@ -47,5 +47,26 @@ describe('suggested values', () => {
 	it('a place with nothing suggested (a finished log) has no suggestions', () => {
 		expect(isSuggestion(at({ time: 110 }), fresh({}), 'time')).toBe(false);
 		expect(hasLog(at({ time: 110 }), fresh({}))).toBe(true);
+	});
+
+	it('a place answered by one tap keeps what it shows, also as you go; taken back, it keeps nothing', () => {
+		const starts = [fresh({ time: 112 }), fresh({ time: 110 })];
+		const on = { ...at({ time: 112 }), kept: true };
+		const off = { ...at({ time: 105 }), kept: false };
+		expect([hasLog(on, starts[0]), holdsValue(on, starts[0])]).toEqual([true, true]);
+		expect([hasLog(off, starts[0]), holdsValue(off, starts[0])]).toEqual([false, false]);
+		expect(keepsSuggestions([on, at({ time: 110 })], starts, 0, { finish: false, confirmed: false })).toBe(true);
+		expect(keepsSuggestions([off, at({ time: 110 })], starts, 0, { finish: true, confirmed: true })).toBe(false);
+		// Answered with nothing in it, it holds nothing.
+		expect(holdsValue({ ...at({ time: null }), kept: true }, starts[0])).toBe(false);
+		// Taken back is an answer: Finish has nothing to ask about it.
+		expect(onlySuggested([at({ time: 100 }), { ...at({ time: 110 }), kept: false }], starts)).toEqual([]);
+	});
+
+	it('where each place shows whether it counts, one nobody touched is never saved', () => {
+		const starts = [fresh({ time: 112 }), fresh({ time: 110 })];
+		const states = [at({ time: 112 }), at({ time: 110 })];
+		expect(keepsSuggestions(states, starts, 0, { finish: true, confirmed: false, each: true })).toBe(false);
+		expect(keepsSuggestions([at({ time: 100 }), states[1]], starts, 0, { finish: true, confirmed: false, each: true })).toBe(true);
 	});
 });

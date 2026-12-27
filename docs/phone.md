@@ -21,6 +21,20 @@ What isn't for now is folded into one line each under the list, with its count: 
 - **⋯** changes how Today looks: **Group habits** in one list or **By Area**, and whether each row says its streak (or the number the view shows). Both are the phone's own, so a wider screen keeps what it has. Under them is the [view's sentence](views-and-edit-mode.md#filters-and-saved-views), here only what it shows and in which order; then **Another day**, which shows the days block, and the focus timer.
 - What a row says under it, a number of its own for one habit and the ⠿ grips are on a wider screen; what you set there holds here too, as does **My order**, which the Habits page sorts. When the view leaves habits out, a line under the date says what it shows.
 
+## The log
+
+**Log** shows the whole of the day's plan at once, and every set can be tapped where it stands.
+
+- A Task done in sets is a card: its name, what it was last time, and a line for each set with its values in boxes and a circle. **The circle logs that set** with what its boxes say, and a tap on it again takes it back. The rest clock starts as on a wider screen.
+- **A tap on a box** opens the Task's sheet at that set, with the numbers large between **−** and **+**. **Done set 2** logs it and goes on to the next one; after the last the sheet closes. The numbers at its top (1 2 3) go to another set, and **+** beside them adds one. A weight changed on one set moves the sets still to do, as [everywhere](logging.md#the-log-screen).
+- A step, or a Task with a few fields and no sets, is a row with one circle. It logs what the row says; with nothing to go by yet it reads **Log** and opens the sheet. A group of steps logs each step for itself.
+- What the circles say is what counts: a value that is only suggested is never saved unless its circle is filled.
+- The rest of what a Task offers is at the end of its sheet: **Take back** and **Remove** a set, **Swap for today…**, **How to** and **Open the Task**.
+- The **⋯** beside the title holds the level, **Same as last time**, **Tick all sets**, **Write a note**, **Skip today** and **Change the plan**.
+- **Finish** says how much is done ("Finish with 5 of 13") and turns blue once all of it is.
+
+A habit with one Task and no sets (minutes read, a page) has its fields on the page itself, with **Finish** under them.
+
 ## Habits and the Library
 
 One card for each Area, each habit or Task a row with its name and one line; a tap opens it. The Library keeps its search box. Everything else is in the **⋯**:
@@ -58,6 +72,7 @@ Four tabs, each a mark with its name: **Today**, **Habits**, **Stats** and **Mor
 
 ## The title line
 
+- **‹** before a page's name goes back to the page it belongs to: a log to Today, a habit to Habits.
 - **+** makes what the page is for: a habit, a Task, a card, or a log of a past day.
 - **⋯** holds everything else the page offers, **Select** and **Select days** too ([Bulk editing](bulk-editing.md)). While Select is on, **Done** stands in their place.
 - The focus timer's mark shows only while a round or a break runs.

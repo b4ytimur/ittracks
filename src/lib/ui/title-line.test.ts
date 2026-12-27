@@ -153,8 +153,15 @@ describe('TitleLine on a phone', () => {
 		expect(b).not.toContain('title-steps');
 		expect(b).not.toContain('focus-tab');
 	});
-	it('a page under another keeps its way back', () => {
-		expect(html({ back: { href: '/habits', label: 'Habits' } })).toMatch(/<nav class="title-steps"[^>]*><a class="title-step" href="\/habits" aria-label="Back to Habits"/);
+	it('a page under another has one arrow, back, at the start of the title’s own line', () => {
+		const b = html({ back: { href: '/habits', label: 'Habits' } });
+		expect(b).toMatch(/<header [^>]*>\s*<a class="icon-button title-back" href="\/habits" aria-label="Back to Habits"><svg[^]*?<\/a>\s*<h1 class="page-title">/);
+		expect(b).not.toContain('title-steps');
+	});
+	it('a state entered from the hint line on a wider screen is in the ⋯ here too', () => {
+		const b = html({ hint: 'Push day A', state: { ...select(false), label: 'Change the plan', way: 'hint' } });
+		expect([...b.matchAll(/<span class="menu-label">([^<]*)/g)].map((m) => m[1])).toEqual(['Change the plan', 'Gallery']);
+		expect(b).not.toContain('hint-tools');
 	});
 	it('the state is entered from the ⋯, before what else is there, and its line waits for it', () => {
 		const b = html({ state: select(false) });

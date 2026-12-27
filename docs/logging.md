@@ -61,7 +61,7 @@ A note stays on its day also when nothing was logged, such as a day of "3 times 
 
 ## The log screen
 
-**Log** opens every Task in the habit's Variant for that day.
+**Log** opens every Task in the habit's Variant for that day. A phone shows every set at once, each with a circle that logs it, and the open set's large numbers in a sheet: see [On a phone](phone.md#the-log).
 
 - Values start from last time, the target, or blank, as each field is set (see [fields](tasks.md#fields-metrics)). A field that starts from last time starts from its target instead when the target asks more than last time did, after a raise or in a new phase. Each Task shows what you did last time and your best (the lowest, where less is better).
 - **Sets**: one set is open at a time, with its numbers large. **Done set 2** logs it, and only that does: changing a number never logs a set. The next set takes its place under the same button.

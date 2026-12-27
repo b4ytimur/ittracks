@@ -28,9 +28,9 @@
 	let box = $state<HTMLTextAreaElement | null>(null);
 	const id = `note-${Math.random().toString(36).slice(2, 9)}`;
 
-	/** Grow with the text, up to most of the screen. */
+	/** Grow with the text, up to most of the screen. In a sheet that is closed there is nothing to measure yet. */
 	function fit() {
-		if (!box) return;
+		if (!box?.offsetParent) return;
 		box.style.height = 'auto';
 		box.style.height = `${Math.min(box.scrollHeight + 2, window.innerHeight * 0.7)}px`;
 	}

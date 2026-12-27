@@ -1,17 +1,11 @@
 <script lang="ts">
 	// One place in a log that is done in rows (sets): its line while it is folded; while it is open,
-	// what is done above, the one open row, and what is still to come.
+	// what is done above, the one open row (SetEntry), and what is still to come.
 	import type { Snippet } from 'svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
-	import NumberField from '#lib/ui/NumberField.svelte';
-	import { readerFor } from '#lib/time-text.ts';
-	import { units } from '#lib/units-here.ts';
-	import { cap, difference, rowText, rowsName, rowsText, skippedName, unitOf, type Field, type RowState } from './run';
+	import SetEntry from './SetEntry.svelte';
+	import { cap, difference, rowText, rowsName, rowsText, skippedName, unitOf, type LogField, type RowState } from './run';
 
-	interface LogField extends Field {
-		step: number;
-		required: boolean;
-	}
 	let {
 		name,
 		fields,
@@ -95,8 +89,6 @@
 	const above = $derived(open === null ? [] : sets.slice(0, open));
 	const below = $derived(open === null ? [] : sets.map((_, k) => k).slice(open + 1));
 	const numbers = $derived(fields.filter((f) => ['number', 'count', 'duration'].includes(f.type)));
-	const pills = $derived(fields.filter((f) => f.type === 'choice' && (f.choices?.length ?? 0) <= 7));
-	const others = $derived(fields.filter((f) => !numbers.includes(f) && !pills.includes(f)));
 
 	const deltas = (k: number) => numbers.map((f) => difference(sets[k].values[f.id], base[k]?.values[f.id] ?? previous[k]?.[f.id], unitOf(f))).filter(Boolean).join(', ');
 	const lastText = (k: number) => (previous[k] ? rowText(fields, previous[k]) : '');
@@ -114,43 +106,6 @@
 		return [rowsName(above, words.one, words.many), text ? '' : rowsText(fields, d), d.length <= 2 ? deltas(k) : '', skippedName(sets, words.one)].filter(Boolean).join(' · ');
 	});
 	const newest = $derived(above.findLastIndex((s) => s.done));
-
-	/** Why a number differs from where it would start. */
-	function caption(f: Field, k: number): string {
-		const v = sets[k].values[f.id];
-		const b = base[k]?.values[f.id];
-		const d = difference(v, b, unitOf(f));
-		if (d) {
-			const from = sets[k].own?.includes(f.id) ? -1 : sets.findLastIndex((s, j) => j < k && s.own?.includes(f.id));
-			return from >= 0 ? `${d}, as ${words.one} ${from + 1}` : d;
-		}
-		if (f.prefill === 'target' && v != null && v === targetOf(f.id)) return 'Target';
-		return carried?.ids.includes(f.id) && v != null && v === b && !sets[k].own?.includes(f.id) ? `From ${carried.from}` : '';
-	}
-
-	const act = $derived.by(() => {
-		if (open === null) return null;
-		const row = sets[open];
-		if (logged !== null) return { kind: 'busy' as const, label: `Logged ${words.one} ${logged + 1}`, detail: '', primary: false };
-		if (!row.done) return { kind: 'done' as const, label: `Done ${words.one} ${open + 1}`, detail: textAt(open), primary: true };
-		if (stage === 'correct') return { kind: 'close' as const, label: 'Close', detail: '', primary: false };
-		if (toFinish) return { kind: 'finish' as const, label: 'Go to Finish', detail: '', primary: false };
-		return { kind: 'back' as const, label: left >= 0 ? `Back to ${words.one} ${left + 1}` : 'Go on', detail: '', primary: false };
-	});
-	function press(e: MouseEvent) {
-		if (open === null || !act || act.kind === 'busy') return;
-		// What is being typed counts.
-		(document.activeElement as HTMLElement | null)?.matches('input') && (document.activeElement as HTMLElement).blur();
-		if (act.kind === 'done') ondone(open, e.detail === 0);
-		else if (act.kind === 'finish') onfinish();
-		else onopen(null);
-	}
-	/** Enter goes to the next field, and from the last one to the act. */
-	function next(e: KeyboardEvent) {
-		const box = (e.target as HTMLElement).closest('.lg-open')!;
-		const stops = [...box.querySelectorAll<HTMLElement>('input, select, .lg-act')];
-		stops[stops.indexOf(e.target as HTMLElement) + 1]?.focus();
-	}
 </script>
 
 {#snippet rowWords(k: number)}
@@ -225,68 +180,7 @@
 				<div class="lg-ledger lg-ledger-plain"><span class="label">{ledgerWords}</span></div>
 			{/if}
 			<div class="lg-slot">
-				<div class="lg-open" role="group" aria-label="{cap(words.one)} {open + 1} of {name}" aria-current="step">
-					<p class="lg-open-head">
-						<span class="name">{cap(words.one)} {open + 1} of {sets.length}{sets[open].done ? ' · done' : ''}</span>
-						{#if lastText(open)}<span class="label"><bdi dir="ltr">Last {lastText(open)}</bdi></span>{/if}
-					</p>
-					{#if body}
-						{@render body(open)}
-					{:else if numbers.length || pills.length || others.length}
-						<div class="lg-fields">
-							{#each numbers as f (f.id)}
-								<div class="field" data-field={f.id}>
-									<span class="label">{f.name}{unitOf(f) ? ` (${unitOf(f)})` : ''}{f.required ? ', required' : ''}</span>
-									<NumberField
-										large
-										value={sets[open].values[f.id] as number | null}
-										step={f.step}
-										unit={unitOf(f)}
-										label="{f.name} for {name}, {words.one} {open + 1}"
-										caption={caption(f, open)}
-										disabled={stage === 'read'}
-										min={f.type === 'number' ? -Infinity : 0}
-										read={readerFor(unitOf(f), units())}
-										onchange={(v) => onvalue(open!, f.id, v)}
-										onenter={next}
-									/>
-								</div>
-							{/each}
-							{#each pills as f (f.id)}
-								<div class="field lg-span" data-field={f.id} role="group" aria-label="{f.name} for {name}, {words.one} {open + 1}">
-									<span class="label">{f.name}{f.required ? ', required' : ''}</span>
-									<div class="chips">
-										{#each f.choices ?? [] as c (c.id)}
-											<button type="button" class="toggle" aria-pressed={sets[open].values[f.id] === c.id} onclick={() => onvalue(open!, f.id, sets[open!].values[f.id] === c.id ? null : c.id)}>{c.name}</button>
-										{/each}
-									</div>
-								</div>
-							{/each}
-							{#each others as f (f.id)}
-								<div class="field lg-span" data-field={f.id}>
-									{#if f.type === 'checkbox'}
-										<label class="check"><input type="checkbox" class="tick" checked={!!sets[open].values[f.id]} onchange={(e) => onvalue(open!, f.id, e.currentTarget.checked)} /> {f.name}</label>
-									{:else if f.type === 'choice'}
-										<label class="label" for="{id}-{f.id}">{f.name}</label>
-										<select id="{id}-{f.id}" value={sets[open].values[f.id] ?? ''} onchange={(e) => onvalue(open!, f.id, e.currentTarget.value || null)}>
-											<option value=""></option>
-											{#each f.choices ?? [] as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-										</select>
-									{:else}
-										<label class="label" for="{id}-{f.id}">{f.name}</label>
-										<input id="{id}-{f.id}" value={String(sets[open].values[f.id] ?? '')} oninput={(e) => onvalue(open!, f.id, e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), next(e))} />
-									{/if}
-								</div>
-							{/each}
-						</div>
-					{/if}
-					{#if act && stage !== 'read'}
-						<button type="button" class="lg-act" class:primary={act.primary} aria-busy={act.kind === 'busy'} aria-disabled={act.kind === 'busy'} onclick={press}>
-							<span class="name">{act.label}<span class="vh"> of {name}{act.detail ? ',' : ''}</span></span>
-							{#if act.detail}<span class="meta"><bdi dir="ltr">{act.detail}</bdi></span>{/if}
-						</button>
-					{/if}
-				</div>
+				<SetEntry {name} {fields} {sets} {base} {previous} {words} {open} {stage} {toFinish} {logged} {targetOf} {carried} {onopen} {ondone} {onvalue} {onfinish} {text} {body} />
 			</div>
 			{#if below.length}
 				<ul class="elist lg-below" aria-label="{cap(words.many)} of {name}, still to come">
@@ -312,8 +206,5 @@
 	p,
 	h2 {
 		margin: 0;
-	}
-	.lg-open {
-		scroll-margin-block: calc(var(--space-section) * 2) calc(var(--tabbar-clear) + var(--space-inline));
 	}
 </style>
