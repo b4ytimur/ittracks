@@ -71,6 +71,7 @@
 	import { cueClock, isEarly, type AsksEarly } from '#lib/engine/day.ts';
 	import { timeline, type Slot } from '#lib/engine/stack.ts';
 	import { usualWay } from '#lib/log/usual.ts';
+	import { BROKEN_SAYS, hoursWords } from '#lib/detail/words.ts';
 	import type { Level } from '#lib/engine/streak.ts';
 	import DaysBlock from '#lib/days/DaysBlock.svelte';
 	import { countedRows, statusCount } from '#lib/days/days.ts';
@@ -1017,8 +1018,9 @@
 		[
 			// A limit down to 0 allows none, so "0 of 0" counts nothing: only a slip is said.
 			b.limit && (b.limit.max > 0 || b.limit.used > 0)
-				? `${b.limit.max > 0 ? `${b.limit.used} of ${b.limit.max}` : b.limit.used} ${b.limit.period === 'week' ? (data.past ? 'that week' : 'this week') : data.past ? 'that day' : 'today'}`
+				? `${b.limit.max > 0 ? `${b.limit.used} of ${b.limit.max}` : b.limit.used} ${b.limit.period === 'week' ? (data.past ? 'that week' : 'this week') : data.past ? 'that day' : 'today'}${b.limit.hours ? `, ${hoursWords(b.limit.hours)}` : ''}`
 				: null,
+			b.limit?.closed ? `none allowed ${data.past ? 'that day' : 'today'}` : null,
 			`${plural(b.days, b.limit?.period === 'week' ? 'week' : 'day')}${b.limit ? ' within limit' : ''}`,
 			b.limit || !whole ? null : `longest ${plural(b.longest, 'day')}`,
 			b.slippedToday && !b.limit ? `${b.slippedToday} ${data.past ? 'that day' : 'today'}` : null,
@@ -1356,7 +1358,7 @@
 				act: resistedWay(b),
 				ways: [...together('Other ways to log it', breakWays(b).slice(0, 2)), ...breakWays(b).slice(2), '-', openPage(b)],
 				says: [...breakLines(b).filter((l) => !view.hide.includes(l.k)).map((l) => l.text), ...(b.limit?.next ? [`${b.limit.next.max} from ${shortDate(b.limit.next.date)}`] : []), ...(b.top.length ? [`Most slips: ${b.top.slice(0, 2).map(triggerLine).join(' · ')}`] : [])],
-				warn: b.limit && b.limit.used > b.limit.max ? 'Over the limit.' : undefined
+				warn: b.limit?.broken ? `${BROKEN_SAYS[b.limit.broken]}.` : undefined
 			};
 		}
 		const item = about.in === 'tracking' ? data.tracking.find((x) => x.habitId === id) : data.resting.find((x) => x.habitId === id);
@@ -1870,7 +1872,7 @@
 				<p class="meta-line">Private</p>
 			{:else if phone.current}
 				{@render aboutName(b, 'breaking')}
-				<p class="meta-line">{#if b.limit && b.limit.used > b.limit.max}<span class="warn">Over the limit</span> · {/if}{breakMeta(b, false)}</p>
+				<p class="meta-line">{#if b.limit?.broken}<span class="warn">{BROKEN_SAYS[b.limit.broken]}</span> · {/if}{breakMeta(b, false)}</p>
 			{:else}
 				<a class="name" href="/habits/{b.habitId}/chain" data-private={decodes(b.habitId)}>{b.name}</a>
 				{@render fold1(b.habitId, b.name, breakLines(b).some((l) => view.hide.includes(l.k)))}
@@ -1883,7 +1885,7 @@
 				{@const open = opened.has(b.habitId)}
 				<!-- On a phone these are in its sheet. -->
 				{#if !phone.current}
-					{#if b.limit && b.limit.used > b.limit.max}<p class="row-line warn meta">Over the limit.</p>{/if}
+					{#if b.limit?.broken}<p class="row-line warn meta">{BROKEN_SAYS[b.limit.broken]}.</p>{/if}
 					{#if b.limit?.next && rankOf(b.habitId) >= 2}<p class="row-line meta">{b.limit.next.max} from {shortDate(b.limit.next.date)}</p>{/if}
 					{#if open && kinds.length}
 						<!-- Open: its plan, reframe line and identities, each with Hide or Show (a hidden one struck), as a habit's open row. -->

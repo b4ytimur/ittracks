@@ -83,6 +83,7 @@ const datasetOn = whileUnchanged(function datasetOn(accountId: string, tz: strin
 
 	return {
 		today,
+		dayStart: s.dayStart,
 		measures: getStats(accountId).measures,
 		ranges: s.ranges ?? [],
 		areas,

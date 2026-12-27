@@ -7,6 +7,7 @@ import {
 	defaultLevels,
 	bundleForm,
 	costForm,
+	limitRuleForm,
 	fillRule,
 	friendlyIssue,
 	levelsForm,
@@ -51,9 +52,10 @@ export const TEMPLATE_FORMAT = 'ittracks-template';
  * Version 16 adds what counts as a slip on a habit to break (`slipMeans`).
  * Version 17 adds the lowest level a Slot is part of (`fromLevel`: minimum, target or stretch).
  * Version 18 adds a Choice that picks several options in one log (`several`).
+ * Version 19 adds the days and hours any are allowed in to a limit (`days`, `hours`).
  * Older files still import; the new fields take their defaults.
  */
-export const TEMPLATE_VERSION = 18;
+export const TEMPLATE_VERSION = 19;
 
 const key = z.string().min(1).max(64);
 
@@ -230,20 +232,7 @@ const templateHabit = z.object({
 	reward: rewardForm.nullable().default(null),
 	cost: costForm.nullable().default(null),
 	/** Reduce mode; the taper restarts from the import date. */
-	limit: z
-		.object({
-			max: z.number().int().min(0).max(1000),
-			period: z.enum(['day', 'week']),
-			taper: z
-				.object({
-					by: z.number().int().min(1).max(100),
-					every: z.enum(['week', 'month']),
-					floor: z.number().int().min(0).max(1000).default(0)
-				})
-				.nullable()
-		})
-		.nullable()
-		.default(null),
+	limit: limitRuleForm.nullable().default(null),
 	progression: progressionForm.nullable().default(null)
 });
 export type TemplateHabit = z.infer<typeof templateHabit>;
@@ -254,7 +243,7 @@ export type TemplateChild = z.infer<typeof templateChild>;
 
 export const templateFile = z.object({
 	format: z.literal(TEMPLATE_FORMAT),
-	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18)]),
+	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19)]),
 	name: z.string().min(1).max(120),
 	/** Version 4: a view template this habit works well with (e.g. "gym"). Only ever offered, never applied by itself. */
 	view: z.string().max(32).nullable().default(null),
@@ -420,7 +409,7 @@ export function toTemplate(
 		prep: h.prep,
 		reward: h.reward.celebrate || h.reward.message || h.reward.jar ? h.reward : null,
 		cost: h.cost,
-		limit: h.limit ? { max: h.limit.max, period: h.limit.period, taper: h.limit.taper } : null,
+		limit: h.limit ? { max: h.limit.max, period: h.limit.period, taper: h.limit.taper, days: h.limit.days, hours: h.limit.hours } : null,
 		progression: h.progression
 	});
 

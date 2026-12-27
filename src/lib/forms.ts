@@ -248,7 +248,8 @@ export const costForm = z.object({
 	unit: z.string().trim().max(20),
 	perDay: z.number().positive().max(10_000).nullable().default(null)
 });
-export const limitForm = z.object({
+/** A limit as a person sets it; what is kept adds the day it starts and what it was before (engine/limit.ts). */
+export const limitRuleForm = z.object({
 	max: z.number().int().min(0).max(1000),
 	period: z.enum(['day', 'week']),
 	taper: z
@@ -259,8 +260,12 @@ export const limitForm = z.object({
 		})
 		.nullable()
 		.default(null),
-	start: z.string().date()
+	/** The weekdays any are allowed on, 0 is Monday; null: every day. */
+	days: z.array(z.number().int().min(0).max(6)).max(7).nullable().default(null),
+	/** The hours any are allowed in; null: all day. */
+	hours: z.object({ from: time.nullable().default(null), to: time.nullable().default(null) }).nullable().default(null)
 });
+export const limitForm = limitRuleForm.extend({ start: z.string().date() });
 export const progressionForm = z.object({
 	after: z.number().int().min(2).max(60),
 	/** A percentage, or a number of steps: each field's own +/- step, in its own unit. */

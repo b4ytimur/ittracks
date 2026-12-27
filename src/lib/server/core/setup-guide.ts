@@ -165,6 +165,11 @@ export const EXAMPLES = [
 		changes: [{ op: 'add_habit', habit: { name: 'No smoking', direction: 'break', limit: { max: 10, period: 'day', taper: { by: 1, every: 'week', floor: 0 } }, cost: { amount: 0.5, unit: '€' } } }]
 	},
 	{
+		goal: 'Drink less: up to 3 a day, only on weekends and not after 22:00.',
+		changes: [{ op: 'add_habit', habit: { name: 'Drinks', direction: 'break', slipMeans: 'Any drink with alcohol', limit: { max: 3, period: 'day', days: [5, 6], hours: { from: null, to: '22:00' } } } }],
+		note: 'limit.days: the weekdays any are allowed on (0 = Monday); on the others none are. limit.hours: when any are allowed, from or to alone or both. Leave either out for every day or all day.'
+	},
+	{
 		goal: 'Keep track of my weight every morning, without a streak or a goal.',
 		changes: [
 			{ op: 'add_task', key: 'weigh', task: { name: 'Weigh-in', metrics: [{ name: 'Weight', type: 'number', unit: 'kg', sameDay: 'replace' }] } },

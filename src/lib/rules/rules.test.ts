@@ -154,7 +154,7 @@ describe('habit rules', () => {
 		const h: HabitForm = {
 			...base(),
 			direction: 'break',
-			limit: { max: 5, period: 'day', taper: { by: 1, every: 'week', floor: 8 }, start: '2026-11-01' }
+			limit: { max: 5, period: 'day', taper: { by: 1, every: 'week', floor: 8 }, days: null, hours: null, start: '2026-11-01' }
 		};
 		expect(checkHabit(h).errors[0].path).toBe('limit');
 	});

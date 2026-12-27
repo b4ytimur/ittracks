@@ -375,7 +375,7 @@ describe('streak labels', () => {
 
 // ---------- P2 additions ----------
 import { chainCells, forgivenMisses } from './chain';
-import { changeLimit, limitOn, nextDrop, usedIn, withinOn, withinStreak, periodOn, type Limit } from './limit';
+import { brokenIn, brokenOn, changeLimit, limitOn, nextDrop, openOn, roomOn, usedIn, withinOn, withinStreak, periodOn, type Limit } from './limit';
 import { hitsInARow, raise } from './progression';
 
 describe('chain view', () => {
@@ -518,6 +518,67 @@ describe('reduce mode', () => {
 		];
 		expect(withinOn(day, slips, MON)).toBe(true);
 		expect(withinOn(day, slips, '2026-11-30')).toBe(false);
+	});
+
+	// Mon 23 November 2026; the 28th is a Saturday.
+	const [FRI, SAT, SUN] = ['2026-11-27', '2026-11-28', '2026-11-29'];
+	it('only on some days: none are allowed on the others', () => {
+		const ends: Limit = { max: 3, period: 'day', taper: null, days: [5, 6], start: MON };
+		expect([openOn(ends, FRI), openOn(ends, SAT)]).toEqual([false, true]);
+		// The limit itself is the same all week, so it doesn't "drop" on Mondays.
+		expect([roomOn(ends, FRI), roomOn(ends, SAT), limitOn(ends, FRI)]).toEqual([0, 3, 3]);
+		expect(nextDrop(ends, SAT)).toBeNull();
+		const slips = [{ date: SAT, count: 3 }];
+		expect(withinStreak(ends, slips, MON, SUN)).toBe(7);
+		expect(brokenOn(ends, [...slips, { date: FRI, count: 1 }], FRI)).toBe('days');
+		expect(withinStreak(ends, [...slips, { date: FRI, count: 1 }], MON, SUN)).toBe(2);
+	});
+
+	it('a limit a week on some days is broken by one on another day, and stays so that week', () => {
+		const ends: Limit = { max: 3, period: 'week', taper: null, days: [5, 6], start: MON };
+		const slips = [{ date: '2026-11-25', count: 1 }, { date: SAT, count: 1 }];
+		expect([roomOn(ends, FRI), usedIn(ends, slips, SAT)]).toEqual([3, 2]);
+		expect([brokenOn(ends, slips, '2026-11-25'), brokenOn(ends, slips, SAT)]).toEqual(['days', null]);
+		expect(['2026-11-24', FRI, SUN, '2026-11-30'].map((d) => brokenIn(ends, slips, d))).toEqual([null, 'days', 'days', null]);
+		expect(withinStreak(ends, slips, MON, SUN)).toBe(0);
+		// Over the number as well: that is said first.
+		expect(brokenIn(ends, [...slips, { date: SUN, count: 2 }], SUN)).toBe('max');
+	});
+
+	it('only at some hours, by the day as it is lived', () => {
+		const by = (hours: Limit['hours'], time: string | null, dayStart?: string) => brokenOn({ max: 3, period: 'day', taper: null, hours, start: MON }, [{ date: MON, count: 1, time }], MON, dayStart);
+		const till = { from: null, to: '22:00' };
+		expect([by(till, '22:00'), by(till, '22:01'), by(till, null)]).toEqual([null, 'hours', null]);
+		// Half past midnight is late the day before when the day starts at 4, and early when it starts at midnight.
+		expect([by(till, '00:30', '04:00'), by(till, '00:30')]).toEqual(['hours', null]);
+		expect([by({ from: '18:00', to: null }, '17:59'), by({ from: '18:00', to: null }, '18:00'), by({ from: '18:00', to: '22:00' }, '23:00')]).toEqual(['hours', null, 'hours']);
+		// Past midnight, whenever the day starts.
+		const late = { from: '20:00', to: '02:00' };
+		for (const start of ['00:00', '04:00']) expect([by(late, '01:30', start), by(late, '21:00', start), by(late, '02:30', start), by(late, '12:00', start)]).toEqual([null, null, 'hours', 'hours']);
+	});
+
+	it('new days or hours count from today, also in the middle of a week, and leave a taper where it was', () => {
+		const [wed, fri] = ['2026-12-23', '2026-12-25'];
+		const week = changeLimit(null, { max: 5, period: 'week', taper: { by: 1, every: 'week', floor: 0 } }, '2026-12-07');
+		expect(limitOn(week, fri)).toBe(3);
+		const slips = [{ date: wed, count: 1, time: '23:00' }];
+		const early = changeLimit(week, { max: 5, period: 'week', taper: week.taper, hours: { from: null, to: '22:00' } }, fri);
+		// Two weeks down already, and still.
+		expect([limitOn(early, wed), limitOn(early, fri), limitOn(early, '2026-12-28')]).toEqual([3, 3, 2]);
+		expect([brokenOn(early, slips, wed), brokenOn(early, [{ date: fri, count: 1, time: '23:00' }], fri)]).toEqual([null, 'hours']);
+		expect(early.earlier).toHaveLength(1);
+		// Changed again the same day: one change. Back to what it was: none.
+		const ends = changeLimit(early, { max: 5, period: 'week', taper: week.taper, days: [5, 6] }, fri);
+		expect(ends.earlier).toEqual(early.earlier);
+		expect([ends.hours, limitOn(ends, fri), openOn(ends, wed), openOn(ends, fri)]).toEqual([undefined, 3, true, false]);
+		expect(changeLimit(ends, { max: 5, period: 'week', taper: week.taper, days: null, hours: null }, fri)).toEqual(week);
+		// A new number starts its taper again.
+		expect(limitOn(changeLimit(early, { max: 4, period: 'week', taper: week.taper }, '2026-12-28'), '2026-12-28')).toBe(4);
+		// A higher number with new hours: this week's days before today keep theirs.
+		const more = changeLimit(week, { max: 6, period: 'week', taper: null, hours: { from: null, to: '22:00' } }, fri);
+		expect([brokenOn(more, slips, wed), limitOn(more, fri)]).toEqual([null, 6]);
+		// Every day of the week, or no hours, is no rule at all.
+		expect(changeLimit(week, { ...week, days: [0, 1, 2, 3, 4, 5, 6], hours: { from: null, to: null } }, fri)).toBe(week);
 	});
 });
 

@@ -137,6 +137,16 @@ describe("Today: a Breaking row's ›", () => {
 		expect(html({ rows: 'full', hide: ['cue'] }, [], { breaking: [brk()], habitCount: 1 })).toContain('aria-label="More about Snooze"');
 		expect(html({ rows: 'full' }, [], { breaking: [brk()], habitCount: 1 })).not.toContain('More about Snooze');
 	});
+	it('says when a limit allows any, and what of it was not kept', () => {
+		const limit = { used: 1, max: 3, period: 'day', next: null, broken: null, closed: false, hours: { from: null, to: '22:00' } };
+		const row = (more: Record<string, unknown>) => html({ rows: 'full' }, [], { breaking: [brk({ limit: { ...limit, ...more } })], habitCount: 1 });
+		expect(row({})).toContain('1 of 3 today, until 22:00 · 3 days within limit');
+		expect(row({})).not.toMatch(/Outside|Over the limit/);
+		expect(row({ broken: 'hours' })).toContain('Outside its hours.');
+		expect(row({ used: 0, max: 0, closed: true, hours: null })).toContain('none allowed today · 3 days within limit');
+		expect(row({ used: 1, max: 0, closed: true, hours: null, broken: 'days' })).toContain('1 today · none allowed today');
+		expect(row({ used: 2, period: 'week', closed: true, hours: null })).toContain('2 of 3 this week · none allowed today');
+	});
 });
 
 describe('Today with nothing due', () => {

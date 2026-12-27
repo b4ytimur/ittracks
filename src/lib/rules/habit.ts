@@ -234,7 +234,9 @@ export const habitRules = defineRules<HabitForm, HabitCtx>({
 		check(
 			(h) => !!h.limit?.taper && (h.limit.taper.floor ?? 0) > h.limit.max,
 			'The lowest limit must be at or below the starting limit'
-		)
+		),
+		check((h) => h.limit?.days?.length === 0, 'Pick at least one day any are allowed on'),
+		check((h) => !!h.limit?.hours && !h.limit.hours.from && !h.limit.hours.to, 'Say from when, until when, or both')
 	]
 });
 

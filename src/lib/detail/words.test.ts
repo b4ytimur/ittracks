@@ -24,7 +24,10 @@ describe('what a line of a habit says', () => {
 	});
 	it('breaking', () => {
 		expect(limitWords(null)).toBe('Quit: no limit.');
-		expect(limitWords({ max: 6, period: 'day', start: '2026-01-01', taper: { by: 1, every: 'month', floor: 0 } })).toBe('6 a day. Drops by 1 a month, to 0.');
+		expect(limitWords({ max: 6, period: 'day', taper: { by: 1, every: 'month', floor: 0 } })).toBe('6 a day. Drops by 1 a month, to 0.');
+		expect(limitWords({ max: 3, period: 'day', taper: null, days: [5, 6], hours: { from: null, to: '22:00' } })).toBe('3 a day, only on weekends, until 22:00.');
+		expect(limitWords({ max: 3, period: 'week', taper: null, days: [4, 2, 5], hours: { from: '18:00', to: '22:00' } })).toBe('3 a week, only on Wed, Fri and Sat, from 18:00 to 22:00.');
+		expect(limitWords({ max: 1, period: 'day', taper: null, days: [6], hours: { from: '12:00', to: null } })).toBe('1 a day, only on Sun, from 12:00.');
 		expect(insteadWords({ when: 'want one', then: 'walk', habitId: null })).toBe('When I want one, I walk.');
 		expect(insteadWords({ when: '', then: '', habitId: 'x' }, 'Tea')).toBe('When I feel the urge, I do Tea.');
 		expect(insteadWords({ when: '', then: '', habitId: null })).toBe('');

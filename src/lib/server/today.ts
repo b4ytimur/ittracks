@@ -36,7 +36,7 @@ import {
 import { orderByCue } from '#lib/engine/stack.ts';
 import { topTriggers, type Trigger } from '#lib/engine/triggers.ts';
 import { addDays, weekStart } from '#lib/engine/dates.ts';
-import { limitOn, nextDrop, periodOn, usedIn, withinStreak } from '#lib/engine/limit.ts';
+import { brokenIn, hoursOn, nextDrop, openOn, periodOn, roomOn, usedIn, withinStreak, type Broken, type Hours } from '#lib/engine/limit.ts';
 import { hitsInARow, raise, type Progression, type RaiseLine } from '#lib/engine/progression.ts';
 import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
 import type { LogButton } from '#lib/log/usual.ts';
@@ -1038,6 +1038,12 @@ export interface BreakItem {
 		period: 'day' | 'week';
 		/** When a taper lowers the limit next, and to what. */
 		next: { date: string; max: number } | null;
+		/** What of it wasn't kept, so far in that day or week. */
+		broken: Broken | null;
+		/** Not one of its days: none are allowed today. */
+		closed: boolean;
+		/** The hours any are allowed in, on a day they are. */
+		hours: Hours | null;
 	} | null;
 	areaId: string | null;
 }
@@ -1122,7 +1128,7 @@ export const loadToday = whileUnchanged(function loadToday(accountId: string, to
 				name: h.name,
 				startDate: h.startDate,
 				days: h.limit
-					? withinStreak(h.limit, slips, h.startDate, today)
+					? withinStreak(h.limit, slips, h.startDate, today, dayStart)
 					: daysSinceSlip(dates, h.startDate, today),
 				longest: longestRun(dates, h.startDate, today),
 				slippedToday: slips.filter((s) => s.date === today).reduce((n, s) => n + s.count, 0),
@@ -1173,9 +1179,12 @@ export const loadToday = whileUnchanged(function loadToday(accountId: string, to
 				limit: h.limit
 					? {
 							used: usedIn(h.limit, slips, today),
-							max: limitOn(h.limit, today),
+							max: roomOn(h.limit, today),
 							period: periodOn(h.limit, today),
-							next: nextDrop(h.limit, today)
+							next: nextDrop(h.limit, today),
+							broken: brokenIn(h.limit, slips, today, dayStart),
+							closed: !openOn(h.limit, today),
+							hours: openOn(h.limit, today) ? hoursOn(h.limit, today) : null
 						}
 					: null,
 				areaId: h.areaId

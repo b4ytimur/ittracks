@@ -155,6 +155,8 @@ export interface DsCraving {
 }
 export interface Dataset {
 	today: ISODate;
+	/** When the account's day starts; midnight when left out. */
+	dayStart?: string;
 	/** The unit Weight is shown in. */
 	/** The account's measures, for the cards it gets by itself; the starting ones when left out. */
 	measures?: CustomMeasure[];
@@ -1690,18 +1692,18 @@ function streaksFor(card: StatCard, P: Prepared, ctx: Ctx): NonNullable<CardResu
 			// Reduce mode: periods in a row within the limit, the same count as Today.
 			const l = h.limit;
 			const slips = P.ds.slips.filter((s) => s.habitId === h.id);
-			const current = withinStreak(l, slips, h.startDate, ctx.today);
+			const current = withinStreak(l, slips, h.startDate, ctx.today, P.ds.dayStart);
 			const step = l.period === 'week' ? 7 : 1;
 			let best = 0;
 			let run = 0;
 			for (let d = l.period === 'week' ? weekStart(h.startDate) : h.startDate; d <= ctx.today; d = addDays(d, step)) {
-				run = periodWithin(l, slips, d) ? run + 1 : 0;
+				run = periodWithin(l, slips, d, l.period, P.ds.dayStart) ? run + 1 : 0;
 				best = Math.max(best, run);
 			}
 			const slipDays = new Set(slips.map((s) => s.date));
 			const strip = [];
 			for (let d = from; d <= ctx.today; d = addDays(d, 1))
-				strip.push({ date: d, status: d < h.startDate ? 'rest' : !slipDays.has(d) ? 'clean' : withinOn(l, slips, d) ? 'within' : 'slip' });
+				strip.push({ date: d, status: d < h.startDate ? 'rest' : !slipDays.has(d) ? 'clean' : withinOn(l, slips, d, P.ds.dayStart) ? 'within' : 'slip' });
 			return { habitId: h.id, name: h.name, current, unit: l.period === 'week' ? ('withinWeeks' as const) : ('withinDays' as const), best, atRisk: false, strip };
 		}
 		if (h.direction === 'break') {
