@@ -13,7 +13,7 @@ import { dayCounts } from './days';
 import { getHabitForm } from './repo/habits';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
-import { runAction } from './core/actions';
+import { runAgreed } from './core/agreed';
 import { EXAMPLES } from './core/setup-guide';
 import { dayCount } from '#lib/history/day.ts';
 
@@ -22,7 +22,7 @@ let app: Actor;
 let today: string;
 const d = (n: number) => addDays(today, n);
 type Answer = Record<string, unknown>;
-const run = (name: string, input: unknown = {}) => runAction(app, name, input) as Answer;
+const run = (name: string, input: unknown = {}) => runAgreed(app, name, input) as Answer;
 const setup = (changes: unknown[]) => run('setup', { changes, apply: true });
 const named = (name: string) => db.select().from(habit).where(and(eq(habit.accountId, me), eq(habit.name, name))).get()!;
 const occs = (habitId: string) => db.select().from(occurrence).where(eq(occurrence.habitId, habitId)).all();

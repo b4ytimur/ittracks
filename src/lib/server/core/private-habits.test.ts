@@ -11,7 +11,7 @@ import { saveSettings } from '../settings';
 import { boardsWithout, getStats, statsContext } from '../stats';
 import { KEEP_MS, sweep } from '../trash';
 import { appActor, type Actor } from './actor';
-import { runAction } from './actions';
+import { runAgreed } from './agreed';
 import { actorForKey, createKey } from './tokens';
 import { exportJson, importReplace } from './export';
 import { privateHabitIds } from './private';
@@ -23,7 +23,7 @@ let keyAll: string;
 const ai = () => actorForKey(keyAi)!;
 const all = () => actorForKey(keyAll)!;
 type Row = Record<string, unknown>;
-const run = (a: Actor, name: string, input: unknown = {}) => runAction(a, name, input) as Row;
+const run = (a: Actor, name: string, input: unknown = {}) => runAgreed(a, name, input) as Row;
 const setup = (changes: unknown[]) => run(app, 'setup', { changes, apply: true });
 
 /** Words that only the private habits, their Tasks and their logs hold. */

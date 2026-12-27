@@ -11,14 +11,14 @@ import { addDays, weekStart } from '#lib/engine/dates.ts';
 import { placedByPeriod } from '#lib/engine/unlogged.ts';
 import type { Schedule } from '#lib/engine/schedule.ts';
 import { appActor, type Actor } from './actor';
-import { runAction } from './actions';
+import { runAgreed } from './agreed';
 
 let app: Actor;
 let start: string;
 let end: string;
 
 type Row = Record<string, unknown>;
-const run = (name: string, input: unknown = {}) => runAction(app, name, input) as Row;
+const run = (name: string, input: unknown = {}) => runAgreed(app, name, input) as Row;
 const summary = (name: string) => (run('habit_summary', { from: start, to: end, habits: [name] }).habits as Row[])[0];
 const habit = (name: string, schedule: unknown, extra: Row = {}) => ({ name, direction: 'build', startDate: start, schedule, ...extra });
 

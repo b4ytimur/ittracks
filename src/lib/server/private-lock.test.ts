@@ -8,7 +8,7 @@ import { authSession, privateLock } from './db/schema';
 import { createAccount, sessionIdOf } from './auth';
 import { saveSettings } from './settings';
 import { appActor, type Actor } from './core/actor';
-import { runAction } from './core/actions';
+import { runAgreed } from './core/agreed';
 import {
 	SHOWN_IDLE_MS,
 	changePasscode,
@@ -51,7 +51,7 @@ beforeAll(async () => {
 	saveSettings(me, { timeZone: 'UTC', dayStart: '00:00' });
 	app = appActor(me);
 	const every = { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6] };
-	runAction(app, 'setup', {
+	runAgreed(app, 'setup', {
 		apply: true,
 		changes: [
 			{ op: 'add_task', key: 'w', task: { name: 'Worry list' } },
@@ -61,8 +61,8 @@ beforeAll(async () => {
 			{ op: 'add_habit', habit: { name: 'Walk', direction: 'build', schedule: every } }
 		]
 	});
-	runAction(app, 'write_log_note', { habit: 'Therapy homework', text: 'felt better after' });
-	const rows = runAction(app, 'describe', {}) as { habits: { id: string; name: string }[] };
+	runAgreed(app, 'write_log_note', { habit: 'Therapy homework', text: 'felt better after' });
+	const rows = runAgreed(app, 'describe', {}) as { habits: { id: string; name: string }[] };
 	for (const h of rows.habits) ids[h.name] = h.id;
 	token = session();
 });

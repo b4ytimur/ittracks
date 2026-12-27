@@ -65,7 +65,9 @@ async function habit(origin, token) {
 	/** @type {Record<string, unknown>} */
 	const out = { phase: fresh ? 'first' : 'relaunch' };
 	if (fresh) {
-		const added = await action('setup', { changes: [{ op: 'add_habit', habit: { name: PROBE_HABIT, schedule: { kind: 'interval', every: 1 } } }], apply: true });
+		const changes = [{ op: 'add_habit', habit: { name: PROBE_HABIT, schedule: { kind: 'interval', every: 1 } } }];
+		const preview = await action('setup', { changes });
+		const added = await action('setup', { changes, apply: true, check: preview.json.result?.check });
 		const logged = await action('log_done', { habit: PROBE_HABIT });
 		Object.assign(out, { added: added.json.ok === true, logged: logged.json.result?.status === 'done', addStatus: added.status });
 	}
