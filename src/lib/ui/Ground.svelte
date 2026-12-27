@@ -70,5 +70,6 @@
 			{/each}
 		</div>
 	{/if}
+	<div class="ends"><div></div><div></div></div>
 	<div class="vignette"></div>
 </div>

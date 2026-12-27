@@ -7,6 +7,7 @@
        <div class="dust" style:--dust-clock>   drawn by the server too, not while the still line says still
          <span class="mote" data-path="a|b|c|d" [data-soft] style:--mote-*><i></i></span>   one per speck of dust.ts
        </div>
+       <div class="ends"><div></div><div></div></div>   the ground past the page's top and its bottom, on a phone
        <div class="vignette"></div>            one fixed layer at the window's largest height (lvh), so a phone's
      </div>                                    toolbar showing or hiding neither resizes nor repaints it
 */
@@ -66,6 +67,11 @@
 	pointer-events: none; background: var(--ground-vignette);
 }
 
+/* ---------- Past the page's ends ---------- */
+/* Pulled past its top or its bottom, a page on an iPhone shows only its plain colour there: body's pattern stops at the
+   page. So a phone's ground (the block below) carries on past both ends by more than a pull shows. */
+.ends { display: none; }
+
 /* ---------- On a phone ---------- */
 /* The modules leave the ground 16 at each side, the gaps between them and what is under the last one. So half the dust
    keeps to the two sides, where it rises straight up between a module and the edge of the screen, brighter than elsewhere
@@ -83,11 +89,22 @@
 	.vignette { background-size: 200% 140%; background-position: center top; }
 	/* The pattern a second time in the two sides alone, on body's own: a module's shadow falls on them and takes most of
 	   a dot away, above all in dark. No word stands there. */
-	.ground::before {
+	.ground::before, .ends > div::before {
 		content: ''; position: absolute; inset: 0; z-index: var(--z-ground);
-		background: var(--ground-dots) 0 0 / var(--ground-pitch) var(--ground-pitch) round repeat;
+		background: var(--ground-dots) 0 var(--ground-from, 0) / var(--ground-pitch) var(--ground-pitch) round repeat;
 		clip-path: polygon(0 0, var(--space-group) 0, var(--space-group) 100%, calc(100% - var(--space-group)) 100%, calc(100% - var(--space-group)) 0, 100% 0, 100% 100%, 0 100%);
 	}
+	/* Layout containment keeps what stands past the page out of its height: there is nothing to scroll to. Each end is a
+	   layer of its own (will-change), since the page's own layer is cut off where the page ends, and reaches one clear
+	   pixel into the page, so it is drawn before the pull starts. Both are laid out from their bottom edge, which is on
+	   a whole pitch from the page's top, so the dots run on evenly. */
+	.ends { --ground-from: 100%; --past: calc(24 * var(--ground-pitch)); display: block; position: absolute; inset: 0; contain: layout; z-index: var(--z-ground); }
+	.ends > div {
+		position: absolute; inset-inline: 0; border: 0 solid transparent; will-change: transform;
+		background: var(--ground-dots) 0 100% / var(--ground-pitch) var(--ground-pitch) round repeat padding-box, var(--ground-grain) 0 100% / 256px 256px padding-box;
+	}
+	.ends > :first-child { top: calc(-1 * var(--past)); bottom: calc(100% - 1px); border-bottom-width: 1px; }
+	.ends > :last-child { top: calc(100% - 1px); bottom: calc(100% - round(up, 100%, var(--ground-pitch)) - var(--past)); border-top-width: 1px; }
 }
 @media (max-width: 39.99rem) and (prefers-reduced-motion: no-preference) {
 	.mote:is([data-path='a'], [data-path='b']):not([data-soft]) { animation-name: dust-up, dust-sway-little; }
