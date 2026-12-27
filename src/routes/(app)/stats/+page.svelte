@@ -15,6 +15,8 @@
 	import Hint from '#lib/ui/Hint.svelte';
 	import Tour from '#lib/ui/Tour.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import SheetTicks from '#lib/ui/SheetTicks.svelte';
 	import PagePair from '#lib/ui/PagePair.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
@@ -279,33 +281,45 @@
 {/snippet}
 
 <!-- What the board leaves out: under its Filter button, and on a phone in a sheet from the ⋯. -->
+{#snippet filterHabits(board: NonNullable<typeof data.board>)}
+	<label>
+		Habits
+		<select value={board.filter.direction} onchange={(e) => setFilter({ direction: (e.currentTarget as HTMLSelectElement).value as BoardFilter['direction'] })}>
+			<option value="all">Building and breaking</option>
+			<option value="build">Only building habits</option>
+			<option value="break">Only breaking habits</option>
+		</select>
+	</label>
+	<label>
+		One habit
+		<select value={board.filter.habit ?? ''} onchange={(e) => setFilter({ habit: (e.currentTarget as HTMLSelectElement).value || null })}>
+			<option value="">Every habit</option>
+			<!-- Archived ones after the live ones: a board can still read their history. -->
+			{#each liveFirst(data.catalog.habits) as h (h.id)}<option value={h.id}>{habitPick(h)}</option>{/each}
+		</select>
+	</label>
+	{#if data.catalog.identities.length}
+		<label>
+			Identity
+			<select value={board.filter.identity ?? ''} onchange={(e) => setFilter({ identity: (e.currentTarget as HTMLSelectElement).value || null })}>
+				<option value="">Any</option>
+				{#each data.catalog.identities as i (i.id)}<option value={i.id}>{i.name}</option>{/each}
+			</select>
+		</label>
+	{/if}
+{/snippet}
+<!-- On a phone, in its sheet: a part for each thing it filters by. -->
+{#snippet filterParts()}
+	{#if board}
+		<SheetPart name="Which habits">{@render filterHabits(board)}</SheetPart>
+		{#if data.catalog.areas.length}<SheetPart name="Areas"><SheetTicks label="Areas" options={data.catalog.areas.map((a) => ({ value: a.id, label: a.name }))} on={board.filter.areas} onturn={(id) => toggle('areas', id)} /></SheetPart>{/if}
+		{#if data.catalog.tags.length}<SheetPart name="Tags"><SheetTicks label="Tags" options={data.catalog.tags.map((t) => ({ value: t, label: t }))} on={board.filter.tags} onturn={(t) => toggle('tags', t)} /></SheetPart>{/if}
+		{#if filterCount}<div class="card ways"><button type="button" onclick={clearFilter}>Clear filters</button></div>{/if}
+	{/if}
+{/snippet}
 {#snippet filterFields()}
 	{#if board}
-		<label>
-			Habits
-			<select value={board.filter.direction} onchange={(e) => setFilter({ direction: (e.currentTarget as HTMLSelectElement).value as BoardFilter['direction'] })}>
-				<option value="all">Building and breaking</option>
-				<option value="build">Only building habits</option>
-				<option value="break">Only breaking habits</option>
-			</select>
-		</label>
-		<label>
-			One habit
-			<select value={board.filter.habit ?? ''} onchange={(e) => setFilter({ habit: (e.currentTarget as HTMLSelectElement).value || null })}>
-				<option value="">Every habit</option>
-				<!-- Archived ones after the live ones: a board can still read their history. -->
-				{#each liveFirst(data.catalog.habits) as h (h.id)}<option value={h.id}>{habitPick(h)}</option>{/each}
-			</select>
-		</label>
-		{#if data.catalog.identities.length}
-			<label>
-				Identity
-				<select value={board.filter.identity ?? ''} onchange={(e) => setFilter({ identity: (e.currentTarget as HTMLSelectElement).value || null })}>
-					<option value="">Any</option>
-					{#each data.catalog.identities as i (i.id)}<option value={i.id}>{i.name}</option>{/each}
-				</select>
-			</label>
-		{/if}
+		{@render filterHabits(board)}
 		{#if data.catalog.areas.length}
 			<div>
 				<div class="muted meta">Areas</div>
@@ -414,7 +428,7 @@
 			{csv}
 			onclearfilter={clearFilter}
 		/>
-		{#if phone.current}<Sheet title="Filter" bind:this={filterSheet}><div class="stack">{@render filterFields()}</div></Sheet>{/if}
+		{#if phone.current}<Sheet title="Filter" bind:this={filterSheet}>{@render filterParts()}</Sheet>{/if}
 	{/if}
 </div>
 

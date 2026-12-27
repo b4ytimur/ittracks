@@ -6,9 +6,21 @@
 	import { tick } from 'svelte';
 	import { runAction, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { ex } from '#lib/turn.svelte.ts';
+	import SheetTicks from '#lib/ui/SheetTicks.svelte';
 
 	type C = { id: string; name: string; parentId: string | null; smart: boolean };
-	let { collections, value = $bindable(), onadd }: { collections: C[]; value: string[]; onadd?: (c: C) => void } = $props();
+	let {
+		collections,
+		value = $bindable(),
+		rows = false,
+		onadd
+	}: {
+		collections: C[];
+		value: string[];
+		/** In a phone's sheet: a row for each, with a ✓ on every one it is in, in place of the chips. */
+		rows?: boolean;
+		onadd?: (c: C) => void;
+	} = $props();
 
 	/** Made here and not yet in the page's data. */
 	let made = $state<C[]>([]);
@@ -26,7 +38,6 @@
 	let busy = $state(false);
 	let problem = $state('');
 	let field = $state<HTMLInputElement>();
-	let chips = $state<HTMLElement>();
 	let opener = $state<HTMLButtonElement>();
 
 	async function add() {
@@ -61,7 +72,7 @@
 		name = '';
 		problem = '';
 		await tick();
-		(chosen ? chips?.querySelector<HTMLElement>(`[data-collection="${chosen}"]`) : opener)?.focus();
+		(chosen ? document.querySelector<HTMLElement>(`[data-collection="${chosen}"], input[value="${chosen}"]`) : opener)?.focus();
 	}
 	function start() {
 		open = true;
@@ -71,14 +82,19 @@
 </script>
 
 <!-- The choices are one track; + New Collection is a verb, so it stands after the track, not in it. -->
+{#if rows}
+	{#if picked.length}<SheetTicks label="Collections" options={picked.map((c) => ({ value: c.id, label: named(c) }))} on={value} onturn={toggle} />{/if}
+	{#if !open}<button type="button" bind:this={opener} onclick={start}>+ New Collection</button>{/if}
+{:else}
 <div class="l-cluster">
 	{#if picked.length}
-		<div class="chips" role="group" aria-label="Collections" bind:this={chips}>
+		<div class="chips" role="group" aria-label="Collections">
 			{#each picked as c (c.id)}<button type="button" class="toggle" data-collection={c.id} aria-pressed={value.includes(c.id)} onclick={() => toggle(c.id)}>{named(c)}</button>{/each}
 		</div>
 	{/if}
 	{#if !open}<button type="button" class="quiet" bind:this={opener} onclick={start}>+ New Collection</button>{/if}
 </div>
+{/if}
 {#if open}
 	<div class="l-cluster">
 		<input

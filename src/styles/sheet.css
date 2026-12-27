@@ -23,7 +23,7 @@
 .sheet-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-group); padding: var(--space-group) var(--space-group) calc(var(--space-section) + env(safe-area-inset-bottom)); }
 .sheet-head { display: flex; align-items: flex-start; gap: var(--space-inline); }
 .sheet-words { flex: 1; min-inline-size: 0; }
-.sheet-words > p { margin: 0; }
+.sheet-words > p { margin: 0; color: var(--ink-muted); }
 .sheet-title { margin: 0; font-size: var(--font-size-section-title); line-height: 1.5rem; font-weight: 700; overflow-wrap: break-word; }
 /* The × stands in the corner: its mark ends on the sheet's inset and its middle is the title's first line. */
 .sheet-head > .icon-button { margin: calc((1.5rem - var(--target-touch)) / 2) calc(-1 * (var(--space-inline) + 2px)) calc((1.5rem - var(--target-touch)) / 2) 0; }
@@ -56,16 +56,20 @@
 /* Rows that say what each one does: always under its name, so the names stand in one column. */
 .ways-told > :is(a, button) { flex-flow: column nowrap; align-items: flex-start; justify-content: center; }
 .ways-told .menu-note { color: var(--ink-muted); }
-/* Rows that say what each one is now, and open what it can be instead: the name is the quiet part. */
-.ways-said > button > .menu-label { color: var(--ink-muted); }
-.ways-said > button > .menu-note { margin-inline-start: auto; min-inline-size: 0; color: var(--ink); font-weight: 600; text-align: end; overflow-wrap: anywhere; }
+/* Rows that say what each one is now, and open what it can be instead: its name, and that in grey at the end. */
+.ways-said > button > .menu-note { margin-inline-start: auto; min-inline-size: 0; color: var(--ink-muted); text-align: end; overflow-wrap: anywhere; }
 /* On the page itself the list is a card: the rows reach its edges. */
 .card.ways { margin-block: 0; padding: 0; }
 .card.ways > :is(a, button) { padding-inline: var(--space-group); }
 .card.ways-told > :is(a, button) { min-block-size: calc(16 * var(--pitch)); }
-.card.ways-told > :is(a, button) > .menu-label { font-weight: 600; }
-/* One of a few, picked in the list itself (OneOf): a ✓ at the end of the row picked, where its name is the heavy one. What
-   belongs to it stands under its row. */
+/* The names are plain ink: a heavy line is the name of a card (.sp-name). What is picked has its ✓ at the row's end. */
+.card.ways > [aria-checked], .card.ways > .menu-ghost { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-group); }
+.card.ways > [aria-checked] > :is(.menu-label, .menu-note) { grid-column: 1; }
+.card.ways > [aria-checked] > .menu-check { grid-area: 1 / 2 / span 2; align-self: center; }
+.card.ways > .menu-ghost { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-inline); }
+.card.ways > [aria-checked='true'] > .menu-label { font-weight: 400; }
+/* One of a few, picked in the list itself (OneOf): a ✓ at the end of the row picked. What belongs to it stands under its
+   row. */
 .ways > label {
 	display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; align-content: center; gap: 0 var(--space-group); position: relative;
 	min-block-size: calc(16 * var(--pitch)); margin: 0; padding: var(--space-inline) var(--space-group);
@@ -74,7 +78,6 @@
 .ways > label:first-child { border-block-start-color: transparent; }
 .ways > label > :is(.menu-label, .menu-note) { grid-column: 1; }
 .ways > label > .menu-check { grid-area: 1 / 2 / span 2; visibility: hidden; }
-.ways > label:has(> input:checked) > .menu-label { font-weight: 600; }
 .ways > label:has(> input:checked) > .menu-check { visibility: visible; }
 .ways > label:has(> input:focus-visible) { outline: var(--focus-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-width)); }
 /* Between two groups: a line with 8 on each side, where one between two rows has none. */
@@ -96,11 +99,8 @@
 .sheet-body :where(select, input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'])) { min-block-size: var(--target-touch); }
 .sheet-body :is(.row, .l-cluster, .chips, .options) > button:not(.quiet, .link, .icon-button, .toggle) { min-block-size: var(--target-touch); }
 /* So is a box or a circle with its words: the words wrap beside it, never under it. */
-.sheet-body label:not(.check, [hidden]):has(> :is([type='checkbox'], [type='radio'])) { display: flex; align-items: flex-start; gap: var(--space-inline); padding-block: calc((var(--target-touch) - 1lh) / 2); }
-.sheet-body label:not(.check) > :is([type='checkbox'], [type='radio']) { flex: none; font: inherit; margin: calc((1lh - 1rem) / 2) 0; inline-size: 1rem; block-size: 1rem; }
-
-/* A question with its answers side by side (Choice). */
-.sheet-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-tight); }
+.sheet-body label:not(.check, [hidden], .ways > label):has(> :is([type='checkbox'], [type='radio'])) { display: flex; align-items: flex-start; gap: var(--space-inline); padding-block: calc((var(--target-touch) - 1lh) / 2); }
+.sheet-body label:not(.check, .ways > label) > :is([type='checkbox'], [type='radio']) { flex: none; font: inherit; margin: calc((1lh - 1rem) / 2) 0; inline-size: 1rem; block-size: 1rem; }
 
 /* ---------- Motion: it comes up a little as it opens; it goes at once ---------- */
 @media (prefers-reduced-motion: no-preference) {

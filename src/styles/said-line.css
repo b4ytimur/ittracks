@@ -65,15 +65,18 @@ html.pinned .su-value.open[data-stick] > .su-said { top: var(--titlebar-height);
 }
 
 /* ---------- On a phone: a row that opens its controls in a sheet (SaidSheet) ---------- */
-/* 56 tall: 4 + 20 + 24 + 4 and the air; its words start where a folded line's name does, past the ›. */
+/* 60 tall, as a folded line is: 8 + 24 + 20 + 8; its words start where a folded line's name does, past the ›. */
 .su-open, button.su-open {
-	display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: start; inline-size: 100%; min-block-size: var(--target-act);
-	padding: var(--space-tight) var(--space-group) var(--space-tight) calc(var(--space-group) + var(--space-section) + var(--space-tight));
+	display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; align-content: center; justify-items: start; inline-size: 100%; min-block-size: var(--target-act);
+	padding: var(--space-inline) var(--space-group) var(--space-inline) calc(var(--space-group) + var(--space-section) + var(--space-tight));
 	border: 0; border-radius: 0; background: none; color: var(--ink); font-weight: 400; text-align: start; cursor: pointer;
 }
 button.su-open::before { content: none; }
 .su-open:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
-.su-open > .su-words { inline-size: 100%; overflow-wrap: anywhere; line-height: 1.5rem; }
+/* Its name is what is looked for, what it is set to a grey line under it, as in every list. */
+.su-open .su-label, .sheet .su-said .su-label { color: var(--ink); font-size: var(--font-size-body); line-height: 1.5rem; }
+.su-open > .su-words, .sheet .su-said .su-words { color: var(--ink-muted); font-size: var(--font-size-meta); line-height: 1.25rem; }
+.su-open > .su-words { inline-size: 100%; overflow-wrap: anywhere; }
 .su-open:has(> .su-act) { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-group); }
 .su-open > .su-act { grid-area: 1 / 2 / span 2; align-self: center; color: var(--accent-ink); font-size: var(--font-size-meta); }
 /* In a list that is picked from (OneOf), under the row picked: its words go on under that row's. */
@@ -81,8 +84,10 @@ button.su-open::before { content: none; }
 .ways > .su-rows .su-open { padding-inline-start: var(--space-group); }
 .ways > .su-rows > .error { padding: 0 var(--space-group) var(--space-inline); }
 .su-row > .error, .su-foot { padding: 0 var(--space-group) var(--space-inline) calc(var(--space-group) + var(--space-section) + var(--space-tight)); }
-.su-rows { padding-block: var(--space-inline); }
+/* On the page: a line between two rows of one part, as between two rows of any list. */
+.su-rows > :is(.su-row, .su-moved, a.su-open) + :is(.su-row, .su-moved, a.su-open), .su-rows > .elist > li + li:not(.dragging) { border-block-start: 1px solid var(--line); }
 .su-rows > .elist { --gap: 0px; margin-block: 0; }
+.fold-body > .elist > li + li:has(> .su-rows) { border-block-start: 1px solid var(--line); } /* two Variants */
 .su-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); padding-block-start: var(--space-inline); }
 .sheet .su-body { padding-block: 0; }
 dialog.sheet .new-lines { margin-block: 0; }

@@ -13,7 +13,7 @@
 	import InlineText from '#lib/ui/InlineText.svelte';
 	import { readPhone } from '#lib/wide.ts';
 	import Sheet from '#lib/ui/Sheet.svelte';
-	import Ways from '#lib/ui/Ways.svelte';
+	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import MenuButton, { menuFit, menuKeys, menuNudge, onFloor, type Way } from '#lib/ui/MenuButton.svelte';
 	import { gridDrop, moveKey, pressMoved } from '#lib/ui/list.ts';
 	import { statsOp, undoOp } from '../client';
@@ -289,7 +289,7 @@
 			{/if}
 		</nav>
 		<Sheet title="Move {name}" bind:this={placeSheet}>
-			<div class="ways"><Ways items={places.map((p) => ({ label: p.label, onselect: () => current && void reorder(p.order, current) }))} onpick={() => placeSheet?.close()} /></div>
+			<WayGroups items={places.map((p) => ({ label: p.label, onselect: () => current && void reorder(p.order, current) }))} onpick={() => placeSheet?.close()} />
 		</Sheet>
 	{/if}
 {:else}

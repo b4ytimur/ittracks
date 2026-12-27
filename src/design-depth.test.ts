@@ -609,6 +609,7 @@ const PAGE_ALLOWED: Record<string, string> = {
 	'.md code { background: var(--surface-page) }': 'a code well in Markdown: its edge and fill set code apart from the words around it',
 	'.md pre { background: var(--surface-page) }': 'a code block in Markdown, a well like code',
 	'.card-settings { background: var(--surface-page) }': "a Stats card's dialog (a new card, all settings), in the top layer over its scrim (CardGrid)",
+	'.sheet:has(.sheet-part, .card.ways) { background: var(--surface-page) }': "a phone's sheet whose questions are cards is their ground, in the top layer over its scrim (SheetPart, WayGroups)",
 	'.private-lock { background-color: var(--surface-page) }': "the passcode's lock screen, the ground over the whole page in the top layer (PrivateLock)",
 	'.focus-screen { background-color: var(--surface-page) }': "the focus timer's full screen, the ground over the whole page under the band (FocusScreen)",
 	':root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.done:not(.holder, .dragging, .just-done) > .card:not(.shelf .card), :root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card) { background: var(--surface-page) }':
@@ -717,6 +718,7 @@ const FLOAT_FILES = [
 	'styles/list-row.css',
 	'styles/nested-row.css',
 	'styles/day-list.css',
+	'styles/sheet-part.css',
 	'styles/days.css',
 	'styles/page-frame.css',
 	'styles/echo-shelf.css',

@@ -5,6 +5,7 @@
 	// Done only closes. Without `row` it is the sheet alone, opened from elsewhere (Rename in a ⋯).
 	import type { Snippet } from 'svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
+	import SheetPart from '#lib/ui/SheetPart.svelte';
 	import HeldChange from './HeldChange.svelte';
 
 	let {
@@ -12,6 +13,7 @@
 		label,
 		words,
 		title,
+		line = '',
 		open = $bindable(false),
 		row = true,
 		act = '',
@@ -32,6 +34,8 @@
 		words: string;
 		/** The sheet's name where it isn't the label's. */
 		title?: string;
+		/** Under the sheet's title: what it comes to now, as its controls stand. */
+		line?: string;
 		open?: boolean;
 		row?: boolean;
 		/** A word at the row's end, where a tap on it isn't expected ("Change", in a list that is picked from). */
@@ -72,12 +76,14 @@
 		</button>
 		{#if problem && !open}<p class="error meta" role="alert">{problem}</p>{/if}
 	{/if}
-	<Sheet bind:this={sheet} bind:open title={title ?? label}>
+	<Sheet bind:this={sheet} bind:open title={title ?? label} {line}>
 		{#if open}
 			<div class="su-body">
 				{@render children()}
 				{#if problem}<p class="error meta" role="alert">{problem}</p>{/if}
-				<HeldChange {label} {held} {was} effect={effectText} {saving} {onsave} {oncancel} {onremove} {removeLabel} {question} />
+				{#if held}<SheetPart name="Not saved yet"><HeldChange {label} {held} {was} effect={effectText} {saving} {onsave} {oncancel} {question} /></SheetPart>{/if}
+				<!-- What takes something away stands last, on its own, and says what it takes. -->
+				{#if onremove}<div class="card ways"><button type="button" onclick={onremove}>{removeLabel ?? `Remove “${label}”`}</button></div>{/if}
 			</div>
 			{#if !held}<button type="button" class="sheet-act" onclick={() => sheet?.close()}>Done</button>{/if}
 		{/if}

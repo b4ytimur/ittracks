@@ -12,6 +12,9 @@
 	import { privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
 	import SaidSheet from '#lib/detail/SaidSheet.svelte';
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import SheetPick from '#lib/ui/SheetPick.svelte';
+	import SheetTicks from '#lib/ui/SheetTicks.svelte';
 	import { LINES_FOR } from '#lib/detail/sections.ts';
 	import { PAST_DAYS_CHOICES } from '#lib/engine/backfill.ts';
 	import { outbox } from '#lib/outbox.svelte.ts';
@@ -79,6 +82,8 @@
 	/** The habits the app icon's menu can take anew: those a quick log logs. */
 	const quick = $derived(data.habits.filter((h) => h.quick));
 	const phone = readPhone();
+	/** The settings that ask more than one thing: each question of theirs is a part by itself. The rest are one part. */
+	const IN_PARTS = ['past', 'newhabits', 'areas', 'theme', 'reminders', 'backups', 'templates', 'links', 'assistants', 'private', 'sync'];
 	const groups = $derived(
 		settingGroups({
 			...s,
@@ -344,7 +349,7 @@
 				{#each pages as p (p.href)}<a class="se-group" href={p.href}><span class="se-group-name">{p.label}</span></a>{/each}
 			</nav>
 			<GroupHeading title="Settings" />
-			<div class="card fold-lines">
+			<div class="fold-lines">
 				{#each groups as g (g.id)}
 					<FoldLine title={g.title} open={chosen === g.id} onfold={() => fold(g.id)}><div class="su-rows se-rows">{@render rows(g.lines)}</div></FoldLine>
 				{/each}
@@ -389,7 +394,10 @@
 		<One id={l.id} label={l.label} words={exFill(l.words, l.id)} bind:open={() => !!opened[l.id], (v) => (opened[l.id] = v)} problem={problem[l.id]}>
 			{#if l.id !== 'password'}<p class="field-hint meta">{exFill(l.says, l.id)}</p>{/if}
 			{#if hintAt === l.id && lineHint[l.id]}<Hint id={lineHint[l.id]!} />{/if}
-			{#key drawn[l.id]}{@render body(l.id)}{/key}
+			{#key drawn[l.id]}
+				{#if IN_PARTS.includes(l.id)}{@render body(l.id)}
+				{:else}<SheetPart name={l.label} named={false} blocks>{@render body(l.id)}</SheetPart>{/if}
+			{/key}
 		</One>
 	{/each}
 {/snippet}
@@ -416,12 +424,26 @@
 	{:else if id === 'vacation'}
 		<Vacations vacations={data.vacations} today={data.today} bind:problem={() => problem.vacation ?? '', (v) => (problem.vacation = v)} />
 	{:else if id === 'past'}
+		<SheetPart name="How far back">
+		{#if phone.current}
+			<SheetPick
+				label="How far back you can log"
+				value={customPast(s.pastDays) || pastOwn ? 'own' : String(s.pastDays)}
+				onpick={(v) => {
+					if (v === 'own') return (pastOwn = true), void tick().then(() => document.getElementById('past-n')?.focus());
+					const c = PAST_DAYS_CHOICES.find((x) => String(x.value) === v)!;
+					((pastOwn = false), save('past', { pastDays: c.value }, `Past days: ${c.label}.`));
+				}}
+				options={[...PAST_DAYS_CHOICES.map((c) => ({ value: String(c.value), label: c.label })), { value: 'own', label: 'Another number of days' }]}
+			/>
+		{:else}
 		<div class="l-stack" style="--gap: var(--space-inline)" role="radiogroup" aria-label="How far back you can log">
 			{#each PAST_DAYS_CHOICES as c (c.label)}
 				<label class="check"><input type="radio" class="choice" name="past" checked={s.pastDays === c.value && !pastOwn} onchange={() => ((pastOwn = false), save('past', { pastDays: c.value }, `Past days: ${c.label}.`))} /> {c.label}</label>
 			{/each}
 			<label class="check"><input type="radio" class="choice" name="past" checked={customPast(s.pastDays) || pastOwn} onchange={() => ((pastOwn = true), tick().then(() => document.getElementById('past-n')?.focus()))} /> Another number of days</label>
 		</div>
+		{/if}
 		{#if customPast(s.pastDays) || pastOwn}
 			<div class="field option-more">
 				<label class="label" for="past-n">Days back</label>
@@ -429,21 +451,33 @@
 				<input id="past-n" class="num w-num" type="number" min="1" max="3650" step="1" inputmode="numeric" aria-describedby="past-n-h" value={customPast(s.pastDays) ? s.pastDays : ''} onchange={(e) => pastDays(e.currentTarget)} />
 			</div>
 		{/if}
+		</SheetPart>
 		{#if s.pastDays !== 0}
+			<SheetPart name="Yesterday">
 			<div class="option-row">
 				<label class="check"><input type="checkbox" class="pick" checked={s.nudgeYesterday} aria-describedby="nudge-h" onchange={(e) => save('past', { nudgeYesterday: e.currentTarget.checked }, e.currentTarget.checked ? 'Today asks about yesterday.' : 'Today no longer asks about yesterday.')} /> Ask about yesterday</label>
 				<p class="field-hint meta" id="nudge-h">A line on Today when yesterday has habits left unlogged.</p>
 			</div>
+			</SheetPart>
 		{/if}
 	{:else if id === 'daynote'}
 		<label class="check"><input type="checkbox" class="pick" checked={s.dayNote} onchange={(e) => save('daynote', { dayNote: e.currentTarget.checked }, e.currentTarget.checked ? 'The day note is on Today.' : 'The day note is off. What you wrote is kept.')} /> A day note on Today</label>
 		{#if views.hidden.includes('journal')}<p class="meta">The Journal is switched off, so the note stays hidden. <button type="button" class="link" onclick={() => go('features')}>Features</button></p>{/if}
 		<p class="meta"><a href="/history?notes">Everything you wrote</a> is in History.</p>
 	{:else if id === 'newhabits'}
+		<SheetPart name="What + Habit opens">
 		<div class="option-row">
 			<label class="check"><input type="checkbox" class="pick" checked={s.guidedSetup} aria-describedby="guided-h" onchange={(e) => save('newhabits', { guidedSetup: e.currentTarget.checked }, e.currentTarget.checked ? 'New habits ask how to start.' : phone.current ? 'New habits ask for a name and a kind.' : 'New habits open the full page.')} /> Ask how to start</label>
 			<p class="field-hint meta" id="guided-h">{phone.current ? 'Said in a line, from the Gallery, as a copy, or by hand. Off, it is by hand at once.' : 'From the Gallery, step by step, as a copy, or blank.'}</p>
 		</div>
+		</SheetPart>
+		{#if phone.current}
+			<SheetPart name="Lines every new one starts with">
+				<label>For a new <select bind:value={newKind}>{#each Object.entries(NEW_KINDS) as [k, word] (k)}<option value={k}>{word}</option>{/each}</select></label>
+				<SheetTicks label="Lines a new {NEW_KINDS[newKind]} starts with" options={newLineChoices(LINES_FOR[newKind], views.hidden).map((id) => ({ value: id, label: NEW_LINE_WORDS[id] }))} on={s.newLines[newKind] ?? []} onturn={startWith} />
+			</SheetPart>
+			<p class="field-hint meta">The rest come with Add a line on the {NEW_KINDS[newKind]}’s page.</p>
+		{:else}
 		<div class="field">
 			<span class="label" id="nl-l">Lines every new one starts with</span>
 			<div class="chips" role="radiogroup" aria-label="Kind of habit">
@@ -454,6 +488,7 @@
 			</div>
 			<p class="field-hint meta">The rest come with their + button on the {NEW_KINDS[newKind]}’s page.</p>
 		</div>
+		{/if}
 	{:else if id === 'areas'}
 		<Areas areas={data.areas} bind:problem={() => problem.areas ?? '', (v) => (problem.areas = v)} />
 	{:else if id === 'shortcuts'}
@@ -471,9 +506,12 @@
 	{:else if id === 'theme'}
 		<Theme theme={s.theme} scheme={s.scheme} themes={s.themes} bind:problem={() => problem.theme ?? '', (v) => (problem.theme = v)} />
 	{:else if id === 'startpage'}
+		{#if phone.current}<SheetPick label="Start page" value={views.startPage as Page} options={PAGES.map((p) => ({ value: p, label: PAGE_LABEL[p] }))} onpick={(p) => view('startpage', { startPage: p }, { startPage: views.startPage as Page }, `The app opens on ${PAGE_LABEL[p]}.`)} />
+		{:else}
 		<div class="chips" role="radiogroup" aria-label="Start page">
 			{#each PAGES as p (p)}<label class="toggle"><input type="radio" class="vh" name="startpage" checked={views.startPage === p} onchange={() => view('startpage', { startPage: p }, { startPage: views.startPage as Page }, `The app opens on ${PAGE_LABEL[p]}.`)} /><span data-reserve={PAGE_LABEL[p]}>{PAGE_LABEL[p]}</span></label>{/each}
 		</div>
+		{/if}
 	{:else if id === 'dust'}
 		<div class="option-row">
 			<label class="check"><input type="checkbox" class="pick" checked={!isStill(data.still) && !lessMotion} disabled={lessMotion} aria-describedby="dust-h" onchange={(e) => stillDust(!e.currentTarget.checked)} /> Drifting dust</label>
@@ -516,13 +554,15 @@
 		{#if views.hidden.includes('journal')}<p class="meta">Turn the Journal on in <button type="button" class="link" onclick={() => go('features')}>Features</button> to download it.</p>
 		{:else}<div><a class="button" href="/journal/export" download>Download the journal</a></div>{/if}
 	{:else if id === 'templates'}
-		<div class="l-cluster"><a class="button" href="/habits/import">Add a template file</a><a class="button" href="/gallery">Gallery</a></div>
+		<SheetPart name="Add one"><div class="l-cluster"><a class="button" href="/habits/import">Add a template file</a><a class="button" href="/gallery">Gallery</a></div></SheetPart>
 		{#if data.habits.length}
+			<SheetPart name="Make one from a habit">
 			<ul class="habits">
 				{#each data.habits as h (h.id)}
 					<li class="act-row"><span class="status-text">{h.name}</span><span class="se-more"><MenuButton class="quiet glyph" label="More for {h.name}" menuLabel={h.name} items={[{ label: 'Save as a file', href: `/habits/${h.id}/template.json`, download: true }, { label: 'Share…', href: `/habits/${h.id}/share` }]} /></span></li>
 				{/each}
 			</ul>
+			</SheetPart>
 		{/if}
 	{:else if id === 'keys'}
 		<Keys keys={data.keys} habits={data.habits} scopes={data.scopes} bind:created={made} bind:problem={() => problem.keys ?? '', (v) => (problem.keys = v)} />

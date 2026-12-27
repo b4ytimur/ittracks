@@ -22,7 +22,7 @@ describe('MenuButton on a phone', () => {
 		expect(id).toBeTruthy();
 		expect(b).toContain(`<h2 class="sheet-title" id="${id}">More for Spanish</h2>`);
 		expect(b).toMatch(/<button type="button" class="icon-button" aria-label="Close">/);
-		expect(b).toMatch(/<div class="ways" role="menu" tabindex="-1" aria-label="More for Spanish">/);
+		expect(b).toMatch(/<div class="way-groups" role="menu" tabindex="-1" aria-label="More for Spanish">/);
 		expect(b).not.toContain('class="menu"');
 		const form = b.match(/<form id="([^"]+)" method="POST" action="\?\/skip" hidden[^>]*>/)?.[1];
 		expect(b).toMatch(new RegExp(`<button type="submit"[^>]*role="menuitem"[^>]*form="${form}">`));

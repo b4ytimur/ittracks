@@ -32,6 +32,8 @@
 	import type { ActionData, PageData } from './$types';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
 	import SaidSheet from '#lib/detail/SaidSheet.svelte';
+	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import SheetPick from '#lib/ui/SheetPick.svelte';
 	import GoesCard from '#lib/detail/GoesCard.svelte';
 	import DeviceReminders from '#lib/settings/DeviceReminders.svelte';
 	import { noReminder, reminderBody, reminderWords } from '#lib/reminder.ts';
@@ -45,7 +47,7 @@
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
-	import Ways from '#lib/ui/Ways.svelte';
+	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import FoldLine from '#lib/ui/FoldLine.svelte';
 	import { readPhone } from '#lib/wide.ts';
 	import RecordTabs from '#lib/detail/RecordTabs.svelte';
@@ -442,6 +444,13 @@
 
 	// ----- Schedule presets: one tap fills the schedule editor -----
 	type Preset = 'daily' | 'weekdays' | 'mwf' | 'three' | 'ab';
+	const PRESETS: { value: Preset; label: string }[] = [
+		{ value: 'daily', label: 'Every day' },
+		{ value: 'weekdays', label: 'Weekdays' },
+		{ value: 'mwf', label: 'Mon, Wed, Fri' },
+		{ value: 'three', label: '3 times a week' },
+		{ value: 'ab', label: 'A/B with 1 rest day' }
+	];
 	function applyPreset(p: Preset) {
 		const v = h.variants[0]?.id;
 		if (!v) return;
@@ -472,11 +481,16 @@
 		return days === '0123456' ? 'daily' : days === '01234' ? 'weekdays' : days === '024' ? 'mwf' : null;
 	});
 
+	/** The preset that says exactly what the days are, for the one picker a phone has: "1 rest day" only where it is one. */
+	const presetSaid = $derived(presetOn === 'ab' && plain.kind === 'rotation' && (plain.order.length !== 2 || plain.order.some((t) => t.restDays !== 1)) ? null : presetOn);
+
 	// Features switched off in Settings stay out of the editor unless this habit already uses them.
 	const off = (f: string) => data.hidden.includes(f as never);
 
 	// ----- New Task without leaving the editor -----
 	let newTaskFor = $state<string | null>(null);
+	/** On a phone: the Slot whose Task is being swapped for another, its list open. */
+	let pickingFor = $state<string | null>(null);
 	let newTaskName = $state('');
 	let newTaskType = $state(untrack(() => data.types[0]?.key ?? 'count'));
 	let newTaskError = $state('');
@@ -616,6 +630,9 @@
 	}
 	const levelSets = (x: Slot) => h.levels.enabled && scored && !x.fillRule && !!x.taskId && repeating.has(x.taskId) && !!metricsByTask[x.taskId]?.length;
 
+	/** A Slot with a box of its own for its sets, or its rounds. */
+	const asksSets = (x: Slot) => (!x.taskId || repeating.has(x.taskId) ? !levelSets(x) : data.withParts.includes(x.taskId));
+
 	/** From this many Tasks in the Library, a Slot's picker has a box to find one by name. */
 	const FIND_FROM = 12;
 	/** What is typed in each Slot's find box. */
@@ -706,6 +723,8 @@
 	/** Put inside a group or routine, with past days: from today on (the default), or its past days too. */
 	let moveApplies = $state<'today' | 'past'>('today');
 	const movedIn = $derived(!data.isNew && !!h.parentId && h.parentId !== base.parentId && savedStart < data.today);
+	/** What counting its past days there too comes to. */
+	const movedPast = $derived(`Its days from ${shortDate(savedStart)} count in ${parent?.name}.${parent && !parent.routine && parent.startDate > savedStart ? ` ${parent.name}'s Started on moves back to ${shortDate(savedStart)}.` : ''}`);
 	/** Which days a line's change is for. */
 	const appliesOf = (id: string): 'today' | 'past' =>
 		id === 'inside' && movedIn ? moveApplies : id === 'days' || id === 'started' || id === 'inside' ? (scheduleEdited ? scheduleApplies : 'today') : 'today';
@@ -1584,70 +1603,50 @@
 	/>
 {/snippet}
 
-<!-- One Slot: its Task or its rule, its sets, the levels it is part of, and its targets. -->
-{#snippet slotBody(s: Slot, v: HabitForm['variants'][number])}
-	{#if s.fillRule}
-		<FillRuleEditor bind:rule={s.fillRule} tags={data.tags} tasks={data.taskTags ?? []} />
-	{:else}
-		{@const mine = tasksHere(s)}
-		{@const rest = tasks.filter((t) => !mine.some((m) => m.id === t.id) && (t.id === s.taskId || found(t.name, taskFind[s.id])))}
-		{#if tasks.length > FIND_FROM}
-			<!-- Enter here narrows the list; it never saves the whole habit. -->
-			<label>Find a Task <input type="search" value={taskFind[s.id] ?? ''} oninput={(e) => (taskFind[s.id] = e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), document.getElementById(`slot-task-${s.id}`)?.focus())} placeholder={ex('taskSearch')} /></label>
-		{/if}
+<!-- One Slot, piece by piece: a new Task made for it, its sets or rounds, the levels it is part of, and its targets. -->
+{#snippet slotNewTask(s: Slot, v: HabitForm['variants'][number])}
+	{#snippet nameBox(word: string)}
 		<label
-			>Task
-			<select
-				id="slot-task-{s.id}"
-				value={s.taskId ?? ''}
-				onchange={(e) => {
-					if (e.currentTarget.value === '__new') {
-						newTaskFor = s.id;
-						newTaskName = taskFind[s.id]?.trim() ?? '';
-						e.currentTarget.value = s.taskId ?? '';
-					} else s.taskId = e.currentTarget.value || null;
+			>{word} <input
+				id="new-task-{s.id}"
+				bind:value={newTaskName}
+				placeholder={ex('task')}
+				maxlength="120"
+				onkeydown={(e) => {
+					// Enter makes the Task here, never saves the whole habit; Esc lets it go.
+					if (e.key === 'Enter') (e.preventDefault(), void createTask(s));
+					else if (e.key === 'Escape') (e.preventDefault(), cancelTask(s, v.slots));
 				}}
-			>
-				<option value="" disabled>Pick a Task</option>
-				{#if mine.length}
-					<optgroup label="In this habit">{#each mine as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>
-					{#if rest.length}<optgroup label="Library">{#each rest as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>{/if}
-				{:else}
-					{#each rest as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-				{/if}
-				<option value="__new">+ New Task…</option>
-			</select>
-		</label>
-		{#if !s.taskId && newTaskFor !== s.id}<p class="meta muted">{taskFind[s.id]?.trim() && !rest.length ? 'No Task by that name: pick + New Task to make it. ' : ''}This Slot is kept once a Task is picked.</p>{/if}
-	{/if}
-	{#if newTaskFor === s.id}
+			/></label
+		>
+	{/snippet}
+	{#snippet makeIt()}
+		<div class="row">
+			<button type="button" onclick={() => createTask(s)}>Make it and use it</button>
+			<button type="button" onclick={() => cancelTask(s, v.slots)}>Cancel</button>
+		</div>
+		{#if newTaskError}<p class="error" role="alert">{newTaskError}</p>{/if}
+	{/snippet}
+	{#if newTaskFor === s.id && phone.current}
+		<SheetPart name="New Task">{@render nameBox('Its name')}</SheetPart>
+		<SheetPart name="What you log each time">
+			<SheetPick label="What you log each time" bind:value={newTaskType} options={data.types.map((x) => ({ value: x.key, label: x.name, note: x.description }))} />
+			{@render makeIt()}
+		</SheetPart>
+	{:else if newTaskFor === s.id}
 		<div class="card stack newtask">
-			<label
-				>New Task name <input
-					id="new-task-{s.id}"
-					bind:value={newTaskName}
-					placeholder={ex('task')}
-					maxlength="120"
-					onkeydown={(e) => {
-						// Enter makes the Task here, never saves the whole habit; Esc lets it go.
-						if (e.key === 'Enter') (e.preventDefault(), void createTask(s));
-						else if (e.key === 'Escape') (e.preventDefault(), cancelTask(s, v.slots));
-					}}
-				/></label
-			>
+			{@render nameBox('New Task name')}
 			<div class="chips">
 				{#each data.types as type (type.key)}
 					<button type="button" class="toggle" aria-pressed={newTaskType === type.key} onclick={() => (newTaskType = type.key)}>{type.name}</button>
 				{/each}
 			</div>
 			<p class="muted meta">{data.types.find((x) => x.key === newTaskType)?.description}</p>
-			<div class="row">
-				<button type="button" onclick={() => createTask(s)}>Make it and use it</button>
-				<button type="button" onclick={() => cancelTask(s, v.slots)}>Cancel</button>
-			</div>
-			{#if newTaskError}<p class="error" role="alert">{newTaskError}</p>{/if}
+			{@render makeIt()}
 		</div>
 	{/if}
+{/snippet}
+{#snippet slotSets(s: Slot)}
 	{#if s.taskId && !repeating.has(s.taskId) && data.withParts.includes(s.taskId)}
 		<label
 			>Rounds
@@ -1673,15 +1672,8 @@
 			/>
 		</label>
 	{/if}
-	<!-- With Levels, which days the Task is part of (engine/levels.ts): a short day leaves some out, a Stretch day adds extras. -->
-	{#if h.levels.enabled && scored}
-		<div class="chips" role="group" aria-label="Days it is part of" aria-describedby="from-{s.id}">
-			{#each FROM_LEVELS as w (w.value ?? 'auto')}
-				<button type="button" class="toggle" aria-pressed={(s.fromLevel ?? null) === w.value} onclick={() => fromLevel(s, w.value)}>{w.label}</button>
-			{/each}
-		</div>
-		<p class="field-hint meta" id="from-{s.id}">{FROM_LEVELS.find((w) => w.value === (s.fromLevel ?? null))?.says}</p>
-	{/if}
+{/snippet}
+{#snippet slotTargets(s: Slot)}
 	<!-- A tracker has no goal to aim for (rule T2). -->
 	{#if scored && !s.fillRule && s.taskId && metricsByTask[s.taskId]?.length}
 		<!-- One hint in What you do at a time: this one waits while the Variants' hint stands at its top. -->
@@ -1722,6 +1714,95 @@
 			<p class="meta muted">Less is better for a field marked “at most”: a day at or under its target is done.{h.levels.enabled ? ' Its Minimum is the most that still counts, its Stretch the least.' : ''}</p>
 		{/if}
 	{/if}
+{/snippet}
+
+<!-- All of it where it stands: its Task or its rule first. -->
+{#snippet slotBody(s: Slot, v: HabitForm['variants'][number])}
+	{#if s.fillRule}
+		<FillRuleEditor bind:rule={s.fillRule} tags={data.tags} tasks={data.taskTags ?? []} />
+	{:else}
+		{@const mine = tasksHere(s)}
+		{@const rest = tasks.filter((t) => !mine.some((m) => m.id === t.id) && (t.id === s.taskId || found(t.name, taskFind[s.id])))}
+		{#if tasks.length > FIND_FROM}
+			<!-- Enter here narrows the list; it never saves the whole habit. -->
+			<label>Find a Task <input type="search" value={taskFind[s.id] ?? ''} oninput={(e) => (taskFind[s.id] = e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), document.getElementById(`slot-task-${s.id}`)?.focus())} placeholder={ex('taskSearch')} /></label>
+		{/if}
+		<label
+			>Task
+			<select
+				id="slot-task-{s.id}"
+				value={s.taskId ?? ''}
+				onchange={(e) => {
+					if (e.currentTarget.value === '__new') {
+						newTaskFor = s.id;
+						newTaskName = taskFind[s.id]?.trim() ?? '';
+						e.currentTarget.value = s.taskId ?? '';
+					} else s.taskId = e.currentTarget.value || null;
+				}}
+			>
+				<option value="" disabled>Pick a Task</option>
+				{#if mine.length}
+					<optgroup label="In this habit">{#each mine as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>
+					{#if rest.length}<optgroup label="Library">{#each rest as t (t.id)}<option value={t.id}>{t.name}</option>{/each}</optgroup>{/if}
+				{:else}
+					{#each rest as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+				{/if}
+				<option value="__new">+ New Task…</option>
+			</select>
+		</label>
+		{#if !s.taskId && newTaskFor !== s.id}<p class="meta muted">{taskFind[s.id]?.trim() && !rest.length ? 'No Task by that name: pick + New Task to make it. ' : ''}This Slot is kept once a Task is picked.</p>{/if}
+	{/if}
+	{@render slotNewTask(s, v)}
+	{@render slotSets(s)}
+	<!-- With Levels, which days the Task is part of (engine/levels.ts): a short day leaves some out, a Stretch day adds extras. -->
+	{#if h.levels.enabled && scored}
+		<div class="chips" role="group" aria-label="Days it is part of" aria-describedby="from-{s.id}">
+			{#each FROM_LEVELS as w (w.value ?? 'auto')}
+				<button type="button" class="toggle" aria-pressed={(s.fromLevel ?? null) === w.value} onclick={() => fromLevel(s, w.value)}>{w.label}</button>
+			{/each}
+		</div>
+		<p class="field-hint meta" id="from-{s.id}">{FROM_LEVELS.find((w) => w.value === (s.fromLevel ?? null))?.says}</p>
+	{/if}
+	{@render slotTargets(s)}
+{/snippet}
+
+<!-- In a phone's sheet: what is changed most first, and what the Slot holds last, with the way to take it out. -->
+{#snippet slotSheet(s: Slot, v: HabitForm['variants'][number])}
+	{@const where = h.variants.length > 1 ? v.name : 'this habit'}
+	{#if s.fillRule}
+		<FillRuleEditor bind:rule={s.fillRule} tags={data.tags} tasks={data.taskTags ?? []} />
+	{:else if !s.taskId || pickingFor === s.id}
+		{@const mine = tasksHere(s)}
+		{@const all = [...mine, ...tasks.filter((t) => !mine.some((m) => m.id === t.id))]}
+		{@const hits = all.filter((t) => found(t.name, taskFind[s.id]))}
+		{#if newTaskFor === s.id}{@render slotNewTask(s, v)}
+		{:else}
+			<SheetPart name="Which Task" note={s.taskId ? '' : 'It is kept once a Task is picked.'}>
+				{#if tasks.length > FIND_FROM}<input type="search" aria-label="Find a Task" placeholder="Find a Task, such as {ex('taskSearch')}" value={taskFind[s.id] ?? ''} oninput={(e) => (taskFind[s.id] = e.currentTarget.value)} onkeydown={(e) => e.key === 'Enter' && e.preventDefault()} />{/if}
+				<SheetPick label="Task" value={s.taskId} onpick={(id) => ((s.taskId = id), (pickingFor = null), (taskFind[s.id] = ''))} options={hits.slice(0, FIND_FROM).map((t) => ({ value: t.id, label: t.name, note: mine.some((m) => m.id === t.id) ? 'in this habit' : undefined }))} />
+				{#if hits.length > FIND_FROM}<p class="meta">{hits.length - FIND_FROM} more: type a part of the name to find them.</p>
+				{:else if !hits.length}<p class="meta">No Task by that name yet.</p>{/if}
+				<button type="button" onclick={() => ((newTaskFor = s.id), (newTaskName = taskFind[s.id]?.trim() ?? ''))}>+ New Task</button>
+			</SheetPart>
+		{/if}
+	{/if}
+	{#if s.fillRule || s.taskId}
+		{#if s.fillRule || asksSets(s) || (scored && metricsByTask[s.taskId ?? '']?.length)}
+			<SheetPart name="How much" note={scored && !s.fillRule && metricsByTask[s.taskId ?? '']?.length ? 'An empty box sets no target.' : ''}>
+				{@render slotSets(s)}
+				{@render slotTargets(s)}
+			</SheetPart>
+		{/if}
+		{#if h.levels.enabled && scored}
+			<SheetPart name="On which days"><SheetPick label="On which days" value={s.fromLevel ?? null} onpick={(w) => fromLevel(s, w)} options={FROM_LEVELS.map((w) => ({ value: w.value, label: w.label, note: w.says }))} /></SheetPart>
+		{/if}
+	{/if}
+	<SheetPart name={s.fillRule ? 'This Slot' : 'This Task'}>
+		<div class="ways">
+			{#if s.taskId && pickingFor !== s.id}<button type="button" onclick={() => (pickingFor = s.id)}>Use another Task</button>{/if}
+			<button type="button" onclick={() => dropSlot(v, s)}>Take it out of {where}</button>
+		</div>
+	</SheetPart>
 {/snippet}
 
 {#snippet whatYouDo()}
@@ -1803,14 +1884,34 @@
 	{/each}
 {/snippet}
 
+<!-- When a day of a group or a routine is done: how many of the habits inside, and what still counts at the Minimum. -->
+{#snippet doneWhen()}
+	<SheetPart name="Done when" control wide="label">
+		<select
+			value={groupTarget === null ? 'all' : 'some'}
+			onchange={(e) => (groupTarget = e.currentTarget.value === 'all' ? null : Math.max(1, Math.min(groupMinimum !== null ? groupMinimum + 1 : 2, 100)))}
+		>
+			<option value="all">Every habit inside that is due is done</option>
+			<option value="some">A number of them are done</option>
+		</select>
+		{#snippet after()}
+			{#if groupTarget !== null}
+				<label>How many <input class="w-num" type="number" min="1" max="100" bind:value={groupTarget} /></label>
+			{/if}
+			<label style="color: var(--ink)"
+				><input type="checkbox" checked={groupMinimum !== null} onchange={(e) => (groupMinimum = e.currentTarget.checked ? 1 : null)} /> A day with fewer done still counts at the Minimum</label
+			>
+			{#if groupMinimum !== null}
+				<label>Habits for the Minimum <input class="w-num" type="number" min="1" max="100" bind:value={groupMinimum} /></label>
+			{/if}
+		{/snippet}
+	</SheetPart>
+{/snippet}
+
 {#snippet schedulePart()}
-	{#if kind !== 'group'}
+	{#if kind !== 'group' && !phone.current}
 	<div class="chips" role="group" aria-label="Quick schedules">
-		<button type="button" class="toggle" aria-pressed={presetOn === 'daily'} onclick={() => applyPreset('daily')}>Every day</button>
-		<button type="button" class="toggle" aria-pressed={presetOn === 'weekdays'} onclick={() => applyPreset('weekdays')}>Weekdays</button>
-		<button type="button" class="toggle" aria-pressed={presetOn === 'mwf'} onclick={() => applyPreset('mwf')}>Mon, Wed, Fri</button>
-		<button type="button" class="toggle" aria-pressed={presetOn === 'three'} onclick={() => applyPreset('three')}>3 times a week</button>
-		<button type="button" class="toggle" aria-pressed={presetOn === 'ab'} onclick={() => applyPreset('ab')}>A/B with 1 rest day</button>
+		{#each PRESETS as q (q.value)}<button type="button" class="toggle" aria-pressed={presetOn === q.value} onclick={() => applyPreset(q.value)}>{q.label}</button>{/each}
 	</div>
 	{/if}
 	<ScheduleFields
@@ -1819,6 +1920,9 @@
 		variants={h.variants}
 		start={h.startDate}
 		hint={!daysHintShows}
+		quick={kind === 'group' ? [] : PRESETS}
+		quickOn={presetSaid}
+		onquick={(q) => applyPreset(q as Preset)}
 		more={[
 			{ value: 'phases', label: 'In phases: one schedule after another' },
 			{ value: 'group', label: 'From the habits inside it (a group)' },
@@ -1833,9 +1937,10 @@
 		</p>
 	{/if}
 
-	{#if ahead}<p class="meta">{ahead}</p>{/if}
+	{#if ahead && !folded}<p class="meta">{ahead}</p>{/if}
 
 	{#if kind === 'phases'}
+		<SheetPart name="Phases">
 		<p class="muted meta">
 			Each phase runs its own schedule from its first day, then the next one takes over. Use a Variant per phase to change the targets, such as
 			{ex('phasePlan')}.
@@ -1895,31 +2000,15 @@
 				After the last phase ({lengthText(last.length!, last.unit)}) nothing is due. Pick "from then on" on it to keep going.
 			</p>
 		{/if}
+		</SheetPart>
 	{:else if kind === 'group'}
 		<p class="muted meta">
 			A group has no Tasks of its own. It is due on days a habit inside it is due, and its streak counts the days enough of them were done.
 			{#if s0 && s0.kind !== 'group' && data.inside.length}Saved this way, this routine becomes a group: no Start or Done of its own, and each habit inside keeps
 				days of its own.{/if}
 		</p>
-		<label
-			>Done when
-			<select
-				value={groupTarget === null ? 'all' : 'some'}
-				onchange={(e) => (groupTarget = e.currentTarget.value === 'all' ? null : Math.max(1, Math.min(groupMinimum !== null ? groupMinimum + 1 : 2, 100)))}
-			>
-				<option value="all">Every habit inside that is due is done</option>
-				<option value="some">A number of them are done</option>
-			</select>
-		</label>
-		{#if groupTarget !== null}
-			<label>How many <input class="w-num" type="number" min="1" max="100" bind:value={groupTarget} /></label>
-		{/if}
-		<label style="color: var(--ink)"
-			><input type="checkbox" checked={groupMinimum !== null} onchange={(e) => (groupMinimum = e.currentTarget.checked ? 1 : null)} /> A day with fewer done still counts at the Minimum</label
-		>
-		{#if groupMinimum !== null}
-			<label>Habits for the Minimum <input class="w-num" type="number" min="1" max="100" bind:value={groupMinimum} /></label>
-		{/if}
+		{@render doneWhen()}
+		<SheetPart name="Habits inside it">
 		<p class="muted meta">
 			{#if data.inside.length}
 				Inside: {@render insideNames()}.
@@ -1929,22 +2018,24 @@
 			On a day only some are due, "a number" means that many of the ones due.
 		</p>
 		{@render insideManage()}
+		</SheetPart>
 	{:else if kind === 'follow' && parent}
 		<p class="muted meta">
 			Due on {parent.name}'s days{followOn ? ', with the Variants picked here' : ''}. On Today it shows inside {parent.name}, and marking
 			{parent.name} done marks this done too.
 		</p>
 		{#if parent.variants.length > 1}
-			<span class="muted meta">Only when {parent.name} is on{followOn ? '' : ': any of these now'}</span>
-			<div class="chips" role="group" aria-label="Only when {parent.name} is on">
-				{#each parent.variants as pv (pv.id)}
-					<button type="button" class="toggle" aria-pressed={!!followOn?.includes(pv.id)} onclick={() => toggleFollowOn(pv.id)}>{pv.name}</button>
-				{/each}
-			</div>
+			<SheetPart name="Only when {parent.name} is on" note={followOn ? '' : 'Any of these now.'}>
+				{#if !phone.current}<span class="muted meta">Only when {parent.name} is on{followOn ? '' : ': any of these now'}</span>{/if}
+				<div class="chips" role="group" aria-label="Only when {parent.name} is on">
+					{#each parent.variants as pv (pv.id)}
+						<button type="button" class="toggle" aria-pressed={!!followOn?.includes(pv.id)} onclick={() => toggleFollowOn(pv.id)}>{pv.name}</button>
+					{/each}
+				</div>
+			</SheetPart>
 		{/if}
 		{#if h.variants.length > 1 && parent.variants.length > 1}
-			<fieldset class="card">
-				<legend class="muted">Variant on each of {parent.name}'s Variants</legend>
+			<SheetPart name="Variant on each of {parent.name}'s Variants" wide="group">
 				{#each followRows as row (row.id)}
 					<label
 						>{row.name}
@@ -1964,32 +2055,13 @@
 				<p class="muted meta">
 					The two go through their Variants together: whenever {parent.name} is on one of these, this habit logs the Variant picked for it.
 				</p>
-			</fieldset>
+			</SheetPart>
 		{/if}
 	{/if}
 
 	{#if ruleShown}
-		<fieldset class="card">
-			<legend class="muted">On its days, judged from the habits inside</legend>
-			<label
-				>Done when
-				<select
-					value={groupTarget === null ? 'all' : 'some'}
-					onchange={(e) => (groupTarget = e.currentTarget.value === 'all' ? null : Math.max(1, Math.min(groupMinimum !== null ? groupMinimum + 1 : 2, 100)))}
-				>
-					<option value="all">Every habit inside that is due is done</option>
-					<option value="some">A number of them are done</option>
-				</select>
-			</label>
-			{#if groupTarget !== null}
-				<label>How many <input class="w-num" type="number" min="1" max="100" bind:value={groupTarget} /></label>
-			{/if}
-			<label style="color: var(--ink)"
-				><input type="checkbox" checked={groupMinimum !== null} onchange={(e) => (groupMinimum = e.currentTarget.checked ? 1 : null)} /> A day with fewer done still counts at the Minimum</label
-			>
-			{#if groupMinimum !== null}
-				<label>Habits for the Minimum <input class="w-num" type="number" min="1" max="100" bind:value={groupMinimum} /></label>
-			{/if}
+		<SheetPart name="On its days, judged from the habits inside" wide="group">
+			{@render doneWhen()}
 			<p class="muted meta">
 				{#if data.inside.length}
 					Inside: {@render insideNames()}. Done on Today marks the ones due done; a day none of them is due, you tick it off like any habit.
@@ -1998,23 +2070,24 @@
 				{/if}
 			</p>
 			{@render insideManage()}
-		</fieldset>
+		</SheetPart>
 	{:else if canHold && !data.isNew}
 		<Hint id="habit-holds" when={!data.groups.some((g) => !g.routine || g.holds > 0)} />
-		{#if holding}
-			{@render insideManage()}
-		{:else}
-			<p class="meta muted"><button type="button" class="link" onclick={() => (holding = true)}>Put habits inside this one</button> to make it a routine.</p>
-		{/if}
+		<SheetPart name="Habits inside it">
+			{#if holding}
+				{@render insideManage()}
+			{:else}
+				<p class="meta muted"><button type="button" class="link" onclick={() => (holding = true)}>Put habits inside this one</button> to make it a routine.</p>
+			{/if}
+		</SheetPart>
 	{/if}
 
 	{#if kind === 'follow' && h.variants.length > 1 && (parent?.variants.length ?? 0) < 2}
-		<label
-			>Variant
+		<SheetPart name="Variant" control wide="label">
 			<select bind:value={followVariant}>
 				{#each h.variants as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
 			</select>
-		</label>
+		</SheetPart>
 	{/if}
 {/snippet}
 
@@ -2042,6 +2115,7 @@
 {/snippet}
 
 {#snippet cuePart()}
+	<SheetPart name="When">
 	<div class="row">
 		<label
 			>Time
@@ -2066,25 +2140,28 @@
 		<!-- Parts of the day are the account's own: none yet, so the way to them. -->
 		<p class="meta muted">A part of the day, such as {ex('part').toLowerCase()}, can stand in for a time once you set parts of the day in <a href="/settings#parts">Settings</a>.</p>
 	{/if}
+	</SheetPart>
 	{#if h.cue.time || h.cue.range}
-		<label class="check"
-			><input type="checkbox" class="pick" checked={!!h.cue.askEarly} onchange={(e) => (h.cue.askEarly = e.currentTarget.checked ? 2 : null)} /> Ask before I log it early</label
-		>
-		{#if h.cue.askEarly}
-			<label>More than this many hours early <input class="w-num" type="number" min="1" max="12" bind:value={h.cue.askEarly} /></label>
-		{/if}
+		<SheetPart name="Logged before its time">
+			<label class="check"
+				><input type="checkbox" class="pick" checked={!!h.cue.askEarly} onchange={(e) => (h.cue.askEarly = e.currentTarget.checked ? 2 : null)} /> Ask before I log it early</label
+			>
+			{#if h.cue.askEarly}
+				<label>More than this many hours early <input class="w-num" type="number" min="1" max="12" bind:value={h.cue.askEarly} /></label>
+			{/if}
+		</SheetPart>
 	{/if}
-	<label
-		>Where <input value={h.cue.place ?? ''} oninput={(e) => (h.cue.place = e.currentTarget.value)} placeholder={ex('place')} />
-	</label>
-	<label
-		>After
+	<SheetPart name="Where" control wide="label"><input value={h.cue.place ?? ''} oninput={(e) => (h.cue.place = e.currentTarget.value)} placeholder={ex('place')} /></SheetPart>
+	<SheetPart name="After" control wide="label" after={afterWhat}>
 		<select bind:value={afterMode}>
 			<option value="none">Nothing in particular</option>
 			{#if buildHabits.length}<option value="habit">Another habit</option>{/if}
 			<option value="text">Something else I do</option>
 		</select>
-	</label>
+	</SheetPart>
+	{#if intention && !folded}<p class="intention">{intention}</p>{/if}
+{/snippet}
+{#snippet afterWhat()}
 	{#if afterMode === 'habit'}
 		<select
 			value={h.cue.afterHabitId ?? ''}
@@ -2098,75 +2175,108 @@
 		<input value={h.cue.afterText ?? ''} oninput={(e) => (h.cue.afterText = e.currentTarget.value)}
 			placeholder={ex('after')} aria-label="What this comes after" />
 	{/if}
-	{#if intention}<p class="intention">{intention}</p>{/if}
 {/snippet}
 
 {#snippet remindPart()}
 	{@const r = h.reminder ?? noReminder()}
 	{@const change = (v: Partial<typeof r>) => (h.reminder = { ...r, ...v })}
-	<label class="check"
-		><input type="checkbox" class="pick" bind:checked={h.remind} disabled={!!remindBlock && !h.remind} /> Remind me {r.time ? `at ${r.time}` : h.cue.time ? `at ${h.cue.time}` : h.cue.range ? `when the ${h.cue.range.toLowerCase()} starts` : ''}</label
-	>
-	{#if remindBlock && !h.remind}<p class="meta muted">{data.ranges.length ? remindBlock.reason : 'Set a time under When and where first'}, or give it a time of its own here.</p>{/if}
-	<div class="row">
-		<label>Time of its own <input class="w-time" type="time" value={r.time ?? ''} onchange={(e) => change({ time: e.currentTarget.value || null })} /></label>
-		<!-- What it says unless it is told otherwise: its time, its place and the Minimum, as the notification has them. -->
-		<label class="grow">What it says <input value={r.text} maxlength="120" placeholder={reminderBody({ ...full, reminder: { ...r, text: '' } }) || 'Its name, and nothing more'} oninput={(e) => change({ text: e.currentTarget.value })} /></label>
-	</div>
-	<p class="meta muted">Without a time it follows When and where. The notification offers Done{h.levels.enabled ? ', and what is ticked here' : ', and Snooze if you like'}.</p>
-	{#if h.levels.enabled}<label class="check"><input type="checkbox" class="pick" checked={r.minimum} onchange={(e) => change({ minimum: e.currentTarget.checked })} /> Minimum</label>{/if}
-	<label class="check"><input type="checkbox" class="pick" checked={r.snooze} onchange={(e) => change({ snooze: e.currentTarget.checked })} /> Snooze 30 min</label>
-	<DeviceReminders device={data.device} bind:problem={deviceProblem} />
-	{#if deviceProblem}<p class="error meta" role="alert">{deviceProblem}</p>{/if}
+	{#snippet remindMe()}
+		<label class="check"
+			><input type="checkbox" class="pick" bind:checked={h.remind} disabled={!!remindBlock && !h.remind} /> Remind me {r.time ? `at ${r.time}` : h.cue.time ? `at ${h.cue.time}` : h.cue.range ? `when the ${h.cue.range.toLowerCase()} starts` : ''}</label
+		>
+		{#if remindBlock && !h.remind}<p class="meta muted">{data.ranges.length ? remindBlock.reason : 'Set a time under When and where first'}, or give it a time of its own here.</p>{/if}
+	{/snippet}
+	{#snippet ownTime()}<label>Time of its own <input class="w-time" type="time" value={r.time ?? ''} onchange={(e) => change({ time: e.currentTarget.value || null })} /></label>{/snippet}
+	<!-- What it says unless it is told otherwise: its time, its place and the Minimum, as the notification has them. -->
+	{#snippet says()}<input value={r.text} maxlength="120" placeholder={reminderBody({ ...full, reminder: { ...r, text: '' } }) || 'Its name, and nothing more'} oninput={(e) => change({ text: e.currentTarget.value })} />{/snippet}
+	{#snippet offers()}
+		{#if h.levels.enabled}<label class="check"><input type="checkbox" class="pick" checked={r.minimum} onchange={(e) => change({ minimum: e.currentTarget.checked })} /> Minimum</label>{/if}
+		<label class="check"><input type="checkbox" class="pick" checked={r.snooze} onchange={(e) => change({ snooze: e.currentTarget.checked })} /> Snooze 30 min</label>
+	{/snippet}
+	{#if phone.current}
+		<SheetPart name="Reminder" named={false}>
+			{@render remindMe()}
+			{@render ownTime()}
+			<p class="sp-note meta">Without a time it follows When and where.</p>
+		</SheetPart>
+		<SheetPart name="What it says" control>{@render says()}</SheetPart>
+		<SheetPart name="Buttons on it" note="Done is always there.">{@render offers()}</SheetPart>
+	{:else}
+		{@render remindMe()}
+		<div class="row">
+			{@render ownTime()}
+			<label class="grow">What it says {@render says()}</label>
+		</div>
+		<p class="meta muted">Without a time it follows When and where. The notification offers Done{h.levels.enabled ? ', and what is ticked here' : ', and Snooze if you like'}.</p>
+		{@render offers()}
+	{/if}
+	<SheetPart name="On this phone">
+		<DeviceReminders device={data.device} bind:problem={deviceProblem} />
+		{#if deviceProblem}<p class="error meta" role="alert">{deviceProblem}</p>{/if}
+	</SheetPart>
 {/snippet}
 
 {#snippet identityPart()}
-	<p class="muted">Who does this habit make you? Identities shows what stands for each.</p>
+	{#if !phone.current}<p class="muted">Who does this habit make you? Identities shows what stands for each.</p>{/if}
 	{#if identities.length}
-		<div class="chips">
-			{#each identities as i (i.id)}
-				<button type="button" class="toggle" aria-pressed={h.identityIds.includes(i.id)} onclick={() => toggleIdentity(i.id)}
-					>{i.statement}</button
-				>
-			{/each}
-		</div>
+		<SheetPart name="Who does this habit make you?" note="Identities shows what stands for each.">
+			{#if phone.current}
+				<div class="ways" role="group" aria-label="Who does this habit make you?">
+					{#each identities as i (i.id)}
+						<label><input class="vh" type="checkbox" checked={h.identityIds.includes(i.id)} onchange={() => toggleIdentity(i.id)} /><span class="menu-label">{i.statement}</span><span class="menu-check" aria-hidden="true">✓</span></label>
+					{/each}
+				</div>
+			{:else}
+				<div class="chips">
+					{#each identities as i (i.id)}
+						<button type="button" class="toggle" aria-pressed={h.identityIds.includes(i.id)} onclick={() => toggleIdentity(i.id)}
+							>{i.statement}</button
+						>
+					{/each}
+				</div>
+			{/if}
+		</SheetPart>
 	{/if}
+	<SheetPart name={identities.length ? 'Someone new' : 'Who does this habit make you?'}>
 	<div class="row">
 		<input class="grow" bind:value={newIdentity} placeholder={ex('identity')} aria-label="New identity"
 			onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), newIdentity.trim() && createIdentity())} />
 		<button type="button" onclick={createIdentity} disabled={!newIdentity.trim()}>Add</button>
 	</div>
 	{#if identityError}<p class="error">{identityError}</p>{/if}
+	</SheetPart>
 {/snippet}
 
 {#snippet typePart()}
 	{@const type = h.direction === 'break' ? 'break' : h.scoring === 'track' ? 'track' : 'build'}
 	<!-- A tracker is judged by nothing, so it can't be a group, hold habits or sit in one (rules T1, checkLinks). -->
 	{@const noTrack = isGroupKind ? 'A group is judged by the habits inside it, so it can’t be a tracker' : isRoutine ? 'It holds habits, and a tracker counts nothing for them' : h.parentId ? 'Take it out of its group or routine first' : ''}
-	<fieldset class="card">
-		<legend class="muted" class:vh={folded}>Kind</legend>
-		<label style="color: var(--ink)"
-			><input type="radio" name="type" checked={type === 'build'} onchange={() => ((h.direction = 'build'), (h.scoring = 'habit'))} disabled={!!directionLocked && h.direction !== 'build'} /> Build: something to do</label
-		>
-		<label style="color: var(--ink)"
-			><input type="radio" name="type" checked={type === 'track'} onchange={() => ((h.direction = 'build'), (h.scoring = 'track'))} disabled={(!!directionLocked && h.direction !== 'build') || (!!noTrack && type !== 'track')} /> Track: just keep a log,
-			nothing done or missed</label
-		>
-		<label style="color: var(--ink)"
-			><input type="radio" name="type" checked={type === 'break'} onchange={() => ((h.direction = 'break'), (h.scoring = 'habit'))} disabled={!!directionLocked && h.direction !== 'break'} /> Break: something to stop, with
-			a slip counter</label
-		>
+	<SheetPart name="Kind" named={false} wide="group">
+		<SheetPick
+			label="Kind"
+			value={type}
+			onpick={(t) => ((h.direction = t === 'break' ? 'break' : 'build'), (h.scoring = t === 'track' ? 'track' : 'habit'))}
+			options={[
+				{ value: 'build', label: 'Build', note: 'something to do', blocked: !!directionLocked && h.direction !== 'build' },
+				{ value: 'track', label: 'Track', note: 'just keep a log, nothing done or missed', blocked: (!!directionLocked && h.direction !== 'build') || (!!noTrack && type !== 'track') },
+				{ value: 'break', label: 'Break', note: 'something to stop, with a slip counter', blocked: !!directionLocked && h.direction !== 'break' }
+			]}
+		/>
 		{#if directionLocked}<p class="muted meta" style="margin: var(--space-tight) 0 0">{directionLocked}: <a href="/habits/new?from={data.id}&direction={h.direction === 'break' ? 'build' : 'break'}">a copy to {h.direction === 'break' ? 'build' : 'break'}</a>.</p>{/if}
 		{#if noTrack && type !== 'track' && type !== 'break'}<p class="muted meta" style="margin: var(--space-tight) 0 0">Track: {noTrack.charAt(0).toLowerCase() + noTrack.slice(1)}.</p>{/if}
 		{#if type === 'break' && parent}<p class="muted meta" style="margin: var(--space-tight) 0 0">A habit to break can’t sit inside another habit yet, so this one stands on its own, outside {parent.name}.</p>{/if}
-	</fieldset>
+	</SheetPart>
 {/snippet}
 
 {#snippet areaPart()}
+	{#if phone.current}
+		<SheetPart name="Area" named={false}><AreaChips rows={phone.current} areas={data.areas} bind:value={h.areaId} onadd={(a) => (madeAreas = [...madeAreas, a])} icons /></SheetPart>
+	{:else}
 	<div>
 		<span class="muted meta">Area</span>
 		<AreaChips areas={data.areas} bind:value={h.areaId} onadd={(a) => (madeAreas = [...madeAreas, a])} icons />
 	</div>
+	{/if}
 {/snippet}
 
 {#snippet insidePart()}
@@ -2177,8 +2287,7 @@
 		<!-- A habit with days and no Tasks of its own becomes a routine once something is inside it. -->
 		{@const could = kind === 'group' ? [] : data.groups.filter((g) => g.routine && !g.holds)}
 		{@const holdsWord = (g: { holds: number; archived: boolean }) => `${g.holds ? `, holds ${g.holds}` : ''}${g.archived ? ' (archived)' : ''}`}
-		<label
-			>Inside
+		<SheetPart name="Inside" named={false} control wide="label" after={insideMeans}>
 			<select bind:value={h.parentId}>
 				<option value={null}>Not inside another habit</option>
 				{#if groupsOnly.length}
@@ -2197,7 +2306,10 @@
 					</optgroup>
 				{/if}
 			</select>
-		</label>
+		</SheetPart>
+	{/if}
+{/snippet}
+{#snippet insideMeans()}
 		{#if parent}
 			<p class="muted meta" style="margin-top: calc(-1 * var(--space-tight))">
 				{#if parent.routine}
@@ -2207,18 +2319,18 @@
 				{/if}
 			</p>
 		{/if}
-	{/if}
 {/snippet}
 
 {#snippet insteadPart()}
+	<SheetPart name="When the urge comes">
 	<p class="meta">Decide now what you'll do when the urge comes, so you have something to do instead.</p>
 	<div class="row">
 		<label class="grow">If I <input bind:value={h.ifThen.when} placeholder={ex('urge')} /></label>
 		<label class="grow">then I will <input bind:value={h.ifThen.then} placeholder={ex('instead')} /></label>
 	</div>
+	</SheetPart>
 	{#if buildHabits.length}
-		<label
-			>Or do one of your habits instead
+		<SheetPart name="Or do one of your habits instead" control wide="label">
 			<select
 				value={h.ifThen.habitId ?? ''}
 				onchange={(e) => (h.ifThen.habitId = e.currentTarget.value || null)}
@@ -2226,18 +2338,18 @@
 				<option value="">None</option>
 				{#each buildHabits as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
 			</select>
-		</label>
+		</SheetPart>
 	{/if}
 {/snippet}
 
 {#snippet meansPart()}
-	<label
-		>What counts as a slip
+	<SheetPart name="What counts as a slip" named={false} control wide="label">
 		<input bind:value={h.slipMeans} maxlength="200" placeholder="Such as {ex('slipMeans').toLowerCase()}" aria-describedby="means-hint" />
-	</label>
-	<p class="field-hint meta" id="means-hint">In your words, so a slip is the same thing every time. The slip form shows it, and so does an assistant’s read.</p>
+		{#snippet after()}<p class="field-hint meta" id="means-hint">In your words, so a slip is the same thing every time. The slip form shows it, and so does an assistant’s read.</p>{/snippet}
+	</SheetPart>
 {/snippet}
 {#snippet feelingsPart()}
+	<SheetPart name="Feelings" named={false}>
 	<p class="meta">Feelings you can pick when you log a slip. Over time Today shows which ones come up most.</p>
 	<OptionList
 		bind:options={h.triggers}
@@ -2247,24 +2359,27 @@
 		placeholder="Such as {ex('feeling')}"
 		usedTitle="Past slips were logged with it: they keep it, and a rename shows there too"
 	/>
-
+	</SheetPart>
 {/snippet}
 
 {#snippet costPart()}
 	{#if h.cost}
+		<SheetPart name="Cost" named={false}>
 		<div class="row" oninput={() => (untouched.cost = false)}>
 			<label>Cost per slip <input class="w-num" type="number" min="0" step="any" bind:value={h.cost.amount} /></label>
 			<label>Unit <input class="w-text" bind:value={h.cost.unit} placeholder="{exList('unitFree')}" /></label>
 			<label class="grow"
 				>Slips a day before you started
 				<input type="number" min="0" step="any" value={h.cost.perDay ?? ''}
-					oninput={(e) => h.cost && (h.cost.perDay = numOrNull(e.currentTarget.value))} placeholder="optional, such as {ex('slipsADay')}" />
+					oninput={(e) => h.cost && (h.cost.perDay = numOrNull(e.currentTarget.value))} placeholder={phone.current ? ex('slipsADay') : `optional, such as ${ex('slipsADay')}`} />
 			</label>
 		</div>
+		</SheetPart>
 	{/if}
 {/snippet}
 
 {#snippet limitPart()}
+	<SheetPart name="Limit" named={false}>
 	<p class="meta">{h.limit ? `Log each one as it happens; the counter shows how many ${h.limit.period === 'week' ? 'weeks' : 'days'} in a row you stayed within the limit.` : 'The habit shows the days since your last slip. To cut down instead of quitting, set a limit.'}</p>
 	<label style="color: var(--ink)"
 		><input
@@ -2287,6 +2402,10 @@
 				</select>
 			</label>
 		</div>
+	{/if}
+	</SheetPart>
+	{#if h.limit}
+		<SheetPart name="Less over time">
 		<label style="color: var(--ink)"
 			><input
 				type="checkbox"
@@ -2308,18 +2427,26 @@
 			</div>
 		{/if}
 		{#if limitPreview}<p class="muted meta">{limitPreview}</p>{/if}
+		</SheetPart>
 	{/if}
 {/snippet}
 
 {#snippet startField()}
-	<label>{h.direction === 'break' ? 'Counting from' : 'Started on'} <input type="date" value={h.startDate} onchange={(e) => (h.direction === 'break' ? e.currentTarget.value && (h.startDate = e.currentTarget.value) : setStart(e.currentTarget.value))} required /></label>
-	<p class="meta">
-		Days from here on can be logged. {h.startDate > data.today ? 'Nothing is due before then.' : scored && h.startDate < data.today && h.startDate !== savedStart ? 'Due days you leave unlogged count as missed, unless you change that under Streak.' : ''}
-	</p>
+	<SheetPart name={h.direction === 'break' ? 'Counting from' : 'Started on'} named={false} control wide="label">
+		<input type="date" value={h.startDate} onchange={(e) => (h.direction === 'break' ? e.currentTarget.value && (h.startDate = e.currentTarget.value) : setStart(e.currentTarget.value))} required />
+		{#snippet after()}
+			<p class="meta">
+				Days from here on can be logged. {h.startDate > data.today ? 'Nothing is due before then.' : scored && h.startDate < data.today && h.startDate !== savedStart ? 'Due days you leave unlogged count as missed, unless you change that under Streak.' : ''}
+			</p>
+		{/snippet}
+	</SheetPart>
 {/snippet}
 
 {#snippet appliesQuestion()}
-	{#if scheduleEdited}
+	{#if scheduleEdited && phone.current}
+		<p class="sp-name">For which days</p>
+		<SheetPick label="Which days this change is for" bind:value={scheduleApplies} options={[{ value: 'today', label: 'From today on', note: 'Earlier days keep the plan they had.' }, { value: 'past', label: 'To past days too', note: 'Missed days are counted again. Everything you logged stays.' }]} />
+	{:else if scheduleEdited}
 		<div class="stack" role="radiogroup" aria-label="Which days this change is for">
 			<label class="check"><input type="radio" class="choice" bind:group={scheduleApplies} value="today" /> <span>From today on <span class="meta">Earlier days keep the plan they had.</span></span></label>
 			<label class="check"><input type="radio" class="choice" bind:group={scheduleApplies} value="past" /> <span>To past days too <span class="meta">Missed days are counted again. Everything you logged stays.</span></span></label>
@@ -2328,40 +2455,38 @@
 {/snippet}
 
 {#snippet moveQuestion()}
-	{#if movedIn}
+	{#if movedIn && phone.current}
+		<p class="sp-name">Which days count in {parent?.name}</p>
+		<SheetPick label="Which days it counts in {parent?.name}" bind:value={moveApplies} options={[{ value: 'today', label: 'From today on', note: 'The days before keep where it was.' }, { value: 'past', label: 'Past days too', note: movedPast }]} />
+	{:else if movedIn}
 		<div class="stack" role="radiogroup" aria-label="Which days it counts in {parent?.name}">
 			<label class="check"><input type="radio" class="choice" bind:group={moveApplies} value="today" /> <span>From today on <span class="meta">The days before keep where it was.</span></span></label>
 			<label class="check"
 				><input type="radio" class="choice" bind:group={moveApplies} value="past" />
-				<span>Past days too <span class="meta">Its days from {shortDate(savedStart)} count in {parent?.name}.{parent && !parent.routine && parent.startDate > savedStart ? ` ${parent.name}'s Started on moves back to ${shortDate(savedStart)}.` : ''}</span></span></label
+				<span>Past days too <span class="meta">{movedPast}</span></span></label
 			>
 		</div>
 	{/if}
 {/snippet}
 
 {#snippet levelsPart()}
-			<label style="color: var(--ink)"
-				><input type="checkbox" bind:checked={h.levels.enabled} /> Use levels: a two-minute Minimum, your Target, and a Stretch</label
-			>
+			<SheetPart name="Levels" named={false}>
+				<label style="color: var(--ink)"
+					><input type="checkbox" bind:checked={h.levels.enabled} /> Use levels: a two-minute Minimum, your Target, and a Stretch</label
+				>
+			</SheetPart>
 			{#if h.levels.enabled}
+				<SheetPart name="What each one is, in your words">
 				<label>Minimum <input bind:value={h.levels.minimum} placeholder={exLevels()[0]} /></label>
 				<label>Target <input bind:value={h.levels.target} placeholder={exLevels()[1]} /></label>
 				<label>Stretch <input bind:value={h.levels.stretch} placeholder={exLevels()[2]} /></label>
 				<Hint id="habit-levels-numbers" when={numbered && !hasMinimums} />
 				<p class="muted meta">Set sets and numbers for each level per Task under What you do. The Minimum is the Tasks you give a Minimum to; with none anywhere, it is the whole plan. Whether a Minimum day counts is under Streak.</p>
+				</SheetPart>
 			{/if}
 {/snippet}
 
-{#snippet streakPart()}
-			<label
-				>How the streak counts
-				<select value={h.streakRule.kind} onchange={(e) => setRule(e.currentTarget.value as HabitForm['streakRule']['kind'])}>
-					<option value="neverTwice">Never miss twice: one miss is forgiven</option>
-					<option value="strict">Strict: any miss resets it</option>
-					<option value="grace">Grace days: a few misses allowed</option>
-					<option value="consistency">Consistency: % done, no streak</option>
-				</select>
-			</label>
+{#snippet streakNumbers()}
 			{#if h.streakRule.kind === 'grace'}
 				<div class="row">
 					<label>Misses <input class="w-num" type="number" min="1" max="15" bind:value={h.streakRule.misses} /></label>
@@ -2376,17 +2501,27 @@
 			{:else if h.streakRule.kind === 'consistency'}
 				<label>Over the last N days <input class="w-num" type="number" min="7" max="365" bind:value={h.streakRule.days} /></label>
 			{/if}
+{/snippet}
+{#snippet streakPart()}
+			<SheetPart name="How the streak counts" control wide="label" after={streakNumbers}>
+				<select value={h.streakRule.kind} onchange={(e) => setRule(e.currentTarget.value as HabitForm['streakRule']['kind'])}>
+					<option value="neverTwice">Never miss twice: one miss is forgiven</option>
+					<option value="strict">Strict: any miss resets it</option>
+					<option value="grace">Grace days: a few misses allowed</option>
+					<option value="consistency">Consistency: % done, no streak</option>
+				</select>
+			</SheetPart>
 			{#if h.direction === 'build' && (kind !== 'group' || groupMinimum !== null)}
 				{@const short = ex('shortOf')}
-				<fieldset class="card">
-					<legend class="muted">A day that falls short of the target</legend>
-					<label style="color: var(--ink)"
-						><input type="radio" bind:group={h.minimumCounts} value={true} />
-						{kind === 'group' ? `Counts once ${groupMinimum} inside are done` : h.levels.enabled ? 'Counts once it reaches the Minimum' : 'Counts once anything is logged'}</label
-					>
-					<label style="color: var(--ink)"
-						><input type="radio" bind:group={h.minimumCounts} value={false} /> Only the full target counts</label
-					>
+				<SheetPart name="A day that falls short of the target" wide="group">
+					<SheetPick
+						label="A day that falls short of the target"
+						bind:value={h.minimumCounts}
+						options={[
+							{ value: true, label: kind === 'group' ? `Counts once ${groupMinimum} inside are done` : h.levels.enabled ? 'Counts once it reaches the Minimum' : 'Counts once anything is logged' },
+							{ value: false, label: 'Only the full target counts' }
+						]}
+					/>
 					<p class="muted meta" style="margin: var(--space-tight) 0 0" hidden={kind === 'group'}>
 						{h.minimumCounts
 							? h.levels.enabled
@@ -2395,39 +2530,42 @@
 							: `Good when every part matters: ${short} is a miss once the day is over, shown as “Missed · ${short}”.`}
 						What you logged always stays in History and Stats.
 					</p>
-				</fieldset>
+				</SheetPart>
 			{/if}
 			{#if kind !== 'group'}
-			<fieldset class="card">
-				<legend class="muted">Days you don't log</legend>
-				<label style="color: var(--ink)"
-					><input type="radio" bind:group={h.unlogged} value="missed" /> Count as missed once the day is over</label
-				>
-				<label style="color: var(--ink)"
-					><input type="radio" bind:group={h.unlogged} value="ignore" /> Don't count them: only what you log counts</label
-				>
+			<SheetPart name="Days you don't log" wide="group">
+				<SheetPick
+					label="Days you don't log"
+					bind:value={h.unlogged}
+					options={[
+						{ value: 'missed', label: 'Count as missed once the day is over' },
+						{ value: 'ignore', label: "Don't count them", note: 'only what you log counts' }
+					]}
+				/>
 				<p class="muted meta" style="margin: var(--space-tight) 0 0">
 					{h.unlogged === 'ignore'
 						? 'A day you forget leaves your streak and consistency as they were. Logging it later still counts.'
 						: 'Streaks, consistency, the chain and Stats treat a forgotten day as a miss. Log or skip it later to change that.'}
 				</p>
-			</fieldset>
+			</SheetPart>
 			{/if}
 {/snippet}
 
 {#snippet treatPart()}
-		<label
-			>Pair with
+		<SheetPart name="Pair with" control wide="label">
 			<input bind:value={h.bundle.reward} placeholder={ex('reward')} />
-		</label>
-		{#if h.bundle.reward}
-			<label style="color: var(--ink)"
-				><input type="checkbox" bind:checked={h.bundle.strict} /> Save it as a treat for after the habit is done</label
-			>
-		{/if}
+			{#snippet after()}
+				{#if h.bundle.reward}
+					<label style="color: var(--ink)"
+						><input type="checkbox" bind:checked={h.bundle.strict} /> Save it as a treat for after the habit is done</label
+					>
+				{/if}
+			{/snippet}
+		</SheetPart>
 {/snippet}
 
 {#snippet prepPart()}
+		<SheetPart name="The day before" named={false}>
 		<p class="muted">Steps that make tomorrow easier. They show on Today the day before this habit is due, in this order.</p>
 		<!-- Drag a step by its grip, press its name to reword it; the slot at the end takes a new one. -->
 		<EditableList
@@ -2448,16 +2586,21 @@
 			{/snippet}
 		</EditableList>
 		{#if prepProblem}<p class="error meta" role="alert">{prepProblem}</p>{/if}
+		</SheetPart>
 {/snippet}
 
 {#snippet rewardPart()}
+		<SheetPart name="Celebrate">
 		<label style="color: var(--ink)"
 			><input type="checkbox" bind:checked={h.reward.celebrate} /> Celebrate when I finish</label
 		>
 		{#if h.reward.celebrate}
 			<label>Message <input bind:value={h.reward.message} placeholder={ex('cheer')} /></label>
 		{/if}
+		</SheetPart>
 		<!-- A jar fills when a day is done, and a tracker's days never are (rule T2). -->
+		{#if !tracker || !phone.current}
+		<SheetPart name="A jar">
 		<label style="color: var(--ink)" hidden={tracker}
 			><input
 				type="checkbox"
@@ -2473,10 +2616,18 @@
 			</div>
 			<p class="muted meta">A pretend jar that fills up as you go. Treat yourself when it's full.</p>
 		{/if}
+		</SheetPart>
+		{/if}
 {/snippet}
 
 {#snippet raisePart()}
 			{#if h.progression}
+				<SheetPart name="Raise targets" named={false}>
+				{#if phone.current}
+					<label>Times in a row at target <input class="w-num" type="number" min="2" max="60" bind:value={h.progression.after} /></label>
+					<label>Raise by <input class="w-num" type="number" min="0" step="any" bind:value={h.progression.by} /></label>
+					<label>In <select bind:value={h.progression.unit}><option value="percent">%</option><option value="steps">steps</option></select></label>
+				{:else}
 				<div class="row">
 					<label>After hitting them <input class="w-num" type="number" min="2" max="60" bind:value={h.progression.after} /></label>
 					<span style="padding-bottom: calc((var(--control-md) - 1lh) / 2)">times in a row, raise by</span>
@@ -2488,26 +2639,29 @@
 						</select></label
 					>
 				</div>
+				{/if}
 				{#if h.progression.unit === 'steps'}
 					<p class="muted meta">
 						A step is each field's own +/− step, in its own unit{raiseLines.length ? `: ${raiseLines.join(', ')}` : ''}. Change a step in the Task's “When logging”.
 					</p>
 				{/if}
 				<p class="muted meta">ittracks only suggests it. Nothing changes until you accept.</p>
+				</SheetPart>
 				{#if !data.isNew && base.progression && hasTargets}
+					<SheetPart name="Without waiting">
 					<div class="l-cluster">
 						<button type="button" data-raise-now aria-disabled={raising} onclick={() => void raiseNow()}>{raising ? 'Raising…' : 'Raise targets now'}</button>
 						<span class="meta muted">One raise by {h.progression.by}{h.progression.unit === 'percent' ? '%' : h.progression.by === 1 ? ' step' : ' steps'}, without waiting for a suggestion.</span>
 					</div>
+					</SheetPart>
 				{/if}
 			{/if}
 {/snippet}
 
 {#snippet reframePart()}
-	<label
-		>A line to see on the card
+	<SheetPart name="A line to see on the card" control wide="label">
 		<input bind:value={h.reframe} placeholder={h.direction === 'break' ? ex('reframeBreak') : ex('reframeBuild')} />
-	</label>
+	</SheetPart>
 {/snippet}
 
 {#snippet line(id: string, body: Snippet, o: { lead?: boolean; question?: Snippet; effect?: string; row?: boolean; title?: string } = {})}
@@ -2521,7 +2675,7 @@
 		{id}
 		label={l.label}
 		words={now[id] || 'Nothing yet.'}
-		{...folded ? { row: o.row ?? true, title: o.title } : { lead: o.lead }}
+		{...folded ? { row: o.row ?? true, title: o.title, line: id === 'days' ? (ahead ?? '') : id === 'when' ? (intention ?? '') : '' } : { lead: o.lead }}
 		bind:open={() => !!opened[id], (v) => (opened[id] = v)}
 		held={holds(id)}
 		was={before[id]}
@@ -2555,17 +2709,22 @@
 						<strong>{v.name}</strong>
 						<button type="button" class="icon-button" aria-label="Change {v.name}" aria-haspopup="dialog" onclick={() => (opened[slotKey(v)] = true)}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" aria-hidden="true"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" /></svg></button>
 					</div>
-					<SaidSheet id="variant-{v.id}" label={v.name} words="" title="Variant" row={false} bind:open={() => !!opened[slotKey(v)], (on) => (opened[slotKey(v)] = on)} removeLabel={usedVariant(v.id) ? 'Archive: past days keep it' : 'Remove'} onremove={() => ((opened[slotKey(v)] = false), removeVariant(v))}>
-						<label>Name of the Variant <input bind:value={v.name} required maxlength="120" /></label>
-						<div class="l-cluster"><button type="button" onclick={() => ((opened[slotKey(v)] = false), duplicateVariant(h.variants.indexOf(v)))}>Duplicate it</button></div>
+					<SaidSheet id="variant-{v.id}" label={v.name} words="" title="Variant" row={false} bind:open={() => !!opened[slotKey(v)], (on) => (opened[slotKey(v)] = on)} >
+						<SheetPart name="Its name" control><input bind:value={v.name} required maxlength="120" /></SheetPart>
+						<SheetPart name="This Variant">
+							<div class="ways ways-told">
+								<button type="button" onclick={() => ((opened[slotKey(v)] = false), duplicateVariant(h.variants.indexOf(v)))}><span class="menu-label">Duplicate it</span><span class="menu-note meta">Its Tasks and targets too.</span></button>
+								<button type="button" onclick={() => ((opened[slotKey(v)] = false), removeVariant(v))}><span class="menu-label">{usedVariant(v.id) ? 'Archive it' : 'Remove it'}</span><span class="menu-note meta">{usedVariant(v.id) ? 'Past days keep it.' : 'No day has it yet.'}</span></button>
+							</div>
+						</SheetPart>
 					</SaidSheet>
 				{/if}
 				<EditableList items={v.slots} key={(x) => x.id} label={(x) => slotName(x)} layout="bare" ariaLabel="Tasks{h.variants.length > 1 ? ` of ${v.name}` : ''}" onmove={arranging && v.slots.length > 1 ? (_, order) => (v.slots = order.map((k) => v.slots.find((x) => x.id === k)!)) : undefined}>
 					{#snippet row(s, sctx)}
 						<div class="su-moved">
 							{@render sctx.grip?.()}
-							<SaidSheet id="slot-{s.id}" label={slotName(s)} words={slotWords(s) || (s.taskId || s.fillRule ? 'No target' : 'Kept once a Task is picked')} bind:open={() => !!opened[slotKey(s)], (on) => (opened[slotKey(s)] = on)} onremove={() => dropSlot(v, s)}>
-								{@render slotBody(s, v)}
+							<SaidSheet id="slot-{s.id}" label={slotName(s)} words={slotWords(s) || (s.taskId || s.fillRule ? 'No target' : 'Kept once a Task is picked')} bind:open={() => !!opened[slotKey(s)], (on) => ((opened[slotKey(s)] = on), (pickingFor = null))} line={h.variants.length > 1 ? `In ${v.name}` : ''}>
+								{@render slotSheet(s, v)}
 							</SaidSheet>
 						</div>
 					{/snippet}
@@ -2707,14 +2866,23 @@
 	})}
 {/snippet}
 
-{#snippet pausePart()}
+{#snippet pauseMeans()}
 	<p class="muted meta">Paused days aren't due and never break the streak; a pause over past days takes back the misses counted for them. For a break from every habit, use <a href="/settings#vacation">Vacation</a> in Settings.</p>
+{/snippet}
+{#snippet pausePart()}
+	{#if data.pauses.length || !phone.current}
+	<SheetPart name="Pauses">
+	{@render pauseMeans()}
 	{#each data.pauses as p (p.id)}
 		<div class="row" style="align-items: center">
 			<span class="grow">{pauseSaid(p)}{p.end < data.today ? ' (past)' : ''}</span>
 			<button type="button" class="quiet" data-unpause aria-label="Remove the pause, {pauseSaid(p)}" onclick={() => removePause(p)}>Remove</button>
 		</div>
 	{/each}
+	</SheetPart>
+	{/if}
+	<SheetPart name="A new pause">
+	{#if phone.current && !data.pauses.length}{@render pauseMeans()}{/if}
 	<div class="chips" role="group" aria-label="Dates for a pause">
 		{#each PAUSE_PRESETS as q (q.label)}<button type="button" class="toggle" aria-pressed={pauseFrom === q.from && pauseTo === q.to} onclick={() => ((pauseFrom = q.from), (pauseTo = q.to))}>{q.label}</button>{/each}
 	</div>
@@ -2725,11 +2893,16 @@
 		<button>Pause</button>
 	</form>
 	{#if pauseProblem}<p class="error" role="alert">{pauseProblem}</p>{/if}
+	</SheetPart>
 {/snippet}
 <!-- Ways to log it from outside the app. -->
 {#snippet linkPart()}
+	<SheetPart name="App icon">
 	<label class="check pin"><input type="checkbox" class="pick" checked={pinned} onchange={(e) => setPinned(e.currentTarget.checked)} /> In the app icon's menu (long-press the icon)</label>
-	{#if !build && pinned}
+	</SheetPart>
+	{#if !build && pinned && phone.current}
+		<SheetPart name="A tap there logs"><SheetPick label="A tap there logs" value={iconTap} onpick={tapLogs} options={[{ value: 'slip', label: 'A slip' }, { value: 'resisted', label: 'A resisted craving' }]} /></SheetPart>
+	{:else if !build && pinned}
 		<div class="field">
 			<span class="label" id="tap-l">A tap there logs</span>
 			<div class="chips" role="group" aria-labelledby="tap-l">
@@ -2738,10 +2911,12 @@
 			</div>
 		</div>
 	{/if}
+	<SheetPart name="Quick link">
 	<p class="meta">
 		Quick link for bookmarks or a QR code: <a href="/q/{data.id}">/q/{data.id.slice(0, 8)}…</a>.
 		{#if build}Add <code>?go=1</code> to log “same as last time” in one tap.{:else}Add <code>?value=1</code> to log a slip in one tap, or <code>?craving=1</code> for a craving you resisted.{/if}
 	</p>
+	</SheetPart>
 {/snippet}
 
 <!-- On a phone: how it goes, then the whole habit as folded parts of one card. -->
@@ -2753,7 +2928,7 @@
 		<a class="button" href="/habits/{data.id}/stats">Stats</a>
 	</nav>
 	{@render raiseAsk()}
-	<div class="card fold-lines">
+	<div class="fold-lines">
 		{@render part('when')}
 		<EditableList items={sections} key={(x) => x} label={sectionTitle} layout="bare" class="parts" ariaLabel="Parts of this habit, in this order {everyOne}" onmove={arranging && sections.length > 1 ? (m, order) => (void moveSection(m.key as Section, order as Section[]), true) : undefined}>
 			{#snippet row(x, ctx)}{@render part(x, ctx.grip)}{/snippet}
@@ -2764,10 +2939,10 @@
 
 	{@render lineOn('name')}
 	<Sheet bind:this={adding} title="Add a line">
-		<div class="ways ways-told"><Ways items={addWays} onpick={() => adding?.close()} /></div>
+		<WayGroups told items={addWays} onpick={() => adding?.close()} />
 		{@render everyNew()}
 	</Sheet>
-	{#if build}<Sheet bind:this={pausing} title="Pause {h.name}"><div class="stack" id="pause">{@render pausePart()}</div></Sheet>{/if}
+	{#if build}<Sheet bind:this={pausing} title="Pause {h.name}"><div class="su-body" id="pause">{@render pausePart()}</div></Sheet>{/if}
 	<Sheet bind:this={linking} title="App icon and quick link">{@render linkPart()}</Sheet>
 {/snippet}
 {#snippet part(x: Part, grip?: Snippet)}
@@ -2778,10 +2953,17 @@
 {/snippet}
 
 {#snippet namePart()}
+	<SheetPart name="Name" named={false}>
 	<label class="label" for="habit-name">Name</label>
 	<input id="habit-name" bind:value={h.name} placeholder="{exList('habitShort')}" maxlength="120" required />
+	</SheetPart>
 {/snippet}
 {#snippet quickPart()}
+	{#if phone.current}
+		<SheetPart name="The button on Today" named={false}>
+			<SheetPick label="The button on Today" bind:value={h.logButton} options={buttonWays(h).map((w) => ({ value: w.value, label: w.label, note: w.says }))} />
+		</SheetPart>
+	{:else}
 	<div class="l-stack" style="--gap: var(--space-inline)" role="radiogroup" aria-label="The button on Today">
 		{#each buttonWays(h) as w (w.value ?? 'usual')}
 			<div class="option-row">
@@ -2790,8 +2972,10 @@
 			</div>
 		{/each}
 	</div>
+	{/if}
 {/snippet}
 {#snippet privatePart()}
+	<SheetPart name="Private" named={false}>
 	<div class="option-row">
 		<label class="check"><input type="checkbox" class="pick" bind:checked={h.private} aria-describedby="private-hint" /> Keep it private</label>
 		<p class="field-hint meta" id="private-hint">
@@ -2803,9 +2987,10 @@
 	{#if h.private && (!passcode || madePasscode)}
 		<MakePasscode intro="To hide it on this screen too, make a passcode: until it is given, its name is scrambled on every page." reload={false} onmade={() => (madePasscode = true)} />
 	{/if}
+	</SheetPart>
 {/snippet}
 {#snippet notesPart()}
-	<NoteBox bind:value={h.notes} label="Notes" hint="Markdown: why this habit matters, the plan, links." />
+	<SheetPart name="Notes" named={false}><NoteBox bind:value={h.notes} label="Notes" hint="Markdown: why this habit matters, the plan, links." /></SheetPart>
 {/snippet}
 
 {#if mode === 'choose' && phone.current}
@@ -3028,18 +3213,6 @@
 	:global(.elist.sections) {
 		--gap: var(--space-section);
 		margin-block-start: var(--space-section);
-	}
-	fieldset {
-		border: 1px solid var(--line);
-		border-radius: var(--radius-inset);
-	}
-	/* A form card on the ground (the guided parts) floats with a module's corners (EL.2); in a line's card it is flat, with
-	   an inset's. */
-	fieldset.card {
-		border-radius: var(--radius-card);
-	}
-	:global(:is(.card, .shelf, dialog)) fieldset.card {
-		border-radius: var(--radius-inset);
 	}
 	/* The ways to start float, a row's gap (16) above the line under them, so their shadows have room. */
 	.start-ways {

@@ -82,7 +82,7 @@
 </form>
 
 {#if phone.current}
-	<div class="ways ways-told mine">
+	<div class="card ways ways-told mine">
 		<Ways
 			items={[
 				{ label: 'Download the file', value: 'Send it to someone: it asks them the same', href: `${at}/template.json`, download: true },
