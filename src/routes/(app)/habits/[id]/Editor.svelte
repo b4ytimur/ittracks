@@ -5,6 +5,16 @@
 	 * made keeps its rule showing. Written only in the browser.
 	 */
 	const made: Record<string, string> = {};
+
+	/** By hand on a phone: the kinds, in the words of a line said in the box, each with what it means for a day. */
+	const NEW_KINDS: { value: SaidKind; label: string; note: string }[] = [
+		{ value: 'do', label: 'Something to do', note: 'Kept on the days you pick' },
+		{ value: 'stop', label: 'Something to stop', note: 'Counts the days since a slip' },
+		{ value: 'track', label: 'Something to keep track of', note: 'Just a log: nothing is due or missed' }
+	];
+	/** Every day, with no amount and no time: its page has the rest. */
+	const PLAIN_START = { amount: null, unit: null, days: { kind: 'every' as const, every: 1 }, part: null, time: null };
+	const NOT_STARTED = 'Not started: the app couldn’t be reached. What you wrote is still here, so press Start tracking again.';
 </script>
 
 <script lang="ts">
@@ -39,7 +49,7 @@
 	import FoldLine from '#lib/ui/FoldLine.svelte';
 	import { readPhone } from '#lib/wide.ts';
 	import RecordTabs from '#lib/detail/RecordTabs.svelte';
-	import { dismiss, runAction, showError, showToast, undoApi, undoThen, undoWith } from '#lib/toast.svelte.ts';
+	import { dismiss, postAction, runAction, showError, showToast, undoApi, undoThen, undoWith } from '#lib/toast.svelte.ts';
 	import { deserialize, type SubmitFunction } from '$app/forms';
 	import { enhance } from '#lib/enhance.ts';
 	import type { Snippet } from 'svelte';
@@ -69,7 +79,10 @@
 	import { lockedNow } from '#lib/rules/history.ts';
 	import AreaChips from '#lib/ui/AreaChips.svelte';
 	import Box from '#lib/say/Box.svelte';
+	import ByHand from '#lib/detail/ByHand.svelte';
 	import NewOnPhone from '#lib/detail/NewOnPhone.svelte';
+	import type { Kind as SaidKind } from '#lib/say/read.ts';
+	import { startedLine, startSaid, undoStart } from '#lib/say/started.ts';
 	import { answerRaise, type RaiseAnswer } from '#lib/log/raise.ts';
 
 	let {
@@ -94,6 +107,8 @@
 	 */
 	const phone = readPhone();
 	const folded = $derived(phone.current && !data.isNew);
+	/** On a phone a new one is given its name and its kind, however it starts, and its page opens for the rest (ByHand). */
+	const byHand = $derived(phone.current && data.isNew);
 	/** Areas made from the Area line, until the page's data has them. */
 	let madeAreas = $state<{ id: string; name: string }[]>([]);
 
@@ -1145,7 +1160,7 @@
 		inside: { on: !!h.parentId || !!base.parentId, can: scored && data.groups.length > 0, clear: () => (h.parentId = null), word: 'Inside a group or routine' },
 		private: { on: h.private || base.private, can: true, clear: () => (h.private = false), word: 'Private' }
 	});
-	const shows = (id: string) => optional[id].on || (added[id] && (optional[id].can || optional[id].on)) || (data.isNew && !!data.newLines[pageKind]?.includes(id) && optional[id].can);
+	const shows = (id: string) => optional[id].on || (added[id] && (optional[id].can || optional[id].on)) || ((data.isNew || (folded && madeAs !== null)) && !!data.newLines[pageKind]?.includes(id) && optional[id].can);
 	// The sections under the first card, in the order this kind of habit has them. That order is yours, so their headings
 	// carry the grip whenever more than one shows; Reset section order is in the title line's ⋯ while it isn't as it came.
 	const pageKind = $derived<Kind>(!build ? 'break' : isGroupKind ? 'group' : tracker ? 'track' : 'build');
@@ -1273,6 +1288,52 @@
 	const copyable = $derived(parent ? data.habits.filter((x) => fitsIn(x.kind, parent)) : data.habits);
 	/** What the start page keeps for the way chosen: the Area, and the habit it goes inside. */
 	const carried = $derived(`${data.habit.areaId ? `&area=${data.habit.areaId}` : ''}${data.habit.parentId ? `&parent=${data.habit.parentId}` : ''}${data.fromTask ? `&task=${data.fromTask.id}` : ''}`);
+	/**
+	 * By hand: the kinds a new one can be. A copy, a group or routine and a habit inside one have theirs already; a Task is
+	 * never logged by something to stop.
+	 */
+	const newKinds = $derived(data.copiedFrom || data.make || parent ? [] : NEW_KINDS.filter((k) => !data.fromTask || k.value !== 'stop'));
+	const newKind = $derived<SaidKind>(!build ? 'stop' : tracker ? 'track' : 'do');
+	function pickKind(k: SaidKind) {
+		h.direction = k === 'stop' ? 'break' : 'build';
+		h.scoring = k === 'track' ? 'track' : 'habit';
+	}
+	/**
+	 * Start it, open its page and say so in the band. With nothing but its name and kind it starts as one said in a line
+	 * does, so something to keep track of has its field to log. One that holds something already is saved whole.
+	 */
+	async function startByHand(): Promise<string> {
+		const name = h.name.trim();
+		const kind = newKind;
+		// Read now: once the page is its own, `data` is that one's.
+		const { make } = data;
+		let id: string | undefined;
+		let says: string;
+		let undo: Parameters<typeof undoThen>[0];
+		if (newKinds.length && !data.fromTask) {
+			const r = await startSaid({ name, ...PLAIN_START, stop: kind === 'stop', track: kind === 'track', areaId: h.areaId });
+			if ('error' in r) return r.error || NOT_STARTED;
+			id = r.habit;
+			says = startedLine(r, kind);
+			undo = undoStart(r);
+		} else {
+			const r = await postAction('?/save', { payload }).then(async (x) => deserialize(await x.text())).catch(() => null);
+			if (r?.type !== 'redirect') return String((r?.type === 'failure' && (r.data as { error?: string } | undefined)?.error) || NOT_STARTED);
+			id = /^\/habits\/([\w-]+)/.exec(r.location)?.[1];
+			if (!id) return NOT_STARTED;
+			says = `Made ${name}.`;
+			undo = undoWith(`/habits/${id}?/delete`, {});
+		}
+		await goto(`/habits/${id}?added=${make ?? ''}`, { refreshAll: true });
+		showToast(
+			says,
+			undoThen(undo, () => (page.url.pathname === `/habits/${id}` ? goto('/habits') : undefined)),
+			undefined,
+			// A group or routine is empty still: on to the first habit in it.
+			make ? { label: 'New habit inside', run: () => goto(`/habits/new?parent=${id}`) } : undefined
+		);
+		return '';
+	}
 	/** The step-by-step Check: what kind of habit it is, and what it logs. */
 	const checkKind = $derived(!build ? 'A habit to break' : isGroupKind ? 'A group' : tracker ? 'A tracker' : parent ? `Inside ${parent.name}` : 'A habit to build');
 	const checkTasks = $derived(
@@ -2721,6 +2782,13 @@
 {#if mode === 'choose' && phone.current}
 	<TitleLine title="New habit" back={{ href: '/habits', label: 'Habits' }} hint={parent ? `It goes inside ${parent.name}.` : undefined} />
 	<NewOnPhone areas={data.areas} copies={copyable} inside={parent} {carried} />
+{:else if byHand}
+	<TitleLine
+		title={data.copiedFrom ? `Copy of ${data.copiedFrom}` : data.make ? `New ${data.make}` : 'New habit'}
+		back={{ href: '/habits', label: 'Habits' }}
+		hint={parent ? `It goes inside ${parent.name}.` : data.fromTask ? `It starts with ${data.fromTask.name} under What you do.` : undefined}
+	/>
+	<ByHand bind:name={h.name} placeholder={exList(data.make ? 'collection' : newKind === 'stop' ? 'breakHabit' : newKind === 'track' ? 'tracker' : 'habitShort', 2, 'by-hand')} ask="What kind is it?" options={newKinds} value={newKind} onpick={pickKind} act="Start tracking" doing="Starting…" make={startByHand} />
 {:else if mode === 'choose'}
 	<TitleLine title="New habit" back={{ href: '/habits', label: 'Habits' }} hint={parent ? `How do you want to start? It goes inside ${parent.name}.` : 'How do you want to start?'} />
 	<ul class="list start-ways">
@@ -2762,15 +2830,15 @@
 	state={folded && (sections.length > 1 || h.variants.some((v) => v.slots.length > 1)) ? { label: 'Arrange', pressed: arranging, onchange: (on) => (arranging = on), hint: 'Drag ⠿ to move a part or a Task.' } : undefined}
 />
 {#if !data.isNew}<RecordTabs habit={data.id} at="details" />{/if}
-{#if typeof data.justAdded === 'string' && !addedSeen}
+{#if folded}
+	<!-- A phone's page says what it is by its parts: no tour and no tips over them. That it was just made, the band says. -->
+{:else if typeof data.justAdded === 'string' && !addedSeen}
 	<div class="notice" role="status">
 		<span class="notice-text">Made {h.name}. {build ? 'It is on Today when it is due.' : 'Its counter is on Today.'} Anything here can still be changed.</span>
 		<span class="notice-acts"
 			>{#if isGroupKind || ruleShown}<a class="quiet" href="/habits/new?parent={data.id}">+ New habit inside</a>{/if}<a class="quiet" href="/habits/new?from={data.id}">Add another like it</a><button type="button" class="quiet" onclick={() => (addedSeen = true)}>Got it</button></span
 		>
 	</div>
-{:else if folded}
-	<!-- A phone's page says what it is by its parts: no tour and no tips over them. -->
 {:else if !data.isNew}
 	<Tour id="habit-page" />
 {:else if mode === 'full'}

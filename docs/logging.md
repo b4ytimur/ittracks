@@ -8,7 +8,7 @@ Today lists your habits in sections: **Due today**, **Tracking** ([trackers](hab
 
 On a new account Today asks one thing: **What do you want to track?** Write it as you would say it, in English or German: "read 10 pages every evening", "walk 3 times a week", "stop hitting snooze", "track my mood". It reads back as a sentence: *Read · to do · 10 pages · every day · in the evening*. Press a word to change it, or the name to fix it, then **Start tracking**; Undo takes all of it back. What it doesn't understand stays in the name. The box stays on Today until you have three habits, and is always at the end of the Gallery. See [First steps](README.md#first-steps) for all it reads.
 
-Below it are the [starter packs](packs.md), each opening the Gallery on its habits, the Gallery, **Add a template file** and **Step by step**. Nothing else is asked until it matters: the first time you open Today after midnight it asks whether that still counts as the day before (change it any time under **Settings → Day starts**; the day before is then open again, with nothing in it counted as missed), and a part of the day is made when a sentence first uses one.
+Below it are the [starter packs](packs.md), each opening the Gallery on its habits, the Gallery, **Add a template file** and **Step by step** (on a phone, **By hand**). Nothing else is asked until it matters: the first time you open Today after midnight it asks whether that still counts as the day before (change it any time under **Settings → Day starts**; the day before is then open again, with nothing in it counted as missed), and a part of the day is made when a sentence first uses one.
 
 ### The days block
 

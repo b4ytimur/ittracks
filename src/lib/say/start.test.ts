@@ -21,6 +21,12 @@ it('each pack chip opens the habits that use it, and Step by step opens the step
 	expect(page).toContain('data-tour="start-tour"');
 });
 
+it('on a phone the last link is By hand, which asks for a name and a kind', () => {
+	const page = html(Start, { areas: [] }, true);
+	expect(page).toMatch(/<a [^>]*href="\/habits\/new\?mode=guided"[^>]*>By hand<\/a>/);
+	expect(page).not.toContain('Step by step');
+});
+
 it('the box points its description at a line that is there, and says what it reads', () => {
 	const box = html(Box, { question: 'What else do you want to track?' });
 	const by = /aria-describedby="([^"]+)"/.exec(box)?.[1];

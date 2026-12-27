@@ -206,6 +206,9 @@ describe('made on the spot from a Task’s page', () => {
 		const src = saveTask(me, null, taskForm.parse({ name: 'Src', restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [{ id: w, name: 'Pages', type: 'count', repeats: false, prompts: [] }], parts: [] }))!;
 		const f = await run(taskActions.fieldsOf, 'new', { id: src });
 		expect(f).toMatchObject({ name: 'Src', metrics: [{ id: w, name: 'Pages', type: 'count' }] });
+		// With the clock between its rows and what a row is called, so a new Task can be made like it.
+		const laps = saveTask(me, null, taskForm.parse({ name: 'Swim', restTimerEnabled: true, restTimerSeconds: 60, rowOne: 'length', rowMany: 'lengths', betweenName: 'Breather', tags: [], metrics: [{ id: crypto.randomUUID(), name: 'Time', type: 'duration', repeats: true, prompts: [] }], parts: [] }))!;
+		expect(await run(taskActions.fieldsOf, 'new', { id: laps })).toMatchObject({ restTimerEnabled: true, rowOne: 'length', rowMany: 'lengths', betweenName: 'Breather' });
 	});
 });
 

@@ -22,7 +22,7 @@ The first time, a short tour above the box says what a habit is, where Tasks com
 - the [starter packs](packs.md) as chips, each opening the Gallery on its habits (adding one brings the pack);
 - **Gallery**: ready-made habits and plans, see [Templates and the Gallery](templates.md);
 - **Add a template file**: a file someone shared;
-- **Step by step**: four short steps, what, which days, when and a check.
+- **Step by step**: four short steps, what, which days, when and a check. On a phone it is **By hand**: a name and a kind.
 
 With one or two habits, Today keeps a smaller box at the end, **What else do you want to track?**, and the same box is always at the end of the Gallery.
 
@@ -39,7 +39,7 @@ With one or two habits, Today keeps a smaller box at the end, **What else do you
 | [Streaks and missed days](streaks.md) | Streak rules, what counts as missed, the Minimum rule, skips, break-habit counters |
 | [Units](units.md) | Your kinds and units, which convert, changing a unit |
 | [Starter packs](packs.md) | What a pack brings, taking one in and out, Task types |
-| [On a phone](phone.md) | Today as one list, the log with every set in sight, a habit's page that opens with how it goes, a new habit said in a line, a Task's page, the Gallery and Identities, the four tabs, what stands on Habits, the Library, Stats and History and what is behind their **⋯**, sheets |
+| [On a phone](phone.md) | Today as one list, the log with every set in sight, a habit's page that opens with how it goes, a new habit said in a line or by hand, a new Task, a Task's page, the Gallery and Identities, the four tabs, Settings folded on More, what stands on Habits, the Library, Stats and History and what is behind their **⋯**, sheets |
 | [Bulk editing](bulk-editing.md) | Selecting many habits, Tasks or days and changing them at once, with preview and Undo |
 | [Views and changing pages in place](views-and-edit-mode.md) | View templates, filters and saved views, changing pages in place, switching features off |
 | [Templates and the Gallery](templates.md) | Sharing a habit as a file, importing one, the built-in Gallery |

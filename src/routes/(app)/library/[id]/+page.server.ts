@@ -221,7 +221,8 @@ export const actions: Actions = lockActions({
 	fieldsOf: async ({ request, locals }) => {
 		const f = getTaskForm(locals.account!.id, await field(request, 'id'));
 		if (!f) return fail(404, { error: 'That Task is gone.' });
-		return { name: f.name, metrics: f.metrics };
+		// What a row is called and the countdown between two go with its fields, for a new Task that is a copy of it.
+		return { name: f.name, metrics: f.metrics, restTimerEnabled: f.restTimerEnabled, rowOne: f.rowOne, rowMany: f.rowMany, betweenName: f.betweenName };
 	},
 	delete: ({ locals, params, cookies }) => {
 		const deleted = trash(locals.account!.id, 'task', params.id, userToday(locals.account!.id, cookies.get('tz')));

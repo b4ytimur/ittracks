@@ -127,6 +127,16 @@
 		text-align: start;
 		cursor: pointer;
 	}
+	/* In a phone's sheet too the name stands under the picture, not beside it as a circle's words do. */
+	:global(.sheet-body) .th-tile.th-tile {
+		display: grid;
+		gap: var(--space-tight);
+		padding: var(--space-tight);
+	}
+	:global(.sheet-body) .th-edit {
+		min-block-size: var(--target-touch);
+		align-content: center;
+	}
 	.th-tile:has(> input:checked) {
 		box-shadow: var(--chosen-shadow);
 	}

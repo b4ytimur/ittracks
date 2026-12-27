@@ -13,7 +13,7 @@ Each habit inside keeps its own log, streak and Stats. The holder adds a streak 
 
 ## Make one
 
-**Habits → New habit → Make a group or routine**, then **A group** or **A routine**. Either opens the full editor: a group's **Days** read **From the habits inside it (a group)**; a routine has days of its own, and its rule (**On its days, judged from the habits inside**) stands there from the start, counting once habits are inside. Once saved, its page offers **+ New habit inside**.
+**Habits → New habit → Make a group or routine**, then **A group** or **A routine**. Either opens the full editor: a group's **Days** read **From the habits inside it (a group)**; a routine has days of its own, and its rule (**On its days, judged from the habits inside**) stands there from the start, counting once habits are inside. On a phone it asks only a name, and its page has the rest. Once saved, its page offers **+ New habit inside**.
 
 A routine made this way stays a routine before anything is inside it, reloads included.
 

@@ -193,9 +193,9 @@ describe('Building a habit by hand', () => {
 		it('starts with the box, and the other ways are a row each', () => {
 			const b = start({ habits: [{ id: 'a', name: 'Read', direction: 'build', kind: 'build' }] });
 			expect(b.indexOf('What do you want to track?')).toBeLessThan(b.indexOf('Other ways to start'));
-			expect(ways(b)).toEqual(['A ready-made habit', 'A copy of one of mine', 'A group or routine', 'Step by step', 'Every option at once']);
-			for (const href of ['/gallery', '?mode=guided', '?mode=full']) expect(b).toContain(`href="${href}"`);
-			expect(b).not.toContain('start-ways');
+			expect(ways(b)).toEqual(['A ready-made habit', 'A copy of one of mine', 'A group or routine', 'By hand']);
+			for (const href of ['/gallery', '?mode=full']) expect(b).toContain(`href="${href}"`);
+			expect(b).not.toMatch(/start-ways|mode=guided/);
 			// Nothing to copy: no way to copy.
 			expect(ways(start())).not.toContain('A copy of one of mine');
 		});
@@ -204,9 +204,41 @@ describe('Building a habit by hand', () => {
 			expect(b).toContain('It goes inside Morning.');
 			expect(b).not.toContain('What do you want to track?');
 			// A group can't sit in a routine, so only a routine is offered.
-			expect(ways(b)).toEqual(['A routine', 'Step by step', 'Every option at once']);
-			for (const how of ['make=routine', 'mode=guided', 'mode=full']) expect(b).toContain(`href="?${how}&amp;parent=g1"`);
-			expect(ways(start(into({ ...routine, routine: false })))).toEqual(['A group or routine', 'Step by step', 'Every option at once']);
+			expect(ways(b)).toEqual(['A routine', 'By hand']);
+			for (const how of ['make=routine', 'mode=full']) expect(b).toContain(`href="?${how}&amp;parent=g1"`);
+			expect(ways(start(into({ ...routine, routine: false })))).toEqual(['A group or routine', 'By hand']);
+		});
+		describe('by hand', () => {
+			const hand = (more: Record<string, unknown> = {}, phone = true) => html({ ...fresh, mode: 'full', ...more }, [], phone);
+			/** The kinds asked for, the one picked with a ✓. */
+			const kinds = (b: string) => [...b.matchAll(/<input class="vh" type="radio"([^>]*)\/>\s*<span class="menu-label">([^<]*)/g)].map((m) => `${m[2]}${/\schecked/.test(m[1]) ? ' ✓' : ''}`);
+			it('asks its name and its kind, and nothing else', () => {
+				const b = hand();
+				expect(b).toContain('What is it called?');
+				expect(b).toContain('What kind is it?');
+				expect(kinds(b)).toEqual(['Something to do ✓', 'Something to stop', 'Something to keep track of']);
+				expect(b).toMatch(/<button class="primary[^>]*>Start tracking<\/button>/);
+				expect(b).toContain('Its page opens next');
+				expect(b).not.toMatch(/On every new|What you do|aria-label="Move |type="date"/);
+			});
+			it('says nothing about a slip to a Task, which only something done or kept track of logs', () => {
+				const b = hand({ fromTask: { id: 't1', name: 'Read a book' } });
+				expect(b).toContain('It starts with Read a book under What you do.');
+				expect(kinds(b)).toEqual(['Something to do ✓', 'Something to keep track of']);
+			});
+			it('asks only the name of what has its kind already: a copy, a group or routine, one inside a parent', () => {
+				for (const [more, title] of [[{ copiedFrom: 'Read' }, 'Copy of Read'], [{ make: 'group' }, 'New group'], [{ make: 'routine' }, 'New routine'], [into(routine), 'New habit']] as const) {
+					const b = hand(more);
+					expect(b).toContain(`<h1 class="page-title">${title}</h1>`);
+					expect(b).toContain('What is it called?');
+					expect(kinds(b)).toEqual([]);
+				}
+				expect(hand(into(routine))).toContain('It goes inside Morning.');
+			});
+			it('is a phone’s alone: a wider screen has the full page', () => {
+				expect(hand({}, false)).not.toContain('What is it called?');
+				expect(hand({}, false)).toContain('What you do');
+			});
 		});
 		it('is a phone’s alone: a wider screen keeps its cards', () => {
 			const b = html({ ...fresh, mode: 'choose' });

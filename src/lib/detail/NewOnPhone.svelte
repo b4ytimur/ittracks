@@ -30,8 +30,7 @@
 		...(copies.length ? [{ label: 'A copy of one of mine', value: 'Its plan, without its log', onselect: () => copying?.show() }] : []),
 		// A group can't go in a routine, which leaves one of the two.
 		inside?.routine ? routine : { label: 'A group or routine', value: 'A habit that holds other habits', onselect: () => holding?.show() },
-		{ label: 'Step by step', value: 'What, which days, when and where, and a check', href: `?mode=guided${carried}` },
-		{ label: 'Every option at once', value: 'The full page, empty', href: `?mode=full${carried}` }
+		{ label: 'By hand', value: inside ? 'Its name; its page opens for the rest' : 'Its name and its kind; its page opens for the rest', href: `?mode=full${carried}` }
 	]);
 </script>
 

@@ -10,7 +10,7 @@ Once a habit has logs, you can't switch it between build and break: build habits
 
 ## Create a habit
 
-Go to **Habits → New habit**. You choose how to start ([on a phone](phone.md#new-habit) the same ways are shorter lines):
+Go to **Habits → New habit**. You choose how to start ([on a phone](phone.md#new-habit) the ways are shorter lines, and one, **By hand**, stands for the steps and the full editor):
 
 - **What do you want to track?**: say it in a line, in the same box as on an empty Today (see [First steps](README.md#first-steps)). **Start tracking** starts it at once, and the band says so, with **Undo** and **Open it**. It isn't offered when the habit goes inside a group or routine.
 - **Pick a ready-made habit**: opens the [Gallery](templates.md#the-gallery).
@@ -26,7 +26,7 @@ A habit made from a Task (**Use it in a new habit** in the band after a new Task
 
 A habit made with **+ New habit inside** on a group's or routine's page starts inside it; inside a routine it follows the routine's days to begin with. Only what can sit there is offered: a group goes in another group but not in a routine, and **Copy one of my habits** lists no tracker or habit to break, as nothing on those is judged.
 
-To skip this choice and always open the full editor, untick **Ask how to start** in **Settings → New habits**. Which lines a new habit starts with is chosen at the end of its page, and of any habit's page, under the fold **On every new habit**: press the ones you want there from the start. It is kept per kind (habits, groups, trackers, habits you break).
+To skip this choice and always open the full editor (on a phone, **By hand**), untick **Ask how to start** in **Settings → New habits**. Which lines a new habit starts with is chosen at the end of its page, and of any habit's page, under the fold **On every new habit**: press the ones you want there from the start. It is kept per kind (habits, groups, trackers, habits you break).
 
 ## A habit's page
 

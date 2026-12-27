@@ -1,8 +1,9 @@
 <script lang="ts">
 	// An empty Today: the box first, then the other ways in. Three ready-made habits to add in one press, as they come,
 	// with Undo (they turn between visits); each pack chip opens the Gallery's habits for that kind of tracking (adding
-	// one brings the pack); Gallery, a template file, or the steps. The first time, a tour says what a habit is, where
-	// Tasks come from and where the Gallery is; while it stands, the box keeps its own hint back.
+	// one brings the pack); Gallery, a template file, or the steps, which on a phone are its name and its kind. The first
+	// time, a tour says what a habit is, where Tasks come from and where the Gallery is; while it stands, the box keeps its
+	// own hint back.
 	import { untrack } from 'svelte';
 	import { hintNow } from '#lib/hints.ts';
 	import { seenHints } from '#lib/hints-client.svelte.ts';
@@ -11,11 +12,13 @@
 	import { PACKS } from '#lib/packs.ts';
 	import { turnNow } from '#lib/turn.svelte.ts';
 	import Tour from '#lib/ui/Tour.svelte';
+	import { readPhone } from '#lib/wide.ts';
 	import Box from './Box.svelte';
 	import { addFrom } from './add';
 
 	let { areas = [] }: { areas?: { id: string; name: string }[] } = $props();
 
+	const phone = readPhone();
 	const touring = $derived(hintNow(seenHints(), ['start-tour']) === 'start-tour');
 	const packs = PACKS.map((p) => ({ ...p, count: slugsOfPack(p.id).length })).filter((p) => p.count > 0);
 	const picks = untrack(() => picksAt(turnNow()));
@@ -49,7 +52,7 @@
 	<div class="chips">
 		{#each packs as p (p.id)}<a class="button" href="/gallery?pack={p.id}" aria-label="{p.name}: {p.count === 1 ? 'one habit' : `${p.count} habits`} in the Gallery">{p.name}</a>{/each}
 	</div>
-	<div class="l-cluster"><a class="button" href="/gallery">Gallery</a><a class="button" href="/habits/import">Add a template file</a><a class="quiet" href="/habits/new?mode=guided">Step by step</a></div>
+	<div class="l-cluster"><a class="button" href="/gallery">Gallery</a><a class="button" href="/habits/import">Add a template file</a><a class="quiet" href="/habits/new?mode=guided">{phone.current ? 'By hand' : 'Step by step'}</a></div>
 </section>
 
 <style>

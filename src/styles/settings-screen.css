@@ -11,9 +11,11 @@
 .se-group-name { font-weight: 600; }
 .se-group-says { color: var(--ink-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .se-group > .chev { color: var(--ink-muted); }
-/* On a phone this page is More: the pages without a tab stand over the groups, each one word tall for a thumb. The focus
-   timer among them is a button, drawn as the links beside it. */
+/* On a phone this page is More: the pages without a tab stand over the groups, each one word tall for a thumb and named as
+   the folded groups are. The focus timer among them is a button, drawn as the links beside it. */
+.card.se-pages { padding: 0; }
 .se-pages > .se-group { min-block-size: calc(13 * var(--pitch)); }
+.se-pages .se-group-name { font-weight: 400; }
 .se-pages > button.se-group { border-width: 0; border-radius: 0; background: none; justify-content: stretch; text-align: start; }
 .se-sec > .group-heading { margin-block: 0 var(--space-inline); }
 /* A group's lines, closed until one is opened where it stands (SE.1). The card is their container, so from 28rem a name
@@ -52,3 +54,25 @@
    first line sits 6 down in a 32 box, so the 24px ⋯ stands as far down, on that line. */
 .act-row > .se-more { margin-block-start: calc((var(--control-md) - 1.25rem) / 2); }
 .se-sec .su-body > button { justify-self: start; }
+
+/* ---------- On a phone: a setting in its sheet ---------- */
+/* A search lists rows in a card of their own, with no folded line over them: their words start on the card's inset. */
+.se-sec > .se-rows > .su-row > .su-open, .se-sec > .se-rows > .su-open { padding-inline-start: var(--space-group); }
+.se-rows > a.su-open { text-decoration: none; }
+.se-rows .sheet :is(.ghost-slot.se-add, .act-row) { min-block-size: var(--target-touch); }
+.se-rows .sheet .act-row { align-items: center; gap: var(--space-tight) var(--space-inline); }
+.se-rows .sheet .act-row > .se-more { margin-block-start: 0; }
+.se-rows .sheet li.act-row + li.act-row { margin-block-start: var(--space-inline); }
+/* A button that does one thing is a thumb's height; the quiet ones, a mark and a choice in a track keep their own. */
+.se-rows .sheet-body :is(button, a.button):not(.quiet, .link, .icon-button, .toggle, .fold, .handle, .inline-text, .sheet-act) { min-block-size: var(--target-touch); }
+.se-rows .sheet .l-stack:has(> .check) { gap: 0; } /* each is 44 by itself */
+/* Lines inside a line: rows from edge to edge, a line between two, each as tall as a row of the group. */
+.se-rows .sheet .se-sub { margin-block: calc(-1 * var(--space-inline)); padding: 0; border: 0; }
+.se-rows .sheet .se-sub > .su-value + .su-value { border-block-start: 1px solid var(--line); }
+.se-rows .sheet .se-sub > .su-value.open::before { content: none; }
+.se-rows .sheet .se-sub > .su-value > .su-said { min-block-size: var(--target-act); align-content: center; }
+.se-rows .sheet .su-end { min-block-size: var(--target-touch); }
+/* A unit takes two lines: its name and its ⋯, then what one is worth and its step. */
+.se-rows .sheet .se-unit:has(> .step) > input:first-child, .se-rows .sheet .se-unit:has(> .step) > .fixed { order: -2; flex: 1 1 calc(100% - var(--target-touch) - var(--space-inline)); }
+.se-rows .sheet .se-unit:has(> .step) > .se-more { order: -1; inline-size: var(--target-touch); }
+.se-rows .sheet .se-unit:has(> .step) + .se-unit { margin-block-start: var(--space-inline); }

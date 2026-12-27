@@ -14,8 +14,9 @@
 	import { onDestroy, tick, untrack, type Snippet } from 'svelte';
 	import { beforeNavigate, goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import type { ActionResult, SubmitFunction } from '$app/forms';
+	import { deserialize, type ActionResult, type SubmitFunction } from '$app/forms';
 	import type { ActionData, PageData } from './$types';
+	import ByHand from '#lib/detail/ByHand.svelte';
 	import SaidLine from '#lib/detail/SaidLine.svelte';
 	import SaidSheet from '#lib/detail/SaidSheet.svelte';
 	import TaskGoes from '#lib/detail/TaskGoes.svelte';
@@ -33,7 +34,7 @@
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import type { Way } from '#lib/ui/MenuButton.svelte';
-	import { dismiss, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
+	import { dismiss, postAction, runAction, showError, showToast, undoWith } from '#lib/toast.svelte.ts';
 	import { enhance } from '#lib/enhance.ts';
 	import { deleteHere, goneAt } from '#lib/undelete.ts';
 	import { noteDefaults, rowWords, sameDayFor, type MetricForm, type TaskForm } from '#lib/forms.ts';
@@ -41,7 +42,7 @@
 	import { knownAfter, ordered } from '#lib/known.ts';
 	import NoteBox from '#lib/NoteBox.svelte';
 	import OptionList from '#lib/OptionList.svelte';
-	import { defaultStep, fixedType, freshFields, metricsFromType, typeFromTask, typeSaveTarget, type TaskType } from '#lib/task-types.ts';
+	import { defaultStep, fieldsSaid, fixedType, freshFields, metricsFromType, typeFromTask, typeSaveTarget, type TaskType } from '#lib/task-types.ts';
 	import { PACKS } from '#lib/packs.ts';
 	import { blocked } from '#lib/rules/core.ts';
 	import { checkTask, checkTaskPast, metricPast, metricRules, readyToSave, taskRules, unfinishedMetric } from '#lib/rules/task.ts';
@@ -72,8 +73,10 @@
 	let alive = true;
 	onDestroy(() => (alive = false));
 	const phone = readPhone();
-	/** On a phone the page is how it goes and folded parts. A new Task still has its form. */
+	/** On a phone the page is how it goes and folded parts. */
 	const folded = $derived(phone.current && !data.isNew);
+	/** There a new Task is given its name and what it logs, and its page opens for the rest (ByHand). */
+	const byHand = $derived(phone.current && data.isNew);
 
 	// The editor works on a local copy; the whole thing is sent as JSON on save.
 	let t = $state<TaskForm>(untrack(() => structuredClone(data.task)));
@@ -308,10 +311,13 @@
 	/** A new Task, saved: on to its page, where each line saves by itself, with Undo in the band. */
 	async function saved({ result, update }: { result: ActionResult; update: (o?: { reset?: boolean }) => Promise<void> }) {
 		if (result.type !== 'redirect') return update({ reset: false });
-		const id = /^\/library\/([\w-]+)$/.exec(result.location)?.[1];
+		await onward(result.location);
+	}
+	async function onward(to: string) {
+		const id = /^\/library\/([\w-]+)$/.exec(to)?.[1];
 		const name = t.name.trim();
 		if (typeKey) retireHint('task-type-start');
-		await goto(result.location);
+		await goto(to);
 		if (!id) return;
 		const drop = undoWith(`/library/${id}?/delete`, {});
 		showToast(
@@ -596,7 +602,9 @@
 	const saveTypeWay = $derived<Way[]>(t.metrics.length ? [{ label: 'Save fields as a type…', onselect: openTypeSave }] : []);
 	const menu = $derived<(Way | '-')[]>(
 		data.isNew
-			? saveTypeWay
+			? byHand
+				? []
+				: saveTypeWay
 			: [
 					// On a phone its name has its sheet here, and its fields as a type are in Add a line.
 					...(folded ? [{ label: 'Rename', onselect: () => (opened.name = true) }] : []),
@@ -718,6 +726,69 @@
 				t.metrics = had;
 			});
 	}
+
+	// By hand on a phone: what is written down each time is one answer of a list, a type, fields of one's own or another
+	// Task's, and whichever it is can be changed right under it.
+	type Logged = Pick<TaskForm, 'metrics' | 'restTimerEnabled' | 'rowOne' | 'rowMany' | 'betweenName'>;
+	const NOTHING = 'check';
+	const OWN = 'own-fields';
+	const COPY = 'copy';
+	let logs = $state(NOTHING);
+	/** Each answer as it was left: looking at another one loses nothing. */
+	const left: Record<string, Logged> = {};
+	let fieldsOpen = $state(false);
+	let copying = $state<Sheet>();
+	let copied = $state('');
+	const logged = (): Logged => ({ metrics: $state.snapshot(t.metrics) as MetricForm[], restTimerEnabled: t.restTimerEnabled, rowOne: t.rowOne, rowMany: t.rowMany, betweenName: t.betweenName });
+	const logWays = $derived([
+		{ value: NOTHING, label: 'Nothing to fill in', note: 'You tick it off' },
+		...data.types.filter((x) => x.key !== NOTHING).map((x) => ({ value: x.key, label: x.name, note: x.description || fieldsSaid(x) })),
+		{ value: OWN, label: 'Fields of your own', note: 'Name each thing you write down' },
+		...(fieldSources.length ? [{ value: COPY, label: 'A copy of another Task', note: 'Its fields, not its logs' }] : [])
+	]);
+	function pickLogs(way: string) {
+		left[logs] = logged();
+		logs = way;
+		const type = data.types.find((x) => x.key === way);
+		typeKey = type?.key ?? '';
+		const was = left[way];
+		Object.assign(t, was ?? { metrics: type ? metricsFromType(type, units()) : [], restTimerEnabled: !!type?.restTimerEnabled, ...rowWords(), ...type?.words });
+		if (was) return;
+		if (way === COPY) copying?.show();
+		if (way !== OWN) return;
+		// The first of one's own is there to be named.
+		addMetric();
+		fieldsOpen = true;
+		void focusOn(`${rowOf(t.metrics[0].id)} .field-body input`);
+	}
+	async function copyWhole(id: string) {
+		const r = await runAction<Logged & { name: string }>('?/fieldsOf', { id });
+		if (!r.ok || !r.data) return void (copyProblem = r.error ?? 'The fields aren’t copied: the app can’t be reached. Try again.');
+		copyProblem = '';
+		const { name, metrics, ...rows } = r.data;
+		copied = name;
+		Object.assign(t, rows, { metrics: freshFields(metrics) });
+	}
+	/** What a field still needs before the Task can be made; said in its sheet too, once Make was pressed. */
+	const unfinished = $derived.by(() => {
+		const m = t.metrics.find(unfinishedMetric);
+		return !m ? '' : m.name.trim() ? `${m.name.trim()} needs two options.` : 'A field has no name yet: name it, or remove it.';
+	});
+	let asked = $state(false);
+	/** Made as it stands; what isn't finished opens instead, and says what it needs. */
+	async function makeByHand(): Promise<string> {
+		if (logs === COPY && !copied) return copying?.show(), 'Pick the Task to copy first.';
+		if (unfinished) {
+			for (const m of t.metrics.filter(unfinishedMetric)) openFields[m.id] = true;
+			asked = fieldsOpen = true;
+			return unfinished;
+		}
+		const r = await postAction('?/save', { payload: JSON.stringify(t), units: unitsPayload }).then(async (x) => deserialize(await x.text())).catch(() => null);
+		if (r?.type === 'redirect') return await onward(r.location), '';
+		return String((r?.type === 'failure' && (r.data as { error?: string } | undefined)?.error) || 'Not made: the app couldn’t be reached. What you wrote is still here, so press Make this Task again.');
+	}
+	/** Where the address puts it: an Area, or a Collection ticked by hand. */
+	const goesIn = $derived([data.areas.find((a) => a.id === data.task.areaId)?.name, ...data.task.collectionIds.map(collectionName)].filter(Boolean).join(' and '));
 
 	// A new Library Task to go inside this one, by its name.
 	let newPart = $state('');
@@ -1177,7 +1248,9 @@
 			]
 				.filter(Boolean)
 				.join(' · ')
-		: restLine}
+		: byHand
+			? goesIn ? `It goes in ${goesIn}.` : undefined
+			: restLine}
 	more={menu}
 />
 
@@ -1194,7 +1267,7 @@
 	</div>
 {/if}
 
-{#if typeCard}
+{#if typeCard && !byHand}
 	<div class="card l-stack">
 		<span class="muted meta" id="type-label">Start from a type</span>
 		<!-- Each type is described to a screen reader by its own words; the line under them shows them to the eye only, so
@@ -1251,7 +1324,12 @@
 
 {/snippet}
 
-{#if data.isNew}
+{#if byHand}
+	<ByHand bind:name={t.name} placeholder={exList('task', 2)} ask="What do you write down each time?" options={logWays} value={logs} onpick={pickLogs} under={logs === NOTHING ? undefined : holding} act="Make this Task" doing="Making…" make={makeByHand} />
+	<Sheet title="Copy the fields of" bind:this={copying}>
+		<div class="ways"><Ways items={fieldSources.map((l) => ({ label: l.name, onselect: () => void copyWhole(l.id) }))} onpick={() => copying?.close()} /></div>
+	</Sheet>
+{:else if data.isNew}
 	<form method="POST" action="?/save" class="stack" {@attach keepEnter} use:enhance={() => saved}>
 		<input type="hidden" name="payload" value={JSON.stringify(t)} />
 		<input type="hidden" name="units" value={unitsPayload} />
@@ -1270,6 +1348,16 @@
 	{@render lines()}
 {/if}
 
+<!-- By hand: under the answer picked, what it holds, to change before the Task is made. -->
+{#snippet holding()}
+	<div class="su-rows">
+		{#if logs === COPY}
+			<button type="button" class="su-open" aria-haspopup="dialog" onclick={() => copying?.show()}><span class="su-lab"><span class="su-label meta">Copied from</span></span><span class="su-words">{copied || 'No Task yet'}</span><span class="su-act">{copied ? 'Change' : 'Pick'}</span></button>
+			{#if copyProblem}<p class="error meta" role="alert">{copyProblem}</p>{/if}
+		{/if}
+		{#if logs !== COPY || copied}<SaidSheet id="fields" label="You write down" words={now.fields} title="What you write down each time" act="Change" bind:open={fieldsOpen} problem={asked && fieldsOpen ? unfinished : ''}>{@render fieldsPart()}</SaidSheet>{/if}
+	</div>
+{/snippet}
 {#snippet lineOn(id: string)}
 	{#if id === 'fields'}{@render line(id, fieldsPart)}
 	{:else if id === 'words'}{@render line(id, wordsPart)}
@@ -1342,7 +1430,7 @@
 			<p class="meta muted">Types are changed in <a href="/settings#types">Settings › Task types</a>.</p>
 		</div>
 {/snippet}
-{#if t.metrics.length && !folded}
+{#if t.metrics.length && !phone.current}
 	<details class="disclosure save-type" bind:open={typeOpen}>
 		<summary><span class="chev" aria-hidden="true">›</span> Save these fields as a Task type</summary>
 		{@render typeSave()}
@@ -1448,6 +1536,19 @@
 		flex: 1;
 		min-width: 0;
 		overflow-wrap: anywhere;
+	}
+	/* In a sheet with large text the name keeps a line of its own, and its two acts go under it. */
+	:global(.sheet) .field-head {
+		flex-wrap: wrap;
+	}
+	:global(.sheet) .field-head .grow {
+		flex-basis: 6rem;
+	}
+	:global(.sheet) .row > label {
+		max-inline-size: 100%;
+	}
+	:global(.sheet) .row .w-text {
+		max-inline-size: 100%;
 	}
 	.field-head .slot {
 		width: var(--handle-slot);

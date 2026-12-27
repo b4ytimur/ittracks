@@ -50,7 +50,9 @@ It opens with how the habit goes: its streak and the share of days kept in large
 
 It opens with the box **What do you want to track?**: write the habit as you would say it ([First steps](README.md#first-steps) lists what it reads). What it understood stands under it, a line each: **Name**, **What kind**, **How much**, **How often**, **When**, and **Area** once you have Areas. Tap a line to change it, then **Start tracking**. The habit is on Today, with **Undo** and **Open it**; everything else about it is on its page. The box on Today and in the Gallery works the same way.
 
-While the box is empty, the [other ways to start](habits.md#create-a-habit) stand under it: **A ready-made habit**, **A copy of one of mine**, **A group or routine**, **Step by step** and **Every option at once**. The last two are the pages a wider screen has, one line under the other. A habit that goes inside a group or a routine has no box, only the ways that can put it there. Journals are among the ready-made habits.
+While the box is empty, the [other ways to start](habits.md#create-a-habit) stand under it: **A ready-made habit**, **A copy of one of mine**, **A group or routine** and **By hand**. A habit that goes inside a group or a routine has no box, only the ways that can put it there. Journals are among the ready-made habits.
+
+**By hand** asks what it is called and what kind it is: **Something to do**, **Something to stop** or **Something to keep track of**. **Start tracking** starts it, every day from today, and opens its page, where its days, its Tasks and everything else are a tap away. **Undo** takes it back. A copy, a group, a routine and a habit inside one have their kind already, so they only ask their name.
 
 ## Habits and the Library
 
@@ -70,6 +72,17 @@ It opens as a habit's does. Its last time and its best stand in large numbers, o
 - **What you log**, **How to** and **About**: a tap on a line opens its sheet, with everything that can be changed there. A change saves by itself, with **Undo**; one that touches what is already logged waits for **Save**.
 
 **Add a line** lists what the Task doesn't have yet (a How to, Tags, the countdown between sets, Steps and Tasks inside it), and **Save these fields as a Task type**. **⋯** holds **Rename** and what the page offers on a wider screen.
+
+## New Task
+
+**+** on the Library asks two things: what the Task is called, and **What do you write down each time?** The answers are a list:
+
+- **Nothing to fill in**: you tick it off.
+- Each [Task type](tasks.md#make-a-task) you have, with the fields it brings.
+- **Fields of your own**: name each thing you write down.
+- **A copy of another Task**: its fields, not its logs.
+
+Under the one you pick, **You write down** says what it holds. **Change** opens it: add a field, rename one, give it another unit or its choices, say whether it is once or for each set, put them in another order. Going back to an answer finds it as you left it. **Make this Task** makes it and opens its page, with **Undo**; how to do it, its tags and its steps are added there.
 
 ## The Gallery
 
@@ -111,7 +124,15 @@ The [days block](logging.md#the-days-block), and under it the one day you are on
 Four tabs, each a mark with its name: **Today**, **Habits**, **Stats** and **More**.
 
 - **Library** is beside Habits and **History** beside Stats: under the title of each stand the two names, and a tap goes to the other.
-- **More** holds the focus timer, **Identities**, the **Gallery** and every group of [Settings](settings.md). The magnifier in its title line finds a setting.
+- **More** holds the focus timer, **Identities**, the **Gallery** and [Settings](#settings).
+
+## Settings
+
+They are on **More**, under the pages: one folded line for each group (**Your day**, **What you track**, **Look** and so on). Press one to see its settings, each saying how it is now; one group is open at a time.
+
+- **A tap on a setting** opens its sheet, with what it does and its controls. A change saves by itself, with **Undo**, as [everywhere](settings.md); **Done** closes the sheet.
+- The magnifier beside the title finds a setting in any group.
+- **Set where they act**, the last line, names what is changed on its own page. A tap goes there.
 
 ## The title line
 
