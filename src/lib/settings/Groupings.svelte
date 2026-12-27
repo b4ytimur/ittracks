@@ -198,7 +198,7 @@
 	>
 		{#snippet row(g, gctx)}
 			<div class="g-row">
-				{#if !isNew(g)}{@render gctx.grip?.()}{/if}
+				{#if !isNew(g)}{#if gctx.grip}{@render gctx.grip()}{/if}{/if}
 				<div class="g-line">
 					<SaidLine
 						id="grouping-{g.id}"
@@ -234,7 +234,7 @@
 							<EditableList items={shown(g)} key={(l) => String(l.id)} label={(l) => l.name || 'the new level'} layout="bare" ariaLabel="Levels of {g.name || 'the new grouping'}" onmove={(_, keys, text) => (moveLevels(g, keys, text), true)}>
 								{#snippet row(l, ctx)}
 									<div class="se-unit level">
-										{@render ctx.grip?.()}
+										{#if ctx.grip}{@render ctx.grip()}{/if}
 										<input class="level-name" data-level="{g.id}-{l.id}" value={l.name} maxlength="30" placeholder={ex('levelName', `${g.id}-${l.id}`)} aria-label="Name of {l.name ? `the level ${l.name}` : 'the new level'}" onchange={(e) => renameLevel(g, l, e.currentTarget.value.trim())} />
 										<span class="meta muted se-eq">counts</span><input class="num se-to" inputmode="decimal" value={l.weight} aria-label="{l.name || 'The new level'} counts" onchange={(e) => weigh(g, l, e.currentTarget)} />
 										{#if shown(g).length > 1 || !l.name}<span class="se-more"><MenuButton class="quiet glyph" label="More for {l.name || 'the new level'}" menuLabel={l.name || 'The new level'} items={[{ label: 'Remove', onselect: () => void keepRowFocus(() => removeLevel(g, l)) }]} /></span>{/if}

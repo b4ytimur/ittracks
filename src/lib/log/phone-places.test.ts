@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRawSnippet, type Component, type ComponentProps } from 'svelte';
 import { render } from 'svelte/server';
+import Place from './Place.svelte';
 import PlaceRow from './PlaceRow.svelte';
 import SetEntry from './SetEntry.svelte';
 import SetMarks from './SetMarks.svelte';
@@ -67,5 +68,16 @@ describe("a place's sheet", () => {
 		expect(b).not.toContain('Set 2 of 2');
 		expect(b).toMatch(/class="lg-act primary"/);
 		expect(b).toContain('Done set 2');
+	});
+});
+
+describe('a place with no rows', () => {
+	it('opens in a finished log, where it only offers to add one', () => {
+		const b = draw(Place, {
+			name: 'Pull-up', words: { one: 'set', many: 'sets' }, fields, sets: [], base: [], previous: [], head: '0 sets', recap: '', open: -1, folded: false, stage: 'correct', toFinish: true, logged: null, menu: [],
+			targetOf: () => undefined, onopen: noop, onunfold: noop, ondone: noop, ontick: noop, onvalue: noop, onadd: noop, onremove: noop, onfinish: noop
+		} as ComponentProps<typeof Place>);
+		expect(b).toContain('Add set');
+		expect(b).not.toMatch(/lg-open|Remove set/);
 	});
 });

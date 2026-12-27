@@ -48,9 +48,9 @@ const html = (build: unknown[], own: Record<string, unknown> = {}, { today = {},
 		props: {
 			data: {
 				today: '2026-11-27', now: '2026-11-27', past: false, window: 'ok', pastDays: 30,
-				build, later: [], tracking: [], resting: [], paused: [], breaking: [], week: [], headlines: {}, canBackfill: false, unlogged: [], finished: null, prep: [], askDay: false, packs: [],
+				build, later: [], tracking: [], resting: [], paused: [], breaking: [], week: [], headlines: {}, canBackfill: false, unlogged: [], finished: null, dayStart: '00:00', prep: [], askDay: false, packs: [],
 				habitCount: build.length, hints: [], flash: null, ranges: [], areas: [{ id: 'a1', name: 'Learning', icon: '', color: '#123456' }], dayNote: null,
-				views: { ...settings, today: { ...settings.today, phone: { ...settings.today.phone, ...own } }, defaults: { today: viewState.parse(today) } },
+				views: { ...settings, today: { ...settings.today, ...own }, defaults: { today: viewState.parse(today) } },
 				...more
 			},
 			form: null
@@ -63,42 +63,81 @@ const rowsOf = (b: string, name: string) => {
 	return list.split('<li').slice(1).map((r) => r.replace(/^[^>]*>/, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
 };
 
+/** The rows of the day, whatever list each stands in, as text: by time, each time has a list of its own. */
+const dayRows = (b: string) => {
+	const day = b.split('class="today-day')[1]?.split('class="today-side')[0] ?? '';
+	return [...day.matchAll(/<ul [^>]*class="elist[\s\S]*?<\/ul>/g)].flatMap((m) => m[0].split('<li').slice(1)).map((x) => x.replace(/^[^>]*>/, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+};
+/** Due before the rest, so it is the one Up next. */
+const first = item('h0', 'Stand up', { cue: { time: '06:00', place: null, after: null, range: null } });
+
 describe('Today on a phone', () => {
 	it('says a name, one line and a circle a row, and leaves the rest to the sheet its name opens', () => {
-		const b = html([read]);
-		expect(rowsOf(b, 'Today')).toEqual(['Read 07:30']);
+		const b = html([first, read]);
+		expect(dayRows(b)).toEqual(['Stand up Up next 06:00', 'Read 07:30']);
 		expect(b).toMatch(/<button type="button" class="name[^"]*" aria-haspopup="dialog"[^>]*>Read<\/button>/);
 		expect(b).toContain('aria-label="Done: Read"');
 		expect(b).not.toContain('More for Read');
 		expect(b).not.toContain('More about Read');
 	});
-	it('is one list whatever the view groups by, until the phone is asked for Areas', () => {
-		expect(rowsOf(html([read, item('h3', 'Stretch')], {}, { today: { group: 'area' } }), 'Today')).toHaveLength(2);
-		const b = html([read, item('h3', 'Stretch')], { group: 'area' });
-		expect(rowsOf(b, 'Learning')).toEqual(['Read 07:30']);
+	it('by time, parts what is past from what is ahead with the Now line; no other order has one', () => {
+		const later = item('h9', 'Lock the door', { cue: { time: '23:59', place: null, after: null, range: null } });
+		const early = item('h8', 'Stand up', { cue: { time: '00:00', place: null, after: null, range: null } });
+		const b = html([early, later], {}, { today: { sort: 'cue' } });
+		const now = b.indexOf('class="now-line');
+		expect(now).toBeGreaterThan(b.indexOf('>Stand up<'));
+		expect(b.indexOf('>Lock the door<')).toBeGreaterThan(now);
+		expect(html([early, later], {}, { today: { sort: 'name' } })).not.toContain('class="now-line');
+	});
+	it("groups as its view does, or as the phone's own word says", () => {
+		const two = [first, read, item('h3', 'Stretch')];
+		expect(rowsOf(html(two, {}, { today: { group: 'area' } }), 'Learning')).toEqual(['Read 07:30']);
+		expect(dayRows(html(two, {}, { today: { group: 'area', phone: { group: 'none' } } }))).toHaveLength(3);
+		expect(rowsOf(html(two, {}, { today: { phone: { group: 'area' } }, phone: false }), 'Today by time')).toEqual([]);
+	});
+	it('says as much on a row as the view asks', () => {
+		const h = item('h1', 'Read', { cue: { time: '07:30', place: 'The kitchen table', after: 'I pour my coffee', range: null }, reframe: 'I get to read', areaId: 'a1', levels: { minimum: 'One page', target: null, stretch: null }, identities: ['I am a reader'] });
+		const row = (rows: string) => dayRows(html([first, h], {}, { today: { rows } }))[1];
+		expect(row('names')).toBe('Read');
+		expect(row('short')).toBe('Read 07:30');
+		expect(row('open')).toBe('Read Learning · after I pour my coffee · 07:30 · The kitchen table Minimum: One page');
+		expect(row('full')).toMatch(/Minimum: One page I get to read I am a reader$/);
+		// Up next is open, as on a wider screen.
+		expect(dayRows(html([h]))[0]).toMatch(/^Read Up next .*Minimum: One page$/);
+	});
+	it("has the view's whole sentence in its ⋯, every word to press", () => {
+		const b = html([read]);
+		const s = b.split('class="view-sentence')[1];
+		const said = [...s.matchAll(/<button[^>]*aria-label="([^"]*)"/g)].map((m) => m[1]).filter((l) => l !== 'Close');
+		expect(said.slice(0, 6)).toEqual(['Default: the views of Today', 'What it shows: everything', 'How it is arranged: by time', 'How rows look: short rows', 'The number on a row: without a number', 'Where done habits go: folded']);
 	});
 	it('says when its view leaves habits out, as the view is behind the ⋯', () => {
 		expect(html([read])).not.toContain('today-shows');
 		expect(html([read], {}, { today: { direction: 'break' } })).toMatch(/<span class="today-shows[^"]*">Shows only breaking<\/span>/);
 		expect(html([read], {}, { today: { direction: 'break' }, phone: false })).not.toContain('today-shows');
 	});
-	it('says streaks only once asked', () => {
-		expect(rowsOf(html([read]), 'Today')[0]).not.toContain('streak');
-		expect(rowsOf(html([read], { num: true }), 'Today')).toEqual(['Read 07:30 · streak 19']);
+	it('says streaks only once asked, and a number of its own for one habit', () => {
+		expect(dayRows(html([read]))[0]).not.toContain('streak');
+		expect(dayRows(html([first, read], {}, { today: { phone: { num: 'streak' } } }))[1]).toBe('Read 07:30 · streak 19');
+		expect(dayRows(html([first, read, item('h3', 'Stretch')], { headlineFor: { h1: 'streak' } })).slice(1)).toEqual(['Read 07:30 · streak 19', 'Stretch']);
+	});
+	it('has its grips only while it is arranged, which the ⋯ starts', () => {
+		const b = html([read, item('h3', 'Stretch')], {}, { today: { sort: 'manual' } });
+		expect(b).not.toContain('class="drag-handle');
+		expect(b).toMatch(/<span class="menu-label">Arrange<\/span>/);
 	});
 	it('folds what is done and what is not for today into lines with their counts', () => {
-		const b = html([read, done], {}, { resting: [{ ...item('h4', 'Deep work'), nextDue: '2026-11-30' }] });
-		expect(rowsOf(b, 'Today')).toEqual(['Read 07:30']);
+		const b = html([first, read, done], {}, { resting: [{ ...item('h4', 'Deep work'), nextDue: '2026-11-30' }] });
+		expect(dayRows(b)).toEqual(['Stand up Up next 06:00', 'Read 07:30']);
 		const lines = [...b.matchAll(/<span class="fold-name">([^<]+)<\/span><span class="meta num">(\d+)<\/span>/g)].map((m) => `${m[1]} ${m[2]}`);
 		expect(lines).toEqual(['Not due today 1', 'Done 1']);
 		expect(b).not.toContain('>Walk<');
-		expect(b).toContain('1 of 2 done');
+		expect(b).toContain('1 of 3 done');
 	});
 	it('has its view, another day and the timer behind ⋯, and what can be added behind +', () => {
 		const b = html([read]);
 		const sheets = [...b.matchAll(/<h2 class="sheet-title"[^>]*>([^<]+)<\/h2>/g)].map((m) => m[1]);
 		expect(sheets).toContain('Add');
-		expect(b).toMatch(/Group habits.*By Area.*Streak on each row|Group habits.*By Area.*Streaks on each row/s);
 		expect(b).toContain('Another day');
 		expect(b.indexOf('view-sentence')).toBeGreaterThan(b.indexOf('<dialog'));
 	});

@@ -4,7 +4,7 @@ A narrow screen (under 640 px) shows the same app with fewer things at once. Eve
 
 ## Today
 
-One list with everything that is due, each habit a row: its name, one line (what the day asks and when), and a circle at its end.
+Everything that is due, each habit a row: its name, one line (what the day asks and when), and a circle at its end. By time, a line says what time it is **Now**, with what is past in a card above it and what is ahead in one below; the habit that is **Up next** says so and shows its lines.
 
 | Circle | A tap |
 | --- | --- |
@@ -19,8 +19,10 @@ A tap anywhere else on the row opens its **sheet**: when and where, its streak, 
 What isn't for now is folded into one line each under the list, with its count: **To-dos**, **Breaking and limiting**, **Tracking**, **Prepare for tomorrow**, **Not due today**, **Paused**, **Started later** and **Done**. Press a line to open it; it stays as you leave it. A habit you finish keeps its place for a moment, then goes under **Done**.
 
 - **+** adds: a to-do, a habit, a Task, a log of a past day, or a note for today.
-- **⋯** changes how Today looks: **Group habits** in one list or **By Area**, and whether each row says its streak (or the number the view shows). Both are the phone's own, so a wider screen keeps what it has. Under them is the [view's sentence](views-and-edit-mode.md#filters-and-saved-views), here only what it shows and in which order; then **Another day**, which shows the days block, **[Look ahead](logging.md#look-ahead)**, the days to come, and the focus timer.
-- What a row says under it, a number of its own for one habit and the ⠿ grips are on a wider screen; what you set there holds here too, as does **My order**, which the Habits page sorts. When the view leaves habits out, a line under the date says what it shows.
+- **⋯** opens with the [view's sentence](views-and-edit-mode.md#filters-and-saved-views), with every word a wider screen has: the view, what it shows, how it is arranged, how rows look, the number on a row and where done habits go. Under it are **Another day**, which shows the days block, **[Look ahead](logging.md#look-ahead)**, the days to come, the focus timer, and **Arrange**, which brings the ⠿ grips to put habits in your order.
+- **What a view shows** is the same on every screen. **How it looks** can differ: a word you pick on a phone is that view's own on a phone, and a wider screen keeps its own. Until you pick one, a view looks as it does there, but for two words that start quieter: rows say no number where they would say the streak, and what is done is folded.
+- **Open rows** and **every line** show a habit's lines under its name, as on a wider screen. **What this row says**, in a row's sheet, ticks each line on or off, and gives that one habit a number of its own.
+- When the view leaves habits out, a line under the date says what it shows.
 
 ## The log
 
@@ -51,15 +53,15 @@ It opens with how the habit goes: its streak and the share of days kept in large
 
 It opens with the box **What do you want to track?**: write the habit as you would say it ([First steps](README.md#first-steps) lists what it reads). What it understood stands under it, a line each: **Name**, **What kind**, **How much**, **How often**, **When**, and **Area** once you have Areas. Tap a line to change it, then **Start tracking**. The habit is on Today, with **Undo** and **Open it**; everything else about it is on its page. The box on Today and in the Gallery works the same way.
 
-While the box is empty, the [other ways to start](habits.md#create-a-habit) stand under it: **A ready-made habit**, **A copy of one of mine**, **A group or routine** and **By hand**. A habit that goes inside a group or a routine has no box, only the ways that can put it there. Journals are among the ready-made habits.
+While the box is empty, the [other ways to start](habits.md#create-a-habit) stand under it: **A ready-made habit**, **A copy of one of mine**, **A group or routine**, **By hand** and **A daily journal**. A habit that goes inside a group or a routine has no box, only the ways that can put it there.
 
 **By hand** asks what it is called and what kind it is: **Something to do**, **Something to stop** or **Something to keep track of**. **Start tracking** starts it, every day from today, and opens its page, where its days, its Tasks and everything else are a tap away. **Undo** takes it back. A copy, a group, a routine and a habit inside one have their kind already, so they only ask their name.
 
 ## Habits and the Library
 
-One card for each Area, each habit or Task a row with its name and one line; a tap opens it. The Library keeps its search box. Everything else is in the **⋯**:
+One card for each Area, each habit or Task a row with its name and one line; a tap opens it. A Task says which habits use it and its tags, and **Unused** when none does. The line under the title counts what the page lists. The Library keeps its search box. Everything else is in the **⋯**:
 
-- What the page shows, as the [view's sentence](views-and-edit-mode.md#filters-and-saved-views): press a word to change it. While it leaves something out, a line under the title says so.
+- What the page shows, as the [view's sentence](views-and-edit-mode.md#filters-and-saved-views): press a word to change it. **What it shows** has what a wider screen keeps in the column beside the list too: on Habits the Areas and identities, in the Library the Areas, Collections and tags, each with how many Tasks it holds. While it leaves something out, the line under the title says so.
 - **Select** ticks several at once ([Bulk editing](bulk-editing.md)).
 - **Arrange** brings the ⠿ grips and each row's own **⋯**: drag a habit or an Area to move it, and rename, archive or delete from the ⋯. On Habits it puts the list in **my order** first, with **Undo**. **Done** puts the list back to names and lines.
 - **Areas**, **Identities**, the **Gallery** and what else the page offers on a wider screen.
@@ -152,3 +154,7 @@ Every sheet is laid out the same way:
 - **What you can do with a thing** is in frames too, one for what belongs together: the other ways to log a habit, then putting it off, then its page.
 - **What takes something away** is the last frame, and its button says what it takes: **Remove “Cost”**.
 - A change that waits for **Save** says so in a frame of its own, **Not saved yet**, with what it was before.
+
+## Hints
+
+A line on a page says one thing about it that is easy to miss, such as what a row's circle does. It goes when you have done what it says, or with **Got it**. One shows at a time, and **Settings → Hints** brings them back or turns them off.

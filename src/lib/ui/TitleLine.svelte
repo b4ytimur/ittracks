@@ -119,7 +119,8 @@
 	const fromMenu = $derived(phone.current && !!second);
 	const moreAll = $derived.by((): (Way | '-')[] => {
 		const ways = actions ? [] : privateWays(privacy);
-		const own: (Way | '-')[] = fromMenu ? [...all.map((s) => ({ label: s.label, onselect: () => go('press', s) })), ...more] : more;
+		// A page with actions of its own has its states' way in there too (Today's Arrange).
+		const own: (Way | '-')[] = fromMenu && !actions ? [...all.map((s) => ({ label: s.label, onselect: () => go('press', s) })), ...more] : more;
 		return ways.length && own.length ? [...own, '-', ...ways] : [...own, ...ways];
 	});
 	let hider = $state<HTMLButtonElement>();
@@ -153,7 +154,7 @@
 		void tick().then(() => {
 			const at = document.activeElement;
 			const to = refocus(on, fromHint || fromMenu, at !== had && (!at || at === document.body));
-			if (to) ({ done, wayIn: fromMenu ? bar?.querySelector<HTMLElement>('.title-actions > [aria-haspopup]') : wayIn, toggle })[to]?.focus();
+			if (to) ({ done, wayIn: fromMenu ? [...(bar?.querySelectorAll<HTMLElement>('.title-actions > [aria-haspopup]') ?? [])].at(-1) : wayIn, toggle })[to]?.focus();
 		});
 	};
 	$effect(() => {
@@ -194,7 +195,7 @@
 		<div class="title-actions" data-done><button type="button" class="primary" aria-describedby="{uid}-state" bind:this={done} onclick={() => go('press')}>Done</button></div>
 	{:else if actions || add || moreAll.length || shownNow || (view && phone.current)}
 		<div class="title-actions" inert={on}>
-			{@render actions?.()}
+			{#if actions}{@render actions()}{/if}
 			{#if add && phone.current}
 				{#if add.href}<a class="icon-button" data-add href={add.href} aria-label={add.label}>{@render mark('M12 5v14M5 12h14')}</a>
 				{:else}<button type="button" class="icon-button" data-add aria-label={add.label} onclick={add.onclick}>{@render mark('M12 5v14M5 12h14')}</button>{/if}

@@ -113,11 +113,12 @@
 	/** Arrange, from a phone's ⋯: the grips move my order, so a list in another one goes back to it, with Undo in the band. */
 	function arrange(on: boolean) {
 		arranging = on;
+		if (on) retireHint('phone-arrange');
 		if (on && !habitsInMyOrder(view)) setView({ ...view, sort: 'manual' }, 'is now in my order', 'My order');
 	}
-	const select = $derived({ label: 'Select', pressed: selecting, onchange: (on: boolean) => ((selecting = on), on && retireHint('views-select')), hint: 'Tick habits to change them together.' });
+	const select = $derived({ label: 'Select', pressed: selecting, onchange: (on: boolean) => ((selecting = on), on && retireHint(phone.current ? 'phone-arrange' : 'views-select')), hint: 'Tick habits to change them together.' });
 	const states = $derived(phone.current ? [select, { label: 'Arrange', pressed: arranging, onchange: arrange, hint: 'Drag ⠿ to move a habit; ⋯ renames or archives it.' }] : select);
-	/** A phone says what the list leaves out, as its sentence is in the ⋯. */
+	/** A phone says what the list leaves out beside its count, as its sentence is in the ⋯. */
 	const narrowed = $derived(view.areas.length > 0 || !!view.identity || view.direction !== 'all' || view.archived);
 	const identityNames = $derived([...new Set(habits.flatMap((h) => h.identities))].sort());
 	const identitiesOn = $derived(!views.hidden.includes('identities'));
@@ -303,7 +304,7 @@
 
 <TitleLine
 	title="Habits"
-	hint={phone.current ? (narrowed ? `Shows ${words[0].shown}` : undefined) : `${shown.length} ${shown.length === 1 ? 'habit' : 'habits'}`}
+	hint={`${shown.length} ${shown.length === 1 ? 'habit' : 'habits'}${phone.current && narrowed ? ` · ${words[0].shown}` : ''}`}
 	add={{ label: 'New habit', href: '/habits/new' }}
 	more={[...(phone.current ? [{ label: 'Areas', href: '/settings?g=track#areas' }] : []), ...(identitiesOn ? [{ label: 'Identities', href: '/identities' }] : []), { label: 'Gallery', href: '/gallery' }, { label: 'Add a template file', href: '/habits/import' }]}
 	view={habits.length ? sentenceOf : undefined}
@@ -323,6 +324,7 @@
 	/>
 {/snippet}
 
+{#if phone.current && habits.length}<Hint id={['phone-view', ...(shown.length >= 3 ? ['phone-arrange' as const] : []), ...(views.saved.some((s) => s.page === 'habits') ? [] : ['phone-keep' as const])]} when={!selecting && !arranging} />{/if}
 <!-- A phone has it in the ⋯, and what the side column holds in the ⋯ and the sentence's own words. -->
 {#if habits.length && !phone.current}
 	{@render sentenceOf()}

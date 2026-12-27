@@ -199,7 +199,7 @@ describe('Building a habit by hand', () => {
 		it('starts with the box, and the other ways are a row each', () => {
 			const b = start({ habits: [{ id: 'a', name: 'Read', direction: 'build', kind: 'build' }] });
 			expect(b.indexOf('What do you want to track?')).toBeLessThan(b.indexOf('Other ways to start'));
-			expect(ways(b)).toEqual(['A ready-made habit', 'A copy of one of mine', 'A group or routine', 'By hand']);
+			expect(ways(b)).toEqual(['A ready-made habit', 'A copy of one of mine', 'A group or routine', 'By hand', 'A daily journal']);
 			for (const href of ['/gallery', '?mode=full']) expect(b).toContain(`href="${href}"`);
 			expect(b).not.toMatch(/start-ways|mode=guided/);
 			// Nothing to copy: no way to copy.

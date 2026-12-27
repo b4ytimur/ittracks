@@ -61,7 +61,7 @@
 	>
 		{#snippet row(o, ctx)}
 			<div class="option">
-				{@render ctx.grip?.()}
+				{#if ctx.grip}{@render ctx.grip()}{/if}
 				<input class="option-name" bind:value={o.name} maxlength="40" required aria-label="{label} {options.indexOf(o) + 1}" placeholder={placeholderAt?.(options.indexOf(o)) ?? placeholder} onkeydown={(e) => next(e, o)} />
 				{@render after?.(o)}
 				<button type="button" class="quiet" aria-label="{used(o.id) ? 'Archive' : 'Remove'} {o.name || label}" onclick={() => (options = options.filter((x) => x.id !== o.id))}>{used(o.id) ? 'Archive' : 'Remove'}</button>

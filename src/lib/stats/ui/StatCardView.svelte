@@ -9,6 +9,7 @@
 	import { chartsOf, lowerFirst, pointOf, type Offer, type SlotKey } from '../sentence';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
+	import { retireHint } from '#lib/hints-client.svelte.ts';
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import SheetPart from '#lib/ui/SheetPart.svelte';
 	import WayGroups from '#lib/ui/WayGroups.svelte';
@@ -143,7 +144,7 @@
 	<header>
 		{#if grip}<span class="slot">{@render grip()}</span>{/if}
 		<div class="titles">
-			<h3 class="card-title" bind:this={head}>{#if onrename && naming}<InlineText value={title} bind:open={() => renaming, named} label="Name of this card" maxlength={60} onsave={onrename} />{:else if opens}<button type="button" class="opens" aria-haspopup="dialog" onclick={() => sheet?.show()}>{title}</button>{:else}{title}{/if}</h3>
+			<h3 class="card-title" bind:this={head}>{#if onrename && naming}<InlineText value={title} bind:open={() => renaming, named} label="Name of this card" maxlength={60} onsave={onrename} />{:else if opens}<button type="button" class="opens" aria-haspopup="dialog" onclick={() => (retireHint('phone-card'), sheet?.show())}>{title}</button>{:else}{title}{/if}</h3>
 			{#if quiet}{#if ownRange}<div class="muted meta">{ownRange}</div>{/if}
 			{:else if offer && onpick}<Sentence {card} {offer} named={!!card.title} rangeWords={lowerFirst(rangeLabel(boardRange))} {onpick} />
 			{:else}<div class="muted meta">{r?.chart === 'streak' ? 'Now and best' : rangeLabel(rangeKey)}</div>{/if}

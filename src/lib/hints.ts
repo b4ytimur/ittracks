@@ -7,6 +7,7 @@
 import { fill, pick } from './examples';
 import { HABIT_HINTS, HABIT_TOURS } from './hints/habit';
 import { LOG_HINTS, LOG_TOURS } from './hints/log';
+import { PHONE_HINTS } from './hints/phone';
 import { SETTINGS_HINTS, SETTINGS_TOURS } from './hints/settings';
 import { START_HINTS, START_TOURS } from './hints/start';
 import { STATS_HINTS, STATS_TOURS } from './hints/stats';
@@ -24,7 +25,7 @@ const TODAY_HINTS = {
 	days: ['Press a day to go to it.', 'Press a day tile to see how it went.', 'Open a past day by pressing its tile.']
 } as const satisfies HintPool;
 
-export const HINTS = { ...TODAY_HINTS, ...HABIT_HINTS, ...TASK_HINTS, ...LOG_HINTS, ...VIEWS_HINTS, ...SETTINGS_HINTS, ...STATS_HINTS, ...START_HINTS } as const satisfies HintPool;
+export const HINTS = { ...TODAY_HINTS, ...HABIT_HINTS, ...TASK_HINTS, ...LOG_HINTS, ...VIEWS_HINTS, ...SETTINGS_HINTS, ...STATS_HINTS, ...START_HINTS, ...PHONE_HINTS } as const satisfies HintPool;
 export type HintId = keyof typeof HINTS;
 
 export const TOURS = { ...HABIT_TOURS, ...TASK_TOURS, ...LOG_TOURS, ...VIEWS_TOURS, ...SETTINGS_TOURS, ...STATS_TOURS, ...START_TOURS } as const satisfies TourPool;

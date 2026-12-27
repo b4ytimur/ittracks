@@ -179,9 +179,12 @@
 			{:else if ledgerWords}
 				<div class="lg-ledger lg-ledger-plain"><span class="label">{ledgerWords}</span></div>
 			{/if}
-			<div class="lg-slot">
-				<SetEntry {name} {fields} {sets} {base} {previous} {words} {open} {stage} {toFinish} {logged} {targetOf} {carried} {onopen} {ondone} {onvalue} {onfinish} {text} {body} />
-			</div>
+			<!-- A finished log can hold a Task with no rows: opened, it only offers to add one. -->
+			{#if sets[open]}
+				<div class="lg-slot">
+					<SetEntry {name} {fields} {sets} {base} {previous} {words} {open} {stage} {toFinish} {logged} {targetOf} {carried} {onopen} {ondone} {onvalue} {onfinish} {text} {body} />
+				</div>
+			{/if}
 			{#if below.length}
 				<ul class="elist lg-below" aria-label="{cap(words.many)} of {name}, still to come">
 					{#each all ? below : below.slice(0, SHOWN) as k (k)}{@render row(k)}{/each}

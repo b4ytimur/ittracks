@@ -12,7 +12,7 @@ export interface ViewCtx {
 /** Pages whose filter or grouping, saved anywhere, uses Identities. */
 const usesIdentities = (v: ViewSettings) =>
 	[...Object.values(v.defaults), ...Object.values(v.last), ...v.saved.map((s) => s.state)].some(
-		(s) => !!s && (s.identity !== null || s.group === 'identity')
+		(s) => !!s && (s.identity !== null || s.group === 'identity' || s.phone?.group === 'identity')
 	);
 
 export const viewRules = defineRules<ViewSettings, ViewCtx>({
@@ -59,8 +59,6 @@ export const viewRules = defineRules<ViewSettings, ViewCtx>({
 	'today.folded': independent,
 	'today.days.show': independent,
 	'today.days.habit': independent,
-	'today.phone.group': independent,
-	'today.phone.num': independent,
 	'habits.lines': independent,
 	'history.phone.earlier': independent,
 	'history.phone.year': independent,

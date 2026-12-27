@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { hintCount, hintNow, hintText, HINTS, HINTS_OFF, TOURS, tourText, type HintId, type TourId } from './hints';
 import type { TourPool } from './hints/types';
 import { EXAMPLES } from './examples';
+import { PHONE_HINTS } from './hints/phone';
 import { STARTER_KINDS } from './units';
 
 it('shows a hint until it is retired, then never again', () => {
@@ -54,6 +55,11 @@ it('keeps tours short: three to five steps, each said in two ways or more, one l
 it('never gives a hint and a tour the same id', () => {
 	const hints = Object.keys(HINTS);
 	for (const id of Object.keys(TOURS)) expect(hints).not.toContain(id);
+});
+
+it('on a phone, names the ⋯ for the view and nothing a phone leaves out', () => {
+	for (const l of PHONE_HINTS['phone-view']) expect(l).toMatch(/⋯/);
+	for (const l of Object.values(PHONE_HINTS).flat()) expect(l, l).not.toMatch(/⠿|title line|line above|beside a Task|dashed/);
 });
 
 it('names only what stands on the screen wherever the hint or tour shows', () => {

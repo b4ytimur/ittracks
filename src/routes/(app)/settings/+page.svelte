@@ -325,7 +325,7 @@
 			><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l5 5" /></svg></button
 		>
 	{/snippet}
-	<TitleLine title={phone.current ? 'More' : 'Settings'} actions={phone.current ? findMark : undefined} more={phone.current ? privateWays(privacyOf?.()) : []} hint={phone.current ? undefined : `${data.client.auth === 'local' ? '' : `Signed in as ${data.username}. `}${Object.keys(FEATURES).length - views.hidden.length} of ${Object.keys(FEATURES).length} features in use.`} />
+	<TitleLine title={phone.current ? 'More' : 'Settings'} actions={phone.current ? findMark : undefined} more={phone.current ? privateWays(privacyOf?.()) : []} hint={`${data.client.auth === 'local' ? '' : `Signed in as ${data.username}. `}${Object.keys(FEATURES).length - views.hidden.length} of ${Object.keys(FEATURES).length} features in use.`} />
 	{#if finding || !phone.current}<div class="search se-find page-wide" role="search">
 		<label class="vh" for="se-q">Find a setting</label>
 		<input id="se-q" type="search" placeholder="Find a setting" bind:value={q} autocomplete="off" />

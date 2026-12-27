@@ -74,7 +74,7 @@ describe('the Gallery on a phone', () => {
 		expect(b).toMatch(/<span class="fold-name">Get stronger<\/span><span class="meta num">\d+</);
 		expect(b).toContain('Not here? Say it in a line');
 		expect(b).toContain('type="search"');
-		expect(b).not.toMatch(/<select|id="gallery-say"|data-hint/);
+		expect(b).not.toMatch(/<select|id="gallery-say"/);
 	});
 	it('on a pack lists its habits, each with a + that adds it and a name that opens it', () => {
 		const b = seen(draw(Gallery, run(galleryLoad, '/gallery?pack=gym')));
