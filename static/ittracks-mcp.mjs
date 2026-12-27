@@ -18,13 +18,13 @@
 // The tools come from the server (GET /api/v1/actions), so this file never needs to change
 // when the server adds or changes an action, and a key only ever sees what it may do.
 // It speaks MCP over stdio: one JSON-RPC message per line. Licensed AGPL-3.0, like ittracks.
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-const VERSION = '1.6.1';
+const VERSION = '1.7.0';
 /** A server's address. Unset or empty: the ittracks app on this computer. */
 const URL_SET = (process.env.ITTRACKS_URL || '').replace(/\/+$/, '');
 const HOME = process.env.ITTRACKS_HOME || join(homedir(), '.ittracks');
@@ -119,19 +119,29 @@ async function discover() {
 	return url;
 }
 
-async function api(path, body) {
+/** How long to wait before a request that got no answer is sent again, and again. */
+const AGAIN_AFTER = [500, 2000];
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * One request, sent again when no answer comes. One that changes something has an `id`, so the server counts it once
+ * however often it arrives; an older server doesn't, and then (`again` false) it only goes again when it can't have arrived.
+ */
+async function api(path, body, { id, again = true } = {}) {
 	if (!KEY) throw new Error('No key. Make one in ittracks under Settings → Other apps → AI assistants, and set ITTRACKS_KEY to it (in Claude Desktop: the extension settings).');
-	try {
-		return await call(await base(), path, body);
-	} catch (e) {
-		// The app may have restarted on another port: read its file and check its proof again, once.
-		if (URL_SET || !e.unreachable) throw e;
-		found = null;
-		return call(await base(), path, body);
+	for (let i = 0; ; i++) {
+		try {
+			return await call(await base(), path, body, id);
+		} catch (e) {
+			if (!e.unreachable || i === AGAIN_AFTER.length || !(again || e.neverSent)) throw e;
+			// The app may have restarted on another port: read its file and check its proof again.
+			found = null;
+			await wait(AGAIN_AFTER[i]);
+		}
 	}
 }
 
-async function call(base, path, body) {
+async function call(base, path, body, id) {
 	let res;
 	try {
 		res = await fetch(base + path, {
@@ -140,18 +150,21 @@ async function call(base, path, body) {
 				authorization: `Bearer ${KEY}`,
 				accept: 'application/json',
 				'x-ittracks-client': 'mcp',
-				...(body === undefined ? {} : { 'content-type': 'application/json' })
+				...(body === undefined ? {} : { 'content-type': 'application/json' }),
+				...(id ? { 'idempotency-key': id } : {})
 			},
 			body: body === undefined ? undefined : JSON.stringify(body)
 		});
 	} catch (e) {
 		const hint = URL_SET ? 'Is the server running, and is ITTRACKS_URL right?' : 'Is the ittracks app running?';
-		throw Object.assign(new Error(`Can't reach ittracks at ${base} (${e.cause?.code ?? e.message}). ${hint}`), { unreachable: true });
+		throw Object.assign(new Error(`Can't reach ittracks at ${base} (${e.cause?.code ?? e.message}). ${hint}`), { unreachable: true, neverSent: e.cause?.code === 'ECONNREFUSED' });
 	}
 	let data;
 	try {
 		data = await res.json();
-	} catch {
+	} catch (e) {
+		// Cut off half way, or a proxy in front that couldn't reach it: whether it was done isn't known.
+		if (e.name !== 'SyntaxError' || [502, 503, 504].includes(res.status)) throw Object.assign(new Error(`The connection to ittracks at ${base} broke off before it answered.`), { unreachable: true });
 		throw new Error(`ittracks at ${base} answered ${res.status} without JSON. Is ITTRACKS_URL the address of your ittracks server?`);
 	}
 	if (!data.ok) throw new Error(data.error?.message || `ittracks answered ${res.status}.`);
@@ -164,6 +177,42 @@ async function actions() {
 		catalogAt = Date.now();
 	}
 	return catalog.actions;
+}
+
+/**
+ * A change whose answer the assistant never got: no answer came, or it stopped waiting. When it asks for the very same
+ * thing again soon, that is the same request, so it goes out under the same id. Two that were both answered are two.
+ */
+const untold = new Map();
+const UNTOLD_MS = 10 * 60_000;
+/** The changes asked for last, by the id of the message, for one that is called off. */
+const asked = new Map();
+
+function idFor(words) {
+	const u = untold.get(words);
+	untold.delete(words);
+	return u && Date.now() - u.at < UNTOLD_MS ? u.id : randomUUID();
+}
+
+async function change(name, args, messageId) {
+	const words = JSON.stringify([name, args]);
+	const c = { words, id: idFor(words) };
+	asked.set(messageId, c);
+	if (asked.size > 50) asked.delete(asked.keys().next().value);
+	try {
+		return await api(`/api/v1/actions/${encodeURIComponent(name)}`, args, { id: c.id, again: !!catalog.safeRetries });
+	} catch (e) {
+		if (!e.unreachable || e.neverSent) throw e;
+		if (!catalog.safeRetries) throw new Error(`${e.message} It may have been saved: look before you try again.`);
+		untold.set(words, { id: c.id, at: Date.now() });
+		throw new Error(`${e.message} It may have been saved. Call ${name} again with the same arguments: it counts once.`);
+	}
+}
+
+/** The assistant stopped waiting for this one. It may still be done. */
+function calledOff(messageId) {
+	const c = asked.get(messageId);
+	if (c) untold.set(c.words, { id: c.id, at: Date.now() });
 }
 
 function schemaOf(input) {
@@ -210,12 +259,16 @@ async function handle(msg) {
 			const known = (await actions()).find((a) => a.name === name);
 			if (!known) return { content: [{ type: 'text', text: `Unknown tool ${name}. The key may not allow it.` }], isError: true };
 			try {
-				const result = await api(`/api/v1/actions/${encodeURIComponent(name)}`, params.arguments ?? {});
+				const args = params.arguments ?? {};
+				const result = known.kind === 'read' ? await api(`/api/v1/actions/${encodeURIComponent(name)}`, args) : await change(name, args, id);
 				return { content: [{ type: 'text', text: textOf(result) }] };
 			} catch (e) {
 				return { content: [{ type: 'text', text: e.message }], isError: true };
 			}
 		}
+		case 'notifications/cancelled':
+			calledOff(params.requestId);
+			return undefined;
 		case 'prompts/list':
 			return { prompts: Object.entries(PROMPTS).map(([name, p]) => ({ name, description: p.description, arguments: p.arguments })) };
 		case 'prompts/get': {

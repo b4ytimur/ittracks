@@ -14,7 +14,7 @@ import { buildDay, dayOf, findHabit, occurrenceFor } from '#lib/server/core/day.
 import { withDayCopies } from '#lib/server/core/day-copies.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { doneOcc } from '#lib/server/core/log.ts';
-import { logsSomething, once, quickLog, quickParams, type QuickOutcome } from '#lib/server/core/quick.ts';
+import { logsSomething, once, quickLog, quickOnce, quickParams } from '#lib/server/core/quick.ts';
 import { setFlash, type Flash } from '#lib/server/flash.ts';
 import { cameFromElsewhere } from '#lib/server/guard.ts';
 import type { PageServerLoad } from './$types';
@@ -64,11 +64,12 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies, re
 
 	if (viaKey || logsSomething(p)) {
 		if (asks) return ask();
-		let out: QuickOutcome;
+		let out: ReturnType<typeof quickOnce>;
 		try {
 			// Signed in, the day keeps a copy, so Undo puts back exactly what was there, values too.
 			const log = () => quickLog(actor, h!.id, p);
-			const run = () => (viaKey || h!.direction === 'break' ? log() : withDayCopies(actor, [{ habitId: h!.id, date: dayOf(actor, p.date).date }], `Logged ${h!.name}`, log).result);
+			const kept = () => (viaKey || h!.direction === 'break' ? log() : withDayCopies(actor, [{ habitId: h!.id, date: dayOf(actor, p.date).date }], `Logged ${h!.name}`, log).result);
+			const run = () => quickOnce(actor, h!.id, p, kept);
 			out = viaKey ? once(`${actor.tokenId}|${url.pathname}|${url.search}`, run) : run();
 		} catch (e) {
 			if (!(e instanceof ActionError)) throw e;
@@ -78,8 +79,8 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies, re
 		}
 		if (viaKey) return answer({ kind: 'did', text: out.message });
 		if (out.needsInput && out.occurrenceId) redirect(303, `/log/${out.occurrenceId}?quick`);
-		// Already done: say so instead of offering an Undo that would wipe that log.
-		if ((out.result as { already?: boolean }).already) return answer({ kind: 'already', text: out.message, occurrence: out.occurrenceId ?? undefined });
+		// Already done, or sent again under its id: say so instead of offering an Undo that would wipe that log.
+		if (out.repeated || (out.result as { already?: boolean }).already) return answer({ kind: 'already', text: out.message, occurrence: out.occurrenceId ?? undefined });
 		// A slip's Undo takes it out again.
 		const slipId = (out.result as { slipId?: string }).slipId;
 		if (slipId) return answer({ kind: 'did', text: out.message, slip: slipId });

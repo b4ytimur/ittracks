@@ -200,6 +200,87 @@ describe('ittracks MCP server', () => {
 		}
 	});
 
+	describe('a log whose answer got lost', () => {
+		/** A server that counts what arrives under each id, as the real one does, and loses the answers `drop` says. */
+		async function shaky(drop: (n: number) => 'cut' | 'bad gateway' | 'slow' | null, safeRetries = true) {
+			const arrived: string[] = [];
+			const counted = new Set<string>();
+			const s = await listen((req, res) => {
+				req.on('data', () => {});
+				req.on('end', () => {
+					res.setHeader('content-type', 'application/json');
+					if (req.url === '/api/v1/actions') return res.end(JSON.stringify({ ok: true, result: { ...catalog, safeRetries } }));
+					const id = String(req.headers['idempotency-key']);
+					arrived.push(id);
+					counted.add(id);
+					const how = drop(arrived.length);
+					if (how === 'cut') return res.socket!.destroy();
+					if (how === 'bad gateway') return void ((res.statusCode = 502), res.end('<html>Bad gateway</html>'));
+					const end = () => res.end(JSON.stringify({ ok: true, result: { value: counted.size } }));
+					if (how === 'slow') setTimeout(end, 300);
+					else end();
+				});
+			});
+			const mcp = start({ ITTRACKS_URL: s.url, ITTRACKS_KEY: 'itk_test' });
+			let n = 0;
+			const log = () => mcp.ask({ jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name: 'log_value', arguments: { habit: 'Tea', value: 1 } } });
+			return { arrived, counted, mcp, log, stop: () => (mcp.stop(), s.server.close()) };
+		}
+
+		it('goes again under the same id, and the next one like it has its own', async () => {
+			const t = await shaky((n) => (n === 1 ? 'cut' : n === 2 ? 'bad gateway' : null));
+			try {
+				const first = await t.log();
+				expect(first.result.content[0].text).toBe('{"value":1}');
+				expect([t.arrived.length, t.counted.size]).toEqual([3, 1]);
+				await t.log();
+				expect([t.arrived.length, t.counted.size]).toEqual([4, 2]);
+			} finally {
+				t.stop();
+			}
+		});
+
+		it('when no answer comes at all, the assistant is told that asking again counts once, and it does', async () => {
+			const t = await shaky((n) => (n <= 3 ? 'cut' : null));
+			try {
+				const lost = await t.log();
+				expect(lost.result.isError).toBe(true);
+				expect(lost.result.content[0].text).toContain('Call log_value again with the same arguments: it counts once.');
+				await t.log();
+				expect([t.arrived.length, t.counted.size]).toEqual([4, 1]);
+				await t.log();
+				expect(t.counted.size).toBe(2);
+			} finally {
+				t.stop();
+			}
+		});
+
+		it('one the assistant stopped waiting for counts once when it asks again', async () => {
+			const t = await shaky((n) => (n === 1 ? 'slow' : null));
+			try {
+				const first = t.log();
+				await new Promise((r) => setTimeout(r, 150));
+				t.mcp.tell({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } });
+				await first;
+				await t.log();
+				expect([t.arrived.length, t.counted.size]).toEqual([2, 1]);
+			} finally {
+				t.stop();
+			}
+		});
+
+		it('is not sent again to a server that would count it twice', async () => {
+			const t = await shaky(() => 'cut', false);
+			try {
+				const lost = await t.log();
+				expect(lost.result.content[0].text).toContain('It may have been saved: look before you try again.');
+				expect(t.arrived).toHaveLength(1);
+			} finally {
+				t.stop();
+			}
+		});
+	});
+
 	describe('the ittracks app on this computer', () => {
 		/** A folder like ~/.ittracks, with the app's discovery file pointing at `url`. */
 		const home = (url: string | null, proof = PROOF) => {
