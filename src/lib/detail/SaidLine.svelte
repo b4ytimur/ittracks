@@ -1,8 +1,9 @@
 <script lang="ts">
 	// One value of a record: a label over the sentence it means. It opens where it stands. A change
 	// that would rewrite past days waits here for its own Save; every other change saves by itself. A waiting line says
-	// "not saved" in its name too, and its Save or Cancel hands focus back to the line, not to the page, as the buttons go.
+	// "not saved" in its name too, and its Save or Cancel hands focus back to the line, not to the page, as the buttons go. On a phone a habit's lines are rows with a sheet each (SaidSheet).
 	import { tick, type Snippet } from 'svelte';
+	import HeldChange from './HeldChange.svelte';
 
 	let {
 		id,
@@ -71,20 +72,7 @@
 		<div class="su-body" role="group" aria-labelledby={held ? `${id}-l ${id}-p` : `${id}-l`} aria-describedby="{id}-w">
 			{@render children()}
 			{#if problem}<p class="error meta" role="alert">{problem}</p>{/if}
-			{#if held}
-				<div class="su-held">
-					{#if was}<p class="meta su-was">Was {was}</p>{/if}
-					{#if effectText}<p class="meta">{effectText}</p>{/if}
-					{@render question?.()}
-					<div class="l-cluster">
-						<button type="button" aria-disabled={saving} onclick={() => !saving && ((settling = true), onsave?.())}>{saving ? 'Saving…' : `Save ${label.toLowerCase()}`}</button>
-						<button type="button" onclick={() => ((settling = true), oncancel?.())}>Cancel</button>
-						{#if onremove}<button type="button" class="quiet su-end" aria-label={removeLabel ? undefined : `Remove ${label.toLowerCase()}`} onclick={onremove}>{removeLabel ?? 'Remove'}</button>{/if}
-					</div>
-				</div>
-			{:else if onremove}
-				<div class="l-cluster"><button type="button" class="quiet su-end" aria-label={removeLabel ? undefined : `Remove ${label.toLowerCase()}`} onclick={onremove}>{removeLabel ?? 'Remove'}</button></div>
-			{/if}
+			<HeldChange {label} {held} {was} effect={effectText} {saving} {onremove} {removeLabel} {question} onsave={() => ((settling = true), onsave?.())} oncancel={() => ((settling = true), oncancel?.())} />
 		</div>
 	{/if}
 </div>

@@ -1,5 +1,5 @@
 /* SaidLine: a value of a record as a line of words that opens where it stands (D3.30, SU.1). HeldChange: what a change would do,
-   its one question, Save and Cancel. Class prefix .su-; tokens only. From the setup prototype. */
+   its one question, Save and Cancel. On a phone: a row and a sheet (SaidSheet). Class prefix .su-; tokens only. From the setup prototype. */
 /* ---------- Page ---------- */
 .su-tabs > .subtabs-row { flex-wrap: wrap; } /* three tabs: at 200% text on 320 they take two rows, so none is out of view */
 
@@ -63,6 +63,35 @@ html.pinned .su-value.open[data-stick] > .su-said { top: var(--titlebar-height);
 	.su-text > :not(.su-lab) { grid-column: 2; }
 	.su-lines > .su-value > .su-body { margin-inline-start: calc(8.5rem + var(--space-group)); }
 }
+
+/* ---------- On a phone: a row that opens its controls in a sheet (SaidSheet) ---------- */
+/* 56 tall: 4 + 20 + 24 + 4 and the air; its words start where a folded line's name does, past the ›. */
+.su-open, button.su-open {
+	display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: start; inline-size: 100%; min-block-size: var(--target-act);
+	padding: var(--space-tight) var(--space-group) var(--space-tight) calc(var(--space-group) + var(--space-section) + var(--space-tight));
+	border: 0; border-radius: 0; background: none; color: var(--ink); font-weight: 400; text-align: start; cursor: pointer;
+}
+button.su-open::before { content: none; }
+.su-open:focus-visible { outline-offset: calc(-1 * var(--focus-width)); }
+.su-open > .su-words { inline-size: 100%; overflow-wrap: anywhere; line-height: 1.5rem; }
+.su-row > .error, .su-foot { padding: 0 var(--space-group) var(--space-inline) calc(var(--space-group) + var(--space-section) + var(--space-tight)); }
+.su-rows { padding-block: var(--space-inline); }
+.su-rows > .elist { --gap: 0px; margin-block: 0; }
+.su-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); padding-block-start: var(--space-inline); }
+.sheet .su-body { padding-block: 0; }
+dialog.sheet .new-lines { margin-block: 0; }
+.sheet .su-body fieldset.card { margin: 0; padding: 0; border: 0; } /* the sheet is the frame */
+.sheet .su-body > .label + input { margin-block-start: calc(var(--space-tight) - var(--space-group)); } /* a field's 4 */
+.sheet .su-body fieldset.card > legend { padding: 0; }
+.sheet .week.chips { flex-wrap: nowrap; inline-size: 100%; }
+.sheet .week > .toggle { flex: 1 1 0; min-inline-size: 0; padding-inline: 0; }
+.sheet .su-held { padding-block-start: var(--space-inline); }
+.sheet .su-held > .l-cluster > button:not(.quiet) { min-block-size: var(--target-touch); }
+/* A row that can be moved: its grip stands where the › of the line above does. */
+.su-moved { display: flex; align-items: stretch; }
+.su-moved > .su-row { flex: 1; min-inline-size: 0; }
+.su-moved:has(.handle) { padding-inline-start: var(--space-section); }
+.su-moved:has(.handle) > .su-row > .su-open { padding-inline-start: var(--space-tight); }
 
 @container (max-width: 12rem) { .su-body .option-more { margin-inline-start: 0; } } /* 200% text on 320: no step in, so a number and a date keep their boxes */
 

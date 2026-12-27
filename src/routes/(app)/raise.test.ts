@@ -90,8 +90,8 @@ describe("the habit's page", () => {
 		const { load } = await import('./habits/[id]/+page.server');
 		const loaded = (id: string) =>
 			(load as unknown as (e: unknown) => { raise: { hits: number; changes: string[] } | null })({ locals: { account: { id: me } }, params: { id }, url: new URL(`http://x/habits/${id}`), cookies: { get: () => undefined } });
+		expect(loaded(strong('Boulder').id).raise).toBeNull();
 		const h = strong('Climb');
-		expect(loaded(h.id).raise).toBeNull();
 		for (let n = 6; n >= 1; n--) db.insert(occurrence).values({ id: randomUUID(), habitId: h.id, date: addDays(today, -n), status: 'done', level: 'target' }).run();
 		expect(loaded(h.id).raise).toMatchObject({ hits: 6, changes: ['Climb push-ups: Reps 10→12'] });
 		await post('notYet', { habit: h.id });

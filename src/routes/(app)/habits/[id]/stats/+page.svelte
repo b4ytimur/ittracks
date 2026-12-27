@@ -74,9 +74,9 @@
 
 <div class="stats-page page-wide">
 	<TitleLine
-		title={data.habit.name}
-		back={{ href: '/habits', label: 'Habits' }}
-		hint={data.customized ? 'Your own cards' : 'Made from what it logs'}
+		title={phone.current ? 'Stats' : data.habit.name}
+		back={phone.current ? { href: `/habits/${data.habit.id}`, label: data.habit.name } : { href: '/habits', label: 'Habits' }}
+		hint={phone.current ? `${data.habit.name} · ${data.customized ? 'your own cards' : 'made from what it logs'}` : data.customized ? 'Your own cards' : 'Made from what it logs'}
 		add={{ label: 'New card', onclick: () => (adding = true) }}
 		addHidden={adding}
 		more={tabMore(data.customized, reset, data.items.length ? copyToBoard : undefined, `/stats/insights?habit=${data.habit.id}`)}

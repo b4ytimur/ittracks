@@ -7,6 +7,8 @@
 	let {
 		title,
 		count,
+		line = '',
+		grip,
 		open,
 		onfold,
 		children
@@ -14,6 +16,10 @@
 		title: string;
 		/** How many are in it, or how far it is (3 of 4); none says nothing. */
 		count?: number | string;
+		/** What it comes to, under its name while it is folded: one line, cut where the room ends. */
+		line?: string;
+		/** Its grip, where the lines can be moved. */
+		grip?: Snippet;
 		open: boolean;
 		onfold: () => void;
 		children: Snippet;
@@ -22,8 +28,8 @@
 </script>
 
 <section class="fold-part" aria-label={title}>
-	<h2>
-		<button type="button" class="fold-line" aria-expanded={open} aria-controls={open ? uid : undefined} onclick={onfold}><span class="chev" aria-hidden="true">›</span><span class="fold-name">{title}</span>{#if count}<span class="meta num">{count}</span>{/if}</button>
+	<h2 class:gripped={!!grip}>
+		{@render grip?.()}<button type="button" class="fold-line" aria-expanded={open} aria-controls={open ? uid : undefined} onclick={onfold}><span class="chev" aria-hidden="true">›</span><span class="fold-name">{title}{#if line && !open}<span class="fold-says meta num">{line}</span>{/if}</span>{#if count}<span class="meta num">{count}</span>{/if}</button>
 	</h2>
 	{#if open}<div class="fold-body" id={uid}>{@render children()}</div>{/if}
 </section>

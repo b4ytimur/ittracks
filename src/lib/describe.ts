@@ -3,6 +3,14 @@ import { followVariant, phaseSpans, variantsIn, type Phases, type Schedule } fro
 
 export const weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+const longNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** Three or more weekdays in a row by their ends: "Monday to Saturday"; '' for any other schedule, which has its own words. */
+export function weekdaysInARow(s: ScheduleForm | PlainScheduleForm | null): string {
+	if (s?.kind !== 'weekly') return '';
+	const on = Object.keys(s.days).map(Number).sort();
+	return on.length > 2 && on.length < 7 && on.at(-1)! - on[0] === on.length - 1 ? `${longNames[on[0]]} to ${longNames[on.at(-1)!]}` : '';
+}
+
 /** What makes a group's day done: "All habits inside, or 2 for the Minimum". */
 export function groupRuleText(s: { target: number | null; minimum: number | null }): string {
 	const done = s.target === null ? 'Done when every habit inside is done' : `Done when ${s.target} habit${s.target === 1 ? ' inside is' : 's inside are'} done`;

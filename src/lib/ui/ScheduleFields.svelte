@@ -149,7 +149,7 @@
 
 {#if shown && value.kind === 'weekly' && !many}
 	<!-- One Variant: a day is on or off. -->
-	<div class="chips" role="group" aria-label="Days it is on">
+	<div class="chips week" role="group" aria-label="Days it is on">
 		{#each weekdayNames as day, d (day)}
 			<button type="button" class="toggle" aria-pressed={!!value.days[d]} onclick={() => toggleDay(d)}>{day}</button>
 		{/each}
@@ -251,7 +251,7 @@
 			<label style="color: var(--ink)"><input type="radio" bind:group={value.onMiss} value="skip" /> Skip ahead to the next Variant</label>
 		</fieldset>
 	{:else}
-		<div class="chips" role="group" aria-label="Days it is on">
+		<div class="chips week" role="group" aria-label="Days it is on">
 			{#each weekdayNames as day, d (day)}
 				<button type="button" class="toggle" aria-pressed={value.weekdays.includes(d)} onclick={() => toggleWeekday(d)}>{day}</button>
 			{/each}

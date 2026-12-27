@@ -62,6 +62,14 @@
 		outline-offset: var(--focus-width);
 		border-radius: var(--radius-mark);
 	}
+	/* On a phone the word is as tall as a thumb needs, and the line keeps its height. */
+	@media (max-width: 39.99rem) {
+		.word {
+			min-height: var(--target-touch);
+			margin-block: calc((var(--target-min) - var(--target-touch)) / 2);
+			min-width: var(--target-touch);
+		}
+	}
 	@media (hover: hover) {
 		.word:hover .shown {
 			border-bottom-color: var(--ink);

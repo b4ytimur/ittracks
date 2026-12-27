@@ -30,7 +30,7 @@ To skip this choice and always open the full editor, untick **Ask how to start**
 
 ## A habit's page
 
-A habit's page is one page of lines. Each line says what it means ("Weekly on Mon, Wed, Fri."); press it and it opens where it stands. **Details**, **Chain** and **Stats** are its three tabs.
+A habit's page is one page of lines. Each line says what it means ("Weekly on Mon, Wed, Fri."); press it and it opens where it stands. **Details**, **Chain** and **Stats** are its three tabs. A phone opens with how the habit goes, and folds the lines into parts: see [On a phone](phone.md#a-habits-page).
 
 - What you change saves by itself, with **Undo** in the line above the tabs.
 - A change that would rewrite past days (the days, the start, Levels, the streak, a limit, what it sits inside) waits: the line says **not saved**, what it was and what saving does, with **Save** and **Cancel**. Left unsaved, it is kept on your device and is there when you come back. Its Undo puts back exactly what it replaced; what you logged since stays. It can be taken back for a day, as long as the habit wasn't changed again.
