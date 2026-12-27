@@ -146,9 +146,10 @@ describe('TitleLine on a phone', () => {
 		}).body.replace(/<!--.*?-->/g, '');
 	const select = (pressed: boolean) => ({ label: 'Select', pressed, onchange: () => {}, hint: 'Tap a habit to tick it.' });
 
-	it('the add and the ⋯ are marks named in words; a page with a tab has no arrows, and a timer that isn’t running no button', () => {
+	it('the ⋯ is a mark named in words, and what the page adds is in the bar; a page with a tab has no arrows, and a timer that isn’t running no button', () => {
 		const b = html({});
-		expect(b).toMatch(/<a class="icon-button" data-add="" href="\/habits\/new" aria-label="New habit"><svg/);
+		expect(b).not.toMatch(/data-add=|New habit/);
+		expect(html({ more: [] })).not.toContain('title-actions');
 		expect(b).toMatch(/<button type="button" class="icon-button" aria-label="More on Habits" aria-haspopup="menu"/);
 		expect(b).not.toContain('title-steps');
 		expect(b).not.toContain('focus-tab');

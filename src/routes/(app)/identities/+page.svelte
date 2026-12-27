@@ -131,7 +131,7 @@
 <svelte:head><title>Identities · ittracks</title></svelte:head>
 
 <TitleLine title="Identities" back={phone.current ? { href: '/settings', label: 'More' } : { href: '/habits', label: 'Habits' }} hint={list.length ? 'Who you want to be, and the habits that stand for each. Press a sentence to change it.' : 'Who you want to be, as sentences, and the habits that stand for each.'}
-	add={phone.current ? { label: 'New identity', onclick: () => void write('', newSheet) } : undefined}
+	add={phone.current ? { label: 'New identity', row: 'Identity', onclick: () => void write('', newSheet) } : undefined}
 	state={phone.current && list.length > 1 ? { label: 'Arrange', pressed: arranging, onchange: (on: boolean) => (arranging = on), hint: 'Drag ⠿ to move one. Press a sentence to change it.' } : undefined}
 />
 

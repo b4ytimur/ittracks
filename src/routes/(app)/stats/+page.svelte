@@ -350,7 +350,7 @@
 	<TitleLine
 		title="Stats"
 		hint={[board ? `${board.cards.length} ${board.cards.length === 1 ? 'card' : 'cards'}` : '', phone.current && filterCount ? `Filter is on (${filterCount})` : ''].filter(Boolean).join(' · ')}
-		add={board ? { label: 'New card', onclick: () => (adding = true) } : undefined}
+		add={board ? { label: 'New card', row: 'Card on this board', onclick: () => (adding = true) } : undefined}
 		addHidden={adding}
 		{more}
 		state={phone.current && board && board.cards.length > 1 ? { label: 'Arrange', pressed: arranging, onchange: (on) => (arranging = on), hint: 'Drag a card by its ⠿ to move it.' } : undefined}

@@ -35,7 +35,7 @@ The journal is **History** with **Notes only** on (on a phone, in History's **�
 
 ## The day note
 
-**Settings → Day note** adds one free note per day to Today and to a past day. It has no streak, and it saves itself as you type, also offline. While it is off, **Add a day note** at the end of Today turns it on, with **Undo**; on a phone **Note for today**, behind Today's **+**, does.
+**Settings → Day note** adds one free note per day to Today and to a past day. It has no streak, and it saves itself as you type, also offline. While it is off, **Add a day note** at the end of Today turns it on, with **Undo**; on a phone **Note for today**, behind the **+** in the bar, does.
 
 ## Export to Obsidian
 
