@@ -73,8 +73,10 @@
 </SheetPart>
 <SheetPart name="Your key from Anthropic" wide="group" blocks>
 	{#if now && !changing}
-		<p class="meta">A key that ends in <code>{now.hint}</code>. It is kept on this server only, outside the database, so no backup or export has it.</p>
-		<div><button type="button" onclick={() => another(true)}>Use another key</button></div>
+		<div class="l-stack">
+			<p class="meta">A key that ends in <code>{now.hint}</code>. It is kept on this server only, outside the database, so no backup or export has it.</p>
+			<div><button type="button" onclick={() => another(true)}>Use another key</button></div>
+		</div>
 	{:else}
 		<form class="l-stack" onsubmit={keep}>
 			<div class="field">

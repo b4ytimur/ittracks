@@ -222,7 +222,7 @@
 	.answer,
 	.remark {
 		font-size: var(--font-size-body);
-		line-height: 1.5rem;
+		line-height: 1.5;
 		white-space: pre-line;
 		overflow-wrap: anywhere;
 	}
