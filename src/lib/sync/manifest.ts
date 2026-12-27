@@ -249,7 +249,7 @@ export const MANIFEST: SyncManifest = {
 		sync: 'rows',
 		existence: 'delete-wins',
 		key: ['id'],
-		cells: ['variant_id', 'task_id', 'fill_rule', 'sets', 'targets', 'min_targets', 'stretch_targets', 'min_sets', 'stretch_sets', 'from_level', 'sort_order'],
+		cells: ['variant_id', 'task_id', 'fill_rule', 'sets', 'targets', 'min_targets', 'stretch_targets', 'min_sets', 'stretch_sets', 'from_level', 'time', 'sort_order'],
 		parents: [
 			{ col: 'variant_id', table: 'variant', onDelete: 'cascade' },
 			{ col: 'task_id', table: 'task', onDelete: 'set null' }

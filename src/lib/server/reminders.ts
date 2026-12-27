@@ -7,6 +7,7 @@ import { db } from './db';
 import { habit, occurrence, reminderSent } from './db/schema';
 import { getSettings, getViews } from './settings';
 import { ensureToday } from './today';
+import { clocksOn, timesPlanned } from './moments';
 import { claimReminder, loadTodos } from './todos';
 import { isHidden } from '#lib/views.ts';
 import { notifier, type Notifier } from './notify';
@@ -46,6 +47,7 @@ export function dbSource(n: Notifier): DueSource<Row> {
 					reminder: h.reminder,
 					levels: h.levels,
 					scoring: h.scoring,
+					times: timesPlanned(accountId, h.id),
 					private: hidden.has(h.id) && asPrivate
 				}));
 		},
@@ -55,6 +57,11 @@ export function dbSource(n: Notifier): DueSource<Row> {
 				.from(reminderSent)
 				.where(and(eq(reminderSent.habitId, habitId), eq(reminderSent.date, date)))
 				.get() ?? null,
+		moments: (habitId, date) => {
+			const o = db.select().from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, date))).get();
+			const accountId = o && db.select({ a: habit.accountId }).from(habit).where(eq(habit.id, habitId)).get()?.a;
+			return accountId ? clocksOn(accountId, o) : null;
+		},
 		status: (habitId, date) => {
 			const rows = db.select({ status: occurrence.status }).from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.date, date))).all();
 			return rows.length ? (rows.some((r) => r.status === 'due') ? 'due' : rows[0].status) : null;
@@ -82,6 +89,8 @@ export async function runReminders(n: Notifier = notifier(), at = new Date()) {
 		if (!d.habit.schedule || !claim(d, at)) continue;
 		const occ = ensureToday(d.accountId, d.habit.id, d.habit.schedule, d.date);
 		if (!occ || occ.status !== 'due') continue;
+		// The day's Variant may not have this time, which only shows once the day is there.
+		if (d.at && !clocksOn(d.accountId, occ).some((m) => m.clock === d.at && !m.done)) continue;
 		await n.send(d.accountId, { ...d.msg, occurrenceId: occ.id });
 	}
 	for (const accountId of n.recipients()) await remindTodos(n, accountId, at);

@@ -284,7 +284,9 @@ export const slotRules = defineRules<SlotForm, SlotCtx>({
 	],
 	stretchSets: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', null), onlyWhen((s, c) => !s.taskId || c.taskRepeats?.(s.taskId) !== false, LEVEL_SETS, null)],
 	// Which levels it is part of (engine/levels.ts): only a habit with levels has them.
-	fromLevel: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', null)]
+	fromLevel: [onlyWhen((_s, c) => c.habit.levels.enabled, 'Turn on Levels first', null)],
+	// Its own time of day (engine/moments.ts): a tracker is never due, so it has no times to be done at.
+	time: [onlyWhen((_s, c) => notTracker(c.habit), TRACKER, null)]
 });
 
 export interface HabitCheck {
@@ -384,6 +386,7 @@ export const slotPast = definePolicies<SlotForm>({
 	fillRule: versioned('Past days keep the Tasks picked for them'),
 	sets: versioned('Past logs keep the sets they aimed for'),
 	fromLevel: versioned('Past logs keep the levels each Task was part of'),
+	time: versioned('Past logs keep the times they had'),
 	targets: versioned('Past logs keep the targets they aimed for'),
 	minTargets: versioned('Past logs keep the targets they aimed for'),
 	stretchTargets: versioned('Past logs keep the targets they aimed for'),

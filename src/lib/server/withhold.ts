@@ -311,8 +311,8 @@ export function lockedBreakRow(item: BreakItem): BreakItem & { locked: true; lim
 }
 
 /**
- * Today's row for a locked habit: kept so it can be logged with one press, with its scramble for a name, its time, its
- * button (Done or Log) and nothing else (no plan, streak, progress, note, Variant, level or identity). The page marks it Private (`locked`).
+ * Today's row for a locked habit: kept so it can be logged with one press, with its scramble for a name, its time
+ * (or times, and which are logged: its button is about one of them), its button (Done or Log) and nothing else (no plan, streak, progress, note, Variant, level or identity). The page marks it Private (`locked`).
  */
 export function lockedRow(item: TodayItem): TodayItem & { locked: true } {
 	const o = item.occurrence;

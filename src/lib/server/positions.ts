@@ -62,6 +62,8 @@ export interface PlannedSlot {
 	minSets: number | null;
 	stretchSets: number | null;
 	fromLevel: Level | null;
+	/** Its own time of day; null goes by the habit's cue (engine/moments.ts). */
+	time: string | null;
 }
 
 /**
@@ -73,7 +75,7 @@ export function plannedSlots(o: OccLike, current: (typeof slot.$inferSelect)[]):
 	const kept = Object.entries(o.kept ?? {})
 		.filter(([id]) => !out.some((s) => s.slotId === id))
 		.sort(([, a], [, b]) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-	for (const [slotId, g] of kept) out.splice(Math.min(g.sortOrder ?? out.length, out.length), 0, { slotId, taskId: o.picks?.[slotId] ?? g.taskId, sets: g.sets, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null, fromLevel: null });
+	for (const [slotId, g] of kept) out.splice(Math.min(g.sortOrder ?? out.length, out.length), 0, { slotId, taskId: o.picks?.[slotId] ?? g.taskId, sets: g.sets, targets: null, minTargets: null, stretchTargets: null, minSets: null, stretchSets: null, fromLevel: null, time: g.time ?? null });
 	return out;
 }
 
@@ -91,11 +93,12 @@ function plannedNow(o: OccLike, current: (typeof slot.$inferSelect)[]): PlannedS
 				stretchTargets: g.stretchTargets,
 				minSets: g.minSets ?? null,
 				stretchSets: g.stretchSets ?? null,
-				fromLevel: g.fromLevel ?? null
+				fromLevel: g.fromLevel ?? null,
+				time: g.time ?? null
 			}));
 	return current
 		.filter((s) => s.variantId === o.variantId)
-		.map((s) => ({ slotId: s.id, taskId: o.picks?.[s.id] ?? s.taskId, sets: s.sets, targets: s.targets, minTargets: s.minTargets, stretchTargets: s.stretchTargets, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel }));
+		.map((s) => ({ slotId: s.id, taskId: o.picks?.[s.id] ?? s.taskId, sets: s.sets, targets: s.targets, minTargets: s.minTargets, stretchTargets: s.stretchTargets, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel, time: s.time }));
 }
 
 /**

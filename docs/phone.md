@@ -9,6 +9,7 @@ One list with everything that is due, each habit a row: its name, one line (what
 | Circle | A tap |
 | --- | --- |
 | Empty | Marks the habit done, at Target where it has Levels |
+| **1 of 2** | A habit done [several times a day](habits.md#several-times-a-day), between two of its times. It logs nothing: a tap opens the row's sheet, with each time by name |
 | **+** with a ring | Counts one step toward the target. The ring is how far the day is; the last step fills the circle |
 | A word (**Log**, **Minimum**, **Resisted**…) | Does what the habit's [button](logging.md#logging-a-habit) says: **Log** opens the log, the others count at once |
 | Green with a ✓, or an arrow for a skipped day | Takes the log or the skip back, with **Undo** |

@@ -22,7 +22,10 @@ export const EVENT_TYPES = {
 	'occurrence.restored': { v: 1, about: 'A day was put back as it was before a change (Undo on the Day page, log_restore). data: none' },
 	'value.logged': { v: 2, about: "A value was logged for a field. A Choice's value is its option's id (describe lists the options). data: occurrenceId, taskId, metricId, value, total" },
 	'sets.logged': { v: 1, about: 'Sets or values were logged for a Task. data: occurrenceId, taskId, sets, replaced' },
-	'log.saved': { v: 1, about: 'The full log screen saved a finished log. data: occurrenceId, entries' },
+	'log.saved': {
+		v: 2,
+		about: "The full log screen saved a finished log, or one time of a habit done several times a day was logged. data: occurrenceId, entries, moment (that time, HH:MM or null for any; v2), via (the routine day whose Done logged it; v2)"
+	},
 	'slip.logged': { v: 1, about: 'A slip of a break habit. data: slipId, count' },
 	'slip.removed': { v: 1, about: 'A slip was taken back. data: slipId' },
 	'craving.resisted': { v: 1, about: 'A craving was resisted. data: cravingId' },

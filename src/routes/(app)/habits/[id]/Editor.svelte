@@ -41,6 +41,8 @@
 	import { customOrder, everySection, fitsIn, KINDS, LINES_FOR, movedSections, SECTIONS, type Kind, type Section } from '#lib/detail/sections.ts';
 	import { saveSetting } from '#lib/settings/save.ts';
 	import * as W from '#lib/detail/words.ts';
+	import { listTimes, moreTimes, movedTime, offerTime, withoutTime, withTime } from '#lib/detail/times.ts';
+	import { cueClock, dayOrder } from '#lib/engine/day.ts';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import MakePasscode from '#lib/private/MakePasscode.svelte';
 	import { readPrivacy } from '#lib/private/client.svelte.ts';
@@ -325,10 +327,11 @@
 		const anchor = cue.afterHabitId
 			? data.habits.find((x) => x.id === cue.afterHabitId)?.name
 			: cue.afterText;
-		if (!anchor && !cue.time && !cue.place && !cue.range) return '';
+		if (!anchor && !cue.time && !cue.place && !cue.range && !more.length) return '';
 		// Habit names are nouns as often as verbs ("Gym", "Spanish"), so the name leads.
 		const place = cue.place && (/^(in|at|on|by|near|under|inside|outside)\s/i.test(cue.place) ? cue.place : `at ${cue.place}`);
-		const when = cue.time ? `at ${cue.time}` : cue.range ? `in the ${cue.range.toLowerCase()}` : null;
+		const times = several(full);
+		const when = times.length ? `at ${listTimes(times)}` : cue.time ? `at ${cue.time}` : cue.range ? `in the ${cue.range.toLowerCase()}` : null;
 		const parts = [anchor ? `after ${anchor}` : null, when, place].filter(Boolean);
 		return `${h.name.trim() || 'This habit'}: ${parts.join(', ')}.`;
 	});
@@ -497,12 +500,22 @@
 	async function createTask(s: Slot) {
 		newTaskError = '';
 		if (!newTaskName.trim()) return void (newTaskError = 'Name the Task first.');
+		const made = await makeTask(newTaskName, newTaskType);
+		if ('error' in made) return void (newTaskError = made.error);
+		s.taskId = made.id;
+		s.fillRule = null;
+		newTaskFor = null;
+		newTaskName = '';
+		tick().then(() => document.getElementById(`slot-task-${s.id}`)?.focus());
+	}
+	/** A new Task in the Library, known to the editor at once. */
+	async function makeTask(name: string, type: string): Promise<{ id: string } | { error: string }> {
 		const body = new FormData();
-		body.set('name', newTaskName);
-		body.set('type', newTaskType);
+		body.set('name', name);
+		body.set('type', type);
 		body.set('areaId', h.areaId ?? '');
 		const res = await fetch('?/quickTask', { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' } }).catch(() => null);
-		if (!res) return void (newTaskError = 'The Task wasn’t made: the server didn’t answer. Try again.');
+		if (!res) return { error: 'The Task wasn’t made: the server didn’t answer. Try again.' };
 		const r = deserialize(await res.text());
 		if (r.type === 'success' && r.data?.newTask) {
 			const t = r.data.newTask as { id: string; name: string; repeats: boolean; metrics: { id: string; name: string; unit: string; step: number; less?: boolean }[] };
@@ -510,12 +523,9 @@
 			metricsByTask = { ...metricsByTask, [t.id]: t.metrics };
 			if (t.repeats) repeating = new Set([...repeating, t.id]);
 			madeHere.add(t.id);
-			s.taskId = t.id;
-			s.fillRule = null;
-			newTaskFor = null;
-			newTaskName = '';
-			tick().then(() => document.getElementById(`slot-task-${s.id}`)?.focus());
-		} else newTaskError = (r.type === 'failure' && (r.data as { taskError?: string } | undefined)?.taskError) || 'The Task wasn’t made. Try again in a moment.';
+			return { id: t.id };
+		}
+		return { error: (r.type === 'failure' && (r.data as { taskError?: string } | undefined)?.taskError) || 'The Task wasn’t made. Try again in a moment.' };
 	}
 	/** Not making a Task after all: a Slot made only for it goes too, so no empty one is left. */
 	function cancelTask(s: Slot, slots: Slot[]) {
@@ -607,6 +617,7 @@
 	const slotName = (x: Slot) => (x.fillRule ? 'Auto-filled' : (tasks.find((t) => t.id === x.taskId)?.name ?? 'Pick a Task'));
 	const slotWords = (x: Slot) =>
 		[
+			more.length ? (x.time ?? ownTime ?? 'any time') : '',
 			x.sets ? `${x.sets} ${x.taskId && !repeating.has(x.taskId) ? 'rounds' : 'sets'}` : '',
 			...((x.taskId && metricsByTask[x.taskId]) || []).filter((m) => x.targets[m.id] !== undefined).map((m) => `${x.targets[m.id]} ${m.unit || m.name.toLowerCase()}`),
 			h.levels.enabled && x.fromLevel ? (FROM_LEVELS.find((f) => f.value === x.fromLevel)?.label ?? '') : ''
@@ -667,10 +678,55 @@
 			stretchTargets: {},
 			minSets: null,
 			stretchSets: null,
-			fromLevel: null
+			fromLevel: null,
+			time: null
 		});
 	}
 
+	// ----- Several times a day (src/lib/detail/times.ts): further times are copies of its Slots, with that time on them -----
+	/** The habit's own time: its cue's, or the start of its part of the day. */
+	const ownTime = $derived(cueClock(cue, data.ranges));
+	const more = $derived(scored && kind !== 'group' && !isRoutine ? moreTimes(h.variants, ownTime, data.dayStart) : []);
+	/** All of them, in the day's order; one for most habits. */
+	const allTimes = (f: Pick<HabitForm, 'cue' | 'variants'>): string[] => {
+		const own = cueClock(f.cue, data.ranges);
+		const rest = moreTimes(f.variants, own, data.dayStart);
+		return own && f.variants.some((v) => !v.slots.length || v.slots.some((s) => !s.time || s.time === own)) ? [own, ...rest].sort((a, b) => dayOrder(a, data.dayStart) - dayOrder(b, data.dayStart)) : rest;
+	};
+	/** Its Slots changed from When: one change, saved with that line. */
+	let byTimes = $state(false);
+	let timeProblem = $state('');
+	/** A Task with nothing to fill in, named like the habit: what a habit without Tasks ticks at each time. */
+	const plainTask = (name: string) => tasks.find((t) => t.name.toLowerCase() === name.trim().toLowerCase() && !metricsByTask[t.id]?.length && !repeating.has(t.id) && !data.withParts.includes(t.id));
+	async function addTime() {
+		timeProblem = '';
+		let id: string | null = null;
+		if (filled.some((v) => !v.slots.length)) {
+			if (!h.name.trim()) return void (timeProblem = 'Name the habit first: each time gets a Task by its name to tick.');
+			const made = plainTask(h.name) ?? (await makeTask(h.name, 'check'));
+			if ('error' in made) return void (timeProblem = made.error);
+			id = made.id;
+		}
+		byTimes = !data.isNew;
+		const first = (): Slot => ({ id: crypto.randomUUID(), taskId: id, fillRule: null, sets: null, targets: {}, minTargets: {}, stretchTargets: {}, minSets: null, stretchSets: null, fromLevel: null, time: null });
+		const time = offerTime([ownTime, ...more].filter((t): t is string => !!t), data.dayStart);
+		h.variants = withTime($state.snapshot(filled) as HabitForm['variants'], time, ownTime, () => crypto.randomUUID(), first, data.dayStart);
+		void tick().then(() => document.querySelector<HTMLElement>(`[data-time="${time}"] input`)?.focus());
+	}
+	/** Once the box is left: while it is typed in, every digit is a time of its own. */
+	function moveTime(from: string, box: HTMLInputElement) {
+		const to = box.value;
+		timeProblem = to && to !== from && [ownTime, ...more].includes(to) ? `${to} is one of its times already.` : '';
+		if (!to || to === from || timeProblem) return void (box.value = from);
+		byTimes = !data.isNew;
+		h.variants = movedTime($state.snapshot(h.variants) as HabitForm['variants'], from, to, ownTime, data.dayStart);
+	}
+	function dropTime(time: string) {
+		timeProblem = '';
+		byTimes = !data.isNew;
+		h.variants = withoutTime($state.snapshot(h.variants) as HabitForm['variants'], time);
+		void tick().then(() => document.querySelector<HTMLElement>('[data-add-time]')?.focus());
+	}
 
 	// ----- Lines: each saves by itself; what would rewrite past days waits for its own Save -----
 
@@ -689,7 +745,7 @@
 		// A tracker's days are when it asks: nothing is due or missed on them.
 		days: { label: tracker ? 'Asks' : 'Days', fields: ['schedule'], held: true },
 		started: { label: h.direction === 'break' ? 'Counting from' : 'Started', fields: ['startDate', 'schedule'], held: true, effect: 'Days from here on count. What you logged stays.' },
-		when: { label: 'When and where', fields: ['cue'] },
+		when: { label: 'When and where', fields: byTimes ? ['cue', 'variants'] : ['cue'] },
 		remind: { label: 'Reminder', fields: ['remind', 'reminder'] },
 		limit: { label: 'Limit', fields: ['limit'], held: true, effect: 'It applies from today, a lower one a week from the next Monday. The days before keep the limit they had.' },
 		instead: { label: 'Instead', fields: ['ifThen'] },
@@ -814,6 +870,7 @@
 			onreset(Object.keys(opened).filter((k) => opened[k] && k !== id), null, [`#line-${id} button`, '#habit-name']);
 			return true;
 		}
+		if (id === 'when' && !changedKey('variants')) byTimes = false;
 		// Changed while it was being saved.
 		if (!l.held && keys.some(changedKey)) {
 			wait(id);
@@ -925,7 +982,7 @@
 	let untouched = $state<Record<string, boolean>>({});
 	$effect(() => {
 		if (data.isNew) return;
-		const ids = Object.keys(LINES).filter((id) => !LINES[id].held && edited[id] && !untouched[id] && !(id === 'what' && byDays));
+		const ids = Object.keys(LINES).filter((id) => !LINES[id].held && edited[id] && !untouched[id] && !(id === 'what' && (byDays || byTimes)));
 		void ordered(ids.map((id) => pick(full, LINES[id].fields)));
 		untrack(() => ids.forEach(wait));
 	});
@@ -1060,7 +1117,11 @@
 	 * The buttons Today can show for it (src/lib/log/usual.ts), in its words: the usual first (Log, or a step for one number
 	 * to reach, where Log is a pick of its own), Minimum only with Levels.
 	 */
-	const buttonWays = (f: HabitForm): { value: LogButton | null; label: string; says: string }[] => [
+	const buttonWays = (f: HabitForm): { value: LogButton | null; label: string; says: string }[] => several(f).length ? [
+		{ value: null, label: 'Done (the usual)', says: 'Logs the time it is now in one tap.' },
+		{ value: 'log', label: 'Log', says: 'Opens the log, with all its times.' },
+		...((f.levels.enabled && !off('levels')) || f.logButton === 'minimum' ? [{ value: 'minimum' as const, label: 'Minimum', says: 'Logs the Minimum’s plan for the time it is now.' }] : [])
+	] : [
 		oneNumber(f) ? { value: null, label: 'A step (the usual)', says: 'Adds a step toward the number.' } : { value: null, label: 'Log (the usual)', says: 'Opens the log, to fill in set by set.' },
 		...(oneNumber(f) || f.logButton === 'log' ? [{ value: 'log' as const, label: 'Log', says: 'Opens the log, to fill in set by set.' }] : []),
 		{ value: 'same', label: 'Same as last', says: 'Copies the last log in one tap. Log until there is one.' },
@@ -1071,11 +1132,16 @@
 		const w = buttonWays(f).find((x) => x.value === f.logButton) ?? buttonWays(f)[0];
 		return `${w.label}: ${w.says.charAt(0).toLowerCase()}${w.says.slice(1)}`;
 	};
+	/** Its times when it has more than one, for its words. */
+	const several = (f: HabitForm) => {
+		const times = f.direction === 'build' && f.scoring !== 'track' ? allTimes(f) : [];
+		return times.length > 1 ? times : [];
+	};
 	const say = (f: HabitForm): Record<string, string> => ({
 		name: f.name,
 		days: W.sentence(describeSchedule(f.schedule, parent ?? undefined, f.variants)),
 		started: shortDate(f.startDate),
-		when: W.cueWords(f.cue, f.cue.afterHabitId ? nameOf(f.cue.afterHabitId) : undefined),
+		when: W.cueWords(f.cue, f.cue.afterHabitId ? nameOf(f.cue.afterHabitId) : undefined, several(f)),
 		limit: W.limitWords(f.limit),
 		instead: W.insteadWords(f.ifThen, f.ifThen.habitId ? nameOf(f.ifThen.habitId) : undefined),
 		levels: W.levelWords(f.levels),
@@ -1089,7 +1155,7 @@
 		treat: W.treatWords(f.bundle),
 		reward: [W.celebrateWords(f.reward), W.jarWords(f.reward.jar)].filter(Boolean).join(' '),
 		prep: W.listWords(f.prep),
-		remind: reminderWords(f),
+		remind: reminderWords({ ...f, times: several(f) }),
 		reframe: f.reframe,
 		notes: W.noteWords(f.notes),
 		area: [...data.areas, ...madeAreas].find((a) => a.id === f.areaId)?.name ?? 'None.',
@@ -1481,7 +1547,7 @@
 			if (isRoutine) return 'The habits inside it';
 			if (h.variants.length > 1) return W.briefWords(h.variants.map((v) => v.name), { names: true });
 			const slots = h.variants[0]?.slots ?? [];
-			return slots.length === 1 ? [slotName(slots[0]), slotWords(slots[0])].filter(Boolean).join(' · ') : W.briefWords(slots.map(slotName), { names: true }) || 'Nothing to fill in';
+			return slots.length === 1 ? [slotName(slots[0]), slotWords(slots[0])].filter(Boolean).join(' · ') : W.briefWords(uniq(slots.map(slotName)), { names: true }) || 'Nothing to fill in';
 		}
 		if (p === 'about') return h.areaId ? `${W.bare(now.area)} · since ${now.started}` : `Since ${now.started}`;
 		return W.briefWords(linesIn[p].map((id) => LINES[id].label));
@@ -1496,7 +1562,7 @@
 	let arranging = $state(false);
 	let adding = $state<Sheet>();
 	/** Its days and its time of the day, or its limit: "Monday to Saturday · 07:30". */
-	const whenWords = $derived(build ? [weekdaysInARow(schedule) || W.bare(now.days), cue.time ?? cue.range].filter(Boolean).join(' · ') : W.bare(now.limit));
+	const whenWords = $derived(build ? [weekdaysInARow(schedule) || W.bare(now.days), several(full).length ? listTimes(several(full)) : (cue.time ?? cue.range)].filter(Boolean).join(' · ') : W.bare(now.limit));
 	/** Under the title: that, a pause, and that something waits for its Save. */
 	const phoneHint = $derived([whenWords, pauseWords, heldIds.length ? 'A change isn’t saved yet' : ''].filter(Boolean).join(' · '));
 	/** What Add a line offers: the lines this habit doesn't have, each with what it does. */
@@ -1727,6 +1793,21 @@
 	{/if}
 {/snippet}
 
+<!-- Which of the habit's times it is for, once there are several (engine/moments.ts). -->
+{#snippet slotTime(s: Slot)}
+	{#if more.length}
+		{@const now = s.time === ownTime ? null : (s.time ?? null)}
+		{@const times = [{ value: null, label: ownTime ?? 'Any time' }, ...more.map((t) => ({ value: t as string | null, label: t }))]}
+		{#if phone.current}
+			<SheetPart name="At what time"><SheetPick label="At what time" value={now} onpick={(t) => (s.time = t)} options={times} /></SheetPart>
+		{:else}
+			<div class="chips" role="group" aria-label="At what time">
+				{#each times as t (t.value ?? '')}<button type="button" class="toggle" aria-pressed={now === t.value} onclick={() => (s.time = t.value)}>{t.label}</button>{/each}
+			</div>
+		{/if}
+	{/if}
+{/snippet}
+
 <!-- All of it where it stands: its Task or its rule first. -->
 {#snippet slotBody(s: Slot, v: HabitForm['variants'][number])}
 	{#if s.fillRule}
@@ -1764,6 +1845,7 @@
 		{#if !s.taskId && newTaskFor !== s.id}<p class="meta muted">{taskFind[s.id]?.trim() && !rest.length ? 'No Task by that name: pick + New Task to make it. ' : ''}This Slot is kept once a Task is picked.</p>{/if}
 	{/if}
 	{@render slotNewTask(s, v)}
+	{@render slotTime(s)}
 	{@render slotSets(s)}
 	<!-- With Levels, which days the Task is part of (engine/levels.ts): a short day leaves some out, a Stretch day adds extras. -->
 	{#if h.levels.enabled && scored}
@@ -1804,6 +1886,7 @@
 				{@render slotTargets(s)}
 			</SheetPart>
 		{/if}
+		{@render slotTime(s)}
 		{#if h.levels.enabled && scored}
 			<SheetPart name="On which days"><SheetPick label="On which days" value={s.fromLevel ?? null} onpick={(w) => fromLevel(s, w)} options={FROM_LEVELS.map((w) => ({ value: w.value, label: w.label, note: w.says }))} /></SheetPart>
 		{/if}
@@ -2147,10 +2230,21 @@
 		<p class="blocked">{timeBlock.reason}. <button type="button" class="link" onclick={() => (h.cue.range = null)}>Use a time instead</button></p>
 	{:else if rangeBlock && data.ranges.length}
 		<p class="blocked">{rangeBlock.reason}. <button type="button" class="link" onclick={() => (h.cue.time = null)}>Use a part of the day instead</button></p>
-	{:else if !data.ranges.length}
+	{:else if !data.ranges.length && !more.length}
 		<!-- Parts of the day are the account's own: none yet, so the way to them. -->
 		<p class="meta muted">A part of the day, such as {ex('part').toLowerCase()}, can stand in for a time once you set parts of the day in <a href="/settings#parts">Settings</a>.</p>
 	{/if}
+	{#each more as t (t)}
+		<div class={phone.current ? 'sp-line' : 'row'} data-time={t}>
+			<label>And at <input class="w-time" type="time" value={t} onblur={(e) => moveTime(t, e.currentTarget)} onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /></label>
+			<button type="button" class={phone.current ? 'icon-button' : 'quiet'} aria-label="Remove {t}" onclick={() => dropTime(t)}>{#if phone.current}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>{:else}Remove{/if}</button>
+		</div>
+	{/each}
+	{#if more.length || (ownTime && scored && !isGroupKind && !isRoutine)}
+		<div class="row"><button type="button" data-add-time onclick={addTime}>+ Another time</button></div>
+		{#if more.length}<p class="meta muted">Done logs the time it is now. What each time holds is under What you do.</p>{/if}
+	{/if}
+	{#if timeProblem}<p class="error meta" role="alert">{timeProblem}</p>{/if}
 	</SheetPart>
 	{#if h.cue.time || h.cue.range}
 		<SheetPart name="Logged before its time">
@@ -2193,7 +2287,7 @@
 	{@const change = (v: Partial<typeof r>) => (h.reminder = { ...r, ...v })}
 	{#snippet remindMe()}
 		<label class="check"
-			><input type="checkbox" class="pick" bind:checked={h.remind} disabled={!!remindBlock && !h.remind} /> Remind me {r.time ? `at ${r.time}` : h.cue.time ? `at ${h.cue.time}` : h.cue.range ? `when the ${h.cue.range.toLowerCase()} starts` : ''}</label
+			><input type="checkbox" class="pick" bind:checked={h.remind} disabled={!!remindBlock && !h.remind} /> Remind me {r.time ? `at ${r.time}` : more.length ? `at ${listTimes(allTimes(h))}` : h.cue.time ? `at ${h.cue.time}` : h.cue.range ? `when the ${h.cue.range.toLowerCase()} starts` : ''}</label
 		>
 		{#if remindBlock && !h.remind}<p class="meta muted">{data.ranges.length ? remindBlock.reason : 'Set a time under When and where first'}, or give it a time of its own here.</p>{/if}
 	{/snippet}

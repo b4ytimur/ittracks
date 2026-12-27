@@ -13,7 +13,7 @@ import { parentOn } from '#lib/engine/tree.ts';
 import { carriesOver, dependsOnHistory, isRealDate, logWindow, variantFor, type LogWindow } from '#lib/engine/backfill.ts';
 import { scheduleStartBy } from '#lib/engine/unlogged.ts';
 import { pauseOn } from '#lib/engine/pause.ts';
-import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
+import { NOTE_MAX, time as clock, type ScheduleForm } from '#lib/forms.ts';
 import { createOccurrence, history, pausesOf, pickForVariant, recount, reopen, scheduleAt } from './today';
 import { getSettings } from './settings';
 import { counts } from '#lib/engine/scoring.ts';
@@ -180,7 +180,8 @@ const slotGoals = z.record(
 		stretchTargets: numbers,
 		minSets: z.number().int().nullable().optional(),
 		stretchSets: z.number().int().nullable().optional(),
-		fromLevel: z.enum(['minimum', 'target', 'stretch']).nullable().optional()
+		fromLevel: z.enum(['minimum', 'target', 'stretch']).nullable().optional(),
+		time: clock.nullable().optional()
 	})
 );
 const daySchema = z.object({

@@ -25,7 +25,7 @@ function add(name: string, more: Record<string, unknown> = {}, names = ['Main'])
 	const make = (more.schedule as ((v: string[]) => unknown) | undefined) ?? ((v: string[]) => ({ kind: 'interval', every: 1, start: d(-5), variantId: v[0] }));
 	return saveHabit(me, null, habitForm.parse({ name, direction: 'build', startDate: d(-5), variants, ...more, schedule: make(variants.map((v) => v.id)) }), today)!;
 }
-const said = (n: number, page = loadAhead(me, today, 3)) => page.days[n].rows.map((r) => [r.time, r.name, r.variant, ...r.inside].filter(Boolean).join(' '));
+const said = (n: number, page = loadAhead(me, today, 3)) => page.days[n].rows.map((r) => [r.times.join('+'), r.name, r.variant, ...r.inside].filter(Boolean).join(' '));
 
 let group: string;
 let secret: string;

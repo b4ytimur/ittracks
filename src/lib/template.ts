@@ -53,9 +53,10 @@ export const TEMPLATE_FORMAT = 'ittracks-template';
  * Version 17 adds the lowest level a Slot is part of (`fromLevel`: minimum, target or stretch).
  * Version 18 adds a Choice that picks several options in one log (`several`).
  * Version 19 adds the days and hours any are allowed in to a limit (`days`, `hours`).
+ * Version 20 adds a Slot's own time of day (`time`), for a habit done several times a day.
  * Older files still import; the new fields take their defaults.
  */
-export const TEMPLATE_VERSION = 19;
+export const TEMPLATE_VERSION = 20;
 
 const key = z.string().min(1).max(64);
 
@@ -193,7 +194,9 @@ const templateHabit = z.object({
 					minSets: z.number().int().min(1).max(50).nullish(),
 					stretchSets: z.number().int().min(1).max(50).nullish(),
 					/** Version 17: the lowest level it is part of; none goes by its numbers. */
-					fromLevel: z.enum(['minimum', 'target', 'stretch']).nullish()
+					fromLevel: z.enum(['minimum', 'target', 'stretch']).nullish(),
+					/** Version 20: its own time of day; none goes by the cue. */
+					time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullish()
 				})
 			)
 		})
@@ -243,7 +246,7 @@ export type TemplateChild = z.infer<typeof templateChild>;
 
 export const templateFile = z.object({
 	format: z.literal(TEMPLATE_FORMAT),
-	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19)]),
+	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14), z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19), z.literal(20)]),
 	name: z.string().min(1).max(120),
 	/** Version 4: a view template this habit works well with (e.g. "gym"). Only ever offered, never applied by itself. */
 	view: z.string().max(32).nullable().default(null),
@@ -378,7 +381,8 @@ export function toTemplate(
 				stretchTargets: rekey(s.stretchTargets, metricKey),
 				...(s.minSets != null ? { minSets: s.minSets } : {}),
 				...(s.stretchSets != null ? { stretchSets: s.stretchSets } : {}),
-				...(s.fromLevel ? { fromLevel: s.fromLevel } : {})
+				...(s.fromLevel ? { fromLevel: s.fromLevel } : {}),
+				...(s.time ? { time: s.time } : {})
 			}))
 		})),
 		cue:
@@ -633,7 +637,8 @@ export function fromTemplate(
 					stretchTargets: rekey(s.stretchTargets, metricIds),
 					minSets: s.minSets ?? null,
 					stretchSets: s.stretchSets ?? null,
-					fromLevel: s.fromLevel ?? null
+					fromLevel: s.fromLevel ?? null,
+					time: s.time ?? null
 				}))
 			})),
 			schedule: mapSchedule(

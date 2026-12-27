@@ -6,6 +6,7 @@ import { fail } from '@sveltejs/kit';
 import { db } from '../db';
 import { event, occurrence } from '../db/schema';
 import { progressForIds } from '../progress';
+import { momentsOn } from '../moments';
 import { isRoutine, kidsOn } from '../rollup';
 import { ActionError, type Actor } from './actor';
 import type { EventType } from './events';
@@ -44,6 +45,18 @@ export function saidSince(actor: Actor, day: { habitId: string; date: string }, 
 		throw overtaken();
 	}
 	if (isRoutine(day.habitId, day.date)) for (const k of kidsOn(day.habitId, day.date)) if (k.occ.status !== 'done' && k.occ.status !== 'skipped') saidSince(actor, k.occ, to);
+	return false;
+}
+
+/**
+ * The same before one time of a habit done several times a day is logged: true when it was logged since. Another of its
+ * times logged since takes nothing from it, so only what was said of the whole day refuses it.
+ */
+export function momentSince(actor: Actor, day: Pick<typeof occurrence.$inferSelect, 'id' | 'habitId' | 'date'>, clock: string | null): boolean {
+	if (!changedSince(actor, day, SAID)) return false;
+	const now = db.select().from(occurrence).where(eq(occurrence.id, day.id)).get();
+	if (now?.status === 'done' || (now && momentsOn(actor.accountId, now).find((m) => m.clock === clock)?.done)) return true;
+	if (changedSince(actor, day, SAID, (e) => !(e.type === 'log.saved' && 'moment' in e.data))) throw overtaken();
 	return false;
 }
 

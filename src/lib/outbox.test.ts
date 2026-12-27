@@ -188,6 +188,13 @@ describe('saving', () => {
 		expect(outbox.items).toEqual([]);
 		expect(waitingOn(outbox.items).taps.size).toBe(0);
 	});
+	it('one time of a habit done several times a day waits by itself, and never as the whole day', () => {
+		enqueue('/?/quick', [['occurrence', 'o1'], ['at', '08:00']], 'Vitamin D');
+		enqueue('/?/quick', [['occurrence', 'o2'], ['at', 'all']], 'Vitamin K');
+		const w = waitingOn(outbox.items);
+		expect([...w.finished]).toEqual(['o2']);
+		expect([...w.times].map(([o, t]) => [o, ...t])).toEqual([['o1', '08:00']]);
+	});
 	it('a +1 saved now takes no tap that waits with it: that one is still sent', async () => {
 		enqueue('/?/plus', [['occurrence', 'o1']], 'Water');
 		const sent: string[] = [];

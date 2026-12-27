@@ -37,6 +37,15 @@ Each habit that is due has one control: the usual way to log it on the button, a
 
 A habit you finish keeps its place for a moment, with its reward and **Undo**; then it goes where finished habits go. The line above the tabs keeps the Undo of your last ten changes, also on other pages, and most of them after a reload or when you open the app again, for a day. A change that can only be undone on the page it was made on keeps its line after a reload, without an Undo, so an older one is never pressed by mistake. A finished row keeps its own **Undo** after a reload, in its **⋯**. For a day logged with one tap (**Done**, **Minimum**, **+1**, **Same as last** or **Skip**), today or in the past, it puts the day back exactly as it was before the tap, with what was logged earlier; when something was saved since, that stays and the day only opens again. One tap never lowers a number: **Minimum** after 25 minutes keeps the 25. The same **⋯** has **Open the log** (or **Add a note…**), and on a log of today with values in it, **Clear the log**: the log goes, values too, and the habit is open again. The band's **Undo** puts it back as it was.
 
+### Several times a day
+
+A habit [done several times a day](habits.md#several-times-a-day) stands at the first time that isn't logged, and says how far it is: "08:00, 0 of 2 done", then "1 of 2 done, next 20:00".
+
+- **Done** logs the time it is now: a time can be logged from two hours before it (or from halfway since the one before, when they are closer), and the day's first at any hour. In the evening it logs the evening's, also when the morning's was never logged.
+- Between two times the button gives way to **✓ 1 of 2**, so a second tap by mistake logs nothing. **⋯** has the others by name, such as **Done: 08:00** for one you forgot, or **Done early: 20:00**.
+- **Open the log** shows the times so far, each under its hour. Those still to come wait behind **Show it here**, and **Save** leaves the day open for them.
+- **Undo** takes back the one time. On a past day, **Done** logs the whole day.
+
 ### Raise the targets?
 
 A habit with **Raise targets** on asks once its targets were hit enough times in a row at Target or better (times it was logged, not days): its row says so, with what each target would become, and offers **Raise** and **Not yet**. **Raise** changes them from now on; past logs keep what they aimed for. With several Tasks it is **Raise all**, and **Choose…** opens the whole list, a line for each Task: tick the ones to raise, and the others stay as they are. A Task that aims at different numbers in two Variants has a line for each. **Not yet** keeps them. After either, the count starts again from today for the whole habit; the band says how many more times it takes, or which targets were raised and how many stay. Both have an **Undo**, which puts the targets and the count back as they were. A row that says less than every line carries **Raise?** instead; open it with **›** to answer. A row opened with **›** answers it even while the view hides suggestions to raise. The habit's own page asks the same, under its **Raise targets** line, so it can be answered on any day.

@@ -20,6 +20,7 @@ import { progressText } from '#lib/engine/progress.ts';
 import { raiseText } from '#lib/engine/progression.ts';
 import { rollupText } from '#lib/engine/rollup.ts';
 import { progressForIds } from '../progress';
+import { momentsOfDays, timesIn, type DayMoment } from '../moments';
 import { bestStreak, streak, type StreakRule } from '#lib/engine/streak.ts';
 import { addDays, weekday } from '#lib/engine/dates.ts';
 import { excerpt } from '#lib/markdown.ts';
@@ -213,6 +214,8 @@ export function describe(actor: Actor, opts: DescribeOptions = { archived: true 
 								autoFilled: !!x.fillRule,
 								// The lowest level it is part of, when said (engine/levels.ts).
 								...(x.fromLevel ? { fromLevel: x.fromLevel } : {}),
+								// Its own time of day; a habit with several is done at each.
+								...(x.time ? { time: x.time } : {}),
 								sets: x.sets,
 								targets: Object.fromEntries(
 									Object.entries((x.targets as Record<string, number> | null) ?? {}).map(([k, v]) => [metrics.find((m) => m.id === k)?.name ?? k, v])
@@ -353,6 +356,8 @@ export interface LogRow {
 	level?: string | null;
 	extra?: boolean;
 	progress?: string | null;
+	/** Today and a day's view: the times of a habit done several times a day. */
+	times?: { time: string; done: boolean }[];
 	summary?: string;
 	count?: number;
 	time?: string | null;
@@ -758,7 +763,9 @@ export function dayView(actor: Actor, date: string) {
 					.map((o) => o.id)
 			: []
 	);
-	const logs = rows.filter((r) => r.kind === 'log' && !empty.has(occId(r)));
+	const times = ids.length ? momentsOfDays(actor.accountId, db.select().from(occurrence).where(inArray(occurrence.id, ids)).all()) : new Map<string, DayMoment[]>();
+	// A habit done several times a day says which of its times are logged.
+	const logs = rows.filter((r) => r.kind === 'log' && !empty.has(occId(r))).map((r) => (times.has(occId(r)) && r.status !== 'skipped' ? { ...r, times: timesIn(times.get(occId(r))!) } : r));
 	const breakHabits = P.ds.habits.filter((h) => h.direction === 'break' && !h.archived);
 	const slipMeans = new Map(
 		breakHabits.length

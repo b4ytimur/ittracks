@@ -313,7 +313,9 @@ export const habitForm = z
 						minSets: z.number().int().min(1).max(50).nullish(),
 						stretchSets: z.number().int().min(1).max(50).nullish(),
 						/** The lowest level it is part of (src/lib/engine/levels.ts); none goes by its numbers. */
-						fromLevel: z.enum(['minimum', 'target', 'stretch']).nullish()
+						fromLevel: z.enum(['minimum', 'target', 'stretch']).nullish(),
+						/** Its own time of day (src/lib/engine/moments.ts); none goes by the habit's cue. */
+						time: time.nullish()
 					})
 				)
 			})

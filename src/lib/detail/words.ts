@@ -1,4 +1,5 @@
 // What each line of a habit says, in one place. No Svelte here, so it can be tested.
+import { listTimes } from './times';
 import type { HabitForm } from '#lib/forms.ts';
 import { money } from '#lib/stats/format.ts';
 import { weekdayNames } from '#lib/describe.ts';
@@ -8,13 +9,13 @@ export const sentence = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(
 const n = (x: number) => String(Math.round(x * 100) / 100);
 const times = (x: number, word: string) => `${x} ${word}${x === 1 ? '' : 's'}`;
 
-/** "After work, at 18:15, at the gym." */
-export function cueWords(c: HabitForm['cue'], afterName?: string): string {
+/** "After work, at 18:15, at the gym." `atTimes`: every time of a habit done several times a day. */
+export function cueWords(c: HabitForm['cue'], afterName?: string, atTimes: string[] = []): string {
 	const after = afterName ?? c.afterText?.trim();
 	const place = c.place?.trim();
 	const parts = [
 		after ? `after ${after}` : '',
-		c.time ? `at ${c.time}` : c.range ? `in the ${c.range.toLowerCase()}` : '',
+		atTimes.length > 1 ? `at ${listTimes(atTimes)}` : c.time ? `at ${c.time}` : c.range ? `in the ${c.range.toLowerCase()}` : '',
 		place ? (/^(in|at|on|by|near|under|inside|outside)\s/i.test(place) ? place : `at ${place}`) : ''
 	].filter(Boolean);
 	const asks = c.askEarly && (c.time || c.range) ? ` Asks before a log more than ${times(c.askEarly, 'hour')} early.` : '';

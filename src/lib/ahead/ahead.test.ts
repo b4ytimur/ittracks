@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { aheadHref, anyDaySays, beside, everyDay, ownRows, rowSays } from './ahead';
 
 const today = '2026-12-27';
-const row = (habitId: string, more = {}) => ({ habitId, name: habitId, time: null, variant: null, inside: [], ...more });
+const row = (habitId: string, more = {}) => ({ habitId, name: habitId, times: [] as string[], variant: null, inside: [], ...more });
 const day = (date: string, rows: ReturnType<typeof row>[]) => ({ date, rows, count: rows.length, todos: [] });
 
 describe('look ahead in words', () => {
@@ -20,7 +20,7 @@ describe('look ahead in words', () => {
 		expect(everyDay(days.slice(0, 1))).toEqual([]);
 	});
 	it('says when, which and what is inside', () => {
-		expect(rowSays(row('Morning', { time: '07:00', variant: 'Short', inside: ['Stretch', 'Gym (Upper)'] }))).toBe('07:00 · Short · Stretch, Gym (Upper)');
+		expect(rowSays(row('Morning', { times: ['07:00', '20:00'], variant: 'Short', inside: ['Stretch', 'Gym (Upper)'] }))).toBe('07:00 and 20:00 · Short · Stretch, Gym (Upper)');
 		expect(rowSays(row('Water'))).toBe('');
 		expect(anyDaySays({ habitId: 'r', name: 'Run', times: 3, period: 'week', left: 1 })).toBe('3 times a week, 1 more this week');
 		expect(anyDaySays({ habitId: 'r', name: 'Run', times: 1, period: 'month', left: 0 })).toBe('once a month, done for this month');

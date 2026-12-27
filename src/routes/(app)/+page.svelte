@@ -68,7 +68,8 @@
 	import { focusOn, keepFocus, rowOf } from '#lib/ui/focus.ts';
 	import { focus as timer, focusOn as focusTimerOn, openFocus } from '#lib/focus/focus.svelte.ts';
 	import { mergeOrder } from '#lib/ui/list.ts';
-	import { cueClock, isEarly, type AsksEarly } from '#lib/engine/day.ts';
+	import { cueClock, dayOrder, isEarly, type AsksEarly } from '#lib/engine/day.ts';
+	import { momentNow, momentsText, momentWord, type MomentOn } from '#lib/engine/moments.ts';
 	import { timeline, type Slot } from '#lib/engine/stack.ts';
 	import { usualWay } from '#lib/log/usual.ts';
 	import { BROKEN_SAYS, hoursWords } from '#lib/detail/words.ts';
@@ -214,9 +215,20 @@
 			...data.build.flatMap((b): [string, 'done'][] => {
 				const p = b.occurrence && numberWaits(b.occurrence.id) ? shownProgress(b) : null;
 				return p?.kind === 'amount' && !p.less && meets(p.value, p.target, false) ? [[b.occurrence!.id, 'done']] : [];
-			})
+			}),
+			...data.build.flatMap((b): [string, 'done'][] => (b.occurrence && waiting.times.has(b.occurrence.id) && timesOf(b).every((m) => m.done) ? [[b.occurrence.id, 'done']] : []))
 		])
 	);
+	/** Its times of the day, for a habit done several times a day (engine/moments.ts), with those tapped offline done too. */
+	const timesOf = (item: Item): MomentOn[] => {
+		const taps = item.moments.length ? waiting.times.get(item.occurrence!.id) : undefined;
+		return taps ? item.moments.map((m) => ({ clock: m.clock, done: m.done || taps.has(atField(m)) })) : item.moments;
+	};
+	const atField = (m: MomentOn) => m.clock ?? 'any';
+	/** The time its Done is about now: null while the next is still to come, and on a past day, which is logged whole. */
+	const timeNow = (item: Item): MomentOn | null => (data.past ? null : momentNow(timesOf(item), now, data.dayStart));
+	/** Still open, with nothing to log until its next time. */
+	const between = (item: Item) => !data.past && item.moments.length > 0 && isOpen(statusOf(item.occurrence!)) && !timeNow(item) && timesOf(item).some((m) => !m.done);
 	const statusOf = (o: { id: string; status: string }): string => pending[o.id] ?? (isOpen(o.status) ? queuedStatus.get(o.id) : undefined) ?? o.status;
 	/** Still to log: due, or on a past day missed (it can be logged after the fact). */
 	const isOpen = (st: string) => st === 'due' || st === 'missed';
@@ -251,6 +263,8 @@
 		const short = page.url.searchParams.get('short');
 		const item = data.build.find((b) => b.occurrence?.id === id);
 		if (item && short && isOpen(item.occurrence!.status)) showToast(`Saved ${item.name}${item.progress ? `: ${progressText(item.progress)}` : ''}. ${shortOf(short)}`);
+		// One of its times, and the day stays open for the next.
+		else if (item?.moments.length && isOpen(item.occurrence!.status)) showToast(`Saved ${item.name}. ${momentsText(item.moments, null)}.`);
 		else if (item) showToast(`Logged ${item.name}.`, undoWith('/?/undo', { occurrence: id, clear: clear ? '1' : '' }), id);
 		const u = new URL(page.url.href);
 		u.searchParams.delete('did');
@@ -262,7 +276,7 @@
 	/** Logged short of what counts: today it stays open until the day ends; a past day is judged at once. */
 	const shortOf = (short: string) =>
 		`It counts once it reaches ${short === 'target' ? 'the full target' : 'the Minimum'}, ${data.past ? 'and that day counts as missed until it does' : 'and stays open until the day ends'}.`;
-	type Did = { occurrence: string; habit: string; clear: boolean; undo?: string; skipped?: boolean; short?: 'minimum' | 'target'; left?: LeftOpen[]; nothing?: boolean };
+	type Did = { occurrence: string; habit: string; clear: boolean; undo?: string; skipped?: boolean; short?: 'minimum' | 'target'; times?: { time: string; done: boolean }[]; time?: string; left?: LeftOpen[]; nothing?: boolean };
 	/** A row's name: it stays put while the row's controls change, so focus waits there. */
 	const nameOf = (habitId: string) => `${rowOf(habitId)} :is(a, button).name`;
 	/** The group or routine row a row sits in on Today, if any. */
@@ -287,6 +301,8 @@
 		// A routine with habits still to do inside it: say which, and why (one waits for its time).
 		if (did.nothing && did.left?.length) showToast(`Nothing in ${did.habit} to mark yet. ${leftText(did.left)}`);
 		else if (did.left?.length) showToast(`Logged ${did.habit}. ${leftText(did.left)}`, undo);
+		// One of its times: which, and what comes next.
+		else if (did.times) showToast(`Logged ${did.habit}${did.time && did.time !== 'any' ? `, ${did.time}` : ''}. ${momentsText(did.times.map((t) => ({ clock: t.time === 'any' ? null : t.time, done: t.done })), null)}.`, undo);
 		// Short of what counts for this habit: it stays open, and says why.
 		else if (did.short) showToast(`Logged ${did.habit}. ${shortOf(did.short)}`, undo);
 		else {
@@ -348,27 +364,30 @@
 	 * answered. A day with something counted already has its answer.
 	 */
 	const asksFirst =
-		(item: Item, submit: SubmitFunction): SubmitFunction =>
+		(item: Item, submit: SubmitFunction, at?: string | null): SubmitFunction =>
 		(input) => {
 			const clock = nowTime();
+			// One of several times is early or not by its own clock.
+			const asks = item.early && at ? { ...item.early, at, part: null } : item.early;
 			const p = shownProgress(item);
-			if (data.past || !isEarly(item.early, clock) || (p?.kind === 'amount' && p.value > 0)) return submit(input);
+			if (data.past || !isEarly(asks, clock) || (p?.kind === 'amount' && p.value > 0)) return submit(input);
 			input.cancel();
 			const go: SubmitFunction = (again) => {
 				asking = null;
 				return submit(again);
 			};
-			asking = { id: item.occurrence!.id, asks: item.early, now: clock, yes: { action: input.action.search, fields: Object.fromEntries([...input.formData].map(([k, v]) => [k, String(v)])), submit: go } };
+			asking = { id: item.occurrence!.id, asks, now: clock, yes: { action: input.action.search, fields: Object.fromEntries([...input.formData].map(([k, v]) => [k, String(v)])), submit: go } };
 		};
 	function notYet(item: Item) {
 		asking = null;
 		void keepFocus(nameOf(item.habitId));
 	}
-	const quick = (occurrenceId: string, name: string, kind: 'done' | 'skipped' = 'done') =>
+	const quick = (occurrenceId: string, name: string, kind: 'done' | 'skipped' = 'done', at?: MomentOn) =>
 		queueable(`${name}`, {
 			onQueued: () => {
-				pending[occurrenceId] = kind;
-				showToast(`${kind === 'skipped' ? 'Skipped' : 'Logged'} ${name}. It will sync when you're back online.`);
+				// One time of several: the row shows it done by what waits, and stays open for the next.
+				if (!at) pending[occurrenceId] = kind;
+				showToast(`${kind === 'skipped' ? 'Skipped' : 'Logged'} ${name}${at?.clock ? `, ${at.clock}` : ''}. It will sync when you're back online.`);
 				// As online, focus waits on the row's name rather than falling to the page.
 				const item = data.build.find((b) => b.occurrence?.id === occurrenceId);
 				if (item) void keepFocus(nameOf(item.habitId));
@@ -654,7 +673,14 @@
 	const partNames = $derived(data.ranges.map((r) => r.name));
 	const currentPart = $derived(partAt(data.ranges, now));
 	/** The part of the day it is for. A routine with no time of its own goes by the first habit in it that has one, as by time. */
-	const partOf = (b: Item): string | null =>
+	const partOf = (b: Item): string | null => {
+		const at = placed(b);
+		if (at) return at.clock && partAt(data.ranges, at.clock);
+		return partOfCue(b);
+	};
+	/** Where a habit done several times a day stands in it: at the time it is now, else the next to come, else its last. */
+	const placed = (b: Item): MomentOn | null => (b.moments.length ? (timeNow(b) ?? timesOf(b).find((m) => !m.done) ?? b.moments.at(-1)!) : null);
+	const partOfCue = (b: Item): string | null =>
 		b.cue.range ?? (b.cue.time ? partAt(data.ranges, b.cue.time) : ((b.group?.routine && kidsOf(b.habitId).map(partOf).find(Boolean)) || null));
 	let showAll = $state(false);
 
@@ -717,6 +743,8 @@
 	const sunk = $derived(new Set(view.done === 'bottom' ? shownBuild.filter(settled).map((b) => b.habitId) : []));
 	/** A habit's time on the timeline: its cue's, or its anchor's when it is stacked after one. */
 	const timeOf = (b: Item, depth = 0): { clock: string | null; label: string | null } => {
+		const at = placed(b);
+		if (at) return { clock: at.clock, label: at.clock };
 		const clock = cueClock(b.cue, data.ranges);
 		if (clock) return { clock, label: b.cue.time ?? b.cue.range };
 		const anchor = b.afterHabitId && depth < 8 ? data.build.find((x) => x.habitId === b.afterHabitId) : undefined;
@@ -763,7 +791,7 @@
 	const upNext = $derived.by(() => {
 		if (data.past || phone.current) return undefined;
 		const tops: [Item, Slot<Item> | undefined][] = tl ? [...tl.past, ...(tl.anyTime ? [tl.anyTime] : []), ...tl.ahead].flatMap((s) => s.items.map((b): [Item, Slot<Item>] => [b, s])) : shownBuild.map((b) => [b, undefined]);
-		const due = tops.flatMap(([b, s]) => [b, ...kidsIn(s, b.habitId)]).filter((b) => !isDone(b) && !(b.group && !b.group.routine && kidsOf(b.habitId).length));
+		const due = tops.flatMap(([b, s]) => [b, ...kidsIn(s, b.habitId)]).filter((b) => !isDone(b) && !between(b) && !(b.group && !b.group.routine && kidsOf(b.habitId).length));
 		return (due.find((b) => b.upNext) ?? due[0])?.habitId;
 	});
 	/** Whether Up next is on a holder's shelf, at any depth, among the habits it holds in this slot: the holder floats high. */
@@ -938,6 +966,16 @@
 	type Item = (typeof data.build)[number];
 	const cueLine = (c: Item['cue']) =>
 		[c.after ? `after ${c.after}` : null, c.time ?? c.range, c.place].filter(Boolean).join(' · ');
+	/** Its when and where; the times of one done several times a day are said by themselves (timesText). */
+	const cueOf = (item: Item): Item['cue'] => (item.moments.length ? { ...item.cue, time: null, range: null } : item.cue);
+	/** "20:00, 1 of 2 done": which time its Done is about, and how many are logged. A finished day says it only when some are not. */
+	const timesText = (item: Item, st: string): string | null => {
+		const times = timesOf(item);
+		if (!times.length || st === 'skipped') return null;
+		if (isOpen(st)) return momentsText(times, timeNow(item));
+		const n = times.filter((m) => m.done).length;
+		return n && n < times.length ? `${n} of ${times.length} times` : null;
+	};
 	/** A private habit while they are hidden, in any of Today's lists (src/lib/server/withhold.ts lockToday): its scramble and its one-press log. */
 	const isLocked = (item: object) => 'locked' in item && item.locked === true;
 	/** Private habits shown on this sign-in: their rows say Private. */
@@ -972,7 +1010,7 @@
 	const meta = (item: Item, r = rankOf(item.habitId)) => {
 		const o = item.occurrence!;
 		const st = item.group ? groupNow(item).status : statusOf(o);
-		if (isLocked(item)) return [doneWhen(item, st), 'Private', item.cue.time ?? item.cue.range].filter(Boolean).join(' · ');
+		if (isLocked(item)) return [doneWhen(item, st), 'Private', timesText(item, st) ?? cueOf(item).time ?? cueOf(item).range].filter(Boolean).join(' · ');
 		const g = item.group ? groupNow(item) : null;
 		const progress = shownProgress(item);
 		const open = r >= 2;
@@ -983,11 +1021,12 @@
 			// Tapped offline: it shows as done (or counted) at once, and says it still waits to reach the server.
 			waiting.finished.has(o.id) || numberWaits(o.id) ? 'Waits to sync' : null,
 			open && view.group !== 'area' ? areaOf(item.areaId)?.name : null,
-			st === 'due' && item.inProgress ? (item.countsAlready ? 'Counts already' : 'In progress') : null,
+			timesText(item, st),
+			st === 'due' && item.inProgress && !item.moments.length ? (item.countsAlready ? 'Counts already' : 'In progress') : null,
 			says && item.multiVariant ? o.variantName : null,
 			g?.total ? rollupText(g, item.group!.target) : null,
-			says && progress && st !== 'skipped' && (st === 'due' || isPartial(progress)) ? progressText(progress) : null,
-			shows(item.habitId, 'cue', r) && !cueListed(item) ? cueLine(item.cue) : says ? (item.cue.time ?? item.cue.range) : null,
+			says && progress && !item.moments.length && st !== 'skipped' && (st === 'due' || isPartial(progress)) ? progressText(progress) : null,
+			shows(item.habitId, 'cue', r) && !cueListed(item) ? cueLine(cueOf(item)) : says ? (cueOf(item).time ?? cueOf(item).range) : null,
 			headlineOf(item, false, r),
 			privateShown.has(item.habitId) ? 'Private' : null
 		]
@@ -1011,7 +1050,7 @@
 	 * An open row lists its when and where among its lines, with Hide or Show, instead of in its meta: a habit's always, a
 	 * group's while this view hides it, so a hidden when and where (and Breaking's if-then plan with it) can come back.
 	 */
-	const cueListed = (item: Item, open = opened.has(item.habitId)) => open && !!cueLine(item.cue) && (!item.group || view.hide.includes('cue'));
+	const cueListed = (item: Item, open = opened.has(item.habitId)) => open && !!cueLine(cueOf(item)) && (!item.group || view.hide.includes('cue'));
 	type Breaking = (typeof data.breaking)[number];
 	/** A Breaking row's one line: its limit's count, the days it has held, and what was resisted; `whole` adds the longest run. */
 	const breakMeta = (b: Breaking, whole: boolean) =>
@@ -1053,7 +1092,7 @@
 	const rowLines = (item: Item, st: string, open = opened.has(item.habitId)) => {
 		const o = item.occurrence!;
 		const out: { k: LineKey; text: string }[] = [];
-		if (cueListed(item, open)) out.push({ k: 'cue', text: cueLine(item.cue) });
+		if (cueListed(item, open)) out.push({ k: 'cue', text: cueLine(cueOf(item)) });
 		if (item.levels?.minimum && st === 'due') out.push({ k: 'levels', text: `Minimum: ${item.levels.minimum}` });
 		if (item.bundle) out.push({ k: 'bundle', text: `${item.bundle.strict ? (o.status === 'done' ? 'Earned' : 'After this') : 'Pair with'}: ${item.bundle.reward}` });
 		if (item.reframe) out.push({ k: 'reframe', text: item.reframe });
@@ -1129,8 +1168,36 @@
 		const p = shownProgress(item);
 		return p?.kind === 'amount' ? p : null;
 	};
+	/**
+	 * The ways to log a habit done several times a day: Done is the time it is now, ⋯ has the others. While the next is still
+	 * to come there is nothing to press but ⋯, so a second tap after the morning's never logs the evening's. A past day is
+	 * logged whole. Once one is logged the day isn't skipped any more: at its end it counts as far as it came.
+	 */
+	function waysOfTimes(item: Item, skip: Way): { act: Way; ways: (Way | '-')[]; waits?: boolean } {
+		const o = item.occurrence!;
+		const times = timesOf(item);
+		const cur = timeNow(item);
+		const at = (label: string, m: MomentOn | null, level?: Level): Way => ({
+			label,
+			action: '?/quick',
+			fields: { occurrence: o.id, at: m ? atField(m) : 'all', ...(level ? { level } : {}) },
+			submit: asksFirst(item, quick(o.id, item.name, 'done', m ?? undefined), m?.clock)
+		});
+		const wait = between(item);
+		const button: Level | null = item.logButton === 'minimum' && item.levels && featureOn('levels') ? 'minimum' : null;
+		const log: Way = { label: 'Log', href: `/log/${o.id}` };
+		const done = at(button ? levelName[button] : 'Done', cur, button ?? undefined);
+		const act: Way = wait ? { label: `${times.filter((m) => m.done).length} of ${times.length}`, onselect: () => void openAbout('day', item.habitId) } : item.logButton === 'log' ? log : done;
+		const others = times.filter((m) => !m.done && m !== cur).map((m) => at(`${m.clock && !data.past && dayOrder(m.clock, data.dayStart) > dayOrder(now, data.dayStart) ? 'Done early' : 'Done'}: ${momentWord(m.clock)}`, m));
+		const levels = item.levels && featureOn('levels') && !wait ? (['minimum', 'target', 'stretch'] as const).filter((l) => l !== (button ?? 'target')).map((l) => ({ ...at(levelName[l], cur, l), value: item.levels![l] })) : [];
+		return {
+			act,
+			ways: [...(act === log ? [{ ...done, label: cur ? `Done: ${momentWord(cur.clock)}` : 'Done: all' }] : []), ...others, ...levels, ...(act === log ? [] : [{ ...log, label: 'Open the log' }]), ...noteWays(item), ...(times.some((m) => m.done) ? [] : ['-' as const, skip])],
+			waits: wait
+		};
+	}
 	/** The usual way to log a habit, and the others. */
-	function waysOf(item: Item): { act: Way; ways: (Way | '-')[] } {
+	function waysOf(item: Item): { act: Way; ways: (Way | '-')[]; waits?: boolean } {
 		const o = item.occurrence!;
 		const fields = { occurrence: o.id };
 		const log = asksFirst(item, quick(o.id, item.name));
@@ -1138,6 +1205,7 @@
 		const skip: Way = item.startedEarly
 			? { label: 'Not today', action: '?/unearly', fields, submit: notToday }
 			: { label: data.past ? 'Skip' : 'Skip today', action: '?/skip', fields, submit: quick(o.id, item.name, 'skipped') };
+		if (item.moments.length) return waysOfTimes(item, skip);
 		if (item.group) return { act: { label: 'Start', href: `/log/${o.id}` }, ways: [{ label: 'Mark all done', action: '?/done', fields, submit: log }, '-', skip] };
 		// On a past day the note is written under the row (noteWays); today a habit with nothing to fill in has its level
 		// and note on the log screen.
@@ -1287,11 +1355,12 @@
 			st === 'skipped' ? 'Skipped' : doneWhen(item, st),
 			waiting.finished.has(o.id) || numberWaits(o.id) ? 'Waits to sync' : null,
 			// A number says it is under way by itself.
-			st === 'due' && item.inProgress && !p ? (item.countsAlready ? 'Counts already' : 'In progress') : null,
+			timesText(item, st),
+			st === 'due' && item.inProgress && !p && !item.moments.length ? (item.countsAlready ? 'Counts already' : 'In progress') : null,
 			item.multiVariant ? o.variantName : null,
 			g?.total ? rollupText(g, item.group!.target) : null,
-			p && st !== 'skipped' && (st === 'due' || isPartial(p)) ? amountText(p) : null,
-			isOpen(st) ? (item.cue.time ?? item.cue.range) : null,
+			p && !item.moments.length && st !== 'skipped' && (st === 'due' || isPartial(p)) ? amountText(p) : null,
+			isOpen(st) ? (cueOf(item).time ?? cueOf(item).range) : null,
 			view.num === 'none' ? null : numberOf(item),
 			privateShown.has(item.habitId) ? 'Private' : null
 		]
@@ -1331,11 +1400,11 @@
 			const open = isOpen(st);
 			const fills = !!fillOf(item, st);
 			// A past day's number is filled in in the sheet itself, in the large button's place.
-			const act = !c || fills ? undefined : c.done ? c.undo && { ...c.undo, quiet: true } : c.act && largeAct(c.act);
+			const act = !c || fills || (open && between(item)) ? undefined : c.done ? c.undo && { ...c.undo, quiet: true } : c.act && largeAct(c.act);
 			// Undo is the button already.
 			const all = (open ? waysOf(item).ways : doneWays(item, st)).filter((w): w is Way => w !== '-' && w.label !== 'Undo');
 			// Skip is the last way of an open one, and no way to log it: it stands with the timer.
-			const last = open ? all.length - 1 : all.length;
+			const last = open && all.at(-1)?.action?.match(/skip|unearly/) ? all.length - 1 : all.length;
 			return {
 				title: item.name,
 				// "Done at Minimum 08:10": the row's words, with the level it was logged at.
@@ -1833,7 +1902,12 @@
 		<LogControl name={calledAs(item)} number={filling} ways={isOpen(st) ? withTimer(item, waysOf(item).ways) : doneWays(item, st)} />
 	{:else if isOpen(st)}
 		{@const w = waysOf(item)}
+		{#if w.waits}
+			<!-- Nothing to log until its next time: how far the day is, with the ways in ⋯. -->
+			<LogControl name={calledAs(item)} done={{ word: w.act.label, said: momentsText(timesOf(item), null), skipped: true, mark: '✓' }} ways={withTimer(item, w.ways)} />
+		{:else}
 		<LogControl name={calledAs(item)} act={w.act} ways={withTimer(item, w.ways)} primary={item.habitId === upNext} />
+		{/if}
 	{:else if counting(item)}
 		<LogControl name={calledAs(item)} act={stepOf(item)!} ways={doneWays(item, st)} />
 	{:else}

@@ -26,7 +26,7 @@ import { occurrenceOn, restore, snapshot, startFrom, unloggedOn, windowFor } fro
 import { isRealDate, logWindow } from '#lib/engine/backfill.ts';
 import { ActionError, type Actor } from '#lib/server/core/actor.ts';
 import { routineActor, tapActor } from '#lib/server/core/http.ts';
-import { countedSince, refusal, saidSince } from '#lib/server/core/waited.ts';
+import { countedSince, momentSince, refusal, saidSince } from '#lib/server/core/waited.ts';
 import { undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { fewLines } from '#lib/engine/progression.ts';
 import { notYet, raiseSome, startEarly, tickPrep, unstartEarly } from '#lib/server/day-plan.ts';
@@ -34,7 +34,8 @@ import { contentOf } from '#lib/server/stale.ts';
 import { revOf } from '#lib/logrev.ts';
 import type { Parts } from '#lib/parts.ts';
 import { letSeveral } from '#lib/server/progress.ts';
-import { addSlip, countOcc, doneOcc, focusOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
+import { momentsOn, timesIn } from '#lib/server/moments.ts';
+import { addSlip, countOcc, doneOcc, doneTime, focusOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
 import { buildDay, change, occurrenceFor } from '#lib/server/core/day.ts';
 import { keepDay, keptDay, takeBack, withDayCopies } from '#lib/server/core/day-copies.ts';
 import { isRoutine } from '#lib/server/rollup.ts';
@@ -269,14 +270,17 @@ const open = (status: string | undefined) => status === 'due' || status === 'mis
  * the toast says why instead of celebrating. A routine left open says which habits inside it
  * are still to do, and why (`left`).
  */
-function ended(actor: Actor, o: { occ: { id: string; habitId: string; date: string }; habit: { id: string; name: string; minimumCounts: boolean } }, clear: boolean, undo?: string) {
+function ended(actor: Actor, o: { occ: { id: string; habitId: string; date: string }; habit: { id: string; name: string; minimumCounts: boolean } }, clear: boolean, undo?: string, time?: string) {
 	const status = db.select({ status: occurrence.status }).from(occurrence).where(eq(occurrence.id, o.occ.id)).get()?.status;
 	const left = open(status) ? leftOpen(actor, o.occ) : [];
+	// One of its times logged, another still open: it says which, and what comes next.
+	const day = open(status) ? db.select().from(occurrence).where(eq(occurrence.id, o.occ.id)).get() : undefined;
+	const times = day ? timesIn(momentsOn(actor.accountId, day)) : [];
 	// One left open only by a habit that isn't to be seen says nothing of it.
-	const short = open(status) && !left.length && !(actor.quiet && isRoutine(o.occ.habitId, o.occ.date)) ? (o.habit.minimumCounts ? 'minimum' : 'target') : undefined;
+	const short = open(status) && !left.length && !times.length && !(actor.quiet && isRoutine(o.occ.habitId, o.occ.date)) ? (o.habit.minimumCounts ? 'minimum' : 'target') : undefined;
 	// A routine whose habits all wait (for their time, for values): nothing was marked, so there is nothing to undo.
 	const nothing = !!left.length && !!undo && unchanged(undo);
-	return { finished: status === 'done' ? o.habit.id : null, did: { occurrence: o.occ.id, habit: o.habit.name, clear, short, undo: nothing ? undefined : undo, left, nothing } };
+	return { finished: status === 'done' ? o.habit.id : null, did: { occurrence: o.occ.id, habit: o.habit.name, clear, short, undo: nothing ? undefined : undo, left, nothing, ...(times.length ? { times, time } : {}) } };
 }
 
 /** A routine's Undo whose day is as it was before: its Done marked nothing. */
@@ -349,7 +353,7 @@ export const actions: Actions = lockActions({
 			return ended(actor, o, false, undo);
 		});
 	},
-	/** One tap: done at a level, logging that level's Slot targets. */
+	/** One tap: done at a level, logging that level's Slot targets. `at`: one time of a habit done several times a day ("20:00", any, all). */
 	quick: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
 		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
@@ -357,10 +361,12 @@ export const actions: Actions = lockActions({
 		const actor = actorOf(locals, cookies);
 		// What was logged before the tap stays, so Undo must not clear it.
 		const started = hasLog(o.occ.id);
+		const time = doneTime.safeParse(field(f, 'at')).data;
+		const at = time === 'any' ? null : time;
 		return answer(() => {
-			if (saidSince(actor, o.occ, 'done')) return;
-			if (tapped(actor, o, () => doneOcc(actor, o.occ, 'targets', levelOf(f))).result === 'needsInput') redirect(303, `/log/${o.occ.id}?quick`);
-			return ended(actor, o, !started);
+			if (at !== undefined && at !== 'all' ? momentSince(actor, o.occ, at) : saidSince(actor, o.occ, 'done')) return;
+			if (tapped(actor, o, () => doneOcc(actor, o.occ, 'targets', levelOf(f), at)).result === 'needsInput') redirect(303, `/log/${o.occ.id}?quick${time && time !== 'all' ? `&at=${time}` : ''}`);
+			return ended(actor, o, !started, undefined, time);
 		});
 	},
 	/**

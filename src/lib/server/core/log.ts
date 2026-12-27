@@ -4,6 +4,7 @@
 // window) live in one place, and every change lands in the event log.
 import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { db } from '../db';
 import { craving, entry, habit, metric, occurrence, slip, slot, task, variant } from '../db/schema';
 import { lastTimeOf, missingRequired, quickDone, reopen, sameAsLast, timeIn, userToday } from '../today';
@@ -14,11 +15,13 @@ import { getDayNote, saveDayNote } from '../journal';
 import { addMinutes, countTo, finishAs, progressForIds, targetsAt } from '../progress';
 import type { Parts } from '#lib/parts.ts';
 import { positionsOf } from '../positions';
+import { momentOpen, momentsOfDays, momentsOn, timesIn, type DayMoment } from '../moments';
 import { place } from '#lib/engine/parts.ts';
 import { isTick } from '#lib/engine/groups.ts';
 import { parentOn } from '#lib/engine/tree.ts';
 import { progressText } from '#lib/engine/progress.ts';
 import { cueClock, stillAhead } from '#lib/engine/day.ts';
+import { momentNow, momentWord } from '#lib/engine/moments.ts';
 import type { LeftOpen } from '#lib/engine/rollup.ts';
 import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { activeOptions, findOption, optionName } from '#lib/options.ts';
@@ -50,6 +53,8 @@ export interface LogResult {
 	already?: boolean;
 	/** A routine's habits still open after its Done or Skip: one waits for its time today, needs values first, or is kept from this key. */
 	left?: LeftOpen[];
+	/** The times of a habit done several times a day, and which are logged; absent on the others. */
+	times?: { time: string; done: boolean }[];
 	/** What the call did that its words don't say, such as filling in a plan because there was no log to copy. */
 	note?: string;
 }
@@ -65,6 +70,7 @@ export function resultOf(occurrenceId: string, extra: Partial<LogResult> = {}): 
 	if (!o) throw new ActionError('not_found', 'That log is gone.');
 	const p = o.occ.status === 'skipped' ? undefined : progressForIds([o.occ.id]).get(o.occ.id);
 	const s = getSettings(o.habit.accountId);
+	const moments = o.occ.status === 'skipped' ? [] : momentsOn(o.habit.accountId, o.occ);
 	return {
 		habitId: o.habit.id,
 		habit: o.habit.name,
@@ -75,6 +81,7 @@ export function resultOf(occurrenceId: string, extra: Partial<LogResult> = {}): 
 		level: o.occ.level ?? (o.occ.status === 'done' ? 'target' : null),
 		progress: p ? progressText(p) : null,
 		time: o.occ.status === 'done' ? clockOf(o.occ.finishedAt, o.occ.date, s.timeZone, s.dayStart) : null,
+		...(moments.length ? { times: timesIn(moments) } : {}),
 		...extra
 	};
 }
@@ -84,12 +91,20 @@ const hasSlots = (occ: Pick<OccRow, 'variantId'>) =>
 
 // ---------- one Occurrence (the app's buttons call these directly) ----------
 
+/** Which of a day's moments a Done is about (engine/moments.ts): "HH:MM", null for the one with no time, or the whole day. */
+export type DoneAt = string | null | 'all';
+/** The same from a link or an assistant. */
+export const doneTime = z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d|any|all)$/, 'Use a time like 20:00, any or all');
+/** 'part': one of the day's moments was logged, and another is still open. */
+export type DoneResult = 'done' | 'part' | 'needsInput' | 'gone';
+
 /**
  * Done. `targets` logs the Slot targets at a level (one tap), `same` copies the last log,
  * `mark` keeps whatever is logged, and `auto` picks as a quick-log link does: the last log
- * when the habit has Tasks, else a plain done.
+ * when the habit has Tasks, else a plain done. A habit done several times a day logs one of its times: the one `at`
+ * names, else today the one it is time for; a day that is over is logged whole.
  */
-export function doneOcc(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null): 'done' | 'needsInput' | 'gone' {
+export function doneOcc(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null, at?: DoneAt): DoneResult {
 	const kids = routineKids(occ, actor);
 	if (kids) {
 		// A routine is done through the habits inside it: each one still open gets its one tap,
@@ -103,7 +118,7 @@ export function doneOcc(actor: Actor, occ: OccRow, how: DoneHow, level: Level | 
 		emit(actor, 'occurrence.done', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, level: now.level ?? null, how, ...via() } });
 		return 'done';
 	}
-	const r = doneOne(actor, occ, how, level);
+	const r = doneOne(actor, occ, how, level, at);
 	syncAbove(actor, occ);
 	return r;
 }
@@ -113,8 +128,24 @@ function finishedThen(actor: Actor, occId: string) {
 	if (actor.madeAt !== undefined) db.update(occurrence).set({ finishedAt: timeOf(actor) }).where(and(eq(occurrence.id, occId), eq(occurrence.status, 'done'))).run();
 }
 
-function doneOne(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null): 'done' | 'needsInput' | 'gone' {
-	let r: 'done' | 'needsInput' | 'gone';
+/** The moment of this day a Done logs, or the whole of it; 'ahead' when the next one is still to come. One the habit doesn't have is refused. */
+function momentFor(actor: Actor, occ: OccRow, at: DoneAt | undefined): DayMoment | 'all' | 'ahead' {
+	if (at === 'all') return at;
+	const moments = momentsOn(actor.accountId, occ);
+	if (at === undefined) {
+		if (occ.date < userToday(actor.accountId, actor.tz) || !moments.some((m) => !m.done)) return 'all';
+		return momentOpen(actor.accountId, occ, actor.tz, moments) ?? 'ahead';
+	}
+	const m = moments.find((x) => x.clock === at);
+	if (!m) throw new ActionError('invalid', moments.length ? `It isn't done at ${momentWord(at)}. Its times: ${moments.map((x) => momentWord(x.clock)).join(', ')}.` : 'It is done in one go that day, so it takes no time.');
+	return m;
+}
+
+function doneOne(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null, at?: DoneAt): DoneResult {
+	let r: DoneResult;
+	const moment = how === 'mark' ? 'all' : momentFor(actor, occ, at);
+	// Its times so far are logged, and the next is still to come: a tap too many logs nothing.
+	if (moment === 'ahead') return 'part';
 	// Nothing logged yet: all the log holds after this came from this one tap, which Undo takes away.
 	const fresh = how !== 'mark' && !hasLog(occ.id);
 	// What one tap wrote into a log that had something already: the Undo takes away those, and keeps the rest.
@@ -125,9 +156,11 @@ function doneOne(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null): 
 			.where(eq(occurrence.id, occ.id))
 			.run();
 		r = 'done';
-	} else if (how === 'targets') r = quickDone(occ.id, level, filled);
+	} else if (moment !== 'all') r = quickDone(occ.id, level, filled, moment.slotIds);
+	else if (how === 'targets') r = quickDone(occ.id, level, filled);
 	else if (how === 'same') r = sameAsLast(occ.id, filled);
 	else r = hasSlots(occ) ? sameAsLast(occ.id, filled) : quickDone(occ.id, level, filled);
+	if (r === 'part' && moment !== 'all') emit(actor, 'log.saved', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, entries: filled.length, moment: moment.clock, ...via() } });
 	// A log that falls short of the habit's rule stays open today (missed on a past day).
 	if (r === 'done' && finishAs(occ.id, userToday(actor.accountId, actor.tz)) !== 'done') return 'done';
 	if (r === 'done') {
@@ -223,16 +256,19 @@ function routineKids(occ: OccRow, actor?: Actor) {
 }
 
 /**
- * The habits whose time is still ahead today, each with that time: a cue time, or the start of
- * its part of the day. Empty for any other day, since a past day's times have all come.
+ * The habits whose time is still ahead today, each with that time: a cue time, the start of its part of the day, or
+ * the next of its times when it is done several times a day. Empty for any other day, since a past day's times have all come.
  */
 export function timesAhead(actor: Actor, date: string, habitIds: string[]): Map<string, string> {
 	const out = new Map<string, string>();
 	if (!habitIds.length || date !== userToday(actor.accountId, actor.tz)) return out;
 	const s = getSettings(actor.accountId);
 	const now = timeIn(actor.tz || s.timeZone);
+	const days = db.select().from(occurrence).where(and(eq(occurrence.date, date), inArray(occurrence.habitId, habitIds))).all();
+	const several = momentsOfDays(actor.accountId, days);
 	for (const h of db.select({ id: habit.id, cue: habit.cue }).from(habit).where(inArray(habit.id, habitIds)).all()) {
-		const at = cueClock(h.cue, s.ranges);
+		const mine = several.get(days.find((o) => o.habitId === h.id)?.id ?? '');
+		const at = mine ? (momentNow(mine, now, s.dayStart ?? '00:00') ?? mine.find((m) => !m.done))?.clock : cueClock(h.cue, s.ranges);
 		if (at && stillAhead(at, now, s.dayStart ?? '00:00')) out.set(h.id, at);
 	}
 	return out;
@@ -360,9 +396,26 @@ function act(day: Day, actor: Actor, opts: { extra?: boolean; variant?: string |
 	return occurrenceFor(actor, day, opts);
 }
 
+/** Done on a habit done several times a day: one of its times, or all of them. */
+function logMoment(actor: Actor, occ: OccRow, moments: DayMoment[], input: { level?: Level | null; time?: string | null }): LogResult {
+	const at = input.time === 'any' ? null : (input.time ?? undefined);
+	if (at !== undefined && at !== 'all' && moments.find((m) => m.clock === at)?.done) return resultOf(occ.id, { already: true });
+	const r = doneOcc(actor, occ, 'targets', input.level ?? null, at);
+	if (r === 'needsInput') {
+		const one = at === 'all' ? null : (moments.find((m) => m.clock === at) ?? momentOpen(actor.accountId, occ, actor.tz, moments));
+		const required = missingRequired(occ.id);
+		const empty = (one ? [one] : moments).flatMap((m) => m.empty);
+		return resultOf(occ.id, { missing: required.length ? required : db.select({ name: task.name }).from(task).where(inArray(task.id, empty)).all().map((t) => t.name) });
+	}
+	// Those it was time for were logged already, and the next is still to come.
+	const now = resultOf(occ.id);
+	const next = r === 'part' && now.times!.every((t, i) => t.done === moments[i].done) ? now.times!.find((t) => !t.done) : undefined;
+	return next ? { ...now, already: true, note: `Nothing was logged: its next time is ${next.time}. Give time to log that one now.` } : now;
+}
+
 export function logDone(
 	actor: Actor,
-	input: { habit: string; date?: string | null; how?: DoneHow; level?: Level | null; extra?: boolean; variant?: string | null }
+	input: { habit: string; date?: string | null; how?: DoneHow; level?: Level | null; extra?: boolean; variant?: string | null; time?: string | null }
 ): LogResult {
 	requireScope(actor, 'log');
 	const day = buildDay(actor, input.habit, input.date);
@@ -379,6 +432,8 @@ export function logDone(
 			return resultOf(occ.id, { already: true });
 		}
 		const how = input.how ?? 'auto';
+		const moments = how === 'mark' ? [] : momentsOn(actor.accountId, occ);
+		if (moments.length || input.time) return logMoment(actor, occ, moments, input);
 		// Same as last needs a last time, as its button on Today does; a plain Done fills in the plan, and says so.
 		const first = (how === 'same' || how === 'auto') && hasSlots(occ) && !hasLog(occ.id) && !isRoutine(occ.habitId, occ.date) && !lastTimeOf(occ.habitId, occ);
 		if (first && how === 'same') {

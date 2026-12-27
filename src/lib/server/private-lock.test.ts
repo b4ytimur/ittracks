@@ -219,7 +219,8 @@ describe('a reminder for a private habit behind a passcode', () => {
 			accounts: () => [{ id: me, timeZone: 'UTC', dayStart: '00:00', ranges: [] }],
 			habits: () => [h],
 			sent: () => null,
-			status: () => null
+			status: () => null,
+			moments: () => null
 		};
 		const at = new Date('2026-12-15T21:00:30Z');
 		const [d] = dueBetween(src, new Date(at.getTime() - 120_000), at);

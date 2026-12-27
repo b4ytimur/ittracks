@@ -253,6 +253,7 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 		identities: listIdentities(accountId),
 		areas: listAreas(accountId),
 		ranges: settings.ranges,
+		dayStart: settings.dayStart ?? '00:00',
 		newLines: getNewLines(settings),
 		detail: settings.detail ?? {},
 		hidden: getViews(accountId).hidden,

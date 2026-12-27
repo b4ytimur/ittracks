@@ -12,7 +12,7 @@ const habit = {
 	...{ habitId: 'h', name: 'Read', occurrence: { id: 'o', status: 'due', variantName: null, slotCount: 0, level: null }, streak: '', atRisk: false, earlyVariant: null, multiVariant: false },
 	...{ cue: { time: null, place: null, after: null, range: null }, afterHabitId: null, upNext: false, levels: null, logButton: null, identities: [], reframe: null, bundle: null, reward: null },
 	...{ progression: null, inProgress: false, countsAlready: false, startedEarly: false, perWeek: null, canRepeat: false, areaId: null, pausedUntil: null, stats: habitStats([], T), last: null },
-	...{ progress: null, parentId: null, group: null }
+	...{ progress: null, moments: [], parentId: null, group: null }
 };
 const html = (todos: Todo[] | null, more: Record<string, unknown> = {}, state: Record<string, unknown> = {}, folded: string[] = []) => {
 	const views = fromTemplate('standard');

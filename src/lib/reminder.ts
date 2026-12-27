@@ -27,28 +27,48 @@ interface Of {
 	scoring?: string | null;
 }
 
+/**
+ * When it comes, on a day: once, at a time of its own, or at each of its times when it is done several times a day
+ * (`times`, engine/moments.ts), or as reminderTime says.
+ */
+export function reminderTimes(h: Of & { times?: string[] }, ranges: { name: string; start: string }[]): string[] {
+	if (!h.reminder?.time && h.times?.length) return h.times;
+	const one = reminderTime(h, ranges);
+	return one ? [one] : [];
+}
+
 /** When it comes: its own time, the cue's, or when the cue's part of the day starts. Null: nothing to go by. */
 export const reminderTime = (h: Of, ranges: { name: string; start: string }[]): string | null => h.reminder?.time ?? h.cue?.time ?? ranges.find((r) => r.name === h.cue?.range)?.start ?? null;
 
-export function reminderBody(h: Of): string {
+/** `at`: which of its times it is about. */
+export function reminderBody(h: Of, at?: string): string {
 	const own = h.reminder?.text.trim();
 	if (own) return own;
 	const minimum = h.levels?.enabled && h.levels.minimum ? `Even ${h.levels.minimum} counts.` : '';
-	return [[h.cue?.time ?? h.cue?.range, h.cue?.place].filter(Boolean).join(' '), minimum].filter(Boolean).join(' · ');
+	return [[at ?? h.cue?.time ?? h.cue?.range, h.cue?.place].filter(Boolean).join(' '), minimum].filter(Boolean).join(' · ');
 }
 
-export function reminderActions(h: Of): { action: string; title: string }[] {
+/** The buttons. `at`: Done and Minimum log that one of its times (reminderAction reads it back). */
+export function reminderActions(h: Of, at?: string): { action: string; title: string }[] {
+	const about = at ? `@${at}` : '';
 	return [
-		h.scoring === 'track' ? { action: 'log', title: 'Log' } : { action: 'done', title: 'Done' },
-		...(h.levels?.enabled && h.reminder?.minimum !== false ? [{ action: 'minimum', title: 'Minimum' }] : []),
+		h.scoring === 'track' ? { action: 'log', title: 'Log' } : { action: `done${about}`, title: 'Done' },
+		...(h.levels?.enabled && h.reminder?.minimum !== false ? [{ action: `minimum${about}`, title: 'Minimum' }] : []),
 		...(h.reminder?.snooze !== false ? [{ action: 'snooze', title: `Snooze ${SNOOZE_MIN} min` }] : [])
 	];
 }
 
+/** A button's action as it comes back: what it does, and for which time. */
+export function reminderAction(raw: unknown): { action: string; at?: string } {
+	const [action, at] = String(raw ?? '').split('@');
+	return at ? { action, at } : { action };
+}
+
 /** "At 18:30. Says “Shoes on.” Offers Done and Snooze." */
-export function reminderWords(h: Of & { remind: boolean }): string {
+export function reminderWords(h: Of & { remind: boolean; times?: string[] }): string {
 	if (!h.remind) return '';
-	const when = h.reminder?.time ?? h.cue?.time;
+	const several = !h.reminder?.time && (h.times?.length ?? 0) > 1 ? h.times! : null;
+	const when = several ? `${several.slice(0, -1).join(', ')} and ${several.at(-1)}` : (h.reminder?.time ?? h.cue?.time);
 	const acts = reminderActions(h).map((a) => a.title.split(' ')[0]);
 	return [
 		when ? `At ${when}.` : h.cue?.range ? `When the ${h.cue.range.toLowerCase()} starts.` : 'On.',
