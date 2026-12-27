@@ -277,6 +277,16 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		name: 'the log of a routine is opened on such a day, and the habit in it is done on the other device',
 		ops: [{ r: 0, k: 'schedule', h: 'morning', to: 'other day' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'log anyway', h: 'morning', ago: 0 }, sync, { r: 1, k: 'done', h: 'floss', ago: 0, level: null }],
 		ends: { '2026-12-15 morning': { status: 'done', extra: 1, rollup: '{"done":1,"total":1}' } }
+	},
+	{
+		name: 'a log left open at the Minimum ends at that level on every device, a day after the other too',
+		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }, { r: 1, k: 'open' }, sync, { r: 1, k: 'value', h: 'water', ago: 0, n: 2, mode: 'add' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }],
+		ends: { '2026-12-14 water': { status: 'done', level: 'minimum' }, '2026-12-15 water': { status: 'done', level: 'minimum' } }
+	},
+	{
+		name: 'a log one device ended at the Minimum reaches the Target with what the other had logged by then',
+		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 1, k: 'value', h: 'water', ago: 0, n: 2, mode: 'add' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }],
+		ends: { '2026-12-14 water': { status: 'done', level: null } }
 	}
 ];
 
