@@ -130,6 +130,9 @@ describe('due days nobody logged', () => {
 		expect(recountFrom({ kind: 'frequency', times: 3, period: 'week', variantId: 'a' }, '2026-11-19')).toBe('2026-11-16');
 		expect(recountFrom({ kind: 'frequency', times: 3, period: 'month', variantId: 'a' }, '2026-11-19')).toBe('2026-11-01');
 		expect(recountFrom(weekly, '2026-11-19')).toBeNull();
+		const turns: Rotation = { kind: 'rotation', step: 'variant', order: [{ variantId: 'a', restDays: 2 }], onMiss: 'skip', weekdays: [], start: '2026-11-16' };
+		expect(recountFrom(turns, '2026-11-19')).toBe('2026-11-19');
+		expect(recountFrom({ ...turns, step: 'week' }, '2026-11-19')).toBeNull();
 	});
 });
 
