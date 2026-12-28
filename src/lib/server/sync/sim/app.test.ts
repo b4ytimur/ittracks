@@ -10,7 +10,7 @@ import type { OccRow } from '../../core/day';
 import { restoreLogs, takeBack, withDayCopies } from '../../core/day-copies';
 import { db } from '../../db';
 import { occurrence } from '../../db/schema';
-import { act, appOp, HISTORIES, open, planOp, routineDay, routineOp, soloOp, type Act, type AppOp } from './app-ops';
+import { act, appOp, HISTORIES, open, planOp, routineDay, routineOp, settingOp, soloOp, type Act, type AppOp } from './app-ops';
 import type { AppCopy } from './app-copy';
 import { openAppGroup } from './app-group';
 import { undoRoutine, withRoutineUndo } from '../../routine-day';
@@ -141,13 +141,14 @@ describe('devices with the whole app', () => {
 	const inRoutine: AppOp[] = [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, { r: 0, k: 'schedule', h: 'morning', to: 'other day' }, { r: 0, k: 'sync' }];
 	it.each([
 		['of a routine, whatever was done in it and planned for it', routineOp, inRoutine],
-		['of habits whose plan changes in the middle of a week', planOp, [] as AppOp[]]
+		['of habits whose plan changes in the middle of a week', planOp, [] as AppOp[]],
+		['of habits that are set to something else and back', settingOp, [] as AppOp[]]
 	])('show the same days %s', async (_, op, begin) => {
 		await fc.assert(
-			fc.asyncProperty(fc.array(op(2), { minLength: 4, maxLength: 22 }), async (ops) => {
+			fc.asyncProperty(fc.array<AppOp | AppOp[]>(op(2), { minLength: 4, maxLength: 22 }), async (ops) => {
 				const g = openApps(2);
 				try {
-					for (const op of [...begin, ...ops]) await g.step(op);
+					for (const op of [...begin, ...ops.flat()]) await g.step(op);
 					await g.agree();
 				} finally {
 					g.close();
@@ -157,8 +158,8 @@ describe('devices with the whole app', () => {
 		);
 	});
 
-	it.each(HISTORIES)('$name', async ({ ops, ends = {} }) => {
-		const g = openApps(2);
+	it.each(HISTORIES)('$name', async ({ size = 2, ops, ends = {} }) => {
+		const g = openApps(size);
 		try {
 			for (const op of ops) await g.step(op);
 			const all = await g.agree();

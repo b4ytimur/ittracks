@@ -201,13 +201,13 @@ function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[])
 				continue;
 			}
 			const next = written(day, inside, rule);
+			if (row.date < today && acted(row.status) !== acted(day.status)) flipped.push({ habitId: r.id, date: row.date });
 			if (next.status === 'missed' && pauseOn(pauses, r.id, row.date)) {
 				if (row.notes) tx.update(occurrence).set({ status: 'due', level: null, rollup: null, finishedAt: null, extra: true }).where(eq(occurrence.id, row.id)).run();
 				else tx.delete(occurrence).where(eq(occurrence.id, row.id)).run();
 				continue;
 			}
 			if (sameDay(row, next)) continue;
-			if (row.date < today && acted(row.status) !== acted(day.status)) flipped.push({ habitId: r.id, date: row.date });
 			tx.update(occurrence).set(next).where(eq(occurrence.id, row.id)).run();
 		}
 	});
