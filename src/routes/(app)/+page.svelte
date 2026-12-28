@@ -5,7 +5,7 @@
 	import { undoShows } from '#lib/echo.ts';
 	import { announce, band, bandHidden, dismiss, dismissAbout, hold, keptAs, release, runAction, showError, showToast, undoWith, viewStep } from '#lib/toast.svelte.ts';
 	import type { ActionResult, SubmitFunction } from '$app/forms';
-	import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
+	import { flushSync, onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { outbox, save as saveNow } from '#lib/outbox.svelte.ts';
@@ -14,7 +14,7 @@
 	import { waitingOn } from '#lib/queue.ts';
 	import ViewSentence from '#lib/ViewSentence.svelte';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
-	import { inMyOrder, numberMenu, ownNumber, phoneNumber, phoneOrder, phoneWords, sentence, todayWords } from '#lib/view-words.ts';
+	import { inMyOrder, numberMenu, ownNumber, phoneWords, sentence, todayWords } from '#lib/view-words.ts';
 	import { saveLayout } from '#lib/viewclient.ts';
 	import { headlineKind, headlineText } from '#lib/engine/stats.ts';
 	import { amountText, isPartial, meets, progressText } from '#lib/engine/progress.ts';
@@ -23,6 +23,7 @@
 	import { addDays, daysBetween } from '#lib/engine/dates.ts';
 	import DayNote from '#lib/DayNote.svelte';
 	import TodoBox from '#lib/todos/TodoBox.svelte';
+	import { offerAdd } from '#lib/ui/adding.svelte.ts';
 	import TodoCard from '#lib/todos/TodoCard.svelte';
 	import { shown as shownTodos } from '#lib/todos/sync.svelte.ts';
 	import { isNow, shape } from '#lib/todos.ts';
@@ -30,7 +31,7 @@
 	import Tour from '#lib/ui/Tour.svelte';
 	import { hintNow, type HintId } from '#lib/hints.ts';
 	import { retireHint, seenHints } from '#lib/hints-client.svelte.ts';
-	import { askPasscode, askPasscodeFor, privateWays, readPrivacy } from '#lib/private/client.svelte.ts';
+	import { askPasscode, askPasscodeFor, privateWays, readPrivacy, whenShown } from '#lib/private/client.svelte.ts';
 	import { LOCKED_NAME, spoken } from '#lib/private/scramble.ts';
 	import { dropClocksOf } from '#lib/log/clocks.svelte.ts';
 	import { ex, exFill, turnNow } from '#lib/turn.svelte.ts';
@@ -52,7 +53,6 @@
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import GroupHeading from '#lib/ui/GroupHeading.svelte';
 	import LogControl, { type Way } from '#lib/ui/LogControl.svelte';
-	import Choice from '#lib/ui/Choice.svelte';
 	import FoldLine from '#lib/ui/FoldLine.svelte';
 	import OldLevels from './OldLevels.svelte';
 	import AmountStepper from '#lib/ui/AmountStepper.svelte';
@@ -60,6 +60,8 @@
 	import LogSheet from '#lib/ui/LogSheet.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import SheetPick from '#lib/ui/SheetPick.svelte';
+	import SheetTicks from '#lib/ui/SheetTicks.svelte';
 	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import StatusTag from '#lib/ui/StatusTag.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
@@ -86,6 +88,7 @@
 		onPhone,
 		partAt,
 		passes,
+		pickedOnPhone,
 		sameSide,
 		type FeatureKey,
 		type LineKey,
@@ -570,11 +573,16 @@
 	let views = $state(untrack(() => data.views));
 	/** The view as it is kept, which its sentence changes. */
 	let kept = $state(untrack(() => initialState(data.views, 'today')));
-	/** A phone draws the same day as one quiet list: the view as onPhone has it, each row with the one circle that logs it
-	 * and a sheet for the rest, and the other lists folded into lines (day-list.css). */
+	/** A phone draws the same day as quiet lists: the view as onPhone has it, each row with the one circle that logs it and
+	 * a sheet for the rest, and the other lists folded into lines (day-list.css). */
 	const phone = readPhone();
-	const view = $derived(phone.current ? onPhone(kept, views.today.phone) : kept);
+	const view = $derived(phone.current ? onPhone(kept) : kept);
 	let sentenceBar = $state<ReturnType<typeof ViewSentence>>();
+	whenShown(() => {
+		if (sentenceBar) return sentenceBar.shownAgain(data.views);
+		views = data.views;
+		kept = initialState(views, 'today');
+	});
 	const featureOf: Partial<Record<LineKey, FeatureKey>> = {
 		levels: 'levels',
 		reframe: 'reframe',
@@ -630,8 +638,18 @@
 	const fold = (k: string) => setToday({ folded: toggleIn(views.today.folded, foldKey(k)).slice(-100) });
 	/** A move, said once it is saved. */
 	const moved = (patch: Partial<typeof views.today>, said: string, undo: () => Promise<unknown>) => void setToday(patch).then((ok) => ok && showToast(said, undo));
-	/** The sentence reads "in my order", so the order you see is yours: each habit and tracker has its grip (MO). In any other order there is none; picking My order brings them back. A phone has none: there the order is changed on Habits. */
-	const gripped = $derived(inMyOrder(view) && !phone.current);
+	/** A phone's second state: the grips, which a wider screen has in place. */
+	let arranging = $state(false);
+	/** The sentence reads "in my order", so the order you see is yours: each habit and tracker has its grip (MO). In any other order there is none; picking My order brings them back. A phone has them while it is arranged (its ⋯). */
+	const gripped = $derived(inMyOrder(view) && (!phone.current || arranging));
+	/** The grips move my order, so a list in another one goes back to it, with Undo in the band. */
+	const arrange = (on: boolean) => {
+		arranging = on;
+		if (on && !inMyOrder(view)) {
+			const next = pickedOnPhone(kept, { ...view, sort: 'manual' });
+			sentenceBar?.change(next, 'is now in my order on a phone', 'My order');
+		}
+	};
 	/** A list was reordered by its grips: it goes into the one habit order (My order), shared with the Habits page. */
 	function reorderHabits(key: string, part: string[], said: string) {
 		const was = views.today.order;
@@ -755,7 +773,7 @@
 	 * the list stays as it was. A group's time whose habits are all done follows the done word too (`done`, below).
 	 */
 	const tl = $derived.by(() => {
-		if (phone.current || view.sort !== 'cue' || view.group !== 'none') return null;
+		if (view.sort !== 'cue' || view.group !== 'none') return null;
 		const items = shownBuild
 			.filter((b) => !sunk.has(b.habitId))
 			.map((b) => {
@@ -789,7 +807,7 @@
 	const leavesIn = (s: Slot<Item>): Item[] => s.items.flatMap((b) => (b.group ? leavesOf(kidsIn(s, b.habitId)) : [b]));
 	/** The one row whose Log stands out: what is stacked on something done, or else the first one due. */
 	const upNext = $derived.by(() => {
-		if (data.past || phone.current) return undefined;
+		if (data.past) return undefined;
 		const tops: [Item, Slot<Item> | undefined][] = tl ? [...tl.past, ...(tl.anyTime ? [tl.anyTime] : []), ...tl.ahead].flatMap((s) => s.items.map((b): [Item, Slot<Item>] => [b, s])) : shownBuild.map((b) => [b, undefined]);
 		const due = tops.flatMap(([b, s]) => [b, ...kidsIn(s, b.habitId)]).filter((b) => !isDone(b) && !between(b) && !(b.group && !b.group.routine && kidsOf(b.habitId).length));
 		return (due.find((b) => b.upNext) ?? due[0])?.habitId;
@@ -843,7 +861,7 @@
 		card?.focus({ preventScroll: true });
 		card?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 	}
-	/** The box under the title is open. */
+	/** The box under the title is open. A phone writes a to-do in the sheet its + opens. */
 	let writing = $state(false);
 	let writeButton = $state<HTMLButtonElement>();
 	const wordsCtx = $derived({ todos: !!data.todos, areas: data.areas, identities: hidden('identities') ? [] : identityNames, parts: data.ranges.length > 0, breaking: data.breaking.length > 0, identitiesOn: !hidden('identities') });
@@ -1319,6 +1337,7 @@
 	let aboutSheet = $state<ReturnType<typeof LogSheet>>();
 	async function openAbout(list: Where, id: string) {
 		about = { in: list, id };
+		retire('phone-row');
 		await tick();
 		aboutSheet?.show();
 	}
@@ -1343,25 +1362,27 @@
 		}
 		return { done: { said: ended(item) ?? doneWord(item, st), skipped: st === 'skipped' }, undo: undoWay(item) };
 	}
-	/** A row's one line on a phone: what the day asks, or how far it is, and when. */
-	const shortMeta = (item: Item) => {
+	/** A row's one line on a phone, as much as the view's rows say: what the day asks, or how far it is, and when. */
+	const shortMeta = (item: Item, r = rankOf(item.habitId)) => {
 		const o = item.occurrence!;
 		const st = item.group ? groupNow(item).status : statusOf(o);
 		if (isLocked(item)) return meta(item);
 		const g = item.group ? groupNow(item) : null;
 		const p = shownProgress(item);
+		const says = r >= 1;
 		return [
 			timerOn(o.id),
-			st === 'skipped' ? 'Skipped' : doneWhen(item, st),
+			!says ? null : st === 'skipped' ? 'Skipped' : doneWhen(item, st),
 			waiting.finished.has(o.id) || numberWaits(o.id) ? 'Waits to sync' : null,
-			// A number says it is under way by itself.
+			r >= 2 && view.group !== 'area' ? areaOf(item.areaId)?.name : null,
 			timesText(item, st),
+			// A number says it is under way by itself.
 			st === 'due' && item.inProgress && !p && !item.moments.length ? (item.countsAlready ? 'Counts already' : 'In progress') : null,
-			item.multiVariant ? o.variantName : null,
+			says && item.multiVariant ? o.variantName : null,
 			g?.total ? rollupText(g, item.group!.target) : null,
-			p && !item.moments.length && st !== 'skipped' && (st === 'due' || isPartial(p)) ? amountText(p) : null,
-			isOpen(st) ? (cueOf(item).time ?? cueOf(item).range) : null,
-			view.num === 'none' ? null : numberOf(item),
+			says && p && !item.moments.length && st !== 'skipped' && (st === 'due' || isPartial(p)) ? amountText(p) : null,
+			!says || !isOpen(st) ? null : shows(item.habitId, 'cue', r) ? cueLine(cueOf(item)) : (cueOf(item).time ?? cueOf(item).range),
+			headlineOf(item, false, r),
 			privateShown.has(item.habitId) ? 'Private' : null
 		]
 			.filter(Boolean)
@@ -1386,6 +1407,26 @@
 		fills?: string;
 	}
 	const openPage = (item: { habitId: string; name: string }): Way => ({ label: `Open ${item.name}`, href: `/habits/${item.habitId}/chain` });
+	/** What a wider screen's open row changes in place: which of its lines this view shows, and a number of its own. */
+	let saysSheet = $state<Sheet>();
+	const saysWay: Way = { label: 'What this row says', onselect: () => saysSheet?.show() };
+	/** Those for the row whose sheet is open: every kind of line it has, shown or not, and the numbers it can say. */
+	const rowSays = $derived.by(() => {
+		const of = <T extends { habitId: string; name: string }>(list: T[]) => list.find((x) => x.habitId === about?.id && !isLocked(x));
+		if (!about) return null;
+		if (about.in === 'breaking') {
+			const b = of(data.breaking);
+			const lines = b ? breakLines(b) : [];
+			return b && lines.length ? { item: b, lines, number: null } : null;
+		}
+		const tracker = about.in === 'tracking';
+		const item = tracker ? of(data.tracking) : about.in === 'day' ? of(data.build) : undefined;
+		if (!item) return null;
+		const day = tracker ? null : (item as Item);
+		const lines = !day ? [] : [...rowLines(day, day.group ? groupNow(day).status : statusOf(day.occurrence!), true), ...(day.progression && featureOn('progression') ? [{ k: 'progression' as const, text: `Raise them after ${day.progression.hits} times in a row` }] : [])];
+		const number = day?.group ? null : numberMenu(item.habitId, views.today.headlineFor[item.habitId], tracker ? 'last' : view.num, data.headlines[item.habitId], (v) => setHeadline(item, v));
+		return lines.length || number ? { item, lines, number } : null;
+	});
 	/** Rows of its sheet that belong together: a card of them, named where it holds more than one. */
 	const together = (name: string, rows: (Way | '-')[]): (Way | '-')[] => (rows.length > 1 ? [{ label: name, heading: true }, ...rows] : rows.length ? ['-', ...rows] : []);
 	/** What the open sheet says and offers, as the row stands now. */
@@ -1408,10 +1449,10 @@
 			return {
 				title: item.name,
 				// "Done at Minimum 08:10": the row's words, with the level it was logged at.
-				line: [st === 'done' ? shortMeta(item).replace(/^Done(?! at)/, ended(item) ?? 'Done') : shortMeta(item), view.num === 'none' ? numberOf(item) : ''].filter(Boolean).join(' · '),
+				line: [st === 'done' ? shortMeta(item, 1).replace(/^Done(?! at)/, ended(item) ?? 'Done') : shortMeta(item, 1), headlineOf(item, false, 1) ? '' : numberOf(item)].filter(Boolean).join(' · '),
 				note: cueNote(item.cue),
 				act,
-				ways: [...together(open ? 'Other ways to log it' : 'This log', all.slice(0, last)), ...together(open ? 'Do it later, or not today' : 'Go on with it', [...timerWays(item), ...all.slice(last)]), '-', openPage(item)],
+				ways: [...together(open ? 'Other ways to log it' : 'This log', all.slice(0, last)), ...together(open ? 'Do it later, or not today' : 'Go on with it', [...timerWays(item), ...all.slice(last)]), '-', ...(rowSays ? [saysWay] : []), openPage(item)],
 				fills: fills ? st : undefined,
 				says: rowLines(item, st, true).filter((l) => l.k !== 'cue' && l.k !== 'levels' && !view.hide.includes(l.k)).map((l) => l.text),
 				warn: item.atRisk && st === 'due' ? `You missed last time. Don't miss twice${item.levels ? ': even the Minimum counts' : ''}.` : undefined,
@@ -1425,7 +1466,7 @@
 				title: b.name,
 				line: breakMeta(b, true),
 				act: resistedWay(b),
-				ways: [...together('Other ways to log it', breakWays(b).slice(0, 2)), ...breakWays(b).slice(2), '-', openPage(b)],
+				ways: [...together('Other ways to log it', breakWays(b).slice(0, 2)), ...breakWays(b).slice(2), '-', ...(rowSays ? [saysWay] : []), openPage(b)],
 				says: [...breakLines(b).filter((l) => !view.hide.includes(l.k)).map((l) => l.text), ...(b.limit?.next ? [`${b.limit.next.max} from ${shortDate(b.limit.next.date)}`] : []), ...(b.top.length ? [`Most slips: ${b.top.slice(0, 2).map(triggerLine).join(' · ')}`] : [])],
 				warn: b.limit?.broken ? `${BROKEN_SAYS[b.limit.broken]}.` : undefined
 			};
@@ -1444,6 +1485,7 @@
 				...(log?.ways ?? [])
 				]),
 				'-',
+				...(rowSays ? [saysWay] : []),
 				openPage(item)
 			],
 			says: []
@@ -1452,31 +1494,38 @@
 	/** A folded list is open on a phone: its key says so, where a wider screen's says it is folded. */
 	const unfolded = (k: string) => folded(`open:${k}`);
 	const unfold = (k: string) => fold(`open:${k}`);
-	/** The page's own two sheets: what can be added, and how Today shows. */
-	let addSheet = $state<Sheet>();
 	let daySheet = $state<Sheet>();
-	/** The day note's box, asked for from + while the day has none yet. */
-	let noteWanted = $state(false);
-	async function writeNote() {
-		noteWanted = true;
-		if (data.dayNoteOff) await addDayNote();
-		await focusOn('.daynote textarea');
-		document.querySelector('.daynote')?.scrollIntoView({ block: 'center' });
+	/** The day's note, asked for from +: written in a sheet of its own. What is typed there is what the page shows. */
+	let noteSheet = $state<Sheet>();
+	let noteOpen = $state(false);
+	let typedNote = $state<{ day: string; text: string } | null>(null);
+	const noteNow = $derived(typedNote?.day === data.today ? typedNote.text : (data.dayNote ?? ''));
+	const noted = (text: string) => {
+		if (text !== noteNow) typedNote = { day: data.today, text };
+	};
+	const noteName = $derived(data.past ? 'Note for this day' : 'Note for today');
+	/** In the press itself: an iPhone opens its keyboard for a box that takes the focus there, and not a moment later. */
+	function writeNote() {
+		noteSheet?.show();
+		flushSync();
+		document.querySelector<HTMLElement>('.sheet .daynote textarea')?.focus();
+		if (data.dayNoteOff) void addDayNote();
 	}
-	const adds = $derived<Way[]>([
-		...(todos ? [{ label: 'To-do', onselect: () => ((writing = true), window.scrollTo({ top: 0 })) }] : []),
-		{ label: 'Habit', href: '/habits/new' },
-		{ label: 'Task in the Library', href: '/library/new' },
-		...(data.canBackfill ? [{ label: 'Log a past day', href: dayHref(addDays(data.now, -1)) }] : []),
-		...(!locked && (data.dayNote !== null || data.dayNoteOff) ? [{ label: data.past ? 'Note for this day' : 'Note for today', onselect: () => void writeNote() }] : [])
-	]);
+	const canNote = $derived(!locked && (data.dayNote !== null || data.dayNoteOff));
+	offerAdd(() => ({ note: canNote ? { label: noteName, onselect: writeNote } : null }));
+	// Asked for from another page: + there opens Today at its note.
+	onMount(() => {
+		if (location.hash !== '#note' || !phone.current || !canNote) return;
+		history.replaceState(history.state, '', location.pathname + location.search);
+		writeNote();
+	});
 	const dayWays = $derived<(Way | '-')[]>([
 		{ label: strip ? 'Hide the days' : 'Another day', onselect: () => ((strip = !strip), window.scrollTo({ top: 0 })) },
 		{ label: 'Look ahead', href: '/ahead' },
 		{ label: 'Focus timer', onselect: () => openFocus() },
+		...(shownBuild.length + breakingShown.length + trackingShown.length > 1 ? [{ label: 'Arrange', onselect: () => arrange(true) }] : []),
 		...privateWays(privacyOf?.())
 	]);
-	const setPhone = (own: Partial<typeof views.today.phone>) => void setToday({ phone: { ...views.today.phone, ...own } });
 
 	const triggerLine = (t: { kind: string; label: string; percent: number }) =>
 		t.kind === 'feeling'
@@ -1499,12 +1548,9 @@
 		{#if narrowed}<span class="today-shows">Shows {words[0].shown}</span>{/if}
 	</span>
 {/snippet}
-<TitleLine {title} hint={dayLine}>
+<TitleLine {title} hint={dayLine} state={phone.current ? { label: 'Arrange', pressed: arranging, onchange: arrange, hint: 'Drag ⠿ to move a habit. Habits keeps the same order.' } : undefined}>
 	{#snippet actions()}
 		{#if phone.current}
-			<button type="button" class="icon-button" aria-label="Add" aria-haspopup="dialog" bind:this={writeButton} onclick={() => addSheet?.show()}
-				><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button
-			>
 			<button type="button" class="icon-button" aria-label="More on {title}" aria-haspopup="dialog" onclick={() => daySheet?.show()}
 				><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" aria-hidden="true"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" /></svg></button
 			>
@@ -1522,7 +1568,11 @@
 {/snippet}
 
 {#if phone.current}
-	<Sheet title="Add" bind:this={addSheet}><WayGroups items={adds} onpick={() => addSheet?.close()} /></Sheet>
+	<Sheet title={noteName} bind:this={noteSheet} bind:open={noteOpen}>
+		{#if noteOpen}<DayNote part date={data.today} text={noteNow} onwrite={noted} />{/if}
+		{#if dayNoteWhy}<p class="error">{dayNoteWhy}</p>{/if}
+		<button type="button" class="sheet-act" onclick={() => noteSheet?.close()}>Done</button>
+	</Sheet>
 	{#if aboutNow}
 		{@const a = aboutNow}
 		<LogSheet title={a.title} line={a.line} note={a.note} act={a.act} ways={a.ways} bind:this={aboutSheet}>
@@ -1531,6 +1581,24 @@
 			{#if a.item}{@render raising(a.item, true)}{/if}
 			{#if a.says.length}<SheetPart name="What {a.title} says" named={false}><div class="sheet-says">{#each a.says as line, i (i)}<p class="meta">{line}</p>{/each}</div></SheetPart>{/if}
 		</LogSheet>
+	{/if}
+	{#if rowSays}
+		{@const s = rowSays}
+		<Sheet title="What {s.item.name} says" bind:this={saysSheet}>
+			{#if s.lines.length}
+				<SheetPart name="Its lines" note="On every habit in this view: under the name in open rows, else in the sheet.">
+					<SheetTicks label="Its lines" options={s.lines.map((l) => ({ value: l.k, label: LINE_SAID[l.k][0].toUpperCase() + LINE_SAID[l.k].slice(1), note: l.text }))} on={s.lines.map((l) => l.k).filter((k) => !view.hide.includes(k))} onturn={flipLine} />
+				</SheetPart>
+			{/if}
+			{#if s.number}
+				{@const ways = s.number.items.filter((w) => w !== '-')}
+				{@const own = ways.filter((w) => !w.href)}
+				<SheetPart name="Its number" note="Only for {s.item.name}, in every view.">
+					<SheetPick label="Its number" options={own.map((w, i) => ({ value: i, label: w.label, note: w.value }))} value={own.findIndex((w) => w.checked)} onpick={(i) => own[i].onselect?.()} />
+					{#each ways.filter((w) => w.href) as w (w.href)}<a class="button" href={w.href}>{w.label}</a>{/each}
+				</SheetPart>
+			{/if}
+		</Sheet>
 	{/if}
 {/if}
 
@@ -1605,11 +1673,10 @@
 {:else}
 	{#if phone.current}
 		<Sheet {title} bind:this={daySheet}>
-			<Choice label="Group habits" value={view.group === 'area' ? 'area' : 'none'} options={[{ value: 'none', label: phoneOrder(kept) }, { value: 'area', label: 'By Area' }]} onpick={(group) => setPhone({ group })} />
-			<Choice label={phoneNumber(kept)} value={view.num === 'none' ? 'off' : 'on'} options={[{ value: 'off', label: 'Hidden' }, { value: 'on', label: 'Shown' }]} onpick={(v) => setPhone({ num: v === 'on' })} />
 			{@render sentenceOf()}
 			<WayGroups items={dayWays} onpick={() => daySheet?.close()} />
 		</Sheet>
+		<Hint id={[...(dueNow ? ['phone-row' as const] : []), 'phone-view', ...(savedToday ? [] : ['phone-keep' as const])]} when={!data.past && !arranging} />
 	{:else}
 		{@render sentenceOf()}
 		<Tour id="views-today" when={tourWhen} />
@@ -1620,12 +1687,20 @@
 		<div class="today-day">
 			{#if view.first && breakingShown.length}{@render breaking()}{/if}
 			<!-- Beside Breaking, the day takes a heading of the same kind, so both columns start alike (TS.11). -->
-			{#if wide.current && !view.first && groups.length && !groups[0].label}<GroupHeading title={data.past ? 'Due that day' : 'Due today'} slotOpen={gripped} foldColumn />{/if}
+			<!-- On a phone it is under Breaking when that comes first, where nothing else would part the two lists. -->
+			{#if (phone.current ? view.first && breakingShown.length : wide.current && !view.first) && groups.length && !groups[0].label}<GroupHeading title={data.past ? 'Due that day' : 'Due today'} slotOpen={gripped} foldColumn />{/if}
 			{#if allDone}<p class="all-done">{besideTodos ? 'Every habit' : 'Everything'} due {data.past ? 'that day' : 'today'} is done.</p>{/if}
 			{#if data.past && !data.build.length}<p class="empty-range">Nothing was due that day.</p>{/if}
 			{#if !data.past && !data.build.length}<EmptyState kind="range" text={nextUp ? `Nothing is due today. Next: ${nextUp.name}, ${dueWhen(nextUp.nextDue!)}.` : 'Nothing is due today.'} />{/if}
 			{#if nothingShown}<EmptyState kind="filtered" text="Nothing {data.past ? 'that day' : 'today'} shows for “{words[0].shown ?? 'this view'}”." onclear={() => sentenceBar?.change({ ...kept, fits: false, status: 'all', direction: 'all', areas: [], identity: null }, 'now shows everything', 'Everything')} />{/if}
-			{#if tl}
+			{#if tl && phone.current}
+				<!-- By time on a phone: each row says its time, so the day is a card of what is past and one of what is ahead,
+				     the Now line between them. -->
+				{#if tl.past.length}<div class="card day-list">{#each tl.past as s (s.key)}{@render habitList(s.items, s.label ?? 'Any time', s, false, true)}{/each}</div>{/if}
+				{#if !data.past}<p class="now-line"><span class="num">{now}</span><span class="now">Now</span></p>{/if}
+				{@const rest = [...(tl.anyTime ? [tl.anyTime] : []), ...tl.ahead, ...(doneSlot ? [doneSlot] : [])]}
+				{#if rest.length}<div class="card day-list">{#each rest as s (s.key)}{@render habitList(s.items, s.label ?? 'Any time', s, s === doneSlot, true)}{/each}</div>{/if}
+			{:else if tl}
 				<!-- By time: each time once, in the gutter, and a Now line between what is past and what is ahead. A past day is
 				     over, so it has none: all of it is past. -->
 				<ol class="timeline" aria-label="{title} by time">
@@ -1767,9 +1842,9 @@
 		canDrop={(m) => sameSide(sunk, m)}
 		onmove={gripped ? (m, order, text) => reorderHabits(m.key, order, text) : undefined}
 	>
-		{#snippet row(item)}{#if phone.current}{@render shortRow(item)}{:else if continued(item)}<a class="name" href="/habits/{item.habitId}/chain" data-private={decodes(item.habitId)}>{item.name}</a><p class="meta-line">continued</p>{:else}{@render habitRow(item)}{/if}{/snippet}
-		{#snippet actions(item)}{#if phone.current}{@const c = circleOf(item)}{#if c}<LogCircle name={calledAs(item)} {...c} />{/if}{:else if !continued(item)}{@render verb(item)}{/if}{/snippet}
-		{#snippet lines(item)}{#if phone.current}{@render dayRowNote(item)}{:else if !continued(item)}{@render habitLines(item)}{/if}{/snippet}
+		{#snippet row(item)}{#if phone.current && continued(item)}{@render aboutName(item, 'day')}<p class="meta-line">continued</p>{:else if phone.current}{@render shortRow(item)}{:else if continued(item)}<a class="name" href="/habits/{item.habitId}/chain" data-private={decodes(item.habitId)}>{item.name}</a><p class="meta-line">continued</p>{:else}{@render habitRow(item)}{/if}{/snippet}
+		{#snippet actions(item)}{#if phone.current}{@const c = continued(item) ? null : circleOf(item)}{#if c}<LogCircle name={calledAs(item)} {...c} />{/if}{:else if !continued(item)}{@render verb(item)}{/if}{/snippet}
+		{#snippet lines(item)}{#if phone.current && !continued(item)}{@render shortLines(item)}{@render dayRowNote(item)}{:else if !continued(item)}{@render habitLines(item)}{/if}{/snippet}
 		{#snippet children(item)}{@render habitList(kidsIn(s, item.habitId), `Inside ${calledAs(item)}`, undefined, landed, true)}{/snippet}
 	</EditableList>{/snippet}
 	{@render inCard(list, inside)}
@@ -1782,8 +1857,14 @@
 	{@const said = item.group && !item.group.routine ? ended(item) : null}
 	{@const line = [said, just.get(item.habitId)?.words, shortMeta(item)].filter(Boolean).join(' · ')}
 	{#if isLocked(item)}{@render lockedName(item)}{:else}{@render aboutName(item, 'day')}{/if}
-	{#if item.progression && featureOn('progression') && !view.hide.includes('progression') && st === 'due'}<span class="tags"><span class="tag">Raise?</span></span>{/if}
+	{@const raise = item.progression && featureOn('progression') && !view.hide.includes('progression') && st === 'due'}
+	{#if item.habitId === upNext || raise}<span class="tags">{#if item.habitId === upNext}<StatusTag status="upNext" />{/if}{#if raise}<span class="tag">Raise?</span>{/if}</span>{/if}
 	{#if line || risk}<p class="meta-line">{#if risk}<span class="warn">Missed last time</span>{line ? ' · ' : ''}{/if}{line}</p>{/if}
+{/snippet}
+
+<!-- Under it, as much as the view's rows say: nothing on names only and short rows, as a wider screen's. -->
+{#snippet shortLines(item: Item)}
+	{#each rowLines(item, item.group ? groupNow(item).status : statusOf(item.occurrence!)) as l (l.k)}<p class="row-line meta">{l.text}</p>{/each}
 {/snippet}
 
 <!-- A private habit while they are hidden, in any of Today's lists: the lock, then its scramble in pixel type (app.css).
@@ -1946,7 +2027,7 @@
 				<p class="meta-line">Private</p>
 			{:else if phone.current}
 				{@render aboutName(b, 'breaking')}
-				<p class="meta-line">{#if b.limit?.broken}<span class="warn">{BROKEN_SAYS[b.limit.broken]}</span> · {/if}{breakMeta(b, false)}</p>
+				<p class="meta-line">{#if b.limit?.broken}<span class="warn">{BROKEN_SAYS[b.limit.broken]}</span> · {/if}{breakMeta(b, rankOf(b.habitId) >= 3)}</p>
 			{:else}
 				<a class="name" href="/habits/{b.habitId}/chain" data-private={decodes(b.habitId)}>{b.name}</a>
 				{@render fold1(b.habitId, b.name, breakLines(b).some((l) => view.hide.includes(l.k)))}
@@ -1957,9 +2038,9 @@
 			{#if !isLocked(b)}
 				{@const kinds = breakLines(b)}
 				{@const open = opened.has(b.habitId)}
-				<!-- On a phone these are in its sheet. -->
-				{#if !phone.current}
-					{#if b.limit?.broken}<p class="row-line warn meta">{BROKEN_SAYS[b.limit.broken]}.</p>{/if}
+				<!-- On a phone's short rows these are in its sheet, and a broken limit is said in the line above. -->
+				{#if !phone.current || rankOf(b.habitId) >= 2}
+					{#if b.limit?.broken && !phone.current}<p class="row-line warn meta">{BROKEN_SAYS[b.limit.broken]}.</p>{/if}
 					{#if b.limit?.next && rankOf(b.habitId) >= 2}<p class="row-line meta">{b.limit.next.max} from {shortDate(b.limit.next.date)}</p>{/if}
 					{#if open && kinds.length}
 						<!-- Open: its plan, reframe line and identities, each with Hide or Show (a hidden one struck), as a habit's open row. -->
@@ -1978,7 +2059,7 @@
 					{/if}
 				{/if}
 				{#if form?.habit === b.habitId && form?.error}<p class="row-line error meta">{form.error}</p>{/if}
-				{#if !phone.current}
+				{#if !phone.current || rankOf(b.habitId) >= 3}
 					{#if b.top.length && rankOf(b.habitId) >= 3}<p class="row-line meta">Most slips: {b.top.slice(0, 2).map(triggerLine).join(' · ')}</p>{/if}
 					{#if !open && b.identities.length && shows(b.habitId, 'identities')}<p class="row-line meta">{b.identities.join(' · ')}</p>{/if}
 				{/if}
@@ -2176,7 +2257,7 @@
 				{#if phone.current}{@render aboutName(item, 'tracking')}{:else}
 				<span class="name" data-private={decodes(item.habitId)}>{item.name}</span>
 				{@render fold1(item.habitId, item.name, true)}{/if}
-				{@const last = phone.current ? numberOf(item, true) : headlineOf(item, true)}
+				{@const last = headlineOf(item, true)}
 				{#if last}<p class="meta-line">{last}</p>{/if}
 			{/if}
 		{/snippet}
@@ -2247,8 +2328,8 @@
 	</EditableList>
 {/snippet}
 
-<!-- On a phone the day note stands here once it has words, or once + asked for it. -->
-{#if data.dayNote !== null}{#if !phone.current || noteWanted || data.dayNote.trim()}<DayNote date={data.today} text={data.dayNote} />{/if}
+<!-- On a phone the day note stands here once it has words. + writes them, in a sheet. -->
+{#if data.dayNote !== null}{#if !phone.current}<DayNote date={data.today} text={data.dayNote} />{:else if data.dayNote.trim() || typedNote?.day === data.today}<DayNote date={data.today} text={noteNow} rests={noteOpen} onwrite={noted} />{/if}
 {:else if data.dayNoteOff && !locked && !phone.current}
 	<!-- The day note is off: one quiet way to turn it on, here where it would be. -->
 	<p class="meta day-note-way"><button type="button" class="link" onclick={addDayNote}>Add a day note</button>{#if dayNoteWhy} <span class="error">{dayNoteWhy}</span>{/if}</p>
@@ -2512,6 +2593,20 @@
 		content: '';
 		flex: 1;
 		border-block-start: var(--chosen-width) solid var(--line-chosen);
+	}
+	/* On a phone it parts two cards, its time on the rows' name column. */
+	.today-day > .now-line {
+		display: flex;
+		align-items: center;
+		gap: var(--space-inline);
+		margin: 0;
+		padding-block: var(--space-inline);
+		padding-inline-start: var(--space-group);
+		font-size: var(--font-size-meta);
+		font-weight: 600;
+	}
+	.today-day > .now-line > .now {
+		flex: 1;
 	}
 	/* A phone keeps the cards' width: the time goes over its rows, on their name column. */
 	@media (max-width: 28rem) {

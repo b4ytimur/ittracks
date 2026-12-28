@@ -26,8 +26,11 @@ export function pageActor(locals: App.Locals, tz?: string): Actor {
 	return { ...appActor(locals.account!.id, tz), ...(locked?.size ? { hidden: locked } : {}) };
 }
 
+/** The habits a signed-in screen hides, for an actor: see Actor.unshown. */
+export const unshownOn = (locals: App.Locals): Pick<Actor, 'unshown'> => (locals.privacy?.locked.size ? { unshown: locals.privacy.locked } : {});
+
 /** The signed-in person as one of a page's actions: what waited on a device counts from when it was tapped. */
-export const tapActor = (locals: App.Locals, tz?: string): Actor => ({ ...appActor(locals.account!.id, tz), madeAt: locals.madeAt });
+export const tapActor = (locals: App.Locals, tz?: string): Actor => ({ ...appActor(locals.account!.id, tz), madeAt: locals.madeAt, ...unshownOn(locals) });
 
 /**
  * The same, marking a routine: habits in it that are hidden with no sign of them (Privacy.quiet) stay as they are, as

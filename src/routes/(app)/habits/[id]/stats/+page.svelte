@@ -77,7 +77,7 @@
 		title={phone.current ? 'Stats' : data.habit.name}
 		back={phone.current ? { href: `/habits/${data.habit.id}`, label: data.habit.name } : { href: '/habits', label: 'Habits' }}
 		hint={phone.current ? `${data.habit.name} · ${data.customized ? 'your own cards' : 'made from what it logs'}` : data.customized ? 'Your own cards' : 'Made from what it logs'}
-		add={{ label: 'New card', onclick: () => (adding = true) }}
+		add={{ label: 'New card', row: 'Card on this page', onclick: () => (adding = true) }}
 		addHidden={adding}
 		more={tabMore(data.customized, reset, data.items.length ? copyToBoard : undefined, `/stats/insights?habit=${data.habit.id}`)}
 		state={phone.current && data.items.length > 1 ? { label: 'Arrange', pressed: arranging, onchange: (on) => (arranging = on), hint: 'Drag a card by its ⠿ to move it.' } : undefined}

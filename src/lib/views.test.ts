@@ -12,6 +12,7 @@ import {
 	onPhone,
 	sameSide,
 	partAt,
+	pickedOnPhone,
 	passes,
 	readViews,
 	sameState,
@@ -29,6 +30,8 @@ import {
 	emptyState,
 	identityNames,
 	identityIdIn,
+	pageState,
+	wholeAgain,
 	type LineKey,
 	type ViewSettings,
 	type ViewState
@@ -562,20 +565,43 @@ describe('an identity in a view, by id or by sentence', () => {
 });
 
 describe('a view on a phone (onPhone)', () => {
-	const own = viewSettings.parse({}).today.phone;
-	it('keeps what the view shows and its order, and draws short rows in one list', () => {
-		const v = viewState.parse({ group: 'area', sort: 'name', rows: 'full', num: 'week', done: 'keep', areas: ['a1'] });
-		expect(onPhone(v, own)).toMatchObject({ sort: 'name', areas: ['a1'], group: 'none', rows: 'short', num: 'none', done: 'collapse' });
+	it('is the view as it is, but for no number and done folded where the view has the words it started with', () => {
+		expect(onPhone(viewState.parse({}))).toMatchObject({ group: 'none', rows: 'short', num: 'none', done: 'collapse' });
+		expect(onPhone(viewState.parse({ group: 'area', sort: 'name', rows: 'full', num: 'week', done: 'keep', areas: ['a1'] }))).toMatchObject({ group: 'area', sort: 'name', rows: 'full', num: 'week', done: 'keep', areas: ['a1'] });
 	});
-	it("groups by Area and says the view's own number once asked, and a streak where the view has none", () => {
-		expect(onPhone(viewState.parse({ num: 'week' }), { group: 'area', num: true })).toMatchObject({ group: 'area', num: 'week' });
-		expect(onPhone(viewState.parse({ num: 'none' }), { group: 'none', num: true }).num).toBe('streak');
+	it('has every layout in its own words', () => {
+		const words = (id: string) => (({ group, rows, num, done }) => [group, rows, num, done])(onPhone(fromTemplate(id).defaults.today));
+		expect(words('routine')).toEqual(['part', 'short', 'none', 'collapse']);
+		expect(words('minimal')).toEqual(['none', 'names', 'none', 'collapse']);
+		expect(words('gym')).toEqual(['none', 'open', 'week', 'collapse']);
+		expect(words('data')).toEqual(['area', 'full', 'consistency', 'keep']);
 	});
-	it('still hides what is done where the view hides it', () => {
-		expect(onPhone(viewState.parse({ done: 'hide' }), own).done).toBe('hide');
+	it('keeps what was picked on a phone through another layout, and drops it with a clean start', () => {
+		const now = fromTemplate('standard');
+		const state = pickedOnPhone(now.defaults.today, { ...onPhone(now.defaults.today), num: 'streak' });
+		const picked = { ...now, defaults: { ...now.defaults, today: state }, own: recordDefault(now, 'today', state) };
+		expect(onPhone(switchTemplate(picked, 'data').defaults.today)).toMatchObject({ group: 'area', num: 'streak' });
+		expect(keptChanges(picked)).toEqual(['Today’s look on a phone']);
+		expect(onPhone(switchTemplate(picked, 'data', { keep: false }).defaults.today).num).toBe('consistency');
 	});
-	it('keeps the phone as it was through another layout', () => {
-		const now = viewSettings.parse({ today: { phone: { group: 'area', num: true } } });
-		expect(switchTemplate(now, 'standard').today.phone).toEqual({ group: 'area', num: true });
+	it('reads the two choices a phone once had for every view as words of each', () => {
+		const raw = { ...fromTemplate('standard'), saved: [{ id: 'v1', name: 'Mine', page: 'today', state: viewState.parse({ num: 'week' }) }] };
+		const read = readViews({ ...raw, today: { ...raw.today, phone: { group: 'area', num: true } } });
+		expect(read.defaults.today.phone).toEqual({ group: 'area', num: 'streak' });
+		expect(read.saved[0].state.phone).toEqual({ group: 'area', num: 'week' });
+		expect(readViews({ ...raw, today: { ...raw.today, phone: { group: 'none', num: false } } }).defaults.today.phone).toBeUndefined();
+		expect(readViews(JSON.parse(JSON.stringify(read)))).toEqual(read);
+	});
+});
+
+describe('a page\'s Default once private habits show', () => {
+	const stored = viewState.parse({ habit: 'quit', identity: 'I am free', areas: ['circle'], sort: 'oldest' });
+	it('is kept to what it was again, beside what was changed meanwhile', () => {
+		const hidden = pageState.parse({ sort: 'newest', collection: 'legs', withheld: 'hquit' });
+		expect(wholeAgain(hidden, stored)).toEqual({ ...stored, sort: 'newest', collection: 'legs' });
+		expect(wholeAgain({ ...hidden, habit: 'jog' }, { ...stored, habit: 'jog' }).habit).toBe('jog');
+	});
+	it('is so too after Reset view, which starts afresh without the mark', () => {
+		expect(wholeAgain(pageState.parse({}), stored)).toEqual({ ...stored, sort: '' });
 	});
 });

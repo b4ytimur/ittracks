@@ -34,6 +34,7 @@
 	import Packs from '#lib/settings/Packs.svelte';
 	import Parts from '#lib/settings/Parts.svelte';
 	import QuickLinks from '#lib/settings/QuickLinks.svelte';
+	import SayAnything from '#lib/settings/SayAnything.svelte';
 	import Shortcuts from '#lib/settings/Shortcuts.svelte';
 	import { customPast, NEW_KINDS, NEW_LINE_WORDS, newLineChoices, readDays, type NewKind } from '#lib/settings/starts.ts';
 	import Reminders from '#lib/settings/Reminders.svelte';
@@ -83,7 +84,7 @@
 	const quick = $derived(data.habits.filter((h) => h.quick));
 	const phone = readPhone();
 	/** The settings that ask more than one thing: each question of theirs is a part by itself. The rest are one part. */
-	const IN_PARTS = ['past', 'newhabits', 'areas', 'theme', 'reminders', 'backups', 'templates', 'links', 'assistants', 'private', 'sync'];
+	const IN_PARTS = ['past', 'newhabits', 'areas', 'theme', 'reminders', 'backups', 'templates', 'links', 'tell', 'assistants', 'private', 'sync'];
 	const groups = $derived(
 		settingGroups({
 			...s,
@@ -102,6 +103,7 @@
 			notify: data.client.notify,
 			habits: data.habits.length,
 			keys: data.keys,
+			tell: data.tell?.model ?? null,
 			backup: data.backup,
 			elsewhere: data.elsewhere.length,
 			waiting: outbox.items.length,
@@ -325,7 +327,7 @@
 			><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M10.5 4.5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15 15l5 5" /></svg></button
 		>
 	{/snippet}
-	<TitleLine title={phone.current ? 'More' : 'Settings'} actions={phone.current ? findMark : undefined} more={phone.current ? privateWays(privacyOf?.()) : []} hint={phone.current ? undefined : `${data.client.auth === 'local' ? '' : `Signed in as ${data.username}. `}${Object.keys(FEATURES).length - views.hidden.length} of ${Object.keys(FEATURES).length} features in use.`} />
+	<TitleLine title={phone.current ? 'More' : 'Settings'} actions={phone.current ? findMark : undefined} more={phone.current ? privateWays(privacyOf?.()) : []} hint={`${data.client.auth === 'local' ? '' : `Signed in as ${data.username}. `}${Object.keys(FEATURES).length - views.hidden.length} of ${Object.keys(FEATURES).length} features in use.`} />
 	{#if finding || !phone.current}<div class="search se-find page-wide" role="search">
 		<label class="vh" for="se-q">Find a setting</label>
 		<input id="se-q" type="search" placeholder="Find a setting" bind:value={q} autocomplete="off" />
@@ -498,7 +500,7 @@
 	{:else if id === 'measures'}
 		<Measures measures={data.stats.measures} fields={data.stats.fields} suggestions={data.stats.suggestions} />
 	{:else if id === 'groupings'}
-		<Groupings groupings={s.groupings} tags={data.tags} bind:problem={() => problem.groupings ?? '', (v) => (problem.groupings = v)} onsave={(groupings, said) => save('groupings', { groupings }, said)} />
+		<Groupings groupings={s.groupings} tags={data.tags} unseen={data.tagsUnseen} bind:problem={() => problem.groupings ?? '', (v) => (problem.groupings = v)} onsave={(groupings, said) => save('groupings', { groupings }, said)} />
 	{:else if id === 'types'}
 		<TaskTypes types={s.taskTypes} plain={data.plainTypes} bind:problem={() => problem.types ?? '', (v) => (problem.types = v)} onsave={(taskTypes, said) => save('types', { taskTypes }, said)} />
 	{:else if id === 'packs'}
@@ -568,6 +570,8 @@
 		<Keys keys={data.keys} habits={data.habits} scopes={data.scopes} bind:created={made} bind:problem={() => problem.keys ?? '', (v) => (problem.keys = v)} />
 	{:else if id === 'links'}
 		<QuickLinks habits={data.habits} fields={data.habitFields} origin={data.origin} {keyText} bind:secret={pasted} made={!!made} />
+	{:else if id === 'tell'}
+		<SayAnything now={data.tell} bind:problem={() => problem.tell ?? '', (v) => (problem.tell = v)} />
 	{:else if id === 'assistants'}
 		<Assistants origin={data.origin} discovery={data.client.mcpDiscovery} script={data.mcpScript} scopes={data.scopes} {keyText} keys={data.keys} />
 	{:else if id === 'scripts'}

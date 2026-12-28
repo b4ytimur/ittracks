@@ -3,7 +3,9 @@
 // they say nothing about the weekday. Fixed days keep their misses by weekday.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { eq } from 'drizzle-orm';
 import { db } from '../db';
+import { habit as habits } from '../db/schema';
 import { createAccount } from '../auth';
 import { saveSettings } from '../settings';
 import { userToday } from '../today';
@@ -11,14 +13,14 @@ import { addDays, weekStart } from '#lib/engine/dates.ts';
 import { placedByPeriod } from '#lib/engine/unlogged.ts';
 import type { Schedule } from '#lib/engine/schedule.ts';
 import { appActor, type Actor } from './actor';
-import { runAction } from './actions';
+import { runAgreed } from './agreed';
 
 let app: Actor;
 let start: string;
 let end: string;
 
 type Row = Record<string, unknown>;
-const run = (name: string, input: unknown = {}) => runAction(app, name, input) as Row;
+const run = (name: string, input: unknown = {}) => runAgreed(app, name, input) as Row;
 const summary = (name: string) => (run('habit_summary', { from: start, to: end, habits: [name] }).habits as Row[])[0];
 const habit = (name: string, schedule: unknown, extra: Row = {}) => ({ name, direction: 'build', startDate: start, schedule, ...extra });
 
@@ -65,6 +67,22 @@ describe('byWeekday', () => {
 		expect(s).toMatchObject({ missed: 0, unlogged: 4 });
 		expect(s.byWeekday).toEqual([]);
 		expect(s.periodMisses).toMatchObject({ missed: 0, unlogged: 4 });
+	});
+});
+
+describe('a week whose plan changed on its Thursday', () => {
+	it('counts a day logged late before the change toward it, and Undo takes that back', () => {
+		const monday = addDays(end, -6);
+		run('setup', { changes: [{ op: 'add_habit', habit: habit('Row', { kind: 'frequency', times: 2, period: 'week' }, { startDate: monday }) }], apply: true });
+		const { id, schedule } = db.select().from(habits).where(eq(habits.name, 'Row')).get()!;
+		const { variantId } = schedule as Schedule & { variantId: string };
+		db.update(habits).set({ earlierSchedules: [{ until: addDays(monday, 2), schedule: { kind: 'weekly', days: { 6: variantId } } }], settledThrough: null }).where(eq(habits.id, id)).run();
+
+		expect(summary('Row')).toMatchObject({ done: 0, missed: 2 });
+		run('log_done', { habit: 'Row', date: addDays(monday, 1) });
+		expect(summary('Row')).toMatchObject({ done: 1, missed: 1 });
+		run('log_undo', { habit: 'Row', date: addDays(monday, 1) });
+		expect(summary('Row')).toMatchObject({ done: 0, missed: 2 });
 	});
 });
 

@@ -52,7 +52,7 @@ import { asksEarly, cueClock, dayOrder, timeIn, todayIn, type AsksEarly } from '
 export { timeIn, todayIn } from '#lib/engine/day.ts';
 import { awayAsPauses, awayOnToo, pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { carriesOver, lastTimeFor } from '#lib/engine/backfill.ts';
-import { missedDaysOver, recountFrom, scheduleOn, type EarlierSchedule, type Unlogged } from '#lib/engine/unlogged.ts';
+import { missedDaysOver, recountFrom, recountFromOver, scheduleOn, type EarlierSchedule, type Unlogged } from '#lib/engine/unlogged.ts';
 import { habitStats, type HabitStats } from '#lib/engine/stats.ts';
 import { counts } from '#lib/engine/scoring.ts';
 import { lastValue } from './last-value';
@@ -585,17 +585,18 @@ function inTree(habitId: string): boolean {
 }
 
 /**
- * A past day changed: count the misses of a schedule that carries over again from where they
- * could have changed (see recountFrom), and settle. Misses with nothing logged in them are the
+ * A past day changed, or several: count the misses of a schedule that carries over again from where they
+ * could have changed (see recountFromOver), and settle. Misses with nothing logged in them are the
  * counted ones; anything else stays.
  */
-export const recount = worksOut(function recount(accountId: string, habitId: string, schedule: ScheduleForm, date: string, today: string) {
+export const recount = worksOut(function recount(accountId: string, habitId: string, schedule: ScheduleForm, changed: string | string[], today: string) {
 	if (isGroup(schedule)) return settleTree(accountId, today, false);
 	const h = settlingOf(habitId);
 	if (!h) return;
-	const from = recountFrom(scheduleOn(schedule as Schedule, h.earlierSchedules, date), date);
+	const days = [changed].flat();
+	const from = days.flatMap((d) => recountFromOver(schedule as Schedule, h.earlierSchedules, d) ?? []).sort()[0];
 	if (from && h.unlogged === 'missed') dropMisses(and(eq(occurrence.habitId, habitId), gte(occurrence.date, from), lt(occurrence.date, today)));
-	const back = addDays(from ?? date, -1);
+	const back = addDays([...(from ? [from] : []), ...days].sort()[0], -1);
 	if (h.settledThrough && h.settledThrough > back) {
 		db.update(habit).set({ settledThrough: back }).where(eq(habit.id, habitId)).run();
 		h.settledThrough = back;
@@ -748,13 +749,13 @@ export const syncTree = worksOut(function syncTree(accountId: string, today: str
 	if (!flipped.length || rejudging >= 3) return;
 	rejudging++;
 	try {
-		const first = new Map<string, string>();
-		for (const f of flipped) if (!first.has(f.habitId) || f.date < first.get(f.habitId)!) first.set(f.habitId, f.date);
+		const changed = Map.groupBy(flipped, (f) => f.habitId);
 		const gone = new Set(flipped.filter((f) => f.gone).map((f) => f.habitId));
-		for (const [habitId, date] of first) {
+		for (const [habitId, its] of changed) {
+			const days = its.map((f) => f.date);
 			const r = db.select({ schedule: habit.schedule, earlierSchedules: habit.earlierSchedules }).from(habit).where(eq(habit.id, habitId)).get();
-			if (r?.schedule && (gone.has(habitId) || carriesOver(scheduleOn(r.schedule as Schedule, r.earlierSchedules, date), date)))
-				recount(accountId, habitId, r.schedule as ScheduleForm, date, today);
+			if (r?.schedule && (gone.has(habitId) || days.some((d) => recountFromOver(r.schedule as Schedule, r.earlierSchedules, d))))
+				recount(accountId, habitId, r.schedule as ScheduleForm, days, today);
 		}
 	} finally {
 		rejudging--;
@@ -878,7 +879,8 @@ const parentRow = (habitId: string) => {
 export function createOccurrence(
 	accountId: string,
 	habitId: string,
-	variantId: string,
+	/** null: it had one that isn't there any more. */
+	variantId: string | null,
 	date: string,
 	/** Logged on a day nothing was due. */
 	extra = false
@@ -889,7 +891,7 @@ export function createOccurrence(
 		variantId,
 		date,
 		status: 'due' as const,
-		picks: pickForVariant(accountId, variantId, { habitId, date }),
+		picks: variantId ? pickForVariant(accountId, variantId, { habitId, date }) : null,
 		notes: null,
 		finishedAt: null,
 		level: null,
@@ -1581,8 +1583,9 @@ function levelsNow(tx: Tx, occ: typeof occurrence.$inferSelect, positions: Posit
  * 'needsInput' when a required field is still empty. `added` collects where in the log's order it wrote an entry, so an
  * Undo can take away exactly those. `only`: one moment of a habit done several times a day (engine/moments.ts), by its
  * Slots. Just those are logged, and the day stays open ('part') while another moment of that level has nothing in it.
+ * `without`: habits whose logs a Task's last time isn't taken from.
  */
-export function quickDone(occurrenceId: string, level: Level | null, added: number[] = [], only: readonly string[] | null = null): 'done' | 'part' | 'needsInput' | 'gone' {
+export function quickDone(occurrenceId: string, level: Level | null, added: number[] = [], only: readonly string[] | null = null, without?: ReadonlySet<string>): 'done' | 'part' | 'needsInput' | 'gone' {
 	ensurePicks(occurrenceId);
 	const occ = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!occ) return 'gone';
@@ -1614,7 +1617,7 @@ export function quickDone(occurrenceId: string, level: Level | null, added: numb
 			// An auto-filled Slot has no targets: the day's pick logs what it did last time, as Same as last would,
 			// rather than drop out of the log while the day counts as done.
 			if (!rows.length && !mine.length && !Object.keys(numbersAt(p, level)).length && p.partId === null && autoFilled(tx, p.slotId))
-				rows = lastEntries(p.taskId, occ.id, p.path, { earlierOnly: true }) as Record<string, unknown>[];
+				rows = lastEntries(p.taskId, occ.id, p.path, { earlierOnly: true, without }) as Record<string, unknown>[];
 			const once = mine.find((e) => e.values._summary === true);
 			for (const values of rows.filter((v) => v._summary !== true).slice(mine.filter((e) => e.values._summary !== true).length)) add(values);
 			for (const values of rows.filter((v) => v._summary === true)) {
@@ -1734,9 +1737,10 @@ export function canRepeat(habitId: string, day: { id: string | null; date: strin
  * (an evening dose ticked in the morning); numbers are what "the rest as last time" fills.
  * Returns 'needsInput', with the Occurrence back to due, when a required field is still empty
  * or a Task got nothing to log, so the quick log can ask for it. `added` collects where
- * in the log's order it wrote an entry, so an Undo can take away exactly those.
+ * in the log's order it wrote an entry, so an Undo can take away exactly those. `without`: habits whose logs a Task's own
+ * last log isn't taken from.
  */
-export function sameAsLast(occurrenceId: string, added: number[] = []): 'done' | 'needsInput' | 'gone' {
+export function sameAsLast(occurrenceId: string, added: number[] = [], without?: ReadonlySet<string>): 'done' | 'needsInput' | 'gone' {
 	ensurePicks(occurrenceId);
 	let occ = db.select().from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!occ) return 'gone';
@@ -1806,7 +1810,7 @@ export function sameAsLast(occurrenceId: string, added: number[] = []): 'done' |
 			// this plan gives targets to: those are what this Variant aims for, not what the other one did.
 			const planned = !sameVariant && Object.keys(p.targets ?? {}).length > 0;
 			const had = planned ? undefined : inSource.get(key);
-			const prev = planned ? [] : (had ?? lastEntries(p.taskId, occ!.id, p.path, { earlierOnly: true }));
+			const prev = planned ? [] : (had ?? lastEntries(p.taskId, occ!.id, p.path, { earlierOnly: true, without }));
 			if (isTickOnly(tx, p)) {
 				if (prev.some(isTick) && !started) add({ done: true });
 				continue;
@@ -1857,7 +1861,7 @@ export function reopen(occurrenceId: string, clear: boolean, drop: number[] = []
  * What a Task was planned for in the log lastEntries reads, when that log was of the same habit on another Variant than
  * this one: the targets of its place then. Null when it was the same Variant, another habit, or there was none.
  */
-export function lastPlan(taskId: string, occ: { id: string; habitId: string; date: string; variantId: string | null }): Record<string, number> | null {
+export function lastPlan(taskId: string, occ: { id: string; habitId: string; date: string; variantId: string | null }, without?: ReadonlySet<string>): Record<string, number> | null {
 	const prev = lastTimeFor(
 		db
 			.select({ id: occurrence.id, date: occurrence.date, habitId: occurrence.habitId, variantId: occurrence.variantId, picks: occurrence.picks, goals: occurrence.goals, kept: occurrence.kept })
@@ -1865,7 +1869,8 @@ export function lastPlan(taskId: string, occ: { id: string; habitId: string; dat
 			.innerJoin(occurrence, eq(entry.occurrenceId, occurrence.id))
 			.where(and(eq(entry.taskId, taskId), eq(occurrence.status, 'done')))
 			.orderBy(desc(occurrence.date), desc(occurrence.finishedAt))
-			.all(),
+			.all()
+			.filter((o) => !without?.has(o.habitId)),
 		occ
 	);
 	if (!prev || prev.habitId !== occ.habitId || prev.variantId === occ.variantId) return null;
@@ -1875,9 +1880,10 @@ export function lastPlan(taskId: string, occ: { id: string; habitId: string; dat
 /**
  * The most recent Entries of a Task before a given Occurrence, used to prefill. With a `path`,
  * the ones from the same place last time (round 2 of a Circuit prefills round 2), else the
- * first place it had there, so rounds and Slots don't run together.
+ * first place it had there, so rounds and Slots don't run together. `without`: habits whose logs aren't read, for a page
+ * that shows it while they are hidden.
  */
-export function lastEntries(taskId: string, beforeOccurrenceId: string, path?: string, opts: { earlierOnly?: boolean } = {}) {
+export function lastEntries(taskId: string, beforeOccurrenceId: string, path?: string, opts: { earlierOnly?: boolean; without?: ReadonlySet<string> } = {}) {
 	const occ = db
 		.select({ id: occurrence.id, date: occurrence.date })
 		.from(occurrence)
@@ -1885,12 +1891,13 @@ export function lastEntries(taskId: string, beforeOccurrenceId: string, path?: s
 		.get();
 	const prev = lastTimeFor(
 		db
-			.select({ id: occurrence.id, date: occurrence.date })
+			.select({ id: occurrence.id, date: occurrence.date, habitId: occurrence.habitId })
 			.from(entry)
 			.innerJoin(occurrence, eq(entry.occurrenceId, occurrence.id))
 			.where(and(eq(entry.taskId, taskId), eq(occurrence.status, 'done')))
 			.orderBy(desc(occurrence.date), desc(occurrence.finishedAt))
-			.all(),
+			.all()
+			.filter((o) => !opts.without?.has(o.habitId)),
 		occ,
 		opts
 	);

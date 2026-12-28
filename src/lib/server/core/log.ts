@@ -150,17 +150,26 @@ function doneOne(actor: Actor, occ: OccRow, how: DoneHow, level: Level | null, a
 	const fresh = how !== 'mark' && !hasLog(occ.id);
 	// What one tap wrote into a log that had something already: the Undo takes away those, and keeps the rest.
 	const filled: number[] = [];
+	// Where it takes a Task's last time from another habit's log, not from one this actor isn't shown.
+	const kept = actor.hidden ?? actor.unshown;
+	const without = kept?.has(occ.habitId) ? undefined : kept;
 	if (how === 'mark') {
 		db.update(occurrence)
 			.set({ status: 'done', finishedAt: new Date(), level: level === 'target' ? null : level })
 			.where(eq(occurrence.id, occ.id))
 			.run();
 		r = 'done';
-	} else if (moment !== 'all') r = quickDone(occ.id, level, filled, moment.slotIds);
-	else if (how === 'targets') r = quickDone(occ.id, level, filled);
-	else if (how === 'same') r = sameAsLast(occ.id, filled);
-	else r = hasSlots(occ) ? sameAsLast(occ.id, filled) : quickDone(occ.id, level, filled);
-	if (r === 'part' && moment !== 'all') emit(actor, 'log.saved', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, entries: filled.length, moment: moment.clock, ...via() } });
+	} else if (moment !== 'all') r = quickDone(occ.id, level, filled, moment.slotIds, without);
+	else if (how === 'targets') r = quickDone(occ.id, level, filled, null, without);
+	else if (how === 'same') r = sameAsLast(occ.id, filled, without);
+	else r = hasSlots(occ) ? sameAsLast(occ.id, filled, without) : quickDone(occ.id, level, filled, null, without);
+	if (r === 'part' && moment !== 'all') {
+		const over = occ.date < userToday(actor.accountId, actor.tz);
+		// Something was done after all, so a skip no longer stands: the day is open for its other times.
+		if (occ.status === 'skipped' && !over) db.update(occurrence).set({ status: 'due', finishedAt: null }).where(eq(occurrence.id, occ.id)).run();
+		emit(actor, 'log.saved', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, entries: filled.length, moment: moment.clock, ...via() } });
+		if (over) finishIf(actor, occ, 'auto', how, false);
+	}
 	// A log that falls short of the habit's rule stays open today (missed on a past day).
 	if (r === 'done' && finishAs(occ.id, userToday(actor.accountId, actor.tz)) !== 'done') return 'done';
 	if (r === 'done') {
@@ -409,7 +418,8 @@ function logMoment(actor: Actor, occ: OccRow, moments: DayMoment[], input: { lev
 	}
 	// Those it was time for were logged already, and the next is still to come.
 	const now = resultOf(occ.id);
-	const next = r === 'part' && now.times!.every((t, i) => t.done === moments[i].done) ? now.times!.find((t) => !t.done) : undefined;
+	const times = timesIn(momentsOn(actor.accountId, db.select().from(occurrence).where(eq(occurrence.id, occ.id)).get()!));
+	const next = r === 'part' && times.every((t, i) => t.done === moments[i].done) ? times.find((t) => !t.done) : undefined;
 	return next ? { ...now, already: true, note: `Nothing was logged: its next time is ${next.time}. Give time to log that one now.` } : now;
 }
 

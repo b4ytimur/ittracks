@@ -38,7 +38,7 @@ A row that is half made, such as a kind with no unit yet or a grouping with no n
 - **Theme**: thirteen themes, each a tile showing it light on the left and dark on the right: Stone (the app's own colours), Graphite, Mono, Paper, Sepia, Sage, Forest, Tide, Night, Dusk, Rose, Neon and High contrast. Press one and the whole app takes it, with Undo in the band. These never change. In High contrast, words read at 7 to 1 or more, on a plain ground with no dots or grain.
 - **Yours**: themes of your own, up to 30, each with **Edit**. **New theme**, at the end, starts one from the theme in use and opens it in the editor; it isn't in use until you press **Use this theme**.
 
-A device's **forced colours** still win over any theme, and its **More contrast** and **Reduce transparency** still take the dots, grain and corners off the ground, as they do in Stone.
+A device's own settings still win over any theme, Stone too. **Forced colours** take the whole ground away. **More contrast** (an iPhone calls it Increase Contrast) takes the grain and the dark corners, so words stand out more, and leaves the dots and the dust; for a page with nothing behind the words, use a theme with no **Pattern** and no **Dust**, such as a copy of **High contrast**. **Reduce transparency** takes the grain, the corners and the dust, and leaves the dots. **Reduce motion** takes the dust.
 
 ### The theme editor
 
@@ -94,6 +94,18 @@ In the desktop app, **Delete all ittracks data on this computer** deletes the da
 To put a copy back on a server, stop the app, delete `ittracks.db-wal` and `ittracks.db-shm`, and put the copy in place of `ittracks.db`. See [Restore](private-server.md#restore). **Restore from a backup** above is for JSON exports, not for these copies.
 
 These settings belong to the server, not to your data: they are not in an export, and restoring an export doesn't change them.
+
+## Say anything
+
+**Other apps → Say anything** turns on the box in the panel of a phone's **+** where you say in your own words what you did, what you want to know or what should change ([On a phone](phone.md#say-anything)). Claude, which Anthropic runs, reads what you say, so it needs a key of yours:
+
+1. Make one in the [Claude Console](https://platform.claude.com/settings/keys). It is billed there for what you use, apart from any Claude subscription, and you can set a monthly limit.
+2. Paste it into **Your key from Anthropic** and press **Turn it on**. The key is checked with Anthropic first, and kept only if it works. After that only its last four characters are shown.
+
+- **Which model reads it**: **Haiku 5.5** is quick and costs a fraction of a cent for each sentence. **Sonnet 5.6** is slower, better with long or tangled requests, and costs a few cents for each.
+- **Turn it off** deletes the key from here. To end the key itself, delete it in the Claude Console.
+
+Each account on a server has a key of its own. [Privacy](privacy.md#say-anything) says what is sent and what never is.
 
 ## This app
 

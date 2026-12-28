@@ -187,6 +187,8 @@ const untold = new Map();
 const UNTOLD_MS = 10 * 60_000;
 /** The changes asked for last, by the id of the message, for one that is called off. */
 const asked = new Map();
+/** Messages called off before their change was asked for: the list of tools was still being fetched. */
+const early = new Set();
 
 function idFor(words) {
 	const u = untold.get(words);
@@ -198,6 +200,7 @@ async function change(name, args, messageId) {
 	const words = JSON.stringify([name, args]);
 	const c = { words, id: idFor(words) };
 	asked.set(messageId, c);
+	if (early.delete(messageId)) calledOff(messageId);
 	if (asked.size > 50) asked.delete(asked.keys().next().value);
 	try {
 		return await api(`/api/v1/actions/${encodeURIComponent(name)}`, args, { id: c.id, again: !!catalog.safeRetries });
@@ -212,7 +215,9 @@ async function change(name, args, messageId) {
 /** The assistant stopped waiting for this one. It may still be done. */
 function calledOff(messageId) {
 	const c = asked.get(messageId);
-	if (c) untold.set(c.words, { id: c.id, at: Date.now() });
+	if (c) return void untold.set(c.words, { id: c.id, at: Date.now() });
+	early.add(messageId);
+	if (early.size > 50) early.delete(early.values().next().value);
 }
 
 function schemaOf(input) {

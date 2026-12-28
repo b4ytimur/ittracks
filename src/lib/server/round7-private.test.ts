@@ -1,7 +1,7 @@
 // The swarm round 7 bugs of private habits: while they are hidden behind the passcode, no page's data holds a name, a
 // word, a number or an identity of theirs, in any shape; nothing saved from such a page loses their part of it; and a key
 // without private access neither reads nor changes them through something it may see.
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { and, eq } from 'drizzle-orm';
 import { db } from './db';
@@ -10,13 +10,14 @@ import { createAccount, sessionIdOf } from './auth';
 import { getStats } from './stats';
 import { getViews, saveSettings } from './settings';
 import { listIdentities } from './repo/identities';
+import { listAreas } from './repo/areas';
 import { changeViews } from './views';
 import { identityNames, type ViewSettings } from '#lib/views.ts';
 import { listCollections } from './repo/collections';
 import { userToday } from './today';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
-import { runAction } from './core/actions';
+import { runAgreed } from './core/agreed';
 import { actorForKey, createKey } from './core/tokens';
 import { hidePrivate, makePasscode, privacyOf, showPrivate } from './private-lock';
 import { keepWithheld, names, planOf, withhold } from './withhold';
@@ -29,10 +30,13 @@ let token: string;
 let today: string;
 const day = (n: number) => addDays(today, n);
 type Row = Record<string, unknown>;
-const run = (a: Actor, name: string, input: unknown = {}) => runAction(a, name, input) as Row;
+const run = (a: Actor, name: string, input: unknown = {}) => runAgreed(a, name, input) as Row;
 const idOf = (name: string) => db.select({ id: habit.id }).from(habit).where(and(eq(habit.accountId, me), eq(habit.name, name))).get()!.id;
 const taskOf = (name: string) => db.select({ id: task.id }).from(task).where(and(eq(task.accountId, me), eq(task.name, name))).get()!.id;
-const locals = () => ({ account: { id: me, username: 'round7-private' }, privacy: privacyOf(me, token, undefined) }) as unknown as App.Locals;
+const locals = (shown = false) => {
+	const p = privacyOf(me, token, undefined);
+	return { account: { id: me, username: 'round7-private' }, privacy: shown ? { ...p, shown, locked: new Set() } : p } as unknown as App.Locals;
+};
 
 /** Words and numbers only the private habits have. */
 const SECRET = ['Quit smoking', 'Therapy homework', 'Evening pills', 'Zoloft 50', 'Zoloft 100', 'Distress', '8.274', 'On the porch', 'I am a non-smoker', 'Recovery circle', 'I drink a glass of water'];
@@ -48,9 +52,9 @@ async function page(route: string, path: string, params: Row = {}) {
 	return load(e);
 }
 /** Post JSON to one of its endpoints. */
-async function post(route: string, body: unknown, params: Row = {}, method: 'POST' | 'PATCH' = 'POST') {
+async function post(route: string, body: unknown, params: Row = {}, method: 'POST' | 'PATCH' = 'POST', shown = false) {
 	const mod = (await ENDPOINTS[`../../routes/${route}+server.ts`]()) as Record<string, (e: unknown) => Promise<Response>>;
-	return mod[method]({ locals: locals(), params, url: new URL('http://x/'), cookies: { get: () => undefined }, request: new Request('http://x/', { method: 'POST', body: JSON.stringify(body) }) });
+	return mod[method]({ locals: locals(shown), params, url: new URL('http://x/'), cookies: { get: () => undefined }, request: new Request('http://x/', { method: 'POST', body: JSON.stringify(body) }) });
 }
 
 beforeAll(async () => {
@@ -127,7 +131,7 @@ describe('while private habits are hidden, no page holds anything of theirs', ()
 		changeViews(me, { op: 'update', page: 'habits', state: { identity: statement } });
 		const { views } = (await page('habits/', '/habits')) as { views: ViewSettings };
 		const state = views.defaults.habits!;
-		expect(state.identity).toBeTruthy();
+		expect(state.identity).toBeNull();
 		expect(leaks(views)).toEqual([]);
 		expect((await post('api/views/', { op: 'update', page: 'habits', state })).status).toBe(200);
 		expect(getViews(me).defaults.habits!.identity).toBe(listIdentities(me).find((i) => i.statement === statement)!.id);
@@ -172,6 +176,124 @@ describe('what a page saves while they are hidden keeps their part', () => {
 		const r = await post('api/views/', { op: 'patch', today: { order: [ds, jog] } });
 		expect(await r.text()).not.toContain(th);
 		expect(getViews(me).today.order).toEqual([ds, jog, th]);
+	});
+
+	describe('views kept to one, or to an Area or identity only they have', () => {
+		const NAMES = ['Porch days', 'Circle only', 'Clean mornings'];
+		const names = (v: ViewSettings) => v.saved.map((s) => s.name);
+		const said = (v: unknown) => [...NAMES, 'I am long gone'].filter((n) => JSON.stringify(v).includes(n));
+		const mine = () => getViews(me);
+		const viewId = (name: string) => mine().saved.find((s) => s.name === name)!.id;
+		const area = (name: string) => listAreas(me).find((a) => a.name === name)!.id;
+		type Back = { id: string; views: ViewSettings; previous?: ViewSettings };
+		/** A change from a page they are hidden from. */
+		const change = async (body: Row) => {
+			const r = (await (await post('api/views/', body)).json()) as Back;
+			expect([...said(r), ...leaks(r)], JSON.stringify(body)).toEqual([]);
+			return r;
+		};
+		/** The same, sent once they show: an Undo pressed after the passcode. */
+		const changeShown = async (body: Row) => (await (await post('api/views/', body, {}, 'POST', true)).json()) as Back;
+		const opened = async (route: string) => (await page(`${route}/`, `/${route}`)) as { views: ViewSettings; initial: Row; block: Row };
+		let quit: string;
+		let before: ViewSettings;
+
+		beforeAll(() => {
+			quit = idOf('Quit smoking');
+			before = mine();
+		});
+		beforeEach(() => {
+			changeViews(me, { op: 'restore', views: { ...before, saved: [], open: {}, active: {} } });
+			const save = (page: string, name: string, state: Row) => changeViews(me, { op: 'save', page, name, state });
+			save('history', 'Porch days', { habit: quit });
+			save('history', 'Jog days', { habit: idOf('Jog') });
+			save('history', 'Slips', { status: 'slip' });
+			save('habits', 'Circle only', { areas: [area('Recovery circle')] });
+			save('today', 'Clean mornings', { identity: 'I am a non-smoker' });
+			changeViews(me, { op: 'update', page: 'history', view: 'default', state: { habit: quit, sort: 'oldest' } });
+			changeViews(me, { op: 'update', page: 'habits', view: 'default', state: { areas: [area('Recovery circle')], identity: listIdentities(me).find((i) => i.statement === 'I am a non-smoker')!.id } });
+			changeViews(me, { op: 'select', page: 'habits', view: 'default' });
+			changeViews(me, { op: 'select', page: 'history', view: viewId('Porch days') });
+			changeViews(me, { op: 'open', page: 'today', value: viewId('Clean mornings') });
+			changeViews(me, { op: 'patch', today: { days: { habit: quit } } });
+		});
+		afterAll(() => void changeViews(me, { op: 'restore', views: before }));
+
+		it('are on no page, which opens on its Default as if that were kept to none', async () => {
+			// An identity deleted since: nothing says any more whether only a private habit had it.
+			changeViews(me, { op: 'update', page: 'today', view: 'default', state: { identity: 'I am long gone' } });
+			for (const [route, path] of [['', '/'], ['habits/', '/habits'], ['library/', '/library'], ['history/', '/history'], ['settings/', '/settings']]) {
+				const data = (await page(route, path)) as Row;
+				expect([...said(data), ...leaks(data)], path).toEqual([]);
+			}
+			const h = await opened('history');
+			expect(names(h.views)).toEqual(['Jog days', 'Slips']);
+			expect(h.initial).toMatchObject({ habit: null, sort: 'oldest' });
+			expect(h.block).toMatchObject({ habit: null });
+			expect((await opened('habits')).initial).toMatchObject({ areas: [], identity: null });
+		});
+
+		it('stay as they were, whatever the page saves', async () => {
+			const kept = () => ({ saved: mine().saved, open: mine().open, active: mine().active, history: mine().defaults.history.habit, habits: [mine().defaults.habits.areas, mine().defaults.habits.identity], days: mine().today.days.habit });
+			const at = kept();
+			const history = (await opened('history')).initial;
+			await change({ op: 'update', page: 'history', view: 'default', state: { ...history, sort: 'newest' } });
+			await change({ op: 'update', page: 'history', state: { ...history, status: 'done' } });
+			expect(mine().defaults.history).toMatchObject({ status: 'done' });
+			await change({ op: 'update', page: 'habits', view: 'default', state: { ...(await opened('habits')).initial, sort: 'name' } });
+			// Reset view, which starts afresh.
+			await change({ op: 'update', page: 'habits', view: 'default', state: {} });
+			await change({ op: 'patch', today: { days: { show: 'month' } } });
+			expect(kept()).toEqual(at);
+			for (const body of [{ op: 'select', page: 'history', view: viewId('Porch days') }, { op: 'delete', id: viewId('Circle only') }]) await expect(post('api/views/', body)).rejects.toMatchObject({ status: 403 });
+		});
+
+		it.each([['while they are hidden', change], ['once they show', changeShown]])('an Undo %s puts back what a page never saw', async (_, undo) => {
+			// Another habit picked in the page's Default, and in the days block.
+			const { initial, block } = await opened('history');
+			await change({ op: 'update', page: 'history', view: 'default', state: { ...initial, habit: idOf('Jog') } });
+			await change({ op: 'patch', today: { days: { habit: idOf('Jog') } } });
+			expect([mine().defaults.history.habit, mine().today.days.habit]).toEqual([idOf('Jog'), idOf('Jog')]);
+			await undo({ op: 'update', page: 'history', view: 'default', state: initial });
+			await undo({ op: 'patch', today: { days: { habit: block.habit, withheld: block.withheld } } });
+			expect([mine().defaults.history.habit, mine().today.days.habit]).toEqual([quit, quit]);
+			// What Today opens with.
+			const { open } = (await opened('history')).views;
+			await change({ op: 'open', page: 'today', value: 'default' });
+			await undo({ op: 'open', page: 'today', value: open.today });
+			expect(mine().open.today).toBe(viewId('Clean mornings'));
+			// A layout switch, which sends every view back; also from Start clean, which clears the Defaults.
+			for (const keep of [true, false]) {
+				changeViews(me, { op: 'patch', today: { order: [idOf('Jog'), quit, idOf('Doomscrolling')], headlineFor: { [quit]: 'none' } } });
+				const at = mine();
+				const { previous } = await change({ op: 'template', id: 'minimal', keep });
+				await undo({ op: 'restore', views: previous });
+				expect(mine()).toEqual(at);
+			}
+			// A view deleted goes back between the ones it stood between.
+			const at = names(mine());
+			const { saved } = (await opened('history')).views;
+			await change({ op: 'delete', id: viewId('Jog days') });
+			await change({ op: 'undelete', view: saved[0], index: 0 });
+			expect(names(mine())).toEqual(at);
+		});
+
+		it('a view made from such a Default is kept to nothing of theirs, so the page can name it and change it', async () => {
+			for (const p of ['habits', 'history']) {
+				const { id } = await change({ op: 'save', page: p, name: 'New view', state: (await opened(p)).initial });
+				await change({ op: 'rename', id, name: `Mine on ${p}` });
+				expect(mine().saved.find((s) => s.id === id)).toMatchObject({ name: `Mine on ${p}`, state: { habit: null, areas: [], identity: null } });
+				expect(names((await opened(p)).views)).toContain(`Mine on ${p}`);
+			}
+		});
+
+		it('a mark is never stored', async () => {
+			await change({ op: 'update', page: 'history', view: viewId('Slips'), state: { ...(await opened('history')).initial } });
+			await change({ op: 'update', page: 'history', view: 'default', state: (await opened('history')).initial });
+			await change({ op: 'patch', today: { days: { habit: null, withheld: `h${quit}` } } });
+			expect(JSON.stringify(mine())).not.toContain('withheld');
+			expect(mine().saved.find((s) => s.name === 'Slips')!.state.habit).toBeNull();
+		});
 	});
 
 	it('a board with a card about one is not deleted, since its Undo could not bring that card back', async () => {

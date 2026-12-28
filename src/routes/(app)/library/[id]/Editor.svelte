@@ -962,7 +962,7 @@
 		{#snippet row(m, ctx)}
 			<div class="field-row" class:card={phone.current} class:sheet-part={phone.current}>
 				<div class="field-head">
-					<span class="slot">{@render ctx.grip?.()}</span>
+					<span class="slot">{#if ctx.grip}{@render ctx.grip()}{/if}</span>
 					<strong class="grow">{m.name || 'New field'}</strong>
 					<button type="button" class="quiet" aria-expanded={!!openFields[m.id]} aria-label="{openFields[m.id] ? 'Close' : 'Change'} {m.name || 'the new field'}" onclick={() => (openFields[m.id] = !openFields[m.id])}>{openFields[m.id] ? 'Close' : 'Change'}</button>
 					{#if !phone.current}<button type="button" class="quiet" aria-label="{isLogged(m.id) ? 'Archive' : 'Remove'} {m.name || 'the new field'}" onclick={() => (t.metrics = t.metrics.filter((x) => x !== m))}>{isLogged(m.id) ? 'Archive' : 'Remove'}</button>{/if}
@@ -1227,7 +1227,7 @@
 		{#snippet row(p, ctx)}
 			<div class="field-row" class:card={phone.current} class:sheet-part={phone.current}>
 				<div class="field-head">
-					<span class="slot">{@render ctx.grip?.()}</span>
+					<span class="slot">{#if ctx.grip}{@render ctx.grip()}{/if}</span>
 				{#if p.kind === 'step'}
 					<input class="grow" bind:value={p.name} aria-label="Step name" maxlength="120" placeholder={ex('step', p.id)} required />
 				{:else}
@@ -1324,7 +1324,7 @@
 		? [
 				data.usage.habits.length ? `In ${data.usage.habits.map((h) => h.name).join(', ')}` : 'Not used in any habit',
 				data.usage.inside.length ? `inside ${data.usage.inside.map((p) => p.name).join(', ')}` : '',
-				data.usage.lastLogged ? `logged ${data.usage.timesLogged} ${data.usage.timesLogged === 1 ? 'time' : 'times'}${folded && times.length ? '' : `, last on ${ago(data.usage.lastLogged)}`}` : ''
+				data.usage.lastLogged ? `logged ${data.usage.timesLogged} ${data.usage.timesLogged === 1 ? 'time' : 'times'}, last on ${ago(data.usage.lastLogged)}` : ''
 			]
 				.filter(Boolean)
 				.join(' · ')

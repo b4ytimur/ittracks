@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { habitsInMyOrder, habitsWords, historyWords, inMyOrder, libraryWords, ownNumber, phoneNumber, phoneOrder, phoneWords, sentence, todayWords, type TodayCtx } from './view-words';
+import { habitsInMyOrder, habitsWords, historyWords, inMyOrder, libraryWords, ownNumber, phoneWords, sentence, todayWords, type TodayCtx } from './view-words';
 import { viewState } from './views';
 
 const ctx: TodayCtx = { areas: [{ id: 'a1', name: 'Fitness' }, { id: 'a2', name: 'Focus' }], identities: ['I am a non-smoker.'], parts: true, breaking: true };
@@ -122,18 +122,34 @@ describe("Today's sentence (TS.1)", () => {
 
 describe("Today's sentence on a phone", () => {
 	const said = (o: object) => phoneWords(viewState.parse(o), ctx);
-	it('says what is shown and in which order, and nothing of how rows look', () => {
-		expect(sentence(said({ group: 'area', rows: 'full', done: 'collapse' }))).toBe('everything, by time.');
-		expect(sentence(said({ areas: ['a1'], sort: 'manual', first: true }))).toBe('everything in Fitness, in my order, breaking first.');
+	const pick = (o: object, key: string, v: string) => said(o).find((w) => w.key === key)!.pick(v);
+	it('has every word a wider screen has, starting without a number and with done folded', () => {
+		expect(sentence(said({}))).toBe('everything, by time, short rows without a number, done folded.');
+		const keys = (ws: { key: string; options: { value: string }[] }[]) => ws.map((w) => [w.key, w.options.map((o) => o.value)]);
+		for (const o of [{}, { group: 'area' }, { rows: 'names' }, { group: 'part', rows: 'full', areas: ['a1'], first: true }]) expect(keys(said(o))).toEqual(keys(words(o)));
 	});
-	it('a pick changes the order and leaves the grouping a wider screen has', () => {
-		const order = said({ group: 'area' }).find((w) => w.key === 'order')!;
-		expect(order.pick('mine')).toMatchObject({ sort: 'manual', group: 'area' });
-		expect(order.pick('breaking:first')).toMatchObject({ first: true });
+	it('reads as the view does where the view says more than it started with', () => {
+		expect(sentence(said({ group: 'part', rows: 'open', num: 'week', done: 'keep' }))).toBe('everything, by part of day by time, open rows with this week’s count, done where it was.');
+		expect(sentence(said({ areas: ['a1'], sort: 'manual', first: true, done: 'hide' }))).toBe('everything in Fitness, in my order, breaking first, short rows without a number, done hidden.');
 	});
-	it("names the two answers after the view's own order and number", () => {
-		expect(phoneOrder(viewState.parse({}))).toBe('By time');
-		expect(phoneNumber(viewState.parse({}))).toBe('Streaks on each row');
+	it("keeps a word of its look for the phone, and leaves the wider screen's", () => {
+		const area = pick({}, 'by', 'area');
+		expect(area).toMatchObject({ group: 'none', num: 'streak', done: 'bottom', phone: { group: 'area' } });
+		expect(sentence(phoneWords(area, ctx))).toBe('everything, by Area by time, short rows without a number, done folded.');
+		expect(sentence(todayWords(area, ctx))).toBe(sentence(words({})));
+		// A second word joins the first, and going back to the view's own is a pick too.
+		expect(pick(area, 'num', 'streak').phone).toEqual({ group: 'area', num: 'streak' });
+		expect(pick({ group: 'area' }, 'by', 'mine').phone).toEqual({ group: 'none', sort: 'manual' });
+		expect(pick({}, 'by', 'breaking:first').phone).toEqual({ first: true });
+	});
+	it('changes what the view shows on every screen', () => {
+		expect(pick({}, 'what', 'area:a1')).toMatchObject({ areas: ['a1'], num: 'streak' });
+		expect(pick({}, 'what', 'area:a1').phone).toBeUndefined();
+	});
+	it('says which of the two a change is about', () => {
+		const said1 = (key: string, v: string) => said({}).find((w) => w.key === key)!.options.find((o) => o.value === v)!.said;
+		expect(said1('rows', 'open')).toBe('now has open rows on a phone');
+		expect(said1('what', 'scope:due')).toBe('now shows only what to build');
 	});
 });
 
@@ -268,6 +284,26 @@ describe('the same sentence on the other pages (TS.12)', () => {
 		expect(libraryWords(viewState.parse({ areas: [''] }), c)[0].shown).toBe('every Task without an Area');
 		expect(libraryWords(viewState.parse({ archived: true }), c)[0].shown).toBe('every Task and the archived');
 		expect(what.options.find((o) => o.value === 'more:x:arch')?.said).toBe('now shows every Task in Fitness and the archived');
+	});
+	it('Library without its column, as on a phone, picks a Collection and the tags in its words, each with its count', () => {
+		const collections = [{ id: 'c1', name: 'Gym' }, { id: 'c2', name: 'Gym › Legs' }];
+		const held: Record<string, number> = { 'area a1': 4, 'collection c1': 3, 'collection c2': 1, 'tag core': 2 };
+		const count = (kind: string, id: string) => held[`${kind} ${id}`] ?? 0;
+		const c = { areas: true, areaList: areas, collections, archived: true, column: { tags: ['core', 'legs'], count } };
+		const s = viewState.parse({ collection: 'c1', tags: ['core'] });
+		const what = libraryWords(s, c)[0];
+		const of = (value: string) => what.options.find((o) => o.value === value);
+		expect(of('more:a:a1')).toMatchObject({ note: '4 Tasks', group: 'Areas' });
+		expect(of('more:c:c1')).toMatchObject({ label: 'in Gym', checked: true, note: '3 Tasks', group: 'Collections' });
+		expect(of('more:c:c2')).toMatchObject({ label: 'in Gym › Legs', checked: false, note: '1 Task' });
+		expect(of('more:t:core')).toMatchObject({ label: 'tagged core', checked: true, note: '2 Tasks' });
+		// One Collection at a time, and pressed again it is let go; every tag that is on must match.
+		expect(what.pick('more:c:c2')).toMatchObject({ collection: 'c2', tags: ['core'] });
+		expect(what.pick('more:c:c1')).toMatchObject({ collection: null });
+		expect(what.pick('more:t:legs')).toMatchObject({ tags: ['core', 'legs'], collection: 'c1' });
+		expect(what.pick('more:t:core')).toMatchObject({ tags: [] });
+		// With the column beside the list, the words leave both to it.
+		expect(libraryWords(s, { ...c, column: undefined })[0].options.some((o) => /^more:[ct]:/.test(o.value))).toBe(false);
 	});
 	it('Library and History read theirs', () => {
 		expect(sentence(libraryWords(viewState.parse({ group: 'area', sort: 'name' }), { areas: true }))).toBe('every Task, by Area, by name.');

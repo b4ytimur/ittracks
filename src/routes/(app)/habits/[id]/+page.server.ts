@@ -44,7 +44,7 @@ import { nextVariantName } from '#lib/ui/schedule.ts';
 import { descendants } from '#lib/engine/tree.ts';
 import { fitsIn, kindOf } from '#lib/detail/sections.ts';
 import type { Actions, PageServerLoad } from './$types';
-import { lockable, lockActions } from '#lib/server/withhold.ts';
+import { lockable, lockActions, seenRows, seenTags } from '#lib/server/withhold.ts';
 
 /** Numeric Metrics per Task, so Slots can set targets for each level. */
 function numericMetrics(accountId: string, taskIds: string[]) {
@@ -227,9 +227,9 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 					: []
 			)
 		],
-		tags: listTagNames(accountId),
+		tags: seenTags(locals, listTagNames(accountId)),
 		/** Each Library Task's tags and their levels, so a fill rule can say how many it matches. */
-		taskTags: library.map((t) => ({ tags: Object.fromEntries(t.tags.map((x) => [x.name, x.level])) })),
+		taskTags: seenRows(locals, library).map((t) => ({ tags: Object.fromEntries(t.tags.map((x) => [x.name, x.level])) })),
 		/** Each with its kind, so the start page copies into a group or routine only what can sit in it. */
 		habits: allHabits.filter((x) => x.id !== params.id).map((x) => ({ id: x.id, name: x.name, direction: x.direction, kind: kindOf(x) })),
 		groups,

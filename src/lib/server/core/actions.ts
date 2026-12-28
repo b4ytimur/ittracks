@@ -22,6 +22,7 @@ import { runBulk, undoBulk } from '../bulk';
 import { readSetup, runSetup, setupInput, undoSetup } from './setup';
 import { GUIDE_TOPICS, setupGuide } from './setup-guide';
 import { brief, shortenBrief } from './brief';
+import { addTodo, removeTodo, todoInput } from './todo';
 
 export const API_VERSION = 1;
 
@@ -433,6 +434,28 @@ export const ACTIONS: ActionDef[] = [
 		description: 'Put every day a log_many or log_undo call changed back as it was, values, time and level included, by the undo id it returned (kept for a day). A day logged again since stays as it is and is listed under kept.',
 		input: z.object({ undo: z.string().min(1).max(80).describe('The undo id log_many or log_undo returned.') }),
 		run: (a, i) => restoreLogs(a, i.undo)
+	}),
+	// ---------- to-dos ----------
+	def({
+		name: 'todo_add',
+		version: 1,
+		kind: 'write',
+		scope: 'log',
+		title: 'Add a to-do',
+		description:
+			"Add something to do once (call the dentist, buy milk by Friday), or a list to tick (items). It stands on Today's To-dos card, or waits under Later until its day. It is no habit: it has no streak and never counts in the day, so what they want to do regularly is a habit (setup). Answers the to-do as saved; todo_remove with its id takes it back.",
+		input: todoInput,
+		run: (a, i) => addTodo(a, i)
+	}),
+	def({
+		name: 'todo_remove',
+		version: 1,
+		kind: 'write',
+		scope: 'log',
+		title: 'Take back a to-do',
+		description: 'Remove a to-do todo_add made, by the id it answered.',
+		input: z.object({ todo: z.string().min(1).max(80).describe('The id in todo_add\'s answer.') }),
+		run: (a, i) => removeTodo(a, i.todo)
 	}),
 	// ---------- change many at once ----------
 	def({

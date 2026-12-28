@@ -22,12 +22,15 @@
 	let {
 		groupings,
 		tags,
+		unseen = [],
 		problem = $bindable(''),
 		onsave
 	}: {
 		groupings: Grouping[];
 		/** Every tag, the grouping it is in (null: the first), and the level each Task has it at. */
 		tags: { id: string; name: string; grouping: string | null; levels: number[] }[];
+		/** The tags only hidden private habits have: where they are and at which levels, with nothing that says which. */
+		unseen?: { grouping: string | null; levels: number[] }[];
 		problem?: string;
 		onsave: (groupings: Grouping[], said: string) => void;
 	} = $props();
@@ -46,10 +49,13 @@
 	});
 	let open = $state<Record<string, boolean>>({});
 
-	const membersOf = (g: Grouping) => tags.filter((t) => (groupings.some((x) => x.id === t.grouping) ? t.grouping : groupings[0].id) === g.id);
+	const isIn = (g: Grouping) => (t: { grouping: string | null }) => (groupings.some((x) => x.id === t.grouping) ? t.grouping : groupings[0].id) === g.id;
+	const membersOf = (g: Grouping) => tags.filter(isIn(g));
+	/** What keeps a grouping or a level: its members, and the tags this page isn't shown. */
+	const holdersOf = (g: Grouping) => [...membersOf(g), ...unseen.filter(isIn(g))];
 	const tasks = (n: number) => `${n} ${n === 1 ? 'Task' : 'Tasks'}`;
-	const inUse = (g: Grouping, l: GroupingLevel) => membersOf(g).reduce((n, t) => n + t.levels.filter((x) => x === l.id).length, 0);
-	const used = (g: Grouping) => membersOf(g).reduce((n, t) => n + t.levels.length, 0);
+	const inUse = (g: Grouping, l: GroupingLevel) => holdersOf(g).reduce((n, t) => n + t.levels.filter((x) => x === l.id).length, 0);
+	const used = (g: Grouping) => holdersOf(g).reduce((n, t) => n + t.levels.length, 0);
 	const shown = (g: Grouping) => g.levels.filter((l) => !l.off);
 	const words = (g: Grouping) => {
 		const n = membersOf(g).length;
@@ -198,7 +204,7 @@
 	>
 		{#snippet row(g, gctx)}
 			<div class="g-row">
-				{#if !isNew(g)}{@render gctx.grip?.()}{/if}
+				{#if !isNew(g)}{#if gctx.grip}{@render gctx.grip()}{/if}{/if}
 				<div class="g-line">
 					<SaidLine
 						id="grouping-{g.id}"
@@ -234,7 +240,7 @@
 							<EditableList items={shown(g)} key={(l) => String(l.id)} label={(l) => l.name || 'the new level'} layout="bare" ariaLabel="Levels of {g.name || 'the new grouping'}" onmove={(_, keys, text) => (moveLevels(g, keys, text), true)}>
 								{#snippet row(l, ctx)}
 									<div class="se-unit level">
-										{@render ctx.grip?.()}
+										{#if ctx.grip}{@render ctx.grip()}{/if}
 										<input class="level-name" data-level="{g.id}-{l.id}" value={l.name} maxlength="30" placeholder={ex('levelName', `${g.id}-${l.id}`)} aria-label="Name of {l.name ? `the level ${l.name}` : 'the new level'}" onchange={(e) => renameLevel(g, l, e.currentTarget.value.trim())} />
 										<span class="meta muted se-eq">counts</span><input class="num se-to" inputmode="decimal" value={l.weight} aria-label="{l.name || 'The new level'} counts" onchange={(e) => weigh(g, l, e.currentTarget)} />
 										{#if shown(g).length > 1 || !l.name}<span class="se-more"><MenuButton class="quiet glyph" label="More for {l.name || 'the new level'}" menuLabel={l.name || 'The new level'} items={[{ label: 'Remove', onselect: () => void keepRowFocus(() => removeLevel(g, l)) }]} /></span>{/if}

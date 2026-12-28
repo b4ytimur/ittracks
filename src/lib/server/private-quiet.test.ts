@@ -10,7 +10,7 @@ import { getSettings, saveSettings } from './settings';
 import { userToday } from './today';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor } from './core/actor';
-import { runAction } from './core/actions';
+import { runAgreed } from './core/agreed';
 import { makePasscode, privacyOf } from './private-lock';
 import { nameOf } from '#lib/focus/focus.svelte.ts';
 import type { Aim } from '#lib/focus/clock.ts';
@@ -41,7 +41,7 @@ beforeAll(async () => {
 	today = userToday(me);
 	const startDate = addDays(today, -3);
 	const every = { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6] };
-	runAction(appActor(me), 'setup', {
+	runAgreed(appActor(me), 'setup', {
 		apply: true,
 		changes: [
 			{ op: 'add_habit', habit: { name: 'Jog', direction: 'build', startDate, schedule: every } },
@@ -52,7 +52,7 @@ beforeAll(async () => {
 			{ op: 'add_habit', habit: { name: 'Evening pills', direction: 'build', private: true, startDate, parentId: 'rt', schedule: every } }
 		]
 	});
-	runAction(appActor(me), 'write_day_note', { date: today, text: 'Did the therapy homework late.' });
+	runAgreed(appActor(me), 'write_day_note', { date: today, text: 'Did the therapy homework late.' });
 	await makePasscode(me, 'secret-1');
 });
 

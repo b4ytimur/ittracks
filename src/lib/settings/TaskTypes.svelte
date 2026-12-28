@@ -274,7 +274,7 @@
 					<!-- Each row's controls are told apart: the name box by its place ("Name of field 2"), the rest by the name in it, or by the place while it has none. -->
 					<!-- The grip and the ⋯ keep the row's first line; what lies between wraps under itself. -->
 					<div class="type-field">
-						<span class="slot">{@render ctx.grip?.()}</span>
+						<span class="slot">{#if ctx.grip}{@render ctx.grip()}{/if}</span>
 						<span class="se-unit parts">
 						<input value={m.name} maxlength="120" aria-label="Name of {nth}" placeholder={ex('field', `${t.key}${x.i}`)} onchange={(e) => setField(t, x.k, { name: e.currentTarget.value.trim() })} />
 						<select class="w-text" value={m.type} aria-label="Kind of {m.name || nth}" onchange={(e) => setField(t, x.k, { type: e.currentTarget.value as TaskTypeMetric['type'] })}>

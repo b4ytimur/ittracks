@@ -36,7 +36,7 @@
 	// title-line.css. A state that changes one line of the page (the Log's Change the plan) has its way in at the end of
 	// the hint line instead, and while it is on the title line holds one primary, Done, in the actions' place. While
 	// private habits show, an open padlock after the ⋯ hides them.
-	// On a phone the line keeps to what a thumb can hit: the add and the ⋯ are marks of 44px, a state is entered from the
+	// On a phone the line keeps to what a thumb can hit: the ⋯ is a mark of 44px, what the page adds is in the bar's +, a state is entered from the
 	// ⋯ and left by Done in the actions' place, and the timer shows only while it runs. A page under another has one arrow
 	// there, ‹, a mark at the start of the title's own line (a page with a tab has its tab); with no › beside it, it can't
 	// read as a day's previous. What the page shows (its view's sentence) stands in the ⋯'s sheet there.
@@ -44,6 +44,7 @@
 	import MenuButton, { type Way } from './MenuButton.svelte';
 	import Sheet from './Sheet.svelte';
 	import WayGroups from './WayGroups.svelte';
+	import { offerAdd } from './adding.svelte.ts';
 	import FocusTab from '#lib/focus/FocusTab.svelte';
 	import { readTimer } from '#lib/focus/focus.svelte.ts';
 	import { nameStep, step, stepTo } from '#lib/trail.svelte.ts';
@@ -75,8 +76,8 @@
 		title: string;
 		/** The page's parent: where ‹ goes while the trail has nothing behind (a page opened afresh or from a link). */
 		back?: { href: string; label: string };
-		/** The one thing the page makes, first after the title (New habit). */
-		add?: { label: string; href?: string; onclick?: () => void };
+		/** The one thing the page makes, first after the title (New habit). On a phone it is the first thing the bar's + offers, as `row` says it there. */
+		add?: { label: string; row?: string; href?: string; onclick?: () => void };
 		/** The add steps back in place while another one is open (Stats' card builder), so the line never moves. */
 		addHidden?: boolean;
 		/** Everything else the page offers, in the ⋯ after the add. */
@@ -101,6 +102,7 @@
 	/** The state that is on, else the one its button enters. */
 	const second = $derived<State | undefined>(all.find((s) => s.pressed) ?? all[0]);
 	const on = $derived(!!second?.pressed);
+	offerAdd(() => (add && !on && !addHidden ? { own: { label: add.row ?? add.label, href: add.href, onselect: add.onclick } } : {}));
 	// The trail: this page names its step, and the arrows read where they go (none before the browser has said).
 	$effect(() => nameStep(title));
 	const backTo = $derived(stepTo(-1));
@@ -119,7 +121,8 @@
 	const fromMenu = $derived(phone.current && !!second);
 	const moreAll = $derived.by((): (Way | '-')[] => {
 		const ways = actions ? [] : privateWays(privacy);
-		const own: (Way | '-')[] = fromMenu ? [...all.map((s) => ({ label: s.label, onselect: () => go('press', s) })), ...more] : more;
+		// A page with actions of its own has its states' way in there too (Today's Arrange).
+		const own: (Way | '-')[] = fromMenu && !actions ? [...all.map((s) => ({ label: s.label, onselect: () => go('press', s) })), ...more] : more;
 		return ways.length && own.length ? [...own, '-', ...ways] : [...own, ...ways];
 	});
 	let hider = $state<HTMLButtonElement>();
@@ -153,7 +156,7 @@
 		void tick().then(() => {
 			const at = document.activeElement;
 			const to = refocus(on, fromHint || fromMenu, at !== had && (!at || at === document.body));
-			if (to) ({ done, wayIn: fromMenu ? bar?.querySelector<HTMLElement>('.title-actions > [aria-haspopup]') : wayIn, toggle })[to]?.focus();
+			if (to) ({ done, wayIn: fromMenu ? [...(bar?.querySelectorAll<HTMLElement>('.title-actions > [aria-haspopup]') ?? [])].at(-1) : wayIn, toggle })[to]?.focus();
 		});
 	};
 	$effect(() => {
@@ -192,12 +195,10 @@
 	{#if timer}<FocusTab initial={timer.initial} shown={timer.shown} running={phone.current} />{/if}
 	{#if (fromHint || fromMenu) && on}
 		<div class="title-actions" data-done><button type="button" class="primary" aria-describedby="{uid}-state" bind:this={done} onclick={() => go('press')}>Done</button></div>
-	{:else if actions || add || moreAll.length || shownNow || (view && phone.current)}
+	{:else if actions || (add && !phone.current) || moreAll.length || shownNow || (view && phone.current)}
 		<div class="title-actions" inert={on}>
-			{@render actions?.()}
-			{#if add && phone.current}
-				{#if add.href}<a class="icon-button" data-add href={add.href} aria-label={add.label}>{@render mark('M12 5v14M5 12h14')}</a>
-				{:else}<button type="button" class="icon-button" data-add aria-label={add.label} onclick={add.onclick}>{@render mark('M12 5v14M5 12h14')}</button>{/if}
+			{#if actions}{@render actions()}{/if}
+			{#if phone.current}<!-- The bar's + has it. -->
 			{:else if add?.href}<a class="button primary" data-add href={add.href}>{add.label}</a>
 			{:else if add}<button type="button" class="primary" data-add onclick={add.onclick}>{add.label}</button>{/if}
 			{#if view && phone.current}<button type="button" class="icon-button" aria-label="More on {title}" aria-haspopup="dialog" onclick={() => sheet?.show()}>{@render dots()}</button>

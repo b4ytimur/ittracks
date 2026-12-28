@@ -32,7 +32,7 @@ import { takePacks, undoPack, unitsWith, type PackUndo } from '../packs';
 import { getPacks, getSettings, getTaskTypes, getUnits, getViews } from '../settings';
 import { metricsFromType, PLAIN_TASK_TYPES } from '#lib/task-types.ts';
 import { changeViews } from '../views';
-import { DEFAULT_VIEW, emptyState, FEATURES, GROUPS, HABIT_LINES, LINES, ROWS, PAGE_LABEL, PAGES, SECTIONS, SORTS, STATS, TEMPLATES, WIDGETS, DONE_MODES, type ViewSettings } from '#lib/views.ts';
+import { DEFAULT_VIEW, emptyState, FEATURES, GROUPS, HABIT_LINES, LINES, ROWS, PAGE_LABEL, PAGES, SECTIONS, SORTS, STATS, TEMPLATES, WIDGETS, DONE_MODES, initialView, viewStateOf, type Page, type ViewSettings } from '#lib/views.ts';
 import { trash } from '../trash';
 import { raiseFor, userToday } from '../today';
 import { notYet, raiseSome } from '../day-plan';
@@ -43,7 +43,8 @@ import { brief } from './brief';
 import { dryRun } from './dry-run';
 import { findHabit } from './day';
 import { describe } from './read';
-import { hiddenTasks } from './private';
+import { hiddenTasks, unseenBy } from './private';
+import { viewsSeen, type ViewsSeen } from './views-seen';
 import { emit } from './events';
 import { saveHabitChecked, saveTaskChecked, type Refused, type Saved } from './save';
 import { ACCOUNT_CHANGES, ACCOUNT_OPS, accountDiff, accountOf, readAccount, readStats, undoAccount, type AccountOp, type AccountUndo } from './setup-account';
@@ -100,7 +101,7 @@ export type SetupChange = z.infer<typeof setupChange>;
 export const setupInput = z.object({
 	changes: z.array(setupChange).min(1).max(25),
 	apply: z.boolean().optional().describe('Leave out to preview.'),
-	check: z.string().max(80).optional().describe('With apply: the preview\'s check.')
+	check: z.string().max(80).optional().describe('The preview\'s check. Apply needs it.')
 });
 export type SetupInput = z.infer<typeof setupInput>;
 
@@ -140,6 +141,7 @@ class Keys {
 class Run {
 	readonly made = { habits: new Map<string, string>(), tasks: new Map<string, string>() };
 	readonly touched = { habits: new Set<string>(), tasks: new Set<string>(), views: false };
+	readonly about = { habits: new Set<string>(), tasks: new Set<string>() };
 	readonly undo: UndoStep[] = [];
 	constructor(
 		readonly actor: Actor,
@@ -789,22 +791,46 @@ function templateFrom(run: Run, from: string): { tpl: TemplateFile; packs: strin
 /** A view change with names where it wants ids: views by name, Areas and habits by name. */
 function resolveView(run: Run, raw: Obj): Obj {
 	const c: Obj = { ...raw };
-	const v = getViews(run.accountId);
-	const viewId = (r: unknown, page?: unknown) => {
+	const all = getViews(run.accountId);
+	const { views: v, leftOut } = viewsSeen(run.actor, all);
+	const page = c.page as Page;
+	const viewId = (r: unknown, on?: Page) => {
 		const s = String(r ?? '');
 		if (s === DEFAULT_VIEW || s === 'last') return s;
-		const mine = v.saved.filter((x) => !page || x.page === page);
-		return mine.find((x) => x.id === s)?.id ?? mine.find((x) => low(x.name) === low(s))?.id ?? s;
+		const mine = v.saved.filter((x) => !on || x.page === on);
+		const hit = mine.find((x) => x.id === s) ?? mine.find((x) => low(x.name) === low(s));
+		if (!hit) throw invalid(`No such view: “${s}”. setup_read ref "views" lists them.`);
+		return hit.id;
 	};
-	if (typeof c.view === 'string') c.view = viewId(c.view, c.page);
-	if (c.op === 'delete' && typeof c.id === 'string') c.id = viewId(c.id);
-	if (c.op === 'open' && typeof c.value === 'string') c.value = viewId(c.value, c.page);
+	if (typeof c.view === 'string') c.view = viewId(c.view, page);
+	if ((c.op === 'delete' || c.op === 'rename') && typeof c.id === 'string') c.id = viewId(c.id);
+	if (c.op === 'open' && typeof c.value === 'string') c.value = viewId(c.value, page);
+	if (c.op === 'restore' && (leftOut.size || JSON.stringify(v) !== JSON.stringify(all))) throw invalid('restore puts every view back at once, and this key is not shown them all. setup_undo takes a change back.');
+	if (c.op === 'undelete' && isObj(c.view) && leftOut.has(String(c.view.id))) throw invalid('No such view');
+	/** The view an update changes: the one named, else the one the page is on. */
+	const target = c.op === 'update' && PAGES.includes(page) ? ((c.view as string | undefined) ?? all.active[page] ?? initialView(all, page)) : null;
+	if (target && leftOut.has(target)) throw invalid('The page is on a view this key is not shown. Say which view to change with view (a name, an id, or "default").');
 	if (isObj(c.state)) {
 		const st: Obj = { ...emptyState(), ...c.state };
-		const areas = listAreas(run.accountId);
-		if (Array.isArray(st.areas)) st.areas = st.areas.map((a) => areas.find((x) => x.id === a || low(x.name) === low(a))?.id ?? a);
-		if (typeof st.habit === 'string' && st.habit) st.habit = run.habit(st.habit);
-		if (typeof st.identity === 'string' && st.identity) st.identity = listIdentities(run.accountId).find((i) => i.id === st.identity || low(i.statement) === low(st.identity))?.id ?? st.identity;
+		const u = unseenBy(run.actor);
+		const pick = (what: string, items: { id: string; name: string }[], kept: ReadonlySet<string>, r: unknown) => {
+			const mine = items.filter((x) => !kept.has(x.id));
+			const hit = mine.find((x) => x.id === r) ?? mine.find((x) => low(x.name) === low(r));
+			if (!hit) throw new ActionError('not_found', `No ${what} “${r}”.`);
+			return hit.id;
+		};
+		// What the view is kept to already may come back as this key was shown it, also what it can't see or what is gone.
+		const shown = target ? viewStateOf(v, page, target) : undefined;
+		if (Array.isArray(st.areas)) st.areas = st.areas.map((a) => (a === '' || shown?.areas.includes(a) ? a : pick('Area', listAreas(run.accountId), u.areas, a)));
+		if (typeof st.habit === 'string' && st.habit && st.habit !== shown?.habit) st.habit = run.habit(st.habit);
+		if (typeof st.identity === 'string' && st.identity)
+			st.identity =
+				target && st.identity === shown?.identity
+					? viewStateOf(all, page, target)!.identity
+					: pick('identity', listIdentities(run.accountId).map((i) => ({ id: i.id, name: i.statement })), u.identities, st.identity);
+		// A tag it was never shown can't have been taken out by it.
+		const untold = target ? (viewStateOf(all, page, target)?.tags ?? []).filter((t) => !shown?.tags.includes(t)) : [];
+		if (untold.length) st.tags = [...(Array.isArray(st.tags) ? st.tags : []), ...untold];
 		c.state = st;
 	}
 	return c;
@@ -819,6 +845,9 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 		const change = resolveView(run, c.change);
 		const r = changeViews(run.accountId, change);
 		run.touched.views = true;
+		// Its words name the view, so its event is about the habit that view is kept to, before or after.
+		const named = before.saved.find((x) => x.id === (change.view ?? change.id ?? change.value ?? (change.op === 'update' ? before.active[change.page as string] : undefined)));
+		for (const h of [named?.state.habit, isObj(change.state) ? change.state.habit : null]) if (typeof h === 'string' && h) run.about.habits.add(h);
 		// The views as they read back, which is what setup_undo compares with.
 		const after = getViews(run.accountId);
 		if (JSON.stringify(before) !== JSON.stringify(after)) run.undo.push({ k: 'views', before, after });
@@ -983,6 +1012,7 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 		const file = shareFile(run.accountId, id, { name: c.name, description: c.description, seen: (h) => canSeeHabit(run.actor, h), seenTask: (t) => !run.kept.has(t) });
 		if (!file) throw new ActionError('not_found', `No habit “${c.habit}”.`);
 		const saved = saveTemplate(run.accountId, file);
+		run.about.habits.add(id);
 		run.undo.push({ k: 'saved', id: saved });
 		return { op: c.op, summary: `Keep “${file.name}” in My templates (Gallery), with ${plural(file.tasks.length, 'Task')}${file.children.length ? ` and ${plural(file.children.length, 'habit')} inside` : ''}`, habitId: id };
 	}
@@ -1049,7 +1079,7 @@ function readHabits(actor: Actor, fields: string[] | undefined) {
 }
 
 /** The views as a person reads them: each page's views (only what differs from a blank view) and the layout. */
-export function viewsOf(v: ViewSettings) {
+function viewsOf({ views: v, leftOut }: ViewsSeen) {
 	const blank = emptyState() as Record<string, unknown>;
 	const set = (st: Record<string, unknown>) => Object.fromEntries(Object.entries(st).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(blank[k])));
 	return {
@@ -1059,7 +1089,7 @@ export function viewsOf(v: ViewSettings) {
 			PAGES.map((p) => [
 				p,
 				{
-					on: viewName(v, v.active[p] ?? DEFAULT_VIEW),
+					on: leftOut.has(v.active[p]) ? 'a view this key is not shown' : viewName(v, v.active[p] ?? DEFAULT_VIEW),
 					views: [{ name: 'Default', id: DEFAULT_VIEW, state: set((v.defaults[p] ?? {}) as Record<string, unknown>) }, ...v.saved.filter((x) => x.page === p).map((x) => ({ name: x.name, id: x.id, state: set(x.state) }))]
 				}
 			])
@@ -1089,15 +1119,17 @@ function requireEvery(actor: Actor) {
 	if (actor.habitIds) throw new ActionError('forbidden', 'Setting up needs a key that can see every habit. This one is limited to some.');
 }
 
-/** Preview a setup request, or apply it with `apply: true`. */
+/** Preview a setup request, or apply it with `apply: true` and the check its preview gave: nothing is saved that wasn't shown. */
 export function runSetup(actor: Actor, input: SetupInput) {
 	requireScope(actor, 'edit');
 	requireScope(actor, 'read');
 	requireEvery(actor);
+	if (input.apply && !input.check)
+		throw invalid('Nothing was saved: preview first. Call setup with the same changes and without apply, show the user what it answers, and once they agree call it again with apply: true and the check from that answer.');
 	const today = userToday(actor.accountId, actor.tz);
 	const exec = () => {
 		const start = describe(actor);
-		const viewsBefore = getViews(actor.accountId);
+		const viewsBefore = viewsSeen(actor, getViews(actor.accountId));
 		const accountBefore = accountOf(actor);
 		const run = new Run(actor, today);
 		/** As things are before: read now, cut to what the changes touch once they are known. */
@@ -1119,7 +1151,7 @@ export function runSetup(actor: Actor, input: SetupInput) {
 			...(run.touched.views ? { views: viewsOf(viewsBefore) } : {}),
 			...(account ? { account: account.before } : {})
 		};
-		const after = { ...slice(describe(actor), run.touched, actor), ...(run.touched.views ? { views: viewsOf(getViews(actor.accountId)) } : {}), ...(account ? { account: account.after } : {}) };
+		const after = { ...slice(describe(actor), run.touched, actor), ...(run.touched.views ? { views: viewsOf(viewsSeen(actor, getViews(actor.accountId))) } : {}), ...(account ? { account: account.after } : {}) };
 		return { run, changes, before, after, check: checkOf(actor.accountId, input.changes, before) };
 	};
 
@@ -1138,12 +1170,13 @@ export function runSetup(actor: Actor, input: SetupInput) {
 
 	return db.transaction(() => {
 		const r = exec();
-		if (input.check && input.check !== r.check)
+		if (input.check !== r.check)
 			throw new ActionError('conflict', 'Something changed since the preview (or the changes are not the same). Preview again and show the user the new result.');
 		const id = randomUUID();
 		const summary = r.changes.map((c) => c.summary);
 		db.insert(undoSnapshot).values({ id, accountId: actor.accountId, data: { setup: r.run.undo, summary, today } }).run();
-		emit(actor, 'setup.applied', { data: { undo: id, summary, habits: [...r.run.touched.habits], tasks: [...r.run.touched.tasks] } });
+		const both = (k: 'habits' | 'tasks') => [...new Set([...r.run.touched[k], ...r.run.about[k]])];
+		emit(actor, 'setup.applied', { data: { undo: id, summary, habits: both('habits'), tasks: both('tasks') } });
 		return {
 			preview: false,
 			undo: id,
@@ -1246,7 +1279,7 @@ export function readSetup(actor: Actor, input: { ref: string; as?: 'form' | 'tem
 			return readStats(actor);
 		case 'views':
 			return {
-				views: viewsOf(getViews(accountId)),
+				views: viewsOf(viewsSeen(actor, getViews(accountId))),
 				options: {
 					pages: PAGES,
 					sorts: SORTS,

@@ -56,7 +56,8 @@ export function lastValue(habitId: string, today: string): LastValue | null {
 		.from(entry)
 		.innerJoin(occurrence, eq(entry.occurrenceId, occurrence.id))
 		.where(and(eq(occurrence.habitId, habitId), eq(entry.taskId, m.taskId), ne(occurrence.status, 'skipped'), lte(occurrence.date, today)))
-		.orderBy(desc(occurrence.date))
+		// The same field twice in a day: the one logged last.
+		.orderBy(desc(occurrence.date), desc(entry.sortOrder), desc(entry.path))
 		.limit(400)
 		.all();
 	const points: LastPoint[] = [];

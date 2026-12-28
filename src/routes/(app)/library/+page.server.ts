@@ -8,18 +8,20 @@ import { duplicateTask, listTagNames, listTasks, renameTask, setTaskArchived, ta
 import { trash } from '#lib/server/trash.ts';
 import { listAreas } from '#lib/server/repo/areas.ts';
 import { collectionTasks, listCollections } from '#lib/server/repo/collections.ts';
-import { getViews } from '#lib/server/settings.ts';
 import { initialState } from '#lib/views.ts';
 import type { Actions, PageServerLoad } from './$types';
-import { lockable, lockActions } from '#lib/server/withhold.ts';
+import { lockable, lockActions, seenRows, seenTags } from '#lib/server/withhold.ts';
+import { shownViews } from '#lib/server/shown-views.ts';
 
 export const load: PageServerLoad = lockable(({ locals, url, cookies }) => {
 	const accountId = locals.account!.id;
 	// Every Task, the archived and the deleted ones still to be put back too: the view's "and the archived" shows them.
 	const tasks = listTasks(accountId, { archived: true, deleted: true });
-	const usage = taskUsage(accountId);
+	const usage = taskUsage(accountId, locals.privacy?.locked);
 	const collections = listCollections(accountId);
-	const views = getViews(accountId);
+	const views = shownViews(locals);
+	/** Collections as listed: one inside another that isn't shown stands at the top. */
+	const parents = new Set(seenRows(locals, collections).map((c) => c.id));
 	// The old ?archived link still works: it turns the archived on, as the sentence's "and the archived" does.
 	const initial = initialState(views, 'library');
 	if (url.searchParams.has('archived')) initial.archived = true;
@@ -32,12 +34,12 @@ export const load: PageServerLoad = lockable(({ locals, url, cookies }) => {
 			lastLogged: usage.get(t.id)?.lastLogged ?? null,
 			timesLogged: usage.get(t.id)?.timesLogged ?? 0
 		})),
-		tags: listTagNames(accountId),
+		tags: seenTags(locals, listTagNames(accountId)),
 		areas: listAreas(accountId),
 		collections: collections.map((c) => ({
 			id: c.id,
 			name: c.name,
-			parentId: c.parentId,
+			parentId: c.parentId && parents.has(c.parentId) ? c.parentId : null,
 			smart: !!c.filter,
 			taskIds: [...collectionTasks(c, collections, tasks)]
 		})),

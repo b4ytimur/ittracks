@@ -7,7 +7,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { lockable, lockActions, seenOf } from '#lib/server/withhold.ts';
 
 export const load: PageServerLoad = lockable(({ locals, params, cookies }) => {
-	const sc = shareContext(locals.account!.id, params.id);
+	const sc = shareContext(locals.account!.id, params.id, seenOf(locals));
 	if (!sc) error(404, 'Not found');
 	return {
 		id: params.id,
@@ -36,7 +36,7 @@ export const actions: Actions = lockActions({
 		const accountId = locals.account!.id;
 		const r = sharedFile(accountId, params.id, shareField(await request.formData()), seenOf(locals));
 		if ('error' in r) return fail(r.status, { error: r.error });
-		keepShared(accountId, params.id, r.form);
+		keepShared(accountId, params.id, r.form, seenOf(locals));
 		redirect(303, `/gallery/${saveTemplate(accountId, r.file)}?saved=1`);
 	},
 	/**
@@ -45,7 +45,7 @@ export const actions: Actions = lockActions({
 	 */
 	keep: ({ locals, params }) => {
 		const accountId = locals.account!.id;
-		const sc = shareContext(accountId, params.id);
+		const sc = shareContext(accountId, params.id, seenOf(locals));
 		if (!sc) error(404, 'Not found');
 		const r = sharedFile(accountId, params.id, shareStartFor(accountId, params.id, sc), seenOf(locals));
 		if ('error' in r) return fail(r.status, { error: r.error });

@@ -1,6 +1,6 @@
 // The one pass over logs from before levels followed what was logged: only a finished log that says Target and reaches
 // the Minimum changes, after a copy is kept, and its list on Today has the way back.
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
@@ -16,6 +16,7 @@ import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 import { closeOldLevels, correctOldLevels, oldLevelsOf } from './old-levels';
+import { setMarks } from './worked-out';
 
 let me: string;
 let app: Actor;
@@ -74,6 +75,20 @@ describe('old logs that say Target', () => {
 		closeOldLevels(me, true);
 		expect(levels(id).slice(0, 2)).toEqual([null, 'stretch']);
 		expect(oldLevelsOf(me, nobody)).toEqual([]);
+	});
+	it('are put back as something a person did, which sync sends, where the pass is the app’s own', async () => {
+		const id = walk('Row', [[12, null], [30, null], [30, null], [30, null]]);
+		const own: (string | null)[] = [];
+		const marked = <T>(write: () => T) => {
+			const r = write();
+			own.push(levels(id)[0]);
+			return r;
+		};
+		setMarks({ workedOut: marked, replaced: marked, carried: (_, write) => write() });
+		onTestFinished(() => setMarks(null));
+		await correctOldLevels(async () => {});
+		closeOldLevels(me, true);
+		expect([own, levels(id)[0]]).toEqual([['minimum'], null]);
 	});
 	it('are not touched when no copy can be kept, and are tried again', async () => {
 		const id = walk('Swim', [[12, null], [30, null], [30, null], [30, null]]);

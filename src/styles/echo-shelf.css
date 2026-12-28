@@ -110,8 +110,17 @@ html:has(.dock > .band.folded) {
 /* On a phone: four tabs across the whole dock, each a quarter of it, its mark over its label. The current tab's 2px bar
    stands on the pill's own top edge, the pill's padding over the tab. */
 .tabbar-large { align-self: stretch; gap: 0; }
-.tabbar-large > .tab { flex: 1 1 0; min-width: 0; row-gap: var(--space-tight); padding-inline: 0; font-size: var(--font-size-meta); line-height: 1rem; }
+.tabbar-large > .tab { flex: 1 1 0; min-width: 0; row-gap: var(--space-tight); padding-inline: 0; }
 .tabbar-large > .tab::before { inset-block-start: calc(-1 * var(--space-tight)); inset-inline: 22%; }
+/* The one thing in the bar that does something rather than goes somewhere, in the middle of the four: a + on a round of
+   ink, 48 across, in a box as tall as a tab, so the whole height answers a thumb. With large text neither it nor the
+   names grow past what leaves room for all five. */
+.tabbar-large > .tab-add {
+	position: relative; flex: none; display: grid; place-items: center; inline-size: min(var(--tab-height), 16vw); min-height: var(--tab-height); padding: 0;
+	border: 0; background: none; color: var(--ink-inverse);
+}
+.tabbar-large > .tab-add::before { content: ''; position: absolute; --round: min(12 * var(--pitch), 15vw); inset: calc(50% - var(--round) / 2); border-radius: 50%; background: var(--surface-inverse); }
+.tabbar-large > .tab-add > svg { position: relative; }
 
 /* The band's clip, an edge at a time: registered, so each one slides (a length) rather than jumping. */
 @property --band-clip-top { syntax: '<length-percentage>'; inherits: false; initial-value: 0px; }

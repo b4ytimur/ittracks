@@ -13,7 +13,7 @@ import { db } from '../db';
 import { getConfig } from '../config';
 import * as s from '../db/schema';
 import { upgradeRows } from '../db/upgrade';
-import { getSettings } from '../settings';
+import { getSettings, getViews } from '../settings';
 import { replacesAll } from '../worked-out';
 import { zip } from '#lib/zip.js';
 import { describeSchedule } from '#lib/describe.ts';
@@ -26,6 +26,9 @@ function fullExport(actor: Actor) {
 	if (actor.hidden?.size) throw new ActionError('forbidden', 'A full export holds private habits too, so it needs a key with private access.');
 }
 import { emit } from './events';
+import { toldTo } from './told';
+import { viewsSeen } from './views-seen';
+import { readStats } from '#lib/stats/model.ts';
 import { listLogs, listValues, withPartRows, type LogRow, type ValueRow } from './read';
 import { depthOf } from '#lib/engine/tree.ts';
 import { PATH_RE } from '#lib/engine/parts.ts';
@@ -172,6 +175,29 @@ function withoutNotes(rows: Rows): Rows {
 	};
 }
 
+/**
+ * The rows for a key without private access: a private habit deleted for good left its events, cards in Stats and views.
+ * Only the cards that count nothing any more and the views kept to it go, so what is restored from the file has all that still works.
+ */
+function asTold(actor: Actor, rows: Rows): Rows {
+	const told = toldTo(actor);
+	if (!told) return rows;
+	const event = (rows.event ?? []).flatMap((e) => {
+		const data = told.data(e as typeof s.event.$inferSelect);
+		return data ? [{ ...e, data }] : [];
+	});
+	const there = <T,>(byHabit: Record<string, T>) => Object.fromEntries(Object.entries(byHabit).filter(([h]) => told.habits.has(h)));
+	const settings = (rows.settings ?? []).map((r) => {
+		let data = r.data as typeof s.settings.$inferSelect.data;
+		if (data.views) data = { ...data, views: viewsSeen(actor, getViews(actor.accountId)).views };
+		if (!data.stats) return { ...r, data };
+		const st = readStats(data.stats);
+		const boards = st.boards.map((b) => ({ ...b, cards: b.cards.filter((c) => !c.filter.habits.length || c.filter.habits.some((h) => told.habits.has(h))) }));
+		return { ...r, data: { ...data, stats: { ...st, boards, habitCards: there(st.habitCards), headlines: there(st.headlines) } } };
+	});
+	return { ...rows, event, settings };
+}
+
 export interface ExportFile {
 	format: typeof EXPORT_FORMAT;
 	version: number;
@@ -190,7 +216,7 @@ export function exportJson(actor: Actor): ExportFile {
 	fullExport(actor);
 	const account = db.select({ username: s.account.username }).from(s.account).where(eq(s.account.id, actor.accountId)).get();
 	const notes = actor.scopes.has('notes');
-	const raw = accountRows(actor.accountId);
+	const raw = asTold(actor, accountRows(actor.accountId));
 	const tables = notes ? raw : withoutNotes(raw);
 	// The account's own id is replaced by the importing account's, so it is left out.
 	for (const rows of Object.values(tables)) for (const r of rows ?? []) delete r.accountId;

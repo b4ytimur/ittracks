@@ -22,6 +22,7 @@
 	import { units } from '#lib/units-here.ts';
 	import { groups as tagGroups } from '#lib/groupings-here.ts';
 	import { STARTERS, fromTemplate, groupBy, keepsEmptyAreas, sameState, type ViewState } from '#lib/views.ts';
+	import { whenShown } from '#lib/private/client.svelte.ts';
 	import { tick } from 'svelte';
 	import { refreshAll } from '$app/navigation';
 	import { exList } from '#lib/turn.svelte.ts';
@@ -45,14 +46,18 @@
 
 	// Search, filters and sort are a view: remembered between visits and savable by name.
 	let views = $state(untrack(() => data.views));
-	let view = $state(
-		untrack(() => {
-			const v = data.initial;
-			const c = page.url.searchParams.get('collection');
-			return c ? { ...v, collection: c } : v;
-		})
-	);
+	const opening = () => {
+		const v = data.initial;
+		const c = page.url.searchParams.get('collection');
+		return c ? { ...v, collection: c } : v;
+	};
+	let view = $state(untrack(opening));
 	let sentenceBar = $state<ReturnType<typeof ViewSentence>>();
+	whenShown(() => {
+		if (sentenceBar) return sentenceBar.shownAgain(data.views);
+		views = data.views;
+		view = opening();
+	});
 	/** The one Area the list is kept to, when it is kept to one: a new Task starts in it, and a smart Collection can keep to it. */
 	const oneArea = $derived(view.areas.length === 1 && view.areas[0] !== '' ? view.areas[0] : null);
 	/** A Collection by name, as the side column says it: one inside another reads "Parent › Child". */
@@ -60,7 +65,25 @@
 		const parent = c.parentId ? data.collections.find((x) => x.id === c.parentId) : undefined;
 		return parent ? `${parent.name} › ${c.name}` : c.name;
 	};
-	const wordsCtx = $derived({ areas: data.areas.length > 0, areaList: data.areas, collections: data.collections.map((c) => ({ id: c.id, name: collectionName(c) })), archived: true });
+	const topCollections = $derived(data.collections.filter((c) => !c.parentId));
+	const childrenOf = (id: string) => data.collections.filter((c) => c.parentId === id);
+	const phone = readPhone();
+	/** The Tasks the side column counts, and a phone's words: the ones not archived. */
+	const live = $derived(tasks.filter((t) => !t.archived));
+	const liveIds = $derived(new Set(live.map((t) => t.id)));
+	/** A Collection's count beside it: its Tasks that are not archived. */
+	const countIn = (c: { taskIds: string[] }) => c.taskIds.filter((id) => liveIds.has(id)).length;
+	/** What the side column holds, for a phone's words: it has no such column. */
+	const column = $derived({
+		tags: data.tags,
+		count: (kind: 'area' | 'collection' | 'tag', id: string) =>
+			kind === 'area'
+				? live.filter((t) => t.areaId === id).length
+				: kind === 'collection'
+					? countIn(data.collections.find((c) => c.id === id) ?? { taskIds: [] })
+					: live.filter((t) => t.tags.some((x) => x.name.toLowerCase() === id.toLowerCase())).length
+	});
+	const wordsCtx = $derived({ areas: data.areas.length > 0, areaList: data.areas, collections: topCollections.flatMap((c) => [c, ...childrenOf(c.id)]).map((c) => ({ id: c.id, name: collectionName(c) })), archived: true, ...(phone.current ? { column } : {}) });
 	const words = $derived(libraryWords(view, wordsCtx));
 	/** What the list shows after a change, in the sentence's words: what the band says. */
 	const saidOf = (next: ViewState) => `now shows ${libraryWords(next, wordsCtx)[0].shown}`;
@@ -113,16 +136,9 @@
 	const allAreas = $derived(keepsEmptyAreas(view));
 	const groups = $derived(groupBy(shown, byArea ? 'area' : 'none', { areas: data.areas }, { keepEmpty: allAreas }));
 
-	const topCollections = $derived(data.collections.filter((c) => !c.parentId));
-	const childrenOf = (id: string) => data.collections.filter((c) => c.parentId === id);
 	const area = (id: string | null) => data.areas.find((a) => a.id === id);
 	const filtering = $derived(!!(view.query.trim() || view.tags.length || view.areas.length || view.collection));
 	const clear = () => setView({ ...view, query: '', tags: [], areas: [], collection: null }, 'Every Task');
-	/** The Tasks the side column counts: the ones not archived. */
-	const live = $derived(tasks.filter((t) => !t.archived));
-	const liveIds = $derived(new Set(live.map((t) => t.id)));
-	/** A Collection's count beside it: its Tasks that are not archived. */
-	const countIn = (c: { taskIds: string[] }) => c.taskIds.filter((id) => liveIds.has(id)).length;
 	/** The filter as a smart Collection's rules: tags, the Area and the search words. */
 	const smartHref = $derived(
 		`/library/collections/new?${new URLSearchParams({ ...(view.tags.length ? { tags: view.tags.join(',') } : {}), ...(oneArea ? { area: oneArea } : {}), ...(view.query.trim() ? { text: view.query.trim() } : {}) })}`
@@ -137,12 +153,11 @@
 	// The server draws what this browser said last time (#lib/wide.ts); in the browser the screen itself answers.
 	// svelte-ignore state_referenced_locally
 	const wide = wideQuery(data.wide);
-	const phone = readPhone();
-	/** A phone's list as it stands, not being arranged: a name and a line a row, in one card an Area (day-list.css). */
+	/** A phone's list as it stands, not being arranged: a name and its lines a row, in one card an Area (day-list.css). */
 	const still = $derived(phone.current && !arranging);
 	const select = $derived({ label: 'Select', pressed: selecting, onchange: (on: boolean) => (selecting = on), hint: 'Tick Tasks to change them together.' });
 	const states = $derived(phone.current ? [select, { label: 'Arrange', pressed: arranging, onchange: (on: boolean) => (arranging = on), hint: '⋯ renames, copies or archives a Task; drag ⠿ to move an Area.' }] : select);
-	/** A phone says what the list leaves out, as its sentence is in the ⋯; the search box says its words itself. */
+	/** A phone says what the list leaves out beside its count, as its sentence is in the ⋯; the search box says its words itself. */
 	const narrowed = $derived(view.tags.length > 0 || view.areas.length > 0 || !!view.collection || view.archived);
 	const sideSays = $derived([data.areas.length ? 'Areas' : '', 'Collections', data.tags.length ? 'Tags' : ''].filter(Boolean).join(', '));
 
@@ -230,19 +245,19 @@
 			await refreshAll();
 		});
 	}
-	const tagLine = (t: Task) => ((s) => s.charAt(0).toUpperCase() + s.slice(1))(t.tags.map((x) => x.name).join(', '));
-	/** A row's line; on a phone its tags stand in it by name, for where it is used. */
+	/** A Task's tags with their levels in one line of words, as a phone's row says them: "Chest: high, triceps: medium". */
+	const tagLine = (t: Task) => ((s) => s.charAt(0).toUpperCase() + s.slice(1))(t.tags.map((x) => `${x.name}: ${tagGroups().levelName(x.name, x.level)}`).join(', '));
 	const metaOf = (t: Task) =>
 		t.deleteAfter
 			? `Deleted. It goes for good with its logs on ${goneAt(t.deleteAfter)}.`
-			: [view.group === 'area' || oneArea ? '' : area(t.areaId)?.name, phone.current && t.tags.length ? tagLine(t) : t.usedIn.length ? `In ${t.usedIn.join(', ')}` : ''].filter(Boolean).join(' · ');
+			: [view.group === 'area' || oneArea ? '' : area(t.areaId)?.name, t.usedIn.length ? `In ${t.usedIn.join(', ')}` : ''].filter(Boolean).join(' · ');
 </script>
 
 <svelte:head><title>Library · ittracks</title></svelte:head>
 
 <TitleLine
 	title="Library"
-	hint={phone.current ? (narrowed ? `Shows ${words[0].shown}` : undefined) : `${shown.length} ${shown.length === 1 ? 'Task' : 'Tasks'}`}
+	hint={`${shown.length} ${shown.length === 1 ? 'Task' : 'Tasks'}${phone.current && narrowed ? ` · ${words[0].shown}` : ''}`}
 	add={{ label: 'New task', href: `/library/new${oneArea ? `?area=${oneArea}` : view.collection ? `?collection=${view.collection}` : ''}` }}
 	more={[
 		...(phone.current ? [{ label: 'Areas', href: '/settings?g=track#areas' }] : []),
@@ -274,6 +289,7 @@
 	say={(s) => sentence(libraryWords(s, wordsCtx))}
 />
 {/snippet}
+{#if phone.current}<Hint id="phone-view" when={!selecting && !arranging && tasks.length > 0} />{/if}
 {#if !phone.current}
 {@render sentenceOf()}
 <!-- One Notice under the sentence: the Library's tour the first time, then the sentence's hints, one at a time. -->
@@ -362,8 +378,9 @@
 					{:else}<a class="name" href="/library/{t.id}">{t.name}</a>{/if}
 					{#if o?.tag}<span class="tags"><span class="tag pending"><span aria-hidden="true">→</span> {o.tag}</span></span>
 					{:else if t.archived}<span class="tags"><StatusTag status="archived" /></span>
-					{:else if !t.usedIn.length && !t.timesLogged && !phone.current}<span class="tags"><StatusTag status="unused" /></span>{/if}
+					{:else if !t.usedIn.length && !t.timesLogged}<span class="tags"><StatusTag status="unused" /></span>{/if}
 					{#if o?.reason || metaOf(t)}<p class="meta-line label">{o?.reason ?? metaOf(t)}</p>{/if}
+					{#if phone.current && t.tags.length}<p class="meta-line label">{tagLine(t)}</p>{/if}
 				{/snippet}
 				{#snippet lines(t)}
 					{#if t.tags.length && !phone.current}

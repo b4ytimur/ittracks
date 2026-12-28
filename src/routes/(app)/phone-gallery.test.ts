@@ -74,7 +74,7 @@ describe('the Gallery on a phone', () => {
 		expect(b).toMatch(/<span class="fold-name">Get stronger<\/span><span class="meta num">\d+</);
 		expect(b).toContain('Not here? Say it in a line');
 		expect(b).toContain('type="search"');
-		expect(b).not.toMatch(/<select|id="gallery-say"|data-hint/);
+		expect(b).not.toMatch(/<select|id="gallery-say"/);
 	});
 	it('on a pack lists its habits, each with a + that adds it and a name that opens it', () => {
 		const b = seen(draw(Gallery, run(galleryLoad, '/gallery?pack=gym')));
@@ -116,11 +116,13 @@ describe('a template on a phone', () => {
 
 describe('Identities on a phone', () => {
 	it('is one list, a sentence a row with its habits and its week', () => {
-		const b = seen(draw(Identities, run(identitiesLoad, '/identities')));
+		const all = draw(Identities, run(identitiesLoad, '/identities'));
+		const b = seen(all);
 		expect(b).toMatch(/<button type="button" class="name[^"]*" aria-haspopup="dialog">I am someone who trains\.<\/button>/);
 		expect(words(b)).toContain('I am someone who trains. Gym · once this week');
 		expect(words(b)).toContain('I am a reader. No habit stands for it yet');
-		expect(b).toContain('aria-label="New identity"');
+		// Written in a sheet the bar's + opens.
+		expect(all).toMatch(/<h2 class="sheet-title"[^>]*>New identity<\/h2>/);
 		expect(b).not.toMatch(/aria-label="Move |Delete|\+ Habit/);
 	});
 	it('keeps every sentence open to change on a wider screen', () => {

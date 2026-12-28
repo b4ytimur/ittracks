@@ -13,6 +13,7 @@
 	import { addDays } from '#lib/engine/dates.ts';
 	import { historyWords, sentence } from '#lib/view-words.ts';
 	import { fromTemplate } from '#lib/views.ts';
+	import { whenShown } from '#lib/private/client.svelte.ts';
 	import Hint from '#lib/ui/Hint.svelte';
 	import type { HintId } from '#lib/hints.ts';
 	import { retireHint } from '#lib/hints-client.svelte.ts';
@@ -40,6 +41,11 @@
 	let views = $state(untrack(() => data.views));
 	let view = $state(untrack(() => data.initial));
 	let sentenceBar = $state<ReturnType<typeof ViewSentence>>();
+	whenShown(() => {
+		if (sentenceBar) return sentenceBar.shownAgain(data.views);
+		views = data.views;
+		view = data.initial;
+	});
 	/** Select days, the page's one second state. The Journal has none, so going there leaves it. */
 	let selecting = $state(false);
 	$effect.pre(() => {
@@ -179,9 +185,9 @@
 
 <TitleLine
 	title="History"
-	hint={phone.current ? (filtering && !data.notesOnly ? `Shows ${viewWords[0].shown}` : undefined) : data.notesOnly
+	hint={data.notesOnly
 		? `${days.length} ${days.length === 1 ? 'day' : 'days'} with something written`
-		: [`${withLogs} ${withLogs === 1 ? 'day' : 'days'} with logs`, yesterday.of ? `${yesterday.done} of ${yesterday.of} done yesterday` : ''].filter(Boolean).join(' · ')}
+		: [`${withLogs} ${withLogs === 1 ? 'day' : 'days'} with logs`, yesterday.of ? `${yesterday.done} of ${yesterday.of} done yesterday` : '', phone.current && filtering ? viewWords[0].shown : ''].filter(Boolean).join(' · ')}
 	state={data.notesOnly ? undefined : { label: 'Select days', pressed: selecting, onchange: (on) => ((selecting = on), on && retireHint('views-select-days')), hint: 'Tick days to skip them together.' }}
 	add={data.canBackfill ? { label: 'Log a past day', href: '/day' } : undefined}
 	addHidden={!!data.setup}
@@ -218,6 +224,7 @@
 	/>
 {/snippet}
 <!-- A phone has it in the ⋯. -->
+{#if phone.current && !data.notesOnly && data.history.length}<Hint id="phone-view" when={!selecting} />{/if}
 {#if !data.notesOnly && data.history.length && !phone.current}
 	{@render sentenceOf()}
 	<Hint id={hintIds} when={!selecting} />

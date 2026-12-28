@@ -8,7 +8,7 @@ import { DAY_HEADER, sayDay } from '#lib/copy.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
 import { aheadHref } from '#lib/ahead/ahead.ts';
 import { addDays } from '#lib/engine/dates.ts';
-import { getPacks, getSettings, getViews, saveSettings } from '#lib/server/settings.ts';
+import { getPacks, getSettings, saveSettings } from '#lib/server/settings.ts';
 import { startHabit, unstart, unstartNamed } from '#lib/server/start.ts';
 import { takeFlash } from '#lib/server/flash.ts';
 import { listHabits } from '#lib/server/repo/habits.ts';
@@ -38,6 +38,7 @@ import { momentsOn, timesIn } from '#lib/server/moments.ts';
 import { addSlip, countOcc, doneOcc, doneTime, focusOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
 import { buildDay, change, occurrenceFor } from '#lib/server/core/day.ts';
 import { keepDay, keptDay, takeBack, withDayCopies } from '#lib/server/core/day-copies.ts';
+import { goneBy } from '#lib/server/core/todo.ts';
 import { isRoutine } from '#lib/server/rollup.ts';
 import { emit, startedEarlyOn } from '#lib/server/core/events.ts';
 import { isGroup, planOn, variantsIn, type Schedule } from '#lib/engine/schedule.ts';
@@ -46,11 +47,11 @@ import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
 import { findOption, optionName } from '#lib/options.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { keptRows, lockable, lockActions, lockToday, unseenHabits } from '#lib/server/withhold.ts';
+import { shownViews } from '#lib/server/shown-views.ts';
 import { dropFocus, FOCUS_WHYS, keepFocus, readStretch, type FocusWhy } from '#lib/server/focus-time.ts';
 import { logRound } from '#lib/server/focus-log.ts';
 import { closeOldLevels, oldLevelsOf } from '#lib/server/old-levels.ts';
 import { changeTodo, doneLately, loadTodos } from '#lib/server/todos.ts';
-import { dayOrder } from '#lib/engine/day.ts';
 import { notifier } from '#lib/server/notify.ts';
 
 /** The signed-in person, as the core's actions and the event log see them. */
@@ -69,7 +70,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request, s
 	const tz = cookies.get('tz');
 	// Reminders run on the server, so it needs to know the user's time zone.
 	const settings = getSettings(accountId);
-	const views = getViews(accountId);
+	const views = shownViews(locals);
 	// Opening the app (home screen icon, bookmark, typed address) goes to the chosen start page.
 	// Links inside the app, like the Today tab, are same-origin and stay here.
 	if (views.startPage !== 'today' && request.headers.get('sec-fetch-site') === 'none' && !url.search)
@@ -100,7 +101,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url, request, s
 		pastDays: settings.pastDays,
 		...loaded,
 		/** Number tiles picked on habit Stats tabs to show on Today: today's numbers, so not on a past day. */
-		headlines: past ? {} : headlineTexts(accountId, tz),
+		headlines: past ? {} : headlineTexts(accountId, tz, locals.privacy?.locked),
 		/** Past days can be logged (Settings). */
 		canBackfill,
 		// Build habits due yesterday that were never logged, for the nudge. Checked after
@@ -473,9 +474,7 @@ export const actions: Actions = lockActions({
 		} catch {
 			return fail(400, { error: 'That change can’t be read.' });
 		}
-		const { timeZone, dayStart = '00:00' } = getSettings(locals.account!.id);
-		const now = dayOrder(timeIn(cookies.get('tz') || timeZone), dayStart);
-		const r = changeTodo(locals.account!.id, change, isRealDate(on) && on < today && on >= addDays(today, -31) ? on : today, Date.now(), (time) => dayOrder(time, dayStart) <= now);
+		const r = changeTodo(locals.account!.id, change, isRealDate(on) && on < today && on >= addDays(today, -31) ? on : today, Date.now(), goneBy(locals.account!.id, cookies.get('tz')));
 		return 'error' in r ? fail(r.gone ? 404 : 400, { error: r.error }) : undefined;
 	},
 	/**

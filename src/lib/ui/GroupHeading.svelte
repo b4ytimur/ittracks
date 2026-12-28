@@ -90,7 +90,7 @@
 	{#if onfold}
 		<button type="button" class="fold" aria-expanded={!folded} aria-labelledby="{id}-t" onclick={onfold}><span class="chev" aria-hidden="true">›</span></button>
 	{/if}
-	<span class="slot">{@render grip?.()}</span>
+	<span class="slot">{#if grip}{@render grip()}{/if}</span>
 	{#if color}<span class="swatch" style:--c={color}></span>{/if}
 	{#if icon}<span class="icon" aria-hidden="true">{icon}</span>{/if}
 	<span class="title" id="{id}-t"

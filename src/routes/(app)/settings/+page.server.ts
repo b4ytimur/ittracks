@@ -15,6 +15,7 @@ import { importReplace, keepTimeZone, readExport } from '#lib/server/core/export
 import { finishFirstRun } from '#lib/server/onboarding.ts';
 import { boot } from '#lib/server/boot.ts';
 import { getConfig } from '#lib/server/config.ts';
+import { knownHabits } from '#lib/server/core/private.ts';
 import { createKey, listKeys, revokeKey } from '#lib/server/core/tokens.ts';
 import { deviceTarget, notifier, osName } from '#lib/server/notify.ts';
 import { setUpdateCheck, updateCheckOn } from '#lib/server/shell-prefs.ts';
@@ -23,7 +24,8 @@ import { usedRanges } from '#lib/server/repo/ranges.ts';
 import { addTag, moveTag, removeTag, renameTag } from '#lib/server/repo/tags.ts';
 import { addPause, changePause, pausesOf, removePause } from '#lib/server/pauses.ts';
 import { listVacations } from '#lib/server/repo/vacations.ts';
-import { getGroupings, getKinds, getNewLines, getPacks, getSettings, getViews, iconTap, setPins, waitingPins } from '#lib/server/settings.ts';
+import { forgetTell, keepTell, tellSetting } from '#lib/server/tell/key.ts';
+import { getGroupings, getKinds, getNewLines, getPacks, getSettings, iconTap, setPins, waitingPins } from '#lib/server/settings.ts';
 import { getStats, seedFields } from '#lib/server/stats.ts';
 import { suggestions } from '#lib/stats/seed.ts';
 import { userToday } from '#lib/server/today.ts';
@@ -32,12 +34,13 @@ import { quickLogs } from '#lib/settings/lines.ts';
 import { hostOf, whyWords, type SyncNow } from '#lib/settings/sync.ts';
 import { PLAIN_TASK_TYPES } from '#lib/task-types.ts';
 import { STONE } from '#lib/themes/presets.ts';
-import { unitWord } from '#lib/units.ts';
+import { unitTable, unitWord } from '#lib/units.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { byName } from '#lib/server/db/order.ts';
 import { scriptPath } from '#lib/server/mcp-bundle.ts';
 import { homedir } from 'node:os';
-import { keepWithheld, lockable, lockActions, seenOf, showWay } from '#lib/server/withhold.ts';
+import { keepWithheld, lockable, lockActions, seenOf, seenRows, showWay } from '#lib/server/withhold.ts';
+import { shownViews } from '#lib/server/shown-views.ts';
 
 /** The number fields each habit can take a value for, so the link builder can offer them. */
 function numberFields(habitIds: string[]): Record<string, string[]> {
@@ -69,10 +72,11 @@ function formulaFields(accountId: string, seen: (taskId: string) => boolean): { 
 	return [...fields.entries()].map(([name, tasks]) => ({ name, tasks })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** How many fields are written in each unit, by its word. */
-function usedUnits(accountId: string): Record<string, number> {
+/** How many fields are written in each unit, by its word. One not on the list of units is said only for the Tasks this page may see. */
+function usedUnits(accountId: string, seen: (taskId: string) => boolean): Record<string, number> {
 	const out: Record<string, number> = {};
-	for (const r of db.select({ unit: metric.unit }).from(metric).innerJoin(task, eq(metric.taskId, task.id)).where(and(eq(task.accountId, accountId), isNotNull(metric.unit))).all()) {
+	const listed = unitTable(getKinds(accountId));
+	for (const r of db.select({ unit: metric.unit, taskId: task.id }).from(metric).innerJoin(task, eq(metric.taskId, task.id)).where(and(eq(task.accountId, accountId), isNotNull(metric.unit))).all().filter((r) => seen(r.taskId) || listed.find(r.unit))) {
 		const w = unitWord(r.unit);
 		if (w) out[w] = (out[w] ?? 0) + 1;
 	}
@@ -120,9 +124,15 @@ export const load: PageServerLoad = lockable(async ({ locals, cookies, url }) =>
 	const accountId = locals.account!.id;
 	const all = getSettings(accountId);
 	const { dayStart, ranges, pastDays, nudgeYesterday, dayNote, guidedSetup, hints } = all;
-	const views = getViews(accountId);
+	const views = shownViews(locals);
 	const s = getStats(accountId);
 	const { seen } = seenOf(locals);
+	const tags = tagsWithUses(accountId);
+	const shownTags = seenRows(locals, tags);
+	/** A key only for habits kept from this page: it can still be revoked here, without its name, the user's own words for them. */
+	const locked = locals.privacy?.locked;
+	const there = knownHabits(appActor(accountId));
+	const forHidden = (ids: string[] | null) => !!ids?.some((id) => locked?.has(id)) && !ids.some((id) => there.has(id) && !locked!.has(id));
 	const habits = listHabits(accountId).map((h) => ({ id: h.id, name: h.name, direction: h.direction, range: h.cue?.range ?? null, quick: quickLogs(h), private: h.private, ...(h.direction === 'break' ? { iconTap: iconTap(all, h.id) } : {}) }));
 	return {
 		username: locals.account!.username,
@@ -131,8 +141,10 @@ export const load: PageServerLoad = lockable(async ({ locals, cookies, url }) =>
 		areas: areasWithUses(accountId),
 		packs: getPacks(accountId),
 		plainTypes: PLAIN_TASK_TYPES,
-		tags: tagsWithUses(accountId),
-		usedUnits: usedUnits(accountId),
+		tags: shownTags,
+		/** The others: they still keep the grouping and the levels they are in. */
+		tagsUnseen: tags.filter((t) => !shownTags.includes(t)).map(({ grouping, levels }) => ({ grouping, levels })),
+		usedUnits: usedUnits(accountId, seen),
 		usedRanges: usedRanges(accountId),
 		vacations: listVacations(accountId),
 		views,
@@ -155,8 +167,10 @@ export const load: PageServerLoad = lockable(async ({ locals, cookies, url }) =>
 		/** Pinned habits that are archived or deleted: off the app icon's menu, holding no place, each with Take out. */
 		pinWaiting: waitingPins(accountId),
 		habitFields: numberFields(habits.map((h) => h.id)),
-		keys: listKeys(accountId),
+		keys: listKeys(accountId).map((k) => (forHidden(k.habitIds) ? { ...k, name: 'A key for private habits', habitIds: [] } : k)),
 		scopes: SCOPES,
+		/** "Say anything": its model and the end of its key; null while it is off. */
+		tell: tellSetting(accountId),
 		backup: {
 			plan: getPlan(),
 			state: getBackupState(),
@@ -405,6 +419,23 @@ export const actions: Actions = lockActions({
 		const id = String((await request.formData()).get('id') ?? '');
 		if (!revokeKey(locals.account!.id, id)) return fail(404, { error: 'That key is already gone.' });
 		return { revoked: true };
+	},
+	/** Turns "Say anything" on with a `key`, or gives the one it has another `model`. */
+	tell: async ({ request, locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		const f = await request.formData();
+		const key = f.get('key');
+		try {
+			await keepTell(locals.account.id, { key: key === null ? undefined : String(key).trim(), model: String(f.get('model') ?? '') });
+		} catch (e) {
+			if (e instanceof ActionError) return fail(e.status, { error: e.message });
+			throw e;
+		}
+	},
+	/** Takes its key out, which turns it off. */
+	tellOff: async ({ locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		forgetTell(locals.account.id);
 	},
 	/** Logs out another device, by its `id`, or every other one. */
 	logOutElsewhere: async ({ request, locals, cookies }) => {

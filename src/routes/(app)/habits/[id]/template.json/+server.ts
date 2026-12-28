@@ -26,6 +26,6 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 	const r = sharedFile(locals.account.id, params.id, shareField(await request.formData()), seenOf(locals));
 	if ('error' in r) error(r.status, r.error);
 	// Its name, description and questions are kept, so the next version starts from them.
-	keepShared(locals.account.id, params.id, r.form);
+	keepShared(locals.account.id, params.id, r.form, seenOf(locals));
 	return download(locals, r.file, r.file.name);
 };

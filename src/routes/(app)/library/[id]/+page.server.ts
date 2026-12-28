@@ -33,7 +33,7 @@ import { getViews } from '#lib/server/settings.ts';
 import { taskCards } from '#lib/stats/auto.ts';
 import { saveTaskChecked } from '#lib/server/core/save.ts';
 import type { Actions, PageServerLoad } from './$types';
-import { lockable, lockActions } from '#lib/server/withhold.ts';
+import { lockable, lockActions, seenRows, seenTags } from '#lib/server/withhold.ts';
 
 /** The most Task types of one's own there can be, as Settings keeps them (settings-patch: taskTypes). */
 const MOST_TYPES = 60;
@@ -53,7 +53,7 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 	const isNew = params.id === 'new';
 	const form = isNew ? blankTask() : getTaskForm(accountId, params.id);
 	if (!form) error(404, 'Task not found');
-	const collections = listCollections(accountId);
+	const collections = seenRows(locals, listCollections(accountId));
 	if (isNew) {
 		const area = url.searchParams.get('area');
 		if (area) form.areaId = area;
@@ -80,14 +80,14 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 		archived: !!row?.a,
 		/** Deleted: when it goes for good (ms), so the page can offer Put back. */
 		deleteAfter: row?.gone?.getTime() ?? null,
-		allTags: listTagNames(accountId),
+		allTags: seenTags(locals, listTagNames(accountId)),
 		areas: listAreas(accountId),
 		/** Every Collection: hand-picked ones can be chosen, smart ones are named. */
 		collections: collections.map((c) => ({ id: c.id, name: c.name, parentId: c.parentId, smart: !!c.filter })),
 		types: getTaskTypes(accountId),
 		/** Fields taken off with logs kept: Put back brings one back as it was. */
 		archivedFields: isNew ? [] : archivedFields(accountId, params.id),
-		usage: isNew ? null : (taskUsage(accountId).get(params.id) ?? { habits: [], inside: [], lastLogged: null, timesLogged: 0 }),
+		usage: isNew ? null : (taskUsage(accountId, locals.privacy?.locked).get(params.id) ?? { habits: [], inside: [], lastLogged: null, timesLogged: 0 }),
 		/** Fields with logged values, parts with logs under them and options picked: the history policies guard their edits. */
 		logged: isNew ? { metrics: [] as string[], parts: [] as string[], options: [] as string[] } : taskLoggedLists(params.id),
 		/** Library Tasks that can go inside this one, with what the part editor needs of each. */

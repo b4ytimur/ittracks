@@ -156,8 +156,8 @@ export function placedByPeriod(s: Schedule, date: ISODate): boolean {
 }
 
 /**
- * After a past day changes, the misses of a schedule that carries over can change too: a
- * weekly target met late, a waiting rotation done on another day. The date to count them
+ * After a past day changes, the misses of a schedule that goes by what was done can change too:
+ * a weekly target met late, a rotation that goes on from another day. The date to count them
  * again from, or null when each day's miss stands on its own.
  */
 export function recountFrom(s: Schedule, date: ISODate): ISODate | null {
@@ -168,7 +168,7 @@ export function recountFrom(s: Schedule, date: ISODate): ISODate | null {
 		return from && p && from < p.from ? p.from : from;
 	}
 	if (s.kind === 'frequency') return periodOf(date, s.period).from;
-	if (s.kind === 'rotation' && s.step === 'variant' && s.onMiss === 'wait') return date;
+	if (s.kind === 'rotation' && s.step === 'variant') return date;
 	return null;
 }
 
@@ -252,7 +252,23 @@ export function scheduleSpans(
 	return out;
 }
 
-/** missedDays over a stretch where the schedule changed: each day is judged by the plan it had. */
+/**
+ * recountFrom where the schedule changed: a day also counts for a plan that came in after it, as part of the week or month
+ * that plan was in force at the end of, or as what a rotation goes on from.
+ */
+export function recountFromOver(current: Schedule, earlier: EarlierSchedule[] | null | undefined, date: ISODate): ISODate | null {
+	const froms = scheduleSpans(current, earlier, date, '9999-12-31').flatMap(({ schedule, from, to }) => {
+		const ends = schedule.kind === 'frequency' ? periodOf(date, schedule.period).to : from;
+		return ends < from || ends > to ? [] : (recountFrom(schedule, date) ?? []);
+	});
+	return froms.sort()[0] ?? null;
+}
+
+/**
+ * missedDays over a stretch where the schedule changed: each day is judged by the plan it had. The misses of one plan
+ * are there for the next, as they are once written: a week that turned into "2 times a week" counts those before it as
+ * sessions, whether its days are settled one by one or all at once.
+ */
 export function missedDaysOver(
 	current: Schedule,
 	earlier: EarlierSchedule[] | null | undefined,
@@ -263,9 +279,10 @@ export function missedDaysOver(
 	paused: (d: ISODate) => boolean = () => false,
 	parentDue?: ParentDue
 ): Miss[] {
-	return scheduleSpans(current, earlier, from < start ? start : from, to).flatMap((s) =>
-		missedDays(s.schedule, rows, start, s.from, s.to, paused, parentDue)
-	);
+	const out: Miss[] = [];
+	for (const s of scheduleSpans(current, earlier, from < start ? start : from, to))
+		out.push(...missedDays(s.schedule, [...rows, ...out.map((m) => ({ ...m, status: 'missed' as const }))], start, s.from, s.to, paused, parentDue));
+	return out;
 }
 
 /**

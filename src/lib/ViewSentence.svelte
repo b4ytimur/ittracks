@@ -26,11 +26,14 @@
 		freshName,
 		initialView,
 		keptChanges,
+		pageState,
 		templateById,
 		viewState,
 		viewStateOf,
 		viewsOf,
+		wholeAgain,
 		type Page,
+		type PageState,
 		type ViewSettings,
 		type ViewState,
 		type ViewTemplate
@@ -41,6 +44,7 @@
 	import { retireHint } from './hints-client.svelte';
 	import { fill, pick } from './examples';
 	import { turnNow } from './turn.svelte';
+	import { readPhone } from './wide';
 
 	let {
 		page,
@@ -54,7 +58,7 @@
 		page: Page;
 		views: ViewSettings;
 		/** What the page shows: a working copy of the view it is on. */
-		current: ViewState;
+		current: PageState;
 		words: Word[];
 		/** Sentences a view can start from (TS.8): after New view, or from Start from a template. */
 		starters?: { name: string; state: ViewState }[];
@@ -64,6 +68,7 @@
 		say?: (s: ViewState) => string;
 	} = $props();
 
+	const phone = readPhone();
 	let active = $state(untrack(() => initialView(views, page)));
 	/** The view's name is a box where it stands: 'new' right after New view made it (with a hint), 'rename' from Rename. */
 	let naming = $state<'new' | 'rename' | null>(null);
@@ -73,7 +78,9 @@
 	const list = $derived(viewsOf(views, page));
 	const nameOf = (id: string) => list.find((x) => x.id === id)?.name ?? 'Default';
 	const name = $derived(nameOf(active));
-	const copy = (s: ViewState) => viewState.parse(JSON.parse(JSON.stringify(s)));
+	const copy = (s: PageState) => pageState.parse(JSON.parse(JSON.stringify(s)));
+	/** The view starting afresh: what is withheld from this page stays its own. */
+	const afresh = (s: ViewState): PageState => ({ ...copy(s), ...(current.withheld === undefined ? {} : { withheld: current.withheld }) });
 	const same = (a: ViewState, b: ViewState) => JSON.stringify(viewState.parse(a)) === JSON.stringify(viewState.parse(b));
 	const and = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : (xs[0] ?? ''));
 	const turn = untrack(turnNow);
@@ -91,19 +98,40 @@
 
 	// A change the page makes itself (Library's search and tags, a drag into My order) is a change to the view it is on:
 	// kept here and saved a moment later, as the view bar did. Not the state the page opened with, nor a view just switched to.
-	let first = true;
+	let opened = true;
 	$effect(() => {
 		const snap = JSON.stringify(current);
-		if (first) {
-			first = false;
+		if (opened) {
+			opened = false;
 			return;
 		}
 		untrack(() => {
-			const state = viewState.parse(JSON.parse(snap));
+			const state = pageState.parse(JSON.parse(snap));
 			const was = viewStateOf(views, page, active);
 			if (was && !same(was, state)) store(active, state);
 		});
 	});
+
+	/** Private habits show on this page now (whenShown): its views as they load then, and Default kept to what it was all along. */
+	export function shownAgain(next: ViewSettings) {
+		views = next;
+		if (active !== DEFAULT_VIEW) return;
+		opened = true;
+		current = copy(wholeAgain(current, viewStateOf(next, page, DEFAULT_VIEW)!));
+	}
+
+	/** An Undo: the view as it was. With a part of it withheld from this page, as the server has it then: private habits may show by now. */
+	async function putBack(id: string, before: PageState) {
+		if (before.withheld === undefined) {
+			if (active === id) current = copy(before);
+			return store(id, before);
+		}
+		await flushViews();
+		const r = await viewTry({ op: 'update', page, view: id, state: before });
+		if ('error' in r) return false;
+		views = r.views;
+		if (active === id) current = copy(viewStateOf(views, page, id) ?? before);
+	}
 
 	/** A change to the view from elsewhere on the page (a line's Hide on Today): saved, said in the band, with Undo and Keep as new view. */
 	export function change(next: ViewState, said: string, called = 'New view') {
@@ -114,10 +142,7 @@
 		store(id, after);
 		showToast(
 			`${nameOf(id)} ${said}.`,
-			keptAs(() => {
-				if (active === id) current = copy(before);
-				store(id, before);
-			}, viewStep({ op: 'update', page, view: id, state: before })),
+			keptAs(() => putBack(id, before), viewStep({ op: 'update', page, view: id, state: before })),
 			undefined,
 			{ label: 'Keep as new view', run: () => keep(id, before, after, called) }
 		);
@@ -125,7 +150,7 @@
 
 	function choose(w: Word, value: string) {
 		panel = null;
-		retireHint('views-sentence');
+		retireHint(phone.current ? 'phone-view' : 'views-sentence');
 		if (w.set) return w.set(value);
 		const o = w.options.find((x) => x.value === value);
 		if (o && !o.href) change(w.pick(value), o.said, o.name);
@@ -141,10 +166,10 @@
 			if (!('error' in back)) store(from, after);
 			return showError(`Couldn't keep it as a view${because('error' in r ? r.error : '')}. ${nameOf(from)} keeps the change.`);
 		}
-		retireHint('views-keep');
+		retireHint(phone.current ? 'phone-keep' : 'views-keep');
 		views = r.views;
 		active = r.id;
-		current = copy(after);
+		current = viewState.parse(copy(after));
 		const made = r.id;
 		const madeName = nameOf(made);
 		const steps = [viewStep({ op: 'delete', id: made }), viewStep({ op: 'update', page, view: from, state: after }), viewStep({ op: 'select', page, view: from })];
@@ -155,7 +180,7 @@
 			if ('error' in put) return false;
 			views = put.views;
 			active = from;
-			current = copy(after);
+			current = copy(viewStateOf(views, page, from) ?? after);
 			void viewTry({ op: 'select', page, view: from });
 		}, ...steps));
 		await nameBox('new');
@@ -170,10 +195,10 @@
 			showError(`Couldn't make the view${because('error' in r ? r.error : '')}. ${nameOf(from)} is still the one shown.`);
 			return false;
 		}
-		retireHint('views-keep');
+		retireHint(phone.current ? 'phone-keep' : 'views-keep');
 		views = r.views;
 		active = r.id;
-		current = copy(state);
+		current = viewState.parse(copy(state));
 		const made = r.id;
 		showToast(`Made ${called}.`, keptAs(async () => {
 			const gone = await viewTry({ op: 'delete', id: made });
@@ -192,17 +217,14 @@
 		const before = copy(current);
 		panel = null;
 		void nameClosed(); // the box and the template pressed both go, so the focus goes back to the name
-		current = copy(t.state);
+		current = afresh(t.state);
 		store(id, current);
 		const renamed = id !== DEFAULT_VIEW && given(nameOf(id));
 		if (renamed) {
 			const r = await viewTry({ op: 'rename', id, name: freshName(list.filter((x) => x.id !== id).map((x) => x.name), t.name) });
 			if (!('error' in r)) views = r.views;
 		}
-		showToast(renamed ? `Made ${nameOf(id)} from its template.` : `${nameOf(id)} now starts from ${t.name}.`, keptAs(() => {
-			if (active === id) current = copy(before);
-			store(id, before);
-		}, viewStep({ op: 'update', page, view: id, state: before })));
+		showToast(renamed ? `Made ${nameOf(id)} from its template.` : `${nameOf(id)} now starts from ${t.name}.`, keptAs(() => putBack(id, before), viewStep({ op: 'update', page, view: id, state: before })));
 	}
 	/** Open the name as a box (InlineText, opened by the page) and put the cursor in it. */
 	async function nameBox(kind: 'new' | 'rename') {
@@ -266,12 +288,9 @@
 	function resetDefault() {
 		if (!reset || active !== DEFAULT_VIEW) return;
 		const before = copy(current);
-		current = copy(reset);
+		current = afresh(reset);
 		store(DEFAULT_VIEW, current);
-		showToast('Default is back as it came.', keptAs(() => {
-			current = copy(before);
-			store(DEFAULT_VIEW, before);
-		}, viewStep({ op: 'update', page, view: DEFAULT_VIEW, state: before })));
+		showToast('Default is back as it came.', keptAs(() => putBack(DEFAULT_VIEW, before), viewStep({ op: 'update', page, view: DEFAULT_VIEW, state: before })));
 	}
 
 	// ----- What the page opens with: one of a set, picked in the menu (the view I was on last, Default, a view) -----
@@ -285,10 +304,12 @@
 	}
 	async function chooseOpens(to: { id: string; name: string }) {
 		const was = opens;
+		// One kept to a hidden private habit isn't in the list: its Undo names it all the same.
+		const wasId = views.open[page] ?? 'last';
 		if (to.id === was.id) return;
 		const why = await setOpens(to.id);
 		if (why !== null) return showError(`Couldn't change what ${PAGE_LABEL[page]} opens with${because(why)}. It still opens with ${was.name}.`);
-		showToast(`${PAGE_LABEL[page]} now opens with ${to.name}.`, keptAs(async () => (await setOpens(was.id)) === null, viewStep({ op: 'open', page, value: was.id })));
+		showToast(`${PAGE_LABEL[page]} now opens with ${to.name}.`, keptAs(async () => (await setOpens(wasId)) === null, viewStep({ op: 'open', page, value: wasId })));
 	}
 
 	// ----- The layout every page starts from (a view template), kept or replacing your own changes, with Undo -----
@@ -398,7 +419,7 @@
 	function itemsOf(w: Word): (Way | '-')[] {
 		const out: (Way | '-')[] = [];
 		w.options.forEach((o, i) => {
-			if (i && o.value !== '_' && w.options[i - 1].value !== '_' && kindOf(o.value) !== kindOf(w.options[i - 1].value)) out.push('-');
+			if (i && o.value !== '_' && w.options[i - 1].value !== '_' && kindOf(o.value) !== kindOf(w.options[i - 1].value)) out.push(o.group ? { label: o.group, heading: true } : '-');
 			// A choice that needs something first opens where that is set; one of several is ticked on its own; an act never.
 			if (o.href) out.push({ label: o.label, href: o.href });
 			else
@@ -570,6 +591,7 @@
 		background: none;
 		color: var(--ink);
 		font: inherit;
+		text-align: start; /* a word that wraps in large text */
 		cursor: pointer;
 	}
 	/* Under a coarse pointer a ruled word's hit area is its line (control-md), not Button's 44px: lines are 32px apart, so a
@@ -577,6 +599,15 @@
 	@media (pointer: coarse) {
 		.view-sentence :global(.word-button)::before {
 			inset-block: calc((100% - var(--control-md)) / 2);
+		}
+	}
+	/* In a sheet there is room for a thumb: the lines are a touch target apart, and a word takes the whole of its line. */
+	:global(.sheet) .sentence {
+		line-height: var(--target-touch);
+	}
+	@media (pointer: coarse) {
+		:global(.sheet) .view-sentence :global(.word-button)::before {
+			inset-block: calc((100% - var(--target-touch)) / 2);
 		}
 	}
 	.hint {

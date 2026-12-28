@@ -24,6 +24,7 @@ import { dayCounts, daysData } from '#lib/server/days.ts';
 import { yearStart } from '#lib/days/days.ts';
 import type { PageServerLoad } from './$types';
 import { lockable, unseenHabits } from '#lib/server/withhold.ts';
+import { shownViews } from '#lib/server/shown-views.ts';
 import { focusDays } from '#lib/server/focus-time.ts';
 import { todosDone } from '#lib/server/todos.ts';
 import { timeIn } from '#lib/engine/day.ts';
@@ -163,7 +164,7 @@ export const load: PageServerLoad = lockable(({ locals, cookies, url }) => {
 					.filter((x) => x.day)
 			: [];
 
-	const views = getViews(accountId);
+	const views = shownViews(locals);
 	const entryCounts = Object.fromEntries(shownOcc.map((o) => [o.id, entriesOf.get(o.id)?.length ?? 0]));
 	return {
 		days,

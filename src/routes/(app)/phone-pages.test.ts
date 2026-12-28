@@ -85,9 +85,10 @@ describe('Habits on a phone', () => {
 });
 
 describe('the Library on a phone', () => {
-	it('says a Task’s tags in its line, and keeps the search box', () => {
+	it('says a Task’s tags with their levels, how many Tasks there are, and keeps the search box', () => {
 		const b = seen(draw(Library, run(libraryLoad, '/library')));
-		expect(words(b)).toContain('Lunges Legs, glutes');
+		expect(words(b)).toMatch(/Lunges .*Legs: \w+, glutes: \w+/);
+		expect(words(b)).toContain('Library 1 Task');
 		expect(b).toContain('type="search"');
 		expect(b).not.toMatch(/More on Lunges|aria-label="Move |view-sentence|side-fold/);
 	});
@@ -106,7 +107,11 @@ describe('History on a phone', () => {
 		const b = draw(History, run(historyLoad, '/history'));
 		const hrefs = [...b.matchAll(/<a class="day-cell[^"]*" href="([^"]*)"/g)].map((m) => m[1]);
 		expect(hrefs.length).toBeGreaterThan(0);
-		for (const h of hrefs) expect(h).toMatch(/^#d-\d{4}-\d\d-\d\d$/);
+		// The days of this week still to come are on Look ahead.
+		for (const h of hrefs) {
+			const day = h.slice(-10);
+			expect(h).toBe(day > today ? `/ahead?day=${day}` : `#d-${day}`);
+		}
 	});
 	it('opens the lines the phone left open, each earlier day a line with its count', () => {
 		const data = run(historyLoad, '/history') as { views: { history: Record<string, unknown> } };

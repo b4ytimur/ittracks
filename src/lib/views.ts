@@ -95,10 +95,25 @@ export const viewState = z.object({
 	/** Only what fits the current part of the day, what is late, and anything without a time. */
 	fits: z.boolean().default(false),
 	/** The To-dos card. Off, the view shows habits only. */
-	todos: z.boolean().default(true)
+	todos: z.boolean().default(true),
+	/** The words of its look picked on a phone (onPhone), beside the view's own, which a wider screen keeps. */
+	phone: z
+		.object({ group: str(32), sort: str(32), first: z.boolean(), rows: z.enum(keysOf(ROWS)), num: z.enum(keysOf(STATS)), done: z.enum(keysOf(DONE_MODES)) })
+		.partial()
+		.optional()
 });
 export type ViewState = z.infer<typeof viewState>;
 export const emptyState = (): ViewState => viewState.parse({});
+
+/**
+ * A view's state as a page holds it. `withheld`: what the view is kept to that the page isn't shown, since private habits
+ * are hidden, as a mark its changes and their Undo send back (server/shown-views.ts). It is never stored.
+ */
+export const pageState = viewState.extend({ withheld: str(4000).optional() });
+export type PageState = z.infer<typeof pageState>;
+
+/** A page's Default once private habits show: kept to what it was all along (`stored`), beside what was changed meanwhile. */
+export const wholeAgain = ({ withheld: _, ...s }: PageState, stored: ViewState): ViewState => ({ ...s, habit: s.habit ?? stored.habit, identity: s.identity ?? stored.identity, collection: s.collection ?? stored.collection, areas: stored.areas, tags: stored.tags });
 
 export const savedView = z.object({
 	id: str(64),
@@ -183,9 +198,7 @@ export const viewSettings = z.object({
 			/** Section and group keys that are folded. */
 			folded: z.array(str(64)).max(100).default(['done', 'focus:later', 'blocks:later']),
 			/** The days block on Today, the Day page and History: what it shows, and one habit or all (null). */
-			days: z.object({ show: z.enum(DAYS_SHOWS).default('week'), habit: str(64).nullable().default(null) }).prefault({}),
-			/** Today on a phone (onPhone): its rows in one list or by Area, and whether each says its number. */
-			phone: z.object({ group: z.enum(['none', 'area']).default('none'), num: z.boolean().default(false) }).prefault({})
+			days: z.object({ show: z.enum(DAYS_SHOWS).default('week'), habit: str(64).nullable().default(null) }).prefault({})
 		})
 		.prefault({}),
 	habits: z
@@ -209,17 +222,23 @@ export const viewSettings = z.object({
 });
 export type ViewSettings = z.infer<typeof viewSettings>;
 
+/** How a Today view looks, beside what it shows: its order, its rows, their number and what is done. A phone has its own of these. */
+const LOOK = ['group', 'sort', 'first', 'rows', 'num', 'done'] as const satisfies (keyof ViewState)[];
+/** The two words every view starts with that a phone starts quieter: no number, and what is done folded away. */
+const QUIET: { num: Partial<Record<StatKey, StatKey>>; done: Partial<Record<keyof typeof DONE_MODES, keyof typeof DONE_MODES>> } = { num: { streak: 'none' }, done: { bottom: 'collapse' } };
+
 /**
- * A Today view as a phone draws it: what it shows and its order are the view's; the rows stay short, what is done folds
- * away (or hides, where the view hides it), and grouping and the number are the phone's own.
+ * A Today view as a phone draws it, and as its sentence there reads: what it shows is the view's, and so is its look,
+ * but for the two quieter starts and the words picked on a phone (`phone`), which a wider screen leaves alone.
  */
-export const onPhone = (v: ViewState, own: ViewSettings['today']['phone']): ViewState => ({
-	...v,
-	group: own.group,
-	rows: 'short',
-	num: !own.num ? 'none' : v.num === 'none' ? 'streak' : v.num,
-	done: v.done === 'hide' ? 'hide' : 'collapse'
-});
+export const onPhone = (v: ViewState): ViewState => ({ ...v, num: QUIET.num[v.num] ?? v.num, done: QUIET.done[v.done] ?? v.done, ...v.phone });
+
+/** A view after a word was picked on a phone: `next` is what onPhone gave, changed. What it shows changes the view; its look is the phone's own. */
+export function pickedOnPhone(v: ViewState, next: ViewState): ViewState {
+	const was = onPhone(v);
+	const own = Object.fromEntries(LOOK.filter((k) => next[k] !== was[k]).map((k) => [k, next[k]]));
+	return { ...next, ...Object.fromEntries(LOOK.map((k) => [k, v[k]])), ...(v.phone || Object.keys(own).length ? { phone: { ...v.phone, ...own } } : {}) };
+}
 
 /** Every section, in order, with the ones a list leaves out added at the end. */
 export function sectionOrder(v: ViewSettings): { key: SectionKey; show: boolean }[] {
@@ -391,7 +410,8 @@ const DEFAULT_FIELD_LABEL: Record<keyof ViewState, string> = {
 	first: 'layout',
 	hide: 'layout',
 	fits: 'filter',
-	todos: 'filter'
+	todos: 'filter',
+	phone: 'phone'
 };
 const stateKeys = Object.keys(DEFAULT_FIELD_LABEL) as (keyof ViewState)[];
 
@@ -502,7 +522,7 @@ const KEPT_SAID: Record<string, string> = {
 	hidden: 'the features you switched off',
 	'history.values': 'values in History'
 };
-const WORD_SAID: Record<string, string> = { filter: 'filter', sort: 'order', grouping: 'grouping', layout: 'rows and number' };
+const WORD_SAID: Record<string, string> = { filter: 'filter', sort: 'order', grouping: 'grouping', layout: 'rows and number', phone: 'look on a phone' };
 
 /** What a template switch keeps of yours, in words for the band: "Today's grouping and the lines on Habits". */
 export function keptChanges(v: ViewSettings): string[] {
@@ -616,7 +636,7 @@ export function switchTemplate(current: ViewSettings, id: string, opts: { keep?:
 		open: current.open,
 		active: current.active,
 		last: current.last,
-		today: { ...next.today, order: current.today.order, folded: current.today.folded, headlineFor: current.today.headlineFor, days: current.today.days, phone: current.today.phone },
+		today: { ...next.today, order: current.today.order, folded: current.today.folded, headlineFor: current.today.headlineFor, days: current.today.days },
 		history: { ...next.history, year: current.history.year, phone: current.history.phone },
 		own: {}
 	};
@@ -637,6 +657,12 @@ export function readViews(raw: unknown, opts: { groupByArea?: boolean } = {}): V
 		const words = wordsFromAccount(v);
 		if (old.has(DEFAULT_VIEW)) v.defaults.today = { ...v.defaults.today, ...words, ...old.get(DEFAULT_VIEW) };
 		v.saved = v.saved.map((s) => (old.has(s.id) ? { ...s, state: { ...s.state, ...words, ...old.get(s.id) } } : s));
+	}
+	const own = oldPhone(raw);
+	if (own) {
+		const words = (s: ViewState): ViewState => (s.phone ? s : { ...s, phone: own(s) });
+		v.defaults.today = words(v.defaults.today);
+		v.saved = v.saved.map((s) => (s.page === 'today' ? { ...s, state: words(s.state) } : s));
 	}
 	const settled = settleToday(v);
 	v.defaults = settled.defaults;
@@ -686,6 +712,13 @@ function oldTodayStates(raw: unknown): Map<string, Partial<ViewState>> {
 		if (x?.page === 'today' && typeof x.id === 'string') look(x.id, x.state);
 	}
 	return out;
+}
+
+/** The two choices a phone had for every view, from before each view kept its own words there: its rows by Area, and their number shown. */
+function oldPhone(raw: unknown): ((s: ViewState) => ViewState['phone']) | null {
+	const p = (raw as { today?: { phone?: { group?: unknown; num?: unknown } } })?.today?.phone;
+	if (p?.group !== 'area' && p?.num !== true) return null;
+	return (s) => ({ ...(p.group === 'area' ? { group: 'area' } : {}), ...(p.num === true ? { num: s.num === 'none' ? 'streak' : s.num } : {}) });
 }
 
 /** Lines a row shows only when it is open, and the ones only "every line" adds. */
@@ -790,8 +823,8 @@ export function initialView(v: ViewSettings, page: Page): string {
 }
 
 /** The state a page opens with: a copy of its view's. */
-export function initialState(v: ViewSettings, page: Page): ViewState {
-	return viewState.parse(viewStateOf(v, page, initialView(v, page)) ?? {});
+export function initialState(v: ViewSettings, page: Page): PageState {
+	return pageState.parse(viewStateOf(v, page, initialView(v, page)) ?? {});
 }
 
 export const isHidden = (v: Pick<ViewSettings, 'hidden'>, f: FeatureKey) => v.hidden.includes(f);

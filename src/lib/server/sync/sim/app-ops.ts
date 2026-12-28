@@ -20,6 +20,28 @@ import { HABIT_NAMES, type AppCopy, type HabitName } from './app-copy';
 import type { Step } from './app-group';
 import { ACCOUNT } from './world';
 
+const turns = (variantId: string, start: string, onMiss: 'wait' | 'skip'): ScheduleForm => ({ kind: 'rotation', step: 'variant', order: [{ variantId, restDays: 2 }], onMiss, weekdays: [], start });
+/** The plans a habit can be given from today on. */
+const PLANS = {
+	daily: (variantId, start) => ({ kind: 'interval', every: 1, start, variantId }),
+	'other day': (variantId, start) => ({ kind: 'interval', every: 2, start, variantId }),
+	weekend: (variantId) => ({ kind: 'weekly', days: { 6: variantId, 0: variantId } }),
+	'twice a week': (variantId) => ({ kind: 'frequency', times: 2, period: 'week', variantId }),
+	'ten times a month': (variantId) => ({ kind: 'frequency', times: 10, period: 'month', variantId }),
+	'two days after it was done': (variantId, start) => turns(variantId, start, 'wait'),
+	'every third day, from the last one done': (variantId, start) => turns(variantId, start, 'skip'),
+	'three days in a row, then twice a week': (variantId, start) => ({
+		kind: 'phases',
+		start,
+		phases: [
+			{ length: 3, unit: 'day', schedule: { kind: 'interval', every: 1, start, variantId } },
+			{ length: null, unit: 'week', schedule: { kind: 'frequency', times: 2, period: 'week', variantId } }
+		]
+	})
+} satisfies Record<string, (variantId: string, start: string) => ScheduleForm>;
+type PlanName = keyof typeof PLANS;
+const aPlan = fc.constantFrom(...(Object.keys(PLANS) as PlanName[]));
+
 type Level = 'minimum' | 'target' | 'stretch';
 interface On {
 	h: HabitName;
@@ -35,9 +57,11 @@ export type Act =
 	| ({ k: 'log anyway' } & On)
 	| { k: 'plus'; by: 1 | -1 }
 	| { k: 'open' }
-	| { k: 'schedule'; h: HabitName; to: 'daily' | 'other day' | 'twice a week' | 'weekend' }
+	| { k: 'schedule'; h: HabitName; to: PlanName }
 	| { k: 'targets'; min: number | null; target: number }
 	| { k: 'levels'; on: boolean }
+	| { k: 'times'; on: boolean }
+	| { k: 'done at'; ago: number; at: '08:00' | '20:00' | 'any' | 'all'; level: Level | null }
 	| { k: 'delete'; h: HabitName }
 	| { k: 'archive'; h: HabitName; on: boolean }
 	| { k: 'trash'; h: HabitName; on: boolean }
@@ -287,6 +311,56 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		name: 'a log one device ended at the Minimum reaches the Target with what the other had logged by then',
 		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 1, k: 'value', h: 'water', ago: 0, n: 2, mode: 'add' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }],
 		ends: { '2026-12-14 water': { status: 'done', level: null } }
+	},
+	{
+		name: 'a routine is done on two days, one on each device, and is due twice a week from the next',
+		ops: [{ r: 0, k: 'pass', hours: 48 }, { r: 1, k: 'done', h: 'meditate', ago: 2, level: null }, { r: 0, k: 'done', h: 'morning', ago: 1, level: null }, { r: 0, k: 'open' }, { r: 1, k: 'schedule', h: 'morning', to: 'twice a week' }],
+		ends: { '2026-12-14 morning': { status: 'done' }, '2026-12-15 morning': { status: 'done' }, 'Today morning': null }
+	},
+	{
+		name: 'a daily routine becomes one for twice a week on a Thursday, and only one device had counted the days before as missed',
+		ops: [{ r: 0, k: 'pass', hours: 72 }, { r: 1, k: 'schedule', h: 'morning', to: 'twice a week' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'morning', ago: 2, level: null }, { r: 0, k: 'pass', hours: 72 }],
+		ends: { '2026-12-14 morning': { status: 'missed' }, '2026-12-16 morning': { status: 'done' }, '2026-12-20 morning': null }
+	},
+	{
+		name: 'a habit for three times a week becomes a daily one on a Saturday, and the other device had counted the whole week before it knew',
+		ops: [{ r: 0, k: 'pass', hours: 120 }, { r: 1, k: 'schedule', h: 'run', to: 'daily' }, { r: 0, k: 'pass', hours: 48 }, { r: 0, k: 'open' }],
+		ends: { '2026-12-18 run': null, '2026-12-19 run': { status: 'missed' }, '2026-12-20 run': { status: 'missed' } }
+	},
+	{
+		name: 'a day before the plan became twice a week is logged after that week',
+		ops: [{ r: 0, k: 'schedule', h: 'run', to: 'weekend' }, { r: 0, k: 'pass', hours: 72 }, { r: 0, k: 'schedule', h: 'run', to: 'twice a week' }, { r: 0, k: 'pass', hours: 96 }, { r: 1, k: 'pull' }, { r: 0, k: 'open' }, { r: 1, k: 'open' }, { r: 0, k: 'done', h: 'run', ago: 5, level: null }],
+		ends: { '2026-12-14 run': { status: 'missed' }, '2026-12-16 run': { status: 'done' }, '2026-12-20 run': null }
+	},
+	{
+		name: 'twice a week a routine was done, and then the habit in it once more, before the other device heard of any of it',
+		ops: [{ r: 0, k: 'delete', h: 'meditate' }, { r: 0, k: 'schedule', h: 'morning', to: 'twice a week' }, { r: 0, k: 'schedule', h: 'floss', to: 'daily' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'morning', ago: 0, level: null }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'morning', ago: 0, level: null }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }, { r: 0, k: 'done', h: 'floss', ago: 0, level: null }],
+		ends: { '2026-12-15 morning': { status: 'done' }, '2026-12-16 morning': { status: 'done' }, 'Today morning': null }
+	},
+	{
+		name: 'a routine is due again two days after it was done, and was done yesterday on one device and today on the other',
+		ops: [{ r: 1, k: 'schedule', h: 'morning', to: 'two days after it was done' }, { r: 0, k: 'done', h: 'morning', ago: 0, level: null }, { r: 1, k: 'done', h: 'morning', ago: 1, level: null }],
+		ends: { '2026-12-13 morning': { status: 'done' }, 'Today morning': null }
+	},
+	{
+		name: 'a routine gets a rotation on one device, which goes on from a day done late on the other',
+		ops: [{ r: 1, k: 'done', h: 'morning', ago: 4, level: null }, { r: 0, k: 'schedule', h: 'morning', to: 'every third day, from the last one done' }, { r: 0, k: 'pass', hours: 24 }],
+		ends: { '2026-12-10 morning': { status: 'done' }, '2026-12-14 morning': null }
+	},
+	{
+		name: 'a routine was done before and after its plan became twice a week, and the other device had settled that week by the old plan',
+		ops: [{ r: 1, k: 'schedule', h: 'morning', to: 'twice a week' }, { r: 0, k: 'pass', hours: 48 }, { r: 1, k: 'done', h: 'morning', ago: 0, level: null }, { r: 1, k: 'done', h: 'morning', ago: 3, level: null }, { r: 0, k: 'pass', hours: 72 }, { r: 0, k: 'pause', h: null, from: -1, days: 1 }, { r: 1, k: 'pass', hours: 48 }],
+		ends: { '2026-12-16 morning': { status: 'done' }, '2026-12-17 morning': null, '2026-12-20 morning': { status: 'missed' } }
+	},
+	{
+		name: 'Levels are turned off, and the level a day was settled at goes with them',
+		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }, { r: 0, k: 'levels', on: false }],
+		ends: { '2026-12-14 water': { status: 'done', level: null } }
+	},
+	{
+		name: 'and comes back with them, on the other device too',
+		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }, { r: 0, k: 'levels', on: false }, sync, { r: 1, k: 'levels', on: true }],
+		ends: { '2026-12-14 water': { status: 'done', level: 'minimum' } }
 	}
 ];
 
@@ -321,9 +395,11 @@ const acts = [
 	{ weight: 2, arbitrary: one('log anyway', on) },
 	{ weight: 3, arbitrary: one('plus', { by: fc.constantFrom(1 as const, 1 as const, -1 as const) }) },
 	{ weight: 6, arbitrary: one('open', {}) },
-	{ weight: 2, arbitrary: one('schedule', { h: fc.constantFrom('read' as const, 'run' as const, 'morning' as const, 'floss' as const), to: fc.constantFrom('daily' as const, 'other day' as const, 'twice a week' as const, 'weekend' as const) }) },
+	{ weight: 2, arbitrary: one('schedule', { h: fc.constantFrom('read' as const, 'run' as const, 'morning' as const, 'floss' as const), to: aPlan }) },
 	{ weight: 2, arbitrary: one('targets', { min: fc.constantFrom(null, 1, 2), target: fc.integer({ min: 2, max: 4 }) }) },
 	{ weight: 1, arbitrary: one('levels', { on: fc.boolean() }) },
+	{ weight: 1, arbitrary: one('times', { on: fc.boolean() }) },
+	{ weight: 2, arbitrary: one('done at', { ago: on.ago, at: fc.constantFrom('08:00' as const, '20:00' as const, 'any' as const, 'all' as const), level: fc.constantFrom(null, 'minimum' as const) }) },
 	{ weight: 1, arbitrary: one('delete', { h: fc.constantFrom('read' as const, 'floss' as const, 'morning' as const, 'meditate' as const, 'health' as const) }) },
 	{ weight: 3, arbitrary: one('archive', { h: fc.constantFrom(...HABIT_NAMES), on: fc.boolean() }) },
 	{ weight: 2, arbitrary: one('trash', { h: fc.constantFrom(...HABIT_NAMES), on: fc.boolean() }) },
@@ -356,7 +432,7 @@ export const routineOp = (size: number): fc.Arbitrary<AppOp> => {
 		{ weight: 6, arbitrary: one('undo', { ...inIt, clear: fc.boolean() }) },
 		{ weight: 1, arbitrary: one('note', { ...inIt, text: fc.constantFrom('', 'a') }) },
 		{ weight: 5, arbitrary: one('open', {}) },
-		{ weight: 2, arbitrary: one('schedule', { h: fc.constantFrom('morning' as const, 'floss' as const), to: fc.constantFrom('daily' as const, 'other day' as const, 'twice a week' as const, 'weekend' as const) }) },
+		{ weight: 2, arbitrary: one('schedule', { h: fc.constantFrom('morning' as const, 'floss' as const), to: aPlan }) },
 		{ weight: 1, arbitrary: one('unlogged', { h: fc.constantFrom('morning' as const, 'floss' as const), rule: fc.constantFrom('missed' as const, 'ignore' as const) }) },
 		{ weight: 1, arbitrary: one('move', { h: fc.constantFrom('water' as const, 'floss' as const), into: fc.constantFrom(null, 'morning' as const), applies: fc.constantFrom('today' as const, 'past' as const) }) },
 		{ weight: 1, arbitrary: one('pause', { h: fc.constantFrom(null, 'morning' as const, 'floss' as const), from: fc.integer({ min: -3, max: 1 }), days: fc.integer({ min: 1, max: 3 }) }) },
@@ -368,6 +444,31 @@ export const routineOp = (size: number): fc.Arbitrary<AppOp> => {
 		{ weight: 7, arbitrary: one('pull', {}) },
 		{ weight: 3, arbitrary: one('sync', {}) },
 		{ weight: 5, arbitrary: one('pass', { hours: fc.constantFrom(1, 24, 24, 48) }) }
+	);
+	return fc.tuple(fc.nat(size - 1), op).map(([r, op]) => ({ r, ...op }) as AppOp);
+};
+
+/**
+ * Plans that change in the middle of a week, with days logged late and weeks gone by before a device hears of it: which
+ * days were missed follows from the plan each had, and from the one the week ended with.
+ */
+export const planOp = (size: number): fc.Arbitrary<AppOp> => {
+	const planned = fc.constantFrom('run' as const, 'read' as const, 'morning' as const, 'floss' as const);
+	const inIt = { h: planned, ago: fc.constantFrom(0, 0, 1, 1, 2, 3, 4, 5, 6) };
+	const op = fc.oneof(
+		{ weight: 6, arbitrary: one('done', { ...inIt, level: fc.constantFrom(null, 'minimum' as const) }) },
+		{ weight: 2, arbitrary: one('log anyway', inIt) },
+		{ weight: 2, arbitrary: one('skip', inIt) },
+		{ weight: 4, arbitrary: one('undo', { ...inIt, clear: fc.boolean() }) },
+		{ weight: 1, arbitrary: one('note', { ...inIt, text: fc.constantFrom('', 'a') }) },
+		{ weight: 7, arbitrary: one('schedule', { h: planned, to: fc.oneof(fc.constant('twice a week' as const), aPlan) }) },
+		{ weight: 1, arbitrary: one('unlogged', { h: planned, rule: fc.constantFrom('missed' as const, 'ignore' as const) }) },
+		{ weight: 1, arbitrary: one('pause', { h: fc.constantFrom(null, 'run' as const, 'morning' as const), from: fc.integer({ min: -3, max: 1 }), days: fc.integer({ min: 1, max: 3 }) }) },
+		{ weight: 3, arbitrary: one('open', {}) },
+		{ weight: 3, arbitrary: one('publish', {}) },
+		{ weight: 3, arbitrary: one('pull', {}) },
+		{ weight: 2, arbitrary: one('sync', {}) },
+		{ weight: 8, arbitrary: one('pass', { hours: fc.constantFrom(24, 24, 48, 72) }) }
 	);
 	return fc.tuple(fc.nat(size - 1), op).map(([r, op]) => ({ r, ...op }) as AppOp);
 };
@@ -393,15 +494,16 @@ export const open = (a: AppCopy) =>
 		return loadToday(ACCOUNT, today);
 	});
 
-const plan = (to: Extract<Act, { k: 'schedule' }>['to'], variantId: string, start: string): ScheduleForm => {
-	if (to === 'daily') return { kind: 'interval', every: 1, start, variantId };
-	if (to === 'other day') return { kind: 'interval', every: 2, start, variantId };
-	if (to === 'twice a week') return { kind: 'frequency', times: 2, period: 'week', variantId };
-	return { kind: 'weekly', days: { 6: variantId, 0: variantId } };
-};
-
 /** The last backup made on each device. */
 const backups = new WeakMap<AppCopy, ExportFile>();
+
+const slotsMade = new WeakMap<AppCopy, number>();
+/** An id nobody else gives, and the same when a history is played again. */
+function newSlot(a: AppCopy) {
+	const n = (slotsMade.get(a) ?? 0) + 1;
+	slotsMade.set(a, n);
+	return `00000000-0000-4000-9000-${String(a.i * 1000 + n).padStart(12, '0')}`;
+}
 
 export function act(a: AppCopy, op: Act) {
 	const today = a.today();
@@ -441,9 +543,19 @@ export function act(a: AppCopy, op: Act) {
 			case 'restore':
 				return backups.has(a) && importReplace(a.actor, backups.get(a));
 			case 'schedule':
-				return edit(op.h, () => ({ schedule: plan(op.to, db.select({ id: variant.id }).from(variant).where(eq(variant.habitId, id(op.h))).orderBy(asc(variant.sortOrder)).get()!.id, today) }));
+				return edit(op.h, () => ({ schedule: PLANS[op.to](db.select({ id: variant.id }).from(variant).where(eq(variant.habitId, id(op.h))).orderBy(asc(variant.sortOrder)).get()!.id, today) }));
 			case 'targets':
 				return edit('water', (f) => ({ variants: f.variants.map((v) => ({ ...v, slots: v.slots.map((s) => ({ ...s, targets: { [a.world.glasses]: op.target }, minTargets: op.min === null ? {} : { [a.world.glasses]: op.min } })) })) }));
+			case 'done at':
+				return logDone(a.actor, { habit: id('water'), date: day(op.ago), level: op.level, time: op.at, extra: true });
+			case 'times':
+				// Twice a day: at 8 in the morning, and in the evening in a Slot of its own. Or once again.
+				return edit('water', (f) => ({
+					variants: f.variants.map((v) => {
+						const [first] = v.slots;
+						return { ...v, slots: op.on ? [{ ...first, time: '08:00' }, v.slots[1] ?? { ...first, id: newSlot(a), time: '20:00' }] : [{ ...first, time: null }] };
+					})
+				}));
 			case 'levels':
 				return edit('water', (f) => ({ levels: { ...f.levels, enabled: op.on } }));
 			case 'delete':

@@ -9,7 +9,7 @@ import { entry, habit, metric, occurrence, slot, tag, task, taskPart, taskTag, v
 import { createAccount } from './auth';
 import { saveSettings } from './settings';
 import { appActor, type Actor } from './core/actor';
-import { runAction } from './core/actions';
+import { runAgreed } from './core/agreed';
 import { todayFor } from './core/log';
 import { hasParts, ownTask, rerollSlot, swapLibrary, swapSlot, usedBefore } from './day-plan';
 import { lastEntries } from './today';
@@ -43,7 +43,7 @@ beforeAll(async () => {
 	saveSettings(me, { timeZone: 'UTC', dayStart: '00:00' });
 	app = appActor(me);
 	today = todayFor(app);
-	runAction(app, 'setup', {
+	runAgreed(app, 'setup', {
 		changes: [
 			lift('Bench press'),
 			lift('Incline bench press'),
@@ -68,9 +68,9 @@ beforeAll(async () => {
 	const v = db.select().from(variant).where(eq(variant.habitId, gym().id)).get()!;
 	[fixed, auto] = db.select().from(slot).where(eq(slot.variantId, v.id)).orderBy(slot.sortOrder).all();
 	// Bench press last time, yesterday.
-	runAction(app, 'log_task', { habit: 'Gym', date: 'yesterday', task: 'Bench press', sets: [{ Weight: 57.5, Reps: 8 }] });
+	runAgreed(app, 'log_task', { habit: 'Gym', date: 'yesterday', task: 'Bench press', sets: [{ Weight: 57.5, Reps: 8 }] });
 	db.update(occurrence).set({ status: 'done', finishedAt: new Date() }).where(eq(occurrence.id, day(addDays(today, -1)).id)).run();
-	runAction(app, 'today', {});
+	runAgreed(app, 'today', {});
 });
 
 describe('swapping a Slot for the day', () => {
@@ -349,7 +349,7 @@ describe('Keep in the plan and Replace…: what the Task kept aims for, as one c
 	};
 
 	beforeAll(() => {
-		runAction(app, 'setup', {
+		runAgreed(app, 'setup', {
 			changes: [
 				lift('Floor press'),
 				lift('Pin press'),
@@ -378,7 +378,7 @@ describe('Keep in the plan and Replace…: what the Task kept aims for, as one c
 		const past = randomUUID();
 		db.insert(occurrence).values({ id: past, habitId: push, date: addDays(today, -3), status: 'done', finishedAt: new Date(), variantId: v.id }).run();
 		[55, 57.5, 57.5].forEach((kg, n) => set(past, pin, mine.id, kg, n));
-		runAction(app, 'today', {});
+		runAgreed(app, 'today', {});
 	});
 
 	it("aims for what most of today's sets used, on a tie the last one's, only where the old Task had a target; the Slot's sets stay", async () => {

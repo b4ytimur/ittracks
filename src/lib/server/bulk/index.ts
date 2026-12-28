@@ -77,7 +77,9 @@ export function runBulk(actor: Actor, input: BulkInput): BulkAnswer {
 		db.insert(bulkBatch)
 			.values({ id, accountId: actor.accountId, action: name, request: { action: input.action, ids: selected.rows.map((r) => r.id) }, summary: report.summary, undo, createdAt: new Date() })
 			.run();
-		emit(a, 'bulk.applied', { data: { action: name, count: report.count, ids: report.changes.map((c) => c.id) } });
+		// However a day was picked, its habit's id names it: a name can change, or be a private habit's, and a log can go.
+		const at = new Map(selected.kind === 'day' ? selected.rows.map((r) => [r.id, `${r.habit.id}@${r.date}`]) : []);
+		emit(a, 'bulk.applied', { data: { action: name, count: report.count, ids: report.changes.map((c) => at.get(c.id) ?? c.id) } });
 		return { preview: false, batch: id, ...report };
 	});
 }

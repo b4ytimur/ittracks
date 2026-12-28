@@ -16,7 +16,7 @@ import { shareFile } from './share';
 import { loadToday, userToday } from './today';
 import { statsContext } from './stats';
 import { appActor } from './core/actor';
-import { runAction } from './core/actions';
+import { runAgreed } from './core/agreed';
 import { addSlip } from './core/log';
 import { habitForm } from '#lib/forms.ts';
 import { fromTemplate, templateFile } from '#lib/template.ts';
@@ -92,12 +92,12 @@ it('no day at all, or hours with no time, is refused by what it is', () => {
 
 it('an AI sets it up by leaving out what it does not need, and a template takes it along', () => {
 	const changes = [{ op: 'add_habit', habit: { name: 'Drinks', direction: 'break', limit: { max: 3, period: 'day', days: [5, 6], hours: { to: '22:00' } } } }];
-	const p = runAction(appActor(me), 'setup', { changes }) as { after: { habits: object[] } };
+	const p = runAgreed(appActor(me), 'setup', { changes }) as { after: { habits: object[] } };
 	expect(p.after.habits[0]).toMatchObject({ settings: { limit: { max: 3, days: [5, 6], hours: { from: null, to: '22:00' } } } });
-	runAction(appActor(me), 'setup', { changes, apply: true });
+	runAgreed(appActor(me), 'setup', { changes, apply: true });
 	const id = db.select().from(habit).where(eq(habit.accountId, me)).get()!.id;
 	expect(getHabitForm(me, id)!.limit).toMatchObject(WEEKENDS);
-	expect(() => runAction(appActor(me), 'setup', { changes: [{ op: 'edit_habit', habit: 'Drinks', set: { limit: { max: 3, period: 'day', hours: { to: '10pm' } } } }] })).toThrow(/time like/);
+	expect(() => runAgreed(appActor(me), 'setup', { changes: [{ op: 'edit_habit', habit: 'Drinks', set: { limit: { max: 3, period: 'day', hours: { to: '10pm' } } } }] })).toThrow(/time like/);
 
 	const file = templateFile.parse(JSON.parse(JSON.stringify(shareFile(me, id))));
 	expect(file.habit.limit).toEqual({ max: 3, period: 'day', taper: null, days: [5, 6], hours: { from: null, to: '22:00' } });

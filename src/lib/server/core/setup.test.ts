@@ -14,6 +14,7 @@ import { getHabitForm } from '../repo/habits';
 import { getTaskForm } from '../repo/tasks';
 import { appActor, ActionError, type Actor } from './actor';
 import { catalog, runAction } from './actions';
+import { runAgreed } from './agreed';
 import { EXAMPLES } from './setup-guide';
 import type { readAccount, readStats } from './setup-account';
 
@@ -21,7 +22,7 @@ let me: string;
 let app: Actor;
 
 type Answer = Record<string, unknown> & { summary: string[]; changes: Record<string, unknown>[] };
-const run = (name: string, input: unknown, a: Actor = app) => runAction(a, name, input) as Answer;
+const run = (name: string, input: unknown, a: Actor = app) => runAgreed(a, name, input) as Answer;
 const setup = (changes: unknown[], more: Record<string, unknown> = {}) => run('setup', { changes, ...more });
 const habits = () => db.select().from(habit).where(eq(habit.accountId, me)).all();
 const habitNamed = (name: string) => habits().find((h) => h.name === name);
@@ -81,6 +82,18 @@ describe('setup', () => {
 		expect(typeof p.check).toBe('string');
 		expect(habitNamed('Spanish')).toBeUndefined();
 		expect(taskNamed('Spanish study')).toBeUndefined();
+	});
+
+	it('saves nothing that was not previewed, whoever asks', () => {
+		const before = habits().length;
+		for (const source of ['app', 'key', 'mcp'] as const) {
+			const a = appActor(me, undefined, source);
+			for (const check of [undefined, '']) fails(() => runAction(a, 'setup', { changes: [spanish], apply: true, check }), 'invalid', /preview first.*without apply.*check from that answer/);
+			// A preview of something else doesn't do.
+			const other = runAction(a, 'setup', { changes: [{ op: 'area', area: 'Languages' }] }) as Answer;
+			fails(() => runAction(a, 'setup', { changes: [spanish], apply: true, check: other.check }), 'conflict', /Preview again/);
+		}
+		expect(habits()).toHaveLength(before);
 	});
 
 	it('applies what the preview showed, refuses a stale check, and undoes it all', () => {
@@ -287,16 +300,16 @@ describe('setup', () => {
 
 	it('needs edit access and a key that sees every habit', () => {
 		const reader: Actor = { ...app, scopes: new Set(['read']) };
-		fails(() => runAction(reader, 'setup', { changes: [{ op: 'archive', habit: 'Running' }] }), 'forbidden', /edit/);
+		fails(() => runAgreed(reader, 'setup', { changes: [{ op: 'archive', habit: 'Running' }] }), 'forbidden', /edit/);
 		// Notes stay out of what a key without notes access reads, and an edit keeps them.
 		const noNotes: Actor = { ...app, scopes: new Set(['read', 'edit']) };
 		setup([{ op: 'edit_habit', habit: 'Running', set: { notes: 'Private: knee hurts' } }], { apply: true });
-		const read = runAction(noNotes, 'setup_read', { ref: 'habit:Running' }) as { form: Record<string, unknown> };
+		const read = runAgreed(noNotes, 'setup_read', { ref: 'habit:Running' }) as { form: Record<string, unknown> };
 		expect(read.form).not.toHaveProperty('notes');
-		runAction(noNotes, 'setup', { changes: [{ op: 'edit_habit', habit: 'Running', set: read.form }], apply: true });
+		runAgreed(noNotes, 'setup', { changes: [{ op: 'edit_habit', habit: 'Running', set: read.form }], apply: true });
 		expect(getHabitForm(me, habitNamed('Running')!.id)!.notes).toBe('Private: knee hurts');
 		const limited: Actor = { ...app, habitIds: new Set([habitNamed('Running')!.id]) };
-		fails(() => runAction(limited, 'setup', { changes: [{ op: 'archive', habit: 'Running' }] }), 'forbidden', /every habit/);
+		fails(() => runAgreed(limited, 'setup', { changes: [{ op: 'archive', habit: 'Running' }] }), 'forbidden', /every habit/);
 	});
 
 	it('keeps the tool list small: details are in setup_guide', () => {

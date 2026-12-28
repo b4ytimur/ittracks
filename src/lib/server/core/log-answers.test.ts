@@ -11,14 +11,14 @@ import { saveSettings } from '../settings';
 import { userToday } from '../today';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './actor';
-import { runAction } from './actions';
+import { runAgreed } from './agreed';
 
 let me: string;
 let app: Actor;
 let today: string;
 
 type Row = Record<string, unknown>;
-const run = (name: string, input: unknown = {}) => runAction(app, name, input) as Row;
+const run = (name: string, input: unknown = {}) => runAgreed(app, name, input) as Row;
 const occ = (name: string, date = today) => {
 	const id = db.select({ id: habit.id }).from(habit).where(and(eq(habit.accountId, me), eq(habit.name, name))).get()!.id;
 	return db.select().from(occurrence).where(and(eq(occurrence.habitId, id), eq(occurrence.date, date))).get()!;
