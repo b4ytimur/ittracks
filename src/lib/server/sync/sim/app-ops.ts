@@ -296,6 +296,21 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		ends: { '2026-12-14 morning': { status: 'done' }, '2026-12-15 morning': { status: 'done' }, 'Today morning': null }
 	},
 	{
+		name: 'a daily routine becomes one for twice a week on a Thursday, and only one device had counted the days before as missed',
+		ops: [{ r: 0, k: 'pass', hours: 72 }, { r: 1, k: 'schedule', h: 'morning', to: 'twice a week' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'morning', ago: 2, level: null }, { r: 0, k: 'pass', hours: 72 }],
+		ends: { '2026-12-14 morning': { status: 'missed' }, '2026-12-16 morning': { status: 'done' }, '2026-12-20 morning': null }
+	},
+	{
+		name: 'a habit for three times a week becomes a daily one on a Saturday, and the other device had counted the whole week before it knew',
+		ops: [{ r: 0, k: 'pass', hours: 120 }, { r: 1, k: 'schedule', h: 'run', to: 'daily' }, { r: 0, k: 'pass', hours: 48 }, { r: 0, k: 'open' }],
+		ends: { '2026-12-18 run': null, '2026-12-19 run': { status: 'missed' }, '2026-12-20 run': { status: 'missed' } }
+	},
+	{
+		name: 'a day before the plan became twice a week is logged after that week',
+		ops: [{ r: 0, k: 'schedule', h: 'run', to: 'weekend' }, { r: 0, k: 'pass', hours: 72 }, { r: 0, k: 'schedule', h: 'run', to: 'twice a week' }, { r: 0, k: 'pass', hours: 96 }, { r: 1, k: 'pull' }, { r: 0, k: 'open' }, { r: 1, k: 'open' }, { r: 0, k: 'done', h: 'run', ago: 5, level: null }],
+		ends: { '2026-12-14 run': { status: 'missed' }, '2026-12-16 run': { status: 'done' }, '2026-12-20 run': null }
+	},
+	{
 		name: 'Levels are turned off, and the level a day was settled at goes with them',
 		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }, { r: 0, k: 'levels', on: false }],
 		ends: { '2026-12-14 water': { status: 'done', level: null } }
@@ -387,6 +402,31 @@ export const routineOp = (size: number): fc.Arbitrary<AppOp> => {
 		{ weight: 7, arbitrary: one('pull', {}) },
 		{ weight: 3, arbitrary: one('sync', {}) },
 		{ weight: 5, arbitrary: one('pass', { hours: fc.constantFrom(1, 24, 24, 48) }) }
+	);
+	return fc.tuple(fc.nat(size - 1), op).map(([r, op]) => ({ r, ...op }) as AppOp);
+};
+
+/**
+ * Plans that change in the middle of a week, with days logged late and weeks gone by before a device hears of it: which
+ * days were missed follows from the plan each had, and from the one the week ended with.
+ */
+export const planOp = (size: number): fc.Arbitrary<AppOp> => {
+	const planned = fc.constantFrom('run' as const, 'read' as const, 'morning' as const, 'floss' as const);
+	const inIt = { h: planned, ago: fc.constantFrom(0, 0, 1, 1, 2, 3, 4, 5, 6) };
+	const op = fc.oneof(
+		{ weight: 6, arbitrary: one('done', { ...inIt, level: fc.constantFrom(null, 'minimum' as const) }) },
+		{ weight: 2, arbitrary: one('log anyway', inIt) },
+		{ weight: 2, arbitrary: one('skip', inIt) },
+		{ weight: 4, arbitrary: one('undo', { ...inIt, clear: fc.boolean() }) },
+		{ weight: 1, arbitrary: one('note', { ...inIt, text: fc.constantFrom('', 'a') }) },
+		{ weight: 7, arbitrary: one('schedule', { h: planned, to: fc.constantFrom('twice a week' as const, 'twice a week' as const, 'daily' as const, 'other day' as const, 'weekend' as const) }) },
+		{ weight: 1, arbitrary: one('unlogged', { h: planned, rule: fc.constantFrom('missed' as const, 'ignore' as const) }) },
+		{ weight: 1, arbitrary: one('pause', { h: fc.constantFrom(null, 'run' as const, 'morning' as const), from: fc.integer({ min: -3, max: 1 }), days: fc.integer({ min: 1, max: 3 }) }) },
+		{ weight: 3, arbitrary: one('open', {}) },
+		{ weight: 3, arbitrary: one('publish', {}) },
+		{ weight: 3, arbitrary: one('pull', {}) },
+		{ weight: 2, arbitrary: one('sync', {}) },
+		{ weight: 8, arbitrary: one('pass', { hours: fc.constantFrom(24, 24, 48, 72) }) }
 	);
 	return fc.tuple(fc.nat(size - 1), op).map(([r, op]) => ({ r, ...op }) as AppOp);
 };

@@ -10,7 +10,7 @@ import type { OccRow } from '../../core/day';
 import { restoreLogs, takeBack, withDayCopies } from '../../core/day-copies';
 import { db } from '../../db';
 import { occurrence } from '../../db/schema';
-import { act, appOp, HISTORIES, open, routineDay, routineOp, soloOp, type Act, type AppOp } from './app-ops';
+import { act, appOp, HISTORIES, open, planOp, routineDay, routineOp, soloOp, type Act, type AppOp } from './app-ops';
 import type { AppCopy } from './app-copy';
 import { openAppGroup } from './app-group';
 import { undoRoutine, withRoutineUndo } from '../../routine-day';
@@ -138,10 +138,13 @@ describe('devices with the whole app', () => {
 		);
 	});
 
-	it('show the same days of a routine, whatever was done in it and planned for it', async () => {
-		const begin: AppOp[] = [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, { r: 0, k: 'schedule', h: 'morning', to: 'other day' }, { r: 0, k: 'sync' }];
+	const inRoutine: AppOp[] = [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, { r: 0, k: 'schedule', h: 'morning', to: 'other day' }, { r: 0, k: 'sync' }];
+	it.each([
+		['of a routine, whatever was done in it and planned for it', routineOp, inRoutine],
+		['of habits whose plan changes in the middle of a week', planOp, [] as AppOp[]]
+	])('show the same days %s', async (_, op, begin) => {
 		await fc.assert(
-			fc.asyncProperty(fc.array(routineOp(2), { minLength: 4, maxLength: 22 }), async (ops) => {
+			fc.asyncProperty(fc.array(op(2), { minLength: 4, maxLength: 22 }), async (ops) => {
 				const g = openApps(2);
 				try {
 					for (const op of [...begin, ...ops]) await g.step(op);
