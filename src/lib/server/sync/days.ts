@@ -13,8 +13,8 @@ import { chunks, IDS } from '../chunks';
 import { db } from '../db';
 import { entry, habit, occurrence, pause, slot, variant } from '../db/schema';
 import { goalsNow } from '../progress';
-import { followDue, isRoutine } from '../rollup';
-import { createOccurrence, followersOf, judgeOver, keepUncounted, scheduleAt, settleAll, userToday } from '../today';
+import { followDue, isRoutine, noMiss } from '../rollup';
+import { createOccurrence, followersOf, judgeOver, keepUncounted, pausesOf, scheduleAt, settleAll, syncTree, userToday } from '../today';
 import type { Marks } from '../worked-out';
 
 /** How the app's marked writes are recorded. A backup's past counts as it did when it was made, as it does where a group starts. */
@@ -219,6 +219,8 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		variants: Set<string>;
 		/** Its days people said something about: they stay. */
 		said: Set<string>;
+		/** Those of them someone marked done or skipped. */
+		marked: Set<string>;
 		/** What its days turned out to be, by what is in them; null: neither done nor skipped. */
 		judged: Map<string, Done['status'] | null>;
 	}
@@ -229,7 +231,9 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 			const inside = rows.filter((h) => parentsEver(h.parentId, h.earlierParents).includes(s.id));
 			if (!hasDays(routine) || !inside.length) return [];
 			const variants = new Set(db.select({ id: variant.id }).from(variant).where(eq(variant.habitId, s.id)).all().map((v) => v.id));
-			return [{ ...s, routine, inside, variants, said: new Set(daysOf(s.id).keys()), judged: new Map() }];
+			const its = daysOf(s.id);
+			const marked = new Set([...its].filter(([, d]) => d.status === 'done' || d.status === 'skipped').map(([date]) => date));
+			return [{ ...s, routine, inside, variants, said: new Set(its.keys()), marked, judged: new Map() }];
 		});
 	}
 
@@ -280,6 +284,17 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		return { add, out };
 	}
 
+	/**
+	 * A past day of a routine that someone marked, where what is in it isn't enough, is open again: that is how it ended where
+	 * something in it was taken back the same day. One that can be no miss goes with that (see syncRoutine).
+	 */
+	function reopen({ id, routine, marked }: RoutineDays, now: string): boolean {
+		const [its, pauses] = [daysOf(id), pausesOf(accountId)];
+		const open = [...marked].filter((date) => date < now && its.get(date)?.status === 'missed' && (its.get(date)!.extra || noMiss(routine, date, pauses)));
+		for (const dates of chunks(open, IDS)) db.update(occurrence).set({ status: 'due' }).where(and(eq(occurrence.habitId, id), inArray(occurrence.date, dates))).run();
+		return open.length > 0;
+	}
+
 	/** Has the routines in `scopes` have the days they should, and settles the past. */
 	function settleWith(scopes: Range[], now: string) {
 		const routines = routinesOf(scopes);
@@ -301,6 +316,7 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 			if (round && right) return;
 			const open = routines.map((r) => [r, [...daysOf(r.id).keys()]] as const);
 			settleAll(accountId, now);
+			if (routines.filter((r) => reopen(r, now)).length) syncTree(accountId, now);
 			for (const [r, dates] of open) {
 				const its = daysOf(r.id);
 				for (const date of dates) {
