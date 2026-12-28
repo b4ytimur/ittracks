@@ -391,11 +391,13 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 	db.update(occurrence).set({ status: 'missed', extra: false }).where(open.length ? and(stale, notInArray(occurrence.id, open)) : stale).run();
 	if (pd) markExtras(h, schedule, today, pauses, pd);
 	const yesterday = addDays(today, -1);
-	if (h.unlogged === 'missed') fillMisses(h, schedule, yesterday, pauses, pd);
+	const first = h.unlogged === 'missed' ? fillMisses(h, schedule, yesterday, pauses, pd) : null;
 	if (!h.settledThrough || h.settledThrough < yesterday) {
 		db.update(habit).set({ settledThrough: yesterday }).where(eq(habit.id, habitId)).run();
-		// Its days from here on are settled now: the habits that follow it count theirs again from here.
-		recountFollowers(habitId, h.settledThrough ? addDays(h.settledThrough, 1) : null, today);
+		// Its days from here on are settled now: the habits that follow it count theirs again from here. The misses of a
+		// week or month that ended lie further back.
+		const next = h.settledThrough && addDays(h.settledThrough, 1);
+		recountFollowers(habitId, next && first && first < next ? first : next, today);
 	}
 }
 
@@ -462,11 +464,11 @@ function recountFollowers(parentId: string, from: string | null, today: string) 
 
 /**
  * Write a miss for every due day nobody logged since the habit was last settled. A day left open for its note alone
- * (settlePast) can hold one like any other: a note changes nothing about what counts.
+ * (settlePast) can hold one like any other: a note changes nothing about what counts. Returns the first day it wrote one for.
  */
-function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, pauses: Pause[], pd?: ParentDue) {
+function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, pauses: Pause[], pd?: ParentDue): string | null {
 	const from = h.settledThrough ? addDays(h.settledThrough, 1) : h.startDate;
-	if (from > yesterday) return;
+	if (from > yesterday) return null;
 	const rows = db
 		.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, variantId: occurrence.variantId, extra: occurrence.extra })
 		.from(occurrence)
@@ -474,7 +476,7 @@ function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, paus
 		.all();
 	const noted = new Map(rows.filter((r) => r.status === 'due' && r.date <= yesterday).map((r) => [r.date, r.id]));
 	const misses = missedDaysOver(schedule as Schedule, h.earlierSchedules, rows.filter((r) => !noted.has(r.date)), h.startDate, from, yesterday, (d) => !!pauseOn(pauses, h.id, d), pd);
-	if (!misses.length) return;
+	if (!misses.length) return null;
 	const variants = new Set(db.select({ id: variant.id }).from(variant).where(eq(variant.habitId, h.id)).all().map((v) => v.id));
 	// Auto-filled Slots get their Tasks, so a missed day can be opened and logged like any other.
 	const pickers = new Map<string, ReturnType<typeof pickerFor>>();
@@ -503,6 +505,7 @@ function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, paus
 		for (const ids of chunks(held, IDS)) tx.update(occurrence).set({ status: 'missed', extra: false }).where(inArray(occurrence.id, ids)).run();
 		for (const rows of chunks(added, ROWS)) tx.insert(occurrence).values(rows).run();
 	});
+	return misses.map((m) => m.date).sort()[0];
 }
 
 /**

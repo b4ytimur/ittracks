@@ -104,7 +104,10 @@ export function stamp(p: { db: SyncDb; tables: Tables; rows: Rows; clock: ClockS
 	let clock = p.clock;
 	/** The clock after each change a person made. */
 	const past = [{ n: -1, clock }];
-	/** When a change counts as made: now, or right after what it wrote over and all that is known here of the rows it was carried over from. */
+	/**
+	 * When a change counts as made: now, or right after what it wrote over and all that is known here of the rows it was
+	 * carried over from. A row someone deleted later than that stays deleted.
+	 */
 	const reading = ({ n, row, at, basis, lost, op, cells }: Draft): ClockState => {
 		if (!basis) {
 			clock = send(clock, at);
@@ -112,7 +115,7 @@ export function stamp(p: { db: SyncDb; tables: Tables; rows: Rows; clock: ClockS
 			return clock;
 		}
 		const from = basis.map((b) => rows.get(tables.get(b.table)!, b.key));
-		const over = op === 'upd' ? Object.keys(cells!).map((c) => rows.clockOf(row, c)) : [...row.clocks.values()];
+		const over = op === 'upd' ? Object.keys(cells!).map((c) => rows.clockOf(row, c)) : [...row.clocks].flatMap(([c, h]) => (c === DEL ? [] : [h]));
 		// What a person did here just before may be gone from the changes. It counts all the same.
 		const said: Pick<Step, 'n' | 'at'>[] = [...from.flatMap((r) => byRow.get(r.ref)?.log ?? []).filter((l) => l.n < n && !l.basis && !l.worked), ...(lost ? [lost] : [])];
 		const last = said.map((l) => send(past.findLast((x) => x.n < l.n)!.clock, l.at)).reduce(latest, NEVER);
@@ -132,7 +135,9 @@ export function stamp(p: { db: SyncDb; tables: Tables; rows: Rows; clock: ClockS
 			return { hlc, ...change };
 		});
 	for (const then of after) then();
-	for (const r of came) rows.arrived(r);
+	for (const { basis, op, row } of drafts) if (basis && op === 'back') rows.news(row);
+	rows.settleAll();
+	for (const r of came) if (r.live) rows.arrived(r);
 	db.run('DELETE FROM sync_log WHERE n <= ?', [log.at(-1)!.n]);
 	return { changes, clock };
 }
@@ -284,7 +289,8 @@ function draftRow(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () =
 	const made = isNew ? states.slice(0, end).lastIndexOf(null) : -1;
 	/** What the others have, to compare with, and the first step after it. */
 	let from = states[0];
-	const known = r.clocks.has(INS);
+	// One that is only ever added is never put back: it is new, also where it comes with the clock it had (an older database).
+	const known = r.clocks.has(INS) && r.t.spec.existence !== 'grow-only';
 	if (isNew && !known) {
 		from = states[made + 1]!;
 		drafts.push({ ...draftOf(r, h.steps[made], 'ins'), cells: from });
@@ -310,8 +316,9 @@ function draftRow(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () =
  */
 function draftDerived(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () => void } {
 	const { t } = r;
-	// What the app made of a day stands. One that was put in again is judged anew, from all that was said about it.
-	const judged = !t.doc && !h.states.slice(1).includes(null) && (h.states[0] !== null || (!r.clocks.size && !r.shadow.size));
+	// What the app made of a day stands, also where it took a miss out and counted it again. One that was put in again
+	// otherwise is judged anew, from all that was said about it.
+	const judged = !t.doc && (!h.states.slice(1).includes(null) || h.steps.every((s) => s.worked)) && (h.states[0] !== null || (!r.clocks.size && !r.shadow.size));
 	const states = registersOf(rows, r, h);
 	const cells = cellsOf(t, ...states, rows.kept(r));
 	const emptied = (s: Cells): Cells => ({ ...s, ...Object.fromEntries(cells.filter((c) => isFact(t, c)).map((c) => [c, null])) });
@@ -327,7 +334,15 @@ function draftDerived(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: 
 	// Nobody did anything to it, here or elsewhere.
 	if (!r.clocks.size && !said(t, was) && !said(t, now)) {
 		const none = { ...there, ...emptied({}) };
-		return { drafts: [], then: () => (r.live ? rows.hold(r, none, there, true) : rows.keep(r, now, ident, there)) };
+		// One that was done on the way there, and isn't: where that leaves it hangs on the way, and the others only know the end.
+		const passed = r.live && h.states.slice(1, -1).some((s) => s && said(t, s));
+		return {
+			drafts: [],
+			then: () => {
+				if (passed) rows.again(r);
+				r.live ? rows.hold(r, none, there, true) : rows.keep(r, now, ident, there);
+			}
+		};
 	}
 	const stepOf = new Map<string, Step>();
 	for (const c of cells) if (!same(was[c], now[c]) || carried(h.steps, seq, c)) stepOf.set(c, h.steps[lastChange(seq, c, 0)]);

@@ -16,6 +16,7 @@ import { addDays } from '#lib/engine/dates.ts';
 import { appActor, type Actor } from './core/actor';
 import { runAction } from './core/actions';
 import { buildDay, occurrenceFor } from './core/day';
+import { load } from '../../routes/(app)/log/[id]/+page.server';
 
 let me: string;
 let app: Actor;
@@ -75,6 +76,24 @@ describe.each([
 		overnight();
 		expect(day(routine)).toMatchObject({ notes: 'Overslept', rollup: { done: 1, total: 2 } });
 	});
+});
+
+it('opens on yesterday with the habits in it, also where nothing was logged and that is no miss', async () => {
+	const yesterday = addDays(today, -1);
+	const since = { startDate: yesterday };
+	const routine = habitOf('Evening', { ...DAILY, start: yesterday }, { ...since, unlogged: 'ignore' });
+	const kids = ['Dishes', 'Read'].map((name) => habitOf(name, { ...DAILY, start: yesterday }, { ...since, parentId: routine }));
+	loadToday(me, today);
+	const { id } = occurrenceFor(app, buildDay(app, routine, yesterday), { extra: true });
+	const steps = async () => {
+		const page = (await load({ locals: { account: { id: me } }, params: { id }, cookies: { get: () => undefined }, url: new URL(`http://x/log/${id}`) } as never)) as { routine?: { status: string; steps: { status: string }[] } };
+		return page.routine && [page.routine.status, ...page.routine.steps.map((s) => s.status)];
+	};
+	expect(await steps()).toEqual(['due', 'missed', 'missed']);
+	runAction(app, 'log_done', { habit: kids[0], date: yesterday });
+	expect(await steps()).toEqual(['due', 'done', 'missed']);
+	runAction(app, 'log_done', { habit: kids[1], date: yesterday });
+	expect(await steps()).toEqual(['done', 'done', 'done']);
 });
 
 it('a routine logged on a day off keeps it where all that was due in it was done, and has no such day where not', () => {

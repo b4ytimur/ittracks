@@ -198,8 +198,12 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 	const past = o.occ.date < today;
 	const back = safeBack(url.searchParams.get('back')) ?? (past ? `/?day=${o.occ.date}` : '/');
 	// A routine's day: the habits inside it are its places. Its own day follows them first (a step just finished on its
-	// own log), so its header says where it stands now.
-	if (isRoutine(o.habit.id, o.occ.date)) syncTree(accountId, today);
+	// own log), so its header says where it stands now. A past day that is no miss goes with that as long as not enough
+	// was done in it (see syncRoutine): it is open here all the same.
+	if (isRoutine(o.habit.id, o.occ.date)) {
+		syncTree(accountId, today);
+		if (!ownedOccurrence(accountId, params.id)) emptyDayAgain(appActor(accountId, cookies.get('tz')), params.id);
+	}
 	const routine = routineSteps(accountId, params.id, unseenHabits(locals));
 	// Its own note, the routine's day as a whole.
 	if (routine) return { routine, today, back, canLog: !past || windowFor(accountId, o.occ.date, today) === 'ok', note: o.occ.notes ?? '' };

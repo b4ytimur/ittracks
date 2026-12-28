@@ -11,7 +11,7 @@ import {
 } from '#lib/forms.ts';
 import { changeLimit } from '#lib/engine/limit.ts';
 import { makesLoop } from '#lib/engine/stack.ts';
-import { keepEarlier, sameSchedule, scheduleOn, scheduleStartBy, startMovedBack, type EarlierSchedule } from '#lib/engine/unlogged.ts';
+import { keepEarlier, recountFromOver, sameSchedule, scheduleOn, scheduleStartBy, startMovedBack, type EarlierSchedule } from '#lib/engine/unlogged.ts';
 import { isFollow, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { fitFollow, plansWithout, standaloneSchedule } from '#lib/engine/follow.ts';
 import { keepParent, makesCycle, parentOn, parentsEver, type EarlierParent } from '#lib/engine/tree.ts';
@@ -361,7 +361,7 @@ function scheduleAfter(
 		return list !== before.earlierSchedules ? { earlierSchedules: list } : {};
 	}
 	if (applies === 'past' || before.startDate >= today) return { earlierSchedules: null, settledThrough: null };
-	const old = before.earlierSchedules?.length ? (before.schedule as Schedule) : scheduleStartBy(before.schedule as Schedule, after.startDate);
+	const old = before.earlierSchedules?.length || after.startDate >= before.startDate ? (before.schedule as Schedule) : scheduleStartBy(before.schedule as Schedule, after.startDate);
 	return { earlierSchedules: keepEarlier(earliest(before.earlierSchedules), old, after.startDate, today) };
 }
 
@@ -396,8 +396,8 @@ function turnRoutine(tx: Tx, turn: RoutineTurn, today: string) {
 /**
  * Misses written for days nobody logged follow the habit's settings. Switching to ignore them
  * takes them away; switching back, or starting earlier, counts them again from the start
- * (on the next settle). Starting later drops misses before the new start. A schedule edit
- * that applies to past days too counts them all again.
+ * (on the next settle). Starting later drops misses before the new start. `recountAll`: a schedule
+ * edit that applies to past days too, or a later start that takes more than its own days, counts them all again.
  */
 export function settledAfter(
 	tx: Tx | typeof db,
@@ -527,7 +527,10 @@ export function saveHabit(
 			const sched = kindChanged
 				? { earlierSchedules: null, settledThrough: null }
 				: scheduleAfter(tx, id, owned, values, opts.scheduleApplies ?? 'today', today);
-			const settled = settledAfter(tx, id, owned, values, sched.settledThrough === null);
+			// Starting later, the week or month it starts in owes less than it did, and the habits that follow it have fewer days.
+			const later = !!values.schedule && values.startDate > owned.startDate;
+			const shorter = later && (followersEver(id).length > 0 || !!recountFromOver(values.schedule as Schedule, sched.earlierSchedules ?? owned.earlierSchedules, values.startDate));
+			const settled = settledAfter(tx, id, owned, values, sched.settledThrough === null || shorter);
 			// Moving into or out of a group or routine applies from today on, like a move on the Habits
 			// list, unless the change is for past days too.
 			const applies = opts.scheduleApplies ?? 'today';

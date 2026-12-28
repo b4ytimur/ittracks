@@ -85,9 +85,13 @@ export function drop(s: Database.Database, table: string, row: Values): void {
 	for (const p of specOf(table).parents ?? []) if (p.by === 'app') s.prepare(`DELETE FROM "${table}" WHERE "${p.col}" = ?`).run(row.id);
 }
 
-/** Puts a row back as it was, if what it belongs to is there. A link to a row that isn't is left empty. */
+/**
+ * Puts a row back as it was, if what it belongs to is there. A link to a row that isn't is left empty, and a line of
+ * the log gets a number of its own: another may have the one it had.
+ */
 export function putBack(s: Database.Database, table: string, row: Values): boolean {
 	const now = { ...row };
+	if (specOf(table).existence === 'grow-only') for (const c of Object.keys(specOf(table).local ?? {})) delete now[c];
 	for (const p of specOf(table).parents ?? []) {
 		if (now[p.col] === null || find(s, p.table, { id: now[p.col], account_id: ACCOUNT })) continue;
 		if (p.onDelete === 'cascade') return false;
