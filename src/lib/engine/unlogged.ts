@@ -156,8 +156,8 @@ export function placedByPeriod(s: Schedule, date: ISODate): boolean {
 }
 
 /**
- * After a past day changes, the misses of a schedule that carries over can change too: a
- * weekly target met late, a waiting rotation done on another day. The date to count them
+ * After a past day changes, the misses of a schedule that goes by what was done can change too:
+ * a weekly target met late, a rotation that goes on from another day. The date to count them
  * again from, or null when each day's miss stands on its own.
  */
 export function recountFrom(s: Schedule, date: ISODate): ISODate | null {
@@ -168,7 +168,7 @@ export function recountFrom(s: Schedule, date: ISODate): ISODate | null {
 		return from && p && from < p.from ? p.from : from;
 	}
 	if (s.kind === 'frequency') return periodOf(date, s.period).from;
-	if (s.kind === 'rotation' && s.step === 'variant' && s.onMiss === 'wait') return date;
+	if (s.kind === 'rotation' && s.step === 'variant') return date;
 	return null;
 }
 
@@ -254,7 +254,7 @@ export function scheduleSpans(
 
 /**
  * recountFrom where the schedule changed: a day also counts for a plan that came in after it, as part of the week or month
- * that plan was in force at the end of, or as what a waiting rotation goes on from.
+ * that plan was in force at the end of, or as what a rotation goes on from.
  */
 export function recountFromOver(current: Schedule, earlier: EarlierSchedule[] | null | undefined, date: ISODate): ISODate | null {
 	const froms = scheduleSpans(current, earlier, date, '9999-12-31').flatMap(({ schedule, from, to }) => {

@@ -585,17 +585,18 @@ function inTree(habitId: string): boolean {
 }
 
 /**
- * A past day changed: count the misses of a schedule that carries over again from where they
+ * A past day changed, or several: count the misses of a schedule that carries over again from where they
  * could have changed (see recountFromOver), and settle. Misses with nothing logged in them are the
  * counted ones; anything else stays.
  */
-export const recount = worksOut(function recount(accountId: string, habitId: string, schedule: ScheduleForm, date: string, today: string) {
+export const recount = worksOut(function recount(accountId: string, habitId: string, schedule: ScheduleForm, changed: string | string[], today: string) {
 	if (isGroup(schedule)) return settleTree(accountId, today, false);
 	const h = settlingOf(habitId);
 	if (!h) return;
-	const from = recountFromOver(schedule as Schedule, h.earlierSchedules, date);
+	const days = [changed].flat();
+	const from = days.flatMap((d) => recountFromOver(schedule as Schedule, h.earlierSchedules, d) ?? []).sort()[0];
 	if (from && h.unlogged === 'missed') dropMisses(and(eq(occurrence.habitId, habitId), gte(occurrence.date, from), lt(occurrence.date, today)));
-	const back = addDays(from ?? date, -1);
+	const back = addDays([...(from ? [from] : []), ...days].sort()[0], -1);
 	if (h.settledThrough && h.settledThrough > back) {
 		db.update(habit).set({ settledThrough: back }).where(eq(habit.id, habitId)).run();
 		h.settledThrough = back;
@@ -748,13 +749,13 @@ export const syncTree = worksOut(function syncTree(accountId: string, today: str
 	if (!flipped.length || rejudging >= 3) return;
 	rejudging++;
 	try {
-		const first = new Map<string, string>();
-		for (const f of flipped) if (!first.has(f.habitId) || f.date < first.get(f.habitId)!) first.set(f.habitId, f.date);
+		const changed = Map.groupBy(flipped, (f) => f.habitId);
 		const gone = new Set(flipped.filter((f) => f.gone).map((f) => f.habitId));
-		for (const [habitId, date] of first) {
+		for (const [habitId, its] of changed) {
+			const days = its.map((f) => f.date);
 			const r = db.select({ schedule: habit.schedule, earlierSchedules: habit.earlierSchedules }).from(habit).where(eq(habit.id, habitId)).get();
-			if (r?.schedule && (gone.has(habitId) || recountFromOver(r.schedule as Schedule, r.earlierSchedules, date)))
-				recount(accountId, habitId, r.schedule as ScheduleForm, date, today);
+			if (r?.schedule && (gone.has(habitId) || days.some((d) => recountFromOver(r.schedule as Schedule, r.earlierSchedules, d))))
+				recount(accountId, habitId, r.schedule as ScheduleForm, days, today);
 		}
 	} finally {
 		rejudging--;
@@ -878,7 +879,8 @@ const parentRow = (habitId: string) => {
 export function createOccurrence(
 	accountId: string,
 	habitId: string,
-	variantId: string,
+	/** null: it had one that isn't there any more. */
+	variantId: string | null,
 	date: string,
 	/** Logged on a day nothing was due. */
 	extra = false
@@ -889,7 +891,7 @@ export function createOccurrence(
 		variantId,
 		date,
 		status: 'due' as const,
-		picks: pickForVariant(accountId, variantId, { habitId, date }),
+		picks: variantId ? pickForVariant(accountId, variantId, { habitId, date }) : null,
 		notes: null,
 		finishedAt: null,
 		level: null,
