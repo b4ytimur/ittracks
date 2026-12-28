@@ -107,7 +107,11 @@ describe('History on a phone', () => {
 		const b = draw(History, run(historyLoad, '/history'));
 		const hrefs = [...b.matchAll(/<a class="day-cell[^"]*" href="([^"]*)"/g)].map((m) => m[1]);
 		expect(hrefs.length).toBeGreaterThan(0);
-		for (const h of hrefs) expect(h).toMatch(/^#d-\d{4}-\d\d-\d\d$/);
+		// The days of this week still to come are on Look ahead.
+		for (const h of hrefs) {
+			const day = h.slice(-10);
+			expect(h).toBe(day > today ? `/ahead?day=${day}` : `#d-${day}`);
+		}
 	});
 	it('opens the lines the phone left open, each earlier day a line with its count', () => {
 		const data = run(historyLoad, '/history') as { views: { history: Record<string, unknown> } };
