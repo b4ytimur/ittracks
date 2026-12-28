@@ -391,7 +391,7 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 	db.update(occurrence).set({ status: 'missed', extra: false }).where(open.length ? and(stale, notInArray(occurrence.id, open)) : stale).run();
 	if (pd) markExtras(h, schedule, today, pauses, pd);
 	const yesterday = addDays(today, -1);
-	const first = h.unlogged === 'missed' ? fillMisses(h, schedule, yesterday, pauses, pd) : null;
+	const first = h.unlogged === 'missed' ? fillMisses(h, schedule, yesterday, pauses, asks, pd) : null;
 	if (!h.settledThrough || h.settledThrough < yesterday) {
 		db.update(habit).set({ settledThrough: yesterday }).where(eq(habit.id, habitId)).run();
 		// Its days from here on are settled now: the habits that follow it count theirs again from here. The misses of a
@@ -464,9 +464,10 @@ function recountFollowers(parentId: string, from: string | null, today: string) 
 
 /**
  * Write a miss for every due day nobody logged since the habit was last settled. A day left open for its note alone
- * (settlePast) can hold one like any other: a note changes nothing about what counts. Returns the first day it wrote one for.
+ * (settlePast) can hold one like any other: a note changes nothing about what counts. `asks`: days left open to be judged
+ * by what is in them, which can't. Returns the first day it wrote one for.
  */
-function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, pauses: Pause[], pd?: ParentDue): string | null {
+function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, pauses: Pause[], asks: string[], pd?: ParentDue): string | null {
 	const from = h.settledThrough ? addDays(h.settledThrough, 1) : h.startDate;
 	if (from > yesterday) return null;
 	const rows = db
@@ -474,7 +475,7 @@ function fillMisses(h: Settling, schedule: ScheduleForm, yesterday: string, paus
 		.from(occurrence)
 		.where(eq(occurrence.habitId, h.id))
 		.all();
-	const noted = new Map(rows.filter((r) => r.status === 'due' && r.date <= yesterday).map((r) => [r.date, r.id]));
+	const noted = new Map(rows.filter((r) => r.status === 'due' && r.date <= yesterday && !asks.includes(r.id)).map((r) => [r.date, r.id]));
 	const misses = missedDaysOver(schedule as Schedule, h.earlierSchedules, rows.filter((r) => !noted.has(r.date)), h.startDate, from, yesterday, (d) => !!pauseOn(pauses, h.id, d), pd);
 	if (!misses.length) return null;
 	const variants = new Set(db.select({ id: variant.id }).from(variant).where(eq(variant.habitId, h.id)).all().map((v) => v.id));

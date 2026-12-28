@@ -22,17 +22,26 @@ export interface Between {
 	forget(i: number): void;
 	/** A device that comes now, and sees every file. */
 	join(): number;
+	/** A device goes on from an older copy of its database. */
+	putBack(i: number): void;
 }
 
-/** Throws where a device writes a file again as another: a file never changes, and a device numbers each segment of its own once. */
+/** Holds that a device writes no file again as another: a file never changes, and a device numbers each segment of its own once. */
 export function writtenOnce() {
-	const wrote = new Map<number, Map<string, Uint8Array>>();
-	return (i: number, name: string, bytes: Uint8Array) => {
-		const own = wrote.get(i) ?? new Map<string, Uint8Array>();
-		const number = (n: string) => (parseName(n)!.kind === 'seg' ? n.split('-')[0] : n);
-		const same = [...own].find(([n]) => number(n) === number(name));
-		if (same && (same[0] !== name || Buffer.compare(same[1], bytes))) throw new Error(`${name} was written after ${same[0]}`);
-		wrote.set(i, own.set(name, bytes));
+	const by = new Map<number, Map<string, Uint8Array>>();
+	return {
+		/** Throws where one does. */
+		wrote(i: number, name: string, bytes: Uint8Array) {
+			const own = by.get(i) ?? new Map<string, Uint8Array>();
+			const number = (n: string) => (parseName(n)!.kind === 'seg' ? n.split('-')[0] : n);
+			const same = [...own].find(([n]) => number(n) === number(name));
+			if (same && (same[0] !== name || Buffer.compare(same[1], bytes))) throw new Error(`${name} was written after ${same[0]}`);
+			by.set(i, own.set(name, bytes));
+		},
+		/** The device knows nothing any more of the files that aren't in `known`. */
+		forgot(i: number, known: ReadonlySet<string>) {
+			for (const name of by.get(i)?.keys() ?? []) if (!known.has(name)) by.get(i)!.delete(name);
+		}
 	};
 }
 
@@ -40,7 +49,7 @@ export function folderSim(devices: number): Between {
 	const views = Array.from({ length: devices }, () => new Map<string, Copy>());
 	/** Written, and not yet at every device. */
 	const under: { to: number; name: string; bytes: Uint8Array }[] = [];
-	const wrote = writtenOnce();
+	const { wrote } = writtenOnce();
 	const arrive = (at: number, how: Copy['state'] = 'here') => {
 		const [d] = under.splice(at, 1);
 		views[d.to].set(d.name, { bytes: d.bytes, state: how });
@@ -86,6 +95,8 @@ export function folderSim(devices: number): Between {
 		join() {
 			views.push(new Map(views.flatMap((v) => [...v])));
 			return views.length - 1;
-		}
+		},
+		// Its folder is as it was: all it wrote is there to be seen.
+		putBack: () => {}
 	};
 }

@@ -12,7 +12,10 @@ import { GROUP } from './world';
 const FATES = ['lost', 'unanswered', 'twice', 'late'] as const;
 
 export function serverSim(devices: number): Between {
-	const files = memoryStore();
+	const kept = memoryStore();
+	/** Every file that ever got here. */
+	const came = new Set<string>();
+	const files = { ...kept, put: (name: string, bytes: Uint8Array) => (came.add(name), kept.put(name, bytes)) };
 	const { check } = createSyncLog({ store: files, codec: plainCodec, group: GROUP });
 	/** What becomes of the next things asked. After these the network is fine. */
 	const fates: (typeof FATES)[number][] = [];
@@ -32,7 +35,7 @@ export function serverSim(devices: number): Between {
 	};
 	/** By device: whether it is the server. */
 	const own = Array.from({ length: devices }, (_, i) => i === 0);
-	const wrote = writtenOnce();
+	const { wrote, forgot } = writtenOnce();
 	const arrive = (n: number) => late.splice(n % late.length, 1)[0]();
 	return {
 		store(i) {
@@ -51,6 +54,8 @@ export function serverSim(devices: number): Between {
 		},
 		copy: (i) => own.push(own[i]) - 1,
 		forget: () => void own.pop(),
-		join: () => own.push(false) - 1
+		join: () => own.push(false) - 1,
+		// What it sent and never got here can't be known from anywhere, and does no harm.
+		putBack: (i) => forgot(i, came)
 	};
 }

@@ -398,6 +398,11 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		ends: { '2026-12-15 floss': { status: 'missed' }, '2026-12-15 morning': null }
 	},
 	{
+		name: 'a routine is done on a day off, which by what another device logged before it was due',
+		ops: [{ r: 1, k: 'schedule', h: 'morning', to: 'every third day, from the last one done' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'done', h: 'morning', ago: 3, level: 'minimum' }, { r: 1, k: 'done', h: 'morning', ago: 0, level: 'minimum' }, { r: 1, k: 'pass', hours: 24 }],
+		ends: { '2026-12-12 morning': { status: 'done' }, '2026-12-15 morning': { status: 'done' } }
+	},
+	{
 		name: 'Levels are turned off, and the level a day was settled at goes with them',
 		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }, { r: 0, k: 'levels', on: false }],
 		ends: { '2026-12-14 water': { status: 'done', level: null } }
