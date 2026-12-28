@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keepEarlier, missedDays, missedDaysOver, recountFrom, scheduleOn, scheduleStartBy, type DayRow } from './unlogged';
+import { keepEarlier, missedDays, missedDaysOver, recountFrom, recountFromOver, scheduleOn, scheduleStartBy, type DayRow } from './unlogged';
 import { dueOn, nextInRotation, type Rotation, type Schedule } from './schedule';
 import { chainCells } from './chain';
 import { streak } from './streak';
@@ -251,6 +251,40 @@ describe('a schedule edit that applies from today on', () => {
 		const misses = missedDaysOver(everyDay, earlier, [], '2026-11-02', '2026-11-09', '2026-11-22');
 		expect(dates(misses).filter((d) => d < '2026-11-21')).toEqual(['2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20']);
 		expect(dates(misses).filter((d) => d >= '2026-11-21')).toEqual(['2026-11-21', '2026-11-22']);
+	});
+
+	it('counts the misses of a week that turned into "2 times a week" as its sessions, settled day by day or all at once', () => {
+		const daily: Schedule = { kind: 'weekly', days: Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, 'a'])) };
+		const twice: Schedule = { kind: 'frequency', times: 2, period: 'week', variantId: 'a' };
+		const waits: Schedule = { kind: 'rotation', step: 'variant', order: [{ variantId: 'a', restDays: 1 }, { variantId: 'b', restDays: 0 }], onMiss: 'wait', weekdays: [], start: '2026-11-16' };
+		const week = [0, 1, 2, 3, 4, 5, 6].map((d) => addDays('2026-11-16', d));
+		// Missed on Monday and Tuesday, done on Wednesday, twice a week from Thursday: nothing is owed on Sunday.
+		const from = keepEarlier(null, daily, week[0], week[3]);
+		expect(dates(missedDaysOver(twice, from, [row(week[2])], week[0], week[0], week[6]))).toEqual([week[0], week[1]]);
+
+		const plans = [daily, weekdays, twice, waits];
+		for (const before of plans)
+			for (const after of plans)
+				for (const change of [1, 3, 6])
+					for (let done = 0; done < 128; done++) {
+						const rows = week.filter((_, d) => done & (1 << d)).map((d) => row(d));
+						const earlier = keepEarlier(null, before, week[0], week[change]);
+						const over = (rows: DayRow[], from: string, to: string) => missedDaysOver(after, earlier, rows, week[0], from, to);
+						const each: { date: string }[] = [];
+						for (const d of week) each.push(...over([...rows, ...each.map((m) => row(m.date, 'missed'))], d, d));
+						expect(dates(over(rows, week[0], week[6])).sort(), JSON.stringify([before, after, change, dates(rows)])).toEqual(dates(each).sort());
+					}
+	});
+
+	it('says from where to count again when the plan changed within the week', () => {
+		const twice: Schedule = { kind: 'frequency', times: 2, period: 'week', variantId: 'a' };
+		const [monday, wednesday, thursday] = ['2026-11-16', '2026-11-18', '2026-11-19'];
+		// The week is counted by the plan it ends with, its first days too.
+		expect(recountFromOver(twice, [{ until: wednesday, schedule: weekdays }], '2026-11-17')).toBe(monday);
+		expect(recountFromOver(weekdays, [{ until: wednesday, schedule: twice }], '2026-11-17')).toBeNull();
+		expect(recountFromOver(weekdays, [{ until: '2026-11-22', schedule: twice }], thursday)).toBe(monday);
+		// The week before ended with the plan it had.
+		expect(recountFromOver(twice, [{ until: wednesday, schedule: weekdays }], '2026-11-13')).toBeNull();
 	});
 
 	it('records a day once: a second edit on the same day keeps the plan yesterday had', () => {

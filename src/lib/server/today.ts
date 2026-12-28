@@ -52,7 +52,7 @@ import { asksEarly, cueClock, dayOrder, timeIn, todayIn, type AsksEarly } from '
 export { timeIn, todayIn } from '#lib/engine/day.ts';
 import { awayAsPauses, awayOnToo, pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { carriesOver, lastTimeFor } from '#lib/engine/backfill.ts';
-import { missedDaysOver, recountFrom, scheduleOn, type EarlierSchedule, type Unlogged } from '#lib/engine/unlogged.ts';
+import { missedDaysOver, recountFrom, recountFromOver, scheduleOn, type EarlierSchedule, type Unlogged } from '#lib/engine/unlogged.ts';
 import { habitStats, type HabitStats } from '#lib/engine/stats.ts';
 import { counts } from '#lib/engine/scoring.ts';
 import { lastValue } from './last-value';
@@ -586,14 +586,14 @@ function inTree(habitId: string): boolean {
 
 /**
  * A past day changed: count the misses of a schedule that carries over again from where they
- * could have changed (see recountFrom), and settle. Misses with nothing logged in them are the
+ * could have changed (see recountFromOver), and settle. Misses with nothing logged in them are the
  * counted ones; anything else stays.
  */
 export const recount = worksOut(function recount(accountId: string, habitId: string, schedule: ScheduleForm, date: string, today: string) {
 	if (isGroup(schedule)) return settleTree(accountId, today, false);
 	const h = settlingOf(habitId);
 	if (!h) return;
-	const from = recountFrom(scheduleOn(schedule as Schedule, h.earlierSchedules, date), date);
+	const from = recountFromOver(schedule as Schedule, h.earlierSchedules, date);
 	if (from && h.unlogged === 'missed') dropMisses(and(eq(occurrence.habitId, habitId), gte(occurrence.date, from), lt(occurrence.date, today)));
 	const back = addDays(from ?? date, -1);
 	if (h.settledThrough && h.settledThrough > back) {
@@ -753,7 +753,7 @@ export const syncTree = worksOut(function syncTree(accountId: string, today: str
 		const gone = new Set(flipped.filter((f) => f.gone).map((f) => f.habitId));
 		for (const [habitId, date] of first) {
 			const r = db.select({ schedule: habit.schedule, earlierSchedules: habit.earlierSchedules }).from(habit).where(eq(habit.id, habitId)).get();
-			if (r?.schedule && (gone.has(habitId) || carriesOver(scheduleOn(r.schedule as Schedule, r.earlierSchedules, date), date)))
+			if (r?.schedule && (gone.has(habitId) || recountFromOver(r.schedule as Schedule, r.earlierSchedules, date)))
 				recount(accountId, habitId, r.schedule as ScheduleForm, date, today);
 		}
 	} finally {

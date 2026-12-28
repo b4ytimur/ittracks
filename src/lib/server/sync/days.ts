@@ -7,7 +7,7 @@ import { dependsOnHistory } from '#lib/engine/backfill.ts';
 import { awayAsPauses, pauseOn } from '#lib/engine/pause.ts';
 import { dueOn, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { parentOn, parentsEver } from '#lib/engine/tree.ts';
-import { recountFrom, sameSchedule } from '#lib/engine/unlogged.ts';
+import { recountFromOver, sameSchedule, scheduleSpans } from '#lib/engine/unlogged.ts';
 import type { Capture, Deriver, News, Scope, SqlValue } from '#lib/sync/types.ts';
 import { chunks, IDS } from '../chunks';
 import { db } from '../db';
@@ -114,13 +114,19 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 			const only = ({ date }: Record<string, unknown>) => (range.from === null || (date as string) >= range.from) && (date as string) <= range.to;
 			out.set(id, { table: DAYS, col: 'habit_id', id, ...range, only });
 		};
-		/** Where a day says when the next one is due, all days after it follow from it. */
-		const from = (id: string, date: string | null, to: string) => {
+		/**
+		 * Where a day says when the next one is due, all days after it follow from it, and those before it in a week or month
+		 * that is counted as one. `was`: the plan until now, which may have counted it so.
+		 */
+		const from = (id: string, date: string | null, to: string, was: Plan | null = null) => {
 			const h = habitOf(id);
 			if (!h) return;
-			const plans = date === null || !h.schedule ? [] : [scheduleAt(h, date), h.schedule as Schedule];
-			const carries = plans.some((s) => dependsOnHistory(s, date!));
-			add(id, date && carries ? (recountFrom(plans[0], date) ?? date) : date, carries ? now : to);
+			const plans = date === null ? [] : [h, was].filter((p) => !!p?.schedule) as Plan[];
+			const carries = plans.some((p) => scheduleSpans(p.schedule as Schedule, p.earlierSchedules, date!, NEVER).some((s) => dependsOnHistory(s.schedule, date!)));
+			add(id, plans.reduce((first, p) => {
+				const at = recountFromOver(p.schedule as Schedule, p.earlierSchedules, date!);
+				return at && at < first! ? at : first;
+			}, date), carries ? now : to);
 		};
 		if (news === 'all') {
 			for (const { id } of db.select({ id: habit.id }).from(habit).where(eq(habit.accountId, accountId)).all()) if (hasDays(habitOf(id))) add(id, null, now);
@@ -137,7 +143,7 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 				// Where it was in a routine and isn't any more, the routine's days come from what is left in it.
 				if (!h || n.cells.includes('$parent')) for (const id of parentsEver(was?.parentId ?? null, was?.earlierParents)) from(id, since, now);
 				if (!h) add(key, now, now);
-				else if (since !== NEVER) from(key, since, now);
+				else if (since !== NEVER) from(key, since, now, was);
 			} else if (n.table === 'slot') {
 				const v = db.select({ id: slot.variantId }).from(slot).where(eq(slot.id, key)).get()?.id ?? (n.was?.variant_id as string | undefined);
 				const its = v && db.select({ id: variant.habitId }).from(variant).where(eq(variant.id, v)).get();
