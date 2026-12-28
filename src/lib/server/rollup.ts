@@ -192,8 +192,8 @@ function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[])
 			const day = rollupDay(inside, rule, { past: row.date < today });
 			if (row.status === 'due' && row.date < today && !row.notes && (!day || day.status === 'missed') && (row.extra || noMiss(r, row.date, pauses))) {
 				tx.delete(occurrence).where(eq(occurrence.id, row.id)).run();
-				// No plan counted on a day off.
-				if (!row.extra) flipped.push({ habitId: r.id, date: row.date, gone: true });
+				// A day off too: by the plan as it is now it may have been due, and is a miss then.
+				flipped.push({ habitId: r.id, date: row.date, gone: true });
 				continue;
 			}
 			if (!day) {

@@ -61,6 +61,7 @@ export function openGroup(size: number, old: boolean[] = [], between: (devices: 
 		/** Puts the copy back in place of the database, as if the disk had gone. */
 		putBack(r: Replica): Replica {
 			r.close();
+			folder.putBack(r.i);
 			return (devices[r.i] = openReplica(r.i, folder.store(r.i), now + skews[r.i], { newDevice, tuning, version: r.version, image: backups[r.i] }));
 		},
 		/** A second device from a copy of the first one's disk. Both go on. */
