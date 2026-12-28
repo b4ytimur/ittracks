@@ -388,6 +388,16 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		ends: { '2026-12-13 floss': { status: 'done' }, '2026-12-13 morning': null }
 	},
 	{
+		name: 'a routine was skipped on a day off, and one habit in it taken back the same day',
+		ops: [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, { r: 0, k: 'schedule', h: 'morning', to: 'other day' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'skip', h: 'morning', ago: 0 }, { r: 0, k: 'undo', h: 'water', ago: 0, clear: false }, { r: 0, k: 'publish' }, { r: 1, k: 'pass', hours: 24 }],
+		ends: { '2026-12-15 floss': { status: 'skipped' }, '2026-12-15 morning': null }
+	},
+	{
+		name: 'the same routine, and one taken back on the other device',
+		ops: [{ r: 0, k: 'schedule', h: 'morning', to: 'other day' }, { r: 1, k: 'pass', hours: 24 }, { r: 0, k: 'skip', h: 'morning', ago: 0 }, { r: 0, k: 'sync' }, { r: 1, k: 'undo', h: 'floss', ago: 0, clear: false }, { r: 1, k: 'publish' }, { r: 0, k: 'pass', hours: 24 }],
+		ends: { '2026-12-15 floss': { status: 'missed' }, '2026-12-15 morning': null }
+	},
+	{
 		name: 'Levels are turned off, and the level a day was settled at goes with them',
 		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }, { r: 0, k: 'levels', on: false }],
 		ends: { '2026-12-14 water': { status: 'done', level: null } }
