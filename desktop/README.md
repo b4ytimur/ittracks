@@ -11,6 +11,8 @@ npx electron-builder --config desktop/electron-builder.release.yml --linux deb -
 node desktop/ci/smoke.mjs --exe /opt/ittracks/ittracks     # the release smoke test, on the installed app
 ```
 
+`package.json` overrides two packages under electron-builder 26, which asks for `tar` 7 while the security fixes are only in `tar` 8: `tar` itself, and `node-gyp`, since version 12 can't unpack with `tar` 8. electron-builder 27 asks for `tar` 8 itself, so both overrides go with it.
+
 ## Who a build is
 
 Every name, folder, id and port range follows from one channel (`identity.js`), written into the packaged `package.json` as `ittracksChannel`. A build without one is `dev`, so a development build never opens, migrates or hands off to the installed app's data.
