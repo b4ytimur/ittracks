@@ -62,6 +62,20 @@ describe('join', () => {
 		expect(saved({ ...all, [list]: [['b', 'gone', 'given']] })).toEqual(['b', 'given', 'a', 'c']);
 		expect(saved(all)).toEqual(['given', 'a', 'b', 'c']);
 	});
+	it('leaves out what the app had stopped reading, once what it points at is there again', () => {
+		const pointing: Doc = {
+			...doc,
+			read: (raw) => {
+				const { open, saved, ...views } = doc.read(raw).views as { open: Record<string, string>; saved: { id: string }[] };
+				return { views: { ...views, saved, open: Object.fromEntries(Object.entries(open).filter(([, id]) => saved.some((x) => x.id === id))) } };
+			}
+		};
+		const gone = { views: { open: { habits: 'a' }, saved: [{ id: 'b' }] } };
+		const back = cut(pointing, { views: { open: {}, saved: [{ id: 'a' }, { id: 'b' }] } });
+		expect(cut(pointing, join(pointing, gone, back))).toEqual(back);
+		const open = cut(pointing, { views: { open: { habits: 'b' }, saved: [{ id: 'a' }, { id: 'b' }] } });
+		expect(cut(pointing, join(pointing, gone, open))).toEqual(open);
+	});
 	it('does not write out what is still only assumed', () => {
 		expect(join(doc, { views: {} }, { '["views","start"]': ['week'] })).toEqual({ views: { start: 'week' } });
 	});

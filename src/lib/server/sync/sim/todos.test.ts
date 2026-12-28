@@ -65,8 +65,9 @@ function openTodos(size: number, server = false) {
 	const said: Said = { done: new Map(), any: new Map(), added: new Set(), dropped: new Set(), before: new Map() };
 	const undos = new Map<AppCopy, Change>();
 	const backups = new Map<AppCopy, ExportFile>();
-	/** On each device: since when it has sent nothing, and whether each was done then. Back as it was, there is nothing to say. */
-	const unsent = new Map<AppCopy, { from: number; sent: number; done: Map<string, string | null> }>();
+	/** On each device: what it hasn't looked at yet for sending, since when, and whether each was done then. Back as it was, there is nothing to say. */
+	const unsent = new Map<AppCopy, { from: number; first: number | null; done: Map<string, string | null> }>();
+	const first = (a: AppCopy) => a.sqlite.prepare('SELECT min(n) FROM sync_log').pluck().get() as number | null;
 	let ids = 0;
 	const id = () => `20000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`;
 
@@ -74,9 +75,12 @@ function openTodos(size: number, server = false) {
 		a.as(() => {
 			const of = 'todo' in c ? c.todo.id : c.id;
 			const was = getTodo(ACCOUNT, of);
-			if (unsent.get(a)?.sent !== a.said.length) unsent.set(a, { from: Date.now(), sent: a.said.length, done: new Map() });
-			const { from, done } = unsent.get(a)!;
+			const open = first(a);
+			if (open === null || unsent.get(a)?.first !== open) unsent.set(a, { from: Date.now(), first: open, done: new Map() });
+			const batch = unsent.get(a)!;
+			const { from, done } = batch;
 			expect(changeTodo(ACCOUNT, c, a.today())).not.toHaveProperty('error');
+			batch.first = first(a);
 			const now = getTodo(ACCOUNT, of);
 			undos.set(a, was ? { do: 'put', todo: was, ...(c.do === 'stow' && c.done ? { without: c.done } : {}) } : { do: 'drop', id: of });
 			said.any.set(of, Date.now());
@@ -246,6 +250,18 @@ describe('a daily one', () => {
 		await step({ r: 0, k: 'sync' });
 		expect(next(laptop)).toMatchObject({ id: nextOf(ID), date: TUE });
 		expect(await end()).toMatchObject({ done: [MON], open: [TUE] });
+	});
+
+	it('deleted on the phone stays deleted, also when the laptop had changed the one of the day before', async () => {
+		const { phone, laptop, change, next, tick, pass, step, send, end } = await daily();
+		tick(phone);
+		await pass(1);
+		change(laptop, { do: 'set', id: ID, set: { kept: true } });
+		await pass(23);
+		change(phone, { do: 'drop', id: next(phone).id });
+		await send(0);
+		await step({ r: 0, k: 'sync' });
+		expect(await end()).toMatchObject({ done: [MON], open: [] });
 	});
 
 	it('is not done anew by a laptop that was away for days', async () => {

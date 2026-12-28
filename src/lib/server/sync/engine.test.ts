@@ -8,6 +8,7 @@ import { parseName } from '#lib/sync/names.ts';
 import { TUNING, type BlobStore, type Change, type Version } from '#lib/sync/types.ts';
 import { deviceId, GROUP, HABITS, NEW, openReplica, START, type Replica } from './sim/replica';
 import { registers } from './sim/look';
+import { ACCOUNT } from './sim/world';
 
 const open: Replica[] = [];
 const replica = (...args: Parameters<typeof openReplica>) => (open.push(openReplica(...args)), open.at(-1)!);
@@ -210,6 +211,21 @@ describe('a database file', () => {
 		expect([nameOf(again), nameOf(again, HABITS[1])]).toEqual(['after the backup', 'on the old copy']);
 		const [first, second, third] = (await files(store)).sort((a, b) => a.seq - b.seq || (a.device === deviceId(0) ? -1 : 1)).map((f) => [f.device === deviceId(0), f.seq]);
 		expect([first, second, third]).toEqual([[true, 1], [false, 1], [true, 2]]);
+	});
+	it('from before a line of the log, which is then written again as it was: the others take it', async () => {
+		const store = memoryStore();
+		const [r, away] = [replica(0, store), replica(1, store)];
+		const before = r.image();
+		r.sqlite.prepare("INSERT INTO event (uid, account_id, at, type, v, source, data) VALUES ('e', ?, 1, 'habit.done', 1, 'app', '{}')").run(ACCOUNT);
+		await r.engine.publish();
+		const line = r.sqlite.prepare("SELECT * FROM event WHERE uid = 'e'").get() as Record<string, unknown>;
+
+		const again = replica(0, store, START + 1000, { image: before });
+		again.sqlite.prepare(`INSERT INTO event (${Object.keys(line).join(', ')}) VALUES (${Object.keys(line).map(() => '?').join(', ')})`).run(...Object.values(line));
+		expect(await again.engine.publish()).toBe(1);
+		expect(await away.engine.pull()).toMatchObject({ applied: 2, held: [] });
+		expect(await again.engine.pull()).toMatchObject({ applied: 1, held: [] });
+		expect(registers(away)).toEqual(registers(again));
 	});
 	it('copied to a second computer: both go on, and each has what the other did', async () => {
 		const store = memoryStore();

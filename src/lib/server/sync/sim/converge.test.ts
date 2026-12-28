@@ -123,6 +123,7 @@ async function play(size: number, ops: Op[], old: boolean[] = [], between: (devi
 describe('convergence', () => {
 	const about = fc.tuple(fc.integer({ min: 2, max: 3 }), fc.uniqueArray(fc.constantFrom(...ANY), { maxLength: 3 }), fc.uniqueArray(fc.nat({ max: PLACES.length - 1 }), { maxLength: 3 }));
 	const SIZE = { maxLength: 80, size: 'max' } as const;
+	const tidy = fc.oneof(fc.constant({ k: 'tidy' as const, r: 0 }), fc.nat({ max: 12 }).map((at) => ({ k: 'crash' as const, during: 'tidy' as const, at, r: 0 })), fc.constant({ k: 'tick' as const, ms: 1_000, r: 0 }));
 	it(
 		`holds for ${RUNS} random histories`,
 		async () => {
@@ -137,10 +138,23 @@ describe('convergence', () => {
 	it(
 		`holds for ${MIXED} random histories over a server that is often out of reach and removes old files`,
 		async () => {
-			const tidy = fc.oneof(fc.constant({ k: 'tidy' as const, r: 0 }), fc.nat({ max: 12 }).map((at) => ({ k: 'crash' as const, during: 'tidy' as const, at, r: 0 })), fc.constant({ k: 'tick' as const, ms: 1_000, r: 0 }));
 			const history = about.chain(([n, tables, places]) => fc.tuple(fc.constant(n), fc.array(fc.oneof({ weight: 6, arbitrary: anOp(n, withParents(tables), places) }, { weight: 1, arbitrary: tidy }), SIZE)));
 			await fc.assert(
 				fc.asyncProperty(history, ([n, ops]) => play(n, ops, [], serverSim)),
+				{ ...HOW, numRuns: MIXED }
+			);
+		},
+		TIME
+	);
+	// The rare cases of the two above: lines of the log, and settings that point at each other.
+	it(
+		`holds for ${MIXED} random histories with old databases put back, over such a server`,
+		async () => {
+			const views = PLACES.flatMap(({ path }, i) => (['views saved', 'views open'].includes(path.join(' ')) ? [i] : []));
+			const old = fc.record({ k: fc.constantFrom('backUp' as const, 'fromBackup' as const, 'snapshot' as const, 'newcomer' as const), r: fc.nat({ max: 2 }) });
+			const op = fc.oneof({ weight: 6, arbitrary: anOp(2, ['event'], views) }, { weight: 1, arbitrary: tidy }, { weight: 1, arbitrary: old });
+			await fc.assert(
+				fc.asyncProperty(fc.array(op, SIZE), (ops) => play(2, ops, [], serverSim)),
 				{ ...HOW, numRuns: MIXED }
 			);
 		},

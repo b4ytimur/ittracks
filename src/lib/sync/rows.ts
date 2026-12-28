@@ -225,10 +225,7 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 	/** A JSON value with these cells in it. One it can't hold, such as the order of things that aren't here yet, waits in the shadow. */
 	function placeDoc(r: Row, doc: Doc, cells: Cells): Part {
 		const registers = { ...values(r), ...cells };
-		let value = join(doc, r.live ? rawOf(doc, physical(r)!.row) : {}, registers);
-		// Something the app no longer read, because what it points at was gone, and does again now: nobody has it any more.
-		const stale = Object.keys(cut(doc, value)).filter((c) => !(c in registers));
-		if (stale.length) value = join(doc, value, { ...registers, ...Object.fromEntries(stale.map((c) => [c, null])) });
+		const value = join(doc, r.live ? rawOf(doc, physical(r)!.row) : {}, registers);
 		const there = cut(doc, value);
 		for (const c of cellsOf(r.t, registers, there)) {
 			if (same(there[c], registers[c])) dropShadow(r, c);
@@ -429,6 +426,8 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 				.filter((r) => !r.live && own(r, values(r)) && parentsHere(r, values(r))),
 		/** A row has news: settleAll will see to it. */
 		news: (r: Row) => void pending.add(r),
+		/** What follows from a row is to be worked out again, though nothing in it is new. */
+		again: (r: Row) => touch(r, []),
 		/** Settles every row with news. */
 		settleAll() {
 			for (const r of pending) settle(r);

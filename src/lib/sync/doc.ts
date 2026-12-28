@@ -64,6 +64,11 @@ export function cut(d: Doc, raw: Obj): Cells {
  * a cell from a newer version of the app has no place in it, and the caller keeps it.
  */
 export function join(d: Doc, raw: Obj, registers: Cells): Obj {
+	// Something in `raw` the app no longer read, because what it points at was gone, may be read again after the first
+	// time. The second takes it out, unless a register has it.
+	return placed(d, placed(d, raw, registers), registers);
+}
+function placed(d: Doc, raw: Obj, registers: Cells): Obj {
 	const out = structuredClone(raw);
 	const [filled, start, there] = [d.read(raw), all(d, {}), cut(d, raw)];
 	const wanted = (c: string): unknown => {
