@@ -289,6 +289,21 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		name: 'a log one device ended at the Minimum reaches the Target with what the other had logged by then',
 		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 1, k: 'value', h: 'water', ago: 0, n: 2, mode: 'add' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }],
 		ends: { '2026-12-14 water': { status: 'done', level: null } }
+	},
+	{
+		name: 'a routine is done on two days, one on each device, and is due twice a week from the next',
+		ops: [{ r: 0, k: 'pass', hours: 48 }, { r: 1, k: 'done', h: 'meditate', ago: 2, level: null }, { r: 0, k: 'done', h: 'morning', ago: 1, level: null }, { r: 0, k: 'open' }, { r: 1, k: 'schedule', h: 'morning', to: 'twice a week' }],
+		ends: { '2026-12-14 morning': { status: 'done' }, '2026-12-15 morning': { status: 'done' }, 'Today morning': null }
+	},
+	{
+		name: 'Levels are turned off, and the level a day was settled at goes with them',
+		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }, { r: 0, k: 'levels', on: false }],
+		ends: { '2026-12-14 water': { status: 'done', level: null } }
+	},
+	{
+		name: 'and comes back with them, on the other device too',
+		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }, { r: 0, k: 'levels', on: false }, sync, { r: 1, k: 'levels', on: true }],
+		ends: { '2026-12-14 water': { status: 'done', level: 'minimum' } }
 	}
 ];
 
