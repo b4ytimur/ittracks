@@ -45,6 +45,7 @@ A habit [done several times a day](habits.md#several-times-a-day) stands at the 
 - Between two times the button gives way to **✓ 1 of 2**, so a second tap by mistake logs nothing. **⋯** has the others by name, such as **Done: 08:00** for one you forgot, or **Done early: 20:00**.
 - **Open the log** shows the times so far, each under its hour. Those still to come wait behind **Show it here**, and **Save** leaves the day open for them.
 - **Undo** takes back the one time. On a past day, **Done** logs the whole day.
+- Skipped today and did one of its times after all? Logging it opens the day again, for the others.
 
 ### Raise the targets?
 

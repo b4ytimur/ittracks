@@ -34,13 +34,14 @@ export function findOldLevels(): Changed {
 	return out;
 }
 
-const setLevel = worksOut((ids: string[], from: 'minimum' | null, to: 'minimum' | null) => {
+function setLevel(ids: string[], from: 'minimum' | null, to: 'minimum' | null) {
 	for (let i = 0; i < ids.length; i += 900)
 		db.update(occurrence)
 			.set({ level: to })
 			.where(and(inArray(occurrence.id, ids.slice(i, i + 900)), eq(occurrence.status, 'done'), from === null ? isNull(occurrence.level) : eq(occurrence.level, from)))
 			.run();
-});
+}
+const correct = worksOut((ids: string[]) => setLevel(ids, null, 'minimum'));
 
 /**
  * The one pass over the old logs. `keepCopy` keeps a copy of the database first; when it can't, nothing is changed and
@@ -52,7 +53,7 @@ export async function correctOldLevels(keepCopy: () => Promise<unknown>): Promis
 	const ids = Object.values(found).flat();
 	if (ids.length) await keepCopy();
 	db.transaction(() => {
-		setLevel(ids, null, 'minimum');
+		correct(ids);
 		write(found);
 	});
 	return ids.length;

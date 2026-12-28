@@ -128,6 +128,24 @@ describe('a Done on a habit done at 08:00 and 20:00', () => {
 		const r = run('log_done', { habit: h.id, date: addDays(today, -1) });
 		expect(r).toMatchObject({ status: 'done', times: [{ time: '08:00', done: true }, { time: '20:00', done: true }] });
 	});
+	it('a day that was skipped is open again once one of its times is logged', () => {
+		const h = habitAt([null, '20:00']);
+		at('08:10');
+		loadToday(me, today);
+		run('log_skip', { habit: h.id });
+		expect(run('log_done', { habit: h.id, time: '08:00' })).toMatchObject({ status: 'due', times: [{ time: '08:00', done: true }, { time: '20:00', done: false }] });
+		run('log_skip', { habit: h.id });
+		expect(run('log_done', { habit: h.id })).toMatchObject({ status: 'skipped', already: true, note: expect.stringContaining('20:00') });
+	});
+	it('one time of a day that is over is judged at once, and a skip there stays until all are logged', () => {
+		const h = habitAt([null, '20:00']);
+		loadToday(me, today);
+		const [missed, skipped] = [addDays(today, -1), addDays(today, -2)];
+		expect(run('log_done', { habit: h.id, date: missed, time: '08:00' })).toMatchObject({ status: 'done', times: [{ done: true }, { done: false }] });
+		run('log_skip', { habit: h.id, date: skipped });
+		expect(run('log_done', { habit: h.id, date: skipped, time: '08:00' })).toMatchObject({ status: 'skipped' });
+		expect(run('log_done', { habit: h.id, date: skipped, time: '20:00' })).toMatchObject({ status: 'done' });
+	});
 	it('a day that ended with one of two logged is judged as any day short of its steps', () => {
 		const h = habitAt([null, '20:00']);
 		at('08:10');
@@ -156,6 +174,16 @@ describe('numbers', () => {
 			[h.slots[0], 2],
 			[h.slots[1], 1]
 		]);
+	});
+	it('Today says the one logged last, whichever time it was for', () => {
+		const t = amount('Zinc');
+		const h = habitAt([null, '20:00'], {}, [{ taskId: t.taskId, targets: { [t.m]: 2 } }, { taskId: t.taskId, targets: { [t.m]: 1 } }]);
+		at('08:10');
+		loadToday(me, today);
+		doneOcc(app, occOf(h.id), 'targets', null);
+		expect(row(h.id).last).toMatch(/^2/);
+		doneOcc(app, occOf(h.id), 'targets', null, '20:00');
+		expect(row(h.id).last).toMatch(/^1/);
 	});
 	it('without a target they are asked for, and nothing is marked', () => {
 		const t = amount('Blood pressure');
