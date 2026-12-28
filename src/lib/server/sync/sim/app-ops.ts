@@ -38,6 +38,8 @@ export type Act =
 	| { k: 'schedule'; h: HabitName; to: 'daily' | 'other day' | 'twice a week' | 'weekend' }
 	| { k: 'targets'; min: number | null; target: number }
 	| { k: 'levels'; on: boolean }
+	| { k: 'times'; on: boolean }
+	| { k: 'done at'; ago: number; at: '08:00' | '20:00' | 'any' | 'all'; level: Level | null }
 	| { k: 'delete'; h: HabitName }
 	| { k: 'archive'; h: HabitName; on: boolean }
 	| { k: 'trash'; h: HabitName; on: boolean }
@@ -324,6 +326,8 @@ const acts = [
 	{ weight: 2, arbitrary: one('schedule', { h: fc.constantFrom('read' as const, 'run' as const, 'morning' as const, 'floss' as const), to: fc.constantFrom('daily' as const, 'other day' as const, 'twice a week' as const, 'weekend' as const) }) },
 	{ weight: 2, arbitrary: one('targets', { min: fc.constantFrom(null, 1, 2), target: fc.integer({ min: 2, max: 4 }) }) },
 	{ weight: 1, arbitrary: one('levels', { on: fc.boolean() }) },
+	{ weight: 1, arbitrary: one('times', { on: fc.boolean() }) },
+	{ weight: 2, arbitrary: one('done at', { ago: on.ago, at: fc.constantFrom('08:00' as const, '20:00' as const, 'any' as const, 'all' as const), level: fc.constantFrom(null, 'minimum' as const) }) },
 	{ weight: 1, arbitrary: one('delete', { h: fc.constantFrom('read' as const, 'floss' as const, 'morning' as const, 'meditate' as const, 'health' as const) }) },
 	{ weight: 3, arbitrary: one('archive', { h: fc.constantFrom(...HABIT_NAMES), on: fc.boolean() }) },
 	{ weight: 2, arbitrary: one('trash', { h: fc.constantFrom(...HABIT_NAMES), on: fc.boolean() }) },
@@ -403,6 +407,14 @@ const plan = (to: Extract<Act, { k: 'schedule' }>['to'], variantId: string, star
 /** The last backup made on each device. */
 const backups = new WeakMap<AppCopy, ExportFile>();
 
+const slotsMade = new WeakMap<AppCopy, number>();
+/** An id nobody else gives, and the same when a history is played again. */
+function newSlot(a: AppCopy) {
+	const n = (slotsMade.get(a) ?? 0) + 1;
+	slotsMade.set(a, n);
+	return `00000000-0000-4000-9000-${String(a.i * 1000 + n).padStart(12, '0')}`;
+}
+
 export function act(a: AppCopy, op: Act) {
 	const today = a.today();
 	const day = (d: number) => addDays(today, -d);
@@ -444,6 +456,16 @@ export function act(a: AppCopy, op: Act) {
 				return edit(op.h, () => ({ schedule: plan(op.to, db.select({ id: variant.id }).from(variant).where(eq(variant.habitId, id(op.h))).orderBy(asc(variant.sortOrder)).get()!.id, today) }));
 			case 'targets':
 				return edit('water', (f) => ({ variants: f.variants.map((v) => ({ ...v, slots: v.slots.map((s) => ({ ...s, targets: { [a.world.glasses]: op.target }, minTargets: op.min === null ? {} : { [a.world.glasses]: op.min } })) })) }));
+			case 'done at':
+				return logDone(a.actor, { habit: id('water'), date: day(op.ago), level: op.level, time: op.at, extra: true });
+			case 'times':
+				// Twice a day: at 8 in the morning, and in the evening in a Slot of its own. Or once again.
+				return edit('water', (f) => ({
+					variants: f.variants.map((v) => {
+						const [first] = v.slots;
+						return { ...v, slots: op.on ? [{ ...first, time: '08:00' }, v.slots[1] ?? { ...first, id: newSlot(a), time: '20:00' }] : [{ ...first, time: null }] };
+					})
+				}));
 			case 'levels':
 				return edit('water', (f) => ({ levels: { ...f.levels, enabled: op.on } }));
 			case 'delete':
