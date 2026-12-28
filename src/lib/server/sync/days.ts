@@ -13,8 +13,8 @@ import { chunks, IDS } from '../chunks';
 import { db } from '../db';
 import { entry, habit, occurrence, pause, slot, variant } from '../db/schema';
 import { goalsNow } from '../progress';
-import { followDue, isRoutine, syncParents } from '../rollup';
-import { createOccurrence, followersOf, history, judgeOver, keepUncounted, pausesOf, scheduleAt, settleAll, userToday } from '../today';
+import { followDue, isRoutine } from '../rollup';
+import { createOccurrence, followersOf, history, judgeOver, keepUncounted, scheduleAt, settleAll, userToday } from '../today';
 import type { Marks } from '../worked-out';
 
 /** How the app's marked writes are recorded. A backup's past counts as it did when it was made, as it does where a group starts. */
@@ -237,9 +237,10 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		// A habit nothing is in any more counts nothing.
 		for (const s of scopes) if (hasDays(readHabit(s.id)) && !routines.some((r) => r.id === s.id)) db.update(occurrence).set({ rollup: null }).where(and(inRange(s), isNotNull(occurrence.rollup))).run();
 		for (const r of routines) addDaysOf(r, now);
-		// Whether a routine someone logged today, on a day off, is empty and so planned anew, is for the habits in it to say.
-		syncParents(accountId, now, pausesOf(accountId), new Set(routines.filter((r) => r.to >= now).map((r) => r.id)));
-		settleAll(accountId, now, planned);
+		// The past first, up to what the habits in a routine say of its days: what is due today can hang on it (twice a week,
+		// or a routine someone logged today, on a day off).
+		settleAll(accountId, now);
+		if (planned) settleAll(accountId, now, true);
 	}
 
 	/** A Done goes with the plan it was done against, so that a plan changed meanwhile on another device doesn't judge it. */

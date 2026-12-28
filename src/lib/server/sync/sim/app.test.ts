@@ -34,8 +34,11 @@ type Shown = Record<string, unknown>;
 const rowsOf = (a: AppCopy) =>
 	a.sqlite.prepare(`SELECT habit_id, date, status, level, finished_at, rollup, extra FROM occurrence WHERE NOT (date = ? AND status = 'due') ORDER BY date, habit_id`).all(a.today());
 
+const eachDay = (change: (day: Shown) => Shown) => (all: Shown) => Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v && typeof v === 'object' && !Array.isArray(v) ? change(v as Shown) : v]));
+const untimed = eachDay((day) => ({ ...day, finished_at: undefined }));
+/** Without the level of the days nobody finished: the app gave them one as they ended. */
+const unlevelled = eachDay((day) => (day.finished_at ? day : { ...day, level: undefined }));
 /** What Today shows, and every day as its page shows it, by date and habit. */
-const untimed = (all: Shown) => Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v && typeof v === 'object' && !Array.isArray(v) ? { ...v, finished_at: undefined } : v]));
 function shown(a: AppCopy): Shown {
 	const today = open(a);
 	const names = new Map(Object.entries(a.world.habits).map(([name, id]) => [id, name]));
@@ -224,7 +227,11 @@ describe('devices with the whole app', () => {
 						if (op.k === 'undo' && (!(`Today ${op.h}` in after) || variantToday(after, op.h) !== variantToday(before, op.h))) continue;
 						// Days that count again: by what is there they were finished when they were, which the app forgot as they stopped counting.
 						const again = op.k === 'minimum counts' && op.on;
-						expect(again ? untimed(after) : after, JSON.stringify(op)).toEqual(again ? untimed(before) : before);
+						// What a level means changed: one the app settled a day at goes with Levels, or with the day that is a miss
+						// now, and comes back with them. The app alone leaves it there.
+						const anew = op.k === 'levels' || (op.k === 'minimum counts' && !op.on);
+						const seen = again ? untimed : anew ? unlevelled : (all: Shown) => all;
+						expect(seen(after), JSON.stringify(op)).toEqual(seen(before));
 					}
 				} finally {
 					g.close();
@@ -236,6 +243,9 @@ describe('devices with the whole app', () => {
 				examples: [
 					// In a group in the trash one habit was done, and another becomes due. Nothing else has habits in it.
 					[[{ r: 0, k: 'delete', h: 'morning' }, { r: 0, k: 'trash', h: 'health', on: true }, { r: 0, k: 'value', h: 'water', ago: 0, n: 3, mode: 'add' }, { r: 0, k: 'schedule', h: 'read', to: 'daily' }]],
+					// A day ended at the Minimum it reached, which then has no level, or doesn't count.
+					[[{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'levels', on: false }]],
+					[[{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'minimum counts', h: 'water', on: false }]],
 					// The Variant of today is another one by now, from a day logged since.
 					[[{ r: 0, k: 'done', h: 'lift', ago: 0, level: null }, { r: 0, k: 'done', h: 'lift', ago: 2, level: null }, { r: 0, k: 'undo', h: 'lift', ago: 0, clear: false }]]
 				]
