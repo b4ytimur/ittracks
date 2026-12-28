@@ -426,8 +426,8 @@ export function createRows(db: SyncDb, tables: Tables, accountId: string, newId:
 				.filter((r) => !r.live && own(r, values(r)) && parentsHere(r, values(r))),
 		/** A row has news: settleAll will see to it. */
 		news: (r: Row) => void pending.add(r),
-		/** What follows from a row is to be worked out again, though nothing in it is new. */
-		again: (r: Row) => touch(r, []),
+		/** What follows from a row is to be worked out again, though nothing in it is new. `was`: as it was meanwhile, where it is gone. */
+		again: (r: Row, cells: string[] = [], was: Part | null = null) => touch(r, cells, was),
 		/** Settles every row with news. */
 		settleAll() {
 			for (const r of pending) settle(r);

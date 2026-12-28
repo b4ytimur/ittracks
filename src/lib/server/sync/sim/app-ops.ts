@@ -84,7 +84,7 @@ export type AppOp = Step<Act>;
 
 const sync: AppOp = { r: 0, k: 'sync' };
 /** Histories that once ended with devices that didn't agree, or with days nobody would expect. `ends`: how some days end, on every device. */
-export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, object | null> }[] = [
+export const HISTORIES: { name: string; size?: number; ops: AppOp[]; ends?: Record<string, object | null> }[] = [
 	{
 		name: 'a habit in a routine that ignores unlogged days is logged where the routine had no day',
 		ops: [{ r: 0, k: 'unlogged', h: 'morning', rule: 'ignore' }, { r: 1, k: 'done', h: 'floss', ago: 1, level: null }, { r: 0, k: 'open' }, { r: 1, k: 'open' }],
@@ -403,6 +403,24 @@ export const HISTORIES: { name: string; ops: AppOp[]; ends?: Record<string, obje
 		ends: { '2026-12-12 morning': { status: 'done' }, '2026-12-15 morning': { status: 'done' } }
 	},
 	{
+		name: 'a routine is skipped on a day another device paused, and its plan goes on from the last one done',
+		size: 3,
+		ops: [
+			{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' },
+			{ r: 2, k: 'skip', h: 'morning', ago: 1 },
+			{ r: 1, k: 'archive', h: 'morning', on: true },
+			{ r: 0, k: 'pause', h: 'morning', from: -2, days: 2 },
+			{ r: 2, k: 'schedule', h: 'morning', to: 'two days after it was done' },
+			{ r: 2, k: 'pass', hours: 72 }
+		],
+		ends: { '2026-12-13 morning': null, '2026-12-16 morning': null }
+	},
+	{
+		name: 'the Minimum stops counting and counts again, before anything is sent',
+		ops: [{ r: 0, k: 'value', h: 'water', ago: 3, n: 1, mode: 'set' }, { r: 0, k: 'sync' }, { r: 0, k: 'minimum counts', h: 'water', on: false }, { r: 0, k: 'minimum counts', h: 'water', on: true }],
+		ends: { '2026-12-11 water': { status: 'done', finished_at: 1797238860 } }
+	},
+	{
 		name: 'Levels are turned off, and the level a day was settled at goes with them',
 		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }, { r: 0, k: 'levels', on: false }],
 		ends: { '2026-12-14 water': { status: 'done', level: null } }
@@ -523,6 +541,38 @@ export const planOp = (size: number): fc.Arbitrary<AppOp> => {
 		{ weight: 8, arbitrary: one('pass', { hours: fc.constantFrom(24, 24, 48, 72) }) }
 	);
 	return fc.tuple(fc.nat(size - 1), op).map(([r, op]) => ({ r, ...op }) as AppOp);
+};
+
+/** What habits are set to changes, and often back again before anyone hears of it, with logs on the days that counts for. */
+export const settingOp = (size: number): fc.Arbitrary<AppOp[]> => {
+	const h = fc.constantFrom('water' as const, 'water' as const, 'morning' as const, 'floss' as const, 'read' as const);
+	const ago = fc.constantFrom(0, 1, 2, 3);
+	const day = fc.oneof(
+		{ weight: 6, arbitrary: one('value', { h: fc.constant('water' as const), ago, n: fc.integer({ min: 0, max: 4 }), mode: fc.constantFrom('add' as const, 'set' as const) }) },
+		{ weight: 4, arbitrary: one('done', { h, ago, level: fc.constantFrom(null, 'minimum' as const) }) },
+		{ weight: 2, arbitrary: one('skip', { h, ago }) },
+		{ weight: 3, arbitrary: one('undo', { h, ago, clear: fc.boolean() }) },
+		{ weight: 3, arbitrary: one('open', {}) },
+		{ weight: 3, arbitrary: one('publish', {}) },
+		{ weight: 3, arbitrary: one('pull', {}) },
+		{ weight: 3, arbitrary: one('sync', {}) },
+		{ weight: 4, arbitrary: one('pass', { hours: fc.constantFrom(1, 24, 24, 48) }) }
+	).map((op) => [op]);
+	const onOff = fc.boolean().map((first) => [first, !first]);
+	const change = fc.oneof(
+		fc.tuple(fc.constantFrom('water' as const, 'health' as const), onOff).map(([h, by]) => by.map((on) => ({ k: 'minimum counts', h, on }) as const)),
+		onOff.map((by) => by.map((on) => ({ k: 'levels', on }) as const)),
+		onOff.map((by) => by.map((on) => ({ k: 'times', on }) as const)),
+		fc.tuple(h, onOff).map(([h, by]) => by.map((on) => ({ k: 'archive', h, on }) as const)),
+		fc.tuple(h, onOff).map(([h, by]) => by.map((on) => ({ k: 'trash', h, on }) as const)),
+		fc.tuple(h, onOff).map(([h, by]) => by.map((on) => ({ k: 'unlogged', h, rule: on ? 'missed' : 'ignore' }) as const)),
+		fc.array(fc.record({ k: fc.constant('targets' as const), min: fc.constantFrom(null, 1, 2), target: fc.integer({ min: 2, max: 4 }) }), { minLength: 2, maxLength: 2 }),
+		fc.array(fc.record({ k: fc.constant('rule' as const), h: fc.constantFrom('health' as const, 'morning' as const), target: fc.constantFrom(null, 1), minimum: fc.constantFrom(null, 1) }), { minLength: 2, maxLength: 2 }),
+		fc.tuple(fc.constantFrom('water' as const, 'floss' as const), fc.constantFrom('today' as const, 'past' as const), fc.shuffledSubarray([null, 'health' as const, 'morning' as const], { minLength: 2 })).map(([h, applies, to]) => to.map((into) => ({ k: 'move', h, into, applies }) as const))
+	);
+	// All of it, or only the first step.
+	const some = fc.tuple(change, fc.boolean()).map(([steps, all]) => (all ? steps : steps.slice(0, 1)) as Act[]);
+	return fc.tuple(fc.nat(size - 1), fc.oneof({ weight: 3, arbitrary: day }, { weight: 1, arbitrary: some })).map(([r, ops]) => ops.map((op) => ({ r, ...op }) as AppOp));
 };
 
 /**

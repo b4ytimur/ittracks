@@ -4,7 +4,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, lt } from 'drizzle-orm';
 import { db } from './db';
 import { habit, occurrence, pause } from './db/schema';
 import { createAccount } from './auth';
@@ -333,5 +333,23 @@ describe('a past day of a routine', () => {
 		run('log_done', { habit: r.id, date: start });
 		expect(rowOn(lift, start)).toMatchObject({ status: 'done', variantId: a });
 		expect(rowOn(lift, today)?.variantId).toBe(b);
+	});
+
+	it('in a pause, taken back by what is in it, moves the days after it back too', () => {
+		const [v, w] = [randomUUID(), randomUUID()];
+		const start = addDays(today, -12);
+		const own = (id: string) => habitForm.parse({ name: id === v ? 'Deep clean' : 'Windows', direction: 'build', startDate: start, variants: [{ id, name: 'Main', slots: [] }], schedule: id === v ? { kind: 'rotation', step: 'variant', order: [{ variantId: v, restDays: 2 }], onMiss: 'wait', weekdays: [], start } : { kind: 'interval', every: 1, start, variantId: w } });
+		const r = saveHabit(me, null, own(v), today)!;
+		const inside = saveHabit(me, null, { ...own(w), parentId: r }, today)!;
+		const day = addDays(today, -7);
+		db.insert(pause).values({ id: randomUUID(), accountId: me, habitId: r, start: day, end: day, note: null }).run();
+		repaused(me, r, day, day, today);
+		settleAll(me, today);
+		const days = () => db.select({ date: occurrence.date, status: occurrence.status }).from(occurrence).where(and(eq(occurrence.habitId, r), lt(occurrence.date, today))).orderBy(occurrence.date).all();
+		const before = days();
+		run('log_done', { habit: r, date: day });
+		expect(days()).not.toEqual(before);
+		run('log_undo', { habit: inside, date: day });
+		expect(days()).toEqual(before);
 	});
 });

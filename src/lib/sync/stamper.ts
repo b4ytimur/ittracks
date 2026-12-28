@@ -282,8 +282,9 @@ function draftRow(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () =
 	const deleted = out !== null && !wentAlong(r, out);
 	const now = states[end]!;
 	const isNew = states[0] === null;
-	// Put in and deleted since the last time: nobody else hears of it, unless they will put it in too.
-	if (isNew && deleted && !h.steps.some((s) => s.basis)) return { drafts: [], then: () => {} };
+	// Put in and deleted since the last time: nobody else hears of it, unless they will put it in too. What the app worked
+	// out in between may not all be as it was.
+	if (isNew && deleted && !h.steps.some((s) => s.basis)) return { drafts: [], then: () => rows.again(r, [], h.last) };
 
 	const drafts: Draft[] = [];
 	const made = isNew ? states.slice(0, end).lastIndexOf(null) : -1;
@@ -307,7 +308,15 @@ function draftRow(rows: Rows, r: Row, h: History): { drafts: Draft[]; then: () =
 		const until = r.t.spec.trash ? now[r.t.spec.trash] : null;
 		drafts.push({ ...draftOf(r, out, 'del'), ...(typeof until === 'number' && isDue(until, out.at) ? { final: true } : {}) });
 	}
-	return { drafts, then: () => (r.live ? rows.hold(r, now, h.states[end]!) : rows.keep(r, now, {}, h.states[end]!)) };
+	// Changed and changed back: nothing to say, but the same goes for what the app worked out in between.
+	const back = [...r.t.cells.keys()].filter((c) => !stepOf.has(c) && seq.some((s) => !same(s?.[c], now[c])));
+	return {
+		drafts,
+		then: () => {
+			if (back.length && r.live) rows.again(r, back);
+			r.live ? rows.hold(r, now, h.states[end]!) : rows.keep(r, now, {}, h.states[end]!);
+		}
+	};
 }
 
 /**
