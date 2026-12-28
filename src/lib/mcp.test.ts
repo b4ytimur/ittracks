@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // The MCP script talks to a fake ittracks server here: it only needs the two action routes.
 const catalog = {
@@ -259,11 +259,26 @@ describe('ittracks MCP server', () => {
 			const t = await shaky((n) => (n === 1 ? 'slow' : null));
 			try {
 				const first = t.log();
-				await new Promise((r) => setTimeout(r, 150));
+				await vi.waitFor(() => expect(t.arrived).toHaveLength(1));
 				t.mcp.tell({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } });
 				await first;
 				await t.log();
 				expect([t.arrived.length, t.counted.size]).toEqual([2, 1]);
+			} finally {
+				t.stop();
+			}
+		});
+
+		it('so does one it stopped waiting for at once, before it was sent', async () => {
+			const t = await shaky(() => null);
+			try {
+				const first = t.log();
+				t.mcp.tell({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } });
+				await first;
+				await t.log();
+				expect([t.arrived.length, t.counted.size]).toEqual([2, 1]);
+				await t.log();
+				expect(t.counted.size).toBe(2);
 			} finally {
 				t.stop();
 			}
