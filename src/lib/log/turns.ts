@@ -7,7 +7,9 @@ import { freeGroup, TURNS_MOST, type Turn } from '../set-turn';
 export interface TurnRow {
 	done: boolean;
 	/** It hangs on the row before it, as part of the same set (a drop). */
-	part?: { rest: number } | null;
+	part?: { rest: number | null } | null;
+	/** It leads up to the sets and is none of them (a warm-up). */
+	lead?: object | null;
 	/** Whose turn it is, where its set is one of a superset. */
 	turn?: Turn | null;
 }
@@ -17,7 +19,7 @@ export interface TurnPlace {
 	/** The rest after each of its sets. */
 	rest: { seconds: number; name: string } | null;
 }
-/** A set in that order: its rows, and the round it is done in with the others of its superset ("A2"). */
+/** A set in that order, or what leads up to them: its rows, and the round it is done in with the others of its superset ("A2"). */
 export interface OrderedSet {
 	key: string;
 	rows: number[];
@@ -26,7 +28,7 @@ export interface OrderedSet {
 	round: string | null;
 }
 
-/** A place's rows by set, each with what hangs on it: their numbers in the place. */
+/** A place's rows by set, each with what hangs on it, and what leads up to them by itself: their numbers in the place. */
 export function setRows(rows: TurnRow[]): number[][] {
 	const out: number[][] = [];
 	rows.forEach((r, k) => (r.part && out.length ? out.at(-1)!.push(k) : out.push([k])));
@@ -34,7 +36,7 @@ export function setRows(rows: TurnRow[]): number[][] {
 }
 /** Whose turn a place is, all in all: what its last set says. */
 const turnAt = (p: TurnPlace) => {
-	const last = setRows(p.rows).at(-1);
+	const last = setRows(p.rows).findLast(([k]) => !p.rows[k].lead);
 	return last ? (p.rows[last[0]].turn ?? null) : null;
 };
 /** The places a place takes turns with, itself among them, in their order; none where it is alone. */
@@ -60,7 +62,7 @@ export function inOrder(places: TurnPlace[]): OrderedSet[] {
 		if (!mates.length) return setRows(p.rows).map((rows) => ({ key: p.key, rows, group: null, round: null }));
 		const { group } = turnAt(p)!;
 		const all = mates.map((x) => ({ key: x.key, sets: setRows(x.rows).map((rows) => ({ rows, turn: x.rows[rows[0]].turn?.group === group })) }));
-		// Those done before it was made up, then a set of each, round by round.
+		// Warm-ups and the sets done before it was made up, then a set of each, round by round.
 		const alone = all.flatMap(({ key, sets }) => sets.filter((s) => !s.turn).map(({ rows }): OrderedSet => ({ key, rows, group, round: null })));
 		const turns = all.map(({ key, sets }) => sets.filter((s) => s.turn).map(({ rows }) => ({ key, rows })));
 		const rounds = Array.from({ length: Math.max(...turns.map((t) => t.length)) }, (_, n) => turns.flatMap((t) => (t[n] ? [{ ...t[n], group, round: `${group}${n + 1}` }] : [])));

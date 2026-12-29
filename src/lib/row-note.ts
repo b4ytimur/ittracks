@@ -4,6 +4,7 @@
 // not read notes does too. No Svelte and no database here.
 
 import { partners } from './set-kind';
+import { withFailure } from './to-failure';
 
 type Values = Record<string, unknown>;
 
@@ -14,11 +15,14 @@ export const NOTE_MOST = 500;
 /** What is written on a row, or nothing. */
 export const noteOf = (values: Values | undefined): string => (typeof values?.[NOTE] === 'string' ? values[NOTE].trim() : '');
 
-/** The row without its note: what another row takes from it. */
+/** The row without its note, for whoever may not read one. */
 export function withoutNote(values: Values): Values {
 	const { [NOTE]: _, ...rest } = values;
 	return rest;
 }
+
+/** The row without how it went: what another row takes from it. */
+export const asPlan = (values: Values): Values => withFailure(withoutNote(values), false);
 
 /** The row with this note in place of its own; an empty one takes it away. */
 export function withNote(values: Values, text: string): Values {

@@ -26,7 +26,8 @@ import type { LeftOpen } from '#lib/engine/rollup.ts';
 import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { activeOptions, findOption, optionName } from '#lib/options.ts';
 import { noteOf, withNote } from '#lib/row-note.ts';
-import { KIND, kindNamed, partners, SET_KINDS, setsIn } from '#lib/set-kind.ts';
+import { KIND, kindNamed, kindOf, partners, seatsOf, SET_KINDS, setsIn } from '#lib/set-kind.ts';
+import { failedOf, withFailure } from '#lib/to-failure.ts';
 import { turnIn } from '#lib/set-turn.ts';
 import type { Level } from '#lib/engine/streak.ts';
 import { ActionError, canSeeHabit, requireScope, timeOf, type Actor } from './actor';
@@ -772,17 +773,20 @@ export function logTask(
 		// "note" beside a set's values is the note on that set, unless the Task has a field called that.
 		const beside = (word: string) => (k: string) => norm(k) === word && !t.metrics.some((m) => m.repeats && norm(m.name) === word);
 		const isNote = beside('note');
-		// So is "kind": what the set is, where it hangs on the one before it.
+		// So are "kind", what the set is where it is no set of its own, and "failure", that it went to failure.
 		const isKind = beside('kind');
+		const isFailure = beside('failure');
 		const given = (input.sets ?? []).slice(0, 100).flatMap((raw) => {
-			const values = toValues(Object.fromEntries(Object.entries(raw).filter(([k]) => !isNote(k) && !isKind(k))), true);
+			const values = toValues(Object.fromEntries(Object.entries(raw).filter(([k]) => !isNote(k) && !isKind(k) && !isFailure(k))), true);
 			const note = Object.entries(raw).find(([k]) => isNote(k))?.[1];
 			if (note !== undefined) requireScope(actor, 'notes');
 			if (note && (typeof note !== 'string' || !Object.keys(values).length)) throw new ActionError('invalid', 'A note on a set is text, sent with that set\'s values.');
 			const kind = Object.entries(raw).find(([k]) => isKind(k))?.[1];
-			if (kind && (typeof kind !== 'string' || !kindNamed(norm(kind)))) throw new ActionError('invalid', `“kind” of a set is ${SET_KINDS.map((x) => `"${x.id}"`).join(' or ')}. Leave it out for a set of its own.`);
+			if (kind && (typeof kind !== 'string' || !kindNamed(norm(kind)))) throw new ActionError('invalid', `“kind” of a set is one of ${SET_KINDS.map((x) => `"${x.id}"`).join(', ')}. Leave it out for a set of its own.`);
 			if (kind && Object.keys(values).length) values[KIND] = norm(kind as string);
-			return Object.keys(values).length ? [{ values, note: note as string | null | undefined }] : [];
+			const failure = Object.entries(raw).find(([k]) => isFailure(k))?.[1];
+			if (failure != null && typeof failure !== 'boolean') throw new ActionError('invalid', '“failure” of a set is true or false: whether it went to failure.');
+			return Object.keys(values).length ? [{ values, note: note as string | null | undefined, failure: failure as boolean | null | undefined }] : [];
 		});
 		const single = toValues(input.values ?? {}, false);
 		// Steps: the tick-only places right inside this one. A tick goes to the first one not ticked yet.
@@ -804,11 +808,16 @@ export function logTask(
 		const oldSets = group.filter((e) => !(e.values as Values)._summary && !isTick(e.values as Values)).map((e) => e.values as Values);
 		const oldSingle = (group.find((e) => (e.values as Values)._summary)?.values ?? {}) as Values;
 		const replace = input.replace ?? true;
-		// Done again without a word on its note, a set keeps the one it had, and the superset it was done in.
+		// Done again without a word on it, a set keeps its note, that it went to failure, and the superset it was done in.
 		const were = partners(given.map((x) => x.values), oldSets);
-		const sets = given.map(({ values, note }, i) => withNote({ ...(replace && !values[KIND] ? turnIn(oldSets[were[i]] ?? {}) : {}), ...values }, note ?? (note === undefined && replace ? noteOf(oldSets[were[i]]) : '')));
+		const sets = given.map(({ values, note, failure }, i) => {
+			const was = replace ? (oldSets[were[i]] ?? {}) : {};
+			return withNote(withFailure({ ...(values[KIND] ? {} : turnIn(was)), ...values }, failure ?? (failure === undefined && failedOf(was))), note ?? (note === undefined ? noteOf(was) : ''));
+		});
 		const nextSets = replace ? sets : [...oldSets, ...sets];
-		if (nextSets[0]?.[KIND]) throw new ActionError('invalid', `The first set has none before it to hang on: leave its “kind” out.`);
+		const seats = seatsOf(nextSets);
+		const loose = nextSets.findIndex((v, i) => kindOf(v)?.hangs && !seats[i].part);
+		if (loose >= 0) throw new ActionError('invalid', `A “${kindOf(nextSets[loose])!.id}” hangs on the set right before it, and there is none: leave its “kind” out.`);
 		const keptSingle = Object.fromEntries(Object.entries(oldSingle).filter(([k]) => k !== '_summary'));
 		const nextSingle = replace && Object.keys(single).length ? single : { ...keptSingle, ...single };
 		const newGroup: Values[] = [...nextSets, ...(Object.keys(nextSingle).length ? [{ ...nextSingle, _summary: true }] : [])];

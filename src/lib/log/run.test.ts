@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { cellsOf, cursor, difference, follow, lastText, lighter, oneMore, partsStarted, rowMark, rowName, rowText, rowsName, rowsText, setAround, skippedName, type Field, type LogField, type RowState } from './run';
+import { cellsOf, cursor, difference, follow, lastText, leadOf, lighter, oneMore, ownRows, partOf, partsStarted, restarted, rowMark, rowName, rowText, rowsName, rowsText, setAround, skippedName, type Field, type LogField, type RowState } from './run';
 import { KIND } from '../set-kind';
 import { NOTE } from '../row-note';
+import { FAILURE } from '../to-failure';
 
 const weight: Field = { id: 'w', name: 'Weight', type: 'number', unit: 'kg', prefill: 'last', choices: null };
 const reps: Field = { id: 'r', name: 'Reps', type: 'count', unit: null, prefill: 'target', times: true, choices: null };
@@ -158,5 +159,60 @@ describe('a drop, straight on from its set', () => {
 		expect(lastText([weight, reps], [row(60), row(60)], 0, last)).toBe('60 kg × 8 ↓ 47.5 kg × 6');
 		expect(lastText([weight, reps], [row(60), row(60)], 1, last)).toBe('55 kg × 8');
 		expect(lastText([weight, reps], [row(60), drop(50)], 1, last)).toBe('47.5 kg × 6');
+	});
+});
+
+describe('a warm-up before the sets', () => {
+	const log: LogField[] = [{ ...weight, step: 2.5, required: false }, { ...reps, step: 1, required: false }];
+	const warm = (w: number | null = null, r = 8, o: Partial<RowState> = {}): RowState => ({ done: false, values: { ...(w === null ? {} : { w, r }), [KIND]: 'warmup' }, ...o });
+	const started = (rows: RowState[], previous: Record<string, unknown>[] = []) => partsStarted(rows, previous, log, 'w').map((x) => x.values.w);
+	it('starts at half the first set’s weight, the next one half way from there', () => {
+		expect(started([warm(), row(60)])).toEqual([30, 60]);
+		expect(started([warm(30, 8, { done: true }), warm(), row(60)])).toEqual([30, 45, 60]);
+		expect(started([warm(10, 8, { done: true }), warm(), row(12.5)])).toEqual([10, 10, 12.5]);
+		expect(partsStarted([warm(), row(60, 6)], [], log, 'w')[0].values).toEqual({ w: 30, r: 6, [KIND]: 'warmup' });
+	});
+	it('starts at what it was last time, while that is lighter; more help under zero, nothing from nothing', () => {
+		const previous = [warm(20, 12).values, warm(40, 5).values, row(60).values];
+		expect(started([warm(), warm(), row(60)], previous)).toEqual([20, 40, 60]);
+		expect(started([warm(), row(20)], previous)).toEqual([10, 20]);
+		expect(started([warm(), row(-20)])).toEqual([-30, -20]);
+		expect(started([warm(), row(0)])).toEqual([0, 0]);
+	});
+	it('moves with the set it leads up to until it is done, and moves none itself', () => {
+		expect(started([warm(30), row(80)])).toEqual([40, 80]);
+		expect(started([warm(30, 8, { done: true }), row(80)])).toEqual([30, 80]);
+		const sets = [warm(35, 8, { done: true, own: ['w'] }), row(60), row(60)];
+		expect(follow(sets, [row(60), row(60)], 0, fields)).toEqual(sets);
+	});
+	it('is by itself, with a mark in place of a number', () => {
+		const rows = [warm(30), row(60), row(60)];
+		expect(rows.map((_, k) => rowMark(rows, k))).toEqual(['W', '1', '2']);
+		expect(rowName(rows, 0, 'set')).toBe('warm-up');
+		expect([setAround(rows, 0), setAround(rows, 1)]).toEqual([[0, 0], [1, 1]]);
+		expect([leadOf(rows, 0)?.id, leadOf(rows, 1), partOf(rows, 0)]).toEqual(['warmup', null, null]);
+		expect(ownRows(rows)).toHaveLength(2);
+		expect(rowsText(fields, rows)).toBe('warm-up 30 kg × 8, 60 kg × 8, 60 kg × 8');
+		expect(lastText(fields, rows, 0, rows.map((x) => x.values))).toBe('30 kg × 8');
+		expect(lastText(fields, rows, 1, rows.map((x) => x.values))).toBe('60 kg × 8');
+	});
+	it('found out after the first set, gives the sets after it their own weight back', () => {
+		const base = [row(60), row(60), row(60)];
+		// The first was made lighter, and took the others with it.
+		const light = [row(30, 8, { done: true, own: ['w'] }), row(30), row(30)];
+		const known = [{ ...light[0], values: { ...light[0].values, [KIND]: 'warmup' } }, row(30), row(30), row(30)];
+		expect(restarted(known, base, fields).map((x) => x.values.w)).toEqual([30, 60, 60, 60]);
+		expect(restarted(light, base, fields).map((x) => x.values.w)).toEqual([30, 30, 30]);
+		// A number typed on one stays, and a set done after it is where the others go on from.
+		expect(restarted([known[0], row(62.5, 8, { done: true, own: ['w'] }), row(30), row(55, 8, { own: ['w'] })], base, fields).map((x) => x.values.w)).toEqual([30, 62.5, 62.5, 55]);
+	});
+});
+
+describe('a set to failure', () => {
+	const failed = (w: number, r: number): RowState => ({ done: true, values: { w, r, [FAILURE]: true } });
+	it('is said after its values, and not by the next one', () => {
+		expect(rowText(fields, failed(60, 6).values)).toBe('60 kg × 6 to failure');
+		expect(rowsText(fields, [row(60, 8), failed(60, 6)])).toBe('60 kg × 8, 60 kg × 6 to failure');
+		expect(oneMore([failed(60, 6)])).toEqual({ done: false, values: { w: 60, r: 6 } });
 	});
 });

@@ -26,7 +26,7 @@
 		/** How far in it stands: a Task inside another. */
 		depth?: number;
 		/** `note`: what is written on it, in the words to show. */
-		rows: { done: boolean; cells: Cell[]; note?: string; /** "set 2", "set 2, drop". */ name: string; /** Before it: its number, or what hangs on the set over it. */ mark: string; part: boolean }[];
+		rows: { done: boolean; cells: Cell[]; note?: string; /** "set 2", "set 2, drop". */ name: string; /** Before it: its number, or the mark of what it is instead (a drop on the set over it, a warm-up). */ mark: string; part: boolean }[];
 		words?: { one: string; many: string };
 		/** Whether a row can be logged or taken back; a day that is only looked at shows what was done. */
 		live?: boolean;

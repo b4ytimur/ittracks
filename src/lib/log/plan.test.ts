@@ -49,6 +49,9 @@ describe('editing the plan on a log', () => {
 		const [set, drop] = [{ done: false, values: { w: 60 } }, { done: false, values: { w: 45, [KIND]: 'drop' } }];
 		expect(toCount([set, set, drop], 1)).toEqual([set]);
 		expect(toCount([set, drop], 2)).toEqual([set, drop, set]);
+		const warm = { ...drop, values: { ...drop.values, [KIND]: 'warmup' } };
+		expect(toCount([warm, set, set], 1)).toEqual([warm, set]);
+		expect(toCount([warm, set], 2)).toEqual([warm, set, set]);
 		expect(toCount([set, set, { ...drop, done: true }], 1)).toHaveLength(3);
 	});
 });

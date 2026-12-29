@@ -60,7 +60,7 @@ import { lastValue } from './last-value';
 import type { Progress } from '#lib/engine/progress.ts';
 import { finishAs, keepLevel, levelReached, progressFor, shortOfTarget, stepsOf, timedFor, verdictsFor, type Timed } from './progress';
 import { isTick } from '#lib/engine/groups.ts';
-import { withoutNote } from '#lib/row-note.ts';
+import { asPlan } from '#lib/row-note.ts';
 import { KIND, setsIn, withoutKind } from '#lib/set-kind.ts';
 import { TURN, withTurn } from '#lib/set-turn.ts';
 import { isStep, place, slotOfPath, type Position } from '#lib/engine/parts.ts';
@@ -1626,7 +1626,7 @@ export function quickDone(occurrenceId: string, level: Level | null, added: numb
 			// An auto-filled Slot has no targets: the day's pick logs what it did last time, as Same as last would,
 			// rather than drop out of the log while the day counts as done.
 			if (!rows.length && !mine.length && !Object.keys(numbersAt(p, level)).length && p.partId === null && autoFilled(tx, p.slotId))
-				rows = lastEntries(p.taskId, occ.id, p.path, { earlierOnly: true, without }).map((v) => withTurn(withoutNote(v), null));
+				rows = lastEntries(p.taskId, occ.id, p.path, { earlierOnly: true, without }).map((v) => withTurn(asPlan(v), null));
 			const once = mine.find((e) => e.values._summary === true);
 			for (const values of rows.filter((v) => v._summary !== true).slice(setsIn(mine.map((e) => e.values).filter((v) => v._summary !== true)).length)) add(values);
 			for (const values of rows.filter((v) => v._summary === true)) {
@@ -1727,7 +1727,7 @@ export function canRepeat(habitId: string, day: { id: string | null; date: strin
 		}
 		if (!blank.has(r.taskId)) blank.set(r.taskId, blankMetricIds(db, r.taskId));
 		const skip = blank.get(r.taskId)!;
-		if (Object.entries(withTurn(withoutKind(withoutNote(values)), null)).some(([k, v]) => k !== '_summary' && !skip.has(k) && v !== null && v !== undefined && v !== '')) return true;
+		if (Object.entries(withTurn(withoutKind(asPlan(values)), null)).some(([k, v]) => k !== '_summary' && !skip.has(k) && v !== null && v !== undefined && v !== '')) return true;
 	}
 	return ticks === 1;
 }
@@ -1829,7 +1829,7 @@ export function sameAsLast(occurrenceId: string, added: number[] = [], without?:
 			for (const values of prev.length || had ? prev : targetEntries(tx, p, p.taskId, lastLevel)) {
 				// Copied whole, a superset is done as one again; a part of one, or from another log, is not.
 				const from = had && !started ? values : withTurn(values, null);
-				const kept = Object.fromEntries(Object.entries(withoutNote(from)).filter(([k]) => !blank.has(k)));
+				const kept = Object.fromEntries(Object.entries(asPlan(from)).filter(([k]) => !blank.has(k)));
 				if (Object.keys(kept).some((k) => k !== '_summary' && k !== KIND && k !== TURN)) {
 					add(kept);
 					wrote++;

@@ -54,8 +54,8 @@
 		extra: Snippet<[Step]>;
 		/** What is filled in once for all the rows of a step's place. */
 		once: Snippet<[Step, string]>;
-		/** What the ⋯ offers for a step. */
-		ways: (s: Step) => (Way | '-')[];
+		/** What the ⋯ offers for a step; in the rest before it also about the one just done. */
+		ways: (s: Step, was: Step | null) => (Way | '-')[];
 		/** The log's settings that matter here, under them. */
 		settings?: Snippet;
 		/** The step in front, whenever it is another; none at the end. */
@@ -179,11 +179,14 @@
 		const added = onmore(s);
 		if (done && added) jump(added);
 	}
-	/** The drop in front is left out: it goes on as if the one before it had just been done. */
+	/** The drop or the warm-up in front is left out: after a drop it goes on as if the one before it had just been done. */
 	function without(s: Step) {
+		const lead = place(s)?.rows[s.row]?.lead;
 		const was = before(places, s);
 		onless(s);
-		if (was) goOnFrom(was);
+		// Without a warm-up, the set it led up to is there.
+		if (lead) jump(s);
+		else if (was) goOnFrom(was);
 		else jump(nextOpen(places, null));
 	}
 	const startHold = () => {
@@ -230,7 +233,7 @@
 	});
 
 	// ----- What it says -----
-	const line = $derived(on && row && here ? [rowText(on, here.row), (row.part ? !row.part.rest : straightOn(places, here)) ? 'straight on' : '', row.last ? `last ${row.last}` : ''].filter(Boolean).join(' · ') : '');
+	const line = $derived(on && row && here ? [rowText(on, here.row), (row.part ? !row.part.rest : straightOn(places, here)) ? 'straight on' : '', row.failed ? 'to failure' : '', row.last ? `last ${row.last}` : ''].filter(Boolean).join(' · ') : '');
 	const holdText = $derived(hold < 60 ? `${hold} s` : face(hold));
 	const word = $derived(wordOf(places));
 	const endWord = $derived(all ? (word ? `All ${count.all} ${word} done` : 'All done') : `${count.left} left`);
@@ -253,7 +256,7 @@
 	});
 	/** Each row of a place with what it holds, "–" for one not done. */
 	const resultOf = (p: GuidePlace) =>
-		setsOf(p).map((s) => s.map(({ row: r }) => `${r.part ? `${r.part.mark}\u00a0` : ''}${r.done ? r.text.replaceAll(' ', '\u00a0') || '✓' : '–'}`).join(' ')).join(', ');
+		setsOf(p).map((s) => s.map(({ row: r }) => `${r.part || r.lead ? `${(r.part ?? r.lead)!.mark}\u00a0` : ''}${r.done ? r.text.replaceAll(' ', '\u00a0') || '✓' : '–'}`).join(' ')).join(', ');
 	const leftOf = (p: GuidePlace) => {
 		const { all, done, left } = countOf([p]);
 		return left ? `${done} of ${all}` : '✓';
@@ -299,7 +302,7 @@
 		if (!here || !on || front === 'end') return [];
 		const s = here;
 		const after = skippedPlace(places, s);
-		return [...ways(s), ...(on.rows.filter((r) => !r.done).length > 1 && after ? ['-' as const, { label: `Skip the rest of ${on.name}`, onselect: () => jump(after) }] : [])];
+		return [...ways(s, front === 'rest' ? from : null), ...(on.rows.filter((r) => !r.done).length > 1 && after ? ['-' as const, { label: `Skip the rest of ${on.name}`, onselect: () => jump(after) }] : [])];
 	});
 
 	// ----- Open: over the page, focus on what goes on, the screen awake -----
@@ -441,7 +444,7 @@
 					<div class="guide-pair">
 						<button type="button" class:guide-gone={!before(places, here)} onclick={press(() => jump(before(places, here!), true))}>{@render chevron('M15 5l-7 7 7 7')}Back</button>
 						{#if row.done && again}<button type="button" onclick={press(() => onundo(here!))}>Take it back</button>
-						{:else if row.part}<button type="button" onclick={press(() => without(here!))}>Skip this {row.part.one}{@render chevron('M9 5l7 7-7 7')}</button>
+						{:else if row.part || row.lead}<button type="button" onclick={press(() => without(here!))}>Skip this {(row.part ?? row.lead)!.one}{@render chevron('M9 5l7 7-7 7')}</button>
 						{:else}<button type="button" onclick={press(() => jump(skipped(places, here!)))}>Skip this {on.words?.one ?? 'one'}{@render chevron('M9 5l7 7-7 7')}</button>{/if}
 					</div>
 				{/if}
@@ -466,7 +469,7 @@
 	</Sheet>
 	<Sheet title={fixing?.name ?? ''} line={fix && fixing ? [rowText(fixing, fix.row), fixRow?.done ? 'done' : ''].filter(Boolean).join(' · ') : ''} bind:this={fixSheet}>
 		{#if fix && fixing && fixRow}
-			{#if fixing.words && fixing.rows.length > 1 && fixing.rows.every((r) => r.done)}<SetMarks rows={fixing.rows.map((r, k) => ({ done: r.done, mark: r.part?.mark, name: rowText(fixing, k) }))} open={fix.row} words={fixing.words} onopen={(k) => (fix = { key: fix!.key, row: k })} />{/if}
+			{#if fixing.words && fixing.rows.length > 1 && fixing.rows.every((r) => r.done)}<SetMarks rows={fixing.rows.map((r, k) => ({ done: r.done, mark: (r.part ?? r.lead)?.mark, name: rowText(fixing, k) }))} open={fix.row} words={fixing.words} onopen={(k) => (fix = { key: fix!.key, row: k })} />{/if}
 			{#key `${fix.key} ${fix.row}`}{@render entry(fix, 'guide-fix')}{/key}
 			{#if fixRow.done && fixRow.more}<div class="guide-extra"><PartButton label={fixRow.more.label} chosen={fixRow.more.on} mark={fixRow.more.mark} on={stepText(fixing, fix.row)} onclick={() => (fixSheet?.close(), dropAfter(fix!))} /></div>{/if}
 			{#if fixRow.note}<label class="field"><span class="label">Note on this {fixing.words?.one ?? 'one'}</span><RowNote text={fixRow.note.text} label="Note on {stepText(fixing, fix.row)}" onwrite={(t) => onrownote(fix!, t)} /></label>{/if}

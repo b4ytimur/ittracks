@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { bySet, fitsKind, KIND, kindOf, partners, seatName, seatsOf, setsIn } from './set-kind';
+import { addsIn, bySet, fitsKind, KIND, kindOf, partners, seatName, seatsOf, setsIn, setTexts } from './set-kind';
 
 const set = (kg: number) => ({ kg });
 const drop = (kg: number) => ({ kg, [KIND]: 'drop' });
 const pause = (kg: number) => ({ kg, [KIND]: 'pause' });
+const warm = (kg: number) => ({ kg, [KIND]: 'warmup' });
 
 describe('what hangs on a set', () => {
 	it('is part of it: the sets keep their numbers', () => {
@@ -27,5 +28,25 @@ describe('what hangs on a set', () => {
 		expect(partners([set(0), set(0), set(0)], last)).toEqual([0, 2, -1]);
 		expect(partners([set(0), drop(0), set(0), drop(0)], last)).toEqual([0, 1, 2, -1]);
 		expect(partners([set(0), pause(0)], last)).toEqual([0, -1]);
+	});
+});
+
+describe('a warm-up', () => {
+	const rows = [warm(6), warm(9), set(12), drop(10), set(12)];
+	it('leads up to the sets: none of them, nothing of it counts, and it hangs on nothing', () => {
+		expect(seatsOf(rows).map((s) => seatName(s, 'set'))).toEqual(['warm-up', 'warm-up 2', 'set 1', 'set 1, drop', 'set 2']);
+		expect(setsIn(rows)).toEqual([set(12), set(12)]);
+		expect(addsIn(rows)).toEqual([set(12), drop(10), set(12)]);
+		expect(bySet(rows).map((s) => s.length)).toEqual([1, 1, 2, 1]);
+	});
+	it('is said for what it is', () => {
+		expect(setTexts(rows, (r) => `${r.kg} kg`)).toEqual(['warm-up 6 kg', 'warm-up 9 kg', '12 kg ↓ 10 kg', '12 kg']);
+	});
+	it('is matched with last time’s warm-ups, wherever they stood', () => {
+		expect(partners([warm(0), set(0), warm(0), set(0)], rows)).toEqual([0, 2, 1, 4]);
+		expect(partners([set(0), set(0)], rows)).toEqual([2, 4]);
+	});
+	it('is no set to hang on: a drop after it is one', () => {
+		expect(seatsOf([set(12), warm(6), drop(10)]).map((s) => seatName(s, 'set'))).toEqual(['set 1', 'warm-up', 'set 2']);
 	});
 });

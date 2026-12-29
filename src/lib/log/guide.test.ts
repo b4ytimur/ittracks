@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STARTER } from '../units';
-import { before, countOf, countText, goOn, heldField, nextOpen, numberOf, pauseBetween, rowText, secondsOf, skipped, skippedPlace, startText, stepText, stillAt, valueOf, type GuidePlace } from './guide';
+import { barsOf, before, countOf, countText, goOn, heldField, nextOpen, numberOf, pauseBetween, rowText, secondsOf, skipped, skippedPlace, startText, stepText, stillAt, valueOf, type GuidePlace } from './guide';
 
 const row = (done = false) => ({ done, text: '', last: '', hold: null, note: null });
 /** A place of sets, "x" for one done. */
@@ -135,5 +135,32 @@ describe('a drop on a set', () => {
 		p.rows[1] = { ...p.rows[1], part: { ...part, rest: 15 } };
 		expect(pauseBetween([p], step('a', 0), step('a', 1))).toEqual({ seconds: 15, name: 'Short pause' });
 		expect(pauseBetween([p], step('a', 1), null)).toBeNull();
+	});
+});
+
+describe('a warm-up before the sets', () => {
+	const lead = { mark: 'W', name: 'warm-up', one: 'warm-up' };
+	/** A warm-up, then the sets. */
+	const warmed = (rows: string, o: Partial<GuidePlace> = {}) => {
+		const p = sets('a', rows, { rest: { seconds: 60, name: 'Rest' }, ...o });
+		p.rows[0] = { ...p.rows[0], lead };
+		return p;
+	};
+	it('is a step of its own, and no set more', () => {
+		const p = [sets('b', 'x'), warmed('x--')];
+		expect(countOf(p)).toEqual({ all: 3, done: 1, left: 2 });
+		expect([0, 1, 2].map((r) => numberOf(p, step('a', r)))).toEqual([2, 2, 3]);
+		expect(barsOf(p).map((b) => b.bars.length)).toEqual([1, 3]);
+		// One after the last set counts with that.
+		p[1].rows = [p[1].rows[1], p[1].rows[2], p[1].rows[0]];
+		expect(numberOf(p, step('a', 2))).toBe(3);
+	});
+	it('is said for what it is', () => {
+		const p = warmed('---');
+		expect([0, 1, 2].map((r) => rowText(p, r))).toEqual(['Warm-up', 'Set 1 of 2', 'Set 2 of 2']);
+		expect([stepText(p, 0), stepText(p, 1), stepText(warmed('--'), 1)]).toEqual(['A, warm-up', 'A, set 1', 'A']);
+	});
+	it('has the Task’s rest after it', () => {
+		expect(pauseBetween([warmed('x--')], step('a', 0), step('a', 1))).toEqual({ seconds: 60, name: 'Rest' });
 	});
 });
