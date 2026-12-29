@@ -2,9 +2,10 @@
 // to be agreed to first. It is decided by what a call does, not by what it is called or what the assistant says about it:
 // the call is run and rolled back, and what it changed is looked at (capability gating: the model proposes, the app
 // disposes).
-//   At once, with Undo: what only adds something. A log, a skip, a slip, a note, a to-do.
-//   On a card first: anything that changes the setup, anything already logged or written that would be lost, and
-//   anything past MANY things in one sentence.
+//   At once, with Undo: what only adds something (a log, a skip, a slip, a note, a to-do), and one small change to one
+//   habit (change-words.ts says what is small).
+//   On a card first: any other change to the setup and a second one in the same sentence, anything already logged or
+//   written that would be lost, and anything past MANY things in one sentence.
 //   Never: deleting for good.
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
@@ -28,7 +29,7 @@ import { addDays, type ISODate } from '#lib/engine/dates.ts';
 import type { Todo } from '#lib/todos.ts';
 import type { Line, Row } from '#lib/tell/tell.ts';
 import { added, changeLine, excerpt, nameOn, readDays, type DayRead, type HabitDay } from './log-words';
-import { deletes, setupLines, setupTitle } from './change-words';
+import { deletes, setupLines, setupTitle, smallChange } from './change-words';
 import { given, offered } from './tools';
 
 /** One sentence saves at most this many things by itself; the rest is asked first. */
@@ -160,7 +161,7 @@ export interface Done {
 	result: unknown;
 	/** Each thing it changes, once. None: nothing changed. */
 	keys: string[];
-	/** Asked first however small it is: it changes the setup, or something would be lost. */
+	/** Asked first however little it is: it changes more of the setup than one small thing, or something would be lost. */
 	asks: boolean;
 	undo: Undo[];
 	/** The days of habits it touched. Their rows are written once the sentence is through (sayDays), as it may touch one twice. */
@@ -238,6 +239,9 @@ function todoRow(t: { text: string; date: string | null; by: boolean; time: stri
 }
 const saidTodo = (t: Todo) => ({ ...t, items: t.items.map((i) => i.text) });
 
+/** What the key of a change to the setup starts with. */
+const SETUP = 'setup:';
+
 const ACTS: Record<string, Act> = {
 	...Object.fromEntries(['log_done', 'log_value', 'log_task', 'log_skip', 'log_undo', 'log_many', 'write_log_note'].map((n) => [n, logs(n)])),
 	log_slip: (actor, input) => () => {
@@ -308,14 +312,16 @@ const ACTS: Record<string, Act> = {
 		const today = todayFor(actor);
 		const p = runAction(actor, 'setup', { changes }) as ReturnType<typeof runSetup> & { check: string; before: Record<string, unknown>; after: Record<string, unknown> };
 		const lines = setupLines(p, today);
+		// What it does to days that were is more than its lines say.
+		const small = changes.some((c) => ('scheduleApplies' in c && c.scheduleApplies === 'past') || ('logsFollow' in c && c.logsFollow === 'all')) ? null : smallChange(p);
 		const r = save ? (runAction(actor, 'setup', { changes, apply: true, check: p.check }) as { undo: string }) : null;
 		return {
 			result: { changes: p.changes.map(({ summary, warnings }) => ({ summary, ...(warnings?.length ? { warnings } : {}) })) },
-			keys: lines.length ? [...new Set(p.changes.map((c) => `setup:${c.habitId ?? c.taskId ?? c.op}`))] : [],
-			asks: true,
+			keys: lines.length ? [...new Set(p.changes.map((c) => `${SETUP}${c.habitId ?? c.taskId ?? c.op}`))] : [],
+			asks: !small,
 			undo: r ? [{ k: 'setup', id: r.undo }] : [],
 			days: [],
-			rows: [],
+			rows: small ?? [],
 			card: { ...setupTitle(changes, p), lines }
 		};
 	},
@@ -362,7 +368,9 @@ export function pass(actor: Actor, name: string, raw: unknown, memory: Memory, s
 	const run = act(actor, input, memory);
 	const would = dryRun(() => run(false));
 	if (!would.keys.length) return { kind: 'read', result: { saved: false, note: 'That changes nothing: it already is so.', ...(would.result as object) } };
-	if (would.asks || new Set([...saved, ...would.keys]).size > MANY)
+	// A sentence with two changes to the setup is easily understood wrong, so the second one asks.
+	const second = [would.keys, [...saved]].every((keys) => keys.some((k) => k.startsWith(SETUP)));
+	if (would.asks || second || new Set([...saved, ...would.keys]).size > MANY)
 		return {
 			kind: 'card',
 			result: would.result,

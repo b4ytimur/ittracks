@@ -88,9 +88,9 @@ it('refuses what isn’t a request, before anyone is asked', async () => {
 	expect(api.asked).toEqual([]);
 });
 it('saves what happened and asks before it changes a habit, and both can be taken back', async () => {
-	api.answers.push(calls(['log_done', { habit: 'Vitamins' }], ['setup', { changes: [{ op: 'edit_habit', habit: 'Reading', set: { name: 'Read' } }] }]), says('Press Yes for the name.'));
-	const t = await say('Vitamins done, and call Reading Read');
-	expect(t).toMatchObject({ saved: { rows: [{ name: 'Vitamins', what: 'Done' }], undone: false }, cards: [{ title: 'Change Reading?', state: 'open' }], answer: 'Press Yes for the name.', trouble: null });
+	api.answers.push(calls(['log_done', { habit: 'Vitamins' }], ['setup', { changes: [{ op: 'edit_habit', habit: 'Reading', set: { name: 'Read', cue: { time: '07:00', place: null, range: null } } }] }]), says('Press Yes for the change.'));
+	const t = await say('Vitamins done, and call Reading Read, at seven');
+	expect(t).toMatchObject({ saved: { rows: [{ name: 'Vitamins', what: 'Done' }], undone: false }, cards: [{ title: 'Change Reading?', state: 'open' }], answer: 'Press Yes for the change.', trouble: null });
 	const named = () => db.select({ name: habit.name }).from(habit).all().map((h) => h.name).sort();
 	expect(named()).toEqual(['Reading', 'Vitamins', 'Zqsecret']);
 	const press = async (body: object) => (await post({ talk: t.talk, ...body })).body as { card?: Card; saved?: unknown };

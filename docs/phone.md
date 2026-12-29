@@ -148,8 +148,8 @@ They are on **More**, under the pages: one folded line for each group (**Your da
 
 Off until you give it a key: see [Settings](settings.md#say-anything), and [Privacy](privacy.md#say-anything) for what is sent where. Type in the box, or tap the microphone on your keyboard and talk, then press **Send**, in the language you like. The rest of the sheet steps aside while you use it, and what came of each sentence stands under it:
 
-- **Saved** lists what was stored, with one **Undo** for all of it: logs, sets, skips, slips, notes and to-dos. These are the app's words for what is in your data now, not the assistant's.
-- **A card with an edge** is a change that waits for you: what it was and what it will be, with **No** and a button that makes it. A change to a habit, a holiday, writing over or removing a log you made before, and more than five logs in one go always ask. A change you agreed to has its **Undo** too.
+- **Saved** lists what was stored, with one **Undo** for all of it: logs, sets, skips, slips, notes and to-dos, and one small change to one habit: its name, how often, its goal, or its time or reminder. These are the app's words for what is in your data now, not the assistant's.
+- **A card with an edge** is a change that waits for you: what it was and what it will be, with **No** and a button that makes it. A new habit, any other change to one, a second change in the same sentence, a holiday, writing over or removing a log you made before, and more than five logs in one go always ask. A change you agreed to has its **Undo** too.
 - **An answer** to a question stands under those, in heavier words. The app works out the numbers; the assistant picks which ones to ask for, and can be wrong.
 
 "No, ninety, not eighty" right after a log corrects that log. **Say something else** goes on in the same conversation; it is forgotten 15 minutes after you last used it, or five minutes after you closed the sheet. A change nobody has answered yet is still there when you open it again. With no connection your words stay in the box to send again, and a sentence that did arrive is never done twice.
