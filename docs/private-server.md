@@ -73,13 +73,13 @@ docker compose up -d --build
 
 The first build takes a few minutes. Open the address on any device in your tailnet, and create the account for your server.
 
-Open the app at its `https://…ts.net` address only, on the server too. At `http://localhost:3000` the pages load, but signing in and saving fail, because the address doesn't match `ORIGIN`.
+Open the app at its `https://…ts.net` address. On the server itself `http://localhost:3000` works too, also without internet or with Tailscale off: sign in there once more, as each address keeps its own sign-in. At any other address the pages load, but signing in and saving fail, because it doesn't match `ORIGIN`. If you set `ALLOWED_HOSTS`, list `localhost:3000` in it as well.
 
 `.env` and `data` are yours: git ignores both, so [updates](#updates) never touch them.
 
 ### If ittracks already runs on this machine
 
-Your data stays where it is; only the address changes. Make a copy first (**Settings → Data → Backups → Back up now**), and check that no device says something is **waiting to sync**: what waits belongs to the old address. Then, in the ittracks folder, make the `.env` file above, run `docker compose up -d`, and open the new address. Sign in once more on each device, and change the bookmarks: at the old address the pages load, but saving fails.
+Your data stays where it is; only the address changes. Make a copy first (**Settings → Data → Backups → Back up now**), and check that no device says something is **waiting to sync**: what waits belongs to the old address. Then, in the ittracks folder, make the `.env` file above, run `docker compose up -d`, and open the new address. Sign in once more on each device, and change the bookmarks: at the old address the pages load, but saving fails, unless it is `http://localhost:3000` on the server itself.
 
 AI assistants on the same machine can keep `http://localhost:3000`: they use a key, which works at either address.
 
@@ -243,7 +243,7 @@ Data that came from the ittracks desktop app has no password at all. Run the sam
 
 | What you see | What to do |
 | --- | --- |
-| Signing in does nothing, or "Cross-site POST form submissions are forbidden" | You opened the app at an address other than `ORIGIN`. Use the `ts.net` address, or correct `.env` and run `docker compose up -d` |
+| Signing in does nothing, or it says "this page isn't at the address this ittracks server is set up for" (in older versions "Cross-site POST form submissions are forbidden") | You opened the app at an address other than `ORIGIN`. Use the `ts.net` address, on the server itself also `http://localhost:3000`, or correct `.env` and run `docker compose up -d` |
 | The app opens on the server, but not at its home network address from another device | Docker opens the port on the server itself only. Use the `ts.net` address, or put `BIND_ADDRESS=0.0.0.0` in `.env` and run `docker compose up -d` |
 | The address doesn't load at all | Check Tailscale is on, on that device, and that MagicDNS is on in the admin console |
 | The address answers with an error | Check the app runs: `docker compose ps`, then `docker compose logs ittracks` |

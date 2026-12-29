@@ -88,7 +88,7 @@ describe('the sign-in page', () => {
 /** A device signs in, and has its cookie. */
 function signedIn(accountId: string, agent: string | null = null): string {
 	const set = vi.fn();
-	startSession(accountId, { set } as never, false, agent);
+	startSession(accountId, { set } as never, agent);
 	return set.mock.calls[0][1];
 }
 

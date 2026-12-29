@@ -8,7 +8,7 @@ export const load: PageServerLoad = () => {
 };
 
 export const actions: Actions = {
-	default: async ({ request, cookies, url }) => {
+	default: async ({ request, cookies }) => {
 		if (accountCount() > 0) redirect(303, '/login');
 		const form = await request.formData();
 		const username = String(form.get('username') ?? '').trim();
@@ -17,7 +17,7 @@ export const actions: Actions = {
 		if (password.length < 8)
 			return fail(400, { error: 'Use a password of at least 8 characters.', field: 'password', username });
 		const id = await createAccount(username, password);
-		startSession(id, cookies, url.protocol === 'https:', request.headers.get('user-agent'));
+		startSession(id, cookies, request.headers.get('user-agent'));
 		redirect(303, '/');
 	}
 };

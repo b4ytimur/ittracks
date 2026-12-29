@@ -12,6 +12,9 @@ export default defineConfig({
 			adapter: adapter({ out: 'server-build', precompress: true }),
 			// Registered by the root layout only when the server's config keeps pages offline.
 			serviceWorker: { register: false },
+			// Which page may save is checked for every request by the guard (src/lib/server/guard.ts), which knows each address
+			// this server is opened at. Kit's own check knows one, set when the server starts.
+			csrf: { trustedOrigins: ['*'] },
 			// A new version is picked up when the server restarts, not polled for.
 			version: { pollInterval: 0 },
 			// A backstop behind the Markdown renderer: no third-party script, style, font or image loads.
