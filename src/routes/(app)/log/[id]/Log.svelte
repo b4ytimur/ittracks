@@ -17,7 +17,7 @@
 	import EditPlaces, { type EditPlace } from '#lib/log/EditPlaces.svelte';
 	import Guide from '#lib/log/Guide.svelte';
 	import SetFields from '#lib/log/SetFields.svelte';
-	import { countOf, RESTS, startText, type GuidePlace, type LogGuide, type Step } from '#lib/log/guide.ts';
+	import { countOf, heldField, RESTS, secondsOf, startText, valueOf, type GuidePlace, type LogGuide, type Step } from '#lib/log/guide.ts';
 	import { clockText, inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '#lib/log/plan.ts';
 	import { circuitsOf, roundWords, type Circuit } from '#lib/log/circuit.ts';
 	import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
@@ -1427,12 +1427,10 @@
 	const pickRest = (rest: number) => led && rest !== led.rest && void setLed({ ...led, rest }, `${cap(inSentence(data.habitName))} ${rest ? `rests ${clockText(rest)} after each set` : 'goes on without a rest'}.`);
 	const restLabel = (rest: number) => (rest ? `${rest} s` : 'No');
 
-	/** The time a set of it is held for: a field that counts it, unless less of it is better (a time to beat). */
-	const heldField = (it: Item) => repeatingOf(it).find((m) => m.type === 'duration' && m.better !== 'less');
+	/** The time a set of it is held for, in seconds; none for one that isn't. */
 	const holdOf = (it: Item, values: Values): number | null => {
-		const m = heldField(it);
-		const v = m && values[m.id];
-		return typeof v === 'number' && v > 0 ? Math.max(1, Math.round((v / perMinute(m!)) * 60)) : null;
+		const m = heldField(repeatingOf(it), units());
+		return m ? secondsOf(m, values[m.id], units()) : null;
 	};
 	/** After each row: the Task's own rest, else the log's. */
 	const restAfter = (it: Item) => {
@@ -1510,9 +1508,10 @@
 			stopClocks(i);
 			return answerWhole(i, true);
 		}
-		const m = heldField(items[i]);
-		if (held !== undefined && m) setValue(i, s.row, m.id, Math.round((held / 60) * perMinute(m) * 1000) / 1000);
 		logRow(i, s.row);
+		// Stopped before its time: that is how it went, not a number picked, so the sets after it keep theirs.
+		const m = heldField(repeatingOf(items[i]), units());
+		if (held !== undefined && m) log[i].sets[s.row].values[m.id] = valueOf(m, held, units());
 	}
 	function guideUndo(s: Step) {
 		const i = guideAt(s);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { before, countText, goOn, nextOpen, numberOf, rowText, skipped, skippedPlace, startText, stepText, stillAt, type GuidePlace } from './guide';
+import { STARTER } from '../units';
+import { before, countText, goOn, heldField, nextOpen, numberOf, rowText, secondsOf, skipped, skippedPlace, startText, stepText, stillAt, valueOf, type GuidePlace } from './guide';
 
 const row = (done = false) => ({ done, text: '', last: '', hold: null });
 /** A place of sets, "x" for one done. */
@@ -73,5 +74,35 @@ describe('what it says', () => {
 		expect(rowText(tickBox('a'), 0)).toBe('');
 		expect(stepText(half[1], 2)).toBe('B, set 3');
 		expect(stepText(sets('a', '-'), 0)).toBe('A');
+	});
+});
+
+describe('a row held for a time', () => {
+	const f = (id: string, type: string, unit: string | null = null, better: string | null = null) => ({ id, type, unit, better });
+	const held = (...fields: ReturnType<typeof f>[]) => heldField(fields, STARTER)?.id;
+	it('has a time, or a plain number in a unit of time', () => {
+		expect(held(f('t', 'duration', 's'))).toBe('t');
+		expect(held(f('t', 'duration'))).toBe('t');
+		expect(held(f('n', 'count', 's'))).toBe('n');
+		expect(held(f('n', 'number', 'Seconds'))).toBe('n');
+		expect(held(f('w', 'number', 'kg'), f('n', 'count', 's'))).toBe('n');
+	});
+	it('has no number in another unit or none, and no time to beat', () => {
+		expect(held(f('w', 'number', 'kg'), f('d', 'number', 'm'))).toBeUndefined();
+		expect(held(f('r', 'count'))).toBeUndefined();
+		expect(held(f('x', 'text', 's'))).toBeUndefined();
+		expect(held(f('t', 'duration', 's', 'less'))).toBeUndefined();
+		expect(held(f('n', 'count', 's', 'less'))).toBeUndefined();
+	});
+	it('isn’t one that counts something too, whose time may be that of each', () => {
+		expect(held(f('r', 'count'), f('t', 'duration', 's'))).toBeUndefined();
+		expect(held(f('n', 'count', 's'), f('r', 'count', 'reps'))).toBeUndefined();
+	});
+	it('counts in seconds whatever the unit, and gives back what was held in it', () => {
+		const s = f('n', 'count', 's');
+		const min = f('t', 'duration');
+		expect([secondsOf(s, 30, STARTER), secondsOf(min, 1.5, STARTER), secondsOf(f('h', 'number', 'h'), 0.5, STARTER)]).toEqual([30, 90, 1800]);
+		expect([secondsOf(s, 0, STARTER), secondsOf(s, null, STARTER), secondsOf(s, '30', STARTER)]).toEqual([null, null, null]);
+		expect([valueOf(s, 12, STARTER), valueOf(min, 90, STARTER)]).toEqual([12, 1.5]);
 	});
 });
