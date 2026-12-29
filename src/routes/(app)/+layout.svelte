@@ -14,6 +14,7 @@
 	import { isGone, online as reachable, reach, subscribe } from '#lib/reachability.ts';
 	import { dayIsOver, isOld } from '#lib/fresh.ts';
 	import { COPY } from '#lib/copy.ts';
+	import { hasTodayAhead, keepPages, watchKeeping } from '#lib/keeping-client.ts';
 	import FocusPin from '#lib/focus/FocusPin.svelte';
 	import FocusScreen from '#lib/focus/FocusScreen.svelte';
 	import FocusAsk from '#lib/focus/FocusAsk.svelte';
@@ -65,6 +66,9 @@
 		}, SETTLED_MS);
 		return () => clearTimeout(t);
 	});
+
+	// What this device may need while the server doesn't answer is kept on it (#lib/keeping.ts), after the page's own work.
+	$effect(() => (data.client.offlineCache && !data.linkOnly ? watchKeeping(2 * SETTLED_MS) : undefined));
 
 	const waiting = $derived(outbox.items.filter((q) => !q.refused));
 	const refused = $derived(outbox.items.filter((q) => q.refused));
@@ -141,6 +145,8 @@
 		const d = listed();
 		return d && d.now !== stillOn && dayIsOver(d.now, d.dayStart) ? d.now : '';
 	};
+	/** Something may be half written: the page stays. */
+	const typing = () => !!document.activeElement?.closest('input, textarea, select, [contenteditable], dialog');
 	async function renew() {
 		endedDay = over();
 		const html = document.documentElement;
@@ -150,6 +156,11 @@
 		if (answered) {
 			html.removeAttribute(COPY);
 			await refreshAll();
+			keepPages();
+		} else if (endedDay && !page.data.past && !typing() && (await hasTodayAhead())) {
+			// The day began without the server: its list, drawn ahead, is on this device.
+			location.replace('/');
+			return;
 		}
 		renewing = false;
 		if (answered && endedDay === listed()?.now) stillOn = endedDay;

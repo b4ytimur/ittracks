@@ -36,7 +36,7 @@ import type { Parts } from '#lib/parts.ts';
 import { letSeveral } from '#lib/server/progress.ts';
 import { momentsOn, timesIn } from '#lib/server/moments.ts';
 import { addSlip, countOcc, doneOcc, doneTime, focusOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
-import { buildDay, change, occurrenceFor } from '#lib/server/core/day.ts';
+import { buildDay, change, logById, occurrenceFor, windowOf } from '#lib/server/core/day.ts';
 import { keepDay, keptDay, takeBack, withDayCopies } from '#lib/server/core/day-copies.ts';
 import { goneBy } from '#lib/server/core/todo.ts';
 import { isRoutine } from '#lib/server/rollup.ts';
@@ -304,7 +304,7 @@ function onDay<T>(actor: Actor, occ: { habitId: string; date: string }, run: () 
 	const schedule = db.select({ schedule: habit.schedule }).from(habit).where(eq(habit.id, occ.habitId)).get()?.schedule as ScheduleForm | null;
 	// A group's day comes from the habits inside it: the day is checked, then the group counted again.
 	if (schedule && isGroup(schedule as Schedule)) {
-		const w = windowFor(actor.accountId, occ.date, today);
+		const w = windowOf(actor, occ.date, today);
 		if (w !== 'ok') throw new ActionError('forbidden', w === 'off' ? 'Logging past days is off in Settings.' : 'This day is too far back to log. You can change how far back in Settings.');
 		const out = run();
 		recount(actor.accountId, occ.habitId, schedule, occ.date, today);
@@ -345,7 +345,7 @@ export const actions: Actions = lockActions({
 	/** Mark a habit with nothing to log as done, straight from Today. */
 	done: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		const o = logById(actorOf(locals, cookies), field(f, 'occurrence'));
 		if (!o) error(404);
 		const actor = routineActor(locals, cookies.get('tz'));
 		return answer(() => {
@@ -357,7 +357,7 @@ export const actions: Actions = lockActions({
 	/** One tap: done at a level, logging that level's Slot targets. `at`: one time of a habit done several times a day ("20:00", any, all). */
 	quick: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		const o = logById(actorOf(locals, cookies), field(f, 'occurrence'));
 		if (!o) error(404);
 		const actor = actorOf(locals, cookies);
 		// What was logged before the tap stays, so Undo must not clear it.
@@ -377,7 +377,7 @@ export const actions: Actions = lockActions({
 	 */
 	plus: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		const o = logById(actorOf(locals, cookies), field(f, 'occurrence'));
 		if (!o) error(404);
 		const by = field(f, 'by') === '-1' ? -1 : 1;
 		const actor = actorOf(locals, cookies);
@@ -403,7 +403,7 @@ export const actions: Actions = lockActions({
 	 */
 	amount: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		const o = logById(actorOf(locals, cookies), field(f, 'occurrence'));
 		if (!o) error(404);
 		const actor = actorOf(locals, cookies);
 		const back = field(f, 'copy');
@@ -424,7 +424,7 @@ export const actions: Actions = lockActions({
 	 */
 	focus: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		const o = logById(actorOf(locals, cookies), field(f, 'occurrence'));
 		if (!o) error(404);
 		const minutes = Number(field(f, 'minutes'));
 		const op = field(f, 'op');
@@ -569,7 +569,7 @@ export const actions: Actions = lockActions({
 	/** Same as last time: copy the last log and finish. */
 	same: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		const o = logById(actorOf(locals, cookies), field(f, 'occurrence'));
 		if (!o) error(404);
 		// Same as last keeps what was already logged, so Undo must not clear it.
 		const started = hasLog(o.occ.id);
@@ -582,7 +582,7 @@ export const actions: Actions = lockActions({
 	},
 	skip: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		const o = logById(actorOf(locals, cookies), field(f, 'occurrence'));
 		if (!o) error(404);
 		const actor = routineActor(locals, cookies.get('tz'));
 		return answer(() => {
@@ -599,7 +599,7 @@ export const actions: Actions = lockActions({
 	 */
 	undo: async ({ request, locals, cookies }) => {
 		const f = await request.formData();
-		const o = ownedOccurrence(locals.account!.id, field(f, 'occurrence'));
+		const o = logById(actorOf(locals, cookies), field(f, 'occurrence'));
 		if (!o) error(404);
 		const actor = actorOf(locals, cookies);
 		const undo = field(f, 'undo');

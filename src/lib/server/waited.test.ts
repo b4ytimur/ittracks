@@ -15,6 +15,7 @@ import { getDayNote } from './journal';
 import { contentOf } from './stale';
 import { habitForm, taskForm } from '#lib/forms.ts';
 import { revOf } from '#lib/logrev.ts';
+import { occurrenceIdOf } from './ids';
 import { madeAt, waitedSince } from '#lib/waited.ts';
 import { actions as todayActions } from '../../routes/(app)/+page.server';
 import { actions as logActions } from '../../routes/(app)/log/[id]/+page.server';
@@ -266,6 +267,64 @@ describe('the log screen', () => {
 		expect(await note('Pool closed', at('08:00'))).not.toMatchObject({ status: 409 });
 		expect(await note('Pool closed until Monday', at('12:30'))).not.toMatchObject({ status: 409 });
 		expect(rowOn(h)).toMatchObject({ status: 'skipped', notes: 'Pool closed until Monday' });
+	});
+});
+
+describe('a day this server slept through, logged on a device that went on without it', () => {
+	const [NEXT, AFTER] = ['2026-12-04', '2026-12-05'];
+	const sent = (name: string, habitId: string, tapped: Date | undefined, extra: Record<string, string> = {}, date = NEXT) => post(todayActions, name, { occurrence: occurrenceIdOf(habitId, date), ...extra }, tapped);
+	afterAll(() => clock('18:00'));
+
+	it('takes the first tap of a day never opened here, on that day and the day after', async () => {
+		clock('06:00');
+		const [a, b] = [daily('Vitamins'), daily('Stairs')];
+		clock('18:00', NEXT);
+		expect(rowOn(a, NEXT)).toBeUndefined();
+		await sent('done', a, at('08:00', NEXT));
+		expect(rowOn(a, NEXT)).toMatchObject({ status: 'done', finishedAt: at('08:00', NEXT) });
+		clock('09:00', AFTER);
+		await sent('skip', b, at('21:00', NEXT));
+		expect(rowOn(b, NEXT)).toMatchObject({ status: 'skipped' });
+		// The day before it had its Done to give and got none: judged as opening the app would have.
+		expect(rowOn(b).status).toBe('missed');
+	});
+
+	it('counts a log for the day it was made on, also with past days off', async () => {
+		saveSettings(me, { pastDays: 0 });
+		clock('06:00');
+		const p = pages('Essay', 10);
+		const [h, late] = [daily('Write an essay', {}, [p.slot]), daily('Late')];
+		clock('09:00', AFTER);
+		const body = JSON.stringify({ finish: true, stay: false, notes: 'On the train', level: 'target', bases: [revOf({ entries: [], notes: '', level: 'target' })], entries: [{ taskId: p.taskId, path: p.slot.id, values: { [p.m]: 12 } }] });
+		await post(logActions, 'save', { payload: body }, at('21:00', NEXT), occurrenceIdOf(h, NEXT));
+		expect(rowOn(h, NEXT)).toMatchObject({ status: 'done', notes: 'On the train', finishedAt: at('21:00', NEXT) });
+		// Made on a later day, it is a past day like any other.
+		await sent('done', late, at('08:00', AFTER));
+		expect(rowOn(late, NEXT).status).toBe('missed');
+		saveSettings(me, { pastDays: null });
+	});
+
+	it('keeps the Variant it was logged as, where the plan went on otherwise meanwhile', async () => {
+		clock('06:00', AFTER);
+		const [upper, lower] = [randomUUID(), randomUUID()];
+		const [up, low] = [pages('Bench press', 10), pages('Squats', 10)];
+		const variants = [{ id: upper, name: 'Upper', slots: [up.slot] }, { id: lower, name: 'Lower', slots: [low.slot] }];
+		const h = saveHabit(me, null, habitForm.parse({ name: 'Lift', direction: 'build', startDate: AFTER, variants, schedule: { kind: 'interval', every: 1, start: AFTER, variantId: upper } }), AFTER)!;
+		loadToday(me, AFTER);
+		clock('18:00', AFTER);
+		expect(rowOn(h, AFTER).variantId).toBe(upper);
+		const body = JSON.stringify({ finish: true, stay: false, notes: '', level: 'target', variant: lower, bases: [revOf(contentOf(rowOn(h, AFTER)))], entries: [{ taskId: low.taskId, path: low.slot.id, values: { [low.m]: 12 } }] });
+		await post(logActions, 'save', { payload: body }, at('12:00', AFTER), rowOn(h, AFTER).id);
+		expect(rowOn(h, AFTER)).toMatchObject({ status: 'done', variantId: lower });
+	});
+
+	it('makes no log for a day still to come, nor for a habit that is gone', async () => {
+		clock('06:00');
+		const h = daily('Garden');
+		clock('18:00');
+		await expect(sent('done', h, at('08:00'))).rejects.toMatchObject({ status: 404 });
+		await expect(sent('done', randomUUID(), at('08:00'), {}, DAY)).rejects.toMatchObject({ status: 404 });
+		expect(rowOn(h, NEXT)).toBeUndefined();
 	});
 });
 

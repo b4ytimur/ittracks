@@ -62,6 +62,7 @@ import { isTick } from '#lib/engine/groups.ts';
 import { isStep, place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
 import { occurrenceIdOf } from './ids';
+import { dayNow } from './clock';
 import { worksOut } from './worked-out';
 import { byName } from './db/order';
 import { startedEarlyOn } from './core/events';
@@ -77,7 +78,7 @@ export function earlyOf(accountId: string, habitId: string): AsksEarly | null {
 /** Today for an account: its time zone (from the browser, else saved) and day start. */
 export function userToday(accountId: string, tz?: string | undefined): string {
 	const s = getSettings(accountId);
-	return todayIn(tz || s.timeZone, s.dayStart ?? '00:00');
+	return dayNow(tz || s.timeZone, s.dayStart ?? '00:00');
 }
 
 /** Every pause of an account: vacations, those of one habit, and the days habits were in the archive. */

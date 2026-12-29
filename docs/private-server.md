@@ -110,11 +110,15 @@ Every device in your tailnet can reach the sign-in page, and your ittracks passw
 
 On iPhone and iPad, while Tailscale is on it stays connected through restarts and updates (Tailscale's VPN On Demand). Don't add **VPN On Demand** rules of your own: they replace that, and a rule such as **Never** disconnects Tailscale, so the app can't reach your server.
 
-While the server can't be reached (the Mac sleeps, or the phone's Tailscale is off), the app works from the phone after a few seconds, and the line above the tabs says so:
+### Without a connection
 
-- Today opens as it last was, and so do the logs, habits and History pages you have opened before. Other pages, such as Stats and Settings, say that the server doesn't answer, and open by themselves once it does.
-- What you log waits on the phone and is sent once the server answers ([Logging](logging.md#the-log-screen)). Closing the app meanwhile loses nothing.
-- In the morning Today may still be yesterday's list. The line above the tabs then names its day, and what you log there counts for that day.
+While the server can't be reached (no internet, the Mac sleeps, or the phone's Tailscale is off), the app works from the phone, and the line above the tabs says so. Each time you open it with the server there, it gets ready for this:
+
+- **Today and its logs**, and the lists and logs of the next 3 days. A new day opens on its own list, made as if everything due before it gets done. After those 3 days Today stays on the last list, and the line above the tabs names its day.
+- **Pages to look things up in**: Habits, each habit with its chain and stats, Stats, History, Library, Identities, Look ahead and Settings, as they were within the half day before. Any other page you opened before opens too.
+- What you log waits on the phone and is sent once the server answers ([Logging](logging.md#the-log-screen)). It counts for the day and the time you logged it, also when the server slept through that day. Closing the app meanwhile loses nothing.
+
+These need the server: signing in, making or changing habits, Tasks and settings, new numbers in Stats, showing private habits, and reminders. A page that isn't on the phone says that the server doesn't answer, and opens by itself once it does. Private habits hidden behind the passcode are never kept on the phone, and signing out deletes what is.
 
 ### Reminders
 

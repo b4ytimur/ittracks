@@ -22,7 +22,7 @@ import { ActionError, appActor, timeOf } from '#lib/server/core/actor.ts';
 import { routineActor, tapActor } from '#lib/server/core/http.ts';
 import { refusal, saidSince } from '#lib/server/core/waited.ts';
 import { hasParts, ownTask, rerollSlot, swapLibrary, swapSlot, usedBefore, type Used } from '#lib/server/day-plan.ts';
-import { emptyDayAgain } from '#lib/server/core/day.ts';
+import { emptyDayAgain, logById, windowOf } from '#lib/server/core/day.ts';
 import { keepCopies } from '#lib/server/core/day-copies.ts';
 import { emit } from '#lib/server/core/events.ts';
 import { doneOcc, leftOpen, reopenOcc, skipOcc, undoClears, writeLogNote } from '#lib/server/core/log.ts';
@@ -391,6 +391,7 @@ type Ev = Pick<Parameters<Actions[string]>[0], 'locals' | 'cookies'> & { params:
 /** A routine's day, or a habit inside it, from the form. */
 function step(event: Ev, f: FormData) {
 	const accountId = event.locals.account!.id;
+	logById(tapActor(event.locals, event.cookies.get('tz')), event.params.id ?? '');
 	const day = routineDay(accountId, event.params.id ?? '');
 	if (!day) error(404, 'Not found');
 	const id = currentOccurrenceId(String(f.get('occurrence') ?? ''));
@@ -404,10 +405,10 @@ function step(event: Ev, f: FormData) {
 
 /** A habit's own log, from the page's id. How far back it can change is write_log_note's to say. */
 function ownLog(event: Ev) {
-	const accountId = event.locals.account!.id;
-	const o = ownedOccurrence(accountId, event.params.id ?? '');
+	const actor = tapActor(event.locals, event.cookies.get('tz'));
+	const o = logById(actor, event.params.id ?? '');
 	if (!o) error(404, 'Not found');
-	return { occ: o.occ, actor: tapActor(event.locals, event.cookies.get('tz')) };
+	return { occ: o.occ, actor };
 }
 
 export const actions: Actions = lockActions({
@@ -430,7 +431,8 @@ export const actions: Actions = lockActions({
 	note: async (event) => {
 		const f = await event.request.formData();
 		const accountId = event.locals.account!.id;
-		const { occ, actor } = routineDay(accountId, event.params.id ?? '') ? step(event, f) : ownLog(event);
+		const own = ownLog(event);
+		const { occ, actor } = routineDay(accountId, event.params.id ?? '') ? step(event, f) : own;
 		const text = String(f.get('text') ?? '').slice(0, NOTE_MAX);
 		try {
 			writeLogNote(actor, { habit: occ.habitId, date: occ.date, text });
@@ -457,7 +459,7 @@ export const actions: Actions = lockActions({
 		}
 		if (!parsed.success) return fail(400, { error: 'Could not read the log.' });
 		const p = parsed.data;
-		const o = ownedOccurrence(locals.account!.id, params.id) ?? emptyDayAgain(appActor(locals.account!.id, cookies.get('tz')), params.id, p.variant);
+		const o = logById(tapActor(locals, cookies.get('tz')), params.id, p.variant);
 		if (!o) error(404);
 		const today = userToday(locals.account!.id, cookies.get('tz'));
 		const past = o.occ.date < today;
@@ -472,7 +474,7 @@ export const actions: Actions = lockActions({
 			: true;
 		if (!ok) return fail(400, { error: 'Unknown task.' });
 		// Settings can limit how far back a day can still be marked done; a finished log can always be corrected.
-		const win = windowFor(locals.account!.id, o.occ.date, today);
+		const win = windowOf(tapActor(locals, cookies.get('tz')), o.occ.date, today);
 		if (past && o.occ.status !== 'done' && win !== 'ok')
 			return fail(400, { error: win === 'off' ? 'Logging past days is off in Settings.' : 'This day is too far back to log. You can change how far back in Settings.' });
 		// Another device, a link or an assistant wrote this log since: say so instead of overwriting it.
@@ -549,7 +551,7 @@ export const actions: Actions = lockActions({
 
 	/** Pick a different Task for an auto-filled Slot. */
 	reroll: async ({ request, locals, params, cookies }) => {
-		const o = ownedOccurrence(locals.account!.id, params.id);
+		const o = logById(tapActor(locals, cookies.get('tz')), params.id);
 		if (!o || !o.occ.variantId) error(404);
 		if (o.occ.status === 'done') return fail(400, { error: FINISHED });
 		const slotId = String((await request.formData()).get('slot'));
@@ -593,7 +595,7 @@ export const actions: Actions = lockActions({
 	 * `was`: the pick it replaced, so an Undo can put it back.
 	 */
 	swap: async ({ request, locals, params, cookies }) => {
-		const o = ownedOccurrence(locals.account!.id, params.id);
+		const o = logById(tapActor(locals, cookies.get('tz')), params.id);
 		if (!o || !o.occ.variantId) error(404);
 		// A band's Undo can still reach it after Finish.
 		if (o.occ.status === 'done') return fail(400, { error: FINISHED });
