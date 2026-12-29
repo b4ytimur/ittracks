@@ -4,7 +4,7 @@
 import { dayLabel } from '../bulk/report';
 import type { ChangeResult, SetupChange } from '../core/setup';
 import type { ISODate } from '#lib/engine/dates.ts';
-import type { Line } from '#lib/tell/tell.ts';
+import type { Line, Row } from '#lib/tell/tell.ts';
 
 type Obj = Record<string, unknown>;
 export interface SetupPreview {
@@ -149,6 +149,24 @@ export function setupLines({ changes, before, after }: SetupPreview, today: ISOD
 	lines.push(...accountLines((before.account as Obj) ?? {}, (after.account as Obj) ?? {}));
 	if (before.views || after.views) lines.push(...accountLines((before.views as Obj) ?? {}, (after.views as Obj) ?? {}));
 	return lines;
+}
+
+/** The parts of a habit that one short sentence changes, and what somebody would call it: a part that isn't here is asked first. */
+const SMALL: Record<string, string> = { name: 'name', schedule: 'how often', cue: 'time', reminder: 'time', targets: 'goal' };
+
+/**
+ * A change so small that its Undo is question enough: one of those parts of one habit there is. It says what is saved;
+ * null for anything else. What counts is what the change does, so one that goes on to other parts is none.
+ */
+export function smallChange({ changes, before, after }: SetupPreview): Row[] | null {
+	const [was, now] = [(before.habits as Obj[]) ?? [], (after.habits as Obj[]) ?? []];
+	const others = (o: Obj) => Object.entries(o).some(([k, v]) => k !== 'habits' && !empty(v));
+	if (changes.length !== 1 || changes[0].warnings?.length || was.length !== 1 || now.length !== 1 || was[0].id !== now[0].id || others(before) || others(after)) return null;
+	const lines = compare(facts(was[0]), facts(now[0]));
+	const parts = new Set(lines.map(({ key }) => SMALL[key.includes('.targets.') ? 'targets' : key.split('.')[0]]));
+	if (!lines.length || parts.size !== 1 || parts.has(undefined!)) return null;
+	const name = String(was[0].name);
+	return lines.map((l) => (l.key === 'name' ? { name, what: `now called ${l.now}` } : { name, what: `${l.name}: ${l.now ?? 'none'}`, ...(l.was ? { was: l.was } : {}) }));
 }
 
 const quoted = (summary: string) => summary.match(/“([^”]+)”/)?.[1];
