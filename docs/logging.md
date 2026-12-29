@@ -113,7 +113,7 @@ A log can lead you through itself, like a slide show. Turn it on for a habit in 
 
 - One set fills the screen: the Task, which set it is, what it was last time, and its numbers between a large **−** and **+**. **Done** logs it as the list would, so a changed weight moves the sets after it.
 - **The rest** counts down on a screen of its own. When it is over, the next set is there, with a sound. **+15 s** gives it longer and **Skip the rest** ends it. Meanwhile **Just done** and **Next** can both be tapped to change their numbers.
-- **A set held for a time**, in seconds or minutes, has **Start 20 s**: five seconds to get into position, then it counts down and logs itself. **Stop** logs what was held so far, and **Done, without the clock** logs it as it stands. A time to beat, where less is better, has only **Done**.
+- **A set held for a time**, in seconds or minutes, has **Start 20 s**: five seconds to get into position, then it counts down and logs itself. **Stop** logs what was held so far, and **Done, without the clock** logs it as it stands. It works for a time field and for a plain number whose unit is a time, such as Seconds in s. A time to beat, where less is better, has only **Done**, and so has a set that counts something too, such as 10 reps of 5 s.
 - **Skip this set** leaves one out for now and **Back** goes to the one before; a set done already offers **Take it back**. "3 of 9" at the top lists every Task, to do another one first. What was left out comes up again after the last one.
 - **⋯** has what the list offers for that Task: add or remove a set, swap it for today, how to do it, or skip the rest of its sets.
 - **The end** shows what every Task holds, each to tap and correct, with **Finish** and **Write a note**.

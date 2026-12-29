@@ -2,6 +2,7 @@
 // step through, which step comes next and what is said of it. It knows places by what they show, not what they are, so a
 // set, a round and a tick are led through alike. No Svelte here, so it can be tested.
 
+import { effectiveUnit, TIME_BASE, type UnitTable } from '../units';
 import { cap } from './run';
 
 /** How a habit's log opens: the list with Start on top, or right at the first step. Off is no setting at all. */
@@ -17,6 +18,28 @@ export interface LogGuide {
 	open: (typeof OPENS)[number];
 	rest: number;
 }
+
+/** What a field of a row says of whether the row is held for a time. */
+export interface HoldField {
+	id: string;
+	type: string;
+	unit: string | null | undefined;
+	better?: string | null;
+}
+const isTime = (f: HoldField, units: UnitTable) => f.type === 'duration' || (['number', 'count'].includes(f.type) && units.isTime(effectiveUnit(f)));
+/** How many of a time field's unit a minute is. */
+const perMinute = (f: HoldField, units: UnitTable) => units.factor(TIME_BASE, effectiveUnit(f)) ?? 1;
+/**
+ * The field that says how long a row is held: a time, or a plain number in a unit of time ("Seconds", in s). None where
+ * less of it is better (a time to beat), nor where the row counts something too: ten reps of 5 s aren't over after 5 s.
+ */
+export function heldField<F extends HoldField>(fields: F[], units: UnitTable): F | undefined {
+	if (fields.some((f) => f.type === 'count' && !isTime(f, units))) return undefined;
+	return fields.find((f) => isTime(f, units) && f.better !== 'less');
+}
+/** The seconds a value of that field is, and the value that so many seconds are. */
+export const secondsOf = (f: HoldField, value: unknown, units: UnitTable) => (typeof value === 'number' && value > 0 ? Math.max(1, Math.round((value / perMinute(f, units)) * 60)) : null);
+export const valueOf = (f: HoldField, seconds: number, units: UnitTable) => Math.round((seconds / 60) * perMinute(f, units) * 1000) / 1000;
 
 export interface GuideRow {
 	done: boolean;
