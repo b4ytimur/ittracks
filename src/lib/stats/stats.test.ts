@@ -461,6 +461,15 @@ describe('auto cards and templates', () => {
 		for (const c of all) computeCard(c, P, ctxOf());
 	});
 
+	it('gives the cards of a Task with a long name titles that fit and still differ', () => {
+		const long = 'Supported single-leg glute bridge with a long pause at the top';
+		const d = dataset();
+		const P = prepare({ ...d, tasks: d.tasks.map((t) => ({ ...t, name: `${long} ${t.id}` })) });
+		const titles = [...suggestedCards(P).flatMap((g) => g.cards), ...P.ds.tasks.flatMap((t) => taskCards(P, t))].map((c) => c.title);
+		expect(titles.filter((t) => t.length > 60)).toEqual([]);
+		expect(titles.some((t) => /^Supported single-leg.*…: .+ per week$/.test(t))).toBe(true);
+	});
+
 	it('offers only the measures that fit a field', () => {
 		const m = (metrics: string[]) => perLogChoices(makeCard({ what: { source: 'field', metrics } }), catalog, []);
 		expect(m(['mood'])).toEqual(['option']);
