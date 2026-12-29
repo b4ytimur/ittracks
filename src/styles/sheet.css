@@ -5,13 +5,14 @@
    Markup: <dialog class="sheet" aria-labelledby="…" tabindex="-1">
              <div class="sheet-body">
                <header class="sheet-head"><div class="sheet-words"><h2 class="sheet-title" id="…">Spanish</h2> [p.meta …]</div>
-                 <button type="button" class="icon-button" aria-label="Close"><svg 24px aria-hidden="true">…</svg></button></header>
+                 <button type="button" class="quiet">Close</button></header>
                <div class="ways" role="menu" aria-label="Log Spanish"> … the items a .menu has (menu.css), drawn for a thumb … </div>
              </div>
            </dialog>
    .over-keys: a phone's keyboard is up; the sheet stands on it (--keys: how much of the screen it covers) and is no taller
    than what is left over it (--room).
-   .icon-button is a mark alone, 44 by 44, no edge and no fill: a phone's + and ⋯ in the title line, a sheet's ×. */
+   .icon-button is a mark alone, 44 by 44, no edge and no fill: a phone's ‹ and ⋯ in the title line, the × that
+   takes one thing off a list. */
 
 /* ---------- The sheet: raised, on the screen's bottom edge, as tall as what is in it ---------- */
 .sheet {
@@ -29,8 +30,8 @@
 .sheet-words { flex: 1; min-inline-size: 0; }
 .sheet-words > p { margin: 0; color: var(--ink-muted); }
 .sheet-title { margin: 0; font-size: var(--font-size-section-title); line-height: 1.5rem; font-weight: 700; overflow-wrap: break-word; }
-/* The × stands in the corner: its mark ends on the sheet's inset and its middle is the title's first line. */
-.sheet-head > .icon-button { margin: calc((1.5rem - var(--target-touch)) / 2) calc(-1 * (var(--space-inline) + 2px)) calc((1.5rem - var(--target-touch)) / 2) 0; }
+/* Close stands in the corner: the word ends on the sheet's inset and its middle is the title's first line. */
+.sheet-head > .quiet { flex: none; min-block-size: var(--target-touch); margin: calc((1.5rem - var(--target-touch)) / 2) calc(-1 * var(--space-tight)) calc((1.5rem - var(--target-touch)) / 2) 0; }
 
 /* ---------- A mark alone, for a thumb ---------- */
 .icon-button, button.icon-button {
