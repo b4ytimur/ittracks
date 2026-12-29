@@ -103,6 +103,7 @@ These settings belong to the server, not to your data: they are not in an export
 2. Paste it into **Your key from Anthropic** and press **Turn it on**. The key is checked with Anthropic first, and kept only if it works. After that only its last four characters are shown.
 
 - **Which model reads it**: **Haiku 5.5** is quick and costs a fraction of a cent for each sentence. **Sonnet 5.6** is slower, better with long or tangled requests, and costs a few cents for each.
+- **Hold the + to talk, a test**, on a phone: turned on, holding the **+** opens the microphone, and the **+** turns blue once it hears you. It only measures how long that takes and how often the phone asks for the microphone, and lists each try here. It understands no words, and logs nothing. A tap on the **+** opens the panel as before. It is off at first, and on for that phone only.
 - **Turn it off** deletes the key from here. To end the key itself, delete it in the Claude Console.
 
 Each account on a server has a key of its own. [Privacy](privacy.md#say-anything) says what is sent and what never is.

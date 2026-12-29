@@ -27,6 +27,7 @@ Keys, quick-log links and AI assistants (MCP) connect to ittracks, not the other
 - **The key** is kept in a file beside the database (`secrets.json`) that only the server's own user can read. No backup, export or problem report has it, and no page shows it again. **Turn it off** deletes it. A key check when you save it asks Anthropic for the model's name and sends nothing of yours.
 - **The conversation** is held in the server's memory for 15 minutes after you last used it, and never stored. What was logged is stored like any other log.
 - **Dictating** is your keyboard's own: what your phone does with your voice is up to its maker.
+- **The test of holding the +**, off until you turn it on, listens only for whether there is a sound and how loud it is. Nothing you say is recorded, stored or sent. The microphone closes when you let go, or, if you set it to stay open, when you leave the app. The times it took are kept in that browser only, and **Clear the list** deletes them.
 
 ## Questions
 

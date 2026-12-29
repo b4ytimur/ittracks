@@ -370,6 +370,8 @@ const LOOP = /\brequestAnimationFrame\b|\bnew\s+(?:Spring|Tween)\b|\b(?:Spring|T
 const FRAMES: Record<string, string> = {
 	'lib/ui/EditableList.svelte': 'auto-scroll while a held row nears the top or bottom edge, one frame per step, stopped on drop',
 	'lib/ui/GroupHeading.svelte': 'one frame to read the stuck top and the pitch before the two IntersectionObservers are set up',
+	'lib/talk/ears.ts': 'waits for the first sound of a microphone that was just opened, then stops',
+	'lib/talk/TalkCard.svelte': 'how loud it is, drawn while somebody holds the button and talks; it ends with the card',
 	'lib/private/decode.ts': 'private names decode once, right after the passcode, then stop; none under reduced motion (PrivateLock)'
 };
 
