@@ -36,6 +36,9 @@ export const send: Send = async ({ id, n, sound, last }) => {
 	return { ok: false, why: b?.message ?? 'Something went wrong. Try again.' };
 };
 
+/** Somebody may talk soon: what reads the words takes seconds to start, so it starts now. */
+export const wake = () => void fetch('/api/hear?wake=1', { method: 'POST', headers: { accept: 'application/json' } }).catch(() => undefined);
+
 export function listen(o: { send: Send; id: string; /** It can't go on, and why. */ failed: (why: string) => void }): Listening {
 	let words = $state('');
 	let waiting = new Float32Array(0);
@@ -57,7 +60,7 @@ export function listen(o: { send: Send; id: string; /** It can't go on, and why.
 		}
 	}
 	const done = (async () => {
-		// The first piece is empty and goes at once: what reads the words may have to wake up.
+		// The first piece is empty and goes at once: what reads the words may be asleep again.
 		for (let n = 0; ; n++) {
 			const sound = waiting.slice(0, SAMPLES_MAX);
 			waiting = waiting.slice(SAMPLES_MAX);

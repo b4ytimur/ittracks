@@ -161,12 +161,14 @@ It can't delete a habit or a Task for good (it offers to archive instead), and d
 With [Hold the + to talk](settings.md#say-anything) on, the **+** is a microphone for as long as you hold it, on every page. A tap still opens the sheet.
 
 1. Hold the **+**. It turns into a microphone, dark at first. The first time after you open the app, the phone may ask whether ittracks may use the microphone.
-2. Once it is blue it hears you: talk, in English, German, Turkish or another of about thirty languages. It finds out by itself which one. Your words stand over the bar as they are understood, and may still change while you go on.
-3. Let go, and it is done. To cancel, slide your finger away from the button before you let go.
+2. Once it is blue it hears you: talk, in English, German, Turkish or another of about thirty languages. It finds out by itself which one. Your words stand over the bar as they are understood, in grey for as long as they may still change.
+3. Let go, and it is done.
+   - To change the words first, slide your finger up onto them and let go there. The sheet opens with them in its box and nothing is done until you press **Send**.
+   - To cancel, slide your finger away to the side before you let go.
 
 What came of it is one line over the bar, with one **Undo** for all of it. Press the line to unfold it: your words, and each thing they did. Where there is something to read or to answer, such as the answer to a question or a change that waits for your Yes, the sheet opens on it instead. "No, ninety, not eighty", said within five minutes, corrects what you said before.
 
-If the phone's own question took your finger off the button, it goes on listening without it: tap the microphone when you're finished, or press **Cancel**. If the connection breaks while you talk, the words there were stand in the sheet's box. After ten quiet minutes the first words take a moment longer.
+If the phone's own question took your finger off the button, it goes on listening without it: tap the microphone when you're finished, or press **Edit** or **Cancel**. If the connection breaks while you talk, the words there were stand in the sheet's box. What reads your words starts when you open the app, which takes a few seconds, and rests after ten quiet minutes: the first words after that take a moment longer.
 
 ## The title line
 

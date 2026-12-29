@@ -1,6 +1,6 @@
 // Speech to words with sherpa-onnx, on this server's own processor: nothing that is said leaves it. The engine runs in a
-// process of its own (engine.js), started with the first word and ended when nobody has talked for a while, since it
-// holds about a gigabyte of memory.
+// process of its own (engine.js), started when somebody may talk soon and ended when nobody has for a while, since it
+// takes seconds to start and holds about a gigabyte of memory.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { availableParallelism } from 'node:os';
@@ -8,7 +8,7 @@ import engine from './engine.js?raw';
 import type { Dictation, Scribe } from './scribe';
 
 const LIBRARY = 'sherpa-onnx-node';
-/** Nobody talked for this long: the engine ends. */
+/** Nobody talked or was about to for this long: the engine ends. */
 const REST_MS = 10 * 60_000;
 
 /** The library's file, or null where it isn't installed: it is optional, and there is none for every system. */
@@ -71,10 +71,13 @@ export function sherpa(dir: string, o: { run?: string; library?: string } = {}):
 			const c = running();
 			waiting.set(n, { ok, no });
 			c.send({ n, ...m }, (e) => e && waiting.delete(n) && no(e));
-			clearTimeout(rest);
-			rest = setTimeout(close, REST_MS);
-			rest.unref();
+			stay();
 		});
+	}
+	function stay() {
+		clearTimeout(rest);
+		rest = setTimeout(close, REST_MS);
+		rest.unref();
 	}
 	function close() {
 		clearTimeout(rest);
@@ -88,6 +91,10 @@ export function sherpa(dir: string, o: { run?: string; library?: string } = {}):
 				end: () => ask({ id, end: true }),
 				drop: () => void child?.send({ id, drop: true }, () => undefined)
 			};
+		},
+		wake() {
+			running();
+			stay();
 		},
 		close
 	};

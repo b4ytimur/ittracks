@@ -4,13 +4,14 @@
 	import { newId } from '#lib/stats/model.ts';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { hold } from './hold.ts';
-	import type { Talk } from './talk.svelte.ts';
+	import type { Heard, Talk } from './talk.svelte.ts';
 	import TalkCard from './TalkCard.svelte';
 
 	let {
 		onadd,
 		can = false,
 		told,
+		edit,
 		broke
 	}: {
 		onadd: () => void;
@@ -18,30 +19,39 @@
 		can?: boolean;
 		/** What was said, to be carried out. */
 		told: (words: string) => Promise<unknown>;
+		/** The words are to be changed first: those there are, and all of them a moment later. */
+		edit: (words: string, all: Promise<Heard>) => void;
 		/** The words until it broke off, and why. */
 		broke: (words: string, why: string) => void;
 	} = $props();
 
 	let talk = $state.raw<Talk>();
+	/** The card with the words, while there is one. */
+	let card = $state<HTMLElement>();
 	$effect(() => {
 		if (!can) return;
 		let made: Talk | undefined;
 		let gone = false;
+		let wake = () => {};
 		void Promise.all([import('./talk.svelte.ts'), import('./listen.svelte.ts')]).then(([t, l]) => {
 			if (gone) return;
 			talk = made = new t.Talk({
 				listen: (failed) => l.listen({ send: l.send, id: newId(), failed }),
 				told: (words) => told(words),
+				edit: (words, all) => edit(words, all),
 				broke: (words, why) => broke(words, why),
 				say: (text) => showToast(text),
 				hidden: () => document.visibilityState === 'hidden'
 			});
+			wake = l.wake;
+			seen();
 		}, () => undefined); // not fetched, without a connection: it stays the + it is
-		const left = () => document.visibilityState === 'hidden' && made?.leave();
-		document.addEventListener('visibilitychange', left);
+		// Whoever opens the app may talk soon.
+		const seen = () => (document.visibilityState === 'hidden' ? made?.leave() : wake());
+		document.addEventListener('visibilitychange', seen);
 		return () => {
 			gone = true;
-			document.removeEventListener('visibilitychange', left);
+			document.removeEventListener('visibilitychange', seen);
 			made?.end();
 			talk = undefined;
 		};
@@ -55,18 +65,18 @@
 	class="tab-add"
 	class:can-hold={talk}
 	class:mic={on && !reading}
-	class:hears={talk?.mode === 'hears'}
+	class:hears={talk?.mode === 'hears' || talk?.mode === 'edit'}
 	class:away={talk?.mode === 'away'}
 	data-add
 	aria-label={reading ? 'Doing what you said' : on ? 'Finish talking' : talk ? 'Add, or hold to talk' : 'Add'}
 	aria-haspopup={on ? undefined : 'dialog'}
 	aria-disabled={reading || undefined}
 	onclick={() => (on ? talk?.finish() : onadd())}
-	{@attach talk && hold(talk.grip)}
+	{@attach talk && hold(talk.grip, () => card)}
 	><svg class="plus" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg
 	>{#if talk}<svg class="ear" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5a2.75 2.75 0 0 0-2.75 2.75v5a2.75 2.75 0 0 0 5.5 0v-5A2.75 2.75 0 0 0 12 3.5zM6 11.25a6 6 0 0 0 12 0M12 17.25v3.25" /></svg>{/if}</button
 >
-{#if talk && on}<TalkCard mode={talk.mode} words={talk.words} hands={talk.hands} loud={talk.loud} oncancel={talk.drop} />{/if}
+{#if talk && on}<TalkCard mode={talk.mode} words={talk.words} hands={talk.hands} loud={talk.loud} onedit={talk.edit} oncancel={talk.drop} bind:card />{/if}
 
 <style>
 	/* The finger stays the button's: no scrolling, no selection and no menu of the phone's under it. */
