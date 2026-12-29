@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Holding a phone's + to talk: on once this server has the files it reads speech with. They are fetched once, by a
-	// press here, and it says how far they are for as long as they come.
+	// press here, and it says how far they are for as long as they come. Whoever presses it may have a phone in the hand, so
+	// it says which device all of that is on.
 	import { refreshAll } from '$app/navigation';
 	import type { HearState } from '#lib/talk/hear.ts';
 	import { runAction, showToast } from '#lib/toast.svelte.ts';
@@ -37,18 +38,18 @@
 	}
 </script>
 
-<SheetPart name="Hold the + to talk" note="On a phone: hold the +, say it, let go, and it is done, with one Undo. Your words show while you talk. This server makes them out of your voice, so only the words go to Anthropic, as if you had typed them." wide="group" blocks>
+<SheetPart name="Hold the + to talk" note="On a phone: hold the +, say it, let go, and it is done, with one Undo. Your words show while you talk. The computer ittracks runs on makes them out of your voice, so only the words go to Anthropic, as if you had typed them." wide="group" blocks>
 	{#if is.state === 'off'}
 		{#if is.failed}<p class="notice" role="alert">{is.failed}</p>{/if}
-		<p class="meta">It needs {mb(is.total)} of files on this server, fetched once from Hugging Face, and about 1.5 GB of its memory while somebody talks.</p>
-		<div><button type="button" onclick={() => set(true)}>Get them and turn it on</button></div>
+		<p class="meta">That computer downloads {mb(is.total)} for it, once, from Hugging Face. Nothing is downloaded to your phone. It takes about 1.5 GB of the computer’s memory from when you open the app on a phone until three quiet minutes later.</p>
+		<div><button type="button" onclick={() => set(true)}>Download to that computer</button></div>
 	{:else if is.state === 'getting'}
-		<p class="status-text" role="status">Getting the files: {mb(is.got)} of {mb(is.total)}</p>
-		<progress max={is.total} value={is.got} aria-label="Getting the files"></progress>
+		<p class="status-text" role="status">The computer ittracks runs on is downloading: {mb(is.got)} of {mb(is.total)}</p>
+		<progress max={is.total} value={is.got} aria-label="Downloading"></progress>
 		<div><button type="button" onclick={() => set(false)}>Stop</button></div>
 	{:else}
 		<p class="status-text">On. A tap on the + still opens the panel.</p>
-		<div><Ask label="Turn off holding to talk" text="Turn it off? Its files are deleted here ({mb(is.total)}), and turning it on again fetches them again." act="Delete the files" onact={() => set(false)} /></div>
+		<div><Ask label="Turn off holding to talk" text="Turn it off? Its files ({mb(is.total)}) are deleted from the computer ittracks runs on, and turning it on again downloads them again." act="Delete the files" onact={() => set(false)} /></div>
 	{/if}
 	{#if problem}<p class="notice" role="alert">{problem}</p>{/if}
 </SheetPart>

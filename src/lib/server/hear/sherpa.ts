@@ -9,7 +9,7 @@ import type { Dictation, Scribe } from './scribe';
 
 const LIBRARY = 'sherpa-onnx-node';
 /** Nobody talked or was about to for this long: the engine ends. */
-const REST_MS = 10 * 60_000;
+const REST_MS = 3 * 60_000;
 
 /** The library's file, or null where it isn't installed: it is optional, and there is none for every system. */
 export function library(): string | null {
