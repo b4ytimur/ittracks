@@ -65,7 +65,8 @@ export function follow(sets: RowState[], base: RowState[], from: number, fields:
 			const v = src.values[id] as number;
 			const was = base[from]?.values[id];
 			const start = base[k]?.values[id];
-			values[id] = typeof was === 'number' && typeof start === 'number' ? Math.max(0, round(start + v - was)) : v;
+			// Help from a band or a machine is a weight under zero; one that isn't never goes under it by itself.
+			values[id] = typeof was === 'number' && typeof start === 'number' ? Math.max(Math.min(0, start, v), round(start + v - was)) : v;
 		}
 		return { ...s, values };
 	});

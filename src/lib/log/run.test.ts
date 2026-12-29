@@ -46,6 +46,10 @@ describe('rows still to do follow a changed number', () => {
 		expect(follow([row(40, 8, { own: ['w'] }), row(null)], [row(null), row(null)], 0, fields)[1].values.w).toBe(40);
 		expect(follow([row(0, 8, { own: ['w'] }), row(5)], [row(20), row(5)], 0, fields)[1].values.w).toBe(0);
 	});
+	it('moves a weight under zero too: an assisted pull-up with less help', () => {
+		expect(follow([row(-15, 8, { own: ['w'] }), row(-20)], [row(-20), row(-20)], 0, fields)[1].values.w).toBe(-15);
+		expect(follow([row(-25, 8, { own: ['w'] }), row(0)], [row(-20), row(0)], 0, fields)[1].values.w).toBe(-5);
+	});
 	it('does nothing when it was not changed by hand', () => {
 		const sets = [row(62.5, 8, { done: true }), row(60)];
 		expect(follow(sets, base, 0, fields)[1].values.w).toBe(60);
