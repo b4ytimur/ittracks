@@ -6,6 +6,7 @@ import { db } from './db';
 import { dayNote, entry, habit, metric, occurrence, slip, task } from './db/schema';
 import { NOTE_MAX } from '#lib/forms.ts';
 import type { JournalDay, JournalItem } from '#lib/journal.ts';
+import { noteOf } from '#lib/row-note.ts';
 import { optionName, scoresOn, type ChoiceOption, type EarlierScores, type Scores } from '#lib/options.ts';
 import { byName } from './db/order';
 
@@ -71,16 +72,26 @@ export function loadJournal(accountId: string, range: JournalRange, opts: { toda
 	// Joined on the account and the dates, not passed as a list of ids: a search or the export
 	// reads years of logs, more than SQLite takes as parameters.
 	const byOcc = new Map<string, { taskId: string; values: Record<string, unknown> }[]>();
+	/** What is written on a row of a Task ("Bench press, set 2"), by log. */
+	const onRows = new Map<string, { title: string; text: string }[]>();
 	if (occs.length) {
+		const rowNo = new Map<string, number>();
 		for (const e of db
-			.select({ occurrenceId: entry.occurrenceId, taskId: entry.taskId, values: entry.values })
+			.select({ occurrenceId: entry.occurrenceId, taskId: entry.taskId, path: entry.path, values: entry.values, task: task.name, rowOne: task.rowOne })
 			.from(entry)
+			.innerJoin(task, eq(entry.taskId, task.id))
 			.innerJoin(occurrence, eq(entry.occurrenceId, occurrence.id))
 			.innerJoin(habit, eq(occurrence.habitId, habit.id))
 			.where(and(eq(habit.accountId, accountId), inRange(occurrence.date)))
 			.orderBy(asc(entry.sortOrder))
 			.all()) {
-			if (e.values._summary !== true) continue;
+			if (e.values._summary !== true) {
+				const at = `${e.occurrenceId} ${e.path ?? e.taskId}`;
+				rowNo.set(at, (rowNo.get(at) ?? 0) + 1);
+				const text = noteOf(e.values);
+				if (text) (onRows.get(e.occurrenceId) ?? onRows.set(e.occurrenceId, []).get(e.occurrenceId)!).push({ title: `${e.task}, ${e.rowOne} ${rowNo.get(at)}`, text });
+				continue;
+			}
 			const list = byOcc.get(e.occurrenceId) ?? byOcc.set(e.occurrenceId, []).get(e.occurrenceId)!;
 			list.push(e);
 		}
@@ -128,6 +139,7 @@ export function loadJournal(accountId: string, range: JournalRange, opts: { toda
 				else answers.push({ field: m.name, value: optionName(m.choices, v) ?? v, score: scoresOn(m.scores, m.earlierScores, o.date)[v] ?? null });
 			}
 		}
+		for (const r of onRows.get(o.id) ?? []) wrote.push({ kind: 'row', title: `${o.habit} · ${r.title}`, habitId: o.habitId, habit: o.habit, text: r.text, href });
 		if (o.notes?.trim()) wrote.push({ kind: 'log', title: `${o.habit} · Notes`, habitId: o.habitId, habit: o.habit, text: o.notes, href });
 		d.items.push(...wrote);
 		// Choice answers count as the day's mood when they sit with writing, or carry a number.

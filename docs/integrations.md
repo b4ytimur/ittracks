@@ -130,7 +130,7 @@ The tools come from your server, so a new tool needs no new file, and a key only
 - **A lost connection** doesn't log twice: when no answer comes, the script sends the same call again, and the server counts it once. When it gives up, it tells the assistant that it may ask again, and that counts once too. An older copy of the script or the extension doesn't do this: download it again to update it.
 - **Log many at once** (needs Log): `log_many` takes a list of logs (a value backfilled over many days, several habits done today, a value changed on many logs). It shows each one before and after first and saves nothing; once you agree it logs all of them or none, and `log_restore` puts every day back as it was, for a day. An entry it can't log (no such habit, a day that isn't there yet) comes back with what is wrong, beside the ones it can. A day logged again since stays as it is. `log_undo` gives an undo id too, so a log taken away by mistake comes back with its values, time and level. Every log tool answers the day before and after the call (status, level, progress, time) and whether it changed anything. An argument a tool doesn't have, or a time that isn't one, is refused with what it takes, so nothing is left out without a word.
 - **To-dos** (needs Log, and a key for every habit): `todo_add` adds a [to-do](todos.md) for a day, by a day, for any day or for Someday, a list to tick, or one that comes back; `todo_remove` takes back one it added. Neither reads your to-dos.
-- **Notes** (needs Notes): `search_notes`, `write_day_note`, `write_log_note`.
+- **Notes** (needs Notes): `search_notes`, `write_day_note`, `write_log_note`. A [note on a set](logging.md#the-log-screen) is written with its set: `note` beside the values in `log_task`.
 - **Set up** (needs Edit): `setup_guide`, `setup_read`, `setup` and `setup_undo`. See below.
 - `events` reads the event log.
 
@@ -167,7 +167,7 @@ A key with **Export** access downloads the same files, for example for a nightly
 curl -H "Authorization: Bearer itk_…" "http://localhost:3000/api/v1/export?format=csv" -o ittracks.zip
 ```
 
-Use `format=json` for the full backup. Without **Notes** access, notes, journal entries and text values are left out of the export.
+Use `format=json` for the full backup. Without **Notes** access, notes, those on a set too, journal entries and text values are left out of the export.
 
 Other exports: one habit as a [template](templates.md), the [journal as Markdown](notes-and-journal.md#export-to-obsidian), [every log as CSV](stats.md#download-your-logs) from Stats, and [a page to print](logging.md#a-page-to-print) for the habits and dates you pick.
 

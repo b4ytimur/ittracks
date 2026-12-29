@@ -3,6 +3,7 @@
 	// what is done above, the one open row (SetEntry), and what is still to come.
 	import type { Snippet } from 'svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
+	import { noteOf, quoted } from '#lib/row-note.ts';
 	import SetEntry from './SetEntry.svelte';
 	import { cap, difference, rowText, rowsName, rowsText, skippedName, unitOf, type LogField, type RowState } from './run';
 
@@ -28,6 +29,7 @@
 		ondone,
 		ontick,
 		onvalue,
+		onnote,
 		onadd,
 		onremove,
 		onfinish,
@@ -66,6 +68,8 @@
 		ondone: (row: number, keyboard: boolean) => void;
 		ontick: (row: number, on: boolean) => void;
 		onvalue: (row: number, id: string, v: unknown) => void;
+		/** A note written on a row; left out where rows take none. */
+		onnote?: (row: number, text: string) => void;
 		onadd: () => void;
 		onremove: () => void;
 		onfinish: () => void;
@@ -103,7 +107,8 @@
 		const d = above.filter((s) => s.done);
 		if (!d.length) return above.length ? `${cap(words.one)} ${above.map((_, k) => k + 1).join(', ')} not done` : recap;
 		const k = above.findLastIndex((s) => s.done);
-		return [rowsName(above, words.one, words.many), text ? '' : rowsText(fields, d), d.length <= 2 ? deltas(k) : '', skippedName(sets, words.one)].filter(Boolean).join(' · ');
+		const notes = above.filter((s) => noteOf(s.values)).length;
+		return [rowsName(above, words.one, words.many), text ? '' : rowsText(fields, d), d.length <= 2 ? deltas(k) : '', notes ? `${notes} ${notes === 1 ? 'note' : 'notes'}` : '', skippedName(sets, words.one)].filter(Boolean).join(' · ');
 	});
 	const newest = $derived(above.findLastIndex((s) => s.done));
 </script>
@@ -114,6 +119,7 @@
 						<span class="lg-val"><bdi dir="ltr">{textAt(k) || '–'}</bdi></span>
 						{#if sets[k].done ? deltas(k) : lastText(k)}<span class="label lg-line"><bdi dir="ltr">{sets[k].done ? deltas(k) : `Last ${lastText(k)}`}</bdi></span>{/if}
 						{#if sets[k].done}<span class="vh">, done</span>{/if}
+						{#if noteOf(sets[k].values)}<span class="label lg-row-note" class:whole={stage === 'read'}>{quoted(noteOf(sets[k].values))}</span>{/if}
 					</span>
 {/snippet}
 
@@ -182,7 +188,7 @@
 			<!-- A finished log can hold a Task with no rows: opened, it only offers to add one. -->
 			{#if sets[open]}
 				<div class="lg-slot">
-					<SetEntry {name} {fields} {sets} {base} {previous} {words} {open} {stage} {toFinish} {logged} {targetOf} {carried} {onopen} {ondone} {onvalue} {onfinish} {text} {body} />
+					<SetEntry {name} {fields} {sets} {base} {previous} {words} {open} {stage} {toFinish} {logged} {targetOf} {carried} {onopen} {ondone} {onvalue} {onnote} {onfinish} {text} {body} />
 				</div>
 			{/if}
 			{#if below.length}

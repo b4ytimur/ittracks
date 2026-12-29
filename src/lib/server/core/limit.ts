@@ -3,6 +3,7 @@
 // nothing kept back can be counted, drawn or named.
 import type { Dataset } from '#lib/stats/engine.ts';
 import type { Board, StatCard } from '#lib/stats/model.ts';
+import { withoutNote } from '#lib/row-note.ts';
 import { canSeeHabit, seesAll, type Actor } from './actor';
 import { knownHabits, measureUnseen, unseenBy, type Unseen } from './private';
 import { toldWhole, untoldTo } from './views-seen';
@@ -27,7 +28,7 @@ export function limitDataset(actor: Actor, ds: Dataset): Dataset {
 		occurrences: occs,
 		entries: ds.entries
 			.filter((e) => occOk.has(e.occurrenceId))
-			.map((e) => (notes ? e : { ...e, values: Object.fromEntries(Object.entries(e.values).filter(([k]) => !text.has(k))) })),
+			.map((e) => (notes ? e : { ...e, values: Object.fromEntries(Object.entries(withoutNote(e.values)).filter(([k]) => !text.has(k))) })),
 		slips: ds.slips.filter((s) => ok.has(s.habitId)),
 		cravings: ds.cravings.filter((c) => ok.has(c.habitId)),
 		identitiesLeftOut: u.identities,

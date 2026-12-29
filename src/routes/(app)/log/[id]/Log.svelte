@@ -45,6 +45,7 @@
 	import { waitingSwaps } from '#lib/queue.ts';
 	import { answerHere, keptAs as keptUndo, postAction, runAction, showError, showToast, undoHere, undoWith } from '#lib/toast.svelte.ts';
 	import { inSentence } from '#lib/echo.ts';
+	import { lastNote, NOTE, noteOf, quoted, withNote, withoutNote } from '#lib/row-note.ts';
 	import { differs, revOf, type LogContent } from '#lib/logrev.ts';
 	import { besides, carryOver, doneBefore, doneLine, fromDraft, keptText, loggedAt, notedDraft, placeKey, setsToDo, startedLog, swapGroups, swapText, usedText, waitingText, withBase, withWaiting, type Logged } from '#lib/log/places.ts';
 	import SwapSheet from '#lib/log/SwapSheet.svelte';
@@ -721,7 +722,7 @@
 			entries.push({
 				taskId: t.id,
 				path,
-				values: Object.fromEntries(repeatingIds.map((id) => [id, set.values[id] ?? null]))
+				values: withNote(Object.fromEntries(repeatingIds.map((id) => [id, set.values[id] ?? null])), noteOf(set.values))
 			});
 		}
 		// A long text field that still holds only its starter text counts as not written.
@@ -750,7 +751,7 @@
 			if (stationIn.has(i)) return;
 			if (circuits.has(i)) n += rowsAt(i).filter((x) => !x.done).length;
 			const ids = it.task?.metrics.filter((m) => m.repeats).map((m) => m.id) ?? [];
-			n += log[i]?.sets.filter((set) => !set.done && ids.some((id) => !empty(set.values[id]))).length ?? 0;
+			n += log[i]?.sets.filter((set) => !set.done && (ids.some((id) => !empty(set.values[id])) || noteOf(set.values))).length ?? 0;
 		});
 		return n;
 	}
@@ -966,6 +967,15 @@
 		if (stage === 'run') at = { key: placeKey(items[i]), set };
 		if (x.done) places[placeKey(items[i])].sets = follow(log[i].sets, baseOf(i)?.sets ?? [], set, metricsOf(items[i]));
 	}
+	/** What is written on a row says how it went: it logs nothing and moves nothing. */
+	function noteRow(i: number, set: number, text: string) {
+		const x = log[i].sets[set];
+		x.values[NOTE] = text;
+		if (!x.own?.includes(NOTE)) x.own = [...(x.own ?? []), NOTE];
+	}
+	/** Last time's rows of a place, and what was written on the one that is row `k` now. */
+	const rowsBefore = (it: Item) => it.previous.filter((v) => !isSummary(v));
+	const noteBefore = (it: Item, i: number, k: number) => lastNote(rowsBefore(it), k, log[i].sets.length);
 	/** The stations whose fields are open. */
 	let stationOpen = $state<Record<string, boolean>>({});
 	function setStation(j: number, set: number, id: string, v: unknown) {
@@ -975,7 +985,7 @@
 	}
 	function addSet(i: number) {
 		const last = log[i].sets.at(-1);
-		log[i].sets.push({ done: false, values: { ...(last?.values ?? {}) } });
+		log[i].sets.push({ done: false, values: withoutNote(last?.values ?? {}) });
 	}
 	function removeSet(i: number) {
 		const gone = log[i].sets.pop();
@@ -1266,9 +1276,12 @@
 		sheetOf[placeKey(items[i])]?.close();
 	}
 	/** A place's rows as a table has them; a round says its stations in one box. */
-	const tableOf = (it: Item, i: number): { done: boolean; cells: Cell[] }[] => {
+	const tableOf = (it: Item, i: number): { done: boolean; cells: Cell[]; note?: string }[] => {
 		const c = circuits.get(i);
-		if (!c) return log[i].sets.map((x) => ({ done: x.done, cells: cellsOf(metricsOf(it), x.values) }));
+		if (!c) return log[i].sets.map((x, k) => {
+				const before = x.done ? '' : noteBefore(it, i, k);
+				return { done: x.done, cells: cellsOf(metricsOf(it), x.values), note: quoted(noteOf(x.values)) || (before && `Last time: ${quoted(before)}`) };
+			});
 		return rowsAt(i).map((x, k) => {
 			const text = c.rounds[k].map((j) => [items[j].task?.name, stationText(j)].filter(Boolean).join(' ')).join(' · ');
 			return { done: x.done, cells: [{ id: 'round', text, said: text, blank: false }] };
@@ -1446,9 +1459,9 @@
 			if (!it.task || stationIn.has(i) || !(isPlace(i) ? rowsAt(i).length : isYesNo(it) || once.length)) return [];
 			const at = { key: placeKey(it), slot: it.path, name: it.task.name };
 			const words = (values: Values) => once.filter((m) => !isLong(m)).map((m) => valueText(m as Field, values[m.id])).filter(Boolean).join(' · ');
-			if (!isPlace(i)) return [{ ...at, words: null, rows: [{ done: did(i), text: onceValues(it, i).join(' · '), last: words(prevSummary(i)), hold: null }], rest: null, once: null }];
+			if (!isPlace(i)) return [{ ...at, words: null, rows: [{ done: did(i), text: onceValues(it, i).join(' · '), last: words(prevSummary(i)), hold: null, note: null }], rest: null, once: null }];
 			const c = circuits.get(i);
-			const previous = it.previous.filter((v) => !isSummary(v));
+			const previous = rowsBefore(it);
 			const fields = metricsOf(it);
 			return [
 				{
@@ -1456,8 +1469,8 @@
 					words: wordsAt(i),
 					rows: rowsAt(i).map((x, k) =>
 						c
-							? { done: x.done, text: c.rounds[k].map(stationText).filter(Boolean).join(' · '), last: '', hold: null }
-							: { done: x.done, text: rowText(fields, x.values), last: previous[k] ? rowText(fields, previous[k]) : '', hold: holdOf(it, x.values) }
+							? { done: x.done, text: c.rounds[k].map(stationText).filter(Boolean).join(' · '), last: '', hold: null, note: null }
+							: { done: x.done, text: rowText(fields, x.values), last: previous[k] ? rowText(fields, previous[k]) : '', hold: holdOf(it, x.values), note: { text: String(x.values[NOTE] ?? ''), last: noteBefore(it, i, k) } }
 					),
 					rest: restAfter(it),
 					once: once.length ? { name: once.map((m) => m.name).join(', '), text: onceValues(it, i).join(' · ') } : null
@@ -2167,7 +2180,7 @@
 	{#if t && isPlace(i)}
 		{#if stage === 'read'}
 			<ul class="lg-told" aria-label={cap(wordsAt(i).many)}>
-				{#each rowsAt(i) as x, n (n)}<li><span class="meta">{cap(wordsAt(i).one)} {n + 1}</span> <bdi dir="ltr">{(c ? c.rounds[n].map(stationText).filter(Boolean).join(' · ') : rowText(metricsOf(it), x.values)) || '–'}</bdi>{x.done ? ' ✓' : ''}</li>{/each}
+				{#each rowsAt(i) as x, n (n)}<li><span class="meta">{cap(wordsAt(i).one)} {n + 1}</span> <bdi dir="ltr">{(c ? c.rounds[n].map(stationText).filter(Boolean).join(' · ') : rowText(metricsOf(it), x.values)) || '–'}</bdi>{x.done ? ' ✓' : ''}{#if noteOf(x.values)}<br /><span class="meta">{quoted(noteOf(x.values))}</span>{/if}</li>{/each}
 			</ul>
 		{:else}
 			{#if open && stage === 'run'}<RestLine />{/if}
@@ -2191,6 +2204,7 @@
 					onopen={(n) => (n === null && rowsAt(i).every((x) => x.done) ? sheetOf[placeKey(it)]?.close() : openRow(i, n))}
 					ondone={(n, keyboard) => doneIn(i, n, keyboard)}
 					onvalue={(n, id, v) => setValue(i, n, id, v)}
+					onnote={c ? undefined : (n, text) => noteRow(i, n, text)}
 					onfinish={() => (sheetOf[placeKey(it)]?.close(), goToFinish())}
 					text={c ? (n) => c.rounds[n].map(stationText).filter(Boolean).join(' · ') : undefined}
 					body={c ? stationsHere : undefined}
@@ -2321,6 +2335,7 @@
 						ondone={(k, keyboard) => doneRow(i, k, keyboard)}
 						ontick={(k, on) => tickRow(i, k, on)}
 						onvalue={(k, id, v) => setValue(i, k, id, v)}
+						onnote={(k, text) => noteRow(i, k, text)}
 						onadd={() => addSet(i)}
 						onremove={() => removeSet(i)}
 						onfinish={goToFinish}
@@ -2424,6 +2439,7 @@
 		onstep={guideStep}
 		ondone={guideDone}
 		onundo={guideUndo}
+		onrownote={(s, text) => guideAt(s) >= 0 && noteRow(guideAt(s), s.row, text)}
 		onfinish={() => void guideFinish()}
 		onnote={() => void guideNote()}
 		onclose={() => (guiding = false)}

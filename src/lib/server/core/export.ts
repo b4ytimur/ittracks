@@ -35,6 +35,7 @@ import { PATH_RE } from '#lib/engine/parts.ts';
 import { planRekey, type RekeyDay, type RekeyEntry, type RekeyPlan } from '#lib/rekey.ts';
 import { occurrenceIdOf } from '../ids';
 import { activeOptions } from '#lib/options.ts';
+import { withoutNote } from '#lib/row-note.ts';
 
 export const EXPORT_FORMAT = 'ittracks-export';
 export const EXPORT_VERSION = 1;
@@ -171,7 +172,7 @@ function withoutNotes(rows: Rows): Rows {
 		// What someone has to do is theirs to say, as a note is.
 		todo: [],
 		todoItem: [],
-		entry: (rows.entry ?? []).map((e) => ({ ...e, values: Object.fromEntries(Object.entries(e.values as object).filter(([k]) => !text.has(k))) }))
+		entry: (rows.entry ?? []).map((e) => ({ ...e, values: Object.fromEntries(Object.entries(withoutNote(e.values as Record<string, unknown>)).filter(([k]) => !text.has(k))) }))
 	};
 }
 
@@ -264,7 +265,7 @@ day start. To restore an account, use the JSON export instead: these files can't
 | task | The Task; a step or a Task inside another shows where it sits, as \`Circuit › Push-ups\` |
 | set | 1, 2, 3… for a value logged per set; empty for one logged once per log |
 | round | The round of a Circuit (a Task whose parts repeat) it was logged in; empty outside rounds |
-| field | The field's name; \`Done\` for a ticked step or Yes/no Task; \`What: Anki\` for the time one part of a log had |
+| field | The field's name; \`Note\` for a note on a set; \`Done\` for a ticked step or Yes/no Task; \`What: Anki\` for the time one part of a log had |
 | type | number, count, duration, checkbox, choice, text, tick, or part (a share of the log's time: leave these out when you add up the time field) |
 | unit | kg, min, pages…; durations without a unit are minutes |
 | value | The value |

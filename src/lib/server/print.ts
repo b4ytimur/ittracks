@@ -7,6 +7,7 @@ import type { Position } from '#lib/engine/parts.ts';
 import { isPartial, progressText } from '#lib/engine/progress.ts';
 import { rollupText } from '#lib/engine/rollup.ts';
 import { partOf, type Asked, type PrintLog, type PrintPart } from '#lib/print/print.ts';
+import { NOTE } from '#lib/row-note.ts';
 import { chunks, IDS } from './chunks';
 import type { Actor } from './core/actor';
 import { listLogs, listValues, type LogRow, type ValueRow } from './core/read';
@@ -25,7 +26,11 @@ export function loadPrint(actor: Actor, habits: Habit[], ask: { from: string; to
 	if (!habits.length) return [];
 	const which = { from: ask.from, to: ask.to, habits: habits.map((h) => h.id), all: true };
 	const logs = (listLogs(actor, which).rows as LogRow[]).filter((l) => l.kind !== 'craving');
-	const values = (listValues(actor, which) as { rows: ValueRow[] }).rows;
+	const rows = (listValues(actor, which) as { rows: ValueRow[] }).rows;
+	const [onSets, values] = [true, false].map((note) => rows.filter((v) => (v.fieldId === NOTE) === note));
+	/** A log's note, then those on its sets. */
+	const setNotes = Map.groupBy(onSets, (v) => v.ref);
+	const notesOf = (l: LogRow) => [l.notes, ...(setNotes.get(l.ref) ?? []).map((v) => `${v.task}, set ${v.set}: ${v.value}`)].filter(Boolean).join('; ');
 	const ids = logs.filter((l) => l.kind === 'log').map((l) => l.ref.slice('log:'.length));
 
 	const occs = chunks(ids, IDS).flatMap((of) => db.select().from(occurrence).where(inArray(occurrence.id, of)).all());
@@ -59,7 +64,7 @@ export function loadPrint(actor: Actor, habits: Habit[], ask: { from: string; to
 	const valuesOf = Map.groupBy(values, (v) => v.habitId);
 	const of = new Map(listHabits(actor.accountId, { archived: true }).map((h) => [h.id, h]));
 	return habits.map((h) => {
-		const its = (logsOf.get(h.id) ?? []).map((l): PrintLog => ({ ...l, kind: l.kind === 'slip' ? 'slip' : 'log', pieces: l.summary?.split(' | '), notes: ask.notes ? l.notes : null, ...more.get(l.ref) }));
+		const its = (logsOf.get(h.id) ?? []).map((l): PrintLog => ({ ...l, kind: l.kind === 'slip' ? 'slip' : 'log', pieces: l.summary?.split(' | '), notes: ask.notes ? notesOf(l) : null, ...more.get(l.ref) }));
 		return partOf({ id: h.id, name: h.name, says: saysOf(h, of.get(h.parentId ?? '')), kind: kindOf(h) }, its, valuesOf.get(h.id) ?? [], (id) => order.get(id) ?? 0);
 	});
 }
