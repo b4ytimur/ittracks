@@ -3,11 +3,9 @@
 	// saved, with Undo, and what waits for a Yes are the app's words; the answer is the assistant's. The latest sentence
 	// stands last, with the box for the next one under it.
 	import { tick, untrack } from 'svelte';
-	import { refreshAll } from '$app/navigation';
-	import { newId } from '#lib/stats/model.ts';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import SheetPart from '#lib/ui/SheetPart.svelte';
-	import { send, Talk, toldWords, type Turn } from './talk.svelte.ts';
+	import { toldWords, type Talk, type Turn } from './talk.svelte.ts';
 	import { SAY_MAX, type Card, type Line } from './tell.ts';
 
 	let {
@@ -15,7 +13,7 @@
 		aside = false,
 		begun = $bindable(false),
 		answered = $bindable(false),
-		talk = new Talk({ send, changed: refreshAll, newId })
+		talk
 	}: {
 		/** The sheet it is in is open. */
 		open: boolean;
@@ -25,7 +23,7 @@
 		begun?: boolean;
 		/** Whether there is a sentence on it, to read. */
 		answered?: boolean;
-		talk?: Talk;
+		talk: Talk;
 	} = $props();
 	const id = $props.id();
 

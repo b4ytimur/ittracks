@@ -1,10 +1,10 @@
-// Before a page's code has run, and for as long as the test of the held + is off, the + is a button that opens a panel.
+// Before a page's code has run, and where talking is off, the + is a button that opens a panel.
 import { render } from 'svelte/server';
 import { expect, it } from 'vitest';
 import AddButton from './AddButton.svelte';
 
-it('is a plain button while the test is off', () => {
-	const { body } = render(AddButton, { props: { onadd: () => {} } });
+it('is a plain button before anything else is fetched', () => {
+	const { body } = render(AddButton, { props: { onadd: () => {}, can: true, told: async () => {}, broke: () => {} } });
 	expect(body).toContain('aria-label="Add"');
 	expect(body).toContain('aria-haspopup="dialog"');
 	expect(body.match(/<svg/g)).toHaveLength(1);

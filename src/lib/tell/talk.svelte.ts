@@ -12,6 +12,12 @@ export type Answered<T> = { ok: true; body: T } | { ok: false; why: string; /** 
 /** Sends one request to api/tell. */
 export type Send = <T>(body: object) => Promise<Answered<T>>;
 
+/** What an Undo gives back: the thing as it stands now. */
+export interface Undone {
+	saved?: Saved;
+	card?: Card;
+}
+
 export const LOST = 'ittracks can’t be reached. Your words are still here: send them again.';
 
 /** The address on the server, asked by a page. */
@@ -21,6 +27,9 @@ export const send: Send = async <T>(body: object): Promise<Answered<T>> => {
 	if (!r || (!b && r.ok)) return { ok: false, why: LOST, lost: true };
 	return r.ok ? { ok: true, body: b as T } : { ok: false, why: (b as { message?: string } | null)?.message ?? 'Something went wrong. Try again.' };
 };
+
+/** A sentence this soon after the last one goes on from it ("no, ninety"), also once the panel was closed. */
+const GOES_ON_MS = 5 * 60_000;
 
 export class Talk {
 	/** What is being written. */
@@ -37,6 +46,7 @@ export class Talk {
 	/** The sentence no answer came to: sent again, it goes by the same id, so it is never done twice. */
 	#lost: { id: string; said: string } | null = null;
 	#pressing = false;
+	#last: { talk: string; at: number } | null = null;
 
 	constructor(o: { send: Send; /** Something was stored or taken back: the pages show it. */ changed: () => unknown; newId: () => string }) {
 		this.#send = o.send;
@@ -49,12 +59,14 @@ export class Talk {
 		const said = this.text.trim();
 		if (!said || this.busy) return null;
 		const id = this.#lost?.said === said ? this.#lost.id : this.#newId();
-		const talk = this.turns.findLast((t) => t.told)?.told?.talk ?? null;
+		const last = this.#last && Date.now() - this.#last.at < GOES_ON_MS ? this.#last.talk : null;
+		const talk = this.turns.findLast((t) => t.told)?.told?.talk ?? last;
 		this.#lost = null;
 		this.problem = this.text = '';
 		this.used = true;
 		this.turns.push({ id, said, told: null });
 		const r = await this.#send<Told>({ op: 'say', id, talk, say: said });
+		if (r.ok) this.#last = { talk: r.body.talk, at: Date.now() };
 		const had = new Set(this.turns.flatMap((t) => t.told?.cards.map((c) => c.id) ?? []));
 		if (!r.ok || (r.body.trouble && !r.body.saved && !r.body.answer && r.body.cards.every((c) => had.has(c.id)))) {
 			this.turns = this.turns.filter((t) => t.id !== id);
@@ -84,7 +96,7 @@ export class Talk {
 	/** Takes back what a sentence saved, or a card that was agreed to. */
 	async undo(turn: Turn, what: Saved | Card) {
 		await this.#press(async () => {
-			const r = await this.#send<{ saved?: Saved; card?: Card }>({ op: 'undo', talk: turn.told!.talk, what: what.id });
+			const r = await this.#send<Undone>({ op: 'undo', talk: turn.told!.talk, what: what.id });
 			const why = r.ok ? '' : r.lost ? 'Not taken back: ittracks can’t be reached. Try again.' : r.why;
 			if ('rows' in what) turn.told!.saved = r.ok ? r.body.saved! : { ...what, kept: [why] };
 			else this.#put(turn, r.ok ? r.body.card! : { ...what, note: why });

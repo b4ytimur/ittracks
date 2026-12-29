@@ -102,8 +102,8 @@ describe('a conversation', () => {
 });
 
 describe('the panel of the +', () => {
-	const can: CanAdd = { today: '2026-11-27', dayStart: '00:00', todos: true, reminds: true, past: true, note: true, tell: true };
-	const html = (o: Partial<CanAdd>) => render(AddHere, { props: { can: { ...can, ...o }, offer: {} } }).body.replace(/<!--.*?-->/g, '');
+	const can: CanAdd = { today: '2026-11-27', dayStart: '00:00', todos: true, reminds: true, past: true, note: true, tell: true, talk: false };
+	const html = (o: Partial<CanAdd>) => render(AddHere, { props: { can: { ...can, ...o }, offer: {}, tell: talking().talk } }).body.replace(/<!--.*?-->/g, '');
 	it('has “Say anything” over the to-do where it is on, and no trace of it where it is off', () => {
 		const b = html({});
 		expect(b.indexOf('aria-label="Say anything"')).toBeGreaterThan(0);

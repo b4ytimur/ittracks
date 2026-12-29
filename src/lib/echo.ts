@@ -14,6 +14,12 @@ export type Step =
 /** An Undo made of steps, sent in order: kept with the band across a reload, unlike a function. */
 export type Replay = Step[];
 
+/** What one thing somebody said did: each part of it, and their words, which stay in this tab (they may name what is private). */
+export interface Whole {
+	said?: string;
+	parts: string[];
+}
+
 export interface Entry {
 	id: number;
 	text: string;
@@ -34,13 +40,15 @@ export interface Entry {
 	retry?: () => unknown;
 	/** One more way to finish the change, beside its Undo, such as "Past days too" after a move. False or a sentence says it couldn't. */
 	also?: { label: string; run: () => unknown; replay?: Replay };
+	/** The band's line unfolds to this. */
+	whole?: Whole;
 }
 
 /**
  * What the band keeps of an entry across a reload: its words and steps, never a function. A change whose Undo can't be
  * steps keeps its line with none, so an older change's Undo never stands in its place.
  */
-export type Kept = Pick<Entry, 'text' | 'subject' | 'at' | 'under'> & { replay: Replay; also?: { label: string; replay: Replay } };
+export type Kept = Pick<Entry, 'text' | 'subject' | 'at' | 'under' | 'whole'> & { replay: Replay; also?: { label: string; replay: Replay } };
 
 const CAP = 10;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -57,6 +65,7 @@ export function keepable(entries: Entry[]): Kept[] {
 			replay: e.replay ?? [],
 			...(e.under ? { under: e.under } : {}),
 			...(e.subject ? { subject: e.subject } : {}),
+			...(e.whole ? { whole: { parts: e.whole.parts } } : {}),
 			...(e.also?.replay?.length ? { also: { label: e.also.label, replay: e.also.replay } } : {})
 		}));
 }
@@ -67,6 +76,7 @@ export function readKept(raw: unknown, now: number): Kept[] {
 	return raw
 		.filter((k): k is Kept => !!k && typeof k === 'object' && typeof k.text === 'string' && Array.isArray(k.replay))
 		.filter((k) => typeof k.at === 'number' && now - k.at < DAY_MS && k.at <= now + 60_000)
+		.map(({ whole, ...k }) => (Array.isArray(whole?.parts) ? { ...k, whole: { parts: whole.parts.map(String) } } : k))
 		.slice(0, CAP);
 }
 

@@ -2,10 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import AddHere, { type CanAdd } from './AddHere.svelte';
+import { send, Talk } from '#lib/tell/talk.svelte.ts';
 import { ownFirst, type Offer } from './adding.svelte.ts';
 
-const can: CanAdd = { today: '2026-11-27', dayStart: '00:00', todos: true, reminds: true, past: true, note: true, tell: false };
-const html = (offer: Offer = {}, more: Partial<CanAdd> = {}) => render(AddHere, { props: { can: { ...can, ...more }, offer } }).body.replace(/<!--.*?-->/g, '');
+const can: CanAdd = { today: '2026-11-27', dayStart: '00:00', todos: true, reminds: true, past: true, note: true, tell: false, talk: false };
+const html = (offer: Offer = {}, more: Partial<CanAdd> = {}) => render(AddHere, { props: { can: { ...can, ...more }, offer, tell: new Talk({ send, changed: () => {}, newId: () => '' }) } }).body.replace(/<!--.*?-->/g, '');
 const rows = (b: string) => [...b.matchAll(/<span class="menu-label">([^<]+)<\/span>/g)].map((m) => m[1]);
 
 describe('AddHere', () => {

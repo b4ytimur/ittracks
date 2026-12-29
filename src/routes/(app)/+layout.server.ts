@@ -5,6 +5,7 @@ import { getGroupings, getKinds, getSettings, getViews, tagGroups } from '#lib/s
 import { BAND_COOKIE, readFace } from '#lib/echo.ts';
 import type { LayoutServerLoad } from './$types';
 import { userToday } from '#lib/server/today.ts';
+import { hearState } from '#lib/server/hear/model.ts';
 import { tellSetting } from '#lib/server/tell/key.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { logWindow } from '#lib/engine/backfill.ts';
@@ -65,6 +66,7 @@ function canAdd(accountId: string, tz: string | undefined): CanAdd {
 	const settings = getSettings(accountId);
 	const views = getViews(accountId);
 	const today = userToday(accountId, tz);
+	const tell = !!tellSetting(accountId);
 	return {
 		today,
 		dayStart: settings.dayStart ?? '00:00',
@@ -72,7 +74,8 @@ function canAdd(accountId: string, tz: string | undefined): CanAdd {
 		reminds: notifier().targets(accountId) > 0,
 		past: logWindow(addDays(today, -1), today, settings.pastDays) === 'ok',
 		note: !isHidden(views, 'journal'),
-		tell: !!tellSetting(accountId)
+		tell,
+		talk: tell && hearState().state === 'on'
 	};
 }
 

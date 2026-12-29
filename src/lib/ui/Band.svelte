@@ -43,7 +43,7 @@
 	import { tick } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { refreshAll } from '$app/navigation';
-	import { canUndo } from '#lib/echo.ts';
+	import { canUndo, type Whole } from '#lib/echo.ts';
 	import Said from '#lib/private/Said.svelte';
 	import { spoken } from '#lib/private/scramble.ts';
 	import { endRest, forgotten, moreRest, rest, restText } from '#lib/rest.svelte.ts';
@@ -70,6 +70,9 @@
 	const entries = $derived(band.kept || !face ? band.entries : faceLines(face));
 	const first = $derived(entries[0]);
 	let open = $state(false);
+	/** The entry whose line is unfolded to everything it did: its id. */
+	let whole = $state<number | null>(null);
+	const unfolded = $derived(whole !== null && whole === first?.id && first.whole ? first.whole : null);
 	let tucked = $state(false);
 	let said = $state('');
 	let shelf = $state<HTMLElement>();
@@ -99,6 +102,7 @@
 			tucked = false;
 		}
 		if (entries.length < 2) open = false;
+		if (whole !== null && !entries.some((e) => e.id === whole)) whole = null;
 	});
 	$effect(() => {
 		if (band.note) said = band.note.text;
@@ -198,8 +202,20 @@
 	}
 </script>
 
-<svelte:window onscroll={scroll} onkeydown={(e) => e.key === 'Escape' && (open = false)} />
+<svelte:window onscroll={scroll} onkeydown={(e) => e.key === 'Escape' && ((open = false), (whole = null))} />
 
+<!-- What it says; where one thing somebody said did several, a press unfolds each of them. -->
+{#snippet line(e: Entry, more = '')}
+	{#if e.whole}
+		<button type="button" class="echo-text echo-whole" aria-expanded={whole === e.id} aria-controls="band-whole-{e.id}" onclick={() => ((whole = whole === e.id ? null : e.id), e.id === first?.id && (open = false))}
+			><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg><span><Said text={[e.text, more].filter(Boolean).join(' · ')} /></span></button
+		>
+	{:else}<span class="echo-text"><Said text={[e.text, more].filter(Boolean).join(' · ')} /></span>{/if}
+{/snippet}
+{#snippet everything(w: Whole)}
+	{#if w.said}<li class="heard">“{w.said}”</li>{/if}
+	{#each w.parts as p, i (i)}<li>{p}</li>{/each}
+{/snippet}
 {#snippet acts(e: Entry)}
 	{#if e.also && !e.error}<button type="button" class="small echo-act" aria-label="{e.also.label}: {spoken(e.text)}" onclick={() => also(e)}>{e.also.label}</button>{/if}
 	{#if e.error && e.retry}<button type="button" class="small echo-act" aria-label="Retry: {spoken(e.text)}" onclick={() => act(e)}>Retry</button>
@@ -228,14 +244,14 @@
 		{@render band.select()}
 	{:else if first || status}
 		<div class="echo focus-inset" inert={folded}>
-			<span class="echo-text"><Said text={[first?.text, status].filter(Boolean).join(' · ')} /></span>
+			{#if first}{@render line(first, status)}{:else}<span class="echo-text"><Said text={status} /></span>{/if}
 			{#if first}
 				<!-- A new line has new buttons: a pressed Undo goes with its entry, so a second press can't undo the one under it. -->
 				{#key first.id}
 				<span class="echo-acts">
 					{@render acts(first)}
 					{#if entries.length > 1}
-						<button type="button" class="small quiet echo-more" aria-expanded={open} aria-controls="band-history" aria-label="{entries.length - 1} earlier changes" onclick={() => (open = !open)}
+						<button type="button" class="small quiet echo-more" aria-expanded={open} aria-controls="band-history" aria-label="{entries.length - 1} earlier changes" onclick={() => ((open = !open), (whole = null))}
 							>{entries.length - 1} more</button
 						>
 					{/if}
@@ -247,9 +263,13 @@
 	{/if}
 	<ol class="history" id="band-history" hidden={!open}>
 		{#each entries.slice(1) as e (e.id)}
-			<li><span class="echo-text"><Said text={e.text} /></span><span class="echo-acts">{@render acts(e)}</span></li>
+			<li>
+				{@render line(e)}<span class="echo-acts">{@render acts(e)}</span>
+				{#if e.whole && whole === e.id}<ul class="whole" id="band-whole-{e.id}">{@render everything(e.whole)}</ul>{/if}
+			</li>
 		{/each}
 	</ol>
+	{#if unfolded}<ul class="history whole" id="band-whole-{first.id}">{@render everything(unfolded)}</ul>{/if}
 </div>
 {#if folded}
 	{@const n = entries.length}

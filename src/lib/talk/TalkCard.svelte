@@ -1,12 +1,16 @@
 <script lang="ts">
-	// What a thumb on the button covers, said over the bar: whether it hears yet, how loud, and what ends it.
+	// What a thumb on the button covers, said over the bar: the words as they are understood, whether it hears yet, how
+	// loud, and what ends it.
 	let {
 		mode,
+		words,
 		hands,
 		loud,
 		oncancel
 	}: {
-		mode: '' | 'opening' | 'hears' | 'away';
+		mode: '' | 'opening' | 'hears' | 'away' | 'reading';
+		/** What it made of it so far. */
+		words: string;
 		/** No finger is on the button: a tap ends it, and it can be cancelled here. */
 		hands: boolean;
 		/** How loud it is now, 0 to 1. */
@@ -15,13 +19,17 @@
 	} = $props();
 
 	const hears = $derived(mode === 'hears');
-	const [now, then] = $derived(
-		mode === 'away'
-			? ['Let go to cancel', 'Or slide back and go on talking']
-			: !hears
-				? ['One moment…', 'Talk when it turns blue']
-				: ['Talk now', hands ? 'Tap the microphone when you’re finished' : 'Let go when you’re finished. Slide away to cancel']
-	);
+	const SAYS = { '': ['', ''], opening: ['One moment…', 'Talk when it turns blue'], hears: ['Talk now', 'Let go and it’s done. Slide away to cancel'], away: ['Let go to cancel', 'Or slide back and go on talking'], reading: ['Reading it…', 'Doing it…'] };
+	const now = $derived(SAYS[mode][0]);
+	const then = $derived(hands ? 'Tap the microphone when you’re finished' : SAYS[mode][1]);
+	/** The words take the first line's place once there are any; what sliding away does is said there all the same. */
+	const line = $derived(mode === 'away' ? now : words || now);
+	let box = $state<HTMLElement>();
+	// The newest words are the ones to see.
+	$effect(() => {
+		void line;
+		if (box) box.scrollTop = box.scrollHeight;
+	});
 	const BARS = [0.45, 0.75, 1, 0.75, 0.45];
 	let meter = $state<HTMLElement>();
 	$effect(() => {
@@ -35,7 +43,8 @@
 </script>
 
 <section class="talk-card" class:hears aria-label="Talking">
-	<p class="now" role="status">{now}</p>
+	<p class="now" class:said={line === words} bind:this={box}>{line}</p>
+	<p class="vh" role="status">{now}</p>
 	<div class="foot">
 		<span class="meter" aria-hidden="true" style:--loud="0" bind:this={meter}>{#each BARS as tall, i (i)}<i style:--tall={tall}></i>{/each}</span>
 		<span class="meta">{then}</span>
@@ -71,6 +80,14 @@
 	.hears > .now {
 		color: var(--ink);
 		font-weight: 600;
+	}
+	/* Talking for longer: the end of it stays in sight. */
+	.talk-card > .said {
+		max-block-size: 5lh;
+		overflow-y: auto;
+		overflow-wrap: anywhere;
+		color: var(--ink);
+		font-weight: 400;
 	}
 	.foot {
 		display: flex;

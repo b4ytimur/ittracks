@@ -58,7 +58,7 @@ it('a day that began without the server opens on the list drawn ahead for it, as
 
 it('a save that may have changed the plan has the days ahead drawn anew, a log does not', () => {
 	for (const p of ['/habits/1', '/settings', '/library', '/api/habits/1', '/api/views', '/api/undo']) expect(changesPlan(p), p).toBe(true);
-	for (const p of ['/', '/log/1', '/journal', '/api/focus', '/api/occurrence/1', '/api/tell']) expect(changesPlan(p), p).toBe(false);
+	for (const p of ['/', '/log/1', '/journal', '/api/focus', '/api/occurrence/1', '/api/tell', '/api/hear']) expect(changesPlan(p), p).toBe(false);
 });
 
 it('copies of days that were ahead go, and of the rest those kept longest ago', () => {

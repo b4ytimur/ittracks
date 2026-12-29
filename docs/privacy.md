@@ -11,7 +11,7 @@ ittracks collects nothing. It has no analytics, no tracking, no ads and no accou
 
 ### Your own server
 
-The server makes no connection on its own. [Say anything](#say-anything) is off until you give it a key. If you switch on reminders in a browser, the server sends each reminder to that browser's push service, run by the browser's maker (for example Apple, Google or Mozilla), which delivers it to your device. A reminder holds the habit's name, the words you set for it and a link back to it. It is encrypted so that only your browser can read it: the push service sees only when a reminder is sent and to which browser, with this project's web address as the contact, the same for every ittracks server.
+The server makes no connection on its own. [Say anything](#say-anything) is off until you give it a key, and the files for holding the **+** to talk are fetched only when you ask for them. If you switch on reminders in a browser, the server sends each reminder to that browser's push service, run by the browser's maker (for example Apple, Google or Mozilla), which delivers it to your device. A reminder holds the habit's name, the words you set for it and a link back to it. It is encrypted so that only your browser can read it: the push service sees only when a reminder is sent and to which browser, with this project's web address as the contact, the same for every ittracks server.
 
 ### What you connect yourself
 
@@ -19,15 +19,15 @@ Keys, quick-log links and AI assistants (MCP) connect to ittracks, not the other
 
 ### Say anything
 
-**Say anything**, in the panel of a phone's **+**, is off until you put a key from Anthropic in **Settings › Other apps › Say anything**. It is the one part of ittracks that sends what you track to a company. With it on, each time you send something your computer or server asks Claude, at Anthropic, to read it. Nothing is sent before you press **Send**, and nothing at any other time.
+**Say anything**, in the panel of a phone's **+**, is off until you put a key from Anthropic in **Settings › Other apps › Say anything**. It is the one part of ittracks that sends what you track to a company. With it on, each time you send something your computer or server asks Claude, at Anthropic, to read it. Nothing is sent before you press **Send** (or let go of the **+**), and nothing at any other time.
 
 - **What is sent**: what you typed or dictated; the names and settings of your habits, Tasks, Areas, to-dos and what else you set up; how today stands; and what an answer needs, such as a month of one habit's logs, a statistic or a note.
 - **What never is**: private habits and everything about them, your password, your keys and your backups.
 - **What Anthropic does with it** is covered by its [commercial terms](https://www.anthropic.com/legal/commercial-terms) and [privacy policy](https://www.anthropic.com/legal/privacy): by default it deletes what the API gets within 30 days and trains no model on it. Your own account there may be set otherwise.
-- **The key** is kept in a file beside the database (`secrets.json`) that only the server's own user can read. No backup, export or problem report has it, and no page shows it again. **Turn it off** deletes it. A key check when you save it asks Anthropic for the model's name and sends nothing of yours.
+- **The key** is kept in a file beside the database (`secrets.json`) that only the server's own user can read. No backup, export or problem report has it, and no page shows it again. **Turn off Say anything** deletes it. A key check when you save it asks Anthropic for the model's name and sends nothing of yours.
 - **The conversation** is held in the server's memory for 15 minutes after you last used it, and never stored. What was logged is stored like any other log.
 - **Dictating** is your keyboard's own: what your phone does with your voice is up to its maker.
-- **The test of holding the +**, off until you turn it on, listens only for whether there is a sound and how loud it is. Nothing you say is recorded, stored or sent. The microphone closes when you let go, or, if you set it to stay open, when you leave the app. The times it took are kept in that browser only, and **Clear the list** deletes them.
+- **Holding the +** ([off until you turn it on](settings.md#say-anything)) sends your voice to your own server and no further. The server makes words of it itself, as you speak, and keeps no sound; only the words go to Anthropic, once you let go, as if you had typed them. Slide away first and they go nowhere. The microphone is open only while the **+** is blue or about to be. Turning it on fetches the files for it from Hugging Face, which sees your server's address and nothing of yours.
 
 ## Questions
 
