@@ -24,6 +24,8 @@ import { usedRanges } from '#lib/server/repo/ranges.ts';
 import { addTag, moveTag, removeTag, renameTag } from '#lib/server/repo/tags.ts';
 import { addPause, changePause, pausesOf, removePause } from '#lib/server/pauses.ts';
 import { listVacations } from '#lib/server/repo/vacations.ts';
+import { stopHearing } from '#lib/server/hear/hear.ts';
+import { dropModel, getModel, hearState } from '#lib/server/hear/model.ts';
 import { forgetTell, keepTell, tellSetting } from '#lib/server/tell/key.ts';
 import { getGroupings, getKinds, getNewLines, getPacks, getSettings, iconTap, setPins, waitingPins } from '#lib/server/settings.ts';
 import { getStats, seedFields } from '#lib/server/stats.ts';
@@ -171,6 +173,8 @@ export const load: PageServerLoad = lockable(async ({ locals, cookies, url }) =>
 		scopes: SCOPES,
 		/** "Say anything": its model and the end of its key; null while it is off. */
 		tell: tellSetting(accountId),
+		/** Whether this server makes words of speech, for holding a phone's +. */
+		hear: hearState(),
 		backup: {
 			plan: getPlan(),
 			state: getBackupState(),
@@ -436,6 +440,17 @@ export const actions: Actions = lockActions({
 	tellOff: async ({ locals }) => {
 		if (!locals.account) return fail(401, { error: 'Sign in first.' });
 		forgetTell(locals.account.id);
+	},
+	/** Fetches what speech is read with; the page asks api/hear how far it is. */
+	hear: async ({ locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		void getModel();
+	},
+	/** Deletes it again, or stops fetching it. */
+	hearOff: async ({ locals }) => {
+		if (!locals.account) return fail(401, { error: 'Sign in first.' });
+		stopHearing();
+		dropModel();
 	},
 	/** Logs out another device, by its `id`, or every other one. */
 	logOutElsewhere: async ({ request, locals, cookies }) => {

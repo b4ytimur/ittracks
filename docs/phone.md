@@ -146,15 +146,27 @@ They are on **More**, under the pages: one folded line for each group (**Your da
 
 ### Say anything
 
-Off until you give it a key: see [Settings](settings.md#say-anything), and [Privacy](privacy.md#say-anything) for what is sent where. Type in the box, or tap the microphone on your keyboard and talk, then press **Send**, in English or German. The rest of the sheet steps aside while you use it, and what came of each sentence stands under it:
+Off until you give it a key: see [Settings](settings.md#say-anything), and [Privacy](privacy.md#say-anything) for what is sent where. Type in the box, or tap the microphone on your keyboard and talk, then press **Send**, in the language you like. The rest of the sheet steps aside while you use it, and what came of each sentence stands under it:
 
 - **Saved** lists what was stored, with one **Undo** for all of it: logs, sets, skips, slips, notes and to-dos. These are the app's words for what is in your data now, not the assistant's.
 - **A card with an edge** is a change that waits for you: what it was and what it will be, with **No** and a button that makes it. A change to a habit, a holiday, writing over or removing a log you made before, and more than five logs in one go always ask. A change you agreed to has its **Undo** too.
 - **An answer** to a question stands under those, in heavier words. The app works out the numbers; the assistant picks which ones to ask for, and can be wrong.
 
-"No, ninety, not eighty" right after a log corrects that log. **Say something else** goes on in the same conversation; it is forgotten 15 minutes after you last used it, or once you close the sheet. A change nobody has answered yet is still there when you open it again. With no connection your words stay in the box to send again, and a sentence that did arrive is never done twice.
+"No, ninety, not eighty" right after a log corrects that log. **Say something else** goes on in the same conversation; it is forgotten 15 minutes after you last used it, or five minutes after you closed the sheet. A change nobody has answered yet is still there when you open it again. With no connection your words stay in the box to send again, and a sentence that did arrive is never done twice.
 
 It can't delete a habit or a Task for good (it offers to archive instead), and doesn't touch keys, your password or backups. It is never told of [private habits](integrations.md#private-habits).
+
+### Hold the + to talk
+
+With [Hold the + to talk](settings.md#say-anything) on, the **+** is a microphone for as long as you hold it, on every page. A tap still opens the sheet.
+
+1. Hold the **+**. It turns into a microphone, dark at first. The first time after you open the app, the phone may ask whether ittracks may use the microphone.
+2. Once it is blue it hears you: talk, in English, German, Turkish or another of about thirty languages. It finds out by itself which one. Your words stand over the bar as they are understood, and may still change while you go on.
+3. Let go, and it is done. To cancel, slide your finger away from the button before you let go.
+
+What came of it is one line over the bar, with one **Undo** for all of it. Press the line to unfold it: your words, and each thing they did. Where there is something to read or to answer, such as the answer to a question or a change that waits for your Yes, the sheet opens on it instead. "No, ninety, not eighty", said within five minutes, corrects what you said before.
+
+If the phone's own question took your finger off the button, it goes on listening without it: tap the microphone when you're finished, or press **Cancel**. If the connection breaks while you talk, the words there were stand in the sheet's box. After ten quiet minutes the first words take a moment longer.
 
 ## The title line
 

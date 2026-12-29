@@ -43,10 +43,14 @@ const talks = new Map<string, Talk>();
 /** The sentences being answered or just answered, by their id: one sent again gets the same answer. */
 const asked = new Map<string, { at: number; accountId: string; told: Promise<Told> }>();
 const busy = new Set<string>();
+/** What a sentence saved can be taken back for as long as the band keeps its line, after its conversation too. */
+const UNDO_MS = 24 * 60 * 60_000;
+const savedBy = new Map<string, { at: number; accountId: string; it: { shown: Saved; undo: Undo[] } }>();
 
 function forget(now = Date.now()) {
 	for (const [k, t] of talks) if (now - t.at > KEEP_MS && !busy.has(t.accountId)) talks.delete(k);
 	for (const [k, a] of asked) if (now - a.at > KEEP_MS) asked.delete(k);
+	for (const [k, s] of savedBy) if (now - s.at > UNDO_MS) savedBy.delete(k);
 }
 
 function talkOf(accountId: string, id: string | null | undefined): Talk {
@@ -135,7 +139,11 @@ async function answer(actor: Actor, brain: Brain, talk: Talk, say: string): Prom
 
 	const rows = [...dayRows(actor, kept.days), ...kept.rows];
 	const saved = rows.length ? { id: randomUUID(), rows, undone: false } : null;
-	if (saved) talk.saved.set(saved.id, { shown: saved, undo: kept.undo });
+	if (saved) {
+		const it = { shown: saved, undo: kept.undo };
+		talk.saved.set(saved.id, it);
+		savedBy.set(saved.id, { at: Date.now(), accountId: actor.accountId, it });
+	}
 	talk.at = Date.now();
 	const open = [...talk.cards.values()].filter((c) => cards.includes(c.shown.id) || c.shown.state === 'open').map((c) => c.shown);
 	return { talk: talk.id, saved, cards: open, answer: text || (trouble || saved || cards.length ? '' : 'Nothing was saved.'), trouble };
@@ -207,13 +215,17 @@ export function decide(who: Actor, input: { talk: string; card: string; yes: boo
 /** Take back what a sentence saved, or a card that was agreed to. */
 export function undo(who: Actor, input: { talk: string; what: string }): { saved: Saved } | { card: Card } {
 	const actor = assistantFor(who);
-	const { talk, it } = find<{ shown: Saved | Card; undo: Undo[] }>(who, input.talk, (t) => t.saved.get(input.what) ?? t.cards.get(input.what));
+	const old = savedBy.get(input.what);
+	const { talk, it } =
+		!talks.has(input.talk) && old?.accountId === who.accountId
+			? { talk: null, it: old.it }
+			: find<{ shown: Saved | Card; undo: Undo[] }>(who, input.talk, (t) => t.saved.get(input.what) ?? t.cards.get(input.what));
 	const s = it.shown;
 	if ('rows' in s) {
 		if (!s.undone) {
 			const kept = takeBack(actor, it.undo);
 			Object.assign(s, { undone: true }, kept.length ? { kept } : {});
-			talk.since.push(`They took back what was saved: ${s.rows.map((r) => `${r.name}: ${r.what}`).join('; ')}.`);
+			talk?.since.push(`They took back what was saved: ${s.rows.map((r) => `${r.name}: ${r.what}`).join('; ')}.`);
 		}
 		return { saved: s };
 	}
@@ -221,7 +233,7 @@ export function undo(who: Actor, input: { talk: string; what: string }): { saved
 		const kept = takeBack(actor, it.undo);
 		s.state = 'undone';
 		if (kept.length) s.note = kept.join(' ');
-		talk.since.push(`They took back “${s.title}”.`);
+		talk?.since.push(`They took back “${s.title}”.`);
 	}
 	return { card: s };
 }
@@ -231,4 +243,5 @@ export function forgetAll() {
 	talks.clear();
 	asked.clear();
 	busy.clear();
+	savedBy.clear();
 }

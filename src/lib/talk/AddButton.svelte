@@ -1,30 +1,41 @@
 <script lang="ts">
-	// The + in the middle of a phone's bar. A tap opens what can be added. With the test of the held + on (test.svelte.ts),
-	// holding it turns it into a microphone for as long as it is held; without it, it is the button alone, and what opens
-	// a microphone isn't even fetched.
-	import { page } from '$app/state';
-	import { untrack } from 'svelte';
+	// The + in the middle of a phone's bar. A tap opens what can be added. Where talking is on (`can`), holding it turns it
+	// into a microphone for as long as it is held, and what was said is carried out; without it, it is the button alone.
+	import { newId } from '#lib/stats/model.ts';
 	import { showToast } from '#lib/toast.svelte.ts';
 	import { hold } from './hold.ts';
 	import type { Talk } from './talk.svelte.ts';
-	import { holdTest, keepTry, readHoldTest } from './test.svelte.ts';
 	import TalkCard from './TalkCard.svelte';
 
-	let { onadd }: { onadd: () => void } = $props();
+	let {
+		onadd,
+		can = false,
+		told,
+		broke
+	}: {
+		onadd: () => void;
+		/** Words can be made of what is said. */
+		can?: boolean;
+		/** What was said, to be carried out. */
+		told: (words: string) => Promise<unknown>;
+		/** The words until it broke off, and why. */
+		broke: (words: string, why: string) => void;
+	} = $props();
 
 	let talk = $state.raw<Talk>();
-	let moved = () => {};
-	$effect(readHoldTest);
 	$effect(() => {
-		if (!holdTest.on) return;
+		if (!can) return;
 		let made: Talk | undefined;
 		let gone = false;
-		void Promise.all([import('./talk.svelte.ts'), import('./ears.ts')]).then(async ([t, { watchMay }]) => {
-			const may = await watchMay();
+		void Promise.all([import('./talk.svelte.ts'), import('./listen.svelte.ts')]).then(([t, l]) => {
 			if (gone) return;
-			moved = t.movedOn;
-			// One try with the echo taken out, the next without: which of the two opens faster is part of the question.
-			talk = made = new t.Talk({ may, stays: () => holdTest.stays, way: () => ({ echo: holdTest.tries.length % 2 === 0 }), tried: keepTry, say: (text) => showToast(text), hidden: () => document.visibilityState === 'hidden' });
+			talk = made = new t.Talk({
+				listen: (failed) => l.listen({ send: l.send, id: newId(), failed }),
+				told: (words) => told(words),
+				broke: (words, why) => broke(words, why),
+				say: (text) => showToast(text),
+				hidden: () => document.visibilityState === 'hidden'
+			});
 		}, () => undefined); // not fetched, without a connection: it stays the + it is
 		const left = () => document.visibilityState === 'hidden' && made?.leave();
 		document.addEventListener('visibilitychange', left);
@@ -35,35 +46,27 @@
 			talk = undefined;
 		};
 	});
-	const path = $derived(page.url.pathname);
-	let was = '';
-	$effect(() => {
-		if (was && was !== path) untrack(() => moved());
-		was = path;
-	});
-	// Turned back to closing after each try: the one still open closes too.
-	$effect(() => {
-		if (!holdTest.stays) untrack(() => talk && !talk.on && talk.leave());
-	});
 	const on = $derived(talk?.on ?? false);
+	const reading = $derived(talk?.mode === 'reading');
 </script>
 
 <button
 	type="button"
 	class="tab-add"
 	class:can-hold={talk}
-	class:mic={on}
+	class:mic={on && !reading}
 	class:hears={talk?.mode === 'hears'}
 	class:away={talk?.mode === 'away'}
 	data-add
-	aria-label={on ? 'Finish talking' : talk ? 'Add, or hold to talk' : 'Add'}
+	aria-label={reading ? 'Doing what you said' : on ? 'Finish talking' : talk ? 'Add, or hold to talk' : 'Add'}
 	aria-haspopup={on ? undefined : 'dialog'}
+	aria-disabled={reading || undefined}
 	onclick={() => (on ? talk?.finish() : onadd())}
 	{@attach talk && hold(talk.grip)}
 	><svg class="plus" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg
 	>{#if talk}<svg class="ear" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5a2.75 2.75 0 0 0-2.75 2.75v5a2.75 2.75 0 0 0 5.5 0v-5A2.75 2.75 0 0 0 12 3.5zM6 11.25a6 6 0 0 0 12 0M12 17.25v3.25" /></svg>{/if}</button
 >
-{#if talk && on}<TalkCard mode={talk.mode} hands={talk.hands} loud={talk.loud} oncancel={talk.drop} />{/if}
+{#if talk && on}<TalkCard mode={talk.mode} words={talk.words} hands={talk.hands} loud={talk.loud} oncancel={talk.drop} />{/if}
 
 <style>
 	/* The finger stays the button's: no scrolling, no selection and no menu of the phone's under it. */

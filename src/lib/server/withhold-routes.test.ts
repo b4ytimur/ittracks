@@ -18,6 +18,7 @@ const OWN_WAY: Record<string, string> = {
 	'src/routes/(app)/settings/[page]/+server.ts': 'a Settings page by its name',
 	'src/routes/(app)/settings/ittracks.mcpb/+server.ts': 'the assistant bundle, a file of the app',
 	'src/routes/(app)/q/[habit]/+server.ts': 'a quick log: its answer is withheld or scrubbed in place',
+	'src/routes/api/hear/+server.ts': 'the words of what somebody just said, as they were heard',
 	'src/routes/api/keys/[id]/+server.ts': 'when a key was last used',
 	'src/routes/api/occurrence/[id]/+server.ts': 'ok, or where to log: Today’s Done on a locked row comes here',
 	'src/routes/api/push/+server.ts': 'reminder devices and a reminder’s buttons',

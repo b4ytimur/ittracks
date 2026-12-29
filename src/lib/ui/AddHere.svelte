@@ -13,6 +13,8 @@
 		note: boolean;
 		/** "Say anything" is on: there is a key for it. */
 		tell: boolean;
+		/** Holding the + makes words of what is said (server/hear): on for this server, and "Say anything" is there to carry them out. */
+		talk: boolean;
 	}
 </script>
 
@@ -21,11 +23,12 @@
 	import { refreshAll } from '$app/navigation';
 	import { addDays } from '#lib/engine/dates.ts';
 	import { dayIsOver } from '#lib/fresh.ts';
+	import type { Talk } from '#lib/tell/talk.svelte.ts';
 	import AddSheet from './AddSheet.svelte';
 	import { ownFirst, type Offer } from './adding.svelte.ts';
 	import type { Way } from './Ways.svelte';
 
-	let { can, offer }: { can: CanAdd; offer: Offer } = $props();
+	let { can, offer, tell }: { can: CanAdd; offer: Offer; /** The conversation with "Say anything", which goes on between the sheet and the held +. */ tell: Talk } = $props();
 
 	let sheet = $state<AddSheet>();
 	export function show() {
@@ -44,4 +47,4 @@
 	);
 </script>
 
-<AddSheet tell={can.tell} todo={can.todos ? { today: can.today, reminds: can.reminds } : null} {items} bind:this={sheet} />
+<AddSheet tell={can.tell ? tell : null} todo={can.todos ? { today: can.today, reminds: can.reminds } : null} {items} bind:this={sheet} />

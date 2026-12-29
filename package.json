@@ -64,5 +64,8 @@
 		"node-gyp": "^13.2.0",
 		"tar": "^8.0.2"
 	},
-	"license": "AGPL-3.0-only"
+	"license": "AGPL-3.0-only",
+	"optionalDependencies": {
+		"sherpa-onnx-node": "2.0.4"
+	}
 }

@@ -74,7 +74,7 @@ export function todaysCopy(list: Pick<KeepList, 'dayStart' | 'pages'> | null, to
 }
 
 /** Saves that leave the plan as it is, besides Today's own: logs and notes, hints told, reminders switched on, Stats, the passcode. */
-const NOT_THE_PLAN = ['/log/', '/q/', '/journal', '/private', '/api/focus', '/api/occurrence/', '/api/tell', '/api/push', '/api/stats', '/api/keys'];
+const NOT_THE_PLAN = ['/log/', '/q/', '/journal', '/private', '/api/focus', '/api/occurrence/', '/api/tell', '/api/hear', '/api/push', '/api/stats', '/api/keys'];
 /** Any other save may have changed the plan, which the days ahead are drawn by. */
 export const changesPlan = (path: string) => path !== '/' && !NOT_THE_PLAN.some((p) => path.startsWith(p));
 

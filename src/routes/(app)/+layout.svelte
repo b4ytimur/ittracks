@@ -8,6 +8,9 @@
 	import Ground from '#lib/ui/Ground.svelte';
 	import AddHere from '#lib/ui/AddHere.svelte';
 	import AddButton from '#lib/talk/AddButton.svelte';
+	import { carryOut, stays } from '#lib/tell/carry-out.ts';
+	import { send, Talk } from '#lib/tell/talk.svelte.ts';
+	import { newId } from '#lib/stats/model.ts';
 	import { provideAdding } from '#lib/ui/adding.svelte.ts';
 	import { keepBand, showToast } from '#lib/toast.svelte.ts';
 	import { discard, outbox, retry, startOutbox } from '#lib/outbox.svelte.ts';
@@ -53,6 +56,9 @@
 	// On a phone the bar's + adds, on every page: the page says what it makes itself (offerAdd).
 	const adding = provideAdding();
 	let adder = $state<AddHere>();
+	const panel = () => adder?.show();
+	// One conversation with "Say anything", whether it is typed in the panel or said to the held +.
+	const tell = new Talk({ send, changed: refreshAll, newId });
 	/** Where the tabs say you are: the page being opened, from the tap on, before its data has come. */
 	const at = $derived((navigating.to?.url ?? page.url).pathname);
 
@@ -232,7 +238,7 @@
 		{#if !page.data.linkOnly}
 			<nav class="tabbar" class:tabbar-large={phone.current} aria-label="Main">
 				{#each tabs as tab, i (tab.href)}
-					{#if phone.current && i === tabs.length / 2}<AddButton onadd={() => adder?.show()} />{/if}
+					{#if phone.current && i === tabs.length / 2}<AddButton onadd={panel} can={data.canAdd?.talk} told={(words) => carryOut(tell, words, panel)} broke={(words, why) => stays(tell, tell.text, panel, words, why)} />{/if}
 					<a class="tab" href={tab.href} data-reserve={phone.current ? undefined : tab.label} aria-current={lit(tab, at) ? 'page' : undefined}
 						>{#if phone.current}<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={tab.stroke ?? 1.75} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={tab.icon} /></svg>{/if}{tab.label}</a
 					>
@@ -240,7 +246,7 @@
 			</nav>
 		{/if}
 	</div>
-	{#if phone.current && data.canAdd}<AddHere can={data.canAdd} offer={adding} bind:this={adder} />{/if}
+	{#if phone.current && data.canAdd}<AddHere can={data.canAdd} offer={adding} {tell} bind:this={adder} />{/if}
 	<!-- The focus timer lives in each page's title line; while it runs and the line has scrolled away, its pin stays. -->
 	{#if !page.data.linkOnly}<FocusPin initial={data.focus} shown={seen} /><FocusScreen shown={seen} privateIds={data.privacy.ids} goal={data.focusGoal} /><FocusAsk shown={seen} privateIds={data.privacy.ids} />{/if}
 </div>

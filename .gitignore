@@ -84,6 +84,9 @@ electron-builder.env
 *.db-wal
 *.db-shm
 *.db-journal
+# The files speech is read with, kept beside the database
+/speech
+*.onnx
 *-wal
 *-shm
 *-journal
