@@ -41,9 +41,10 @@ import { hitsInARow, raise, type Progression, type RaiseLine } from '#lib/engine
 import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
 import type { LogButton } from '#lib/log/usual.ts';
 import { DEFAULT_TRIGGERS, type ScheduleForm } from '#lib/forms.ts';
-import { activeOptions, optionName } from '#lib/options.ts';
+import { optionName } from '#lib/options.ts';
 import { identitiesByHabit } from './repo/identities';
 import { getGroups, getSettings } from './settings';
+import { slipAsks } from './slip-habit';
 import type { MomentOn } from '#lib/engine/moments.ts';
 import { momentsFor } from './moments';
 import { asksEarly, cueClock, dayOrder, timeIn, todayIn, type AsksEarly } from '#lib/engine/day.ts';
@@ -1037,7 +1038,9 @@ export interface BreakItem {
 	slipMeans: string | null;
 	/** Feelings a slip can be logged with: the form sends the id. */
 	triggers: { id: string; name: string }[];
+	/** Where and with whom slips were up to that day, for the form to offer again. */
 	places: string[];
+	with: string[];
 	top: Trigger[];
 	resistedThisWeek: number;
 	identities: string[];
@@ -1138,7 +1141,6 @@ export const loadToday = whileUnchanged(function loadToday(accountId: string, to
 			breaking.push({
 				habitId: h.id,
 				name: h.name,
-				startDate: h.startDate,
 				days: h.limit
 					? withinStreak(h.limit, slips, h.startDate, today, dayStart)
 					: daysSinceSlip(dates, h.startDate, today),
@@ -1151,8 +1153,7 @@ export const loadToday = whileUnchanged(function loadToday(accountId: string, to
 							habit: habits.find((x) => x.id === h.ifThen?.habitId)?.name ?? null
 						}
 					: null,
-				triggers: activeOptions(h.triggers ?? DEFAULT_TRIGGERS).map(({ id, name }) => ({ id, name })),
-				places: [...new Set(slips.map((s) => s.place).filter((p): p is string => !!p))],
+				...slipAsks(h, slips),
 				// Slips store the feeling's id: counted by its name now, so a renamed feeling keeps its slips.
 				top: topTriggers(
 					slips.map((s) => ({ ...s, feeling: optionName(h.triggers ?? DEFAULT_TRIGGERS, s.feeling) })),
@@ -1166,7 +1167,6 @@ export const loadToday = whileUnchanged(function loadToday(accountId: string, to
 					.filter((c) => c.date >= monday && c.date <= today).length,
 				identities: idents.get(h.id) ?? [],
 				reframe: h.reframe,
-				slipMeans: h.slipMeans || null,
 				cost: h.cost
 					? {
 							unit: h.cost.unit,

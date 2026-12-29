@@ -4,8 +4,10 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import { createRawSnippet } from 'svelte';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { occurrence } from '#lib/server/db/schema.ts';
+import { habit, occurrence } from '#lib/server/db/schema.ts';
+import { slipHabit } from '#lib/server/slip-habit.ts';
 import { createAccount } from '#lib/server/auth.ts';
 import { saveSettings } from '#lib/server/settings.ts';
 import { saveHabit } from '#lib/server/repo/habits.ts';
@@ -80,6 +82,17 @@ describe("A habit's page on a phone", () => {
 		const b = pageOf(smoke);
 		expect(b).toMatch(/goes-figure">4<\/span> <span class="meta">days without a slip</);
 		expect(parts(b)[0]).toEqual(['Quit or cut down', 'Quit: no limit']);
+	});
+	it('logs a slip from the ⋯ of a habit to break, first in it, and of no other', () => {
+		const b = pageOf(smoke);
+		expect(b).toMatch(/Log a slip…[\s\S]*>Arrange<[\s\S]*>Rename</);
+		expect(b).toMatch(/<h2 class="sheet-title"[^>]*>Log a slip<\/h2>/);
+		expect(pageOf(read)).not.toContain('Log a slip');
+		// Archived, or not started: no slip can be logged for it.
+		const of = db.select().from(habit).where(eq(habit.id, smoke)).get()!;
+		expect(slipHabit(of, today)).toMatchObject({ habitId: smoke, limited: false, startDate: addDays(today, -4) });
+		expect(slipHabit({ ...of, archived: true }, today)).toBeNull();
+		expect(slipHabit(of, addDays(today, -5))).toBeNull();
 	});
 	it('keeps the tabs and the open lines on a wider screen', () => {
 		const b = pageOf(read, false);

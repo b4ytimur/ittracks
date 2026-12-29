@@ -29,6 +29,7 @@ import { routineActor, tapActor } from '#lib/server/core/http.ts';
 import { countedSince, momentSince, refusal, saidSince } from '#lib/server/core/waited.ts';
 import { undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { fewLines } from '#lib/engine/progression.ts';
+import type { DaySlip } from '#lib/slip/slip.ts';
 import { notYet, raiseSome, startEarly, tickPrep, unstartEarly } from '#lib/server/day-plan.ts';
 import { contentOf } from '#lib/server/stale.ts';
 import { revOf } from '#lib/logrev.ts';
@@ -158,30 +159,14 @@ function notesOf(ids: string[]): Record<string, string> {
 	return Object.fromEntries(rows.flatMap((r) => (r.notes?.trim() ? [[r.id, r.notes] as const] : [])));
 }
 
-export interface DaySlip {
-	id: string;
-	time: string | null;
-	count: number;
-	place: string | null;
-	/** The feeling's id, and its name now. */
-	feeling: string | null;
-	feelingName: string | null;
-	withWhom: string | null;
-	notes: string | null;
-}
-
-/** Break habits on a day: each slip and resisted craving then, and everyone slips were ever with, for the With box's list. */
+/** Break habits on a day: each slip and resisted craving then. */
 function breakDays(date: string, ids: string[]) {
-	const out: Record<string, { slips: DaySlip[]; cravings: { id: string; time: string | null }[]; with: string[] }> = {};
+	const out: Record<string, { slips: DaySlip[]; cravings: { id: string; time: string | null }[] }> = {};
 	if (!ids.length) return out;
-	for (const id of ids) out[id] = { slips: [], cravings: [], with: [] };
+	for (const id of ids) out[id] = { slips: [], cravings: [] };
 	const feelings = new Map(db.select({ id: habit.id, triggers: habit.triggers }).from(habit).where(inArray(habit.id, ids)).all().map((h) => [h.id, h.triggers ?? DEFAULT_TRIGGERS]));
-	for (const s of db.select().from(slip).where(inArray(slip.habitId, ids)).orderBy(asc(slip.createdAt)).all()) {
-		const at = out[s.habitId];
-		if (s.withWhom && !at.with.includes(s.withWhom)) at.with.push(s.withWhom);
-		if (s.date === date)
-			at.slips.push({ id: s.id, time: s.time, count: s.count, place: s.place, feeling: s.feeling, feelingName: optionName(feelings.get(s.habitId), s.feeling), withWhom: s.withWhom, notes: s.notes });
-	}
+	for (const s of db.select().from(slip).where(and(inArray(slip.habitId, ids), eq(slip.date, date))).orderBy(asc(slip.createdAt)).all())
+		out[s.habitId].slips.push({ id: s.id, time: s.time, count: s.count, place: s.place, feeling: s.feeling, feelingName: optionName(feelings.get(s.habitId), s.feeling), withWhom: s.withWhom, notes: s.notes });
 	for (const c of db.select({ id: craving.id, habitId: craving.habitId, time: craving.time }).from(craving).where(and(inArray(craving.habitId, ids), eq(craving.date, date))).all())
 		out[c.habitId].cravings.push({ id: c.id, time: c.time });
 	const byTime = (a: { time: string | null }, b: { time: string | null }) => (a.time ?? '').localeCompare(b.time ?? '');
@@ -753,31 +738,33 @@ export const actions: Actions = lockActions({
 			return fail(400, { habit: h.id, error: 'Count must be a whole number from 1 to 1000.' });
 		const clockTime = field(f, 'time');
 		const actor = actorOf(locals, cookies);
-		// Changing a slip logs it as it is now and takes the old one away; Undo puts that one back (reslip).
-		const old = field(f, 'replaces') ? db.select().from(slip).where(and(eq(slip.id, field(f, 'replaces')), eq(slip.habitId, h.id))).get() : undefined;
-		let id: string;
 		try {
-			({ slipId: id } = addSlip(
-				actor,
-				{
-					habit: h.id,
-					date,
-					count,
-					notes: field(f, 'notes') || null,
-					time: /^\d{2}:\d{2}$/.test(clockTime) ? clockTime : null,
-					place: clip(field(f, 'place')),
-					feeling: clip(field(f, 'feeling'), 40),
-					withWhom: clip(field(f, 'withWhom'))
-				},
-				{ stampNow: false }
-			));
+			// Sent again by the outbox when no answer came: the same slip counts once.
+			return once(locals.account!.id, field(f, 'op'), () => {
+				// Changing a slip logs it as it is now and takes the old one away; Undo puts that one back (reslip).
+				const old = field(f, 'replaces') ? db.select().from(slip).where(and(eq(slip.id, field(f, 'replaces')), eq(slip.habitId, h.id))).get() : undefined;
+				const { slipId } = addSlip(
+					actor,
+					{
+						habit: h.id,
+						date,
+						count,
+						notes: field(f, 'notes') || null,
+						time: /^\d{2}:\d{2}$/.test(clockTime) ? clockTime : null,
+						place: clip(field(f, 'place')),
+						feeling: clip(field(f, 'feeling'), 40),
+						withWhom: clip(field(f, 'withWhom'))
+					},
+					{ stampNow: false }
+				);
+				if (old) quietly(() => removeSlip(actor, old.id));
+				return { slipped: { id: slipId, habit: h.name }, ...(old ? { replaced: slipCopy(old) } : {}) };
+			});
 		} catch (e) {
 			// A feeling taken off the habit meanwhile, say: the form says why, beside the slip.
 			if (e instanceof ActionError) return fail(400, { habit: h.id, error: e.message });
 			throw e;
 		}
-		if (old) quietly(() => removeSlip(actor, old.id));
-		return { slipped: { id, habit: h.name }, ...(old ? { replaced: slipCopy(old) } : {}) };
 	},
 	/** Take a slip back. It answers with the slip, so Undo can put it back (reslip). */
 	unslip: async ({ request, locals, cookies }) => {

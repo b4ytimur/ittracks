@@ -322,6 +322,7 @@ export function lockedBreakRow(item: BreakItem): BreakItem & { locked: true; lim
 		slipMeans: null,
 		triggers: [],
 		places: [],
+		with: [],
 		top: [],
 		resistedThisWeek: 0,
 		identities: [],
