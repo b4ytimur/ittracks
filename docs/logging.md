@@ -101,6 +101,27 @@ In older versions, a link, an AI tool or a tap on **+1** could finish a day that
 
 The log saves as you go. It also works offline, for today and the next 3 days ([what else does](private-server.md#without-a-connection)): changes wait on the device and sync when the connection is back, in the order you made them. They wait just the same when the server has a problem, doesn't answer within a few seconds (the computer it runs on sleeps) or you were signed out, and go once it answers. Closing the app right after a tap loses nothing: it is sent the next time the app opens. A swap or **Pick another** waits the same way, and what you ticked before it is kept, on a past day too. A swap to the plan's Task, a Task in the ⋯ list or one already in the log shows at once, and its line adds "It will sync when you're back online."; the Library marks the others **Needs a connection**. If the server refuses a change, a line at the top says why, with **Try again** and **Discard**; nothing is dropped by itself. What waited counts from when you did it: a habit done at 8 in the morning that syncs in the evening was done at 8. If the day was done, skipped or opened again elsewhere after that, or the note or the swapped Slot changed, nothing is saved over it: the line at the top says so, and you choose **Keep mine** or **Use the other one**. A **+1** always counts. If the same log was changed on another device in the meantime, nothing is saved over it: the log says what differs and you choose **Keep mine** or **Use the other one**. Choosing the other one leaves an **Undo** that brings yours back.
 
+### One set at a time
+
+A log can lead you through itself, like a slide show. Turn it on for a habit in its log's **⋯**, under **Lead me through it**:
+
+- **Off**: the log is the list alone, as it starts out.
+- **With Start**: the list stays, with **Start** on top. Half done, the button reads **Go on** and takes up after what was done last.
+- **Right away**: opening the log starts it. **Close** leads to the list.
+
+**Rest after each set**, there or in the ⋯ of any set, is one rest for the whole log: none, or 15 to 90 seconds. A Task with a [rest timer](tasks.md#rest-timer) of its own keeps it. This rest starts only while the log leads you, not after a set ticked in the list.
+
+- One set fills the screen: the Task, which set it is, what it was last time, and its numbers between a large **−** and **+**. **Done** logs it as the list would, so a changed weight moves the sets after it.
+- **The rest** counts down on a screen of its own. When it is over, the next set is there, with a sound. **+15 s** gives it longer and **Skip the rest** ends it. Meanwhile **Just done** and **Next** can both be tapped to change their numbers.
+- **A set held for a time**, in seconds or minutes, has **Start 20 s**: five seconds to get into position, then it counts down and logs itself. **Stop** logs what was held so far, and **Done, without the clock** logs it as it stands. A time to beat, where less is better, has only **Done**.
+- **Skip this set** leaves one out for now and **Back** goes to the one before; a set done already offers **Take it back**. "3 of 9" at the top lists every Task, to do another one first. What was left out comes up again after the last one.
+- **⋯** has what the list offers for that Task: add or remove a set, swap it for today, how to do it, or skip the rest of its sets.
+- **The end** shows what every Task holds, each to tap and correct, with **Finish** and **Write a note**.
+
+It is the same log: close it at any set, go on in the list, and start it again. A rest goes on in the line above the tabs. The screen of a phone or tablet stays awake while it is open. The sound follows the device's silent switch, and a locked phone or another app in front stays silent; the clock is right again when you come back.
+
+It is there for a log of today with more than one thing to do. Past days, quick logs and finished logs have the list.
+
 ### Timers
 
 A time field takes "36:45" (minutes and seconds), "1:02:30" or "40 min 15 s" as well as a plain number in its unit; a target on the habit page takes the same. In any number box "62,5" is a decimal and "10,000" is ten thousand. A box holding something it can't read says so, and **Finish** waits until it is fixed or cleared. A log whose one time field the [focus timer](#the-focus-timer) adds to has **Focus on this** under it; the minutes of each round land in the box as the round ends. A time field in a log of several parts keeps its own timer for now: **Stopwatch**, **Countdown** to the target, or a **Focus block** with **Work (min)** and **Break (min)** and a number of **Rounds**; **Stop** logs only the work minutes. **Finish** with one still running stops it and saves its time, and **Clear the log** stops it with nothing kept. A box left empty counts as the usual block (25, 5 and 4). That timer remembers the mode and block you last used with that field, on this device. A Task with a [rest timer](tasks.md#rest-timer) starts a rest after each set. It runs in the line above the tabs, also on other pages and with the phone locked, with **+15 s** and **Skip**; after it ends it says for how long.

@@ -144,6 +144,7 @@ export const SETTINGS = {
 	newLines: 'keys',
 	detail: 'keys',
 	logLayouts: 'keys',
+	logGuides: 'keys',
 	views: {
 		parts: {
 			template: 'whole',

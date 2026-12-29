@@ -16,6 +16,15 @@
 .lg-finish { inline-size: 100%; flex: 1 0 100%; min-height: var(--target-act); }
 .lg-wide { justify-self: start; }
 
+/* Over the places, what leads through them one at a time (Guide): a mark, what a press does and where it goes. */
+.lg-start { inline-size: 100%; min-height: calc(16 * var(--pitch)); margin-block-end: var(--space-group); padding: var(--space-inline) var(--space-group); justify-content: flex-start; gap: calc(3 * var(--pitch)); border-radius: var(--radius-card); text-align: start; }
+.lg-start > svg { flex: none; }
+.lg-start > span { display: grid; min-width: 0; }
+.lg-start b { font-size: var(--font-size-section-title); line-height: 1.5rem; }
+.lg-start b + span { font-size: var(--font-size-label); line-height: 1.25rem; }
+/* In the setting's part: the second question it brings, under its answers. */
+.lg-lead-rest { margin: 0; padding-block-start: var(--space-inline); }
+
 /* ---------- A place: the head. Folded, the head is the fold and the whole head its target ---------- */
 .elist > .lg-folded > .lg-head { min-height: calc(var(--target-touch) - 2px); padding-block: calc(var(--space-tight) - 1px); align-items: center; }
 .lg-fold-h { flex: 1 1 100%; }

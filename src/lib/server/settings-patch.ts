@@ -7,6 +7,7 @@ import { checkSettings, cleanSettings } from '#lib/rules/settings.ts';
 import { KINDS, type Kind } from '#lib/detail/sections.ts';
 import { firstError } from '#lib/forms.ts';
 import { merge } from '#lib/merge.ts';
+import { MOST_REST, OPENS } from '#lib/log/guide.ts';
 import { groupingList, groupingsProblem } from '#lib/groupings.ts';
 import { PLAIN_TASK_TYPES, taskTypeSchema } from '#lib/task-types.ts';
 import { kindsProblem, unitKinds, unitTable, unitWord } from '#lib/units.ts';
@@ -61,6 +62,7 @@ export const settingsFields = z
 		detail: z.partialRecord(z.enum(Object.keys(KINDS) as [Kind, ...Kind[]]), z.array(z.string().max(20)).max(20)),
 		newLines: z.partialRecord(z.enum(Object.keys(KINDS) as [Kind, ...Kind[]]), z.array(z.string().max(20)).max(20)),
 		logLayouts: z.record(z.uuid(), z.literal('all')).refine((x) => Object.keys(x).length <= 1000, 'Too many layouts'),
+		logGuides: z.record(z.uuid(), z.object({ open: z.enum(OPENS), rest: z.number().int().min(0).max(MOST_REST) }).strict()).refine((x) => Object.keys(x).length <= 1000, 'Too many logs that lead'),
 		/** Null goes back to Stone, as the device is, and none of your own. */
 		theme: z.string().max(20).nullable(),
 		scheme: z.enum(['device', 'light', 'dark']).nullable(),
@@ -107,6 +109,7 @@ export function settingsNow(accountId: string): Settings {
 	cur.hints ??= [];
 	cur.detail ??= {};
 	cur.logLayouts ??= {};
+	cur.logGuides ??= {};
 	cur.newLines = getNewLines(cur);
 	// Unset reads as Stone, as the device is, and none of your own, as the page that sends `was` reads it.
 	cur.theme ??= STONE;

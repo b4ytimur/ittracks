@@ -171,6 +171,17 @@ describe('a line of the settings', () => {
 		expect(getSettings(me).logLayouts).toEqual({});
 	});
 
+	it('keeps whether a habit’s log leads through itself, and its rest', () => {
+		const h = crypto.randomUUID();
+		const on = { open: 'start' as const, rest: 30 };
+		expect(patchSettings(me, { set: { logGuides: { [h]: on } }, was: { logGuides: {} } })).toMatchObject({ now: { logGuides: { [h]: on } } });
+		expect(getSettings(me).logGuides).toEqual({ [h]: on });
+		for (const bad of [{ open: 'never', rest: 30 }, { open: 'right', rest: -1 }, { open: 'right', rest: 1.5 }, { open: 'right' }])
+			expect(patchSettings(me, { set: { logGuides: { [h]: bad } }, was: { logGuides: { [h]: on } } })).toHaveProperty('error');
+		patchSettings(me, { set: { logGuides: {} }, was: { logGuides: { [h]: on } } });
+		expect(getSettings(me).logGuides).toEqual({});
+	});
+
 	it('says per kind which lines a new habit starts with; the old switch meant all of them', () => {
 		expect(getNewLines(now())).toEqual({});
 		expect(patch({ newLines: { build: ['levels'] } }, { newLines: {} })).toMatchObject({ now: { newLines: { build: ['levels'] } } });

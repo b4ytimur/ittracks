@@ -3,6 +3,7 @@ import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { db } from './db';
 import { habit, settings, tag } from './db/schema';
 import type { DayRange } from '#lib/engine/day.ts';
+import type { LogGuide } from '#lib/log/guide.ts';
 import type { PastDays } from '#lib/engine/backfill.ts';
 import { PACKS, PACKS_BEFORE } from '#lib/packs.ts';
 import { MAX_PINS, quickLogs } from '#lib/settings/lines.ts';
@@ -53,6 +54,8 @@ export interface Settings {
 	detail?: Record<string, string[]>;
 	/** Habits whose log shows every place open, by id. Without one, one is open. */
 	logLayouts?: Record<string, 'all'>;
+	/** Habits whose log can lead through itself, one set at a time (src/lib/log/guide.ts), by id. Without one it is the list alone. */
+	logGuides?: Record<string, LogGuide>;
 	/** Starter packs copied in. Unset on an account from before there were packs: it has what used to be built in. */
 	packs?: string[];
 	/** The starting Areas were created once; deleting them all doesn't bring them back. */

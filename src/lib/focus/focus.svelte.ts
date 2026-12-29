@@ -10,6 +10,7 @@
 import { browser } from '$app/env';
 import { invalidateAll } from '$app/navigation';
 import { getContext, setContext, untrack } from 'svelte';
+import { chime, hearing } from '#lib/chime.ts';
 import { enqueue } from '#lib/outbox.svelte.ts';
 import { online } from '#lib/reachability.ts';
 import { scrambleOf } from '#lib/private/scramble.ts';
@@ -305,36 +306,6 @@ function title() {
 	if (now !== ourTitle) ownTitle = now;
 	ourTitle = words ? `${words} · ${ownTitle || 'ittracks'}` : ownTitle;
 	if (now !== ourTitle) document.title = ourTitle;
-}
-
-// ----- The chime: a soft two notes, once the browser lets the page play sound (after a press) -----
-
-let audio: AudioContext | null = null;
-function hearing() {
-	try {
-		audio ??= new AudioContext();
-		if (audio.state === 'suspended') void audio.resume();
-	} catch {
-		/* no sound here */
-	}
-}
-function chime() {
-	const a = audio;
-	if (!a || a.state !== 'running') return;
-	const t = a.currentTime;
-	[659.25, 880].forEach((f, i) => {
-		const o = a.createOscillator();
-		const g = a.createGain();
-		const from = t + i * 0.22;
-		o.type = 'sine';
-		o.frequency.value = f;
-		g.gain.setValueAtTime(0, from);
-		g.gain.linearRampToValueAtTime(0.1, from + 0.03);
-		g.gain.exponentialRampToValueAtTime(0.0001, from + 1.4);
-		o.connect(g).connect(a.destination);
-		o.start(from);
-		o.stop(from + 1.5);
-	});
 }
 
 /**
