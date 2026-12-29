@@ -37,6 +37,11 @@ export function stopHearing() {
 	scribe = null;
 }
 
+/** Somebody who may talk soon opened the app: their first words don't wait for the engine to start. */
+export function wake() {
+	if (scribe || hearState().state === 'on') theScribe().wake();
+}
+
 export interface Piece {
 	/** Which thing somebody says, by the page's own id. */
 	id: string;
@@ -76,7 +81,7 @@ export async function hear(accountId: string, p: Piece, now = Date.now()): Promi
 			throw new ActionError('invalid', 'That was longer than two minutes. Say it in smaller parts.');
 		}
 		const { it, words: before } = s;
-		// The first piece may be empty: it wakes the engine while the microphone still opens.
+		// The first piece may be empty: an engine that sleeps again wakes while the microphone still opens.
 		const more = p.sound.length || !p.n ? it.take(p.sound) : before;
 		s.ended = p.last === 'end';
 		s.words = s.ended ? more.then(() => it.end()) : more;

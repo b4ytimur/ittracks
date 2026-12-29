@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RATE, SAMPLES_MAX, SECONDS_MAX } from '#lib/talk/hear.ts';
 import { openDb, setConnection, type Conn } from '../db/index';
-import { hear, setScribe, tidy, type Piece } from './hear';
+import { hear, setScribe, tidy, wake, type Piece } from './hear';
 import { dropModel, getModel, hearState, modelDir } from './model';
 import type { Model } from './nemotron';
 import type { Scribe } from './scribe';
@@ -41,6 +41,7 @@ function scripted() {
 				drop: () => void log.push(`${me}:drop`)
 			};
 		},
+		wake: () => void log.push('wake'),
 		close: () => void log.push('close')
 	};
 	setScribe(scribe);
@@ -91,9 +92,15 @@ describe('what somebody says, in pieces', () => {
 	});
 	it('says so when the engine fails', async () => {
 		const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-		setScribe({ start: () => ({ take: () => Promise.reject(new Error('no')), end: () => Promise.reject(new Error('no')), drop() {} }), close() {} });
+		setScribe({ start: () => ({ take: () => Promise.reject(new Error('no')), end: () => Promise.reject(new Error('no')), drop() {} }), wake() {}, close() {} });
 		await expect(hear('me', piece(0))).rejects.toMatchObject({ code: 'conflict', message: expect.stringContaining('type them') });
 		quiet.mockRestore();
+	});
+	it('wakes the engine for somebody who may talk soon, where there is one', () => {
+		wake();
+		const log = scripted();
+		wake();
+		expect(log).toEqual(['wake']);
 	});
 	it('is off until the model is there', async () => {
 		await expect(hear('me', piece(0))).rejects.toMatchObject({ code: 'conflict', message: expect.stringContaining('off') });
@@ -119,6 +126,16 @@ process.on('disconnect', () => process.exit());`;
 		const broke = Promise.allSettled([b.take(Float32Array.of(9)), b.take(Float32Array.of(1))]);
 		expect((await broke).map((r) => r.status)).toEqual(['rejected', 'rejected']);
 		expect(await s.start().take(new Float32Array(2))).toBe('2');
+		s.close();
+	});
+	it('starts when it is woken, once, and the first words find it there', async () => {
+		const at = join(dir, 'started');
+		const s = sherpa('/models', { run: `require('node:fs').appendFileSync(${JSON.stringify(at)}, 'x');${ECHO}`, library: 'x' });
+		s.wake();
+		s.wake();
+		await vi.waitFor(() => expect(existsSync(at)).toBe(true), 5000);
+		expect(await s.start().take(new Float32Array(2))).toBe('2');
+		expect(readFileSync(at, 'utf8')).toBe('x');
 		s.close();
 	});
 	it('says so where it isn’t installed', async () => {

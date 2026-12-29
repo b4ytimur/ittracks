@@ -1,27 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ears, Hears } from './ears.ts';
-import { AWAY_PX, hold, HOLD_MS, type Held } from './hold.ts';
-import { ASKED_MS, SILENT_MS, Talk, TAIL_MS } from './talk.svelte.ts';
+import { AWAY_PX, hold, HOLD_MS, STILL_PX, type Held } from './hold.ts';
+import { ASKED_MS, SILENT_MS, Talk, TAIL_MS, type Heard } from './talk.svelte.ts';
 
 beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] }));
 afterEach(() => vi.useRealTimers());
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
 /** A button a finger can be put on. */
-function button(on: Held) {
+function button(on: Held, other?: () => Element) {
 	const el = new EventTarget() as unknown as HTMLElement;
 	const clicks = { n: 0 };
-	const off = hold(on)(el);
+	const off = hold(on, other)(el);
 	el.addEventListener('click', () => clicks.n++);
 	const send = (type: string, x = 0, more = {}) => el.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { pointerId: 1, button: 0, isPrimary: true, clientX: x, clientY: 0, ...more }));
 	const lift = () => (send('pointerup'), send('click'));
 	return { send, lift, clicks, off: off as () => void };
 }
 
+/** Something that stands from one place to another. */
+const card = (left: number, right: number) => ({ getBoundingClientRect: () => ({ left, right, top: -9, bottom: 9 }) }) as Element;
+
 describe('a button that can be held', () => {
 	const told = () => {
 		const log: string[] = [];
-		return { log, on: { held: () => log.push('held'), away: (o) => log.push(o ? 'off' : 'back'), end: (how) => log.push(how) } as Held };
+		return { log, on: { held: () => log.push('held'), moved: (to) => log.push(`to ${to}`), end: (how) => log.push(how) } as Held };
 	};
 	it('leaves a tap the click it always was', async () => {
 		const { log, on } = told();
@@ -37,7 +40,7 @@ describe('a button that can be held', () => {
 		b.send('pointerdown');
 		await wait(HOLD_MS);
 		b.lift();
-		expect([b.clicks.n, log]).toEqual([0, ['held', 'go']]);
+		expect([b.clicks.n, log]).toEqual([0, ['held', 'button']]);
 		b.send('pointerdown');
 		b.lift();
 		expect(b.clicks.n).toBe(1);
@@ -63,7 +66,28 @@ describe('a button that can be held', () => {
 		b.send('pointerdown');
 		await wait(HOLD_MS);
 		b.send('pointercancel');
-		expect(log).toEqual(['held', 'off', 'back', 'off', 'away', 'held', 'taken']);
+		expect(log).toEqual(['held', 'to off', 'to button', 'to off', 'off', 'held', 'taken']);
+	});
+	it('may be let go on something else, as long as that is there, but not by a thumb that isn’t quite still', async () => {
+		const { log, on } = told();
+		let there: Element | null = card(10, 300);
+		const b = button(on, () => there!);
+		b.send('pointerdown');
+		await wait(HOLD_MS);
+		b.send('pointermove', STILL_PX - 1);
+		b.send('pointermove', STILL_PX + 1);
+		b.send('pointermove', AWAY_PX + 1);
+		b.send('pointermove', 301);
+		b.send('pointermove', 299);
+		b.send('pointerup', 299);
+		b.send('click');
+		expect([log, b.clicks.n]).toEqual([['held', 'to other', 'to off', 'to other', 'other'], 0]);
+		there = null;
+		b.send('pointerdown');
+		await wait(HOLD_MS);
+		b.send('pointermove', 60);
+		b.send('pointerup', 60);
+		expect(log.slice(5)).toEqual(['held', 'button']);
 	});
 	it('follows one finger, and none where no hold can start', async () => {
 		const { log, on } = told();
@@ -88,15 +112,23 @@ describe('a button that can be held', () => {
 	});
 });
 
+/** Where the words stand, and off them and the button. */
+const [ON_WORDS, OFF] = [100, -AWAY_PX - 1];
 /** A microphone that opens and hears when it is told to, and words that come when they are given. */
 function phone() {
 	const mics: { on: Hears; closed: boolean; give: () => Promise<void>; refuse: (name: string) => Promise<void> }[] = [];
 	const heard: { words: string; blocks: number; dropped: boolean; fail: (why: string) => void }[] = [];
 	const [said, told, broke]: [string[], string[], string[][]] = [[], [], []];
+	const edited: { words: string; all: Heard | null }[] = [];
 	const set = { hidden: false, doing: Promise.resolve() as Promise<unknown> };
 	const talk = new Talk({
 		say: (s) => said.unshift(s),
 		told: (w) => (told.push(w), set.doing),
+		edit: (words, all) => {
+			const e = { words, all: null as Heard | null };
+			edited.push(e);
+			void all.then((a) => (e.all = a));
+		},
 		broke: (w, why) => broke.push([w, why]),
 		hidden: () => set.hidden,
 		listen: (fail) => {
@@ -122,7 +154,7 @@ function phone() {
 				mics.push(mic);
 			})
 	});
-	const b = button(talk.grip);
+	const b = button(talk.grip, () => card(60, 200));
 	const press = async (ms = HOLD_MS) => (b.send('pointerdown'), wait(ms));
 	/** Held until it hears. */
 	const hears = async () => {
@@ -130,7 +162,7 @@ function phone() {
 		await mics.at(-1)!.give();
 		mics.at(-1)!.on.heard();
 	};
-	return { talk, mics, heard, said, told, broke, set, press, hears, ...b };
+	return { talk, mics, heard, said, told, broke, edited, set, press, hears, ...b };
 }
 
 describe('talking while it is held', () => {
@@ -242,13 +274,13 @@ describe('talking while it is held', () => {
 		const p = phone();
 		await p.hears();
 		p.heard[0].words = 'Never mind';
-		p.send('pointermove', AWAY_PX + 1);
+		p.send('pointermove', OFF);
 		expect(p.talk.mode).toBe('away');
-		p.send('pointerup', AWAY_PX + 1);
+		p.send('pointerup', OFF);
 		expect([p.talk.on, p.mics[0].closed, p.heard[0].dropped, p.told, p.said[0]]).toEqual([false, true, true, [], 'Cancelled.']);
 		// The phone takes the finger while it is off: cancelled too, not listening on without one.
 		await p.hears();
-		p.send('pointermove', AWAY_PX + 1);
+		p.send('pointermove', OFF);
 		p.send('pointercancel');
 		expect([p.talk.on, p.mics[1].closed]).toEqual([false, true]);
 	});
@@ -262,5 +294,57 @@ describe('talking while it is held', () => {
 		p.heard[1].words = 'Two glasses';
 		p.mics[1].on.lost();
 		expect([p.talk.on, p.broke]).toEqual([false, [['Two glasses', 'The phone closed the microphone.']]]);
+	});
+	it('hands the words over to be changed when it is let go on them, at once, and the rest a moment later', async () => {
+		const p = phone();
+		await p.hears();
+		p.heard[0].words = 'Two glasses';
+		p.send('pointermove', ON_WORDS);
+		expect(p.talk.mode).toBe('edit');
+		p.send('pointermove', 0);
+		expect(p.talk.mode).toBe('hears');
+		p.send('pointermove', ON_WORDS);
+		p.send('pointerup', ON_WORDS);
+		expect([p.talk.on, p.edited, p.mics[0].closed]).toEqual([false, [{ words: 'Two glasses', all: null }], false]);
+		// The sound of the last word is still taken, and a microphone the phone closes now is no news.
+		p.mics[0].on.sound(new Float32Array(9));
+		p.mics[0].on.lost();
+		p.heard[0].words = 'Two glasses of water.';
+		await wait(TAIL_MS);
+		expect([p.edited[0].all, p.heard[0].blocks, p.mics[0].closed]).toEqual([{ words: 'Two glasses of water.', why: '' }, 1, true]);
+		expect([p.told, p.broke, p.said]).toEqual([[], [], []]);
+	});
+	it('says there why the rest didn’t come', async () => {
+		const p = phone();
+		await p.hears();
+		p.heard[0].words = 'Two';
+		p.send('pointermove', ON_WORDS);
+		p.send('pointerup', ON_WORDS);
+		p.heard[0].fail('ittracks can’t be reached.');
+		await wait(TAIL_MS);
+		expect([p.edited[0].all, p.broke, p.said]).toEqual([{ words: 'Two', why: 'ittracks can’t be reached.' }, [], []]);
+	});
+	it('keeps the words when the phone takes a finger that is on them, and lets them be changed without one', async () => {
+		const p = phone();
+		await p.hears();
+		p.send('pointermove', ON_WORDS);
+		p.send('pointercancel');
+		expect([p.talk.on, p.edited.length]).toEqual([false, 1]);
+		await wait(TAIL_MS);
+		await p.press();
+		p.send('pointercancel');
+		await p.mics[1].give();
+		p.mics[1].on.heard();
+		expect(p.talk.hands).toBe(true);
+		p.talk.edit();
+		expect([p.talk.on, p.edited.length, p.told]).toEqual([false, 2, []]);
+	});
+	it('knows where the finger went before it heard', async () => {
+		const p = phone();
+		await p.press();
+		p.send('pointermove', OFF);
+		await p.mics[0].give();
+		p.mics[0].on.heard();
+		expect(p.talk.mode).toBe('away');
 	});
 });

@@ -12,6 +12,8 @@ export interface Dictation {
 }
 export interface Scribe {
 	start(): Dictation;
+	/** Somebody may talk soon: what takes long to start starts now. */
+	wake(): void;
 	/** Lets go of everything it holds. It can be started again. */
 	close(): void;
 }
