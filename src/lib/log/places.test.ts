@@ -82,17 +82,17 @@ describe('what is being logged, by place', () => {
 	});
 
 	describe('a swap made offline, shown before it is sent', () => {
-		type It = { path: string; slotId: string; depth: number; kids: number; task: { id: string } | null; saved: Record<string, unknown>[]; previous: Record<string, unknown>[]; targets: Record<string, number> };
-		const spot = (path: string, task: string, more: Partial<It> = {}): It => ({ path, slotId: path.split('/')[0], depth: path.split('/').length - 1, kids: 0, task: { id: task }, saved: [], previous: [], targets: {}, ...more });
+		type It = { path: string; slotId: string; depth: number; kids: number; task: { id: string } | null; saved: Record<string, unknown>[]; previous: Record<string, unknown>[]; previousIn: string | null; targets: Record<string, number> };
+		const spot = (path: string, task: string, more: Partial<It> = {}): It => ({ path, slotId: path.split('/')[0], depth: path.split('/').length - 1, kids: 0, task: { id: task }, saved: [], previous: [], previousIn: null, targets: {}, ...more });
 		const log = [spot('s1', 'legpress', { kids: 1, saved: [{ kg: 100 }], targets: { lp: 120 } }), spot('s1/warm', 'bar'), spot('s2', 'press')];
-		const here: Record<string, { task: { id: string }; previous: Record<string, unknown>[] }> = { squat: { task: { id: 'squat' }, previous: [{ kg: 80 }] } };
+		const here: Record<string, Pick<It, 'previous' | 'previousIn'> & { task: { id: string } }> = { squat: { task: { id: 'squat' }, previous: [{ kg: 80 }], previousIn: 'o1' } };
 		const onDevice = (id: string) => here[id];
 		const set = (task: string, path: string, kg: number) => ({ taskId: task, path, values: { kg } as Record<string, unknown> });
 
 		it('shows the Task waiting in its Slot, without the old one\'s parts, from its own last time; the Slot keeps its targets', () => {
 			const shown = withWaiting(log, { s1: 'squat' }, onDevice, []);
 			expect(shown.map(placeKey)).toEqual(['s1|squat', 's2|press']);
-			expect(shown[0]).toMatchObject({ kids: 0, previous: [{ kg: 80 }], saved: [], targets: { lp: 120 } });
+			expect(shown[0]).toMatchObject({ kids: 0, previous: [{ kg: 80 }], previousIn: 'o1', saved: [], targets: { lp: 120 } });
 		});
 		it('swapped back to a Task done there before, starts from what the server holds for it', () => {
 			const orphans = [set('squat', 's1', 60), set('squat', 's1', 62.5), { taskId: 'squat', path: 's1', values: { _summary: true } }, set('squat', 's2', 1), set('lunge', 's1', 20)];
@@ -100,7 +100,7 @@ describe('what is being logged, by place', () => {
 		});
 		it('a Task this page has no fields for, or the one the server shows already, leaves the place as it is', () => {
 			expect(withWaiting(log, { s1: 'curl' }, onDevice, [])).toEqual(log);
-			expect(withWaiting(log, { s2: 'press' }, () => ({ task: { id: 'press' }, previous: [] }), [])).toEqual(log);
+			expect(withWaiting(log, { s2: 'press' }, () => ({ task: { id: 'press' }, previous: [], previousIn: null }), [])).toEqual(log);
 			expect(withWaiting(log, {}, onDevice, [])).toEqual(log);
 		});
 	});

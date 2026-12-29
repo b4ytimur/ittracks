@@ -3,7 +3,11 @@
 // set, a round and a tick are led through alike. No Svelte here, so it can be tested.
 
 import { effectiveUnit, TIME_BASE, type UnitTable } from '../units';
+import type { Turn } from '../set-turn';
 import { cap } from './run';
+import { inOrder, matesOf, setRows, supersetWith, type TurnPlace, type TurnRow } from './turns';
+
+export { matesOf, pauseBetween, straightOn } from './turns';
 
 /** How a habit's log opens: the list with Start on top, or right at the first step. Off is no setting at all. */
 export const OPENS = ['start', 'right'] as const;
@@ -55,6 +59,8 @@ export interface GuideRow {
 	part?: Part | null;
 	/** What can hang on it: going on straight from it. None where nothing can. */
 	more?: Offer | null;
+	/** Whose turn it is, where its set is done in turns with another Task's (a superset). */
+	turn?: Turn | null;
 }
 export interface Part {
 	/** Before it among other words: "↓". */
@@ -96,13 +102,17 @@ export interface Step {
 	row: number;
 }
 
-export const stepsOf = (places: GuidePlace[]) => places.flatMap((p) => p.rows.map((r, row) => ({ key: p.key, row, done: r.done })));
+/** Every step, in the order it is done: in a superset a set of each, round by round. */
+export function stepsOf(places: TurnPlace[]) {
+	const rows = new Map(places.map((p) => [p.key, p.rows]));
+	return inOrder(places).flatMap((s) => s.rows.map((row) => ({ key: s.key, row, done: rows.get(s.key)![row].done, round: s.round })));
+}
 export const sameStep = (a: Step | null, b: Step | null) => a?.key === b?.key && a?.row === b?.row;
-const at = (steps: Step[], s: Step | null) => (s ? steps.findIndex((x) => sameStep(x, s)) : -1);
+const at = (steps: readonly Step[], s: Step | null) => (s ? steps.findIndex((x) => sameStep(x, s)) : -1);
 const step = (s: Step | undefined): Step | null => (s ? { key: s.key, row: s.row } : null);
 
 /** The next one to do after `from`, then the ones left out before it; none once all are done. `from` itself comes last. */
-export function nextOpen(places: GuidePlace[], from: Step | null): Step | null {
+export function nextOpen(places: TurnPlace[], from: Step | null): Step | null {
 	const steps = stepsOf(places);
 	const i = at(steps, from);
 	return step([...steps.slice(i + 1), ...steps.slice(0, i + 1)].find((s) => !s.done));
@@ -110,16 +120,17 @@ export function nextOpen(places: GuidePlace[], from: Step | null): Step | null {
 /** Where to take a log up again: after what was done last in it, so a clock that rests before that one still does. */
 export const goOn = (places: GuidePlace[]) => nextOpen(places, step(stepsOf(places).findLast((s) => s.done)));
 /** Left out for now: the next one to do further on, or none, which is the end. */
-export function skipped(places: GuidePlace[], from: Step): Step | null {
+export function skipped(places: TurnPlace[], from: Step): Step | null {
 	const steps = stepsOf(places);
 	return step(steps.slice(at(steps, from) + 1).find((s) => !s.done));
 }
 /** The same for all a place has left. */
-export function skippedPlace(places: GuidePlace[], from: Step): Step | null {
-	return step(stepsOf(places.slice(places.findIndex((p) => p.key === from.key) + 1)).find((s) => !s.done));
+export function skippedPlace(places: TurnPlace[], from: Step): Step | null {
+	const steps = stepsOf(places);
+	return step(steps.slice(at(steps, from) + 1).find((s) => !s.done && s.key !== from.key));
 }
 /** The one before, done or not; from the end (`null`) the last. */
-export function before(places: GuidePlace[], from: Step | null): Step | null {
+export function before(places: TurnPlace[], from: Step | null): Step | null {
 	const steps = stepsOf(places);
 	return step(from ? steps[at(steps, from) - 1] : steps.at(-1));
 }
@@ -133,32 +144,33 @@ export function stillAt(places: GuidePlace[], s: Step & { slot: string }): Step 
 }
 
 /** A place's rows by set, each with what hangs on it, and their numbers in the place. */
-export function setsOf(p: GuidePlace): { row: GuideRow; k: number }[][] {
-	const out: { row: GuideRow; k: number }[][] = [];
-	p.rows.forEach((row, k) => (row.part && out.length ? out.at(-1)!.push({ row, k }) : out.push([{ row, k }])));
-	return out;
+export function setsOf<R extends TurnRow>(p: { rows: R[] }): { row: R; k: number }[][] {
+	return setRows(p.rows).map((s) => s.map((k) => ({ row: p.rows[k], k })));
 }
 /** Which of its place's sets a row belongs to, from 1. */
 const setNumber = (p: GuidePlace, row: number) => setsOf(p).findIndex((s) => s.some((x) => x.k === row)) + 1;
 /** How many sets there are and are done, and how many steps are left: a drop still to do is one, though its set is done. */
-export function countOf(places: GuidePlace[]) {
-	const sets = places.flatMap(setsOf);
+export function countOf(places: TurnPlace[]) {
+	const sets = places.flatMap((p) => setsOf(p));
 	return { all: sets.length, done: sets.filter((s) => s[0].row.done).length, left: stepsOf(places).filter((s) => !s.done).length };
 }
-/** Which one of all sets it is, from 1. */
-export function numberOf(places: GuidePlace[], s: Step): number {
-	const i = places.findIndex((p) => p.key === s.key);
-	return i < 0 ? 0 : places.slice(0, i).reduce((n, p) => n + setsOf(p).length, 0) + setNumber(places[i], s.row);
-}
-/**
- * The pause between a step that is done and the one that comes then: a drop's own when that hangs on this one, else
- * the rest of its place. None goes straight on.
- */
-export function pauseBetween(places: GuidePlace[], from: Step, to: Step | null): { seconds: number; name: string } | null {
-	const p = places.find((x) => x.key === from.key);
-	if (!p || !to) return null;
-	const part = to.key === from.key && to.row === from.row + 1 ? p.rows[to.row]?.part : null;
-	return part ? (part.rest ? { seconds: part.rest, name: 'Short pause' } : null) : p.rest;
+/** Which one of all sets it is, from 1, in the order they are done. */
+export const numberOf = (places: TurnPlace[], s: Step): number => inOrder(places).findIndex((x) => x.key === s.key && x.rows.includes(s.row)) + 1;
+/** The bars over a step: for each place its sets, with what hangs on them in the same bar; a superset's rounds stand as one place's. */
+export function barsOf(places: GuidePlace[]): { key: string; bars: (Step & { done: boolean })[][] }[] {
+	const rows = new Map(places.map((p) => [p.key, p.rows]));
+	const out: { key: string; group: string | null; round: string | null; bars: (Step & { done: boolean })[][] }[] = [];
+	for (const s of inOrder(places)) {
+		const steps = s.rows.map((row) => ({ key: s.key, row, done: rows.get(s.key)![row].done }));
+		const last = out.at(-1);
+		if (!last || (s.group ? last.group !== s.group : last.key !== s.key)) out.push({ key: s.key, group: s.group, round: s.round, bars: [steps] });
+		else if (s.round && last.round === s.round) last.bars.at(-1)!.push(...steps);
+		else {
+			last.bars.push(steps);
+			last.round = s.round;
+		}
+	}
+	return out;
 }
 /** What the steps are called together: the Tasks' own word when every one is a row and they share it. */
 export function wordOf(places: GuidePlace[], many = true): string {
@@ -186,6 +198,13 @@ export function rowText(p: GuidePlace, row: number): string {
 	const all = setsOf(p).length;
 	const part = partName(p, row);
 	return `${cap(p.words.one)} ${setNumber(p, row)}${part || (all > 1 ? ` of ${all}` : '')}`;
+}
+/** "Superset with One-arm row": the others a place takes turns with; at a set, those with one in its round. */
+export function turnsText(places: GuidePlace[], key: string, at?: Step): string {
+	const sets = inOrder(places);
+	const round = at && sets.find((s) => s.key === at.key && s.rows.includes(at.row))?.round;
+	const others = matesOf(places, key).filter((p) => p.key !== key && (!at || (round && sets.some((s) => s.key === p.key && s.round === round))));
+	return supersetWith(others.map((p) => p.name));
 }
 /** "Push-up, set 2", "Push-up, set 2, drop". */
 export const stepText = (p: GuidePlace, row: number) => `${p.name}${p.words && (setsOf(p).length > 1 || p.rows[row]?.part) ? `, ${p.words.one} ${setNumber(p, row)}${partName(p, row)}` : ''}`;

@@ -135,7 +135,7 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'read',
 		title: 'Every logged value',
 		description:
-			'The tidy table: one row per value (date, weekday, habit, status, Task, set number, field, type, unit, value, choice score; kind "drop" or "pause" for a row that hangs on its set) with a ref (log:<id>) on every row. Filter by habits, Tasks and fields (ids or names). format "csv" returns compact CSV text, best for loading into code. Default range: the last 90 days.',
+			'The tidy table: one row per value (date, weekday, habit, status, Task, set number, field, type, unit, value, choice score; kind "drop" or "pause" for a row that hangs on its set; superset "A1", "A2" for sets of two Tasks done in turns) with a ref (log:<id>) on every row. Filter by habits, Tasks and fields (ids or names). format "csv" returns compact CSV text, best for loading into code. Default range: the last 90 days.',
 		input: z.object({
 			...range,
 			habits: habitList,

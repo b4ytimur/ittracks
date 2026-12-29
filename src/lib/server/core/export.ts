@@ -271,6 +271,7 @@ day start. To restore an account, use the JSON export instead: these files can't
 | value | The value |
 | score | A choice's number (mood 5 to 1), when it has one |
 | kind | \`drop\` or \`pause\` for a row that hangs on its set (a drop set, a few more after a short pause): the same set number, not a set of its own |
+| superset | \`A1\`, \`A2\` for sets of two Tasks done in turns: the superset in that log, then the place in it |
 
 ## logs.csv — one row per habit and day, plus slips and resisted cravings
 
@@ -308,7 +309,7 @@ export function exportCsvZip(actor: Actor): { body: Uint8Array; today: string } 
 		{ name: 'ittracks-export/README.md', text: README(notes, username, today) },
 		{
 			name: 'ittracks-export/values.csv',
-			text: csvOf(['ref', 'date', 'weekday', 'habit', 'status', 'variant', 'level', 'task', 'set', 'round', 'field', 'type', 'unit', 'value', 'score', 'kind'], withPartRows(values.rows) as unknown as Record<string, unknown>[])
+			text: csvOf(['ref', 'date', 'weekday', 'habit', 'status', 'variant', 'level', 'task', 'set', 'round', 'field', 'type', 'unit', 'value', 'score', 'kind', 'superset'], withPartRows(values.rows) as unknown as Record<string, unknown>[])
 		},
 		{
 			name: 'ittracks-export/logs.csv',

@@ -16,7 +16,7 @@
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import type { Way } from '#lib/ui/Ways.svelte';
-	import { before, countOf, countText, goOn, LEAD, nextOpen, numberOf, pauseBetween, rowText, sameStep, setsOf, skipped, skippedPlace, stepText, stillAt, wordOf, type GuidePlace, type GuideRow, type Step } from './guide';
+	import { barsOf, before, countOf, countText, goOn, LEAD, matesOf, nextOpen, numberOf, pauseBetween, rowText, sameStep, setsOf, skipped, skippedPlace, stepText, stillAt, straightOn, turnsText, wordOf, type GuidePlace, type GuideRow, type Step } from './guide';
 	import { clockText } from './plan';
 	import { quoted } from '#lib/row-note.ts';
 	import NoteButton from './NoteButton.svelte';
@@ -114,10 +114,10 @@
 		const next = here && nextOpen(places, here);
 		if (!here || !next || sameStep(next, here)) return null;
 		const straight = next.key === here.key && next.row === here.row + 1 ? place(next)?.rows[next.row]?.part : null;
-		return { pause: pauseBetween(places, here, next), straight };
+		return { pause: pauseBetween(places, here, next), straight, turn: next.key !== here.key && matesOf(places, here.key).some((p) => p.key === next.key) ? place(next)!.name : '' };
 	});
 	const thenText = $derived(
-		then?.pause ? `Then ${then.pause.name.toLowerCase()} ${clockText(then.pause.seconds)}` : then?.straight ? `Then straight on${then.straight.to ? ` with ${then.straight.to}` : ''}, no rest` : ''
+		then?.pause ? `Then ${then.pause.name.toLowerCase()} ${clockText(then.pause.seconds)}` : then?.straight ? `Then straight on${then.straight.to ? ` with ${then.straight.to}` : ''}, no rest` : then?.turn ? `Then straight on: ${then.turn}` : ''
 	);
 
 	function go(s: Step | null, backwards = false) {
@@ -230,7 +230,7 @@
 	});
 
 	// ----- What it says -----
-	const line = $derived(on && row && here ? [rowText(on, here.row), row.part && !row.part.rest ? 'straight on' : '', row.last ? `last ${row.last}` : ''].filter(Boolean).join(' · ') : '');
+	const line = $derived(on && row && here ? [rowText(on, here.row), (row.part ? !row.part.rest : straightOn(places, here)) ? 'straight on' : '', row.last ? `last ${row.last}` : ''].filter(Boolean).join(' · ') : '');
 	const holdText = $derived(hold < 60 ? `${hold} s` : face(hold));
 	const word = $derived(wordOf(places));
 	const endWord = $derived(all ? (word ? `All ${count.all} ${word} done` : 'All done') : `${count.left} left`);
@@ -348,9 +348,8 @@
 		>
 	</header>
 	<div class="guide-marks" aria-hidden="true">
-		{#each places as p (p.key)}
-			{@const sets = setsOf(p)}
-			<span style:flex-grow={sets.length}>{#each sets as s, n (n)}<i>{#each s as x (x.k)}<b class:done={x.row.done} class:now={front !== 'end' && here?.key === p.key && here.row === x.k}></b>{/each}</i>{/each}</span>
+		{#each barsOf(places) as p (p.key)}
+			<span style:flex-grow={p.bars.length}>{#each p.bars as s, n (n)}<i>{#each s as x (`${x.key} ${x.row}`)}<b class:done={x.done} class:now={front !== 'end' && sameStep(here, x)}></b>{/each}</i>{/each}</span>
 		{/each}
 	</div>
 
@@ -389,6 +388,7 @@
 					<div class="guide-name">
 						<h2>{on.name}</h2>
 						{#if line}<p class="num"><bdi dir="ltr">{line}</bdi></p>{/if}
+						{#if turnsText(places, here.key, here)}<p>{turnsText(places, here.key, here)}</p>{/if}
 						{#if row.note?.last}<p class="guide-said">Last time: {quoted(row.note.last)}</p>{/if}
 					</div>
 					<div class="guide-entry">{@render entry(here, 'guide')}</div>
@@ -452,7 +452,7 @@
 	<Sheet title={countText(places)} line="Tap one to do it now. The rest wait." bind:this={steps}>
 		<div class="card guide-list">
 			{#each places as p (p.key)}
-				<button type="button" aria-current={p.key === here?.key ? 'step' : undefined} onclick={() => (steps?.close(), jump(firstOpen(p)))}><span class="guide-what">{#if p.key === here?.key}<b>{p.name}</b>{:else}{p.name}{/if}</span><span class="num guide-muted">{leftOf(p)}</span></button>
+				<button type="button" aria-current={p.key === here?.key ? 'step' : undefined} onclick={() => (steps?.close(), jump(firstOpen(p)))}><span class="guide-what">{#if p.key === here?.key}<b>{p.name}</b>{:else}{p.name}{/if}{#if turnsText(places, p.key)}<span class="meta">{turnsText(places, p.key)}</span>{/if}</span><span class="num guide-muted">{leftOf(p)}</span></button>
 			{/each}
 		</div>
 	</Sheet>
@@ -604,6 +604,12 @@
 		gap: calc(7 * var(--pitch));
 		padding: var(--space-group);
 	}
+	/* A short phone: closer together, so what goes under the numbers still stands over the button. */
+	@media (max-height: 44rem) {
+		.guide-body {
+			gap: var(--space-group);
+		}
+	}
 	.guide-name {
 		text-align: center;
 	}
@@ -704,6 +710,7 @@
 	}
 	.guide-extra > :global(button) {
 		min-block-size: calc(12 * var(--pitch));
+		padding-inline: var(--space-inline);
 	}
 	.guide-name > .guide-said {
 		overflow-wrap: anywhere;

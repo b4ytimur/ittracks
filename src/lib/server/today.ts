@@ -62,6 +62,7 @@ import { finishAs, keepLevel, levelReached, progressFor, shortOfTarget, stepsOf,
 import { isTick } from '#lib/engine/groups.ts';
 import { withoutNote } from '#lib/row-note.ts';
 import { KIND, setsIn, withoutKind } from '#lib/set-kind.ts';
+import { TURN, withTurn } from '#lib/set-turn.ts';
 import { isStep, place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
 import { occurrenceIdOf } from './ids';
@@ -1625,7 +1626,7 @@ export function quickDone(occurrenceId: string, level: Level | null, added: numb
 			// An auto-filled Slot has no targets: the day's pick logs what it did last time, as Same as last would,
 			// rather than drop out of the log while the day counts as done.
 			if (!rows.length && !mine.length && !Object.keys(numbersAt(p, level)).length && p.partId === null && autoFilled(tx, p.slotId))
-				rows = lastEntries(p.taskId, occ.id, p.path, { earlierOnly: true, without }).map(withoutNote);
+				rows = lastEntries(p.taskId, occ.id, p.path, { earlierOnly: true, without }).map((v) => withTurn(withoutNote(v), null));
 			const once = mine.find((e) => e.values._summary === true);
 			for (const values of rows.filter((v) => v._summary !== true).slice(setsIn(mine.map((e) => e.values).filter((v) => v._summary !== true)).length)) add(values);
 			for (const values of rows.filter((v) => v._summary === true)) {
@@ -1726,7 +1727,7 @@ export function canRepeat(habitId: string, day: { id: string | null; date: strin
 		}
 		if (!blank.has(r.taskId)) blank.set(r.taskId, blankMetricIds(db, r.taskId));
 		const skip = blank.get(r.taskId)!;
-		if (Object.entries(withoutKind(withoutNote(values))).some(([k, v]) => k !== '_summary' && !skip.has(k) && v !== null && v !== undefined && v !== '')) return true;
+		if (Object.entries(withTurn(withoutKind(withoutNote(values)), null)).some(([k, v]) => k !== '_summary' && !skip.has(k) && v !== null && v !== undefined && v !== '')) return true;
 	}
 	return ticks === 1;
 }
@@ -1826,8 +1827,10 @@ export function sameAsLast(occurrenceId: string, added: number[] = [], without?:
 			const blank = blankMetricIds(tx, p.taskId);
 			let wrote = 0;
 			for (const values of prev.length || had ? prev : targetEntries(tx, p, p.taskId, lastLevel)) {
-				const kept = Object.fromEntries(Object.entries(withoutNote(values)).filter(([k]) => !blank.has(k)));
-				if (Object.keys(kept).some((k) => k !== '_summary' && k !== KIND)) {
+				// Copied whole, a superset is done as one again; a part of one, or from another log, is not.
+				const from = had && !started ? values : withTurn(values, null);
+				const kept = Object.fromEntries(Object.entries(withoutNote(from)).filter(([k]) => !blank.has(k)));
+				if (Object.keys(kept).some((k) => k !== '_summary' && k !== KIND && k !== TURN)) {
 					add(kept);
 					wrote++;
 				}
@@ -1891,7 +1894,9 @@ export function lastPlan(taskId: string, occ: { id: string; habitId: string; dat
  * first place it had there, so rounds and Slots don't run together. `without`: habits whose logs aren't read, for a page
  * that shows it while they are hidden.
  */
-export function lastEntries(taskId: string, beforeOccurrenceId: string, path?: string, opts: { earlierOnly?: boolean; without?: ReadonlySet<string> } = {}) {
+export const lastEntries = (...of: Parameters<typeof lastLog>) => lastLog(...of).values;
+/** The same, with the log they are from. */
+export function lastLog(taskId: string, beforeOccurrenceId: string, path?: string, opts: { earlierOnly?: boolean; without?: ReadonlySet<string> } = {}): { id: string | null; values: Values[] } {
 	const occ = db
 		.select({ id: occurrence.id, date: occurrence.date })
 		.from(occurrence)
@@ -1909,7 +1914,7 @@ export function lastEntries(taskId: string, beforeOccurrenceId: string, path?: s
 		occ,
 		opts
 	);
-	if (!prev) return [];
+	if (!prev) return { id: null, values: [] };
 	const rows = db
 		.select({ values: entry.values, path: entry.path })
 		.from(entry)
@@ -1917,9 +1922,10 @@ export function lastEntries(taskId: string, beforeOccurrenceId: string, path?: s
 		.orderBy(asc(entry.sortOrder))
 		.all();
 	const placed = rows.filter((r) => r.path);
-	if (!path || !placed.length) return rows.map((e) => e.values);
+	const from = (some: typeof rows) => ({ id: prev.id, values: some.map((e) => e.values) });
+	if (!path || !placed.length) return from(rows);
 	// The place below the Slot: Slots differ between Variants, the parts and rounds don't.
 	const tail = (p: string) => p.slice(slotOfPath(p).length);
 	const same = placed.filter((r) => tail(r.path!) === tail(path));
-	return (same.length ? same : placed.filter((r) => r.path === placed[0].path)).map((e) => e.values);
+	return from(same.length ? same : placed.filter((r) => r.path === placed[0].path));
 }

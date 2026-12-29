@@ -17,7 +17,7 @@
 	import EditPlaces, { type EditPlace } from '#lib/log/EditPlaces.svelte';
 	import Guide from '#lib/log/Guide.svelte';
 	import SetFields from '#lib/log/SetFields.svelte';
-	import { countOf, heldField, RESTS, secondsOf, startText, valueOf, type GuidePlace, type LogGuide, type Offer, type Step } from '#lib/log/guide.ts';
+	import { countOf, heldField, nextOpen, RESTS, secondsOf, startText, valueOf, type GuidePlace, type LogGuide, type Offer, type Step } from '#lib/log/guide.ts';
 	import { clockText, inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '#lib/log/plan.ts';
 	import { circuitsOf, roundWords, type Circuit } from '#lib/log/circuit.ts';
 	import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
@@ -29,12 +29,16 @@
 		cap, cellsOf, cursor, follow, lastText, oneMore, ownRows, partOf, partsStarted, rowMark, rowName, rowsBySet, rowsText, rowText, setAround, valueText,
 		type Cursor, type Field, type LogField, type RowState
 	} from '#lib/log/run.ts';
+	import { listed, matesOf, pauseBetween, pulled, supersetWith, tie, untie, type TurnPlace, type Turns } from '#lib/log/turns.ts';
+	import { turnHere, turnIn, turnOf, withTurn, type Turn } from '#lib/set-turn.ts';
+	import { parentPath } from '#lib/engine/parts.ts';
 	import { KIND, kindIn, kindNamed, kindOf, partName, partners, seatsOf, setsIn, type KindId } from '#lib/set-kind.ts';
 	import Choice from '#lib/ui/Choice.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import SheetTicks from '#lib/ui/SheetTicks.svelte';
 	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import NumberField from '#lib/ui/NumberField.svelte';
 	import { endRest, startRest } from '#lib/rest.svelte.ts';
@@ -134,7 +138,7 @@
 	 * What a Task swapped in starts from when it has no last time of its own: the values the Task it replaced still
 	 * had to do, where name and unit match. By Slot; read when its place starts.
 	 */
-	let carried = $state.raw<Record<string, { id: string; from: string; fields: Metric[]; rows: Values[] }>>({});
+	let carried = $state.raw<Record<string, { id: string; from: string; fields: Metric[]; rows: Values[]; turn: Turn | null }>>({});
 
 	const isSummary = (v: Values) => v._summary === true;
 	/** Last time's rows of a place. */
@@ -198,13 +202,16 @@
 		const count = repeating.length ? plannedCount(it, level) : 0;
 		// Never done: from the values the Task it replaced still had to do.
 		const from = prev.length ? prev : carriedTo(it).rows;
+		// Swapped in, it stands in the superset the other one stood in.
+		const c = untrack(() => carried[it.slotId]);
+		const turn = c && !it.depth && c.id !== t.id ? c.turn : null;
 		const sets = Array.from({ length: count }, (_, i) => ({
 			done: false,
-			values: Object.fromEntries(
+			values: withTurn(Object.fromEntries(
 				repeating
 					.map((m) => [m.id, prefillValue(m, it, (from[i] ?? from.at(-1))?.[m.id])] as const)
 					.filter(([, v]) => v !== undefined)
-			) as Values
+			), turn)
 		}));
 		const summary = Object.fromEntries(
 			single.map((m) => [m.id, prefillValue(m, it, prevSummary[m.id])] as const).filter(([, v]) => v !== undefined)
@@ -246,7 +253,9 @@
 		const due = data.occurrence.status !== 'done';
 		if (due && !it.saved.length) return planned(it);
 		const sets = savedSets.map((values) => ({ done: true, values: { ...values } }));
-		if (due) sets.push(...planned(it).sets.slice(ownRows(sets).length));
+		// What is left of a superset stays one.
+		const turn = turnHere(savedSets);
+		if (due) sets.push(...planned(it).sets.slice(ownRows(sets).length).map((x) => (turn ? { ...x, values: withTurn(x.values, turn) } : x)));
 		return {
 			sets,
 			// Still open: fields not saved yet show their suggestion again (it is saved only once touched or confirmed).
@@ -730,7 +739,7 @@
 			entries.push({
 				taskId: t.id,
 				path,
-				values: withNote({ ...kindIn(set.values), ...Object.fromEntries(repeatingIds.map((id) => [id, set.values[id] ?? null])) }, noteOf(set.values))
+				values: withNote({ ...kindIn(set.values), ...turnIn(set.values), ...Object.fromEntries(repeatingIds.map((id) => [id, set.values[id] ?? null])) }, noteOf(set.values))
 			});
 		}
 		// A long text field that still holds only its starter text counts as not written.
@@ -884,7 +893,11 @@
 		});
 	}
 	const runPlaces = $derived(items.flatMap((it, i) => (isPlace(i) ? [{ key: placeKey(it), sets: rowsAt(i), i }] : [])));
-	const row = $derived(stage === 'run' ? cursor(runPlaces, at, here) : at);
+	/** The same with whose turn each row is, for the order they are done in (src/lib/log/turns.ts). */
+	const turnPlaces = $derived(runPlaces.map(({ key, sets, i }): TurnPlace => ({ key, rows: sets.map((x, k) => ({ done: x.done, part: partOf(sets, k), turn: turnOf(x.values) })), rest: ownRest(items[i]) })));
+	/** Come back to in the middle of a round, it goes on with the one whose turn it is. */
+	const due = $derived(here === null && stage === 'run' ? nextOpen(turnPlaces, null) : null);
+	const row = $derived(stage === 'run' ? cursor(runPlaces, at ?? (due && { key: due.key, set: due.row }), here) : at);
 	const setsLeft = $derived(runPlaces.some((p) => p.sets.some((x) => !x.done)));
 	/** Sets done before a swap are still this log's: a swap never takes them off the count, and Finish saves them. */
 	const doneElsewhere = $derived(items.reduce((n, it) => n + setsBefore(it), 0));
@@ -944,6 +957,8 @@
 		const rows = log[i].sets;
 		if (stage === 'read' || circuits.has(i) || !takesParts(it) || !rows[k]) return null;
 		const next = partOf(rows, k + 1);
+		// What is only held for a time has nothing to take off.
+		if (!next && !repeatingOf(it).some((m) => isNumeric(m) && m.type !== 'duration' && !units().isTime(effectiveUnit(m)))) return null;
 		if (next && rows[k + 1].done) return null;
 		const load = loadOf(it);
 		const to = (rows: RowState[]) => (load && kindOf(rows[k + 1].values)!.load < 1 ? valueText(load as Field, rows[k + 1].values[load.id]) : '');
@@ -985,20 +1000,91 @@
 		const gone = $state.snapshot(takePart(i, k)) as RowState;
 		showToast(`Removed ${name}${gone.done ? ', done,' : ''} of ${inSentence(items[i].task?.name ?? '')}, for this log.`, undoAt({ place: placeKey(items[i]), row: gone, rows, at: k }, 'Open the log to put it back.'));
 	}
-	/** The pause after a row: what hangs on it and comes next has its own, else it is the Task's. */
+	// ----- Done in turns with another: a set of each, straight on, and the rest after all of them (src/lib/set-turn.ts) -----
+
+	const turnAt = (key: string) => turnHere((places[key]?.sets ?? []).map((x) => x.values));
+	/** The places one takes turns with, itself among them, in their order; none where it stands alone. */
+	const matesAt = (i: number): number[] => matesOf(turnPlaces, placeKey(items[i])).map((p) => items.findIndex((it) => placeKey(it) === p.key));
+	const nameOfAt = (i: number) => items[i].task?.name ?? '';
+	/** "Superset with One-arm row". */
+	const turnText = (i: number) => supersetWith(matesAt(i).filter((j) => j !== i).map(nameOfAt));
+	/** For what is done in sets, with one still to do. */
+	const canTurn = (i: number) => stage === 'run' && !quickMode && isPlace(i) && !circuits.has(i) && takesParts(items[i]) && ownRows(log[i].sets).some((x) => !x.done);
+	/** What is still to do goes by these turns; what is done stays as it was done. */
+	function setTurns(next: Turns) {
+		for (const [key, turn] of Object.entries(next)) {
+			for (const x of ownRows(places[key].sets)) {
+				const now = turnOf(x.values);
+				if (!x.done && (now?.group !== turn?.group || now?.nth !== turn?.nth)) x.values = withTurn(x.values, turn);
+			}
+		}
+	}
+	const turnsNow = (): Turns => Object.fromEntries(items.flatMap((it, i) => (canTurn(i) ? [[placeKey(it), turnAt(placeKey(it))]] : [])));
+	function pair(i: number, others: number[]) {
+		const taken = Object.values(places).flatMap((p) => p.sets.flatMap((x) => turnOf(x.values)?.group ?? []));
+		setTurns(tie(turnsNow(), placeKey(items[i]), others.map((j) => placeKey(items[j])), taken));
+		said = `${nameOfAt(i)}: ${turnText(i)}.`;
+	}
+	function unpair(i: number) {
+		setTurns(untie(turnsNow(), placeKey(items[i])));
+		said = `${nameOfAt(i)} is no superset any more.`;
+	}
+	/** Those it was done in turns with last time that can be again: in the same log, and not in turns with others now. */
+	function matesBefore(i: number): number[] {
+		const was = (j: number) => turnHere(rowsBefore(items[j]));
+		const group = was(i)?.group;
+		if (!group || !items[i].previousIn) return [];
+		return items.flatMap((it, j) => (j !== i && it.previousIn === items[i].previousIn && was(j)?.group === group && canTurn(j) && !matesAt(j).length ? [j] : [])).sort((a, b) => was(a)!.nth - was(b)!.nth);
+	}
+	/** Which one it is picked for, by place: the sheet that asks with whom. */
+	let pairing = $state<string | null>(null);
+	let pairSheet = $state<Sheet>();
+	const pairFor = $derived(pairing === null ? -1 : items.findIndex((it) => placeKey(it) === pairing));
+	async function askPair(i: number) {
+		pairing = placeKey(items[i]);
+		await tick();
+		pairSheet?.show();
+	}
+	/** The others there are today, with what each has done. */
+	const pairOthers = $derived.by(() => {
+		if (pairFor < 0) return [];
+		return items.flatMap((_, j) => {
+			if (j === pairFor || !canTurn(j)) return [];
+			const rows = ownRows(log[j].sets);
+			return [{ value: j, label: nameOfAt(j), note: `${rows.filter((x) => x.done).length} of ${rows.length}` }];
+		});
+	});
+	/** In its ⋯: with whom, the one of last time in one tap, and no more of it. `shut` closes what the ⋯ stands in, which moves with its place. */
+	function turnWays(i: number, shut: (then: () => void) => () => void = (then) => then): Way[] {
+		if (!canTurn(i) || !items.some((_, j) => j !== i && canTurn(j))) return [];
+		const ask = shut(() => void askPair(i));
+		const mates = matesAt(i).filter((j) => j !== i);
+		if (mates.length) return [{ label: 'Superset with…', value: listed(mates.map(nameOfAt)), onselect: ask }, { label: 'No superset any more', onselect: shut(() => unpair(i)) }];
+		const before = matesBefore(i);
+		if (!before.length) return [{ label: 'Superset with…', onselect: ask }];
+		return [{ label: supersetWith(before.map(nameOfAt)), value: 'As last time', onselect: shut(() => pair(i, before)) }, { label: 'Superset with another…', onselect: ask }];
+	}
+
+	/** The pause after a row: what hangs on it and comes next has its own, in a superset it comes after a set of each, else it is the Task's. */
 	function pauseAfter(i: number, set: number): { seconds: number; name: string } | null {
 		const rows = rowsAt(i);
-		const part = partOf(rows, set + 1);
-		if (part && !rows[set + 1].done) return part.rest ? { seconds: part.rest, name: 'Short pause' } : null;
-		const t = items[i].task;
+		const key = placeKey(items[i]);
+		const from = { key, row: set };
+		if (partOf(rows, set + 1) && !rows[set + 1].done) return pauseBetween(turnPlaces, from, { key, row: set + 1 });
+		// The next of its superset, or whatever comes after.
+		return pauseBetween(turnPlaces, from, nextOpen(matesOf(turnPlaces, key), from) ?? { key: '', row: 0 });
+	}
+	/** The Task's own rest after each of its rows. */
+	function ownRest(it: Item): TurnPlace['rest'] {
+		const t = it.task;
 		return t?.restTimerEnabled ? { seconds: t.restTimerSeconds, name: t.betweenName } : null;
 	}
-	/** Starts it, or ends one that runs where a drop goes straight on. */
+	/** Starts it, or ends one that runs where a drop or the next of a superset goes straight on. */
 	function rests(i: number, set: number, next: string) {
 		const pause = pauseAfter(i, set);
 		if (pause) startRest(pause.seconds, next, `/log/${data.occurrence.id}`, pause.name);
 		// Straight on, or its short pause is over: a rest started elsewhere goes on.
-		else if (partOf(rowsAt(i), set) || partOf(rowsAt(i), set + 1)) endRest();
+		else if (partOf(rowsAt(i), set) || partOf(rowsAt(i), set + 1) || matesAt(i).length) endRest();
 	}
 
 	/** One row done, its changed numbers going on to the rows after it. What comes next is the caller's. */
@@ -1023,7 +1109,8 @@
 		here = key;
 		// What hangs on this set comes before anything left out over it.
 		const straight = partOf(rowsAt(i), set + 1) && !rowsAt(i)[set + 1].done;
-		at = straight ? { key, set: set + 1 } : null;
+		const turn = straight ? null : nextOpen(matesOf(turnPlaces, key), { key, row: set });
+		at = straight ? { key, set: set + 1 } : turn && { key: turn.key, set: turn.row };
 		const next = cursor(runPlaces, at, key);
 		// The last one stays open, so nothing that ends the log ever comes under the thumb.
 		if (!next) at = { key, set };
@@ -1284,7 +1371,7 @@
 			return v === undefined ? [] : [`${v} ${m.unit ?? m.name.toLowerCase()}`];
 		});
 		const rest = t.restTimerEnabled ? `${t.betweenName.toLowerCase()} ${clockText(t.restTimerSeconds)}` : '';
-		return [insteadOf(it), `${n} ${n === 1 ? t.rowOne : t.rowMany}`, ...targets, rest].filter(Boolean).join(' · ');
+		return [insteadOf(it), looseAt(i), `${n} ${n === 1 ? t.rowOne : t.rowMany}`, ...targets, rest].filter(Boolean).join(' · ');
 	};
 	const foldedAt = (i: number) => {
 		const it = items[i];
@@ -1301,16 +1388,36 @@
 		if (isPlace(i)) openRow(i, set);
 		sheetOf[placeKey(items[i])]?.show();
 	}
-	/** In the plan's order: a card for each place in sets, and one card for what stands between two of them. */
-	const blocks = $derived.by(() => {
-		const out: { head: string; sets: boolean; at: number[] }[] = [];
-		items.forEach((it, i) => {
-			if (stationIn.has(i)) return;
-			const last = out.at(-1);
-			const head = overPlace(it, i);
-			if (!head && last && !last.sets && !isPlace(i)) last.at.push(i);
-			else out.push({ head, sets: isPlace(i), at: [i] });
+	/** In a superset that isn't shown together: what each says itself. */
+	const looseAt = (i: number) => (tiedAt(i).length ? '' : turnText(i));
+	/** Those of a superset that stand in one place of the list: side by side in the plan's tree, at one time of the day. */
+	function tiedAt(i: number): number[] {
+		const all = matesAt(i);
+		const at = (j: number) => items[j];
+		const inOne = (j: number) => !at(j).kids && !at(j).roundHead && parentPath(at(j).path) === parentPath(at(i).path) && momentOf(at(j)) === momentOf(at(i));
+		return all.every(inOne) ? all : [];
+	}
+	/** The places as they stand in the list: in the plan's order, those of a superset together where the first of them stands. */
+	const standing = $derived.by((): { i: number; head: string; tied: number[] }[] => {
+		const seen = new Set<number>();
+		return items.flatMap((it, i) => {
+			if (seen.has(i)) return [];
+			const tied = tiedAt(i);
+			return (tied.length ? tied : [i]).map((j, n) => (seen.add(j), { i: j, head: n ? '' : overPlace(it, i), tied }));
 		});
+	});
+	/** Over those of a superset, and what it means while there is one to do. */
+	const tiedText = (tied: number[]) => (stage === 'run' && !data.past ? `Superset, the rest comes after ${tied.length > 2 ? 'all of them' : 'both'}` : 'Superset');
+	/** A card for each place in sets, one for those of a superset, and one for what stands between two of them. */
+	const blocks = $derived.by(() => {
+		const out: { head: string; sets: boolean; at: number[]; tied: number[] }[] = [];
+		for (const { i, head, tied } of standing) {
+			if (stationIn.has(i)) continue;
+			const last = out.at(-1);
+			if (tied.length && tied[0] !== i) last!.at.push(i);
+			else if (!head && last && !last.sets && !isPlace(i)) last.at.push(i);
+			else out.push({ head, sets: isPlace(i), at: [i], tied });
+		}
 		return out;
 	});
 	const onceOf = (it: Item) => it.task?.metrics.filter((m) => !m.repeats) ?? [];
@@ -1426,6 +1533,7 @@
 				? []
 				: [
 						...(rows[k]?.done ? [{ label: `Take back ${nameAt(i, k)}`, onselect: () => tickRow(i, k, false) }] : []),
+						...turnWays(i, shut),
 						...(k >= 0 ? partWays(i, k) : []),
 						...(rows.length && !circuits.has(i) ? [{ label: `Remove ${w.one} ${ownRows(rows).length}`, onselect: () => removeSet(i) }] : []),
 						...(isPlace(i) && !rows.length ? [{ label: `Add a ${w.one}`, onselect: () => addSet(i) }] : [])
@@ -1447,11 +1555,13 @@
 		const task = [...swaps, ...about];
 		return [...sets, ...(task.length > 1 ? [{ label: 'This Task', heading: true }, ...task] : ['-' as const, ...task])];
 	}
-	/** Done in the sheet: it stays for the next set of this place, and goes after the last. */
+	/** Done in the sheet: it stays for the next set of this place, and goes after the last. In a superset the next one's opens. */
 	function doneIn(i: number, set: number, keyboard: boolean) {
 		const key = placeKey(items[i]);
 		doneRow(i, set, keyboard);
-		if (rowsAt(i).every((x) => x.done)) sheetOf[key]?.close();
+		const next = row && row.key !== key && matesAt(i).some((j) => placeKey(items[j]) === row.key) ? row : null;
+		if (next || rowsAt(i).every((x) => x.done)) sheetOf[key]?.close();
+		if (next) sheetOf[next.key]?.show();
 	}
 	/** The note's box, once asked for or once it holds something; elsewhere it always stands there. */
 	let noting = $state(false);
@@ -1560,7 +1670,7 @@
 	/** The log as steps: each row of what is done in rows, and what is one thing to answer as one. */
 	const guidePlaces = $derived.by((): GuidePlace[] => {
 		if (stage !== 'run' || data.past || quickMode || editing) return [];
-		return items.flatMap((it, i): GuidePlace[] => {
+		return pulled(items.flatMap((it, i): GuidePlace[] => {
 			const once = onceOf(it);
 			if (!it.task || stationIn.has(i) || !(isPlace(i) ? rowsAt(i).length : isYesNo(it) || once.length)) return [];
 			const at = { key: placeKey(it), slot: it.path, name: it.task.name };
@@ -1583,13 +1693,13 @@
 					rows: rowsAt(i).map((x, k) =>
 						c
 							? { done: x.done, text: c.rounds[k].map(stationText).filter(Boolean).join(' · '), last: '', hold: null, note: null }
-							: { done: x.done, text: rowText(fields, x.values), last: lastText(fields, log[i].sets, k, previous), hold: holdOf(it, x.values), note: { text: String(x.values[NOTE] ?? ''), last: notes[k] }, part: partAt(x, k), more: offerAt(i, k) }
+							: { done: x.done, text: rowText(fields, x.values), last: lastText(fields, log[i].sets, k, previous), hold: holdOf(it, x.values), note: { text: String(x.values[NOTE] ?? ''), last: notes[k] }, part: partAt(x, k), more: offerAt(i, k), turn: turnOf(x.values) }
 					),
 					rest: restAfter(it),
 					once: once.length ? { name: once.map((m) => m.name).join(', '), text: onceValues(it, i).join(' · ') } : null
 				}
 			];
-		});
+		}));
 	});
 	const canLead = $derived(countOf(guidePlaces).all > 1);
 	const start = $derived(led && canLead && !theirs ? startText(guidePlaces) : null);
@@ -1797,7 +1907,7 @@
 		if (first.kind === 'refused') return void showError(`${first.why} Nothing was swapped.`);
 		// What was still to do here, for a Task swapped in that has no last time of its own.
 		const was = it.task;
-		if (was) carried = { ...carried, [it.slotId]: { id: was.id, from: was.name, fields: was.metrics.filter((m) => m.repeats), rows: ownRows(places[placeKey(it)]?.sets ?? []).filter((x) => !x.done).map((x) => ({ ...x.values })) } };
+		if (was) carried = { ...carried, [it.slotId]: { id: was.id, from: was.name, fields: was.metrics.filter((m) => m.repeats), rows: ownRows(places[placeKey(it)]?.sets ?? []).filter((x) => !x.done).map((x) => ({ ...x.values })), turn: turnAt(placeKey(it)) } };
 		const url: `/${string}` = `/log/${data.occurrence.id}?/swap`;
 		const label = data.habitName;
 		const a = await save(task ? url : `/log/${data.occurrence.id}?/reroll`, task ? [['slot', it.slotId], ['task', task]] : [['slot', it.slotId]], label);
@@ -1902,7 +2012,7 @@
 		];
 		const swaps = stage === 'run' && it.depth === 0 ? swapWays(it) : [];
 		const i = items.indexOf(it);
-		const parts = stage !== 'read' && row?.key === key ? partWays(i, row.set) : [];
+		const parts = [...turnWays(i), ...(stage !== 'read' && row?.key === key ? partWays(i, row.set) : [])];
 		return [...parts, ...(parts.length && info.length ? ['-' as const] : []), ...info, ...((parts.length || info.length) && swaps.length ? ['-' as const] : []), ...swaps];
 	}
 	/** The swap's one home: the plan's Task, the one in use (ticked) and up to 2 used here before, then the picker. */
@@ -2245,25 +2355,36 @@
 	{#if t && howTo === placeKey(it)}<div class="howto"><Markdown text={t.notes} small /></div>{/if}
 {/snippet}
 
+{#snippet turnsHead(tied: number[])}
+	<p class="lg-turns-head"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13.5a4.5 4.5 0 0 0 6.6.4l2.7-2.7a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2" /><path d="M14 10.5a4.5 4.5 0 0 0-6.6-.4l-2.7 2.7a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2" /></svg>{tiedText(tied)}</p>
+{/snippet}
+
+{#snippet tableFor(it: Item, i: number)}
+	<SetTable
+		id={placeKey(it)}
+		name={it.task?.name ?? ''}
+		last={circuits.has(i) ? '' : [looseAt(i), lastOf(it)].filter(Boolean).join(' · ')}
+		depth={it.depth}
+		rows={tableOf(it, i)}
+		words={wordsAt(i)}
+		live={stage !== 'read'}
+		onopen={(k) => openSheet(i, k)}
+		ontick={(k, on) => tickIn(i, k, on)}>{@render sheetFor(it, i)}</SetTable
+	>
+{/snippet}
+
 <!-- What to log on a phone: a card with every set of a place, and one card for what stands between two of those. -->
 {#snippet phonePlaces()}
 	<div class="lg-blocks">
 		{#each blocks as b (placeKey(items[b.at[0]]))}
 			{#if b.head}<h2 class="card-title lg-round">{b.head}</h2>{/if}
 			{#if b.sets}
-				{@const i = b.at[0]}
-				{@const it = items[i]}
-				<SetTable
-					id={placeKey(it)}
-					name={it.task?.name ?? ''}
-					last={circuits.has(i) ? '' : lastOf(it)}
-					depth={it.depth}
-					rows={tableOf(it, i)}
-					words={wordsAt(i)}
-					live={stage !== 'read'}
-					onopen={(k) => openSheet(i, k)}
-					ontick={(k, on) => tickIn(i, k, on)}>{@render sheetFor(it, i)}</SetTable
-				>
+				{#if b.tied.length}
+					<section class="card lg-turns" style:--depth={items[b.at[0]].depth} aria-label="Superset of {listed(b.at.map(nameOfAt))}">
+						{@render turnsHead(b.tied)}
+						{#each b.at as i (placeKey(items[i]))}{@render tableFor(items[i], i)}{/each}
+					</section>
+				{:else}{@render tableFor(items[b.at[0]], b.at[0])}{/if}
 			{:else}
 				<div class="card day-list">
 					<ul class="elist" aria-label="What to log">
@@ -2286,7 +2407,7 @@
 	<Sheet
 		title={it.task?.name ?? 'No matching Task'}
 		line={k >= 0 ? `${cap(nameAt(i, k))}${partOf(rowsAt(i), k) ? '' : ` of ${ownRows(rowsAt(i)).length}`}${last ? ` · last ${last}` : ''}` : it.task && !isYesNo(it) ? recapOf(it.task.id, true) : ''}
-		note={insteadOf(it)}
+		note={[insteadOf(it), turnText(i)].filter(Boolean).join(' · ')}
 		bind:open={() => !!sheetOpen[key], (v) => (sheetOpen[key] = v)}
 		bind:this={sheetOf[key]}>{@render inSheet(it, i, k, !!sheetOpen[key])}</Sheet
 	>
@@ -2380,12 +2501,14 @@
 {@render phonePlaces()}
 {:else}
 <ul class="elist lg-page lg-places" aria-label="What to log">
-	{#each items as it, i (placeKey(it))}
+	{#each standing as { i, head, tied } (placeKey(items[i]))}
+		{@const it = items[i]}
 		{@const t = it.task}
 		{@const key = placeKey(it)}
 		{@const single = t ? shownMetrics(t.metrics.filter((m) => !m.repeats)) : []}
 		{#if stationIn.has(i)}<!-- in its round -->{:else}
-		{#if overPlace(it, i) && !quickMode}<li class="lg-heading"><h2 class="card-title">{overPlace(it, i)}</h2></li>{/if}
+		{#if head && !quickMode}<li class="lg-heading"><h2 class="card-title">{head}</h2></li>{/if}
+		{#if tied[0] === i}<li class="lg-turns-over">{@render turnsHead(tied)}</li>{/if}
 		{#if t && isYesNo(it)}
 			<!-- A tick is the whole log of a Yes-or-no Task or a step: a quick log keeps it too, or a checklist would save nothing. -->
 			<li class="row lg-row" class:done={log[i].tick} data-place={key} style:margin-inline-start="calc({it.depth} * var(--space-indent))">
@@ -2399,7 +2522,7 @@
 				</div>
 			</li>
 		{:else if !t || !quickMode || shownMetrics(t.metrics).length || it.kids > 0}
-			<li class="holder lg-place" class:lg-folded={foldedAt(i)} class:lg-folds={foldedAt(i)} class:done={isPlace(i) && rowsAt(i).length > 0 && rowsAt(i).every((x) => x.done)} data-place={key} style:margin-inline-start="calc({it.depth} * var(--space-indent))">
+			<li class="holder lg-place" class:lg-tied={tied.length} class:lg-folded={foldedAt(i)} class:lg-folds={foldedAt(i)} class:done={isPlace(i) && rowsAt(i).length > 0 && rowsAt(i).every((x) => x.done)} data-place={key} style:margin-inline-start="calc({it.depth} * var(--space-indent))">
 				{#if t && circuits.has(i)}
 					{@const c = circuits.get(i)!}
 					<Place
@@ -2517,6 +2640,12 @@
 {/if}
 {/if}
 
+<Sheet title="{pairFor < 0 ? '' : nameOfAt(pairFor)}, superset with" line="One set of each, straight on. The rest comes after {pairFor >= 0 && matesAt(pairFor).length ? 'all of them' : 'both'}." bind:this={pairSheet}>
+	{#if pairFor >= 0 && matesAt(pairFor).length}
+		<!-- A third can join, and one that is in it leaves it by the same tap. -->
+		<section class="card sheet-part"><SheetTicks label="In this superset" options={pairOthers} on={matesAt(pairFor)} onturn={(j, on) => (pairSheet?.close(), on ? pair(pairFor, [j]) : unpair(j))} /></section>
+	{:else}<WayGroups items={pairOthers.map((o) => ({ label: o.label, value: o.note, onselect: () => pair(pairFor, [o.value]) }))} onpick={() => pairSheet?.close()} />{/if}
+</Sheet>
 {#if picking}
 	{@const p = picking}
 	{@const plan = p.it.own && nameOf(p.it.own)}

@@ -27,6 +27,7 @@ import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { activeOptions, findOption, optionName } from '#lib/options.ts';
 import { noteOf, withNote } from '#lib/row-note.ts';
 import { KIND, kindNamed, partners, SET_KINDS, setsIn } from '#lib/set-kind.ts';
+import { turnIn } from '#lib/set-turn.ts';
 import type { Level } from '#lib/engine/streak.ts';
 import { ActionError, canSeeHabit, requireScope, timeOf, type Actor } from './actor';
 import { emit, lastEventOn } from './events';
@@ -803,9 +804,9 @@ export function logTask(
 		const oldSets = group.filter((e) => !(e.values as Values)._summary && !isTick(e.values as Values)).map((e) => e.values as Values);
 		const oldSingle = (group.find((e) => (e.values as Values)._summary)?.values ?? {}) as Values;
 		const replace = input.replace ?? true;
-		// Done again without a word on its note, a set keeps the one it had.
+		// Done again without a word on its note, a set keeps the one it had, and the superset it was done in.
 		const were = partners(given.map((x) => x.values), oldSets);
-		const sets = given.map(({ values, note }, i) => withNote(values, note ?? (note === undefined && replace ? noteOf(oldSets[were[i]]) : '')));
+		const sets = given.map(({ values, note }, i) => withNote({ ...(replace && !values[KIND] ? turnIn(oldSets[were[i]] ?? {}) : {}), ...values }, note ?? (note === undefined && replace ? noteOf(oldSets[were[i]]) : '')));
 		const nextSets = replace ? sets : [...oldSets, ...sets];
 		if (nextSets[0]?.[KIND]) throw new ActionError('invalid', `The first set has none before it to hang on: leave its “kind” out.`);
 		const keptSingle = Object.fromEntries(Object.entries(oldSingle).filter(([k]) => k !== '_summary'));
