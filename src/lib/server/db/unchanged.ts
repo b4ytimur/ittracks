@@ -1,5 +1,6 @@
 // What was worked out from the database, kept while nothing in it changes. Most pages are opened to look, again and
 // again, and each time every habit was settled and every log counted anew to say the same.
+import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { connection } from './index';
 
@@ -11,10 +12,38 @@ interface Watch {
 	others: Database.Statement;
 }
 const watches = new WeakMap<Database.Database, Watch>();
-function standing(sqlite: Database.Database): string {
+/** Writes that were taken back, by connection: SQLite goes on counting them, though the data stands as before. */
+const undone = new WeakMap<Database.Database, number>();
+function watch(sqlite: Database.Database): Watch {
 	let w = watches.get(sqlite);
 	if (!w) watches.set(sqlite, (w = { own: sqlite.prepare('SELECT total_changes()').pluck(), others: sqlite.prepare('PRAGMA data_version').pluck() }));
-	return `${w.own.get()}.${w.others.get()}`;
+	return w;
+}
+function standing(sqlite: Database.Database): string {
+	const w = watch(sqlite);
+	return `${(w.own.get() as number) - (undone.get(sqlite) ?? 0)}.${w.others.get()}`;
+}
+
+/** What the data stands at now: the same word while nothing in it changes, for as long as this server runs. */
+const RUN = randomUUID().slice(0, 8);
+export const dataStands = (): string => `${RUN}.${standing(connection().sqlite)}`;
+
+/**
+ * Runs `run` and takes back all it wrote, also when it throws. What is kept (whileUnchanged) stays, as nothing changed.
+ * Not inside another transaction: only the outermost knows what was taken back in the end.
+ */
+export function takenBack<T>(run: () => T): T {
+	const { sqlite } = connection();
+	if (sqlite.inTransaction) throw new Error('takenBack runs on its own, not inside a transaction.');
+	const own = watch(sqlite).own;
+	const before = own.get() as number;
+	sqlite.exec('BEGIN');
+	try {
+		return run();
+	} finally {
+		sqlite.exec('ROLLBACK');
+		undone.set(sqlite, (undone.get(sqlite) ?? 0) + (own.get() as number) - before);
+	}
 }
 
 /** T, if it is data all the way down. A function anywhere in it makes that part `never`, and so a type error at the caller. */

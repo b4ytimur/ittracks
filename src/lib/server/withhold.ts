@@ -18,6 +18,7 @@ import { db } from './db';
 import { habit, identity, task } from './db/schema';
 import { measureUnseen, unseenBy } from './core/private';
 import { appActor } from './core/actor';
+import { asOn } from './rehearse';
 import { scrambleOf } from '#lib/private/scramble.ts';
 import type { BreakItem, TodayItem, loadToday } from './today';
 
@@ -264,7 +265,9 @@ export function lockable<E extends Event = LoadEvent, R = unknown>(
 			for (const k of asIs) (out as Record<string, unknown>)[k] = withhold({ ...mine, names: [] }, (data as Record<string, unknown>)[k]);
 			return out;
 		};
-		const r = load(e);
+		// A page drawn for a day to come, for a device to keep (rehearse.ts): each part of it is read as on that day.
+		const ahead = e.locals.ahead;
+		const r = ahead ? asOn(e.locals.account!.id, ahead.today, ahead.date, () => load(e)) : load(e);
 		return r instanceof Promise ? r.then(done) : done(r);
 	}) as (e: E) => R;
 }

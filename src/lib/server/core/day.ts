@@ -5,11 +5,12 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, occurrence, variant } from '../db/schema';
-import { ensureToday, pausesOf, recount, scheduleAt, settle, userToday } from '../today';
+import { ensureToday, pausesOf, recount, scheduleAt, settle, settleAll, userToday } from '../today';
 import { insideRoutine, occurrenceOn, planOfToday, replanToday, windowFor } from '../backfill';
 import { occurrenceIdOf } from '../ids';
 import { ownedOccurrence } from '../owned';
-import { dependsOnHistory, isRealDate } from '#lib/engine/backfill.ts';
+import { dayOf as dayAt } from '../focus-time';
+import { dependsOnHistory, isRealDate, type LogWindow } from '#lib/engine/backfill.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { pauseOn } from '#lib/engine/pause.ts';
 import type { ScheduleForm } from '#lib/forms.ts';
@@ -70,6 +71,16 @@ export function dayOf(actor: Actor, date?: string | null): { date: string; today
 	return { date, today };
 }
 
+/**
+ * Whether a past day may still be logged. What waited on a device is judged by the day it was made on: a habit done on
+ * Friday, sent on Saturday, was no past day.
+ */
+export function windowOf(actor: Actor, date: string, today: string): LogWindow {
+	const made = actor.madeAt === undefined ? today : dayAt(actor.accountId, actor.madeAt, actor.tz);
+	if (date === made && date < today) return 'ok';
+	return windowFor(actor.accountId, date, made > date && made < today ? made : today);
+}
+
 export interface Day {
 	habit: HabitRow;
 	schedule: ScheduleForm;
@@ -88,7 +99,7 @@ export function buildDay(actor: Actor, habitRef: string, date?: string | null): 
 	if (d.date < h.startDate) throw new ActionError('invalid', `${h.name} started on ${h.startDate}.`);
 	const past = d.date < d.today;
 	if (past) {
-		const w = windowFor(actor.accountId, d.date, d.today);
+		const w = windowOf(actor, d.date, d.today);
 		if (w === 'off') throw new ActionError('forbidden', 'Logging past days is off in Settings.');
 		if (w === 'tooOld') throw new ActionError('forbidden', `${d.date} is too far back to log. You can change how far back in Settings → Past days.`);
 	}
@@ -151,6 +162,21 @@ export function emptyDayAgain(actor: Actor, id: string, variantId?: string | nul
 		}
 	}
 	return null;
+}
+
+/**
+ * A habit's log by its id, for a save. A device that went on without the server (#lib/keeping.ts) logs days that were
+ * never opened here: they are made as opening the app each morning would have. `variantId`: the Variant it was logged
+ * as there. The plan may have moved on otherwise since, and a log with nothing in it yet takes what was done.
+ */
+export function logById(actor: Actor, id: string, variantId?: string | null): ReturnType<typeof ownedOccurrence> {
+	let o = ownedOccurrence(actor.accountId, id);
+	if (!o) {
+		settleAll(actor.accountId, userToday(actor.accountId, actor.tz), true);
+		o = ownedOccurrence(actor.accountId, id) ?? emptyDayAgain(actor, id, variantId);
+	}
+	if (o && actor.madeAt !== undefined && variantId && o.occ.variantId !== variantId && occurrenceOn(actor.accountId, o.habit, o.occ.date, variantId)) return ownedOccurrence(actor.accountId, id);
+	return o;
 }
 
 /** A Variant of the habit by id or name. */

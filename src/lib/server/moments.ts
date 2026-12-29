@@ -3,9 +3,10 @@
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { db } from './db';
 import { habit, occurrence, slot, variant } from './db/schema';
+import { dayNow, timeNow } from './clock';
 import { getSettings } from './settings';
 import { placeLogs } from './progress';
-import { cueClock, dayOrder, timeIn, todayIn } from '#lib/engine/day.ts';
+import { cueClock, dayOrder } from '#lib/engine/day.ts';
 import { momentNow, momentsOf, momentsToCome, type Moment, type MomentOn } from '#lib/engine/moments.ts';
 import { placesAt } from '#lib/engine/levels.ts';
 import type { Level } from '#lib/engine/streak.ts';
@@ -84,7 +85,7 @@ export function momentOpen(accountId: string, occ: Occ, tz?: string, moments = m
 	const s = getSettings(accountId);
 	const zone = tz || s.timeZone;
 	const start = s.dayStart ?? '00:00';
-	return occ.date < todayIn(zone, start) ? null : momentNow(moments, timeIn(zone), start);
+	return occ.date < dayNow(zone, start) ? null : momentNow(moments, timeNow(zone), start);
 }
 
 /** Its times still to come on a log of today: the day stays open for them. */
@@ -92,5 +93,5 @@ export function momentsLeft(accountId: string, occ: Occ, tz?: string, moments = 
 	const s = getSettings(accountId);
 	const zone = tz || s.timeZone;
 	const start = s.dayStart ?? '00:00';
-	return occ.date < todayIn(zone, start) ? [] : momentsToCome(moments, timeIn(zone), start);
+	return occ.date < dayNow(zone, start) ? [] : momentsToCome(moments, timeNow(zone), start);
 }

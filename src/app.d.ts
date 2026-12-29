@@ -20,6 +20,8 @@ declare global {
 			privacy?: Privacy;
 			/** When this save was made (ms), for one that waited on a device without a connection (#lib/waited.ts). */
 			madeAt?: number;
+			/** The page is drawn as it will be on a day to come, for a device to keep (#lib/server/rehearse.ts). */
+			ahead?: { today: string; date: string };
 		}
 	}
 }

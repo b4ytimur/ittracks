@@ -1,7 +1,8 @@
 // Which pages keep a copy for offline use, under what address, and which are drawn anew after a save.
 import { expect, it } from 'vitest';
 import { sayDay } from '#lib/copy.ts';
-import { addressOf, asCopy, isFile, isOpening, keepsCopy, opensAtOnce, pageOf, SAID_MS, staleAfter } from './pages';
+import type { KeptPage } from '#lib/keeping.ts';
+import { addressOf, asCopy, changesPlan, isDueAgain, isFile, isOpening, keepsCopy, notNeeded, opensAtOnce, pageOf, REST_MOST, SAID_MS, staleAfter, todaysCopy } from './pages';
 
 const at = (a: string) => {
 	const u = new URL(a, 'https://habits.example.org');
@@ -21,11 +22,50 @@ it('a copy is kept under the page, not under how it was reached', () => {
 it('a save makes its page and Today old; a quick log is never kept, nor opened again, as that may log once more', () => {
 	expect(staleAfter('/')).toEqual(['/']);
 	expect(staleAfter('/log/1')).toEqual(['/log/1', '/']);
-	expect(staleAfter('/settings')).toEqual(['/']);
+	expect(staleAfter('/settings')).toEqual(['/settings', '/']);
 	expect(staleAfter('/q/1')).toEqual([]);
 	expect(staleAfter('/api/habits/1')).toEqual([]);
 	expect(keepsCopy('/q/1')).toBe(false);
 	expect(keepsCopy('/log/1')).toBe(true);
+});
+
+it('every page keeps a copy but those that are nothing without the server', () => {
+	for (const p of ['/', '/habits', '/habits/1/chain', '/stats', '/settings', '/library', '/journal']) expect(keepsCopy(p), p).toBe(true);
+	for (const p of ['/login', '/logout', '/setup', '/private', '/q/1', '/api/up', '/journal/export']) expect(keepsCopy(p), p).toBe(false);
+});
+
+it('a page the server names is drawn anew when something changed since and its copy is old enough, at once after a new plan', () => {
+	const page: KeptPage = { address: '/stats', every: 1000 };
+	const due = (stands: string, at: number, more = {}, replanned = false) => isDueAgain({ ...page, ...more }, { stands, at }, 'b', { replanned, now: 5000 });
+	expect(isDueAgain(page, null, 'b')).toBe(true);
+	expect([due('b', 0), due('b', 0, { plan: true }, true)]).toEqual([false, false]);
+	expect([due('a', 4500), due('a', 4000), due('a', 4500, {}, true), due('a', 4500, { plan: true }), due('a', 4500, { plan: true }, true)]).toEqual([false, true, false, false, true]);
+});
+
+it('a day that began without the server opens on the list drawn ahead for it, as long as there is one', () => {
+	const list = { dayStart: '04:00', pages: [{ address: '/', every: 0 }, { address: '/log/1', on: '2026-12-27', every: 0 }, { address: '/', on: '2026-12-27', every: 0 }] };
+	const drawn = { stands: 'a', at: new Date('2026-12-26T21:00:00').getTime() };
+	const open = (t: string) => todaysCopy(list, drawn, new Date(t));
+	expect(open('2026-12-26T23:59:00')).toBe('/');
+	expect(open('2026-12-27T03:59:00')).toBe('/');
+	expect(open('2026-12-27T04:00:00')).toBe('/?on=2026-12-27');
+	// None was drawn for the day after: the last one there is.
+	expect(open('2026-12-28T08:00:00')).toBe('/?on=2026-12-27');
+	// The server answered since: its list is newer than those drawn before.
+	expect(todaysCopy(list, { ...drawn, at: new Date('2026-12-27T09:00:00').getTime() }, new Date('2026-12-27T10:00:00'))).toBe('/');
+	expect(todaysCopy(null, drawn, new Date('2026-12-27T08:00:00'))).toBe('/');
+});
+
+it('a save that may have changed the plan has the days ahead drawn anew, a log does not', () => {
+	for (const p of ['/habits/1', '/settings', '/library', '/api/habits/1', '/api/views', '/api/undo']) expect(changesPlan(p), p).toBe(true);
+	for (const p of ['/', '/log/1', '/journal', '/api/focus', '/api/occurrence/1', '/api/tell']) expect(changesPlan(p), p).toBe(false);
+});
+
+it('copies of days that were ahead go, and of the rest those kept longest ago', () => {
+	const pages: KeptPage[] = [{ address: '/', every: 0 }, { address: '/', on: '2026-12-27', every: 0 }, { address: '/stats', every: 0 }];
+	expect(notNeeded(['/?on=2026-12-26', '/', '/stats', '/?on=2026-12-27', '/journal'], pages)).toEqual(['/?on=2026-12-26']);
+	const opened = Array.from({ length: REST_MOST + 2 }, (_, i) => `/log/${i}`);
+	expect(notNeeded(['/', ...opened], pages)).toEqual(['/log/0', '/log/1']);
 });
 
 it('files and answers for programs are left to the browser', () => {

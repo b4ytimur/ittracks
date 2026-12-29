@@ -1,6 +1,7 @@
-// Caches the app's built files so it starts fast and installs as an app, and keeps a copy
-// of the pages you open so Today and your logs still open with no signal. Pages always
-// come from the server first; the copy is used when the network fails or the server doesn't
+// Caches the app's built files so it starts fast and installs as an app, and keeps a copy of the
+// app's pages so it goes on with no signal: those the server names (Today and its logs, the same for
+// the days to come, and the pages to look things up in: #lib/keeping.ts), and those you open. Pages
+// always come from the server first; the copy is used when the network fails or the server doesn't
 // answer (#lib/patience.ts), and for Today as the app is opened, when the server takes more than
 // a moment. A page drawn with private habits shown is never copied.
 import { version } from '$app/env';
@@ -8,9 +9,10 @@ import { assets, immutable } from '$app/manifest';
 import { self as sw } from '$app/service-worker';
 import { isDown, isUp, NoAnswer, whileUp } from '#lib/patience.ts';
 import { DAY_HEADER } from '#lib/copy.ts';
+import { KEEP_LIST, KEEP_NOW, KEPT_HEADER, keptAs, ON_HEADER, type KeepList } from '#lib/keeping.ts';
 import { PRIVATE_SET_HEADER, SHOWN_HEADER } from '#lib/private/shown.ts';
 import { awayPage } from './away.ts';
-import { addressOf, asCopy, DATA, isFile, isOpening, keepsCopy, opensAtOnce, pageOf, staleAfter } from './pages.ts';
+import { addressOf, asCopy, changesPlan, copyFrom, DATA, isDueAgain, isFile, isOpening, keepsCopy, notNeeded, opensAtOnce, pageOf, staleAfter, todaysCopy } from './pages.ts';
 
 const CACHE = `ittracks-${version}`;
 /** The pages' copies, by version: a page needs the files of the version it was drawn by, and an update replaces those. */
@@ -68,13 +70,79 @@ async function keep(address: string, res: Response, asked: number) {
 	// The words as they are now: neither the length nor the packing they were sent in.
 	headers.delete('content-length');
 	headers.delete('content-encoding');
+	headers.set(KEPT_HEADER, String(Date.now()));
 	const pages = await caches.open(PAGES);
 	if (asked === signIn) await pages.put(address, new Response(html, { status: res.status, headers }));
 }
-/** Draw a page's copy anew. Not asked for as a page someone opens (accept), so it takes no turn of the hints (hooks.server.ts). */
-function refresh(address: string) {
+/**
+ * Draw a page's copy anew, or that of a day to come (`on`). Not asked for as a page someone opens (accept), so it takes no
+ * turn of the hints (hooks.server.ts). Resolves to whether the server answered.
+ */
+async function refresh(address: string, on?: string): Promise<boolean> {
 	const asked = signIn;
-	return fetch(address, { headers: { accept: 'application/xhtml+xml' } }).then((res) => keep(address, res, asked)).catch(() => undefined);
+	try {
+		const res = await fetch(address, { headers: { accept: 'application/xhtml+xml', ...(on ? { [ON_HEADER]: on } : {}) }, priority: 'low' });
+		if (isDown(res.status)) return false;
+		await keep(keptAs({ address, on }), res, asked);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** The list the server gave last, kept beside the pages: it says which day's list is due while the server doesn't answer. */
+const listed = async (): Promise<KeepList | null> => (await (await caches.open(PAGES)).match(KEEP_LIST))?.json() ?? null;
+
+/**
+ * Keep the pages the server names: those without a copy, and those something changed for since (isDueAgain). One after
+ * the other, so a tap meanwhile is answered between two of them, and given up on once the server is gone: what is kept
+ * stays, and the next time goes on from there. Resolves to whether it got through.
+ */
+async function keepNamed(replanned: boolean): Promise<boolean> {
+	const asked = signIn;
+	const res = await whileUp(fetch(KEEP_LIST)).catch(() => null);
+	// Signed out, or drawn with private habits shown: no copy would be kept.
+	if (!res?.ok || res.headers.has(SHOWN_HEADER)) return false;
+	await follow(res);
+	const said = res.clone();
+	const list = (await res.json()) as KeepList;
+	const pages = await caches.open(PAGES);
+	for (const page of list.pages) {
+		const had = await pages.match(keptAs(page));
+		if (!isDueAgain(page, had ? copyFrom(had.headers) : null, list.stands, { replanned })) continue;
+		if (asked !== signIn || !(await refresh(page.address, page.on))) return false;
+	}
+	if (asked !== signIn) return false;
+	await pages.put(KEEP_LIST, said);
+	const kept = (await pages.keys()).map((k) => new URL(k.url)).filter((u) => u.pathname !== KEEP_LIST);
+	await Promise.all(notNeeded(kept.map((u) => u.pathname + u.search), list.pages).map((a) => pages.delete(a)));
+	return true;
+}
+/** One round at a time. Asked for meanwhile, it goes round once more, as something may have changed behind it. */
+let round: Promise<void> | undefined;
+let again = false;
+/** A save since the last round may have changed the plan. */
+let replanned = false;
+function keepPages(): Promise<void> {
+	again = true;
+	soon++;
+	return (round ??= (async () => {
+		while (again) {
+			const all = replanned;
+			again = replanned = false;
+			if (!(await keepNamed(all).catch(() => false))) replanned ||= all;
+		}
+		round = undefined;
+	})());
+}
+/** A moment after the last of several saves, unless a round went meanwhile. */
+let soon = 0;
+const SOON_MS = 4000;
+async function keepSoon(plan: boolean) {
+	const mine = ++soon;
+	replanned ||= plan;
+	await new Promise((r) => setTimeout(r, SOON_MS));
+	if (mine === soon) await keepPages();
 }
 
 /**
@@ -96,11 +164,15 @@ async function renew(address: string) {
  */
 let gone = false;
 const AGAIN_MS = 1000;
+/** With a copy at hand there is less to lose: it reads anew by itself if the server answers after all. */
+const WITH_COPY = { first: 1000, up: () => isUp(1500) };
+/** The same for a server that was gone: the copy opens nearly at once, and a server that is back answers this fast. */
+const GONE_WITH_COPY_MS = 500;
 
 /** From the server, as long as it answers. A proxy's answer for a server that is down is none. */
-async function fromServer(request: Request, soon: Parameters<typeof whileUp>[1] = {}): Promise<Response> {
+async function fromServer(request: Request, hasCopy: boolean): Promise<Response> {
 	try {
-		const res = await whileUp(fetch(request), gone ? { first: 0, up: () => isUp(AGAIN_MS) } : soon);
+		const res = await whileUp(fetch(request), gone ? { first: 0, up: () => isUp(hasCopy ? GONE_WITH_COPY_MS : AGAIN_MS) } : hasCopy ? WITH_COPY : {});
 		if (isDown(res.status)) throw new NoAnswer(`The server is down (${res.status}).`);
 		gone = false;
 		return res;
@@ -115,15 +187,23 @@ const AT_ONCE_MS = 250;
 /** When a quick link was last opened (isOpening). */
 let linked = 0;
 
+/** This device's copy of a page. Today's is the one for the day it is now, also once the day changed without the server. */
+async function copyOf(address: string): Promise<Response | undefined> {
+	if (!keepsCopy(new URL(address, sw.location.origin).pathname)) return undefined;
+	const pages = await caches.open(PAGES);
+	const copy = await pages.match(address);
+	if (address !== '/') return copy;
+	return (await pages.match(todaysCopy(await listed(), copy ? copyFrom(copy.headers) : null))) ?? copy;
+}
+
 async function openPage(event: FetchEvent, url: URL): Promise<Response> {
 	const { request } = event;
 	const address = addressOf(url.pathname, url.searchParams);
 	const asked = signIn;
 	const opening = isOpening(request, url, Date.now() - linked);
 	if (url.pathname.startsWith('/q/')) linked = Date.now();
-	const copy = keepsCopy(url.pathname) ? await caches.open(PAGES).then((c) => c.match(address)) : undefined;
-	// With a copy at hand there is less to lose: it reads anew by itself if the server answers after all.
-	const answer = fromServer(request, copy && { first: 1000, up: () => isUp(1500) }).then((res) => {
+	const copy = await copyOf(address);
+	const answer = fromServer(request, !!copy).then((res) => {
 		event.waitUntil(keepsCopy(url.pathname) ? keep(address, res.clone(), asked) : follow(res));
 		return res;
 	});
@@ -140,7 +220,7 @@ async function openPage(event: FetchEvent, url: URL): Promise<Response> {
 async function getData(event: FetchEvent, url: URL): Promise<Response> {
 	const path = pageOf(url.pathname);
 	try {
-		const res = await fromServer(event.request);
+		const res = await fromServer(event.request, !!(await copyOf(addressOf(path, url.searchParams))));
 		event.waitUntil(follow(res));
 		if (res.ok && keepsCopy(path)) event.waitUntil(renew(addressOf(path, url.searchParams)));
 		return res;
@@ -158,11 +238,19 @@ sw.addEventListener('fetch', (event) => {
 		event.waitUntil(caches.delete(PAGES));
 	}
 	// Something was saved from a page: its copy and Today's may say otherwise now.
-	else if (event.request.method === 'POST') event.waitUntil(Promise.all(staleAfter(url.pathname).map(renew)));
+	else if (event.request.method !== 'GET') {
+		if (event.request.method === 'POST') event.waitUntil(Promise.all(staleAfter(url.pathname).map(renew)));
+		event.waitUntil(keepSoon(changesPlan(url.pathname)));
+	}
 	if (event.request.method !== 'GET') return;
 	if (ASSETS.includes(url.pathname)) event.respondWith(caches.match(url.pathname).then((hit) => hit ?? fetch(event.request)));
 	else if (url.pathname.endsWith(DATA)) event.respondWith(getData(event, url));
 	else if (event.request.mode === 'navigate' && !isFile(url.pathname)) event.respondWith(openPage(event, url));
+});
+
+// A page is open and at rest, or is being left: the time to keep what may be needed later.
+sw.addEventListener('message', (event) => {
+	if (event.data === KEEP_NOW) event.waitUntil(keepPages());
 });
 
 // Reminders pushed by the server at a Habit's cue time.

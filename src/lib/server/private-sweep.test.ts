@@ -19,6 +19,7 @@ import { actorForKey, createKey, revokeKey } from './core/tokens';
 import { doneOcc } from './core/log';
 import { tapActor } from './core/http';
 import { makePasscode, privacyOf } from './private-lock';
+import { pagesToKeep } from './keeping';
 import { keepShared, shareContext, shareStartFor } from './share';
 import { addDays } from '#lib/engine/dates.ts';
 import { makeCard, type StatCardInput } from '#lib/stats/model.ts';
@@ -36,10 +37,12 @@ const idIn = (t: typeof habit | typeof task | typeof area | typeof collection, n
 const locals = () => ({ account: { id: me, username: 'private-sweep' }, privacy: privacyOf(me, token, undefined) }) as unknown as App.Locals;
 /** Made of random letters, which could be any word. */
 const RANDOM = ['vapidKey', 'hint'];
+/** A card the app made by itself: its id is worked out from the ids of what it shows, so its letters are as random (stats/auto.ts). */
+const MADE_ID = /^auto-[0-9a-z]+$/;
 /** Where in the data a word of theirs stands: "keys.0.name: Zqkey". */
 function words(v: unknown, at = ''): string[] {
 	const found = (s: string) => [...s.matchAll(/Zq[a-z]+|77\.31/gi)].map((m) => `${at}: ${m[0]}`);
-	if (typeof v === 'string' || typeof v === 'number') return found(String(v));
+	if (typeof v === 'string' || typeof v === 'number') return MADE_ID.test(String(v)) ? [] : found(String(v));
 	if (!v || typeof v !== 'object') return [];
 	const parts = v instanceof Map ? [...v] : v instanceof Set ? [...v].map((x, i) => [i, x]) : Object.entries(v);
 	return parts.flatMap(([k, x]) => RANDOM.includes(String(k)) ? [] : [...found(String(k)), ...words(x, at ? `${at}.${String(k)}` : String(k))]);
@@ -146,9 +149,9 @@ beforeAll(async () => {
 });
 
 /** Load one of the app's pages as the browser would, private habits hidden. */
-async function load(file: string, path: string, params: Row = {}) {
+async function load(file: string, path: string, params: Row = {}, more: Partial<App.Locals> = {}) {
 	const mod = await LOADS[file]();
-	const e = { locals: locals(), params, url: new URL(path, 'http://x'), cookies: { get: () => undefined, getAll: () => [], set() {}, delete() {} }, request: new Request('http://x/'), depends() {}, untrack: (f: () => unknown) => f(), parent: async () => ({}), setHeaders() {}, fetch, route: { id: file }, isDataRequest: false, getClientAddress: () => '' };
+	const e = { locals: { ...locals(), ...more }, params, url: new URL(path, 'http://x'), cookies: { get: () => undefined, getAll: () => [], set() {}, delete() {} }, request: new Request('http://x/'), depends() {}, untrack: (f: () => unknown) => f(), parent: async () => ({}), setHeaders() {}, fetch, route: { id: file }, isDataRequest: false, getClientAddress: () => '' };
 	try {
 		return await mod.load?.(e);
 	} catch (x) {
@@ -182,6 +185,27 @@ describe('no page holds a word of a hidden private habit', () => {
 			for (const q of QUERIES[route] ?? ['']) for (const w of words(await load(file, `/${route}${q}`, params))) if (!/: zq$/.test(w)) found.push(`${JSON.stringify(params)}${q} ${w}`);
 		expect(found).toEqual([]);
 	});
+});
+
+it('nor do the days to come that a device keeps, and none of a private habit is named to it', async () => {
+	const { locked } = privacyOf(me, token, undefined);
+	const pages = pagesToKeep(me, today, locked);
+	const theirs = ['Zqhabit', 'Zqvice', 'Zqgroup', 'Zqinner'].map((n) => idIn(habit, n));
+	expect(pagesToKeep(me, today).some((p) => theirs.some((id) => p.address.includes(id)))).toBe(true);
+	expect(pages.filter((p) => theirs.some((id) => p.address.includes(id)))).toEqual([]);
+	const ahead = pages.filter((p) => p.on);
+	expect(ahead.length).toBeGreaterThan(3);
+	const found: string[] = [];
+	for (const { address, on } of ahead) {
+		const id = /^\/log\/(.+)$/.exec(address)?.[1];
+		for (const file of ['../../routes/(app)/+layout.server.ts', id ? '../../routes/(app)/log/[id]/+page.server.ts' : '../../routes/(app)/+page.server.ts']) {
+			const data = await load(file, address, id ? { id } : {}, { ahead: { today, date: on! } });
+			// Drawn, not refused: a log to come has its id already.
+			expect((data as Row).status).toBeUndefined();
+			found.push(...words(data).map((w) => `${address} on ${on} ${w}`));
+		}
+	}
+	expect(found).toEqual([]);
 });
 
 describe('a key without private access is told no word of one', () => {

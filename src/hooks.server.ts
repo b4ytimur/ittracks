@@ -14,6 +14,10 @@ import { compressed } from '#lib/server/compress.ts';
 import { guard, REFUSED } from '#lib/server/guard.ts';
 import { needsSignIn } from '#lib/server/open.ts';
 import { madeAt, WAITED } from '#lib/waited.ts';
+import { ON_HEADER, STANDS_HEADER } from '#lib/keeping.ts';
+import { mayAsk } from '#lib/server/keeping.ts';
+import { dataStands } from '#lib/server/db/unchanged.ts';
+import { userToday } from '#lib/server/today.ts';
 import { LEFT_COOKIE, TURN_COOKIE, readLeft, turnOf } from '#lib/turn-cookie.ts';
 
 // Open, check, migrate and start the jobs before the first request, so self-hosters never run
@@ -87,6 +91,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 		const hidden = event.locals.actor.hidden ?? new Set<string>();
 		event.locals.privacy = { passcode: hidden.size > 0, all: hidden, shown: false, locked: hidden, quiet: false };
 	} else if (event.locals.account) event.locals.privacy = privacyOf(event.locals.account.id, event.cookies.get(SESSION_COOKIE), event.cookies.get(SHOWN_COOKIE));
+	// A device asks for a page as it will be on a day to come, to keep (server/keeping.ts). Once that day has begun it is a page like any other.
+	const on = event.locals.account && event.request.method === 'GET' ? event.request.headers.get(ON_HEADER) : null;
+	if (on) {
+		const today = userToday(event.locals.account!.id, event.cookies.get('tz'));
+		if (on !== today && !mayAsk(on, today)) return textPage(404, 'No page is drawn for that day.');
+		if (on !== today) event.locals.ahead = { today, date: on };
+	}
 	const response = await resolve(event);
 	// The key is in this page's address: don't pass it on to other sites as a referrer.
 	if (event.locals.actor?.source === 'link') response.headers.set('referrer-policy', 'no-referrer');
@@ -97,5 +108,6 @@ export const handle: Handle = async ({ event, resolve }) => {
 		response.headers.set('cache-control', 'no-store');
 		response.headers.set(SHOWN_HEADER, '1');
 	}
+	if (cfg.offlineCache && event.locals.account) response.headers.set(STANDS_HEADER, dataStands());
 	return cfg.compress ? compressed(event.request, response) : response;
 };
