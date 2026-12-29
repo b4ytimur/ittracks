@@ -1,6 +1,7 @@
 // What is being logged, by where it sits: a place's path and the Task in it. Never by its number
 // in the list, so a swap, a reroll or a part added elsewhere never moves another place's values.
 import { rowText, type Field } from './run';
+import { setsIn } from '../set-kind';
 import { slotOfPath } from '#lib/engine/parts.ts';
 
 export interface At {
@@ -97,9 +98,9 @@ const sitsAt = (e: { path: string | null }, it: { path: string; kids: number }) 
  * places it shows (see `besides`); what sits at no place shown is gone from the habit instead.
  */
 export function doneBefore(extra: Logged[], it: At & { kids: number }): { taskId: string; sets: number }[] {
-	const out = new Map<string, number>();
-	for (const e of extra) if (sitsAt(e, it) && !(e.path === it.path && e.taskId === it.task?.id)) out.set(e.taskId, (out.get(e.taskId) ?? 0) + (isSet(e.values) ? 1 : 0));
-	return [...out].map(([taskId, sets]) => ({ taskId, sets }));
+	const out = new Map<string, Record<string, unknown>[]>();
+	for (const e of extra) if (sitsAt(e, it) && !(e.path === it.path && e.taskId === it.task?.id)) out.set(e.taskId, [...(out.get(e.taskId) ?? []), ...(isSet(e.values) ? [e.values] : [])]);
+	return [...out].map(([taskId, rows]) => ({ taskId, sets: setsIn(rows).length }));
 }
 
 /** What a log holds that sits at no place it shows: gone from the habit (a part removed), not done before a swap. */

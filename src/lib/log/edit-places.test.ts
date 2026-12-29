@@ -14,7 +14,7 @@ const place = (o: Partial<EditPlace>): EditPlace => ({
 	rows: [],
 	...o
 });
-const rows = [{ key: 's1', name: 'Squat', one: 'set', many: 'sets', fields: [], sets: [{ values: {}, done: false }], previous: [] }];
+const rows = [{ key: 's1', name: 'Squat', one: 'set', many: 'sets', fields: [], sets: [[{ values: {}, done: false }]], last: [''] }];
 const html = (places: EditPlace[], open: string | null = null) =>
 	render(EditPlaces, { props: { places, open, onorder: noop, onname: noop, onnumber: noop, onrows: noop, onremove: noop, onadd: noop, onreplace: noop } }).body;
 

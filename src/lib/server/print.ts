@@ -10,7 +10,7 @@ import { partOf, type Asked, type PrintLog, type PrintPart } from '#lib/print/pr
 import { NOTE } from '#lib/row-note.ts';
 import { chunks, IDS } from './chunks';
 import type { Actor } from './core/actor';
-import { listLogs, listValues, type LogRow, type ValueRow } from './core/read';
+import { listLogs, listValues, setWords, type LogRow, type ValueRow } from './core/read';
 import { db } from './db';
 import { metric, occurrence, task } from './db/schema';
 import { positionsFor } from './positions';
@@ -30,7 +30,7 @@ export function loadPrint(actor: Actor, habits: Habit[], ask: { from: string; to
 	const [onSets, values] = [true, false].map((note) => rows.filter((v) => (v.fieldId === NOTE) === note));
 	/** A log's note, then those on its sets. */
 	const setNotes = Map.groupBy(onSets, (v) => v.ref);
-	const notesOf = (l: LogRow) => [l.notes, ...(setNotes.get(l.ref) ?? []).map((v) => `${v.task}, set ${v.set}: ${v.value}`)].filter(Boolean).join('; ');
+	const notesOf = (l: LogRow) => [l.notes, ...(setNotes.get(l.ref) ?? []).map((v) => `${v.task}, ${setWords(v)}: ${v.value}`)].filter(Boolean).join('; ');
 	const ids = logs.filter((l) => l.kind === 'log').map((l) => l.ref.slice('log:'.length));
 
 	const occs = chunks(ids, IDS).flatMap((of) => db.select().from(occurrence).where(inArray(occurrence.id, of)).all());

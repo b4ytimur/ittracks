@@ -4,8 +4,9 @@
 	import type { Snippet } from 'svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import { noteOf, quoted } from '#lib/row-note.ts';
+	import type { Offer } from './guide';
 	import SetEntry from './SetEntry.svelte';
-	import { cap, difference, rowText, rowsName, rowsText, skippedName, unitOf, type LogField, type RowState } from './run';
+	import { besideRows, cap, difference, lastText, ownRows, partOf, rowMark, rowName, rowText, rowsName, rowsText, skippedName, unitOf, type LogField, type RowState } from './run';
 
 	let {
 		name,
@@ -30,6 +31,8 @@
 		ontick,
 		onvalue,
 		onnote,
+		moreOf,
+		onmore,
 		onadd,
 		onremove,
 		onfinish,
@@ -70,6 +73,9 @@
 		onvalue: (row: number, id: string, v: unknown) => void;
 		/** A note written on a row; left out where rows take none. */
 		onnote?: (row: number, text: string) => void;
+		/** What can follow a row straight on (a drop), and that it was asked for or is to go again; left out where nothing can. */
+		moreOf?: (row: number) => Offer | null;
+		onmore?: (row: number) => void;
 		onadd: () => void;
 		onremove: () => void;
 		onfinish: () => void;
@@ -94,18 +100,22 @@
 	const below = $derived(open === null ? [] : sets.map((_, k) => k).slice(open + 1));
 	const numbers = $derived(fields.filter((f) => ['number', 'count', 'duration'].includes(f.type)));
 
-	const deltas = (k: number) => numbers.map((f) => difference(sets[k].values[f.id], base[k]?.values[f.id] ?? previous[k]?.[f.id], unitOf(f))).filter(Boolean).join(', ');
-	const lastText = (k: number) => (previous[k] ? rowText(fields, previous[k]) : '');
+	const bases = $derived(besideRows(sets, base, (r) => r.values));
+	const lasts = $derived(besideRows(sets, previous, (v) => v));
+	const deltas = (k: number) => numbers.map((f) => difference(sets[k].values[f.id], bases[k]?.values[f.id] ?? lasts[k]?.[f.id], unitOf(f))).filter(Boolean).join(', ');
+	const lastOf = (k: number) => lastText(fields, sets, k, previous);
+	/** The sets among them: what hangs on one is part of it. */
+	const own = $derived(ownRows(sets));
 	const foldWords = $derived(
 		left < 0 && sets.length
-			? `✓ ${text ? `${sets.length} ${words.many}` : rowsText(fields, sets)}`
+			? `✓ ${text ? `${own.length} ${words.many}` : rowsText(fields, sets)}`
 			: done.length
-				? `${done.length} of ${sets.length} done${text ? '' : ` · next ${textAt(left)}`}`
-				: head || `${sets.length} ${words.many}`
+				? `${own.filter((s) => s.done).length} of ${own.length} done${text ? '' : ` · next ${textAt(left)}`}`
+				: head || `${own.length} ${words.many}`
 	);
 	const ledgerWords = $derived.by(() => {
 		const d = above.filter((s) => s.done);
-		if (!d.length) return above.length ? `${cap(words.one)} ${above.map((_, k) => k + 1).join(', ')} not done` : recap;
+		if (!d.length) return above.length ? `${cap(words.one)} ${ownRows(above).map((_, k) => k + 1).join(', ')} not done` : recap;
 		const k = above.findLastIndex((s) => s.done);
 		const notes = above.filter((s) => noteOf(s.values)).length;
 		return [rowsName(above, words.one, words.many), text ? '' : rowsText(fields, d), d.length <= 2 ? deltas(k) : '', notes ? `${notes} ${notes === 1 ? 'note' : 'notes'}` : '', skippedName(sets, words.one)].filter(Boolean).join(' · ');
@@ -114,17 +124,17 @@
 </script>
 
 {#snippet rowWords(k: number)}
-	<span class="num"><span class="vh">{cap(words.one)} </span>{k + 1}</span>
+	<span class="num"><span class="vh">{cap(rowName(sets, k, words.one))}</span><span aria-hidden="true">{rowMark(sets, k)}</span></span>
 					<span class="lg-press-text">
 						<span class="lg-val"><bdi dir="ltr">{textAt(k) || '–'}</bdi></span>
-						{#if sets[k].done ? deltas(k) : lastText(k)}<span class="label lg-line"><bdi dir="ltr">{sets[k].done ? deltas(k) : `Last ${lastText(k)}`}</bdi></span>{/if}
+						{#if sets[k].done ? deltas(k) : lastOf(k)}<span class="label lg-line"><bdi dir="ltr">{sets[k].done ? deltas(k) : `Last ${lastOf(k)}`}</bdi></span>{/if}
 						{#if sets[k].done}<span class="vh">, done</span>{/if}
 						{#if noteOf(sets[k].values)}<span class="label lg-row-note" class:whole={stage === 'read'}>{quoted(noteOf(sets[k].values))}</span>{/if}
 					</span>
 {/snippet}
 
 {#snippet row(k: number)}
-	<li class="row lg-row" class:done={sets[k].done}>
+	<li class="row lg-row" class:done={sets[k].done} class:part={!!partOf(sets, k)}>
 		<div class="card link">
 			<span class="slot"></span>
 			<div class="content">
@@ -133,7 +143,7 @@
 			</div>
 			<div class="verb">
 				{#if stage === 'read'}{sets[k].done ? '✓' : ''}
-				{:else}<input type="checkbox" class="tick hit" checked={sets[k].done} aria-label="{cap(words.one)} {k + 1} of {name} done" onchange={(e) => ontick(k, e.currentTarget.checked)} />{/if}
+				{:else}<input type="checkbox" class="tick hit" checked={sets[k].done} aria-label="{cap(rowName(sets, k, words.one))} of {name} done" onchange={(e) => ontick(k, e.currentTarget.checked)} />{/if}
 			</div>
 		</div>
 	</li>
@@ -173,7 +183,7 @@
 					>
 					<button type="button" class="lg-bare lg-ledger-words" onclick={() => onopen(newest >= 0 ? newest : open! - 1)}><span class="label lg-words"><bdi dir="ltr">{ledgerWords}</bdi></span></button>
 					{#if newest >= 0 && stage !== 'read'}
-						<input type="checkbox" class="tick hit" checked aria-label="{cap(words.one)} {newest + 1} of {name} done" onchange={(e) => {
+						<input type="checkbox" class="tick hit" checked aria-label="{cap(rowName(sets, newest, words.one))} of {name} done" onchange={(e) => {
 							e.currentTarget.checked = true;
 							ontick(newest, false);
 						}} />
@@ -188,7 +198,7 @@
 			<!-- A finished log can hold a Task with no rows: opened, it only offers to add one. -->
 			{#if sets[open]}
 				<div class="lg-slot">
-					<SetEntry {name} {fields} {sets} {base} {previous} {words} {open} {stage} {toFinish} {logged} {targetOf} {carried} {onopen} {ondone} {onvalue} {onnote} {onfinish} {text} {body} />
+					<SetEntry {name} {fields} {sets} {base} {previous} {words} {open} {stage} {toFinish} {logged} {targetOf} {carried} {onopen} {ondone} {onvalue} {onnote} more={moreOf?.(open)} {onmore} {onfinish} {text} {body} />
 				</div>
 			{/if}
 			{#if below.length}
@@ -204,7 +214,7 @@
 			<div class="lg-foot">
 				<button type="button" class="quiet" onclick={onadd}>Add {words.one}</button>
 				<!-- A row done by mistake goes too: its tick goes with it, and the band's Undo brings both back. -->
-				{#if sets.length}<button type="button" class="quiet" onclick={onremove}>Remove {words.one} {sets.length}</button>{/if}
+				{#if sets.length}<button type="button" class="quiet" onclick={onremove}>Remove {words.one} {own.length}</button>{/if}
 			</div>
 		{/if}
 		{#if once}<div class="lg-once">{@render once()}</div>{/if}

@@ -7,6 +7,7 @@ import { dayNote, entry, habit, metric, occurrence, slip, task } from './db/sche
 import { NOTE_MAX } from '#lib/forms.ts';
 import type { JournalDay, JournalItem } from '#lib/journal.ts';
 import { noteOf } from '#lib/row-note.ts';
+import { seating, seatName } from '#lib/set-kind.ts';
 import { optionName, scoresOn, type ChoiceOption, type EarlierScores, type Scores } from '#lib/options.ts';
 import { byName } from './db/order';
 
@@ -75,7 +76,7 @@ export function loadJournal(accountId: string, range: JournalRange, opts: { toda
 	/** What is written on a row of a Task ("Bench press, set 2"), by log. */
 	const onRows = new Map<string, { title: string; text: string }[]>();
 	if (occs.length) {
-		const rowNo = new Map<string, number>();
+		const seats = new Map<string, ReturnType<typeof seating>>();
 		for (const e of db
 			.select({ occurrenceId: entry.occurrenceId, taskId: entry.taskId, path: entry.path, values: entry.values, task: task.name, rowOne: task.rowOne })
 			.from(entry)
@@ -87,9 +88,9 @@ export function loadJournal(accountId: string, range: JournalRange, opts: { toda
 			.all()) {
 			if (e.values._summary !== true) {
 				const at = `${e.occurrenceId} ${e.path ?? e.taskId}`;
-				rowNo.set(at, (rowNo.get(at) ?? 0) + 1);
+				const seat = (seats.get(at) ?? seats.set(at, seating()).get(at)!)(e.values);
 				const text = noteOf(e.values);
-				if (text) (onRows.get(e.occurrenceId) ?? onRows.set(e.occurrenceId, []).get(e.occurrenceId)!).push({ title: `${e.task}, ${e.rowOne} ${rowNo.get(at)}`, text });
+				if (text) (onRows.get(e.occurrenceId) ?? onRows.set(e.occurrenceId, []).get(e.occurrenceId)!).push({ title: `${e.task}, ${seatName(seat, e.rowOne)}`, text });
 				continue;
 			}
 			const list = byOcc.get(e.occurrenceId) ?? byOcc.set(e.occurrenceId, []).get(e.occurrenceId)!;

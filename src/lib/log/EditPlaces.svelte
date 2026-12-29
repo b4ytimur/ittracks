@@ -5,7 +5,7 @@
 	import EditableList from '#lib/ui/EditableList.svelte';
 	import InlineText from '#lib/ui/InlineText.svelte';
 	import MenuButton from '#lib/ui/MenuButton.svelte';
-	import { cap, rowText, type Field, type RowState } from './run';
+	import { cap, rowsText, type RowState, type Field } from './run';
 	import { planNumberIn, type PlanKind } from './plan';
 
 	export interface PlanNumber {
@@ -25,7 +25,7 @@
 		/** A fixed Slot: the plan's Task, which Replace… swaps for another from now on. Null for an auto-filled one. */
 		replace: string | null;
 		numbers: PlanNumber[];
-		rows: { key: string; name: string; one: string; many: string; fields: Field[]; sets: RowState[]; previous: Record<string, unknown>[] }[];
+		rows: { key: string; name: string; one: string; many: string; fields: Field[]; /** Its sets, each with what hangs on it: they move together. */ sets: RowState[][]; /** What each was last time, in words. */ last: string[] }[];
 	}
 	let {
 		places,
@@ -44,7 +44,7 @@
 		onorder: (order: string[], moved: string) => void;
 		onname: (p: EditPlace, name: string) => void;
 		onnumber: (p: EditPlace, id: string, n: number) => void;
-		onrows: (key: string, rows: RowState[], moved: RowState) => void;
+		onrows: (key: string, sets: RowState[][], moved: RowState[]) => void;
 		onremove: (p: EditPlace) => void;
 		/** + Task…: pick a Task from the Library to add, from now on. */
 		onadd: () => void;
@@ -64,7 +64,7 @@
 	// Rows have no id of their own; they are the same objects for as long as the page is open.
 	const ids = new WeakMap<RowState, string>();
 	let next = 0;
-	const idOf = (r: RowState) => ids.get(r) ?? (ids.set(r, String(next++)), ids.get(r)!);
+	const idOf = ([r]: RowState[]) => ids.get(r) ?? (ids.set(r, String(next++)), ids.get(r)!);
 </script>
 
 <EditableList
@@ -117,8 +117,8 @@
 			>
 				{#snippet row(s, ctx)}
 					<span class="num"><span class="vh">{cap(r.one)} </span>{ctx.index + 1}</span>
-					<span class="lg-val"><bdi dir="ltr">{rowText(r.fields, s.values) || '–'}</bdi></span>
-					{#if s.done}<span class="label">done</span>{:else if r.previous[ctx.index]}<span class="label"><bdi dir="ltr">Last {rowText(r.fields, r.previous[ctx.index])}</bdi></span>{/if}
+					<span class="lg-val"><bdi dir="ltr">{rowsText(r.fields, s) || '–'}</bdi></span>
+					{#if s.every((x) => x.done)}<span class="label">done</span>{:else if r.last[ctx.index]}<span class="label"><bdi dir="ltr">Last {r.last[ctx.index]}</bdi></span>{/if}
 				{/snippet}
 			</EditableList>
 		{/each}

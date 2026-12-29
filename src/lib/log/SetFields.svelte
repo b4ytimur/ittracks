@@ -4,7 +4,7 @@
 	import NumberField from '#lib/ui/NumberField.svelte';
 	import { readerFor } from '#lib/time-text.ts';
 	import { units } from '#lib/units-here.ts';
-	import { difference, unitOf, type Field, type LogField, type RowState } from './run';
+	import { besideRows, difference, partOf, rowName, unitOf, type Field, type LogField, type RowState } from './run';
 
 	let {
 		name,
@@ -45,14 +45,17 @@
 	const pills = $derived(fields.filter((f) => f.type === 'choice' && (f.choices?.length ?? 0) <= 7));
 	const others = $derived(fields.filter((f) => !numbers.includes(f) && !pills.includes(f)));
 
+	const bases = $derived(besideRows(sets, base, (r) => r.values));
+	const said = $derived(rowName(sets, open, words.one));
+
 	/** Why a number differs from where it would start. */
 	function caption(f: Field, k: number): string {
 		const v = sets[k].values[f.id];
-		const b = base[k]?.values[f.id];
+		const b = bases[k]?.values[f.id];
 		const d = difference(v, b, unitOf(f));
 		if (d) {
-			const from = sets[k].own?.includes(f.id) ? -1 : sets.findLastIndex((s, j) => j < k && s.own?.includes(f.id));
-			return from >= 0 ? `${d}, as ${words.one} ${from + 1}` : d;
+			const from = sets[k].own?.includes(f.id) ? -1 : sets.findLastIndex((s, j) => j < k && !partOf(sets, j) && s.own?.includes(f.id));
+			return from >= 0 ? `${d}, as ${rowName(sets, from, words.one)}` : d;
 		}
 		if (f.prefill === 'target' && v != null && v === targetOf(f.id)) return 'Target';
 		return carried?.ids.includes(f.id) && v != null && v === b && !sets[k].own?.includes(f.id) ? `From ${carried.from}` : '';
@@ -68,7 +71,7 @@
 				value={sets[open].values[f.id] as number | null}
 				step={f.step}
 				unit={unitOf(f)}
-				label="{f.name} for {name}, {words.one} {open + 1}"
+				label="{f.name} for {name}, {said}"
 				caption={caption(f, open)}
 				{disabled}
 				placeholder={empty}
@@ -80,7 +83,7 @@
 		</div>
 	{/each}
 	{#each pills as f (f.id)}
-		<div class="field lg-span" data-field={f.id} role="group" aria-label="{f.name} for {name}, {words.one} {open + 1}">
+		<div class="field lg-span" data-field={f.id} role="group" aria-label="{f.name} for {name}, {said}">
 			<span class="label">{f.name}{f.required ? ', required' : ''}</span>
 			<div class="chips">
 				{#each f.choices ?? [] as c (c.id)}

@@ -34,6 +34,7 @@ import { listEvents } from './events';
 import { activeOptions, optionName, scoresOn } from '#lib/options.ts';
 import { splitOf } from '#lib/parts.ts';
 import { NOTE, noteOf } from '#lib/row-note.ts';
+import { kindNamed, seating } from '#lib/set-kind.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { lastValue } from '../last-value';
 
@@ -475,6 +476,8 @@ export interface ValueRow {
 	task: string;
 	/** 1, 2, 3… for a value logged per set; null for one logged once per log. */
 	set: number | null;
+	/** What it is where it hangs on that set, "drop" or "pause" (set-kind.ts): part of it, not a set of its own. */
+	kind?: string;
 	/** The round of a Circuit it was logged in, from 1; null outside rounds. */
 	round: number | null;
 	fieldId: string;
@@ -489,6 +492,8 @@ export interface ValueRow {
 	/** The unit of `parts`: the log's time field's. */
 	partsUnit?: string;
 }
+/** "set 2", "set 2, drop". */
+export const setWords = (r: Pick<ValueRow, 'set' | 'kind'>) => `set ${r.set}${r.kind ? `, ${kindNamed(r.kind)?.name ?? r.kind}` : ''}`;
 
 /** The rows of a table: each part of a log's time gets a row of its own after its Choice's ("What: Anki", 20 min). */
 export const withPartRows = (rows: ValueRow[]): ValueRow[] =>
@@ -569,7 +574,7 @@ export function listValues(
 	const fieldOk = (id: string, name: string) => !matchField || matchField.includes(id.toLowerCase()) || matchField.includes(name.toLowerCase());
 
 	const rows: ValueRow[] = [];
-	const setNo = new Map<string, number>();
+	const seats = new Map<string, ReturnType<typeof seating>>();
 	const timeUnitOf = (taskId: string) => {
 		const time = [...metrics.values()].find((m) => m.taskId === taskId && m.type === 'duration' && !m.repeats);
 		return (time && metricUnit(time)) ?? 'min';
@@ -601,12 +606,10 @@ export function listValues(
 		}
 		if (!asked) continue;
 		const isSet = !values._summary;
-		let n: number | null = null;
-		if (isSet) {
-			const k = `${o.id}|${e.path ?? t.id}`;
-			n = (setNo.get(k) ?? 0) + 1;
-			setNo.set(k, n);
-		}
+		// A drop is part of the set before it, not the next one.
+		const place = `${o.id}|${e.path ?? t.id}`;
+		const seat = isSet ? (seats.get(place) ?? seats.set(place, seating()).get(place)!)(values) : null;
+		const inSet = { set: seat?.set ?? null, ...(seat?.part ? { kind: seat.part.kind.id } : {}) };
 		for (const [k, v] of Object.entries(values)) {
 			if (k === '_summary') continue;
 			const m = metrics.get(k);
@@ -618,7 +621,7 @@ export function listValues(
 				...base,
 				taskId: t.id,
 				task: at.name,
-				set: isSet ? n : null,
+				...inSet,
 				round: at.round,
 				fieldId: m.id,
 				field: m.name,
@@ -637,11 +640,11 @@ export function listValues(
 		}
 		const note = notes ? noteOf(values) : '';
 		if (note && fieldOk(NOTE, 'Note'))
-			rows.push({ ...base, taskId: t.id, task: at.name, set: isSet ? n : null, round: at.round, fieldId: NOTE, field: 'Note', type: 'text', unit: null, value: note, score: null });
+			rows.push({ ...base, taskId: t.id, task: at.name, ...inSet, round: at.round, fieldId: NOTE, field: 'Note', type: 'text', unit: null, value: note, score: null });
 	}
 	const out = page(rows, input, { from, to }, 5000);
 	if (input.format === 'csv') {
-		const cols: (keyof ValueRow)[] = ['ref', 'date', 'weekday', 'habit', 'status', 'variant', 'level', 'task', 'set', 'round', 'field', 'type', 'unit', 'value', 'score'];
+		const cols: (keyof ValueRow)[] = ['ref', 'date', 'weekday', 'habit', 'status', 'variant', 'level', 'task', 'set', 'round', 'field', 'type', 'unit', 'value', 'score', 'kind'];
 		const cell = (v: unknown) => {
 			const s = v === null || v === undefined ? '' : String(v);
 			return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -697,7 +700,7 @@ export function getRecord(actor: Actor, input: { ref: string }) {
 		extra: o.occ.extra,
 		finishedAt: o.occ.finishedAt?.toISOString() ?? null,
 		progress: p ? progressText(p) : null,
-		values: values.rows.filter((r) => r.ref === `log:${o.occ.id}`).map(({ task: t, set, field, value, unit, score }) => ({ task: t, set, field, value, unit, score })),
+		values: values.rows.filter((r) => r.ref === `log:${o.occ.id}`).map(({ task: t, set, kind, field, value, unit, score }) => ({ task: t, set, ...(kind ? { kind } : {}), field, value, unit, score })),
 		notes: notes ? o.occ.notes : undefined
 	};
 }
@@ -935,7 +938,7 @@ export function searchNotes(actor: Actor, input: { query?: string | null; from?:
 	const texts = listValues(actor, { from, to, all: true }) as { rows: ValueRow[] };
 	for (const r of texts.rows)
 		if (r.type === 'text' && typeof r.value === 'string')
-			push({ ref: r.ref, date: r.date, habit: r.habit, ...(r.fieldId === NOTE ? { kind: 'set note', title: `${r.habit} · ${r.task}, set ${r.set}` } : { kind: 'text field', title: `${r.habit} · ${r.field}` }), text: r.value });
+			push({ ref: r.ref, date: r.date, habit: r.habit, ...(r.fieldId === NOTE ? { kind: 'set note', title: `${r.habit} · ${r.task}, ${setWords(r)}` } : { kind: 'text field', title: `${r.habit} · ${r.field}` }), text: r.value });
 	for (const { s } of db.select({ s: slip }).from(slip).innerJoin(habit, eq(slip.habitId, habit.id)).where(and(eq(habit.accountId, actor.accountId), gte(slip.date, from), lte(slip.date, to))).all())
 		if (s.notes?.trim() && habits.has(s.habitId)) push({ ref: `slip:${s.id}`, date: s.date, habit: habits.get(s.habitId)!, kind: 'slip note', title: `${habits.get(s.habitId)} · Slip`, text: s.notes });
 	hits.sort((a, b) => b.date.localeCompare(a.date));

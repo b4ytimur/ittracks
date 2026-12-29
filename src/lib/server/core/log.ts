@@ -26,6 +26,7 @@ import type { LeftOpen } from '#lib/engine/rollup.ts';
 import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { activeOptions, findOption, optionName } from '#lib/options.ts';
 import { noteOf, withNote } from '#lib/row-note.ts';
+import { KIND, kindNamed, partners, SET_KINDS, setsIn } from '#lib/set-kind.ts';
 import type { Level } from '#lib/engine/streak.ts';
 import { ActionError, canSeeHabit, requireScope, timeOf, type Actor } from './actor';
 import { emit, lastEventOn } from './events';
@@ -768,12 +769,18 @@ export function logTask(
 				return [m.id, checkValue(actor, m, v)];
 			}));
 		// "note" beside a set's values is the note on that set, unless the Task has a field called that.
-		const isNote = (k: string) => norm(k) === 'note' && !t.metrics.some((m) => m.repeats && norm(m.name) === 'note');
+		const beside = (word: string) => (k: string) => norm(k) === word && !t.metrics.some((m) => m.repeats && norm(m.name) === word);
+		const isNote = beside('note');
+		// So is "kind": what the set is, where it hangs on the one before it.
+		const isKind = beside('kind');
 		const given = (input.sets ?? []).slice(0, 100).flatMap((raw) => {
-			const values = toValues(Object.fromEntries(Object.entries(raw).filter(([k]) => !isNote(k))), true);
+			const values = toValues(Object.fromEntries(Object.entries(raw).filter(([k]) => !isNote(k) && !isKind(k))), true);
 			const note = Object.entries(raw).find(([k]) => isNote(k))?.[1];
 			if (note !== undefined) requireScope(actor, 'notes');
 			if (note && (typeof note !== 'string' || !Object.keys(values).length)) throw new ActionError('invalid', 'A note on a set is text, sent with that set\'s values.');
+			const kind = Object.entries(raw).find(([k]) => isKind(k))?.[1];
+			if (kind && (typeof kind !== 'string' || !kindNamed(norm(kind)))) throw new ActionError('invalid', `“kind” of a set is ${SET_KINDS.map((x) => `"${x.id}"`).join(' or ')}. Leave it out for a set of its own.`);
+			if (kind && Object.keys(values).length) values[KIND] = norm(kind as string);
 			return Object.keys(values).length ? [{ values, note: note as string | null | undefined }] : [];
 		});
 		const single = toValues(input.values ?? {}, false);
@@ -797,8 +804,10 @@ export function logTask(
 		const oldSingle = (group.find((e) => (e.values as Values)._summary)?.values ?? {}) as Values;
 		const replace = input.replace ?? true;
 		// Done again without a word on its note, a set keeps the one it had.
-		const sets = given.map(({ values, note }, i) => withNote(values, note ?? (note === undefined && replace ? noteOf(oldSets[i]) : '')));
+		const were = partners(given.map((x) => x.values), oldSets);
+		const sets = given.map(({ values, note }, i) => withNote(values, note ?? (note === undefined && replace ? noteOf(oldSets[were[i]]) : '')));
 		const nextSets = replace ? sets : [...oldSets, ...sets];
+		if (nextSets[0]?.[KIND]) throw new ActionError('invalid', `The first set has none before it to hang on: leave its “kind” out.`);
 		const keptSingle = Object.fromEntries(Object.entries(oldSingle).filter(([k]) => k !== '_summary'));
 		const nextSingle = replace && Object.keys(single).length ? single : { ...keptSingle, ...single };
 		const newGroup: Values[] = [...nextSets, ...(Object.keys(nextSingle).length ? [{ ...nextSingle, _summary: true }] : [])];
@@ -824,10 +833,10 @@ export function logTask(
 		emit(actor, 'sets.logged', {
 			habitId: occ.habitId,
 			date: occ.date,
-			data: { occurrenceId: occ.id, taskId: t.taskId, path: t.path, sets: nextSets.length, replaced: replace, ticks: ticks.length }
+			data: { occurrenceId: occ.id, taskId: t.taskId, path: t.path, sets: setsIn(nextSets).length, replaced: replace, ticks: ticks.length }
 		});
 		finishIf(actor, occ, input.finish ?? 'auto', 'task', full);
-		return { ...resultOf(occ.id), task: t.label, sets: nextSets.length };
+		return { ...resultOf(occ.id), task: t.label, sets: setsIn(nextSets).length };
 	});
 }
 

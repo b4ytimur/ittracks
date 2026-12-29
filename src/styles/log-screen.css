@@ -97,9 +97,9 @@
 .lg-last-note { overflow-wrap: anywhere; }
 .lg-extra { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
 .lg-extra > .lg-note-box { flex: 1 1 100%; }
-.lg-note-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-inline); }
-.lg-note-button > svg { flex: none; }
-.lg-note-button.written { font-weight: 600; box-shadow: var(--chosen-shadow); }
+.lg-extra-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-inline); }
+.lg-extra-button > svg { flex: none; }
+.lg-extra-button.written { font-weight: 600; box-shadow: var(--chosen-shadow); }
 textarea.lg-note-box { box-sizing: border-box; inline-size: 100%; field-sizing: content; min-block-size: calc(3lh + var(--space-inline)); max-block-size: calc(8lh + var(--space-inline)); }
 /* In a list a note is two lines at most: the row it is on opens to all of it. */
 .lg-row-note:not(.whole), .lg-table-note > span:last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -138,6 +138,9 @@ textarea.lg-note-box { box-sizing: border-box; inline-size: 100%; field-sizing: 
 .lg-table > ul { margin: 0; padding: 0; list-style: none; }
 .lg-table > ul > li { display: flex; align-items: center; gap: var(--space-inline); min-block-size: calc(13 * var(--pitch)); padding-inline-start: var(--space-group); border-block-start: 1px solid var(--line); }
 .lg-table > ul > li > .meta { flex: none; min-inline-size: var(--space-group); color: var(--ink-muted); }
+/* A drop is part of the set over it: no line parts them. */
+.lg-shelf > .elist > li.part { --divider: transparent; }
+.lg-table > ul > li.part { border-block-start-color: transparent; }
 /* What is written on a set, or was last time: a line of its own under the boxes, in line with them. */
 .lg-table > ul > li:has(> .lg-table-note) { flex-wrap: wrap; row-gap: 0; }
 .lg-table > ul > li > button.lg-table-note {

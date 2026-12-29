@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STARTER } from '../units';
-import { before, countText, goOn, heldField, nextOpen, numberOf, rowText, secondsOf, skipped, skippedPlace, startText, stepText, stillAt, valueOf, type GuidePlace } from './guide';
+import { before, countOf, countText, goOn, heldField, nextOpen, numberOf, pauseBetween, rowText, secondsOf, skipped, skippedPlace, startText, stepText, stillAt, valueOf, type GuidePlace } from './guide';
 
 const row = (done = false) => ({ done, text: '', last: '', hold: null, note: null });
 /** A place of sets, "x" for one done. */
@@ -104,5 +104,36 @@ describe('a row held for a time', () => {
 		expect([secondsOf(s, 30, STARTER), secondsOf(min, 1.5, STARTER), secondsOf(f('h', 'number', 'h'), 0.5, STARTER)]).toEqual([30, 90, 1800]);
 		expect([secondsOf(s, 0, STARTER), secondsOf(s, null, STARTER), secondsOf(s, '30', STARTER)]).toEqual([null, null, null]);
 		expect([valueOf(s, 12, STARTER), valueOf(min, 90, STARTER)]).toEqual([12, 1.5]);
+	});
+});
+
+describe('a drop on a set', () => {
+	const part = { mark: '↓', name: 'drop', one: 'drop', rest: 0, to: '10 kg' };
+	/** Two sets, the first with a drop. */
+	const dropped = (rows: string, o: Partial<GuidePlace> = {}) => {
+		const p = sets('a', rows, { rest: { seconds: 60, name: 'Rest' }, ...o });
+		p.rows[1] = { ...p.rows[1], part };
+		return p;
+	};
+	it('is a step of its own, and no set more', () => {
+		const p = [dropped('x--'), sets('b', '-')];
+		expect(countOf(p)).toEqual({ all: 3, done: 1, left: 3 });
+		expect(countText(p)).toBe('1 of 3 sets');
+		expect(nextOpen(p, step('a', 0))).toEqual(step('a', 1));
+		expect([0, 1, 2].map((r) => numberOf(p, step('a', r)))).toEqual([1, 1, 2]);
+		expect(numberOf(p, step('b', 0))).toBe(3);
+	});
+	it('is said with its set', () => {
+		const p = dropped('---');
+		expect([0, 1, 2].map((r) => rowText(p, r))).toEqual(['Set 1 of 2', 'Set 1, drop', 'Set 2 of 2']);
+		expect(stepText(p, 1)).toBe('A, set 1, drop');
+	});
+	it('comes without a rest, or with its own, and the rest comes after it', () => {
+		const p = dropped('x--');
+		expect(pauseBetween([p], step('a', 0), step('a', 1))).toBeNull();
+		expect(pauseBetween([p], step('a', 1), step('a', 2))).toEqual({ seconds: 60, name: 'Rest' });
+		p.rows[1] = { ...p.rows[1], part: { ...part, rest: 15 } };
+		expect(pauseBetween([p], step('a', 0), step('a', 1))).toEqual({ seconds: 15, name: 'Short pause' });
+		expect(pauseBetween([p], step('a', 1), null)).toBeNull();
 	});
 });

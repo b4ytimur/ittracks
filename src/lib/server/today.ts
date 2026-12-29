@@ -61,6 +61,7 @@ import type { Progress } from '#lib/engine/progress.ts';
 import { finishAs, keepLevel, levelReached, progressFor, shortOfTarget, stepsOf, timedFor, verdictsFor, type Timed } from './progress';
 import { isTick } from '#lib/engine/groups.ts';
 import { withoutNote } from '#lib/row-note.ts';
+import { KIND, setsIn, withoutKind } from '#lib/set-kind.ts';
 import { isStep, place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { partIdsIn, positionsOf } from './positions';
 import { occurrenceIdOf } from './ids';
@@ -1626,7 +1627,7 @@ export function quickDone(occurrenceId: string, level: Level | null, added: numb
 			if (!rows.length && !mine.length && !Object.keys(numbersAt(p, level)).length && p.partId === null && autoFilled(tx, p.slotId))
 				rows = lastEntries(p.taskId, occ.id, p.path, { earlierOnly: true, without }).map(withoutNote);
 			const once = mine.find((e) => e.values._summary === true);
-			for (const values of rows.filter((v) => v._summary !== true).slice(mine.filter((e) => e.values._summary !== true).length)) add(values);
+			for (const values of rows.filter((v) => v._summary !== true).slice(setsIn(mine.map((e) => e.values).filter((v) => v._summary !== true)).length)) add(values);
 			for (const values of rows.filter((v) => v._summary === true)) {
 				if (!once) add(values);
 				else tx.update(entry).set({ values: atLeast(tx, once.values, values) }).where(eq(entry.id, once.id)).run();
@@ -1725,7 +1726,7 @@ export function canRepeat(habitId: string, day: { id: string | null; date: strin
 		}
 		if (!blank.has(r.taskId)) blank.set(r.taskId, blankMetricIds(db, r.taskId));
 		const skip = blank.get(r.taskId)!;
-		if (Object.entries(withoutNote(values)).some(([k, v]) => k !== '_summary' && !skip.has(k) && v !== null && v !== undefined && v !== '')) return true;
+		if (Object.entries(withoutKind(withoutNote(values))).some(([k, v]) => k !== '_summary' && !skip.has(k) && v !== null && v !== undefined && v !== '')) return true;
 	}
 	return ticks === 1;
 }
@@ -1826,7 +1827,7 @@ export function sameAsLast(occurrenceId: string, added: number[] = [], without?:
 			let wrote = 0;
 			for (const values of prev.length || had ? prev : targetEntries(tx, p, p.taskId, lastLevel)) {
 				const kept = Object.fromEntries(Object.entries(withoutNote(values)).filter(([k]) => !blank.has(k)));
-				if (Object.keys(kept).some((k) => k !== '_summary')) {
+				if (Object.keys(kept).some((k) => k !== '_summary' && k !== KIND)) {
 					add(kept);
 					wrote++;
 				}

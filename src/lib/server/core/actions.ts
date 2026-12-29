@@ -135,7 +135,7 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'read',
 		title: 'Every logged value',
 		description:
-			'The tidy table: one row per value (date, weekday, habit, status, Task, set number, field, type, unit, value, choice score) with a ref (log:<id>) on every row. Filter by habits, Tasks and fields (ids or names). format "csv" returns compact CSV text, best for loading into code. Default range: the last 90 days.',
+			'The tidy table: one row per value (date, weekday, habit, status, Task, set number, field, type, unit, value, choice score; kind "drop" or "pause" for a row that hangs on its set) with a ref (log:<id>) on every row. Filter by habits, Tasks and fields (ids or names). format "csv" returns compact CSV text, best for loading into code. Default range: the last 90 days.',
 		input: z.object({
 			...range,
 			habits: habitList,
@@ -308,7 +308,7 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'log',
 		title: "Log a Task's sets",
 		description:
-			'Log one Task of a habit\'s day: sets (e.g. [{"Weight": 80, "Reps": 8}, {"Weight": 80, "Reps": 8}]), once-per-log values, and ticks for the steps inside it. Field keys are ids or names. "note" in a set is a note on that set ("left heel came up"; needs notes access): "" takes it away, and left out, a set done again keeps the one it had. A Task inside another Task is named by its path, e.g. "Circuit › Push-ups"; when the Circuit repeats in rounds, round picks one (default: the first round with nothing logged for it yet). Replaces what was logged at that place unless replace is false (then the sets are added). Finishes the habit when every step is logged (finish: auto).',
+			'Log one Task of a habit\'s day: sets (e.g. [{"Weight": 80, "Reps": 8}, {"Weight": 80, "Reps": 8}]), once-per-log values, and ticks for the steps inside it. Field keys are ids or names. "note" in a set is a note on that set ("left heel came up"; needs notes access): "" takes it away, and left out, a set done again keeps the one it had. "kind" says a set hangs on the one before it: "drop" (lighter, straight on, no rest) or "pause" (a few more after a short pause); it is part of that set, not counted as one and never the best. A Task inside another Task is named by its path, e.g. "Circuit › Push-ups"; when the Circuit repeats in rounds, round picks one (default: the first round with nothing logged for it yet). Replaces what was logged at that place unless replace is false (then the sets are added). Finishes the habit when every step is logged (finish: auto).',
 		input: z.object({
 			habit: habitRef,
 			date,

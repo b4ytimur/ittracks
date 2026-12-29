@@ -17,6 +17,7 @@ import { catalogOf } from '#lib/stats/catalog-of.ts';
 import { checkCard } from '#lib/rules/stats.ts';
 import { DEFAULT_STREAK_RULE } from '#lib/engine/streak.ts';
 import { inReadingOrder } from '#lib/rowtext.ts';
+import { setsIn } from '#lib/set-kind.ts';
 import { todayIn } from '#lib/engine/day.ts';
 import { appActor } from './core/actor';
 import { uuidv5 } from './ids';
@@ -374,7 +375,7 @@ function bestOf(P: Prepared, taskId: string): string | null {
 		const sign = first.better === 'less' ? -1 : 1;
 		let top: { v: number; times: number } | null = null;
 		for (const l of logs)
-			for (const s of l.sets) {
+			for (const s of setsIn(l.sets)) {
 				const v = Number(s[first.id]);
 				const n = Number(s[second.id]);
 				if (!Number.isFinite(v) || !Number.isFinite(n) || !n) continue;

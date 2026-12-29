@@ -2,11 +2,13 @@
 	// The one open row of a place (a set, a round): its values, each number between a large − and +, and the act that logs
 	// it. It stands in the place's card (Place) and in the place's sheet on a phone (PlaceSheet), and knows neither.
 	import { tick, untrack, type Snippet } from 'svelte';
-	import { lastNote, NOTE, noteOf, quoted } from '#lib/row-note.ts';
+	import { lastNotes, NOTE, noteOf, quoted } from '#lib/row-note.ts';
+	import type { Offer } from './guide';
 	import NoteButton from './NoteButton.svelte';
+	import PartButton from './PartButton.svelte';
 	import RowNote from './RowNote.svelte';
 	import SetFields from './SetFields.svelte';
-	import { cap, rowText, type LogField, type RowState } from './run';
+	import { cap, lastText, ownRows, partOf, rowName, rowText, type LogField, type RowState } from './run';
 
 	let {
 		name,
@@ -26,6 +28,8 @@
 		ondone,
 		onvalue,
 		onnote,
+		more,
+		onmore,
 		onfinish,
 		text,
 		body
@@ -57,6 +61,9 @@
 		onvalue: (row: number, id: string, v: unknown) => void;
 		/** A note written on a row; left out where rows take none. */
 		onnote?: (row: number, text: string) => void;
+		/** What can follow the row straight on (a drop), and that it was asked for or is to go again; left out where nothing can. */
+		more?: Offer | null;
+		onmore?: (row: number) => void;
 		onfinish: () => void;
 		/** What a row says, when its values stand elsewhere (the stations of a round). */
 		text?: (row: number) => string;
@@ -66,9 +73,11 @@
 
 	const left = $derived(sets.findIndex((s) => !s.done));
 	const textAt = (k: number) => (text ? text(k) : rowText(fields, sets[k].values));
-	const lastText = (k: number) => (previous[k] ? rowText(fields, previous[k]) : '');
+	const last = $derived(lastText(fields, sets, open, previous));
+	/** "set 2", "set 2, drop". */
+	const rowed = $derived(rowName(sets, open, words.one));
 
-	const said = $derived(onnote ? lastNote(previous, open, sets.length) : '');
+	const said = $derived(onnote ? (lastNotes(previous, sets.map((s) => s.values))[open] ?? '') : '');
 	const note = $derived(sets[open]?.values[NOTE]);
 	/** The note is there to write: a row that has one comes with it open. */
 	let noting = $state(false);
@@ -85,11 +94,11 @@
 
 	const act = $derived.by(() => {
 		const row = sets[open];
-		if (logged !== null) return { kind: 'busy' as const, label: `Logged ${words.one} ${logged + 1}`, detail: '', primary: false };
-		if (!row.done) return { kind: 'done' as const, label: `Done ${words.one} ${open + 1}`, detail: textAt(open), primary: true };
+		if (logged !== null) return { kind: 'busy' as const, label: `Logged ${rowName(sets, logged, words.one)}`, detail: '', primary: false };
+		if (!row.done) return { kind: 'done' as const, label: `Done ${rowed}`, detail: textAt(open), primary: true };
 		if (stage === 'correct') return { kind: 'close' as const, label: 'Close', detail: '', primary: false };
 		if (toFinish) return { kind: 'finish' as const, label: 'Go to Finish', detail: '', primary: false };
-		return { kind: 'back' as const, label: left >= 0 ? `Back to ${words.one} ${left + 1}` : 'Go on', detail: '', primary: false };
+		return { kind: 'back' as const, label: left >= 0 ? `Back to ${rowName(sets, left, words.one)}` : 'Go on', detail: '', primary: false };
 	});
 	function press(e: MouseEvent) {
 		if (act.kind === 'busy') return;
@@ -107,11 +116,11 @@
 	}
 </script>
 
-<div class="lg-open" role="group" aria-label="{cap(words.one)} {open + 1} of {name}" aria-current="step">
+<div class="lg-open" role="group" aria-label="{cap(rowed)} of {name}" aria-current="step">
 	{#if head}
 		<p class="lg-open-head">
-			<span class="name">{cap(words.one)} {open + 1} of {sets.length}{sets[open].done ? ' · done' : ''}</span>
-			{#if lastText(open)}<span class="label"><bdi dir="ltr">Last {lastText(open)}</bdi></span>{/if}
+			<span class="name">{cap(rowed)}{partOf(sets, open) ? '' : ` of ${ownRows(sets).length}`}{sets[open].done ? ' · done' : ''}</span>
+			{#if last}<span class="label"><bdi dir="ltr">Last {last}</bdi></span>{/if}
 		</p>
 	{/if}
 	{#if said}<p class="label lg-last-note">Last time: {quoted(said)}</p>{/if}
@@ -120,10 +129,11 @@
 	{:else if fields.length}
 		<SetFields {name} {fields} {sets} {base} {words} {open} disabled={stage === 'read'} {targetOf} {carried} {onvalue} onenter={next} />
 	{/if}
-	{#if onnote && stage !== 'read'}
+	{#if (onnote || more) && stage !== 'read'}
 		<div class="lg-extra">
-			<NoteButton written={!!noteOf(sets[open].values)} on="{words.one} {open + 1} of {name}" aria-expanded={noting} onclick={write} />
-			{#if noting}<RowNote text={typeof note === 'string' ? note : ''} label="Note on {words.one} {open + 1} of {name}" onwrite={(t) => onnote(open, t)} bind:box />{/if}
+			{#if more}<PartButton label={more.label} chosen={more.on} mark={more.mark} on="{rowed} of {name}" onclick={() => onmore?.(open)} />{/if}
+			{#if onnote}<NoteButton written={!!noteOf(sets[open].values)} on="{rowed} of {name}" aria-expanded={noting} onclick={write} />{/if}
+			{#if onnote && noting}<RowNote text={typeof note === 'string' ? note : ''} label="Note on {rowed} of {name}" onwrite={(t) => onnote(open, t)} bind:box />{/if}
 		</div>
 	{/if}
 	{#if stage !== 'read'}

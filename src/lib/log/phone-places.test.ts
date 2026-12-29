@@ -8,7 +8,8 @@ import PlaceRow from './PlaceRow.svelte';
 import SetEntry from './SetEntry.svelte';
 import SetMarks from './SetMarks.svelte';
 import SetTable from './SetTable.svelte';
-import { cellsOf, type LogField, type RowState } from './run';
+import { cellsOf, partOf, rowMark, rowName, type LogField, type RowState } from './run';
+import { KIND } from '../set-kind';
 
 vi.mock('$app/state', () => ({ page: { data: {} } }));
 
@@ -18,11 +19,12 @@ const draw = <P extends Record<string, unknown>>(c: Component<P>, props: P) => r
 const field = (o: Partial<LogField>): LogField => ({ id: 'w', name: 'Weight', type: 'number', unit: 'kg', prefill: 'last', choices: null, step: 2.5, required: false, ...o });
 const fields = [field({}), field({ id: 'r', name: 'Reps', type: 'count', unit: null, step: 1 })];
 const set = (w: number, r: number, done = false): RowState => ({ done, values: { w, r } });
+const rowsOf = (sets: RowState[]) => sets.map((s, k) => ({ done: s.done, cells: cellsOf(fields, s.values), name: rowName(sets, k, 'set'), mark: rowMark(sets, k), part: !!partOf(sets, k) }));
 const many = (b: string, re: RegExp) => (b.match(re) ?? []).length;
 
 describe('a place in sets', () => {
 	const table = (o: Partial<ComponentProps<typeof SetTable>> = {}) =>
-		draw(SetTable, { id: 's1', name: 'Squat', last: 'Last 3 × 80 kg × 5', rows: [set(82.5, 5, true), set(82.5, 5)].map((s) => ({ done: s.done, cells: cellsOf(fields, s.values) })), onopen: noop, ontick: noop, children, ...o });
+		draw(SetTable, { id: 's1', name: 'Squat', last: 'Last 3 × 80 kg × 5', rows: rowsOf([set(82.5, 5, true), set(82.5, 5)]), onopen: noop, ontick: noop, children, ...o });
 	it('shows every set with its values in boxes and a circle', () => {
 		const b = table();
 		expect(many(b, /class="lg-cell num/g)).toBe(4);
@@ -31,6 +33,12 @@ describe('a place in sets', () => {
 		expect(many(b, /<button[^>]*log-act/g)).toBe(1);
 		expect(many(b, /<button[^>]*log-undo/g)).toBe(1);
 		expect(b).toMatch(/aria-label="Done: set 1 of Squat. Undo"/);
+	});
+	it('shows a drop under its set, with an arrow in place of a number', () => {
+		const b = table({ rows: rowsOf([set(80, 5, true), { ...set(65, 6), values: { ...set(65, 6).values, [KIND]: 'drop' } }, set(80, 5)]) });
+		expect(b).toContain('aria-label="Set 1, drop of Squat: Weight, 65 kg"');
+		expect(b).toContain('aria-label="Set 2 of Squat: Weight, 80 kg"');
+		expect(b).toMatch(/<li class="part"><span class="meta num" aria-hidden="true">↓<\/span>/);
 	});
 	it('only shows what was done on a day that is only looked at', () => {
 		const b = table({ live: false });
