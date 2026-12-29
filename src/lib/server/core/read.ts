@@ -33,6 +33,7 @@ import { dayOf, findHabit, visibleHabits } from './day';
 import { listEvents } from './events';
 import { activeOptions, optionName, scoresOn } from '#lib/options.ts';
 import { splitOf } from '#lib/parts.ts';
+import { NOTE, noteOf } from '#lib/row-note.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { lastValue } from '../last-value';
 
@@ -634,6 +635,9 @@ export function listValues(
 					: {})
 			});
 		}
+		const note = notes ? noteOf(values) : '';
+		if (note && fieldOk(NOTE, 'Note'))
+			rows.push({ ...base, taskId: t.id, task: at.name, set: isSet ? n : null, round: at.round, fieldId: NOTE, field: 'Note', type: 'text', unit: null, value: note, score: null });
 	}
 	const out = page(rows, input, { from, to }, 5000);
 	if (input.format === 'csv') {
@@ -928,8 +932,10 @@ export function searchNotes(actor: Actor, input: { query?: string | null; from?:
 		.all()
 		.filter((o) => habits.has(o.habitId));
 	for (const o of occRows) if (o.notes?.trim()) push({ ref: `log:${o.id}`, date: o.date, habit: habits.get(o.habitId)!, kind: 'log note', title: `${habits.get(o.habitId)} · Notes`, text: o.notes });
-	const texts = listValues(actor, { from, to, limit: 5000 }) as { rows: ValueRow[] };
-	for (const r of texts.rows) if (r.type === 'text' && typeof r.value === 'string') push({ ref: r.ref, date: r.date, habit: r.habit, kind: 'text field', title: `${r.habit} · ${r.field}`, text: r.value });
+	const texts = listValues(actor, { from, to, all: true }) as { rows: ValueRow[] };
+	for (const r of texts.rows)
+		if (r.type === 'text' && typeof r.value === 'string')
+			push({ ref: r.ref, date: r.date, habit: r.habit, ...(r.fieldId === NOTE ? { kind: 'set note', title: `${r.habit} · ${r.task}, set ${r.set}` } : { kind: 'text field', title: `${r.habit} · ${r.field}` }), text: r.value });
 	for (const { s } of db.select({ s: slip }).from(slip).innerJoin(habit, eq(slip.habitId, habit.id)).where(and(eq(habit.accountId, actor.accountId), gte(slip.date, from), lte(slip.date, to))).all())
 		if (s.notes?.trim() && habits.has(s.habitId)) push({ ref: `slip:${s.id}`, date: s.date, habit: habits.get(s.habitId)!, kind: 'slip note', title: `${habits.get(s.habitId)} · Slip`, text: s.notes });
 	hits.sort((a, b) => b.date.localeCompare(a.date));

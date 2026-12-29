@@ -49,6 +49,8 @@ export interface GuideRow {
 	last: string;
 	/** It is held for a time: how long, in seconds. */
 	hold: number | null;
+	/** What is written on it, as typed, and what was last time; none where it takes no note. */
+	note: { text: string; last: string } | null;
 }
 export interface GuidePlace {
 	/** The Task at its place: another one when it is swapped. */

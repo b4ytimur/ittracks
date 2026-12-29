@@ -1,7 +1,10 @@
 <script lang="ts">
 	// The one open row of a place (a set, a round): its values, each number between a large − and +, and the act that logs
 	// it. It stands in the place's card (Place) and in the place's sheet on a phone (PlaceSheet), and knows neither.
-	import type { Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
+	import { lastNote, NOTE, noteOf, quoted } from '#lib/row-note.ts';
+	import NoteButton from './NoteButton.svelte';
+	import RowNote from './RowNote.svelte';
 	import SetFields from './SetFields.svelte';
 	import { cap, rowText, type LogField, type RowState } from './run';
 
@@ -22,6 +25,7 @@
 		onopen,
 		ondone,
 		onvalue,
+		onnote,
 		onfinish,
 		text,
 		body
@@ -51,6 +55,8 @@
 		onopen: (row: number | null) => void;
 		ondone: (row: number, keyboard: boolean) => void;
 		onvalue: (row: number, id: string, v: unknown) => void;
+		/** A note written on a row; left out where rows take none. */
+		onnote?: (row: number, text: string) => void;
 		onfinish: () => void;
 		/** What a row says, when its values stand elsewhere (the stations of a round). */
 		text?: (row: number) => string;
@@ -61,6 +67,21 @@
 	const left = $derived(sets.findIndex((s) => !s.done));
 	const textAt = (k: number) => (text ? text(k) : rowText(fields, sets[k].values));
 	const lastText = (k: number) => (previous[k] ? rowText(fields, previous[k]) : '');
+
+	const said = $derived(onnote ? lastNote(previous, open, sets.length) : '');
+	const note = $derived(sets[open]?.values[NOTE]);
+	/** The note is there to write: a row that has one comes with it open. */
+	let noting = $state(false);
+	let box = $state<HTMLTextAreaElement | null>(null);
+	$effect.pre(() => {
+		const k = open;
+		noting = untrack(() => !!noteOf(sets[k]?.values));
+	});
+	async function write() {
+		noting = !noting;
+		await tick();
+		box?.focus();
+	}
 
 	const act = $derived.by(() => {
 		const row = sets[open];
@@ -93,10 +114,17 @@
 			{#if lastText(open)}<span class="label"><bdi dir="ltr">Last {lastText(open)}</bdi></span>{/if}
 		</p>
 	{/if}
+	{#if said}<p class="label lg-last-note">Last time: {quoted(said)}</p>{/if}
 	{#if body}
 		{@render body(open)}
 	{:else if fields.length}
 		<SetFields {name} {fields} {sets} {base} {words} {open} disabled={stage === 'read'} {targetOf} {carried} {onvalue} onenter={next} />
+	{/if}
+	{#if onnote && stage !== 'read'}
+		<div class="lg-extra">
+			<NoteButton written={!!noteOf(sets[open].values)} on="{words.one} {open + 1} of {name}" aria-expanded={noting} onclick={write} />
+			{#if noting}<RowNote text={typeof note === 'string' ? note : ''} label="Note on {words.one} {open + 1} of {name}" onwrite={(t) => onnote(open, t)} bind:box />{/if}
+		</div>
 	{/if}
 	{#if stage !== 'read'}
 		<button type="button" class="lg-act" class:primary={act.primary} aria-busy={act.kind === 'busy'} aria-disabled={act.kind === 'busy'} onclick={press}>

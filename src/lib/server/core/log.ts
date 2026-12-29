@@ -25,6 +25,7 @@ import { momentNow, momentWord } from '#lib/engine/moments.ts';
 import type { LeftOpen } from '#lib/engine/rollup.ts';
 import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { activeOptions, findOption, optionName } from '#lib/options.ts';
+import { noteOf, withNote } from '#lib/row-note.ts';
 import type { Level } from '#lib/engine/streak.ts';
 import { ActionError, canSeeHabit, requireScope, timeOf, type Actor } from './actor';
 import { emit, lastEventOn } from './events';
@@ -766,7 +767,15 @@ export function logTask(
 				const m = fieldOf(k, repeats);
 				return [m.id, checkValue(actor, m, v)];
 			}));
-		const sets = (input.sets ?? []).slice(0, 100).map((s) => toValues(s, true)).filter((s) => Object.keys(s).length);
+		// "note" beside a set's values is the note on that set, unless the Task has a field called that.
+		const isNote = (k: string) => norm(k) === 'note' && !t.metrics.some((m) => m.repeats && norm(m.name) === 'note');
+		const given = (input.sets ?? []).slice(0, 100).flatMap((raw) => {
+			const values = toValues(Object.fromEntries(Object.entries(raw).filter(([k]) => !isNote(k))), true);
+			const note = Object.entries(raw).find(([k]) => isNote(k))?.[1];
+			if (note !== undefined) requireScope(actor, 'notes');
+			if (note && (typeof note !== 'string' || !Object.keys(values).length)) throw new ActionError('invalid', 'A note on a set is text, sent with that set\'s values.');
+			return Object.keys(values).length ? [{ values, note: note as string | null | undefined }] : [];
+		});
 		const single = toValues(input.values ?? {}, false);
 		// Steps: the tick-only places right inside this one. A tick goes to the first one not ticked yet.
 		const steps = tasks.filter((x) => x.parent === t.path && !x.kids && !x.metrics.length);
@@ -780,13 +789,15 @@ export function logTask(
 		});
 		// A plain Yes or no Task (no fields, nothing inside) is ticked by logging it at all.
 		const yesNo = !t.metrics.length && !t.kids;
-		if (!sets.length && !Object.keys(single).length && !ticks.length && !yesNo)
+		if (!given.length && !Object.keys(single).length && !ticks.length && !yesNo)
 			throw new ActionError('invalid', `Send sets, values or ticks for ${t.label}.`);
 
 		const group = at.get(t.path) ?? [];
 		const oldSets = group.filter((e) => !(e.values as Values)._summary && !isTick(e.values as Values)).map((e) => e.values as Values);
 		const oldSingle = (group.find((e) => (e.values as Values)._summary)?.values ?? {}) as Values;
 		const replace = input.replace ?? true;
+		// Done again without a word on its note, a set keeps the one it had.
+		const sets = given.map(({ values, note }, i) => withNote(values, note ?? (note === undefined && replace ? noteOf(oldSets[i]) : '')));
 		const nextSets = replace ? sets : [...oldSets, ...sets];
 		const keptSingle = Object.fromEntries(Object.entries(oldSingle).filter(([k]) => k !== '_summary'));
 		const nextSingle = replace && Object.keys(single).length ? single : { ...keptSingle, ...single };

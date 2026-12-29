@@ -16,8 +16,11 @@
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import type { Way } from '#lib/ui/Ways.svelte';
-	import { before, countOf, countText, goOn, LEAD, nextOpen, numberOf, rowText, skipped, skippedPlace, stepText, stillAt, wordOf, type GuidePlace, type Step } from './guide';
+	import { before, countOf, countText, goOn, LEAD, nextOpen, numberOf, rowText, skipped, skippedPlace, stepText, stillAt, wordOf, type GuidePlace, type GuideRow, type Step } from './guide';
 	import { clockText } from './plan';
+	import { quoted } from '#lib/row-note.ts';
+	import NoteButton from './NoteButton.svelte';
+	import RowNote from './RowNote.svelte';
 	import SetMarks from './SetMarks.svelte';
 
 	let {
@@ -32,6 +35,7 @@
 		onstep,
 		ondone,
 		onundo,
+		onrownote,
 		onfinish,
 		onnote,
 		onclose
@@ -57,6 +61,8 @@
 		ondone: (s: Step, held?: number) => void;
 		/** Not done after all. */
 		onundo: (s: Step) => void;
+		/** A note written on a step. */
+		onrownote: (s: Step, text: string) => void;
 		onfinish: () => void;
 		onnote?: () => void;
 		onclose: () => void;
@@ -220,6 +226,8 @@
 		const n = p.rows.filter((r) => r.done).length;
 		return n === p.rows.length ? '✓' : `${n} of ${p.rows.length}`;
 	};
+	/** What is written on a row, or, not done yet, what was last time. */
+	const noteLine = (r: GuideRow) => (r.note?.text.trim() ? quoted(r.note.text.trim()) : !r.done && r.note?.last ? `Last time: ${quoted(r.note.last)}` : '');
 	const firstOpen = (p: GuidePlace): Step => ({ key: p.key, row: Math.max(0, p.rows.findIndex((r) => !r.done)) });
 
 	// ----- Its sheets: every step, the ⋯, what is filled in once, and one step's values -----
@@ -227,6 +235,21 @@
 	let more = $state<Sheet>();
 	let onceSheet = $state<Sheet>();
 	let fixSheet = $state<Sheet>();
+	let noteSheet = $state<Sheet>();
+	/** The step a note is written on: it stays that one when a rest ends meanwhile. */
+	let noting = $state.raw<Step | null>(null);
+	const notingAt = $derived(place(noting));
+	const noteNow = $derived(noting ? notingAt?.rows[noting.row]?.note : null);
+	let noteBox = $state<HTMLTextAreaElement | null>(null);
+	async function write(s: Step) {
+		noting = s;
+		noteSheet?.show();
+		await tick();
+		noteBox?.focus();
+	}
+	/** The step the buttons on this slide are about: the one in front, or in a rest the one just done. */
+	const about = $derived(front === 'set' ? here : front === 'rest' ? from : null);
+	const aboutRow = $derived(about ? place(about)?.rows[about.row] : undefined);
 	/** The step whose values are corrected. */
 	let fix = $state.raw<Step | null>(null);
 	const fixing = $derived(place(fix));
@@ -271,6 +294,13 @@
 
 {#snippet chevron(d: string)}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path {d} /></svg>{/snippet}
 
+<!-- What can be added to a step, under its numbers; in a rest it is about the one just done. -->
+{#snippet extras()}
+	{#if about && aboutRow?.note}
+		<div class="guide-extra"><NoteButton written={!!aboutRow.note.text.trim()} on={stepText(place(about)!, about.row)} aria-haspopup="dialog" onclick={() => write(about)} /></div>
+	{/if}
+{/snippet}
+
 <dialog class="guide" bind:this={screen} aria-label="{name}, one at a time" tabindex="-1" onclose={(e) => e.target === screen && onclose()}>
 	<p class="vh" role="status">{said}</p>
 	<header class="guide-top">
@@ -312,17 +342,20 @@
 							{@const p = place(x.s)}
 							{#if p && x.s && p.rows[x.s.row]}
 								<button type="button" aria-label="{x.kind}: {stepText(p, x.s.row)}{p.rows[x.s.row].text ? `, ${p.rows[x.s.row].text}` : ''}. Change" onclick={() => change(x.s!)}
-									><span class="guide-what"><span class="meta">{x.kind}</span><b>{stepText(p, x.s.row)}</b><bdi class="num" dir="ltr">{p.rows[x.s.row].text}</bdi></span><span class="guide-change">Change</span></button
+									><span class="guide-what"><span class="meta">{x.kind}</span><b>{stepText(p, x.s.row)}</b><bdi class="num" dir="ltr">{p.rows[x.s.row].text}</bdi>{#if noteLine(p.rows[x.s.row])}<span class="meta lg-row-note">{noteLine(p.rows[x.s.row])}</span>{/if}</span><span class="guide-change">Change</span></button
 								>
 							{/if}
 						{/each}
 					</div>
+					{@render extras()}
 				{:else if front === 'set'}
 					<div class="guide-name">
 						<h2>{on.name}</h2>
 						{#if line}<p class="num"><bdi dir="ltr">{line}</bdi></p>{/if}
+						{#if row.note?.last}<p class="guide-said">Last time: {quoted(row.note.last)}</p>{/if}
 					</div>
 					<div class="guide-entry">{@render entry(here, 'guide')}</div>
+					{@render extras()}
 					{#if on.once}
 						<div class="card guide-list">
 							<button type="button" aria-haspopup="dialog" onclick={() => onceSheet?.show()}><span class="guide-what">{on.once.name}</span><span class="guide-muted">{on.once.text || 'Not filled in'}</span>{@render chevron('M9 5l7 7-7 7')}</button>
@@ -397,11 +430,16 @@
 		{#if fix && fixing && fixRow}
 			{#if fixing.words && fixing.rows.length > 1 && fixing.rows.every((r) => r.done)}<SetMarks rows={fixing.rows} open={fix.row} words={fixing.words} onopen={(k) => (fix = { key: fix!.key, row: k })} />{/if}
 			{#key `${fix.key} ${fix.row}`}{@render entry(fix, 'guide-fix')}{/key}
+			{#if fixRow.note}<label class="field"><span class="label">Note on this {fixing.words?.one ?? 'one'}</span><RowNote text={fixRow.note.text} label="Note on {stepText(fixing, fix.row)}" onwrite={(t) => onrownote(fix!, t)} /></label>{/if}
 		{/if}
 		{#snippet foot()}
 			<button type="button" class="sheet-act primary" onclick={() => fixSheet?.close()}>OK</button>
 			{#if fixRow?.done}<button type="button" class="sheet-act" onclick={() => takeBack(fix!)}>Take it back</button>{/if}
 		{/snippet}
+	</Sheet>
+	<Sheet title="Note on this {notingAt?.words?.one ?? 'one'}" line={noting && notingAt ? stepText(notingAt, noting.row) : ''} bind:this={noteSheet}>
+		{#if noting && notingAt && noteNow}<RowNote text={noteNow.text} label="Note on {stepText(notingAt, noting.row)}" onwrite={(t) => onrownote(noting!, t)} bind:box={noteBox} />{/if}
+		{#snippet foot()}<button type="button" class="sheet-act primary" onclick={() => noteSheet?.close()}>OK</button>{/snippet}
 	</Sheet>
 </dialog>
 
@@ -610,6 +648,21 @@
 	}
 	.guide-entry > :global(.lg-stations > li + li > .card) {
 		border-block-start: 1px solid var(--line);
+	}
+
+	/* What can be added to a step, side by side under its numbers. */
+	.guide-extra {
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(0, 1fr);
+		gap: var(--space-inline);
+	}
+	.guide-extra > :global(button) {
+		min-block-size: calc(12 * var(--pitch));
+	}
+	.guide-name > .guide-said {
+		overflow-wrap: anywhere;
+		text-wrap: balance;
 	}
 
 	/* The clock of a rest or of a held set, and what is left of it as a bar that runs out. */

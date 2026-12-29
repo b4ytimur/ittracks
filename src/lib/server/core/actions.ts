@@ -255,7 +255,7 @@ export const ACTIONS: ActionDef[] = [
 		kind: 'read',
 		scope: 'notes',
 		title: 'Search notes and journal',
-		description: 'Find text in day notes, log notes, journal and other text fields, and slip notes. Each hit has a ref. Leave query empty to list everything written in the range (default: everything). Needs notes access.',
+		description: 'Find text in day notes, log notes, notes on a set, journal and other text fields, and slip notes. Each hit has a ref. Leave query empty to list everything written in the range (default: everything). Needs notes access.',
 		input: z.object({ query: z.string().max(200).optional(), ...range, ...paging }),
 		run: (a, i) => searchNotes(a, i)
 	}),
@@ -308,7 +308,7 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'log',
 		title: "Log a Task's sets",
 		description:
-			'Log one Task of a habit\'s day: sets (e.g. [{"Weight": 80, "Reps": 8}, {"Weight": 80, "Reps": 8}]), once-per-log values, and ticks for the steps inside it. Field keys are ids or names. A Task inside another Task is named by its path, e.g. "Circuit › Push-ups"; when the Circuit repeats in rounds, round picks one (default: the first round with nothing logged for it yet). Replaces what was logged at that place unless replace is false (then the sets are added). Finishes the habit when every step is logged (finish: auto).',
+			'Log one Task of a habit\'s day: sets (e.g. [{"Weight": 80, "Reps": 8}, {"Weight": 80, "Reps": 8}]), once-per-log values, and ticks for the steps inside it. Field keys are ids or names. "note" in a set is a note on that set ("left heel came up"; needs notes access): "" takes it away, and left out, a set done again keeps the one it had. A Task inside another Task is named by its path, e.g. "Circuit › Push-ups"; when the Circuit repeats in rounds, round picks one (default: the first round with nothing logged for it yet). Replaces what was logged at that place unless replace is false (then the sets are added). Finishes the habit when every step is logged (finish: auto).',
 		input: z.object({
 			habit: habitRef,
 			date,

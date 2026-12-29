@@ -278,7 +278,7 @@
 			<!-- Under its row a note needs no name, only its field's; one that stands alone says what it is. -->
 			<div class="hi-notewrap" class:note-of={alone}>
 				{#if alone}<p class="meta"><span class="muted">{alone}</span> <a class="quiet" href={it.href} aria-label="Change {alone}, {title(date)}">Change</a></p>
-				{:else if it.kind === 'field'}<p class="meta muted">{it.title.slice((it.habit ?? '').length).replace(/^ · /, '')}</p>{/if}
+				{:else if it.kind === 'field' || it.kind === 'row'}<p class="meta muted">{it.title.slice((it.habit ?? '').length).replace(/^ · /, '')}</p>{/if}
 				<div class:hi-clamp={long(it.text) && !openNotes[k]}><Markdown text={it.text} small /></div>
 				{#if long(it.text)}<button type="button" class="quiet hi-show" aria-expanded={!!openNotes[k]} aria-label="{openNotes[k] ? 'Show less' : 'Show the whole note'} of {alone || it.habit}, {title(date)}" onclick={() => (openNotes[k] = !openNotes[k])}>{openNotes[k] ? 'Show less' : 'Show the whole note'}</button>{/if}
 			</div>

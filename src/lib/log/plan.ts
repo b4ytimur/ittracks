@@ -1,6 +1,7 @@
 // Change the plan, on a log: the plan's numbers and order, changed where they stand.
 import type { HabitForm } from '#lib/forms.ts';
 import { readNumber } from '../number-text';
+import { withoutNote } from '../row-note';
 import type { RowState } from './run';
 
 export type Plan = HabitForm['variants'];
@@ -82,6 +83,6 @@ export function toCount(rows: RowState[], n: number): RowState[] {
 	const out = [...rows];
 	// A row done, or with a number typed into it, stays: a count never takes away what was put in.
 	while (out.length > n && !out[out.length - 1].done && !out[out.length - 1].own?.length) out.pop();
-	while (out.length < n) out.push({ done: false, values: { ...(out.at(-1)?.values ?? {}) } });
+	while (out.length < n) out.push({ done: false, values: withoutNote(out.at(-1)?.values ?? {}) });
 	return out;
 }

@@ -25,7 +25,8 @@
 		last?: string;
 		/** How far in it stands: a Task inside another. */
 		depth?: number;
-		rows: { done: boolean; cells: Cell[] }[];
+		/** `note`: what is written on it, in the words to show. */
+		rows: { done: boolean; cells: Cell[]; note?: string }[];
 		words?: { one: string; many: string };
 		/** Whether a row can be logged or taken back; a day that is only looked at shows what was done. */
 		live?: boolean;
@@ -53,6 +54,7 @@
 					done={r.done ? { said: 'Done', skipped: false } : undefined}
 					undo={live ? { label: 'Undo', onselect: () => ontick(k, false) } : undefined}
 				/>
+				{#if r.note}<button type="button" class="lg-table-note" aria-haspopup="dialog" onclick={() => onopen(k)}><span class="vh">{cap(said)}, note: </span><span>{r.note}</span></button>{/if}
 			</li>
 		{/each}
 	</ul>

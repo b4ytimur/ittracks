@@ -17,6 +17,7 @@ import { isPartial, progressText } from '#lib/engine/progress.ts';
 import { rollupText } from '#lib/engine/rollup.ts';
 import { excerpt } from '#lib/markdown.ts';
 import { joinRow } from '#lib/rowtext.ts';
+import { noteOf, quoted } from '#lib/row-note.ts';
 import { isHidden } from '#lib/views.ts';
 import { insteadIn } from '#lib/server/day-plan.ts';
 import { insteadLine } from '#lib/log/places.ts';
@@ -249,11 +250,12 @@ function summarize(entries: Done[], metrics: Metric[], instead: (e: Done) => str
 				return `${v}${m.unit ? ` ${m.unit}` : ''}`;
 			};
 		const row = joinRow(metrics.filter((m) => m.taskId === e.taskId).map((m) => ({ text: said(m) ?? '', times: m.times })));
-		if (!row) continue;
+		const words = [row, quoted(excerpt(noteOf(e.values), 60))].filter(Boolean).join(' ');
+		if (!words) continue;
 		const from = instead(e);
 		const k = `${e.taskId}|${from ?? ''}`;
 		const t = byTask.get(k) ?? byTask.set(k, { task: insteadLine(e.task, from), sets: [] }).get(k)!;
-		t.sets.push(row);
+		t.sets.push(words);
 	}
 	return [...byTask.values()].map((t) => `${t.task}: ${t.sets.join(', ')}`);
 }

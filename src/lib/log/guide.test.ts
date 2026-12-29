@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STARTER } from '../units';
 import { before, countText, goOn, heldField, nextOpen, numberOf, rowText, secondsOf, skipped, skippedPlace, startText, stepText, stillAt, valueOf, type GuidePlace } from './guide';
 
-const row = (done = false) => ({ done, text: '', last: '', hold: null });
+const row = (done = false) => ({ done, text: '', last: '', hold: null, note: null });
 /** A place of sets, "x" for one done. */
 const sets = (key: string, rows: string, o: Partial<GuidePlace> = {}): GuidePlace => ({ key, slot: key, name: key.toUpperCase(), words: { one: 'set', many: 'sets' }, rows: [...rows].map((c) => row(c === 'x')), rest: null, once: null, ...o });
 const tickBox = (key: string, done = false): GuidePlace => ({ ...sets(key, done ? 'x' : '-'), words: null });

@@ -53,7 +53,7 @@ export function untouched(m: StarterField, value: unknown, date: string): boolea
 
 // ---------- the Journal page ----------
 
-export type JournalItemKind = 'field' | 'log' | 'slip' | 'day';
+export type JournalItemKind = 'field' | 'row' | 'log' | 'slip' | 'day';
 
 /** One piece of writing on a day. */
 export interface JournalItem {
