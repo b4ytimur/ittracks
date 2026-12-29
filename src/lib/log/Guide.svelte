@@ -16,10 +16,11 @@
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import type { Way } from '#lib/ui/Ways.svelte';
-	import { before, countOf, countText, goOn, LEAD, nextOpen, numberOf, rowText, skipped, skippedPlace, stepText, stillAt, wordOf, type GuidePlace, type GuideRow, type Step } from './guide';
+	import { before, countOf, countText, goOn, LEAD, nextOpen, numberOf, pauseBetween, rowText, sameStep, setsOf, skipped, skippedPlace, stepText, stillAt, wordOf, type GuidePlace, type GuideRow, type Step } from './guide';
 	import { clockText } from './plan';
 	import { quoted } from '#lib/row-note.ts';
 	import NoteButton from './NoteButton.svelte';
+	import PartButton from './PartButton.svelte';
 	import RowNote from './RowNote.svelte';
 	import SetMarks from './SetMarks.svelte';
 
@@ -36,6 +37,8 @@
 		ondone,
 		onundo,
 		onrownote,
+		onmore,
+		onless,
 		onfinish,
 		onnote,
 		onclose
@@ -63,6 +66,10 @@
 		onundo: (s: Step) => void;
 		/** A note written on a step. */
 		onrownote: (s: Step, text: string) => void;
+		/** Something is to follow a step straight on (a drop): it is there now, at the step this gives. */
+		onmore: (s: Step) => Step | null;
+		/** What was to follow, not done, is taken away. */
+		onless: (s: Step) => void;
 		onfinish: () => void;
 		onnote?: () => void;
 		onclose: () => void;
@@ -101,9 +108,17 @@
 	const front = $derived(!here || !on || !row ? 'end' : restLeft > 0 ? 'rest' : counting !== null ? (now < counting ? 'lead' : 'hold') : 'set');
 	const slide = $derived(front === 'end' ? 'end' : `${front === 'lead' ? 'hold' : front} ${here!.key} ${here!.row}`);
 	const count = $derived(countOf(places));
-	const all = $derived(count.done === count.all);
-	/** What Done brings after it: the last one has nothing to rest for. */
-	const thenRest = $derived(on?.rest && count.done + (row?.done ? 0 : 1) < count.all ? on.rest : null);
+	const all = $derived(!count.left);
+	/** What Done brings after it, and the pause before that; the last one has nothing to rest for. */
+	const then = $derived.by(() => {
+		const next = here && nextOpen(places, here);
+		if (!here || !next || sameStep(next, here)) return null;
+		const straight = next.key === here.key && next.row === here.row + 1 ? place(next)?.rows[next.row]?.part : null;
+		return { pause: pauseBetween(places, here, next), straight };
+	});
+	const thenText = $derived(
+		then?.pause ? `Then ${then.pause.name.toLowerCase()} ${clockText(then.pause.seconds)}` : then?.straight ? `Then straight on${then.straight.to ? ` with ${then.straight.to}` : ''}, no rest` : ''
+	);
 
 	function go(s: Step | null, backwards = false) {
 		at = slotted(s);
@@ -135,17 +150,20 @@
 	function done(seconds?: number) {
 		if (!here || !on) return;
 		const was = here;
-		const pause = on.rest;
 		ondone(was, seconds);
 		if (!place(was)?.rows[was.row]?.done) {
 			bare = true;
 			return;
 		}
+		goOnFrom(was);
+	}
+	/** What comes after a step that is done, once the pause between them is over. */
+	function goOnFrom(was: Step) {
 		const next = nextOpen(places, was);
+		const pause = pauseBetween(places, was, next);
 		from = was;
 		if (pause && next) {
-			const to = place(next)!;
-			startRest(pause.seconds, `${to.words ? `${to.words.one} ${next.row + 1} of ` : ''}${to.name}`, href, pause.name);
+			startRest(pause.seconds, stepText(place(next)!, next.row), href, pause.name);
 			full = pause.seconds;
 			now = Date.now();
 			resting = true;
@@ -154,6 +172,19 @@
 			resting = false;
 		}
 		go(next);
+	}
+	/** A drop asked for: it follows once this one is done; asked for after that, it is there now, its rest over. */
+	function dropAfter(s: Step) {
+		const done = place(s)?.rows[s.row]?.done;
+		const added = onmore(s);
+		if (done && added) jump(added);
+	}
+	/** The drop in front is left out: it goes on as if the one before it had just been done. */
+	function without(s: Step) {
+		const was = before(places, s);
+		onless(s);
+		if (was) goOnFrom(was);
+		else jump(nextOpen(places, null));
 	}
 	const startHold = () => {
 		now = Date.now();
@@ -199,10 +230,10 @@
 	});
 
 	// ----- What it says -----
-	const line = $derived(on && row && here ? [rowText(on, here.row), row.last ? `last ${row.last}` : ''].filter(Boolean).join(' · ') : '');
+	const line = $derived(on && row && here ? [rowText(on, here.row), row.part && !row.part.rest ? 'straight on' : '', row.last ? `last ${row.last}` : ''].filter(Boolean).join(' · ') : '');
 	const holdText = $derived(hold < 60 ? `${hold} s` : face(hold));
 	const word = $derived(wordOf(places));
-	const endWord = $derived(all ? (word ? `All ${count.all} ${word} done` : 'All done') : `${count.all - count.done} left`);
+	const endWord = $derived(all ? (word ? `All ${count.all} ${word} done` : 'All done') : `${count.left} left`);
 	const said = $derived(
 		front === 'end' || !on || !row || !here
 			? endWord
@@ -221,10 +252,11 @@
 		return e && (e.at ?? 0) > untrack(() => since) ? e.text : '';
 	});
 	/** Each row of a place with what it holds, "–" for one not done. */
-	const resultOf = (p: GuidePlace) => p.rows.map((r) => (r.done ? r.text.replaceAll(' ', '\u00a0') || '✓' : '–')).join(', ');
+	const resultOf = (p: GuidePlace) =>
+		setsOf(p).map((s) => s.map(({ row: r }) => `${r.part ? `${r.part.mark}\u00a0` : ''}${r.done ? r.text.replaceAll(' ', '\u00a0') || '✓' : '–'}`).join(' ')).join(', ');
 	const leftOf = (p: GuidePlace) => {
-		const n = p.rows.filter((r) => r.done).length;
-		return n === p.rows.length ? '✓' : `${n} of ${p.rows.length}`;
+		const { all, done, left } = countOf([p]);
+		return left ? `${done} of ${all}` : '✓';
 	};
 	/** What is written on a row, or, not done yet, what was last time. */
 	const noteLine = (r: GuideRow) => (r.note?.text.trim() ? quoted(r.note.text.trim()) : !r.done && r.note?.last ? `Last time: ${quoted(r.note.last)}` : '');
@@ -296,8 +328,12 @@
 
 <!-- What can be added to a step, under its numbers; in a rest it is about the one just done. -->
 {#snippet extras()}
-	{#if about && aboutRow?.note}
-		<div class="guide-extra"><NoteButton written={!!aboutRow.note.text.trim()} on={stepText(place(about)!, about.row)} aria-haspopup="dialog" onclick={() => write(about)} /></div>
+	{#if about && aboutRow && (aboutRow.more || aboutRow.note)}
+		{@const said = stepText(place(about)!, about.row)}
+		<div class="guide-extra">
+			{#if aboutRow.more}<PartButton label={aboutRow.more.label} chosen={aboutRow.more.on} mark={aboutRow.more.mark} on={said} onclick={press(() => dropAfter(about))} />{/if}
+			{#if aboutRow.note}<NoteButton written={!!aboutRow.note.text.trim()} on={said} aria-haspopup="dialog" onclick={() => write(about)} />{/if}
+		</div>
 	{/if}
 {/snippet}
 
@@ -313,7 +349,8 @@
 	</header>
 	<div class="guide-marks" aria-hidden="true">
 		{#each places as p (p.key)}
-			<span style:flex-grow={p.rows.length}>{#each p.rows as r, k (k)}<i class:done={r.done} class:now={front !== 'end' && here?.key === p.key && here.row === k}></i>{/each}</span>
+			{@const sets = setsOf(p)}
+			<span style:flex-grow={sets.length}>{#each sets as s, n (n)}<i>{#each s as x (x.k)}<b class:done={x.row.done} class:now={front !== 'end' && here?.key === p.key && here.row === x.k}></b>{/each}</i>{/each}</span>
 		{/each}
 	</div>
 
@@ -399,11 +436,12 @@
 						<button type="button" class="guide-act primary" onclick={press(startHold)}><b>Start {holdText}</b><span>Counts down, then logs itself</span></button>
 						<button type="button" onclick={press(() => done())}>Done, without the clock</button>
 					{:else}
-						<button type="button" class="guide-act primary" onclick={press(() => done())}><b>Done</b>{#if thenRest}<span>Then {thenRest.name.toLowerCase()} {clockText(thenRest.seconds)}</span>{/if}</button>
+						<button type="button" class="guide-act primary" onclick={press(() => done())}><b>Done</b>{#if thenText}<span>{thenText}</span>{/if}</button>
 					{/if}
 					<div class="guide-pair">
 						<button type="button" class:guide-gone={!before(places, here)} onclick={press(() => jump(before(places, here!), true))}>{@render chevron('M15 5l-7 7 7 7')}Back</button>
 						{#if row.done && again}<button type="button" onclick={press(() => onundo(here!))}>Take it back</button>
+						{:else if row.part}<button type="button" onclick={press(() => without(here!))}>Skip this {row.part.one}{@render chevron('M9 5l7 7-7 7')}</button>
 						{:else}<button type="button" onclick={press(() => jump(skipped(places, here!)))}>Skip this {on.words?.one ?? 'one'}{@render chevron('M9 5l7 7-7 7')}</button>{/if}
 					</div>
 				{/if}
@@ -428,8 +466,9 @@
 	</Sheet>
 	<Sheet title={fixing?.name ?? ''} line={fix && fixing ? [rowText(fixing, fix.row), fixRow?.done ? 'done' : ''].filter(Boolean).join(' · ') : ''} bind:this={fixSheet}>
 		{#if fix && fixing && fixRow}
-			{#if fixing.words && fixing.rows.length > 1 && fixing.rows.every((r) => r.done)}<SetMarks rows={fixing.rows} open={fix.row} words={fixing.words} onopen={(k) => (fix = { key: fix!.key, row: k })} />{/if}
+			{#if fixing.words && fixing.rows.length > 1 && fixing.rows.every((r) => r.done)}<SetMarks rows={fixing.rows.map((r, k) => ({ done: r.done, mark: r.part?.mark, name: rowText(fixing, k) }))} open={fix.row} words={fixing.words} onopen={(k) => (fix = { key: fix!.key, row: k })} />{/if}
 			{#key `${fix.key} ${fix.row}`}{@render entry(fix, 'guide-fix')}{/key}
+			{#if fixRow.done && fixRow.more}<div class="guide-extra"><PartButton label={fixRow.more.label} chosen={fixRow.more.on} mark={fixRow.more.mark} on={stepText(fixing, fix.row)} onclick={() => (fixSheet?.close(), dropAfter(fix!))} /></div>{/if}
 			{#if fixRow.note}<label class="field"><span class="label">Note on this {fixing.words?.one ?? 'one'}</span><RowNote text={fixRow.note.text} label="Note on {stepText(fixing, fix.row)}" onwrite={(t) => onrownote(fix!, t)} /></label>{/if}
 		{/if}
 		{#snippet foot()}
@@ -525,16 +564,22 @@
 		min-inline-size: 0;
 	}
 	.guide-marks i {
+		display: flex;
 		flex: 1 1 0;
 		min-inline-size: 0;
 		block-size: calc(1.5 * var(--pitch));
 		border-radius: var(--radius-indicator);
 		background: var(--line-inset);
+		overflow: hidden;
 	}
-	.guide-marks i.done {
+	/* A set with a drop is one bar, a part of it each. */
+	.guide-marks b {
+		flex: 1;
+	}
+	.guide-marks b.done {
 		background: var(--good);
 	}
-	.guide-marks i.now {
+	.guide-marks b.now {
 		background: var(--ink);
 	}
 

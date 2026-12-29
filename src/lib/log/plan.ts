@@ -1,8 +1,7 @@
 // Change the plan, on a log: the plan's numbers and order, changed where they stand.
 import type { HabitForm } from '#lib/forms.ts';
 import { readNumber } from '../number-text';
-import { withoutNote } from '../row-note';
-import type { RowState } from './run';
+import { oneMore, rowsBySet, type RowState } from './run';
 
 export type Plan = HabitForm['variants'];
 type Slot = Plan[number]['slots'][number];
@@ -80,9 +79,10 @@ export function planNumberIn(text: string, kind: PlanKind): number | null {
 
 /** A log's rows brought to a new count: only rows that aren't done come or go, from the end. */
 export function toCount(rows: RowState[], n: number): RowState[] {
-	const out = [...rows];
-	// A row done, or with a number typed into it, stays: a count never takes away what was put in.
-	while (out.length > n && !out[out.length - 1].done && !out[out.length - 1].own?.length) out.pop();
-	while (out.length < n) out.push({ done: false, values: withoutNote(out.at(-1)?.values ?? {}) });
+	const sets = rowsBySet(rows);
+	// A set with a row done, or a number typed into one, stays: a count never takes away what was put in.
+	while (sets.length > n && sets.at(-1)!.every((r) => !r.done && !r.own?.length)) sets.pop();
+	const out = sets.flat();
+	for (let k = sets.length; k < n; k++) out.push(oneMore(out));
 	return out;
 }

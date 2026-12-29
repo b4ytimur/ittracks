@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fitsNote, lastNote, NOTE, NOTE_MOST, noteOf, withNote, withoutNote } from './row-note';
+import { fitsNote, lastNotes, NOTE, NOTE_MOST, noteOf, withNote, withoutNote } from './row-note';
+import { KIND } from './set-kind';
 
 const row = (note?: string) => ({ kg: 60, reps: 8, ...(note === undefined ? {} : { [NOTE]: note }) });
 
@@ -21,9 +22,18 @@ describe('a note on a row', () => {
 	});
 	it('comes back at the same row, and those of the rows there are no more at the last one', () => {
 		const last = [row('slow down'), row(), row('go heavier next time')];
-		expect([0, 1, 2].map((k) => lastNote(last, k, 3))).toEqual(['slow down', '', 'go heavier next time']);
-		expect([0, 1].map((k) => lastNote(last, k, 2))).toEqual(['slow down', 'go heavier next time']);
-		expect(lastNote(last, 0, 1)).toBe('slow down · go heavier next time');
-		expect(lastNote(last, 3, 4)).toBe('');
+		const now = (n: number) => Array.from({ length: n }, () => row());
+		expect(lastNotes(last, now(3))).toEqual(['slow down', '', 'go heavier next time']);
+		expect(lastNotes(last, now(2))).toEqual(['slow down', 'go heavier next time']);
+		expect(lastNotes(last, now(1))).toEqual(['slow down · go heavier next time']);
+		expect(lastNotes(last, now(4))[3]).toBe('');
+	});
+	it('comes back at the same set, a drop between them or not', () => {
+		const drop = (note?: string) => ({ ...row(note), [KIND]: 'drop' });
+		const last = [row(), drop('grip gave out'), row('knee fine')];
+		// The drop isn't done yet: its note stands at its set.
+		expect(lastNotes(last, [row(), row()])).toEqual(['grip gave out', 'knee fine']);
+		expect(lastNotes(last, [row(), drop(), row()])).toEqual(['', 'grip gave out', 'knee fine']);
+		expect(lastNotes([row('slow'), row('knee fine')], [row(), drop(), row()])).toEqual(['slow', '', 'knee fine']);
 	});
 });

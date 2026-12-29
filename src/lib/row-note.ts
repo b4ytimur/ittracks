@@ -3,6 +3,8 @@
 // row went: what copies a row (the next set, Same as last time) leaves it out, and what reads rows for someone who may
 // not read notes does too. No Svelte and no database here.
 
+import { partners } from './set-kind';
+
 type Values = Record<string, unknown>;
 
 export const NOTE = '_note';
@@ -27,9 +29,18 @@ export function withNote(values: Values, text: string): Values {
 /** Whether a row's values are ones a server takes: its note, where it has one, is text of a size a note has. */
 export const fitsNote = (values: Values): boolean => !(NOTE in values) || (typeof values[NOTE] === 'string' && values[NOTE].length <= NOTE_MOST);
 
-/** Last time's note for a row, of `count` rows now: the last one says those of the rows there are no more, too. */
-export const lastNote = (previous: Values[], row: number, count: number): string =>
-	(row === count - 1 ? previous.slice(row) : previous.slice(row, row + 1)).map(noteOf).filter(Boolean).join(' · ');
+/**
+ * Last time's note for each row: that of the row in the same seat, and of those after it that have none here now (a
+ * drop not done yet, a set fewer).
+ */
+export function lastNotes(previous: Values[], rows: Values[]): string[] {
+	const at = partners(rows, previous);
+	return at.map((k) => {
+		if (k < 0) return '';
+		const next = previous.findIndex((_, j) => j > k && at.includes(j));
+		return previous.slice(k, next < 0 ? undefined : next).map(noteOf).filter(Boolean).join(' · ');
+	});
+}
 
 /** As it is shown among other words. */
 export const quoted = (note: string) => (note ? `“${note}”` : '');

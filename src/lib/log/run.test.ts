@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cellsOf, cursor, difference, follow, rowText, rowsName, rowsText, skippedName, type Field, type RowState } from './run';
+import { cellsOf, cursor, difference, follow, lastText, lighter, oneMore, partsStarted, rowMark, rowName, rowText, rowsName, rowsText, setAround, skippedName, type Field, type LogField, type RowState } from './run';
+import { KIND } from '../set-kind';
+import { NOTE } from '../row-note';
 
 const weight: Field = { id: 'w', name: 'Weight', type: 'number', unit: 'kg', prefill: 'last', choices: null };
 const reps: Field = { id: 'r', name: 'Reps', type: 'count', unit: null, prefill: 'target', times: true, choices: null };
@@ -94,5 +96,67 @@ describe('a row in boxes', () => {
 	});
 	it('shows the name of a field that is still empty', () => {
 		expect(cellsOf([weight], { w: null })).toEqual([{ id: 'w', text: 'Weight', said: 'Weight, empty', blank: true }]);
+	});
+});
+
+describe('a drop, straight on from its set', () => {
+	const step = (f: Field, n: number): LogField => ({ ...f, step: n, required: false });
+	const logged = [step(weight, 2.5), step(reps, 1), step(grip, 1)];
+	const part = (kind: string, o: Partial<RowState> = {}, w?: number, r?: number): RowState => ({ done: false, values: { [KIND]: kind, ...(w === undefined ? {} : { w, r }) }, ...o });
+	const drop = (w: number, r = 8, o: Partial<RowState> = {}) => part('drop', o, w, r);
+	const start = (rows: RowState[], last: RowState[] = []) => partsStarted(rows, last.map((x) => x.values), logged, 'w');
+
+	it('gets lighter by a share, in steps of its own; more help under zero, nothing from nothing', () => {
+		expect([lighter(60, 0.8, 2.5), lighter(12, 0.8, 1), lighter(12, 0.8, 2)]).toEqual([47.5, 10, 10]);
+		expect([lighter(2, 0.8, 2.5), lighter(5, 0.8, 5), lighter(0, 0.8, 2.5)]).toEqual([0, 0, 0]);
+		expect([lighter(-20, 0.8, 5), lighter(-5, 0.8, 5)]).toEqual([-25, -10]);
+		expect(lighter(61, 1, 1)).toBe(61);
+	});
+	it('starts a fifth lighter than the row before it, with its reps', () => {
+		const rows = start([row(60, 10), part('drop'), part('drop'), row(60, 10)]);
+		expect(rows.map((x) => x.values.w)).toEqual([60, 47.5, 37.5, 60]);
+		expect(rows[1].values).toEqual({ [KIND]: 'drop', w: 47.5, r: 10 });
+	});
+	it('starts at what it was last time, at this set or else at another, as long as that is lighter', () => {
+		const last = [row(60, 10), drop(40, 12), row(60, 9)];
+		expect(start([row(60, 10), part('drop')], last)[1].values).toMatchObject({ w: 40, r: 12 });
+		expect(start([row(60, 10), row(60, 9), part('drop')], last)[2].values).toMatchObject({ w: 40, r: 12 });
+		// What was dropped to today comes before what it was at another set last time.
+		expect(start([row(60, 10), drop(45, 9, { done: true }), row(60, 9), part('drop')], last)[3].values).toMatchObject({ w: 45, r: 9 });
+		expect(start([row(40, 10), part('drop')], last)[1].values).toMatchObject({ w: 32.5, r: 10 });
+	});
+	it('starts anew when its set changes, and keeps what was typed into it', () => {
+		const rows = start([row(60, 10), part('drop')]);
+		rows[0].values.w = 80;
+		expect(start(rows)[1].values.w).toBe(65);
+		rows[1] = { ...rows[1], values: { ...rows[1].values, w: 50, [NOTE]: 'easy' }, own: ['w'] };
+		expect(start(rows)[1].values).toMatchObject({ w: 50, [NOTE]: 'easy' });
+		expect(start([row(60, 10), drop(20, 5, { done: true })])[1].values).toMatchObject({ w: 20, r: 5 });
+	});
+	it('after a short pause keeps the weight and does fewer', () => {
+		expect(start([row(60, 10), part('pause')])[1].values).toMatchObject({ w: 60, r: 4 });
+		expect(start([row(60, 10), part('pause')], [row(50, 9), part('pause', {}, 50, 5)])[1].values).toMatchObject({ w: 60, r: 5 });
+	});
+	it('neither moves the sets after it nor is moved with them', () => {
+		const base = [row(60), row(60)];
+		const dropped = [row(60, 8, { done: true }), drop(40, 8, { done: true, own: ['w'] }), row(60)];
+		expect(follow(dropped, base, 1, fields)).toEqual(dropped);
+		const heavier = [row(65, 8, { done: true, own: ['w'] }), drop(40), row(60)];
+		expect(follow(heavier, base, 0, fields).map((s) => s.values.w)).toEqual([65, 40, 65]);
+	});
+	it('stands under its set, and leaves with it', () => {
+		const rows = [row(60, 8, { done: true }), row(60, 8, { done: true }), drop(47.5, 6, { done: true }), row(60)];
+		expect(rows.map((_, k) => rowMark(rows, k))).toEqual(['1', '2', '↓', '3']);
+		expect(rowName(rows, 2, 'set')).toBe('set 2, drop');
+		expect([setAround(rows, 1), setAround(rows, 2), setAround(rows, 3)]).toEqual([[1, 2], [1, 2], [3, 3]]);
+		expect(rowsText([weight, reps], rows.slice(0, 3))).toBe('60 kg × 8, 60 kg × 8 ↓ 47.5 kg × 6');
+		expect(rowsName(rows.slice(0, 3), 'set', 'sets')).toBe('Sets 1–2');
+		expect(oneMore([row(60, 8), drop(47.5, 6)])).toEqual(row(60, 8));
+	});
+	it('is said with its set as what that was last time', () => {
+		const last = [row(60, 8), drop(47.5, 6), row(55, 8)].map((x) => x.values);
+		expect(lastText([weight, reps], [row(60), row(60)], 0, last)).toBe('60 kg × 8 ↓ 47.5 kg × 6');
+		expect(lastText([weight, reps], [row(60), row(60)], 1, last)).toBe('55 kg × 8');
+		expect(lastText([weight, reps], [row(60), drop(50)], 1, last)).toBe('47.5 kg × 6');
 	});
 });

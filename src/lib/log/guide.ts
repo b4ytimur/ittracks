@@ -51,6 +51,30 @@ export interface GuideRow {
 	hold: number | null;
 	/** What is written on it, as typed, and what was last time; none where it takes no note. */
 	note: { text: string; last: string } | null;
+	/** It hangs on the row before it, as part of the same set (a drop): how. None for a set of its own. */
+	part?: Part | null;
+	/** What can hang on it: going on straight from it. None where nothing can. */
+	more?: Offer | null;
+}
+export interface Part {
+	/** Before it among other words: "↓". */
+	mark: string;
+	/** What it is after its set's number: "drop", "drop 2". */
+	name: string;
+	/** What one is, to skip it: "drop". */
+	one: string;
+	/** The seconds before it, in place of the place's rest; 0 goes straight on. */
+	rest: number;
+	/** What it is lightened to, where it is: "10 kg". */
+	to: string;
+}
+export interface Offer {
+	/** What the button says: "Drop set", or "Drop to 10 kg" once it is there, or was last time. */
+	label: string;
+	/** It follows already, still to do: a press takes it away again. */
+	on: boolean;
+	/** What stands before it: an arrow for a drop, a plus for a few more. */
+	mark: string;
 }
 export interface GuidePlace {
 	/** The Task at its place: another one when it is swapped. */
@@ -108,12 +132,34 @@ export function stillAt(places: GuidePlace[], s: Step & { slot: string }): Step 
 	return p?.rows.length ? { key: p.key, row: Math.min(s.row, p.rows.length - 1) } : null;
 }
 
-export function countOf(places: GuidePlace[]) {
-	const steps = stepsOf(places);
-	return { all: steps.length, done: steps.filter((s) => s.done).length };
+/** A place's rows by set, each with what hangs on it, and their numbers in the place. */
+export function setsOf(p: GuidePlace): { row: GuideRow; k: number }[][] {
+	const out: { row: GuideRow; k: number }[][] = [];
+	p.rows.forEach((row, k) => (row.part && out.length ? out.at(-1)!.push({ row, k }) : out.push([{ row, k }])));
+	return out;
 }
-/** Which one of all it is, from 1. */
-export const numberOf = (places: GuidePlace[], s: Step) => at(stepsOf(places), s) + 1;
+/** Which of its place's sets a row belongs to, from 1. */
+const setNumber = (p: GuidePlace, row: number) => setsOf(p).findIndex((s) => s.some((x) => x.k === row)) + 1;
+/** How many sets there are and are done, and how many steps are left: a drop still to do is one, though its set is done. */
+export function countOf(places: GuidePlace[]) {
+	const sets = places.flatMap(setsOf);
+	return { all: sets.length, done: sets.filter((s) => s[0].row.done).length, left: stepsOf(places).filter((s) => !s.done).length };
+}
+/** Which one of all sets it is, from 1. */
+export function numberOf(places: GuidePlace[], s: Step): number {
+	const i = places.findIndex((p) => p.key === s.key);
+	return i < 0 ? 0 : places.slice(0, i).reduce((n, p) => n + setsOf(p).length, 0) + setNumber(places[i], s.row);
+}
+/**
+ * The pause between a step that is done and the one that comes then: a drop's own when that hangs on this one, else
+ * the rest of its place. None goes straight on.
+ */
+export function pauseBetween(places: GuidePlace[], from: Step, to: Step | null): { seconds: number; name: string } | null {
+	const p = places.find((x) => x.key === from.key);
+	if (!p || !to) return null;
+	const part = to.key === from.key && to.row === from.row + 1 ? p.rows[to.row]?.part : null;
+	return part ? (part.rest ? { seconds: part.rest, name: 'Short pause' } : null) : p.rest;
+}
 /** What the steps are called together: the Tasks' own word when every one is a row and they share it. */
 export function wordOf(places: GuidePlace[], many = true): string {
 	const words = new Set(places.map((p) => (p.words ? (many ? p.words.many : p.words.one) : '')));
@@ -133,7 +179,13 @@ export function startText(places: GuidePlace[]): { label: string; line: string }
 	if (!done) return { label: 'Start', line: `${all} ${wordOf(places) || 'things'}, one at a time` };
 	return { label: 'Go on', line: `With ${wordOf(places, false) || 'number'} ${numberOf(places, next)} of ${all}` };
 }
-/** "Set 1 of 2", or nothing for a place that is one thing. */
-export const rowText = (p: GuidePlace, row: number) => (p.words ? `${cap(p.words.one)} ${row + 1}${p.rows.length > 1 ? ` of ${p.rows.length}` : ''}` : '');
-/** "Push-up, set 2". */
-export const stepText = (p: GuidePlace, row: number) => `${p.name}${p.words && p.rows.length > 1 ? `, ${p.words.one} ${row + 1}` : ''}`;
+const partName = (p: GuidePlace, row: number) => (p.rows[row]?.part ? `, ${p.rows[row].part!.name}` : '');
+/** "Set 1 of 2", "Set 2, drop", or nothing for a place that is one thing. */
+export function rowText(p: GuidePlace, row: number): string {
+	if (!p.words) return '';
+	const all = setsOf(p).length;
+	const part = partName(p, row);
+	return `${cap(p.words.one)} ${setNumber(p, row)}${part || (all > 1 ? ` of ${all}` : '')}`;
+}
+/** "Push-up, set 2", "Push-up, set 2, drop". */
+export const stepText = (p: GuidePlace, row: number) => `${p.name}${p.words && (setsOf(p).length > 1 || p.rows[row]?.part) ? `, ${p.words.one} ${setNumber(p, row)}${partName(p, row)}` : ''}`;
