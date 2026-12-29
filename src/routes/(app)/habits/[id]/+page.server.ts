@@ -27,6 +27,7 @@ import { fewLines } from '#lib/engine/progression.ts';
 import { withSnapshot } from '#lib/server/snapshot.ts';
 import { appActor } from '#lib/server/core/actor.ts';
 import { ownedHabit } from '#lib/server/owned.ts';
+import { slipHabit } from '#lib/server/slip-habit.ts';
 import { chainOf } from '#lib/server/chain.ts';
 import { sinceStart } from '#lib/detail/chain-days.ts';
 import { deviceTarget } from '#lib/server/notify.ts';
@@ -264,6 +265,8 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies }) 
 		raise: isNew ? null : raiseOf(accountId, params.id),
 		/** How it goes: its last weeks and the figures over them, at the top of its page on a phone. */
 		goes: isNew ? null : goesOf(accountId, params.id, userToday(accountId, cookies.get('tz'))),
+		/** A habit to break: what its slip form asks and offers, for the ⋯ of its page on a phone. */
+		slipping: isNew ? null : slipHabit(ownedHabit(accountId, params.id), userToday(accountId, cookies.get('tz'))),
 		/** Deleted: when it goes for good. Until then it can be put back. */
 		deleteAfter: isNew ? null : (ownedHabit(accountId, params.id)?.deleteAfter?.getTime() ?? null),
 		pauses: isNew

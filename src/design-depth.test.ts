@@ -611,6 +611,7 @@ const PAGE_ALLOWED: Record<string, string> = {
 	'.md pre { background: var(--surface-page) }': 'a code block in Markdown, a well like code',
 	'.card-settings { background: var(--surface-page) }': "a Stats card's dialog (a new card, all settings), in the top layer over its scrim (CardGrid)",
 	'.sheet:has(.sheet-part, .card.ways) { background: var(--surface-page) }': "a phone's sheet whose questions are cards is their ground, in the top layer over its scrim (SheetPart, WayGroups)",
+	'.sheet-foot { background: var(--surface-page) }': "the button on a long sheet's lower edge stands on the sheet's own ground, so the form going by under it never shows through (SlipForm)",
 	'.private-lock { background-color: var(--surface-page) }': "the passcode's lock screen, the ground over the whole page in the top layer (PrivateLock)",
 	'.focus-screen { background-color: var(--surface-page) }': "the focus timer's full screen, the ground over the whole page under the band (FocusScreen)",
 	'.guide { background-color: var(--surface-page) }': 'a log that leads through itself, the ground over the whole window (Guide)',

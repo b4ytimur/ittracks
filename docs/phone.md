@@ -16,6 +16,8 @@ Everything that is due, each habit a row: its name, one line (what the day asks 
 
 A tap anywhere else on the row opens its **sheet**: when and where, its streak, the same log as one large button, and every other way to log it (a level, **Add an amount…**, **Focus on this**, **Skip today**). Its last line opens the habit's page. On a past day a habit that counts steps has its number there between **−** and **+**, to [fill in in one go](logging.md#log-a-past-day). A suggestion to raise the targets waits in the sheet too; the row says **Raise?**.
 
+A habit to break has **Resisted** as its button. A tap on its name has the rest: **Log a slip…** (**Log one…** for a limit), **Resisted earlier…** and, once there are any, the day's slips to change or remove, [each in a sheet](logging.md#slips-and-cravings).
+
 What isn't for now is folded into one line each under the list, with its count: **To-dos**, **Breaking and limiting**, **Tracking**, **Prepare for tomorrow**, **Not due today**, **Paused**, **Started later** and **Done**. Press a line to open it; it stays as you leave it. A habit you finish keeps its place for a moment, then goes under **Done**.
 
 - **⋯** opens with the [view's sentence](views-and-edit-mode.md#filters-and-saved-views), with every word a wider screen has: the view, what it shows, how it is arranged, how rows look, the number on a row and where done habits go. Under it are **Another day**, which shows the days block, **[Look ahead](logging.md#look-ahead)**, the days to come, the focus timer, and **Arrange**, which brings the ⠿ grips to put habits in your order.
@@ -47,7 +49,7 @@ It opens with how the habit goes: its streak and the share of days kept in large
 - **A tap on a line of a part** opens its sheet, with everything that can be changed there. A change saves by itself, with **Undo**; **Done** closes the sheet. A change that would [rewrite past days](habits.md#a-habits-page) waits for **Save** in the sheet. Closed before that, it is kept, and its line says **not saved**.
 - **+ Task** in **What you do** adds one; a tap on a Task sets its targets. With more than one [Variant](habits.md#what-you-do-variants-slots-and-targets) each is a name with its Tasks under it, and its own **⋯** renames, duplicates or removes it.
 - **Add a line** lists what the habit doesn't have yet, each with what it does: a time and place, a reminder, Levels, a treat, another Variant. **On every new habit** is under it.
-- **⋯** holds **Arrange** (the parts and the Tasks get their ⠿), **Rename**, **Pause**, **App icon and quick link**, and what the page offers on a wider screen.
+- **⋯** opens with **Log a slip…** on a habit to break (**Log one…** for a limit). It holds **Arrange** (the parts and the Tasks get their ⠿), **Rename**, **Pause**, **App icon and quick link**, and what the page offers on a wider screen.
 
 ## New habit
 
