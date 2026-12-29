@@ -344,6 +344,7 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 		manyVariants: db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, o.habit.id), eq(variant.archived, false))).all().length > 1,
 		variantId: v?.id ?? null,
 		logLayouts: getSettings(accountId).logLayouts ?? {},
+		logGuides: getSettings(accountId).logGuides ?? {},
 		/** The plan this log follows, to change where it stands: an open log of today only. */
 		plan: !past && o.occ.status === 'due' && v && !v.archived ? (currentForm(accountId, o.habit.id)?.variants ?? null) : null,
 		items,

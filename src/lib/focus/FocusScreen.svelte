@@ -35,6 +35,7 @@
 		type Seen
 	} from './focus.svelte';
 	import FocusDay from './FocusDay.svelte';
+	import { keepAwake } from '#lib/awake.ts';
 	import { saveSetting } from '#lib/settings/save.ts';
 	import Said from '#lib/private/Said.svelte';
 	import { scrambleOf } from '#lib/private/scramble.ts';
@@ -239,27 +240,7 @@
 	});
 	// ----- While a round runs on a phone or a tablet with this open, the screen stays awake -----
 	$effect(() => {
-		if (!focus.open || status !== 'running' || phase !== 'focus' || away || myKind() === 'computer' || !('wakeLock' in navigator)) return;
-		let lock: WakeLockSentinel | null = null;
-		let done = false;
-		const ask = async () => {
-			if (done || document.visibilityState !== 'visible' || (lock && !lock.released)) return;
-			try {
-				lock = await navigator.wakeLock.request('screen');
-				if (done) void lock.release();
-			} catch {
-				/* refused (low battery, a setting): the screen sleeps as usual */
-			}
-		};
-		void ask();
-		// The browser lets it go while the page is hidden: asked again when it shows.
-		const again = () => void ask();
-		document.addEventListener('visibilitychange', again);
-		return () => {
-			done = true;
-			document.removeEventListener('visibilitychange', again);
-			void lock?.release().catch(() => {});
-		};
+		if (focus.open && status === 'running' && phase === 'focus' && !away && myKind() !== 'computer') return keepAwake();
 	});
 
 	// ----- Keys: Space pauses and resumes, 1 to 9 pick a part, B skips to a break, Esc closes -----

@@ -32,7 +32,8 @@ What isn't for now is folded into one line each under the list, with its count: 
 - A step, or a Task with a few fields and no sets, is a row with one circle. It logs what the row says; with nothing to go by yet it reads **Log** and opens the sheet. A group of steps logs each step for itself.
 - What the circles say is what counts: a value that is only suggested is never saved unless its circle is filled.
 - The rest of what a Task offers is at the end of its sheet: **Take back** and **Remove** a set, **Swap for today…**, **How to** and **Open the Task**.
-- The **⋯** beside the title holds the level, **Same as last time**, **Tick all sets**, **Write a note**, **Skip today** and **Change the plan**.
+- The **⋯** beside the title holds **Lead me through it**, the level, **Same as last time**, **Tick all sets**, **Write a note**, **Skip today** and **Change the plan**.
+- **Lead me through it** shows one set at a time over the whole screen, with a rest between them that goes on by itself. It is off until you pick **With Start** or **Right away**: see [One set at a time](logging.md#one-set-at-a-time).
 - **Finish** says how much is done ("Finish with 5 of 13") and turns blue once all of it is.
 
 A habit with one Task and no sets (minutes read, a page) has its fields on the page itself, with **Finish** under them.

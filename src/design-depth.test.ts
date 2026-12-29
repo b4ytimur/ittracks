@@ -613,6 +613,7 @@ const PAGE_ALLOWED: Record<string, string> = {
 	'.sheet:has(.sheet-part, .card.ways) { background: var(--surface-page) }': "a phone's sheet whose questions are cards is their ground, in the top layer over its scrim (SheetPart, WayGroups)",
 	'.private-lock { background-color: var(--surface-page) }': "the passcode's lock screen, the ground over the whole page in the top layer (PrivateLock)",
 	'.focus-screen { background-color: var(--surface-page) }': "the focus timer's full screen, the ground over the whole page under the band (FocusScreen)",
+	'.guide { background-color: var(--surface-page) }': 'a log that leads through itself, the ground over the whole window (Guide)',
 	':root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.done:not(.holder, .dragging, .just-done) > .card:not(.shelf .card), :root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card) { background: var(--surface-page) }':
 		'finished rows fill only while a row glides, so no row shows through one as it passes or settles (ListRow, EditableList)',
 	'.pv-screen { background: var(--ground-vignette), var(--ground-dots) center top / var(--ground-pitch) var(--ground-pitch), var(--ground-grain) 0 0 / 256px 256px, var(--surface-page) }':

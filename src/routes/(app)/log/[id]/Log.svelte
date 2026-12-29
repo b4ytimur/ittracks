@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ex } from '#lib/turn.svelte.ts';
 	import { enhance } from '#lib/enhance.ts';
-	import { beforeNavigate, goto, refreshAll } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount, tick, untrack, type ComponentProps } from 'svelte';
 	import { online } from 'svelte/reactivity/window';
@@ -15,6 +15,9 @@
 	import SetMarks from '#lib/log/SetMarks.svelte';
 	import SetTable from '#lib/log/SetTable.svelte';
 	import EditPlaces, { type EditPlace } from '#lib/log/EditPlaces.svelte';
+	import Guide from '#lib/log/Guide.svelte';
+	import SetFields from '#lib/log/SetFields.svelte';
+	import { countOf, RESTS, startText, type GuidePlace, type LogGuide, type Step } from '#lib/log/guide.ts';
 	import { clockText, inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '#lib/log/plan.ts';
 	import { circuitsOf, roundWords, type Circuit } from '#lib/log/circuit.ts';
 	import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
@@ -645,10 +648,11 @@
 		const t = targetAt(it, m.id);
 		return typeof t === 'number' ? Math.round((t / perMinute(m)) * 10) / 10 : null;
 	};
-	/** Stop every timer of this log and put its time in, as Stop does. Whether any ran. */
-	function stopClocks(): boolean {
+	/** Stop every timer of this log, or of one place of it, and put its time in, as Stop does. Whether any ran. */
+	function stopClocks(only?: number): boolean {
 		let any = false;
 		items.forEach((it, i) => {
+			if (only !== undefined && only !== i) return;
 			for (const m of it.task?.metrics ?? []) {
 				if (m.type !== 'duration' || m.repeats) continue;
 				const minutes = stopClock(clockKey(data.occurrence.id, m.id), targetMinutes(it, m));
@@ -899,16 +903,19 @@
 	}
 	const metricsOf = (it: Item) => repeatingOf(it) as Field[];
 
-	function doneRow(i: number, set: number, keyboard: boolean) {
+	/** One row done, its changed numbers going on to the rows after it. What comes next is the caller's. */
+	function logRow(i: number, set: number) {
 		retireHint(phone.current ? 'phone-log' : 'log-rows');
 		const it = items[i];
-		const key = placeKey(it);
 		const c = circuits.get(i);
-		if (c) markRound(c, set, true);
-		else {
-			log[i].sets[set].done = true;
-			places[key].sets = follow(log[i].sets, baseOf(i)?.sets ?? [], set, metricsOf(it));
-		}
+		if (c) return markRound(c, set, true);
+		log[i].sets[set].done = true;
+		places[placeKey(it)].sets = follow(log[i].sets, baseOf(i)?.sets ?? [], set, metricsOf(it));
+	}
+	function doneRow(i: number, set: number, keyboard: boolean) {
+		const it = items[i];
+		const key = placeKey(it);
+		logRow(i, set);
 		logged = { key, set };
 		setTimeout(() => {
 			if (logged?.key === key && logged.set === set) logged = null;
@@ -937,14 +944,13 @@
 	function tickRow(i: number, set: number, on: boolean) {
 		const key = placeKey(items[i]);
 		const c = circuits.get(i);
-		if (c) markRound(c, set, on);
-		else log[i].sets[set].done = on;
 		if (on) {
-			retireHint(phone.current ? 'phone-log' : 'log-rows');
-			if (!c) places[key].sets = follow(log[i].sets, baseOf(i)?.sets ?? [], set, metricsOf(items[i]));
+			logRow(i, set);
 			const t = items[i].task;
 			if (t?.restTimerEnabled && stage === 'run' && !data.past) startRest(t.restTimerSeconds, t.name, `/log/${data.occurrence.id}`, t.betweenName);
 		} else {
+			if (c) markRound(c, set, false);
+			else log[i].sets[set].done = false;
 			endRest();
 			here = key;
 			at = { key, set };
@@ -1041,7 +1047,7 @@
 						{ label: 'All open', checked: layout === 'all', onselect: () => void setLayout('all') }
 					]
 				: [];
-		return [...layouts, ...(layouts.length && skipWays.length ? ['-' as const] : []), ...skipWays];
+		return [...layouts, ...leadWays, ...((layouts.length || leadWays.length) && skipWays.length ? ['-' as const] : []), ...skipWays];
 	});
 	/**
 	 * Skip from the log: what is logged here is saved first and kept, then the day is skipped and you go back, where the
@@ -1220,6 +1226,9 @@
 		});
 		return { all, done, word: sets ? allWords : 'done' };
 	});
+	/** What its once-per-log fields hold, in words; a long text says only its name. */
+	const onceValues = (it: Item, i: number) =>
+		log[i].kept === false ? [] : onceOf(it).map((m) => (isLong(m) ? (isPrefill(i, m.id) || empty(log[i].summary[m.id]) ? '' : m.name) : valueText(m as Field, log[i].summary[m.id]))).filter(Boolean);
 	/** The line under the name of a place that is one thing to answer: its values, else what there is to fill in. */
 	function lineOf(it: Item, i: number): string {
 		if (!it.task) return 'Nothing in your Library matches this place';
@@ -1232,7 +1241,7 @@
 			return inside.length ? `${inside.filter((j) => did(j)).length} of ${inside.length} done` : '';
 		}
 		const timed = ms.some((m) => clockAt(clockKey(data.occurrence.id, m.id)));
-		const values = log[i].kept === false ? [] : ms.map((m) => (isLong(m) ? (isPrefill(i, m.id) || empty(log[i].summary[m.id]) ? '' : m.name) : valueText(m as Field, log[i].summary[m.id]))).filter(Boolean);
+		const values = onceValues(it, i);
 		return [timed ? 'Timer on' : '', ...(values.length ? values : [ms.map((m) => m.name).join(', ')])].filter(Boolean).join(' · ');
 	}
 	/** What its circle does: a tick, or the values as they are suggested; full, a tap takes it back. */
@@ -1394,6 +1403,138 @@
 		}
 		return out;
 	});
+	// ----- Lead me through it: the same log one step at a time over the whole screen (Guide), an option of each habit -----
+
+	/** A setting picked and not saved yet; null is Off. */
+	let ledNow = $state.raw<LogGuide | null | undefined>();
+	const led = $derived(ledNow === undefined ? (data.logGuides[data.habitId] ?? null) : ledNow);
+	async function setLed(v: LogGuide | null, words: string) {
+		ledNow = v;
+		const { [data.habitId]: _, ...others } = data.logGuides;
+		const why = await saveSetting({ logGuides: v ? { ...others, [data.habitId]: v } : others }, () => ({ logGuides: data.logGuides }), words);
+		// Not saved: it stays as picked for this visit, and says so.
+		if (why) return showError(why);
+		ledNow = undefined;
+	}
+	const LEADS = {
+		off: { label: 'Off', says: 'The log is the list alone.', saved: 'opens as the list alone' },
+		start: { label: 'With Start', says: 'The list, with Start on top: it goes one at a time from there.', saved: 'has Start on top of its log' },
+		right: { label: 'Right away', says: 'It opens at the first one to do. The list is one tap away.', saved: 'opens its log at the first one to do' }
+	} as const;
+	type Lead = keyof typeof LEADS;
+	const lead = $derived<Lead>(led?.open ?? 'off');
+	const pickLead = (v: Lead) => v !== lead && void setLed(v === 'off' ? null : { open: v, rest: led?.rest ?? 0 }, `${cap(inSentence(data.habitName))} ${LEADS[v].saved}.`);
+	const pickRest = (rest: number) => led && rest !== led.rest && void setLed({ ...led, rest }, `${cap(inSentence(data.habitName))} ${rest ? `rests ${clockText(rest)} after each set` : 'goes on without a rest'}.`);
+	const restLabel = (rest: number) => (rest ? `${rest} s` : 'No');
+
+	/** The time a set of it is held for: a field that counts it, unless less of it is better (a time to beat). */
+	const heldField = (it: Item) => repeatingOf(it).find((m) => m.type === 'duration' && m.better !== 'less');
+	const holdOf = (it: Item, values: Values): number | null => {
+		const m = heldField(it);
+		const v = m && values[m.id];
+		return typeof v === 'number' && v > 0 ? Math.max(1, Math.round((v / perMinute(m!)) * 60)) : null;
+	};
+	/** After each row: the Task's own rest, else the log's. */
+	const restAfter = (it: Item) => {
+		const t = it.task!;
+		if (t.restTimerEnabled) return t.restTimerSeconds > 0 ? { seconds: t.restTimerSeconds, name: t.betweenName } : null;
+		return led?.rest ? { seconds: led.rest, name: 'Rest' } : null;
+	};
+	/** The log as steps: each row of what is done in rows, and what is one thing to answer as one. */
+	const guidePlaces = $derived.by((): GuidePlace[] => {
+		if (stage !== 'run' || data.past || quickMode || editing) return [];
+		return items.flatMap((it, i): GuidePlace[] => {
+			const once = onceOf(it);
+			if (!it.task || stationIn.has(i) || !(isPlace(i) ? rowsAt(i).length : isYesNo(it) || once.length)) return [];
+			const at = { key: placeKey(it), slot: it.path, name: it.task.name };
+			const words = (values: Values) => once.filter((m) => !isLong(m)).map((m) => valueText(m as Field, values[m.id])).filter(Boolean).join(' · ');
+			if (!isPlace(i)) return [{ ...at, words: null, rows: [{ done: did(i), text: onceValues(it, i).join(' · '), last: words(prevSummary(i)), hold: null }], rest: null, once: null }];
+			const c = circuits.get(i);
+			const previous = it.previous.filter((v) => !isSummary(v));
+			const fields = metricsOf(it);
+			return [
+				{
+					...at,
+					words: wordsAt(i),
+					rows: rowsAt(i).map((x, k) =>
+						c
+							? { done: x.done, text: c.rounds[k].map(stationText).filter(Boolean).join(' · '), last: '', hold: null }
+							: { done: x.done, text: rowText(fields, x.values), last: previous[k] ? rowText(fields, previous[k]) : '', hold: holdOf(it, x.values) }
+					),
+					rest: restAfter(it),
+					once: once.length ? { name: once.map((m) => m.name).join(', '), text: onceValues(it, i).join(' · ') } : null
+				}
+			];
+		});
+	});
+	const canLead = $derived(countOf(guidePlaces).all > 1);
+	const start = $derived(led && canLead && !theirs ? startText(guidePlaces) : null);
+	/** On a wider screen the setting stands in the ⋯. */
+	const leadWays = $derived.by((): Way[] =>
+		canLead
+			? [
+					{ label: 'Lead me through it', heading: true },
+					...(Object.keys(LEADS) as Lead[]).map((v) => ({ label: LEADS[v].label, checked: v === lead, onselect: () => pickLead(v) })),
+					...(led ? [{ label: 'Rest after each set', heading: true }, ...RESTS.map((r) => ({ label: restLabel(r), checked: r === led.rest, onselect: () => pickRest(r) }))] : [])
+				]
+			: []
+	);
+
+	let guiding = $state(false);
+	function startGuide() {
+		problem = '';
+		asking = null;
+		guiding = true;
+	}
+	// Opened from anywhere but its own past: back from a Task's page, or by the browser's Back, it stands as it was left.
+	afterNavigate(({ from, type }) => {
+		if (led?.open !== 'right' || !start || type === 'popstate' || from?.route.id?.includes('/library/')) return;
+		startGuide();
+	});
+	// What asks for an answer stands in the list.
+	$effect(() => {
+		if (guiding && (problem || asking || theirs || !guidePlaces.length)) guiding = false;
+	});
+	const guideAt = (s: Step) => items.findIndex((it) => placeKey(it) === s.key);
+	/** The list under it stands where it does, so it is there when it closes, and a Task's ⋯ is about that row. */
+	function guideStep(s: Step | null) {
+		const i = s ? guideAt(s) : -1;
+		if (!s || i < 0) return;
+		here = s.key;
+		at = isPlace(i) ? { key: s.key, set: s.row } : null;
+	}
+	function guideDone(s: Step, held?: number) {
+		const i = guideAt(s);
+		if (i < 0) return;
+		if (!isPlace(i)) {
+			stopClocks(i);
+			return answerWhole(i, true);
+		}
+		const m = heldField(items[i]);
+		if (held !== undefined && m) setValue(i, s.row, m.id, Math.round((held / 60) * perMinute(m) * 1000) / 1000);
+		logRow(i, s.row);
+	}
+	function guideUndo(s: Step) {
+		const i = guideAt(s);
+		if (i >= 0) isPlace(i) ? tickRow(i, s.row, false) : answerWhole(i, false);
+	}
+	function guideWays(s: Step): (Way | '-')[] {
+		const i = guideAt(s);
+		if (i < 0) return [];
+		return [...(isPlace(i) && !circuits.has(i) ? [{ label: `Add a ${wordsAt(i).one}`, onselect: () => addSet(i) }] : []), ...waysOf(items[i], i)];
+	}
+	/** Finish from its end. With something still to fill in, the list says what. */
+	async function guideFinish() {
+		if (missing().length) guiding = false;
+		await tick();
+		finishForm?.requestSubmit();
+	}
+	async function guideNote() {
+		guiding = false;
+		await tick();
+		await writeNote();
+	}
+
 	const patch = async (url: string, set: object, was: object) => {
 		const res = await fetch(url, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ set, was }) }).catch(() => null);
 		return res ? { ok: res.ok, why: res.ok ? '' : String((await res.json().catch(() => ({}))).error ?? '') } : null;
@@ -1769,7 +1910,7 @@
 	back={{ href: data.back, label: backLabel(data.back) }}
 	hint={onPhone ? phoneHint : hint}
 	more={onPhone ? phoneWays : layoutWays}
-	view={data.levels && !quickMode && stage !== 'read' ? levelChoice : undefined}
+	view={!quickMode && stage !== 'read' && (data.levels || canLead) ? logChoices : undefined}
 	state={canEdit
 		? {
 				label: 'Change the plan',
@@ -1799,8 +1940,23 @@
 
 <!-- On a phone the level stands in the ⋯'s sheet: the line under the title says which it is. -->
 {#snippet levelChoice()}<Choice label="Level" value={level} options={(['minimum', 'target', 'stretch'] as const).map((value) => ({ value, label: levelNames[value] }))} onpick={pickLevel}>{@render levelWords()}</Choice>{/snippet}
+{#snippet restChips()}<div class="chips even" role="group" aria-label="Rest after each set">{#each RESTS as r (r)}<button type="button" class="toggle" aria-pressed={r === led?.rest} aria-label={restLabel(r)} onclick={() => pickRest(r)}><span data-reserve={r || 'No'}>{r || 'No'}</span></button>{/each}</div>{/snippet}
+{#snippet logChoices()}
+	{#if canLead}
+		<Choice label="Lead me through it" value={lead} options={(Object.keys(LEADS) as Lead[]).map((value) => ({ value, label: LEADS[value].label }))} onpick={pickLead}>
+			<p class="meta">{LEADS[lead].says}</p>
+			{#if led}
+				<p class="lg-lead-rest">Rest after each set, in seconds</p>
+				{@render restChips()}
+				<p class="meta">A Task with a rest of its own keeps it.</p>
+			{/if}
+		</Choice>
+	{/if}
+	{#if data.levels}{@render levelChoice()}{/if}
+{/snippet}
 
-{#snippet onceFields(it: Item, i: number, metrics: Metric[])}
+<!-- `uid`: a word of its own for each drawing of the same fields, as the ids in it stand once in the page. -->
+{#snippet onceFields(it: Item, i: number, metrics: Metric[], uid = 'f')}
 	{#each metrics as m (m.id)}
 		{@const prev = prevSummary(i)[m.id]}
 		{@const unit = m.unit || (m.type === 'duration' ? 'min' : '')}
@@ -1844,8 +2000,8 @@
 					{/each}
 				</div>
 			{:else if m.type === 'choice'}
-				<label class="label" for="f-{i}-{m.id}">{m.name}{m.required ? ', required' : ''}</label>
-				<select id="f-{i}-{m.id}" disabled={stage === 'read'} value={num(log[i].summary[m.id])} onchange={(e) => setOnce(i, m.id, e.currentTarget.value)}>
+				<label class="label" for="{uid}-{i}-{m.id}">{m.name}{m.required ? ', required' : ''}</label>
+				<select id="{uid}-{i}-{m.id}" disabled={stage === 'read'} value={num(log[i].summary[m.id])} onchange={(e) => setOnce(i, m.id, e.currentTarget.value)}>
 					<option value=""></option>
 					{#each m.choices ?? [] as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
 				</select>
@@ -1859,8 +2015,8 @@
 					bind:value={() => num(log[i].summary[m.id]), (v) => setOnce(i, m.id, v)}
 				/>
 			{:else if m.type === 'text'}
-				<label class="label" for="f-{i}-{m.id}">{m.name}{m.required ? ', required' : ''}</label>
-				<input id="f-{i}-{m.id}" disabled={stage === 'read'} value={num(log[i].summary[m.id])} oninput={(e) => setOnce(i, m.id, e.currentTarget.value)} />
+				<label class="label" for="{uid}-{i}-{m.id}">{m.name}{m.required ? ', required' : ''}</label>
+				<input id="{uid}-{i}-{m.id}" disabled={stage === 'read'} value={num(log[i].summary[m.id])} oninput={(e) => setOnce(i, m.id, e.currentTarget.value)} />
 			{:else if isNumeric(m)}
 				<span class="label">{m.name}{unit ? ` (${unit})` : ''}{m.required ? ', required' : ''}</span>
 				<NumberField
@@ -1878,8 +2034,8 @@
 				<!-- Only once something was logged in it earlier that day: a first log just types its number. -->
 				{#if m.sameDay === 'add' && stage !== 'read' && typeof (it.saved.find(isSummary) ?? {})[m.id] === 'number' && typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id)}
 					<form class="l-cluster" onsubmit={(e) => (e.preventDefault(), addAmount(i, m, unit, e.currentTarget))}>
-						<label class="meta" for="add-{i}-{m.id}">So far {num(log[i].summary[m.id])} {unitFor(Number(log[i].summary[m.id]), unit || m.name.toLowerCase())}. Add</label>
-						<input id="add-{i}-{m.id}" name="add" class="w-num num" inputmode={readerFor(unit, units()) ? 'text' : 'decimal'} autocomplete="off" enterkeyhint="done" />
+						<label class="meta" for="{uid}-add-{i}-{m.id}">So far {num(log[i].summary[m.id])} {unitFor(Number(log[i].summary[m.id]), unit || m.name.toLowerCase())}. Add</label>
+						<input id="{uid}-add-{i}-{m.id}" name="add" class="w-num num" inputmode={readerFor(unit, units()) ? 'text' : 'decimal'} autocomplete="off" enterkeyhint="done" />
 						<button type="submit" class="quiet" aria-label="Add to {m.name} for {it.task?.name}">Add</button>
 					</form>
 				{/if}
@@ -1906,7 +2062,7 @@
 	{/each}
 {/snippet}
 
-{#snippet stations(c: Circuit, k: number, word: string)}
+{#snippet stations(c: Circuit, k: number, word: string, uid = 'st')}
 	<ul class="elist lg-stations" style="--gap: 0px; --depth: 1" aria-label="In {word} {k + 1}">
 		{#each c.rounds[k] as j (placeKey(items[j]))}
 			{@const x = items[j]}
@@ -1917,14 +2073,14 @@
 				<div class="card link">
 					<span class="slot"></span>
 					<div class="content">
-						{#if isYesNo(x)}<label class="lg-tick-label" for="st-{key}">{t?.name}</label>
+						{#if isYesNo(x)}<label class="lg-tick-label" for="{uid}-{key}">{t?.name}</label>
 						{:else}
 							<button type="button" class="lg-bare lg-press lg-station" aria-expanded={!!stationOpen[key]} onclick={() => (stationOpen[key] = !stationOpen[key])}
 								><span class="lg-press-text"><span class="lg-station-name">{t?.name}</span> <span class="label"><bdi dir="ltr">{stationText(j)}</bdi></span></span></button
 							>
 						{/if}
 					</div>
-					<div class="verb"><input id="st-{key}" type="checkbox" class="tick hit" disabled={stage === 'read'} checked={answered(j)} aria-label="{t?.name}, {word} {k + 1}, done" onchange={(e) => markStation(j, e.currentTarget.checked)} /></div>
+					<div class="verb"><input id="{uid}-{key}" type="checkbox" class="tick hit" disabled={stage === 'read'} checked={answered(j)} aria-label="{t?.name}, {word} {k + 1}, done" onchange={(e) => markStation(j, e.currentTarget.checked)} /></div>
 				</div>
 				{#if t && stationOpen[key]}
 					<div class="lg-station-fields">
@@ -1933,14 +2089,14 @@
 								{#each repeatingOf(x) as m (m.id)}
 									<div class="field">
 										{#if m.type === 'checkbox'}<label class="check"><input type="checkbox" class="tick" disabled={stage === 'read'} checked={!!row.values[m.id]} onchange={(e) => setStation(j, n, m.id, e.currentTarget.checked)} /> {m.name}</label>
-										{:else if m.type === 'choice'}<label class="label" for="st-{key}-{n}-{m.id}">{m.name}</label><select id="st-{key}-{n}-{m.id}" disabled={stage === 'read'} value={num(row.values[m.id])} onchange={(e) => setStation(j, n, m.id, e.currentTarget.value || null)}><option value=""></option>{#each m.choices ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select>
+										{:else if m.type === 'choice'}<label class="label" for="{uid}-{key}-{n}-{m.id}">{m.name}</label><select id="{uid}-{key}-{n}-{m.id}" disabled={stage === 'read'} value={num(row.values[m.id])} onchange={(e) => setStation(j, n, m.id, e.currentTarget.value || null)}><option value=""></option>{#each m.choices ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select>
 										{:else if isNumeric(m)}<span class="label">{m.name}{m.unit ? ` (${m.unit})` : ''}</span><NumberField value={row.values[m.id] as number | null} step={stepOf(m)} unit={m.unit ?? ''} label="{m.name} for {t.name}, {word} {k + 1}" disabled={stage === 'read'} min={m.type === 'number' ? -Infinity : 0} read={readerFor(effectiveUnit(m), units())} onchange={(v) => setStation(j, n, m.id, v)} />
-										{:else}<label class="label" for="st-{key}-{n}-{m.id}">{m.name}</label><input id="st-{key}-{n}-{m.id}" disabled={stage === 'read'} value={num(row.values[m.id])} oninput={(e) => setStation(j, n, m.id, e.currentTarget.value)} />{/if}
+										{:else}<label class="label" for="{uid}-{key}-{n}-{m.id}">{m.name}</label><input id="{uid}-{key}-{n}-{m.id}" disabled={stage === 'read'} value={num(row.values[m.id])} oninput={(e) => setStation(j, n, m.id, e.currentTarget.value)} />{/if}
 									</div>
 								{/each}
 							</div>
 						{/each}
-						{#if single.length}{@render onceFields(x, j, single)}{/if}
+						{#if single.length}{@render onceFields(x, j, single, `${uid}-f`)}{/if}
 					</div>
 				{/if}
 			</li>
@@ -2077,7 +2233,13 @@
 <div class="lg-main">
 {#if editing}
 	<EditPlaces places={editPlaces} open={items.find((it) => placeKey(it) === row?.key)?.slotId ?? null} onorder={editOrder} onname={editName} onnumber={editNumber} onrows={editRows} onremove={editRemove} onadd={() => (adding = { from: document.activeElement as HTMLElement | null })} onreplace={(p) => (picking = { it: items.find((x) => x.slotId === p.id && x.depth === 0)!, from: document.activeElement as HTMLElement | null, plan: true })} />
-{:else if rowsHere}
+{:else}
+{#if start}
+	<button type="button" class="lg-start" class:primary={onPhone} onclick={startGuide}
+		><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" /></svg><span><b>{start.label}</b><span>{start.line}</span></span></button
+	>
+{/if}
+{#if rowsHere}
 {@render phonePlaces()}
 {:else}
 <ul class="elist lg-page lg-places" aria-label="What to log">
@@ -2213,6 +2375,7 @@
 	{/each}
 </ul>
 {/if}
+{/if}
 
 {#if picking}
 	{@const p = picking}
@@ -2246,6 +2409,62 @@
 {/if}
 
 </div>
+
+{#if guiding && guidePlaces.length}
+	<Guide
+		name={data.habitName}
+		places={guidePlaces}
+		href="/log/{data.occurrence.id}"
+		entry={guideEntry}
+		extra={guideExtra}
+		once={guideOnce}
+		ways={guideWays}
+		settings={guideSettings}
+		onstep={guideStep}
+		ondone={guideDone}
+		onundo={guideUndo}
+		onfinish={() => void guideFinish()}
+		onnote={() => void guideNote()}
+		onclose={() => (guiding = false)}
+	/>
+{/if}
+{#snippet guideEntry(s: Step, uid: string)}
+	{@const i = guideAt(s)}
+	{#if i >= 0}
+		{@const it = items[i]}
+		{@const c = circuits.get(i)}
+		{#if c}{@render stations(c, s.row, wordsAt(i).one, uid)}
+		{:else if isPlace(i)}
+			{#if log[i].sets[s.row]}
+				<SetFields
+					name={it.task?.name ?? ''}
+					fields={repeatingOf(it).map((m) => ({ ...m, step: stepOf(m) }))}
+					sets={log[i].sets}
+					base={baseOf(i)?.sets ?? []}
+					words={wordsAt(i)}
+					open={s.row}
+					empty="–"
+					targetOf={(id) => targetAt(it, id)}
+					carried={carriedTo(it)}
+					onvalue={(k, id, v) => setValue(i, k, id, v)}
+					onenter={(e) => (e.target as HTMLElement).blur()}
+				/>
+			{/if}
+		{:else if onceOf(it).length}<div class="lg-once">{@render onceFields(it, i, onceOf(it), uid)}</div>{/if}
+	{/if}
+{/snippet}
+{#snippet guideOnce(s: Step, uid: string)}
+	{@const i = guideAt(s)}
+	{#if i >= 0}<div class="lg-once">{@render onceFields(items[i], i, onceOf(items[i]), uid)}</div>{/if}
+{/snippet}
+{#snippet guideExtra(s: Step)}
+	{@const i = guideAt(s)}
+	{#if i >= 0}
+		{@render extraOf(items[i])}
+	{/if}
+{/snippet}
+<!-- In the guide's own sheet, which is a phone's at any width, so not SheetPart's frame of a wide page. -->
+{#snippet guideSettings()}<section class="card sheet-part"><h3><span class="sp-name">Rest after each set, in seconds</span></h3><p class="sp-note meta">A Task with a rest of its own keeps it.</p>{@render restChips()}</section>{/snippet}
 
 <!-- With no level, the help ends the plan (the side column's top on a wide screen). -->
 {#if editing && !phone.current && !(data.levels && !quickMode)}{@render planHelp()}{/if}
