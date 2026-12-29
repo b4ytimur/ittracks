@@ -107,7 +107,7 @@ A log can lead you through itself, like a slide show. Turn it on for a habit in 
 
 - **Off**: the log is the list alone, as it starts out.
 - **With Start**: the list stays, with **Start** on top. Half done, the button reads **Go on** and takes up after what was done last.
-- **Right away**: opening the log starts it. The **✕** leads to the list.
+- **Right away**: opening the log starts it. **Close** leads to the list.
 
 **Rest after each set**, there or in the ⋯ of any set, is one rest for the whole log: none, or 15 to 90 seconds. A Task with a [rest timer](tasks.md#rest-timer) of its own keeps it. This rest starts only while the log leads you, not after a set ticked in the list.
 

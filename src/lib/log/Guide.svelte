@@ -274,9 +274,7 @@
 <dialog class="guide" bind:this={screen} aria-label="{name}, one at a time" tabindex="-1" onclose={(e) => e.target === screen && onclose()}>
 	<p class="vh" role="status">{said}</p>
 	<header class="guide-top">
-		<button type="button" class="icon-button" aria-label="Back to the whole log" onclick={() => screen?.close()}
-			><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button
-		>
+		<button type="button" class="quiet" aria-label="Close, back to the whole log" onclick={() => screen?.close()}>Close</button>
 		{#if front === 'end'}<p class="guide-where num">{countText(places)}</p>
 		{:else}<button type="button" class="guide-where num" aria-haspopup="dialog" aria-label="{numberOf(places, here!)} of {count.all}, all of them" onclick={() => steps?.show()}>{numberOf(places, here!)} of {count.all} {@render chevron('M5 9l7 7 7-7')}</button>{/if}
 		<button type="button" class="icon-button" class:guide-gone={front === 'end'} aria-haspopup="dialog" aria-label="More for {on?.name ?? name}" onclick={() => more?.show()}
@@ -443,14 +441,21 @@
 	}
 	.guide-top {
 		flex: none;
-		display: flex;
+		display: grid;
+		grid-template-columns: 1fr auto 1fr;
 		align-items: center;
+		justify-items: start;
 		gap: var(--space-tight);
 		padding: calc(3 * var(--pitch)) var(--space-inline) 0;
 	}
+	.guide-top > .quiet {
+		min-block-size: var(--target-touch);
+		padding-inline: var(--space-inline);
+	}
+	.guide-top > :last-child {
+		justify-self: end;
+	}
 	.guide-where {
-		flex: 1;
-		min-inline-size: 0;
 		display: flex;
 		align-items: center;
 		justify-content: center;
