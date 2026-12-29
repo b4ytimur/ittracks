@@ -21,7 +21,7 @@ describe('MenuButton on a phone', () => {
 		const id = b.match(/<dialog class="sheet" aria-labelledby="([^"]+)" tabindex="-1">/)?.[1];
 		expect(id).toBeTruthy();
 		expect(b).toContain(`<h2 class="sheet-title" id="${id}">More for Spanish</h2>`);
-		expect(b).toMatch(/<button type="button" class="icon-button" aria-label="Close">/);
+		expect(b).toContain('<button type="button" class="quiet">Close</button>');
 		expect(b).toMatch(/<div class="way-groups" role="menu" tabindex="-1" aria-label="More for Spanish">/);
 		expect(b).not.toContain('class="menu"');
 		const form = b.match(/<form id="([^"]+)" method="POST" action="\?\/skip" hidden[^>]*>/)?.[1];

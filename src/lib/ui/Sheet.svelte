@@ -1,8 +1,9 @@
 <script lang="ts">
 	// A sheet from the bottom of the screen (sheet.css): what else there is to one thing, under the thumb, over the page it
-	// is about. It is a modal dialog, so the page behind keeps still and focus goes back to what opened it. The ×, Esc and
-	// a tap beside it close it. What is in it stays drawn while it is closed: a form in it can be sent by the press that
-	// closes it. While a box in it is typed in, it stands on the keyboard, not under it.
+	// is about. It is a modal dialog, so the page behind keeps still and focus goes back to what opened it. Close, Esc and
+	// a tap beside it close it; Close is a word, since a × in a sheet takes something away. What is in it stays drawn while
+	// it is closed: a form in it can be sent by the press that closes it. While a box in it is typed in, it stands on the
+	// keyboard, not under it.
 	import type { Snippet } from 'svelte';
 	import { keyboardOver } from './keyboard.ts';
 
@@ -66,9 +67,7 @@
 				{#if line}<p class="meta num">{line}</p>{/if}
 				{#if note}<p class="meta">{note}</p>{/if}
 			</div>
-			<button type="button" class="icon-button" aria-label="Close" onclick={close}
-				><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button
-			>
+			<button type="button" class="quiet" onclick={close}>Close</button>
 		</header>
 		{@render children()}
 		{@render foot?.()}
