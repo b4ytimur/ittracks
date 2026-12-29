@@ -416,6 +416,52 @@ export const HISTORIES: { name: string; size?: number; ops: AppOp[]; ends?: Reco
 		ends: { '2026-12-13 morning': null, '2026-12-16 morning': null }
 	},
 	{
+		name: 'a routine has a note on a day that another device plans, or plans off, by what was done before',
+		ops: [
+			{ r: 1, k: 'schedule', h: 'morning', to: 'two days after it was done' },
+			{ r: 0, k: 'pass', hours: 72 },
+			{ r: 0, k: 'done', h: 'morning', ago: 5, level: 'minimum' },
+			{ r: 1, k: 'note', h: 'morning', ago: 2, text: 'a' },
+			{ r: 1, k: 'done', h: 'morning', ago: 2, level: 'minimum' }
+		],
+		ends: { '2026-12-15 morning': { status: 'done', rollup: '{"done":2,"total":2}' } }
+	},
+	{
+		name: 'a routine has a note on a day that is off by what another device logged, and is missed on the next',
+		ops: [
+			{ r: 0, k: 'schedule', h: 'morning', to: 'every third day, from the last one done' },
+			{ r: 0, k: 'pass', hours: 48 },
+			{ r: 1, k: 'done', h: 'meditate', ago: 2, level: 'minimum' },
+			{ r: 0, k: 'note', h: 'morning', ago: 2, text: 'a' },
+			{ r: 1, k: 'done', h: 'morning', ago: 4, level: 'minimum' }
+		],
+		ends: { '2026-12-14 morning': { status: 'due' }, '2026-12-15 morning': { status: 'missed' } }
+	},
+	{
+		name: 'a habit is skipped on a day its routine turns out not to have',
+		ops: [
+			{ r: 0, k: 'schedule', h: 'morning', to: 'two days after it was done' },
+			{ r: 0, k: 'pass', hours: 48 },
+			{ r: 1, k: 'done', h: 'meditate', ago: 2, level: 'minimum' },
+			{ r: 1, k: 'done', h: 'floss', ago: 4, level: 'minimum' },
+			{ r: 0, k: 'skip', h: 'meditate', ago: 1 }
+		],
+		ends: { '2026-12-15 morning': null, '2026-12-15 meditate': { status: 'skipped' } }
+	},
+	{
+		name: 'today is planned by the days before it, and not by one that is there for its note alone',
+		size: 3,
+		ops: [
+			{ r: 1, k: 'schedule', h: 'morning', to: 'two days after it was done' },
+			{ r: 1, k: 'pass', hours: 48 },
+			{ r: 2, k: 'done', h: 'morning', ago: 1, level: 'minimum' },
+			{ r: 0, k: 'open' },
+			{ r: 2, k: 'note', h: 'morning', ago: 1, text: 'a' },
+			{ r: 0, k: 'done', h: 'morning', ago: 3, level: 'minimum' }
+		],
+		ends: { '2026-12-15 morning': { status: 'due' } }
+	},
+	{
 		name: 'the Minimum stops counting and counts again, before anything is sent',
 		ops: [{ r: 0, k: 'value', h: 'water', ago: 3, n: 1, mode: 'set' }, { r: 0, k: 'sync' }, { r: 0, k: 'minimum counts', h: 'water', on: false }, { r: 0, k: 'minimum counts', h: 'water', on: true }],
 		ends: { '2026-12-11 water': { status: 'done', finished_at: 1797238860 } }
@@ -539,6 +585,25 @@ export const planOp = (size: number): fc.Arbitrary<AppOp> => {
 		{ weight: 3, arbitrary: one('pull', {}) },
 		{ weight: 2, arbitrary: one('sync', {}) },
 		{ weight: 8, arbitrary: one('pass', { hours: fc.constantFrom(24, 24, 48, 72) }) }
+	);
+	return fc.tuple(fc.nat(size - 1), op).map(([r, op]) => ({ r, ...op }) as AppOp);
+};
+
+/** A routine whose plan goes by what was done before: its past days are logged and noted here and there, so each device has it due on others. */
+export const pastOp = (size: number): fc.Arbitrary<AppOp> => {
+	const h = fc.constantFrom('morning' as const, 'morning' as const, 'floss' as const, 'meditate' as const);
+	const ago = fc.integer({ min: 1, max: 5 });
+	const plans = fc.constantFrom('two days after it was done' as const, 'every third day, from the last one done' as const, 'twice a week' as const, 'ten times a month' as const);
+	const op = fc.oneof(
+		{ weight: 8, arbitrary: one('done', { h, ago, level: fc.constant('minimum' as const) }) },
+		{ weight: 5, arbitrary: one('note', { h: fc.constant('morning' as const), ago, text: fc.constantFrom('a', 'a', 'a', '') }) },
+		{ weight: 1, arbitrary: one('note', { h, ago, text: fc.constant('a') }) },
+		{ weight: 2, arbitrary: one('skip', { h, ago }) },
+		{ weight: 2, arbitrary: one('undo', { h, ago, clear: fc.boolean() }) },
+		{ weight: 1, arbitrary: one('schedule', { h: fc.constant('morning' as const), to: plans, applies: fc.constantFrom(undefined, 'past' as const) }) },
+		{ weight: 1, arbitrary: one('open', {}) },
+		{ weight: 1, arbitrary: one('publish', {}) },
+		{ weight: 1, arbitrary: one('pull', {}) }
 	);
 	return fc.tuple(fc.nat(size - 1), op).map(([r, op]) => ({ r, ...op }) as AppOp);
 };

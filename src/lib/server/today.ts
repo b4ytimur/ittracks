@@ -21,7 +21,7 @@ import {
 	variant
 } from './db/schema';
 import { dueOn, historyOn, isFollow, isGroup, isPhases, nextInRotation, phaseSpans, planOn, rollupRuleOf, type Done, type ParentDue, type Phases, type Schedule } from '#lib/engine/schedule.ts';
-import { actedInside, followDue, markedBy, noMiss, parentDueFor, syncParents } from './rollup';
+import { actedInside, followDue, leftForNote, markedBy, noMiss, parentDueFor, syncParents } from './rollup';
 import { depthOf, parentOn, parentsEver } from '#lib/engine/tree.ts';
 import { areaOn } from '#lib/engine/dated.ts';
 import { pickTask, seededTie, type Candidate, type FillRule } from '#lib/engine/fill.ts';
@@ -358,10 +358,11 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 	// A day in a pause was never due. One whose plan carries over (a weekly target, a waiting
 	// rotation) was never missed on its own. Both go away. Each day by the plan it had, since
 	// phases and edits change it.
-	const left = db.select({ id: occurrence.id, date: occurrence.date, notes: occurrence.notes, extra: occurrence.extra }).from(occurrence).where(stale).all();
-	// A routine's day that would go while something in it was done or skipped: that says what it was (see syncRoutine).
+	const left = db.select({ id: occurrence.id, date: occurrence.date, status: occurrence.status, notes: occurrence.notes, extra: occurrence.extra, rollup: occurrence.rollup }).from(occurrence).where(stale).all();
+	// A routine's day that would go while something in it was done or skipped: that says what it was (see syncRoutine). One
+	// that is left for its note alone was judged already.
 	const acted = left.length ? actedInside(habitId, left.map((o) => o.date)) : new Set<string>();
-	const asks = left.filter((o) => !o.notes && acted.has(o.date) && (o.extra || noMiss({ ...h, schedule }, o.date, pauses))).map((o) => o.id);
+	const asks = left.filter((o) => acted.has(o.date) && (o.extra ? !leftForNote(o) : noMiss({ ...h, schedule }, o.date, pauses, !!o.notes))).map((o) => o.id);
 	const carried = left.filter((o) => !asks.includes(o.id) && (pauseOn(pauses, habitId, o.date) || carriesOver(scheduleOn(schedule as Schedule, h.earlierSchedules, o.date), o.date)));
 	const notDue = carried.filter((o) => o.notes).map((o) => o.id);
 	const over = carried.filter((o) => !o.notes).map((o) => o.id);
@@ -403,8 +404,8 @@ function settlePast(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 
 /**
  * For a habit that follows its parent: a day it was logged on counts as planned when the parent
- * had it due that day (it may have been logged before the parent's day was), and a done day
- * the parent no longer has due is an extra. Days of an earlier plan of its own, and paused
+ * had it due that day (it may have been logged before the parent's day was), and a done or skipped
+ * day the parent no longer has due is an extra. Days of an earlier plan of its own, and paused
  * days, are left as they are.
  */
 function markExtras(h: Settling, schedule: ScheduleForm, today: string, pauses: Pause[], pd: ParentDue) {
@@ -420,7 +421,7 @@ function markExtras(h: Settling, schedule: ScheduleForm, today: string, pauses: 
 		if (!isFollow(s) || pauseOn(pauses, h.id, r.date)) continue;
 		const due = !!dueOn(s, [], r.date, pd);
 		if (r.extra && due) planned.push(r.id);
-		else if (!r.extra && !due && r.status === 'done') extras.push(r.id);
+		else if (!r.extra && !due && (r.status === 'done' || r.status === 'skipped')) extras.push(r.id);
 	}
 	if (planned.length) db.update(occurrence).set({ extra: false }).where(inArray(occurrence.id, planned)).run();
 	if (extras.length) db.update(occurrence).set({ extra: true }).where(inArray(occurrence.id, extras)).run();
