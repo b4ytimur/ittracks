@@ -1821,6 +1821,8 @@
 	function focusHere(i: number, m: { id: string }) {
 		retireHint('log-timer');
 		sheetOf[placeKey(items[i])]?.close();
+		// Its screen stands under the guide's.
+		guiding = false;
 		const t = data.timed!;
 		const value = typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id) ? (log[i].summary[m.id] as number) : t.value;
 		focusTimerOn({
