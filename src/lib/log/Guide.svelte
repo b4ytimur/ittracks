@@ -578,7 +578,7 @@
 		background: none;
 		font-size: min(calc(2 * var(--font-size-figure-lg)), 32cqi);
 		line-height: calc(18 * var(--pitch));
-		font-weight: 700;
+		font-weight: 600;
 		letter-spacing: -0.03em;
 	}
 	.guide-entry :global(.lg-num > .lg-value::placeholder) {
