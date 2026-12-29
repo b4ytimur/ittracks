@@ -176,7 +176,7 @@ If the phone's own question took your finger off the button, it goes on listenin
 
 ## Sheets
 
-A row of a list, a line of a habit or a setting, a **⋯** and a word of the sentence under the title each open a sheet from the bottom of the screen: the same choices as on a wider screen, each a row a thumb can hit. A tap beside the sheet, its **×** or Esc closes it. While you type, it stands on the keyboard.
+A row of a list, a line of a habit or a setting, a **⋯** and a word of the sentence under the title each open a sheet from the bottom of the screen: the same choices as on a wider screen, each a row a thumb can hit. A tap beside the sheet, its **Close** or Esc closes it. While you type, it stands on the keyboard.
 
 Every sheet is laid out the same way:
 

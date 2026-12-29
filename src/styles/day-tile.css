@@ -111,7 +111,7 @@ button.day-cell { border: 0; background: none; }
 .notice + .goes { margin-block-start: var(--space-group); }
 .goes-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: var(--space-inline) var(--space-group); }
 .goes-figures > p { display: grid; margin: 0; }
-.goes-figure { font-size: var(--font-size-figure-lg); line-height: 2.5rem; font-weight: 700; }
+.goes-figure { font-size: var(--font-size-figure-lg); line-height: 2.5rem; font-weight: 600; }
 .goes-figures[data-long] .goes-figure { font-size: var(--font-size-figure); line-height: 2rem; }
 @media (max-width: 22rem) { .goes-figure { font-size: var(--font-size-figure); line-height: 2rem; } } /* two stay side by side */
 .goes-figures .meta { color: var(--ink-muted); }
