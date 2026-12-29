@@ -17,7 +17,7 @@ const flash = z.object({
 });
 export type Flash = z.infer<typeof flash>;
 
-export const setFlash = (cookies: Cookies, f: Flash, secure: boolean) => cookies.set(NAME, JSON.stringify(f), { path: '/', maxAge: 60, httpOnly: true, sameSite: 'lax', secure });
+export const setFlash = (cookies: Cookies, f: Flash) => cookies.set(NAME, JSON.stringify(f), { path: '/', maxAge: 60, httpOnly: true, sameSite: 'lax' });
 export function takeFlash(cookies: Cookies): Flash | null {
 	const raw = cookies.get(NAME);
 	if (!raw) return null;

@@ -133,7 +133,7 @@ export function seedLocalSession(sessionHash: string, now = new Date()) {
 }
 
 /** `agent`: the browser's own words for itself. */
-export function startSession(accountId: string, cookies: Cookies, secure: boolean, agent: string | null) {
+export function startSession(accountId: string, cookies: Cookies, agent: string | null) {
 	const token = randomBytes(32).toString('base64url');
 	const now = new Date();
 	const expiresAt = new Date(now.getTime() + SESSION_DAYS * 86_400_000);
@@ -142,7 +142,6 @@ export function startSession(accountId: string, cookies: Cookies, secure: boolea
 		path: '/',
 		httpOnly: true,
 		sameSite: 'lax',
-		secure,
 		expires: expiresAt
 	});
 }

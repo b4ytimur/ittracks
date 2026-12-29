@@ -25,8 +25,8 @@ import type { Actions, PageServerLoad } from './$types';
 const back = (to: FormDataEntryValue | string | null): string => ownPath(to) ?? '/';
 
 /** The shown token, for as long as the browser is open: no expiry, so it goes when the browser closes. */
-function keep(cookies: Cookies, url: URL, token: string) {
-	cookies.set(SHOWN_COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax', secure: url.protocol === 'https:' });
+function keep(cookies: Cookies, token: string) {
+	cookies.set(SHOWN_COOKIE, token, { path: '/', httpOnly: true, sameSite: 'lax' });
 }
 
 /** A refused try, said in place. */
@@ -55,7 +55,7 @@ export const actions: Actions = lockActions({
 		const form = await request.formData();
 		const tried = await showPrivate(locals.account!.id, cookies.get(SESSION_COOKIE), text(form, 'passcode'));
 		if (!tried.ok) return refused(tried);
-		keep(cookies, url, tried.token);
+		keep(cookies, tried.token);
 		if (!scripted(e)) redirect(303, back(form.get('to')));
 		return { shown: true };
 	},
@@ -87,7 +87,7 @@ export const actions: Actions = lockActions({
 		if (!phrase) return fail(400, { problem: 'There is a passcode already: change it in Settings, under Account.' });
 		// Just made, so known: what is private shows now, as it did before there was a passcode, until it hides.
 		const shown = await showPrivate(id, cookies.get(SESSION_COOKIE), passcode);
-		if (shown.ok) keep(cookies, url, shown.token);
+		if (shown.ok) keep(cookies, shown.token);
 		return { phrase };
 	},
 	/** Change it, given the one there is. */
@@ -112,7 +112,7 @@ export const actions: Actions = lockActions({
 		if (!tried.ok) return refused(tried, 'password' in proof ? 'That isn’t your sign-in password.' : 'That isn’t the recovery phrase.');
 		// Set anew here, so shown here.
 		const shown = await showPrivate(id, cookies.get(SESSION_COOKIE), next);
-		if (shown.ok) keep(cookies, url, shown.token);
+		if (shown.ok) keep(cookies, shown.token);
 		return { phrase: tried.phrase };
 	}
 });

@@ -11,7 +11,8 @@ import { actorForKey } from '#lib/server/core/tokens.ts';
 import { getConfig } from '#lib/server/config.ts';
 import { boot } from '#lib/server/boot.ts';
 import { compressed } from '#lib/server/compress.ts';
-import { guard, REFUSED } from '#lib/server/guard.ts';
+import { cookiesFor } from '#lib/server/cookies.ts';
+import { cameTo, guard, REFUSED } from '#lib/server/guard.ts';
 import { needsSignIn } from '#lib/server/open.ts';
 import { madeAt, WAITED } from '#lib/waited.ts';
 import { ON_HEADER, STANDS_HEADER } from '#lib/keeping.ts';
@@ -42,14 +43,14 @@ function logRefusedHost(host: string, fromEnv: boolean) {
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const cfg = getConfig();
-	const verdict = guard(
-		{ method: event.request.method, header: (n) => event.request.headers.get(n) },
-		{ origin: cfg.origin ?? event.url.origin, allowedHosts: cfg.allowedHosts, fetchSite: cfg.fetchSite }
-	);
+	const asked = { method: event.request.method, header: (n: string) => event.request.headers.get(n) };
+	const origin = cfg.origin ?? event.url.origin;
+	const verdict = guard(asked, { origin, allowedHosts: cfg.allowedHosts, fetchSite: cfg.fetchSite });
 	if (!verdict.ok) {
 		if (verdict.reason === 'host') logRefusedHost(event.request.headers.get('host') ?? '', cfg.preset === 'server');
 		return textPage(403, REFUSED[verdict.reason]);
 	}
+	cookiesFor(event.cookies, cameTo(asked, origin));
 	const local = cfg.auth.mode === 'local';
 	if (local && PASSWORD_ONLY.some((p) => event.url.pathname === p || event.url.pathname.startsWith(p + '/'))) return textPage(404, 'Not found');
 
@@ -63,7 +64,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.turn = now.turn;
 	event.locals.quiet = now.quiet;
 	if (opened) {
-		event.cookies.set(TURN_COOKIE, String(now.turn), { path: '/', maxAge: 60 * 60 * 24 * 365, httpOnly: true, sameSite: 'lax', secure: event.url.protocol === 'https:' });
+		event.cookies.set(TURN_COOKIE, String(now.turn), { path: '/', maxAge: 60 * 60 * 24 * 365, httpOnly: true, sameSite: 'lax' });
 		// Read once: it says which page was just left, and this one is now.
 		if (event.cookies.get(LEFT_COOKIE) !== undefined) event.cookies.delete(LEFT_COOKIE, { path: '/' });
 	}

@@ -1,6 +1,6 @@
 // Host, fetch metadata and Origin, checked before anything is served.
 import { describe, expect, it } from 'vitest';
-import { guard, type GuardConfig } from './guard';
+import { cameTo, guard, type GuardConfig } from './guard';
 
 const origin = 'http://127.0.0.1:28711';
 const desktop: GuardConfig = { origin, allowedHosts: ['127.0.0.1:28711', 'localhost:28711'], fetchSite: 'strict' };
@@ -47,7 +47,34 @@ describe('a server (Docker)', () => {
 		expect(guard(req('PATCH', { 'sec-fetch-site': 'cross-site' }), server)).toMatchObject({ reason: 'origin' });
 		expect(guard(req('POST', { origin: 'https://habits.example.org' }), server)).toEqual({ ok: true });
 	});
-	it('lets old clients that send no metadata write, as before', () => {
-		expect(guard(req('POST', {}), server)).toEqual({ ok: true });
+	it('lets old clients that send no metadata write what a page elsewhere could not send unasked', () => {
+		expect(guard(req('POST', { 'content-type': 'application/json' }), server)).toEqual({ ok: true });
+		for (const type of ['application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'Text/Plain;charset=UTF-8', 'text/ping']) expect(guard(req('POST', { 'content-type': type }), server), type).toMatchObject({ reason: 'origin' });
+		expect(guard(req('DELETE', {}), server)).toMatchObject({ reason: 'origin' });
+	});
+});
+
+describe('a server opened on its own computer, beside the address it is set up for', () => {
+	const at = (host: string, more: Record<string, string> = {}) => req('POST', { host, 'content-type': 'application/x-www-form-urlencoded', ...more });
+	it('takes what its own pages save there, on any port', () => {
+		for (const host of ['localhost:3000', '127.0.0.1:3002', '[::1]:3000', 'localhost']) expect(guard(at(host, { origin: `http://${host}`, 'sec-fetch-site': 'same-origin' }), server), host).toEqual({ ok: true });
+	});
+	it('refuses what another page on this computer, or anywhere, sends there', () => {
+		for (const from of ['http://localhost:5173', 'http://127.0.0.1:3000', 'https://localhost:3000', 'https://evil.example', 'null'])
+			expect(guard(at('localhost:3000', { origin: from }), server), from).toMatchObject({ reason: 'origin' });
+	});
+	it('refuses a name that is not its own, though page and host agree (DNS rebinding)', () => {
+		for (const host of ['evil.example:3000', 'localhost.evil.example:3000', '127.0.0.1.evil.example', '192.168.1.5:3000'])
+			expect(guard(at(host, { origin: `http://${host}` }), server), host).toMatchObject({ reason: 'origin' });
+	});
+	it('answers there only while the list of hosts allows it', () => {
+		expect(guard(at('localhost:3000', { origin: 'http://localhost:3000' }), { ...server, allowedHosts: ['habits.example.org'] })).toMatchObject({ reason: 'host' });
+	});
+	it('knows which address a request came to: a proxy that passes its own Host on changes nothing', () => {
+		expect(cameTo(at('localhost:3000', { origin: 'http://localhost:3000' }), server.origin)).toBe('http://localhost:3000');
+		expect(cameTo(req('GET', { host: 'localhost:3000' }), server.origin)).toBe('http://localhost:3000');
+		expect(cameTo(at('habits.example.org', { origin: server.origin }), server.origin)).toBe(server.origin);
+		expect(cameTo(at('127.0.0.1:3000', { origin: server.origin }), server.origin)).toBe(server.origin);
+		expect(guard(at('127.0.0.1:3000', { origin: server.origin }), server)).toEqual({ ok: true });
 	});
 });

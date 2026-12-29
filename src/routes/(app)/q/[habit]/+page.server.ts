@@ -44,7 +44,7 @@ export const load: PageServerLoad = lockable(({ locals, params, url, cookies, re
 	/** Signed in, every answer is on Today; a link opened with a key alone answers here. */
 	const answer = (f: Flash): Answer => {
 		if (viaKey) return { name: h?.name ?? params.habit, ok: f.kind !== 'error', message: f.text };
-		setFlash(cookies, f, url.protocol === 'https:');
+		setFlash(cookies, f);
 		redirect(303, '/');
 	};
 	let h: ReturnType<typeof findHabit> | undefined;
