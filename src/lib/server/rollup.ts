@@ -90,9 +90,9 @@ export interface Flipped {
 	gone?: boolean;
 }
 
-/** Whether a day nobody logged is no miss: the habit ignores those, its plan carries over to the next day, or it was paused. */
-export const noMiss = (h: Pick<GroupRow, 'id' | 'schedule' | 'earlierSchedules' | 'unlogged'>, date: string, pauses: Pause[]): boolean =>
-	h.unlogged === 'ignore' || carriesOver(scheduleOn(h.schedule as Schedule, h.earlierSchedules, date), date) || !!pauseOn(pauses, h.id, date);
+/** Whether a day nobody logged is no miss: the habit ignores those (not one with a note), its plan carries over to the next day, or it was paused. */
+export const noMiss = (h: Pick<GroupRow, 'id' | 'schedule' | 'earlierSchedules' | 'unlogged'>, date: string, pauses: Pause[], noted = false): boolean =>
+	(h.unlogged === 'ignore' && !noted) || carriesOver(scheduleOn(h.schedule as Schedule, h.earlierSchedules, date), date) || !!pauseOn(pauses, h.id, date);
 
 /** Of these dates, those on which a habit that is or was in this one was done or skipped. */
 export function actedInside(parentId: string, dates: string[]): Set<string> {
@@ -157,6 +157,10 @@ const resting = (day: { habitId: string; date: string; status: string }, pauses:
 
 const acted = (status: string) => status === 'done' || status === 'skipped';
 
+/** A routine's past day that would go, but for its note: it wasn't due then, and counts as nothing until something is logged on it. */
+export const FOR_NOTE = { status: 'due', level: null, rollup: null, finishedAt: null, extra: true } as const;
+export const leftForNote = (o: { status: string; notes: string | null; extra: boolean; rollup: object | null }) => o.status === 'due' && !!o.notes && o.extra && !o.rollup;
+
 /**
  * A routine's days are its own (its schedule, settled like any habit's). On each one, the
  * habits inside that were due that day decide it; a day with none of them due stays as it
@@ -187,11 +191,13 @@ function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[])
 	}
 	db.transaction((tx) => {
 		for (const row of own) {
+			if (row.date < today && leftForNote(row)) continue;
 			const inside = days.get(row.date) ?? [];
 			const rule = ruleOn(r, row.date);
 			const day = rollupDay(inside, rule, { past: row.date < today });
-			if (row.status === 'due' && row.date < today && !row.notes && (!day || day.status === 'missed') && (row.extra || noMiss(r, row.date, pauses))) {
-				tx.delete(occurrence).where(eq(occurrence.id, row.id)).run();
+			if (row.status === 'due' && row.date < today && (!day || day.status === 'missed') && (row.extra || noMiss(r, row.date, pauses, !!row.notes))) {
+				if (row.notes) tx.update(occurrence).set(FOR_NOTE).where(eq(occurrence.id, row.id)).run();
+				else tx.delete(occurrence).where(eq(occurrence.id, row.id)).run();
 				// A day off too: by the plan as it is now it may have been due, and is a miss then.
 				flipped.push({ habitId: r.id, date: row.date, gone: true });
 				continue;
@@ -203,7 +209,7 @@ function syncRoutine(r: GroupRow, all: Member[], today: string, pauses: Pause[])
 			const next = written(day, inside, rule);
 			if (row.date < today && acted(row.status) !== acted(day.status)) flipped.push({ habitId: r.id, date: row.date });
 			if (next.status === 'missed' && pauseOn(pauses, r.id, row.date)) {
-				if (row.notes) tx.update(occurrence).set({ status: 'due', level: null, rollup: null, finishedAt: null, extra: true }).where(eq(occurrence.id, row.id)).run();
+				if (row.notes) tx.update(occurrence).set(FOR_NOTE).where(eq(occurrence.id, row.id)).run();
 				else tx.delete(occurrence).where(eq(occurrence.id, row.id)).run();
 				continue;
 			}

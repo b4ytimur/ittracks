@@ -10,7 +10,7 @@ import type { OccRow } from '../../core/day';
 import { restoreLogs, takeBack, withDayCopies } from '../../core/day-copies';
 import { db } from '../../db';
 import { occurrence } from '../../db/schema';
-import { act, appOp, HISTORIES, open, planOp, routineDay, routineOp, settingOp, soloOp, type Act, type AppOp } from './app-ops';
+import { act, appOp, HISTORIES, open, pastOp, planOp, routineDay, routineOp, settingOp, soloOp, type Act, type AppOp } from './app-ops';
 import type { AppCopy } from './app-copy';
 import { openAppGroup } from './app-group';
 import { undoRoutine, withRoutineUndo } from '../../routine-day';
@@ -142,6 +142,7 @@ describe('devices with the whole app', () => {
 	it.each([
 		['of a routine, whatever was done in it and planned for it', routineOp, inRoutine],
 		['of habits whose plan changes in the middle of a week', planOp, [] as AppOp[]],
+		['of a routine whose plan goes by what was done before', pastOp, [{ r: 0, k: 'schedule', h: 'morning', to: 'two days after it was done' }, { r: 0, k: 'pass', hours: 72 }] as AppOp[]],
 		['of habits that are set to something else and back', settingOp, [] as AppOp[]]
 	])('show the same days %s', async (_, op, begin) => {
 		await fc.assert(

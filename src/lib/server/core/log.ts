@@ -3,7 +3,7 @@
 // these, so the rules (one-tap targets, "Same as last time", required fields, the past-day
 // window) live in one place, and every change lands in the event log.
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import { craving, entry, habit, metric, occurrence, slip, slot, task, variant } from '../db/schema';
@@ -322,12 +322,30 @@ const via = (): { via?: string } => (marking.length ? { via: marking[marking.len
 /** A habit inside a group or a routine (now, or on days it kept) changed: the days it counts toward are judged again. */
 function syncAbove(actor: Actor, occ: OccRow) {
 	if (marking.length) return;
-	const h = db.select({ parentId: habit.parentId, earlierParents: habit.earlierParents }).from(habit).where(eq(habit.id, occ.habitId)).get();
-	if (h && parentOn(h.parentId, h.earlierParents, occ.date)) syncTree(actor.accountId, userToday(actor.accountId, actor.tz));
+	const above = new Set<string>();
+	for (let id: string | null = occ.habitId; id; ) {
+		const h = db.select({ parentId: habit.parentId, earlierParents: habit.earlierParents }).from(habit).where(eq(habit.id, id)).get();
+		id = (h && parentOn(h.parentId, h.earlierParents, occ.date)) ?? null;
+		if (id && above.has(id)) break;
+		if (id) above.add(id);
+	}
+	if (!above.size) return;
+	countAnew([...above], occ.date);
+	syncTree(actor.accountId, userToday(actor.accountId, actor.tz));
+}
+
+/**
+ * A routine's day off that was only there for its note is judged again: something is logged on it now. It keeps the plan
+ * it had, which is none, and that says so on other devices too (see keepDaysOff).
+ */
+function countAnew(routines: string[], date: string) {
+	const onlyNoted = and(eq(occurrence.status, 'due'), eq(occurrence.extra, true), isNotNull(occurrence.notes), isNull(occurrence.rollup));
+	db.update(occurrence).set({ rollup: { done: 0, total: 0 }, goals: sql`coalesce(${occurrence.goals}, '{}')` }).where(and(inArray(occurrence.habitId, routines), eq(occurrence.date, date), onlyNoted)).run();
 }
 
 /** The routine's day counted again from the habits inside it. */
 function recountRoutine(actor: Actor, occ: OccRow) {
+	countAnew([occ.habitId], occ.date);
 	syncTree(actor.accountId, userToday(actor.accountId, actor.tz));
 	return db.select({ status: occurrence.status, level: occurrence.level }).from(occurrence).where(eq(occurrence.id, occ.id)).get();
 }

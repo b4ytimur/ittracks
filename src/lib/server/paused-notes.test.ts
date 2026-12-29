@@ -8,7 +8,7 @@ import { db } from './db';
 import { occurrence } from './db/schema';
 import { createAccount } from './auth';
 import { appActor, type Actor } from './core/actor';
-import { logSkip, logValue, writeLogNote } from './core/log';
+import { logDone, logSkip, logValue, writeLogNote } from './core/log';
 import { startEarly, unstartEarly } from './day-plan';
 import { addPause, removePause } from './pauses';
 import { getHabitForm, saveHabit } from './repo/habits';
@@ -70,6 +70,23 @@ describe('a note', () => {
 		pause(routine, d(-3), d(-1));
 		settleAll(me, today);
 		expect(rowOn(id, d(-2))).toMatchObject({ status: 'due', extra: true, notes: 'Shoulder hurts' });
+	});
+
+	it('on a day off of a routine says nothing about how it went, until something is logged on it', () => {
+		const every = (days: number) => (variantId: string): ScheduleForm => ({ kind: 'interval', every: days, start: d(-6), variantId });
+		const routine = make(every(2));
+		const steps = [1, 2].map(() => make(daily, { parentId: routine }));
+		settleAll(me, today);
+		note(routine, d(-3));
+		const left = { status: 'due', extra: true, rollup: null, notes: 'Shoulder hurts' };
+		settleAll(me, today);
+		expect(rowOn(routine, d(-3))).toMatchObject(left);
+		logDone(actor, { habit: steps[0], date: d(-3) });
+		settleAll(me, today);
+		expect(rowOn(routine, d(-3))).toMatchObject(left);
+		logDone(actor, { habit: steps[1], date: d(-3) });
+		settleAll(me, today);
+		expect(rowOn(routine, d(-3))).toMatchObject({ status: 'done', extra: true, notes: 'Shoulder hurts' });
 	});
 
 	it('stays today when a past day moves the plan off today', () => {

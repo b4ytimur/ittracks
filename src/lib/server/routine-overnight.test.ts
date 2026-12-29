@@ -40,9 +40,11 @@ const day = (habitId: string) => db.select().from(occurrence).where(and(eq(occur
 const overnight = () => settleAll(me, addDays(today, 1));
 
 describe.each([
-	['ignores unlogged days', DAILY, { unlogged: 'ignore' }],
-	['is due twice a week', WEEKLY, {}]
-])('a routine that %s', (what, schedule, more) => {
+	// A note is something logged, so with one the day counts.
+	['ignores unlogged days', DAILY, { unlogged: 'ignore' }, { status: 'missed', extra: false, rollup: { done: 1, total: 2 } }],
+	// Its misses are counted by the week, with a note or without.
+	['is due twice a week', WEEKLY, {}, { status: 'due', extra: true, rollup: null }]
+])('a routine that %s', (what, schedule, more, noted) => {
 	const made = (inside: object[]) => {
 		const routine = habitOf(`Morning, ${what}`, schedule, more);
 		const kids = inside.map((s, i) => habitOf(`Step ${i}`, s, { parentId: routine }));
@@ -74,7 +76,10 @@ describe.each([
 		db.update(occurrence).set({ notes: 'Overslept' }).where(eq(occurrence.id, day(routine)!.id)).run();
 		log('log_done', kids[0]);
 		overnight();
-		expect(day(routine)).toMatchObject({ notes: 'Overslept', rollup: { done: 1, total: 2 } });
+		expect(day(routine)).toMatchObject({ notes: 'Overslept', ...noted });
+		// The same each time it is looked at.
+		settleAll(me, addDays(today, 1));
+		expect(day(routine)).toMatchObject({ notes: 'Overslept', ...noted });
 	});
 });
 
