@@ -93,10 +93,22 @@ async function refresh(address: string, on?: string): Promise<boolean> {
 /** The list the server gave last, kept beside the pages: it says which day's list is due while the server doesn't answer. */
 const listed = async (): Promise<KeepList | null> => (await (await caches.open(PAGES)).match(KEEP_LIST))?.json() ?? null;
 
+/** When someone at the screen last asked the server for something (performance.now). */
+let tapped = -Infinity;
+/** The server answers one at a time, and moving around the app comes in bursts: the next copy waits this long after a tap. */
+const QUIET_MS = 1000;
+/** Resolves once nobody waits for the server, or at once when the app isn't on the screen. */
+async function quiet() {
+	for (let left; (left = tapped + QUIET_MS - performance.now()) > 0; ) {
+		if (!(await sw.clients.matchAll()).some((c) => (c as WindowClient).visibilityState === 'visible')) return;
+		await new Promise((r) => setTimeout(r, left));
+	}
+}
+
 /**
  * Keep the pages the server names: those without a copy, and those something changed for since (isDueAgain). One after
- * the other, so a tap meanwhile is answered between two of them, and given up on once the server is gone: what is kept
- * stays, and the next time goes on from there. Resolves to whether it got through.
+ * the other and between taps, so nobody at the screen waits for them, and given up on once the server is gone: what is
+ * kept stays, and the next time goes on from there. Resolves to whether it got through.
  */
 async function keepNamed(replanned: boolean): Promise<boolean> {
 	const asked = signIn;
@@ -110,6 +122,7 @@ async function keepNamed(replanned: boolean): Promise<boolean> {
 	for (const page of list.pages) {
 		const had = await pages.match(keptAs(page));
 		if (!isDueAgain(page, had ? copyFrom(had.headers) : null, list.stands, { replanned })) continue;
+		await quiet();
 		if (asked !== signIn || !(await refresh(page.address, page.on))) return false;
 	}
 	if (asked !== signIn) return false;
@@ -232,6 +245,7 @@ async function getData(event: FetchEvent, url: URL): Promise<Response> {
 sw.addEventListener('fetch', (event) => {
 	const url = new URL(event.request.url);
 	if (url.origin !== sw.location.origin) return;
+	if (!ASSETS.includes(url.pathname)) tapped = performance.now();
 	// Signing out (or in as someone else) forgets the saved pages.
 	if (url.pathname === '/logout' || url.pathname === '/login') {
 		signIn++;
