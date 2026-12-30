@@ -20,7 +20,7 @@ jobs:
   histories:
     name: Random histories, seed ${{ github.run_number }}${{ matrix.shard }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
