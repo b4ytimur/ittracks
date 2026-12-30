@@ -724,6 +724,9 @@ function treeOrder(accountId: string) {
 	return rows.filter((r) => !r.archived || r.away).sort((a, b) => depth.get(a.id)! - depth.get(b.id)!);
 }
 
+const leftOpenBefore = (habitId: string, today: string) =>
+	!!db.select({ id: occurrence.id }).from(occurrence).where(and(eq(occurrence.habitId, habitId), eq(occurrence.status, 'due'), lt(occurrence.date, today))).get();
+
 /**
  * Settle every build habit, parents before the habits inside them, then write every group's
  * and routine's days from them. With `withToday`, today's Occurrences are made first, so the
@@ -733,8 +736,9 @@ const settleTree = worksOut(function settleTree(accountId: string, today: string
 	for (const r of treeOrder(accountId)) {
 		if (!r.schedule || isGroup(r.schedule as Schedule)) continue;
 		// An archived one has nothing due any more, but the days before may not all be counted yet: it was archived today
-		// or on another device, or the routine it follows settled just now and has it count them again.
-		if (r.archived && (settlingOf(r.id)?.settledThrough ?? '') >= addDays(today, -1)) continue;
+		// or on another device, the routine it follows settled just now and has it count them again, or a change to it
+		// left one open.
+		if (r.archived && (settlingOf(r.id)?.settledThrough ?? '') >= addDays(today, -1) && !leftOpenBefore(r.id, today)) continue;
 		if (withToday) ensureOwnToday(accountId, r.id, r.schedule as ScheduleForm, today);
 		else {
 			const h = settlingOf(r.id);
