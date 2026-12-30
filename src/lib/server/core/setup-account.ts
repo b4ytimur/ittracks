@@ -8,7 +8,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, metric, pause, task, tag as tagTable } from '../db/schema';
 import { patchSettings, settingsNow, type SettingsSet } from '../settings-patch';
-import { getPacks, getSettings, getViews, iconTap, pinsNow, saveSettings, setIconTap, setPinned } from '../settings';
+import { getPacks, getSettings, getViews, iconTap, pinsNow, saveSettings, setIconTap, setPinned, setPins, type Settings } from '../settings';
 import { getStats } from '../stats';
 import { changeStats, rowNumber, type StatsChanged } from '../stats-change';
 import { addPause, pausesOf, removePause, restorePause, type PauseRow } from '../pauses';
@@ -24,6 +24,9 @@ import { autoTitle } from '#lib/stats/catalog.ts';
 import { boardSeeds, seedById } from '#lib/stats/auto.ts';
 import { customMeasure, isCustom, newId, perLogLabel, perLogOf, PER_LOG, type CustomMeasure, type StatCard, type StatsSettings } from '#lib/stats/model.ts';
 import type { StatKey } from '#lib/views.ts';
+import { everySection, LINES_FOR } from '#lib/detail/sections.ts';
+import { MOST_REST, OPENS } from '#lib/log/guide.ts';
+import { PRESETS } from '#lib/themes/presets.ts';
 import { formulaProblem } from '#lib/stats/formula.ts';
 import { ActionError, canSeeHabit, seesAll, type Actor } from './actor';
 import { boardsSeen, cardSeen } from './limit';
@@ -52,7 +55,7 @@ export const ACCOUNT_CHANGES = [
 	z.object({ op: z.literal('tag'), tag: ref, grouping: z.string().max(200).nullable().optional(), name: z.string().trim().min(1).max(40).optional(), delete: z.boolean().optional() }),
 	z.object({ op: z.literal('pause'), habit: ref.optional(), from: day, to: day.optional(), note: z.string().max(120).optional(), remove: z.boolean().optional() }),
 	z.object({ op: z.literal('delete'), habit: ref.optional(), task: ref.optional() }),
-	z.object({ op: z.literal('pin'), habit: ref, pinned: z.boolean().optional(), logs: z.enum(['slip', 'resisted']).optional() }),
+	z.object({ op: z.literal('pin'), habit: ref.optional(), order: list.optional(), pinned: z.boolean().optional(), logs: z.enum(['slip', 'resisted']).optional() }),
 	z.object({ op: z.literal('pack'), pack: ref, remove: z.boolean().optional() }),
 	z.object({ op: z.literal('collection'), collection: ref.optional(), set: fields.optional(), delete: z.boolean().optional() }),
 	z.object({ op: z.literal('remove_template'), template: ref })
@@ -249,14 +252,54 @@ const SETTING_SAID: Record<string, string> = {
 	guidedSetup: 'new habits',
 	units: 'units',
 	groupings: 'groupings',
-	taskTypes: 'Task types'
+	taskTypes: 'Task types',
+	focusGoal: 'the goal for a day’s focus',
+	logGuides: 'logs that lead through themselves',
+	logLayouts: 'how logs stand open',
+	theme: 'theme',
+	scheme: 'light or dark',
+	themes: 'your themes',
+	detail: 'what habit pages show',
+	newLines: 'the lines of new habits'
 };
+
+const guideGiven = z.object({ open: z.enum(OPENS).optional(), rest: z.number().int().min(0).max(MOST_REST).optional() }).strict();
+/**
+ * Settings kept for each habit. `set` takes them by habit, only the ones that change: the others keep theirs, and null takes
+ * one off. Each says what a habit's holds then, from what is given and what it was.
+ */
+const PER_HABIT: Record<string, (given: unknown, was: unknown) => unknown> = {
+	logGuides: (given, was) => {
+		const p = guideGiven.safeParse(given);
+		if (!p.success) throw invalid(`logGuides of a habit is { open: "start" or "right", rest: the seconds after each set, 0 to ${MOST_REST} }, or null for off.`);
+		return { open: 'start', rest: 0, ...(isObj(was) ? was : {}), ...p.data };
+	},
+	logLayouts: (given) => {
+		if (given !== 'all') throw invalid('logLayouts of a habit is "all" (its whole log open), or null (one open at a time).');
+		return given;
+	}
+};
+/** What `set` gives of a setting, whole: one kept for each habit is put into what the others have. */
+function wholeSetting(run: SetupRun, key: string, given: unknown, was: unknown): unknown {
+	const of = PER_HABIT[key];
+	if (!of) return given;
+	if (!isObj(given)) throw invalid(`${key} takes { "<habit>": … }, only the habits that change.`);
+	const now: Record<string, unknown> = { ...(isObj(was) ? was : {}) };
+	for (const [r, v] of Object.entries(given)) {
+		const id = run.habit(r);
+		run.about.habits.add(id);
+		if (v === null) delete now[id];
+		else now[id] = of(v, now[id]);
+	}
+	return now;
+}
 
 export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 	settings: (run, c) => {
 		const cur = settingsNow(run.accountId) as unknown as Record<string, unknown>;
 		const keys = Object.keys(c.set);
-		const r = patchSettings(run.accountId, { set: c.set, was: Object.fromEntries(keys.map((k) => [k, cur[k] ?? null])), renames: c.renames ?? {}, unitRenames: c.unitRenames ?? {} });
+		const set = Object.fromEntries(keys.map((k) => [k, wholeSetting(run, k, c.set[k], cur[k])]));
+		const r = patchSettings(run.accountId, { set, was: Object.fromEntries(keys.map((k) => [k, cur[k] ?? null])), renames: c.renames ?? {}, unitRenames: c.unitRenames ?? {} });
 		if ('error' in r) throw invalid(r.error);
 		if ('moved' in r) throw new ActionError('conflict', `These changed while this ran: ${r.moved.join(', ')}. Try again.`);
 		const changed = Object.keys(r.now);
@@ -427,6 +470,19 @@ export const ACCOUNT_OPS: { [K in AccountOp]: Op<K> } = {
 	},
 
 	pin: (run, c) => {
+		if (c.order) {
+			const was = getSettings(run.accountId).pinned;
+			const order = [...new Set(c.order.map((h) => run.habit(h)))];
+			for (const id of order) run.about.habits.add(id);
+			const odd = order.find((id) => !was.includes(id));
+			if (odd) throw invalid(`“${habitName(odd)}” is no shortcut yet: pin it first, then put them in order.`);
+			// The ones it doesn't name keep their places.
+			const next = [...order];
+			const { now } = setPins(run.accountId, was.map((id) => (order.includes(id) ? next.shift()! : id)));
+			if (!same(was, now)) run.undo.push({ k: 'json', key: 'pinned', before: was, after: now } satisfies AccountUndo);
+			return { op: c.op, summary: `Put the home screen shortcuts in this order: ${order.map(habitName).join(', ')}` };
+		}
+		if (!c.habit) throw invalid('pin takes habit, or order.');
 		const id = run.habit(c.habit);
 		run.about.habits.add(id);
 		const pinned = c.pinned ?? true;
@@ -621,6 +677,31 @@ const seenHabits = <T,>(actor: Actor, rows: [string, T][]) => rows.filter(([h]) 
 /** A card's name as Stats shows it. */
 const cardTitle = (c: StatCard, measures: CustomMeasure[]) => c.title || `${perLogLabel(c.perLog, measures)} of ${c.what.source}`;
 
+/** The settings in the shapes `settings` takes, those kept for each habit by its name. */
+function settingsSeen(actor: Actor, s: Settings) {
+	const known = knownHabits(actor);
+	const byHabit = <T,>(r: Record<string, T> | undefined) => Object.fromEntries(Object.entries(r ?? {}).filter(([h]) => known.has(h) && canSeeHabit(actor, h)).map(([h, v]) => [habitName(h), v]));
+	return {
+		dayStart: s.dayStart ?? null,
+		ranges: s.ranges,
+		pastDays: s.pastDays,
+		nudgeYesterday: s.nudgeYesterday,
+		dayNote: s.dayNote,
+		guidedSetup: s.guidedSetup,
+		focusGoal: s.focusGoal ?? null,
+		logGuides: byHabit(s.logGuides),
+		logLayouts: byHabit(s.logLayouts),
+		theme: s.theme,
+		scheme: s.scheme,
+		themes: s.themes,
+		detail: s.detail,
+		newLines: s.newLines,
+		units: s.units,
+		groupings: s.groupings!,
+		taskTypes: s.taskTypes
+	};
+}
+
 /**
  * The account's own things as a person reads them, flat, so a preview shows only the parts a
  * change touched (before and after).
@@ -634,15 +715,7 @@ export function accountOf(actor: Actor) {
 	const groupings = s.groupings!;
 	const all = listCollections(accountId).filter((c) => !u.collections.has(c.id));
 	return {
-		dayStart: s.dayStart ?? null,
-		ranges: s.ranges,
-		pastDays: s.pastDays,
-		nudgeYesterday: s.nudgeYesterday,
-		dayNote: s.dayNote,
-		guidedSetup: s.guidedSetup,
-		units: s.units,
-		groupings,
-		taskTypes: s.taskTypes,
+		...settingsSeen(actor, s),
 		measures: st.measures,
 		boards: st.boards.map((b) => ({ name: b.name, range: b.range, cards: b.cards.map((c) => cardTitle(c, st.measures)) })),
 		habitStatsTabs: Object.fromEntries(seenHabits(actor, Object.entries(st.habitCards)).map(([h, cards]) => [habitName(h), cards.map((c) => cardTitle(c, st.measures))])),
@@ -705,7 +778,8 @@ export function readAccount(actor: Actor) {
 	const groupings = s.groupings!;
 	const u = unseenBy(actor);
 	return {
-		settings: { dayStart: s.dayStart ?? null, ranges: s.ranges, pastDays: s.pastDays, nudgeYesterday: s.nudgeYesterday, dayNote: s.dayNote, guidedSetup: s.guidedSetup, units: s.units, groupings, taskTypes: s.taskTypes },
+		settings: settingsSeen(actor, s),
+		choices: { theme: [...PRESETS.map((p) => p.id), ...(s.themes ?? []).map((t) => t.id)], detail: everySection(), newLines: LINES_FOR },
 		areas: listAreas(accountId).filter((a) => !u.areas.has(a.id)).map((a) => ({ id: a.id, name: a.name, color: a.color, icon: a.icon })),
 		identities: listIdentities(accountId).filter((i) => !u.identities.has(i.id)),
 		tags: tagsSeen(accountId, u).map((t) => ({ id: t.id, name: t.name, grouping: groupings.find((g) => g.id === t.grouping)?.name ?? null })),
@@ -715,7 +789,7 @@ export function readAccount(actor: Actor) {
 		packs: PACKS.map((p) => ({ id: p.id, name: p.name, brings: p.brings, in: getPacks(accountId).includes(p.id) })),
 		collections: listCollections(accountId).filter((c) => !u.collections.has(c.id)).map((c) => ({ id: c.id, name: c.name, parent: c.parentId, filter: c.filter, tasks: collected(accountId, u, c.taskIds) })),
 		myTemplates: listSavedTemplates(accountId).map((t) => ({ id: t.id, name: t.template.name })),
-		next: 'Change settings with setup (op settings, set: only the keys that change; a list is replaced whole). Areas, identities, tags, pauses, packs, Collections: setup_guide topic "account".'
+		next: 'Change settings with setup (op settings, set: only the keys that change; a list is replaced whole, logGuides and logLayouts only for the habits given). Areas, identities, tags, pauses, packs, Collections: setup_guide topic "account".'
 	};
 }
 

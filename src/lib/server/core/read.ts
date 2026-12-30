@@ -5,7 +5,7 @@
 // Notes, journal entries and text fields need the notes scope; without it they are left out.
 import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { db } from '../db';
-import { area, dayNote, entry, habit, metric, occurrence, slip, slot, tag, task, taskPart, taskTag, variant } from '../db/schema';
+import { area, craving, dayNote, entry, habit, metric, occurrence, slip, slot, tag, task, taskPart, taskTag, variant } from '../db/schema';
 import { parsePath } from '#lib/engine/parts.ts';
 import { getGroups, getSettings, getUnits } from '../settings';
 import { perLogOf } from '#lib/stats/model.ts';
@@ -29,7 +29,10 @@ import { isGroup, isPhases, phaseSpans, rollupRuleOf, variantsIn, type Phases, t
 import { accessOf, ActionError, canSeeHabit, requireScope, type Actor } from './actor';
 import { limitDataset } from './limit';
 import { measureUnseen, unseenBy } from './private';
-import { dayOf, findHabit, visibleHabits } from './day';
+import { dayOf, findHabit, outOfSight, visibleHabits } from './day';
+import { focusOn } from './focus';
+import { readsTodos, todosDoneOn } from './todo';
+import { loadAhead } from '../ahead';
 import { listEvents } from './events';
 import { activeOptions, optionName, scoresOn } from '#lib/options.ts';
 import { splitOf } from '#lib/parts.ts';
@@ -444,9 +447,17 @@ export function listLogs(
 		}
 	}
 	if (!input.status?.length || input.status.includes('craving')) {
-		for (const c of P.ds.cravings) {
-			if (!inRange(c.date) || !okHabit(c.habitId)) continue;
-			rows.push({ ref: `craving:${c.date}`, kind: 'craving', date: c.date, weekday: WEEKDAYS[weekday(c.date)], habitId: c.habitId, habit: P.habits.get(c.habitId)?.name ?? '', time: c.time });
+		const cravings = P.ds.cravings.length
+			? db
+					.select({ c: craving })
+					.from(craving)
+					.innerJoin(habit, eq(craving.habitId, habit.id))
+					.where(and(eq(habit.accountId, actor.accountId), gte(craving.date, from), lte(craving.date, to)))
+					.all()
+			: [];
+		for (const { c } of cravings) {
+			if (!canSeeHabit(actor, c.habitId) || !okHabit(c.habitId)) continue;
+			rows.push({ ref: `craving:${c.id}`, kind: 'craving', date: c.date, weekday: WEEKDAYS[weekday(c.date)], habitId: c.habitId, habit: P.habits.get(c.habitId)?.name ?? '', time: c.time });
 		}
 	}
 	rows.sort((a, b) => b.date.localeCompare(a.date) || a.habit.localeCompare(b.habit));
@@ -666,12 +677,12 @@ export function listValues(
 
 // ---------- one record ----------
 
-/** Open a ref from any answer: log:<id>, slip:<id>, habit:<id>, task:<id> or day:<YYYY-MM-DD>. */
+/** Open a ref from any answer: log:<id>, slip:<id>, craving:<id>, habit:<id>, task:<id> or day:<YYYY-MM-DD>. */
 export function getRecord(actor: Actor, input: { ref: string }) {
 	requireScope(actor, 'read');
 	const notes = actor.scopes.has('notes');
-	const m = input.ref.trim().match(/^(log|slip|habit|task|day):(.+)$/);
-	if (!m) throw new ActionError('invalid', 'A ref looks like log:<id>, slip:<id>, habit:<id>, task:<id> or day:YYYY-MM-DD.');
+	const m = input.ref.trim().match(/^(log|slip|craving|habit|task|day):(.+)$/);
+	if (!m) throw new ActionError('invalid', 'A ref looks like log:<id>, slip:<id>, craving:<id>, habit:<id>, task:<id> or day:YYYY-MM-DD.');
 	const [, kind, id] = m;
 	if (kind === 'habit') {
 		const h = findHabit(actor, id);
@@ -688,11 +699,18 @@ export function getRecord(actor: Actor, input: { ref: string }) {
 		if (!r || !canSeeHabit(actor, r.s.habitId)) throw new ActionError('not_found', 'No such slip.');
 		return { ref: `slip:${r.s.id}`, habit: r.name, habitId: r.s.habitId, date: r.s.date, count: r.s.count, time: r.s.time, place: r.s.place, feeling: optionName(r.triggers, r.s.feeling), withWhom: r.s.withWhom, notes: notes ? r.s.notes : undefined };
 	}
+	if (kind === 'craving') {
+		const r = db.select({ c: craving, name: habit.name }).from(craving).innerJoin(habit, eq(craving.habitId, habit.id)).where(and(eq(craving.id, id), eq(habit.accountId, actor.accountId))).get();
+		if (!r || !canSeeHabit(actor, r.c.habitId)) throw new ActionError('not_found', 'No such craving.');
+		return { ref: `craving:${r.c.id}`, habit: r.name, habitId: r.c.habitId, date: r.c.date, time: r.c.time };
+	}
 	if (kind === 'day') {
 		const date = dayOf(actor, id).date;
 		const logs = listLogs(actor, { from: date, to: date, limit: 500 }).rows;
 		const note = notes && !actor.habitIds ? db.select({ text: dayNote.text }).from(dayNote).where(and(eq(dayNote.accountId, actor.accountId), eq(dayNote.date, date))).get() : null;
-		return { ref: `day:${date}`, date, weekday: WEEKDAYS[weekday(date)], logs, dayNote: note?.text ?? undefined };
+		const focus = focusOn(actor, date)?.toNoHabit ?? [];
+		const todos = todosDoneOn(actor, date);
+		return { ref: `day:${date}`, date, weekday: WEEKDAYS[weekday(date)], logs, dayNote: note?.text ?? undefined, ...(todos.length ? { todosDone: todos } : {}), ...(focus.length ? { focusToNoHabit: focus } : {}) };
 	}
 	const o = db.select({ occ: occurrence, name: habit.name }).from(occurrence).innerJoin(habit, eq(occurrence.habitId, habit.id)).where(and(eq(occurrence.id, id), eq(habit.accountId, actor.accountId))).get();
 	if (!o || !canSeeHabit(actor, o.occ.habitId)) throw new ActionError('not_found', 'No such log.');
@@ -709,7 +727,7 @@ export function getRecord(actor: Actor, input: { ref: string }) {
 		extra: o.occ.extra,
 		finishedAt: o.occ.finishedAt?.toISOString() ?? null,
 		progress: p ? progressText(p) : null,
-		values: values.rows.filter((r) => r.ref === `log:${o.occ.id}`).map(({ task: t, set, kind, superset, failure, field, value, unit, score }) => ({ task: t, set, ...(kind ? { kind } : {}), ...(superset ? { superset } : {}), ...(failure ? { failure } : {}), field, value, unit, score })),
+		values: values.rows.filter((r) => r.ref === `log:${o.occ.id}`).map(({ task: t, set, kind, superset, failure, field, value, unit, score, parts, partsUnit }) => ({ task: t, set, ...(kind ? { kind } : {}), ...(superset ? { superset } : {}), ...(failure ? { failure } : {}), field, value, unit, score, ...(parts ? { parts, partsUnit } : {}) })),
 		notes: notes ? o.occ.notes : undefined
 	};
 }
@@ -717,9 +735,10 @@ export function getRecord(actor: Actor, input: { ref: string }) {
 // ---------- today ----------
 
 /** Today's plan: each build habit's state and progress, and each break habit's run. */
-export function today(actor: Actor) {
+export function today(actor: Actor, input: { ahead?: number } = {}) {
 	requireScope(actor, 'read');
 	const date = userToday(actor.accountId, actor.tz);
+	const focus = focusOn(actor, date);
 	// As opening Today does: create today's logs for habits due today.
 	// Groups last: one of them counts every group's day from the habits inside.
 	const build = visibleHabits(actor).filter((h) => h.direction === 'build' && h.schedule);
@@ -758,7 +777,25 @@ export function today(actor: Actor) {
 		raise: build.flatMap((h) => {
 			const r = raiseFor(h);
 			return r ? [{ habitId: h.id, habit: h.name, hits: r.hits, changes: r.changes.map(raiseText) }] : [];
-		})
+		}),
+		...(focus ? { focus } : {}),
+		...(input.ahead ? { ahead: daysAhead(actor, date, input.ahead) } : {})
+	};
+}
+
+/** What Look ahead shows: what is due on each of the days after today, with the to-dos of that day for who may read them. */
+function daysAhead(actor: Actor, date: string, count: number) {
+	const todos = readsTodos(actor);
+	const p = loadAhead(actor.accountId, date, count, { without: outOfSight(actor), todos });
+	return {
+		days: p.days.map((d) => ({
+			date: d.date,
+			weekday: WEEKDAYS[weekday(d.date)],
+			due: d.rows.map((r) => ({ habitId: r.habitId, habit: r.name, ...(r.times.length ? { times: r.times } : {}), ...(r.variant ? { variant: r.variant } : {}), ...(r.inside.length ? { inside: r.inside } : {}) })),
+			...(todos && d.todos.length ? { todos: d.todos.map((t) => ({ id: t.id, text: t.text, ...(t.time ? { time: t.time } : {}), ...(t.by ? { by: true } : {}) })) } : {})
+		})),
+		...(p.anyDay.length ? { anyDay: p.anyDay.map((a) => ({ habitId: a.habitId, habit: a.name, times: a.times, per: a.period, left: a.left })) } : {}),
+		...(p.waits ? { note: 'A rotation that waits stays where it is when a day is missed, so the days after it move.' } : {})
 	};
 }
 

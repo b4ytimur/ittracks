@@ -98,13 +98,17 @@ function start(env: Record<string, string>) {
 	});
 	let buffer = '';
 	const waiting: ((v: unknown) => void)[] = [];
+	/** What it said by itself: its notifications. */
+	const told: string[] = [];
 	child.stdout.on('data', (chunk) => {
 		buffer += chunk;
 		let i;
 		while ((i = buffer.indexOf('\n')) >= 0) {
 			const line = buffer.slice(0, i);
 			buffer = buffer.slice(i + 1);
-			waiting.shift()?.(JSON.parse(line));
+			const msg = JSON.parse(line);
+			if (msg.method) told.push(msg.method);
+			else waiting.shift()?.(msg);
 		}
 	});
 	const ask = (msg: unknown) =>
@@ -113,7 +117,7 @@ function start(env: Record<string, string>) {
 			child.stdin.write(typeof msg === 'string' ? msg + '\n' : JSON.stringify(msg) + '\n');
 		});
 	const tell = (msg: unknown) => child.stdin.write(JSON.stringify(msg) + '\n');
-	return { ask, tell, stop: () => child.kill() };
+	return { ask, tell, told, stop: () => child.kill() };
 }
 
 describe('ittracks MCP server', () => {
@@ -173,6 +177,35 @@ describe('ittracks MCP server', () => {
 			expect(calls.find((s) => s.path === '/api/v1/actions/values')?.body).toEqual({ format: 'csv' });
 		} finally {
 			mcp.stop();
+		}
+	});
+
+	it('tells the client once when the server has other tools than it listed', async () => {
+		let actions = catalog.actions.slice(0, 2);
+		const s = await listen((req, res) => {
+			req.on('data', () => {});
+			req.on('end', () => (res.setHeader('content-type', 'application/json'), res.end(JSON.stringify({ ok: true, result: req.url === '/api/v1/actions' ? { ...catalog, actions } : {} }))));
+		});
+		// Its clock runs so fast that it asks for the list anew at every call.
+		const fast = 'const now = Date.now, t = now(); Date.now = () => t + (now() - t + 1) * 1e6;';
+		const mcp = start({ ITTRACKS_URL: s.url, ITTRACKS_KEY: 'itk_test', NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(fast)}` });
+		const list = async () => (await mcp.ask({ jsonrpc: '2.0', id: 'l', method: 'tools/list' })).result.tools.length;
+		const call = () => mcp.ask({ jsonrpc: '2.0', id: 'c', method: 'tools/call', params: { name: 'describe' } });
+		try {
+			expect((await mcp.ask({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })).result.capabilities.tools).toEqual({ listChanged: true });
+			expect(await list()).toBe(2);
+			await call();
+			expect(mcp.told).toEqual([]);
+			actions = catalog.actions;
+			await call();
+			await call();
+			expect(mcp.told).toEqual(['notifications/tools/list_changed']);
+			expect(await list()).toBe(3);
+			await call();
+			expect(mcp.told).toHaveLength(1);
+		} finally {
+			mcp.stop();
+			s.server.close();
 		}
 	});
 

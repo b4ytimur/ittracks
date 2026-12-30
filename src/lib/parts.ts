@@ -101,6 +101,18 @@ export function withParts(values: Record<string, unknown>, fieldId: string, add:
 }
 
 /**
+ * The summary values with these parts as a Choice's, in place of its own: its one value is the part with the most time,
+ * and the time field (`timeId`) holds at least them all, what it holds beyond them being not split.
+ */
+export function putParts(values: Record<string, unknown>, fieldId: string, p: Parts, order: readonly string[], timeId: string | null): Record<string, unknown> {
+	const { [fieldId]: was, ...rest } = values;
+	const one = mostTime(p, was, order);
+	const sum = partsTotal(p);
+	const time = timeId && sum > 0 && !(isNum(values[timeId]) && values[timeId] >= sum) ? { [timeId]: sum } : {};
+	return { ...rest, ...(one ? { [fieldId]: one } : {}), ...time, [SPLIT]: { ...splitOf(values), [fieldId]: p } };
+}
+
+/**
  * A log's parts brought down to what its time field holds (`total`), for minutes taken off it: an Undo of a round, whose
  * minutes may have been given to another part since. The part with the most time gives first; one left with none leaves.
  */

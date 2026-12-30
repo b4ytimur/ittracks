@@ -4,8 +4,8 @@ import { catalog } from '../core/actions';
 import type { Actor } from '../core/actor';
 import type { Tool } from './brain';
 
-/** Taking back a whole change is the person's, on the screen. log_plan has no Undo at all, and the event log is of no use in an answer. */
-const LEFT_OUT = new Set(['log_restore', 'setup_undo', 'bulk_undo', 'log_plan', 'events']);
+/** Taking back a whole change is the person's, on the screen. log_plan has no Undo at all, focus time is given on the timer and in History, and the event log is of no use in an answer. */
+const LEFT_OUT = new Set(['log_restore', 'setup_undo', 'bulk_undo', 'log_plan', 'log_focus', 'events']);
 /** Fields of an input the gate fills in itself. */
 export const OURS: Record<string, string[]> = { setup: ['apply', 'check'], bulk: ['apply'], log_many: ['apply', 'check'] };
 

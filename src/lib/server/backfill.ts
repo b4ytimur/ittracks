@@ -38,7 +38,7 @@ const allActive = (accountId: string) =>
 
 const activeHabits = (accountId: string, date: string) => allActive(accountId).filter((h) => h.startDate <= date);
 
-const rowOn = (habitId: string, date: string) =>
+export const rowOn = (habitId: string, date: string) =>
 	db
 		.select()
 		.from(occurrence)

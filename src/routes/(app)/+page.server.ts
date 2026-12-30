@@ -37,7 +37,7 @@ import type { Parts } from '#lib/parts.ts';
 import { letSeveral } from '#lib/server/progress.ts';
 import { momentsOn, timesIn } from '#lib/server/moments.ts';
 import { addSlip, countOcc, doneOcc, doneTime, focusOcc, hasLog, leftOpen, logUndo, plusOcc, removeCraving, removeSlip, reopenOcc, resistCraving, skipOcc, undoClears } from '#lib/server/core/log.ts';
-import { buildDay, change, logById, occurrenceFor, windowOf } from '#lib/server/core/day.ts';
+import { buildDay, change, logById, occurrenceFor, onDay, windowOf } from '#lib/server/core/day.ts';
 import { keepDay, keptDay, takeBack, withDayCopies } from '#lib/server/core/day-copies.ts';
 import { goneBy } from '#lib/server/core/todo.ts';
 import { isRoutine } from '#lib/server/rollup.ts';
@@ -51,6 +51,7 @@ import { keptRows, lockable, lockActions, lockToday, unseenHabits } from '#lib/s
 import { shownViews } from '#lib/server/shown-views.ts';
 import { dropFocus, FOCUS_WHYS, keepFocus, readStretch, type FocusWhy } from '#lib/server/focus-time.ts';
 import { logRound } from '#lib/server/focus-log.ts';
+import { giveFocus, ungiveFocus } from '#lib/server/core/focus.ts';
 import { closeOldLevels, oldLevelsOf } from '#lib/server/old-levels.ts';
 import { changeTodo, doneLately, loadTodos } from '#lib/server/todos.ts';
 import { notifier } from '#lib/server/notify.ts';
@@ -280,25 +281,6 @@ function unchanged(undo: string): boolean {
 }
 
 /**
- * Run a change to a day's log. Today's runs as it is; a past day's (Today with a date) is checked against the past-day
- * window and the habit's start first, and today's plan and the misses are worked out again after, as for any past log.
- */
-function onDay<T>(actor: Actor, occ: { habitId: string; date: string }, run: () => T): T {
-	const today = userToday(actor.accountId, actor.tz);
-	if (occ.date >= today) return run();
-	const schedule = db.select({ schedule: habit.schedule }).from(habit).where(eq(habit.id, occ.habitId)).get()?.schedule as ScheduleForm | null;
-	// A group's day comes from the habits inside it: the day is checked, then the group counted again.
-	if (schedule && isGroup(schedule as Schedule)) {
-		const w = windowOf(actor, occ.date, today);
-		if (w !== 'ok') throw new ActionError('forbidden', w === 'off' ? 'Logging past days is off in Settings.' : 'This day is too far back to log. You can change how far back in Settings.');
-		const out = run();
-		recount(actor.accountId, occ.habitId, schedule, occ.date, today);
-		return out;
-	}
-	return change(actor, buildDay(actor, occ.habitId, occ.date), run);
-}
-
-/**
  * A tap that logs or skips a day: onDay, with a copy of the day kept from before it, so its Undo puts back exactly what
  * was there (minutes logged earlier, a miss, nothing). A routine's Undo keeps its own copy (withRoutineUndo).
  */
@@ -472,17 +454,7 @@ export const actions: Actions = lockActions({
 		const o = ownedOccurrence(accountId, field(f, 'occurrence'));
 		if (!o) error(404);
 		const actor = actorOf(locals, cookies);
-		return answer(() =>
-			once(accountId, field(f, 'op'), () =>
-				db.transaction(() => {
-					const line = dropFocus(accountId, field(f, 'line'));
-					if (!line) throw new ActionError('not_found', 'That focus time is gone: given or deleted already.');
-					const r = onDay(actor, o.occ, () => focusOcc(actor, o.occ, line.minutes));
-					if (!r) throw new ActionError('invalid', `${o.habit.name} has no time field to add minutes to.`);
-					return { gave: { line, occurrence: o.occ.id, habitId: o.habit.id, habit: o.habit.name, minutes: line.minutes, ...r, rev: revOf(contentOf(o.occ)) } };
-				})
-			)
-		);
+		return answer(() => ({ gave: giveFocus(actor, field(f, 'op'), field(f, 'line'), o) }));
 	},
 	/** Give's Undo: the stretch is focus time again, under its own id, and its minutes come off the habit's log. */
 	focusUngive: async ({ request, locals, cookies }) => {
@@ -493,18 +465,7 @@ export const actions: Actions = lockActions({
 		const s = stretchOf(f);
 		if (typeof s === 'string') return fail(400, { error: s });
 		const actor = actorOf(locals, cookies);
-		return answer(() =>
-			// Kept under an id of its own when it came without one, so the day's total knows of it (focus-log.ts focusTotal).
-			once(accountId, field(f, 'op') || randomUUID(), () =>
-				db.transaction(() => {
-					const k = keepFocus(accountId, s, actor.tz);
-					if (!k) throw new ActionError('conflict', 'That focus time can’t be put back.');
-					// Back already (sent twice): its minutes came off then.
-					const r = k.fresh ? onDay(actor, o.occ, () => focusOcc(actor, o.occ, -s.minutes)) : null;
-					return { ungave: { line: k.line, occurrence: o.occ.id, habitId: o.habit.id, habit: o.habit.name, minutes: k.fresh ? -s.minutes : 0, ...r, rev: revOf(contentOf(o.occ)) } };
-				})
-			)
-		);
+		return answer(() => ({ ungave: ungiveFocus(actor, field(f, 'op'), s, o) }));
 	},
 	/**
 	 * The focus timer's "Split the time by": the log's Choice of one option picks several from now on, and the timer

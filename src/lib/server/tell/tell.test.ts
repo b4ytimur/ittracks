@@ -190,6 +190,36 @@ describe('a correction', () => {
 		undo(app, { talk: other.talk, what: other.cards[0].id });
 		expect(db.select().from(slip).all()).toMatchObject([{ count: 2, place: 'Bar' }]);
 	});
+	it('asks before it takes back a craving it didn’t log, and puts it back as it was', async () => {
+		act('log_craving', { habit: 'No smoking', time: '14:00' });
+		const ref = (act('logs', { status: ['craving'], days: 1 }).rows as Obj[])[0].ref;
+		const t = await once([['remove_slip', { slip: ref }]]);
+		expect(t).toMatchObject({ saved: null, cards: [{ title: 'Take back a resisted craving?', lines: [{ name: 'No smoking', was: 'Craving resisted, 14:00' }] }] });
+		press(t, true);
+		expect(db.select().from(craving).all()).toEqual([]);
+		undo(app, { talk: t.talk, what: t.cards[0].id });
+		expect(db.select().from(craving).all()).toMatchObject([{ time: '14:00' }]);
+	});
+	it('ticks a to-do and a line at once, says so, and takes it back', async () => {
+		const { id } = act('todo_add', { text: 'Shopping', items: ['Milk', 'Eggs'] }).todo as Obj;
+		const t = await once([['todos', {}]], [['todo_change', { todo: id, items: [{ line: 'milk', done: true }, { text: 'Bread' }] }]]);
+		expect(rows(t)).toEqual(['To-do · Shopping: Milk done, Bread added']);
+		undo(app, { talk: t.talk, what: t.saved!.id });
+		expect(loadTodos(me, today)[0].items.map((i) => [i.text, i.done])).toEqual([['Milk', false], ['Eggs', false]]);
+		expect(rows(await once([['todo_change', { todo: id, done: true }]]))).toEqual(['To-do · Shopping: Done']);
+	});
+	it('asks before words of a to-do are gone, and takes along what a list put away left behind', async () => {
+		const { id } = act('todo_add', { text: 'Shopping', items: ['Milk', 'Eggs'] }).todo as Obj;
+		const t = await once([['todo_change', { todo: id, items: [{ line: 1, remove: true }] }]]);
+		expect(t).toMatchObject({ saved: null, cards: [{ title: 'Change a to-do?', lines: [{ name: 'To-do · Shopping', was: 'Milk, Eggs', now: 'Eggs' }] }] });
+		press(t, true);
+		expect(loadTodos(me, today)[0].items.map((i) => i.text)).toEqual(['Eggs']);
+		const away = await once([['todo_change', { todo: id, items: [{ line: 1, done: true }], list: 'putAway' }]]);
+		expect(rows(away)).toEqual(['To-do · Shopping: Someday']);
+		expect(loadTodos(me, today)).toHaveLength(2);
+		undo(app, { talk: away.talk, what: away.saved!.id });
+		expect(loadTodos(me, today)).toHaveLength(1);
+	});
 });
 
 describe('one small change to one habit', () => {

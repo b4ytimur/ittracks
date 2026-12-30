@@ -5,11 +5,13 @@ import { asc, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { slot, task, variant } from '../db/schema';
 import { ensurePicks, ensureToday, nextEarly, pausesOf } from '../today';
-import { rerollSlot, startEarly, swapSlot, tickPrep } from '../day-plan';
+import { rerollSlot, startEarly, swapSlot, tickPrep, unstartEarly } from '../day-plan';
+import { rowOn } from '../backfill';
 import { pauseOn } from '#lib/engine/pause.ts';
 import { ActionError, requireScope, type Actor } from './actor';
 import { hiddenTasks } from './private';
 import { buildDay, dayOf, findHabit, occurrenceFor } from './day';
+import { startedEarlyOn } from './events';
 import { resultOf } from './log';
 
 export interface PlanInput {
@@ -48,11 +50,17 @@ function prep(actor: Actor, input: PlanInput) {
 	return { habit: h.name, date, item, done: input.done ?? true };
 }
 
-/** Start a resting rotation's next Variant today. */
+/** Start a resting rotation's next Variant today (done: false takes that back while nothing is logged on it). */
 function early(actor: Actor, input: PlanInput) {
 	const day = buildDay(actor, input.habit);
-	if (day.date !== day.today) throw new ActionError('invalid', 'Only today can start early.');
 	const { habit: h, schedule, today } = day;
+	if (input.date && dayOf(actor, input.date).date !== today) throw new ActionError('invalid', 'Only today can start early.');
+	if (input.done === false) {
+		const row = rowOn(h.id, today);
+		if (!row || !startedEarlyOn(actor.accountId, h.id, today)) throw new ActionError('invalid', `${h.name} wasn't started early today.`);
+		if (!unstartEarly(actor, row)) throw new ActionError('conflict', `${h.name} has a log today now, so it stays. log_undo with clear: true takes the log away.`);
+		return { habit: h.name, date: today, startedEarly: false };
+	}
 	if (ensureToday(actor.accountId, h.id, schedule, today)) throw new ActionError('invalid', `${h.name} already has today's log: log it as usual.`);
 	if (pauseOn(pausesOf(actor.accountId), h.id, today)) throw new ActionError('not_due', `${h.name} is paused today.`);
 	const next = nextEarly(h.id, schedule, today);
