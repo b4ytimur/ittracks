@@ -16,8 +16,8 @@ import { addDays } from '#lib/engine/dates.ts';
 import { NOTE } from '#lib/row-note.ts';
 import { KIND } from '#lib/set-kind.ts';
 import { FAILURE } from '#lib/to-failure.ts';
-import { describeLog, prepare, targetMetOfLog, taskValue, type Ctx } from '#lib/stats/engine.ts';
-import { perLogOf } from '#lib/stats/model.ts';
+import { computeCard, describeLog, prepare, targetMetOfLog, taskValue, type Ctx } from '#lib/stats/engine.ts';
+import { makeCard, perLogOf } from '#lib/stats/model.ts';
 import { seedMeasures } from '#lib/stats/seed.ts';
 import { appActor, type Actor } from './core/actor';
 import { buildDay, occurrenceFor } from './core/day';
@@ -128,6 +128,9 @@ describe('a warm-up and a set to failure', () => {
 		}
 		expect(describeLog(log, P)).toBe('warm-up 200 kg × 12, 60 kg × 8, 60 kg × 6 to failure');
 		expect(recapFor(me, [taskId], logOn(d(-5)), d(-5))[taskId].best).not.toMatch('200');
+		// What the Task's page reads its last time from: the same without the warm-up, only where there is one.
+		const { sessions } = computeCard(makeCard({ what: { source: 'task', taskId }, perLog: 'sets', range: 'all', look: { chart: 'sessions', top: 20 } }), P, { ...ctx, boardRange: '30d', boardFilter: { areas: [], tags: [], habit: null, identity: null, direction: 'all' } });
+		expect(sessions!.filter((s) => s.counted).map((s) => [s.date, s.counted])).toEqual([[day(), '60 kg × 8, 6 to failure']]);
 	});
 	it('are said where sets are listed', () => {
 		const range = { from: day(), to: day() };
