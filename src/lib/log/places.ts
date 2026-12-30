@@ -64,10 +64,10 @@ export function besides<E extends Logged>(held: Record<string, E[]>, shown: At[]
  * there sits among its `orphans` until the swap reaches it: the place starts from it, so it is neither hidden nor
  * saved twice (see `besides`). The Slot's targets stay: they name its own Task's fields, so they show only on it.
  */
-export function withWaiting<I extends At & { slotId: string; depth: number; kids: number; saved: Record<string, unknown>[]; previous: Record<string, unknown>[] }>(
+export function withWaiting<I extends At & { slotId: string; depth: number; kids: number; saved: Record<string, unknown>[]; previous: Record<string, unknown>[]; previousIn: string | null }>(
 	items: I[],
 	picks: Record<string, string>,
-	onDevice: (id: string) => { task: I['task']; previous: Record<string, unknown>[] } | undefined,
+	onDevice: (id: string) => Pick<I, 'task' | 'previous' | 'previousIn'> | undefined,
 	orphans: Logged[]
 ): I[] {
 	return items.flatMap((it) => {
@@ -76,7 +76,7 @@ export function withWaiting<I extends At & { slotId: string; depth: number; kids
 		if (!d?.task || pick === items.find((x) => x.slotId === it.slotId && x.depth === 0)?.task?.id) return [it];
 		if (it.depth) return [];
 		const saved = orphans.filter((e) => e.path === it.path && e.taskId === pick && !(e.values._summary === true && Object.keys(e.values).length === 1)).map((e) => e.values);
-		return [{ ...it, kids: 0, task: d.task, previous: d.previous, saved }];
+		return [{ ...it, kids: 0, task: d.task, previous: d.previous, previousIn: d.previousIn, saved }];
 	});
 }
 

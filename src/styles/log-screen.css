@@ -128,6 +128,15 @@ textarea.lg-note-box { box-sizing: border-box; inline-size: 100%; field-sizing: 
 .lg-blocks > .lg-round { position: relative; z-index: 1; margin: var(--space-inline) 0 calc(-1 * var(--space-inline)); } /* words on the ground, over the floats' shadows (EL.3) */
 /* A card for each place: its name and what it was last time on a line of 48, then a line of 52 for each set. */
 .card.lg-table { padding: 0; margin-inline-start: calc(var(--depth, 0) * var(--space-indent)); }
+/* A superset: its places in one card, under what they are together. */
+.lg-turns-head { display: flex; align-items: center; gap: var(--space-inline); margin: 0; color: var(--accent-ink); font-size: var(--font-size-label); line-height: 1.25rem; font-weight: 600; }
+.lg-turns-head > svg { flex: none; }
+/* On a wide page they are cards of their own, close together. */
+.lg-places > .lg-turns-over + .lg-tied { margin-block-start: calc(var(--space-inline) - var(--gap)); }
+.lg-places > .lg-tied + .lg-tied { margin-block-start: calc(var(--space-tight) - var(--gap)); }
+.card.lg-turns { display: block; padding: 0; margin-inline-start: calc(var(--depth, 0) * var(--space-indent)); }
+.lg-turns > .lg-turns-head { min-block-size: calc(10 * var(--pitch)); padding: var(--space-tight) var(--space-group); }
+.lg-turns > .card.lg-table { margin-inline-start: 0; border: 0; border-block-start: 1px solid var(--line); border-radius: 0; background: none; --elev: 0 0 transparent; }
 .lg-table-head { margin: 0; font: inherit; }
 .lg-table-head > button.name {
 	display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: space-between; gap: 0 var(--space-group);
@@ -179,7 +188,7 @@ textarea.lg-note-box { box-sizing: border-box; inline-size: 100%; field-sizing: 
 .sheet .lg-stations > li > .card { border: 0; border-block-start: 1px solid var(--line); border-radius: 0; background: none; --elev: 0 0 transparent; }
 .sheet .lg-stations > li:last-child > .card { border-block-end: 1px solid var(--line); }
 .sheet .lg-note-box { resize: none; }
-.sheet .lg-extra > button { flex: 1 1 8rem; min-block-size: var(--target-act); }
+.sheet .lg-extra > button { flex: 1 1 8rem; min-block-size: var(--target-act); padding-inline: var(--space-inline); }
 .sheet .lg-once { padding: 0; border: 0; }
 .sheet .lg-open + .lg-once { padding-block-start: var(--space-group); border-block-start: 1px solid var(--line-inset); }
 /* What is filled in once is typed and stepped by a thumb there. */

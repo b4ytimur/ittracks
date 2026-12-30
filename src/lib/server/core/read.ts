@@ -35,6 +35,7 @@ import { activeOptions, optionName, scoresOn } from '#lib/options.ts';
 import { splitOf } from '#lib/parts.ts';
 import { NOTE, noteOf } from '#lib/row-note.ts';
 import { kindNamed, seating } from '#lib/set-kind.ts';
+import { TURN, turnIn } from '#lib/set-turn.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { lastValue } from '../last-value';
 
@@ -478,6 +479,8 @@ export interface ValueRow {
 	set: number | null;
 	/** What it is where it hangs on that set, "drop" or "pause" (set-kind.ts): part of it, not a set of its own. */
 	kind?: string;
+	/** Where it was done in turns with other Tasks' (a superset, set-turn.ts): "A2" is the second in superset A of that log. */
+	superset?: string;
 	/** The round of a Circuit it was logged in, from 1; null outside rounds. */
 	round: number | null;
 	fieldId: string;
@@ -609,7 +612,7 @@ export function listValues(
 		// A drop is part of the set before it, not the next one.
 		const place = `${o.id}|${e.path ?? t.id}`;
 		const seat = isSet ? (seats.get(place) ?? seats.set(place, seating()).get(place)!)(values) : null;
-		const inSet = { set: seat?.set ?? null, ...(seat?.part ? { kind: seat.part.kind.id } : {}) };
+		const inSet = { set: seat?.set ?? null, ...(seat?.part ? { kind: seat.part.kind.id } : {}), ...(TURN in turnIn(values) ? { superset: values[TURN] as string } : {}) };
 		for (const [k, v] of Object.entries(values)) {
 			if (k === '_summary') continue;
 			const m = metrics.get(k);
@@ -644,7 +647,7 @@ export function listValues(
 	}
 	const out = page(rows, input, { from, to }, 5000);
 	if (input.format === 'csv') {
-		const cols: (keyof ValueRow)[] = ['ref', 'date', 'weekday', 'habit', 'status', 'variant', 'level', 'task', 'set', 'round', 'field', 'type', 'unit', 'value', 'score', 'kind'];
+		const cols: (keyof ValueRow)[] = ['ref', 'date', 'weekday', 'habit', 'status', 'variant', 'level', 'task', 'set', 'round', 'field', 'type', 'unit', 'value', 'score', 'kind', 'superset'];
 		const cell = (v: unknown) => {
 			const s = v === null || v === undefined ? '' : String(v);
 			return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -700,7 +703,7 @@ export function getRecord(actor: Actor, input: { ref: string }) {
 		extra: o.occ.extra,
 		finishedAt: o.occ.finishedAt?.toISOString() ?? null,
 		progress: p ? progressText(p) : null,
-		values: values.rows.filter((r) => r.ref === `log:${o.occ.id}`).map(({ task: t, set, kind, field, value, unit, score }) => ({ task: t, set, ...(kind ? { kind } : {}), field, value, unit, score })),
+		values: values.rows.filter((r) => r.ref === `log:${o.occ.id}`).map(({ task: t, set, kind, superset, field, value, unit, score }) => ({ task: t, set, ...(kind ? { kind } : {}), ...(superset ? { superset } : {}), field, value, unit, score })),
 		notes: notes ? o.occ.notes : undefined
 	};
 }

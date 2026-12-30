@@ -33,6 +33,7 @@ What isn't for now is folded into one line each under the list, with its count: 
 - **A tap on a box** opens the Task's sheet at that set, with the numbers large between **−** and **+**. **Done set 2** logs it and goes on to the next one; after the last the sheet closes. The numbers at its top (1 2 3) go to another set, and **+** beside them adds one. A weight changed on one set moves the sets still to do, as [everywhere](logging.md#the-log-screen).
 - **Note**, under those numbers, writes a line about the set. It stands under the set's line in the card, as last time's does until the set is done; a tap on it opens the sheet at that set.
 - **Drop set**, beside it, puts a [drop](logging.md#the-log-screen) on the set: a line of its own under the set's, marked ↓, with its own boxes and circle. **Short pause, then more** and **Remove this drop** are at the end of the sheet.
+- **Superset with…**, at the end of the sheet, does two Tasks [in turns](logging.md#the-log-screen). They share one card then, and **Done set 1** in one's sheet opens the other's.
 - A step, or a Task with a few fields and no sets, is a row with one circle. It logs what the row says; with nothing to go by yet it reads **Log** and opens the sheet. A group of steps logs each step for itself.
 - What the circles say is what counts: a value that is only suggested is never saved unless its circle is filled.
 - The rest of what a Task offers is at the end of its sheet: **Take back** and **Remove** a set, **Swap for today…**, **How to** and **Open the Task**.
