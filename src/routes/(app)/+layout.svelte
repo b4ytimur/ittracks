@@ -8,7 +8,7 @@
 	import Ground from '#lib/ui/Ground.svelte';
 	import AddHere from '#lib/ui/AddHere.svelte';
 	import AddButton from '#lib/talk/AddButton.svelte';
-	import { carryOut, stays, toEdit } from '#lib/tell/carry-out.ts';
+	import { carryOut } from '#lib/tell/carry-out.ts';
 	import { send, Talk } from '#lib/tell/talk.svelte.ts';
 	import { newId } from '#lib/stats/model.ts';
 	import { provideAdding } from '#lib/ui/adding.svelte.ts';
@@ -238,7 +238,7 @@
 		{#if !page.data.linkOnly}
 			<nav class="tabbar" class:tabbar-large={phone.current} aria-label="Main">
 				{#each tabs as tab, i (tab.href)}
-					{#if phone.current && i === tabs.length / 2}<AddButton onadd={panel} can={data.canAdd?.talk} told={(words) => carryOut(tell, words, panel)} edit={(words, all) => toEdit(tell, words, all, () => adder?.write())} broke={(words, why) => stays(tell, tell.text, panel, words, why)} />{/if}
+					{#if phone.current && i === tabs.length / 2}<AddButton onadd={panel} can={data.canAdd?.talk} told={(words) => carryOut(tell, words, panel)} />{/if}
 					<a class="tab" href={tab.href} data-reserve={phone.current ? undefined : tab.label} aria-current={lit(tab, at) ? 'page' : undefined}
 						>{#if phone.current}<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={tab.stroke ?? 1.75} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={tab.icon} /></svg>{/if}{tab.label}</a
 					>

@@ -5,7 +5,7 @@
 	// it is closed: a form in it can be sent by the press that closes it. While a box in it is typed in, it stands on the
 	// keyboard, not under it.
 	import type { Snippet } from 'svelte';
-	import { keyboardOver } from './keyboard.ts';
+	import { watchKeyboard, type Over } from './keyboard.ts';
 
 	let {
 		title,
@@ -39,17 +39,12 @@
 		if (dialog?.open) dialog.close();
 		open = false;
 	}
-	let keys = $state<ReturnType<typeof keyboardOver>>(null);
+	let keys = $state<Over | null>(null);
 	$effect(() => {
-		const seen = window.visualViewport;
-		if (!open || !seen) return;
-		const look = () => (keys = keyboardOver(window.innerHeight, seen));
-		look();
-		seen.addEventListener('resize', look);
-		seen.addEventListener('scroll', look);
+		if (!open) return;
+		const off = watchKeyboard((k) => (keys = k));
 		return () => {
-			seen.removeEventListener('resize', look);
-			seen.removeEventListener('scroll', look);
+			off();
 			keys = null;
 		};
 	});

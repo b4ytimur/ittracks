@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import AddButton from './AddButton.svelte';
 
 it('is a plain button before anything else is fetched', () => {
-	const { body } = render(AddButton, { props: { onadd: () => {}, can: true, told: async () => {}, edit: () => {}, broke: () => {} } });
+	const { body } = render(AddButton, { props: { onadd: () => {}, can: true, told: async () => {} } });
 	expect(body).toContain('aria-label="Add"');
 	expect(body).toContain('aria-haspopup="dialog"');
 	expect(body.match(/<svg/g)).toHaveLength(1);

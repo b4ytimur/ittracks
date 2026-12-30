@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ears, Hears } from './ears.ts';
 import { AWAY_PX, hold, HOLD_MS, STILL_PX, type Held } from './hold.ts';
-import { ASKED_MS, SILENT_MS, Talk, TAIL_MS, type Heard } from './talk.svelte.ts';
+import { ASKED_MS, SILENT_MS, Talk, TAIL_MS, withLast } from './talk.svelte.ts';
 
 beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] }));
 afterEach(() => vi.useRealTimers());
@@ -118,18 +118,12 @@ const [ON_WORDS, OFF] = [100, -AWAY_PX - 1];
 function phone() {
 	const mics: { on: Hears; closed: boolean; give: () => Promise<void>; refuse: (name: string) => Promise<void> }[] = [];
 	const heard: { words: string; blocks: number; dropped: boolean; fail: (why: string) => void }[] = [];
-	const [said, told, broke]: [string[], string[], string[][]] = [[], [], []];
-	const edited: { words: string; all: Heard | null }[] = [];
-	const set = { hidden: false, doing: Promise.resolve() as Promise<unknown> };
+	const [said, told, wrote]: [string[], string[], string[]] = [[], [], []];
+	const set = { hidden: false, doing: Promise.resolve() as Promise<string | void> };
 	const talk = new Talk({
 		say: (s) => said.unshift(s),
 		told: (w) => (told.push(w), set.doing),
-		edit: (words, all) => {
-			const e = { words, all: null as Heard | null };
-			edited.push(e);
-			void all.then((a) => (e.all = a));
-		},
-		broke: (w, why) => broke.push([w, why]),
+		write: () => void wrote.push(talk.words),
 		hidden: () => set.hidden,
 		listen: (fail) => {
 			const it = { words: '', blocks: 0, dropped: false, fail };
@@ -162,8 +156,19 @@ function phone() {
 		await mics.at(-1)!.give();
 		mics.at(-1)!.on.heard();
 	};
-	return { talk, mics, heard, said, told, broke, edited, set, press, hears, ...b };
+	return { talk, mics, heard, said, told, wrote, set, press, hears, ...b };
 }
+
+describe('the last words, once somebody changes the first', () => {
+	it('come where the first ones stand, unless those were changed', () => {
+		expect(withLast('Two glasses', 'Two glasses', 'Two glasses of water.')).toBe('Two glasses of water.');
+		expect(withLast('Two glasses and vitamins', 'Two glasses', 'Two glasses of water.')).toBe('Two glasses of water. and vitamins');
+		expect(withLast('Three glasses', 'Two glasses', 'Two glasses of water.')).toBe('Three glasses');
+		expect(withLast('', '', 'Vitamins.')).toBe('Vitamins.');
+		expect(withLast('And ', '', 'vitamins.')).toBe('And vitamins.');
+		expect(withLast('Two', 'Two', '$& two')).toBe('$& two');
+	});
+});
 
 describe('talking while it is held', () => {
 	it('is lit only once a sound came through, not when the microphone is given', async () => {
@@ -284,18 +289,31 @@ describe('talking while it is held', () => {
 		p.send('pointercancel');
 		expect([p.talk.on, p.mics[1].closed]).toEqual([false, true]);
 	});
-	it('gives back the words there were when it breaks off, and says why where there were none', async () => {
+	it('leaves the words there were to be changed when it breaks off, and says why', async () => {
 		const p = phone();
 		await p.hears();
 		p.heard[0].fail('ittracks can’t be reached.');
-		expect([p.talk.on, p.broke, p.said[0]]).toEqual([false, [], 'ittracks can’t be reached.']);
+		expect([p.talk.on, p.said[0]]).toEqual([false, 'ittracks can’t be reached.']);
 		p.lift();
 		await p.hears();
 		p.heard[1].words = 'Two glasses';
 		p.mics[1].on.lost();
-		expect([p.talk.on, p.broke]).toEqual([false, [['Two glasses', 'The phone closed the microphone.']]]);
+		expect([p.talk.mode, p.talk.words, p.talk.problem, p.mics[1].closed]).toEqual(['writes', 'Two glasses', 'The phone closed the microphone.', true]);
+		// The finger that is still on it does nothing any more.
+		p.lift();
+		await wait(TAIL_MS);
+		expect([p.talk.mode, p.told]).toEqual(['writes', []]);
 	});
-	it('hands the words over to be changed when it is let go on them, at once, and the rest a moment later', async () => {
+	it('isn’t sent when it breaks off after it was let go', async () => {
+		const p = phone();
+		await p.hears();
+		p.heard[0].words = 'Two glasses';
+		p.lift();
+		p.heard[0].fail('ittracks can’t be reached.');
+		await wait(TAIL_MS);
+		expect([p.talk.mode, p.told, p.talk.problem]).toEqual(['writes', [], 'ittracks can’t be reached.']);
+	});
+	it('lets the words be changed where they are when it is let go on them, at once, and the rest comes a moment later', async () => {
 		const p = phone();
 		await p.hears();
 		p.heard[0].words = 'Two glasses';
@@ -305,16 +323,46 @@ describe('talking while it is held', () => {
 		expect(p.talk.mode).toBe('hears');
 		p.send('pointermove', ON_WORDS);
 		p.send('pointerup', ON_WORDS);
-		expect([p.talk.on, p.edited, p.mics[0].closed]).toEqual([false, [{ words: 'Two glasses', all: null }], false]);
+		expect([p.talk.mode, p.wrote, p.mics[0].closed]).toEqual(['writes', ['Two glasses'], false]);
 		// The sound of the last word is still taken, and a microphone the phone closes now is no news.
 		p.mics[0].on.sound(new Float32Array(9));
 		p.mics[0].on.lost();
 		p.heard[0].words = 'Two glasses of water.';
 		await wait(TAIL_MS);
-		expect([p.edited[0].all, p.heard[0].blocks, p.mics[0].closed]).toEqual([{ words: 'Two glasses of water.', why: '' }, 1, true]);
-		expect([p.told, p.broke, p.said]).toEqual([[], [], []]);
+		expect([p.talk.words, p.talk.problem, p.heard[0].blocks, p.mics[0].closed, p.told]).toEqual(['Two glasses of water.', '', 1, true, []]);
+		p.talk.write('Three glasses of water.');
+		// Leaving the app keeps them.
+		p.talk.leave();
+		let done = () => {};
+		p.set.doing = new Promise<void>((ok) => (done = ok));
+		void p.talk.send();
+		await wait(0);
+		expect([p.talk.mode, p.talk.words, p.told]).toEqual(['reading', 'Three glasses of water.', ['Three glasses of water.']]);
+		done();
+		await wait(0);
+		expect([p.talk.on, p.said]).toEqual([false, []]);
 	});
-	it('says there why the rest didn’t come', async () => {
+	it('sends the last word too when they are sent at once, and nothing where nothing stands', async () => {
+		const p = phone();
+		await p.hears();
+		p.heard[0].words = 'Two glasses';
+		p.send('pointermove', ON_WORDS);
+		p.send('pointerup', ON_WORDS);
+		void p.talk.send();
+		p.heard[0].words = 'Two glasses of water.';
+		await wait(TAIL_MS);
+		expect(p.told).toEqual(['Two glasses of water.']);
+		await p.hears();
+		p.send('pointermove', ON_WORDS);
+		p.send('pointerup', ON_WORDS);
+		await wait(TAIL_MS);
+		expect(p.talk.problem).toContain('No words came through');
+		await p.talk.send();
+		expect([p.talk.mode, p.told.length]).toEqual(['writes', 1]);
+		p.talk.drop();
+		expect([p.talk.on, p.talk.words, p.talk.problem, p.said[0]]).toEqual([false, '', '', 'Cancelled.']);
+	});
+	it('says why the rest didn’t come', async () => {
 		const p = phone();
 		await p.hears();
 		p.heard[0].words = 'Two';
@@ -322,22 +370,40 @@ describe('talking while it is held', () => {
 		p.send('pointerup', ON_WORDS);
 		p.heard[0].fail('ittracks can’t be reached.');
 		await wait(TAIL_MS);
-		expect([p.edited[0].all, p.broke, p.said]).toEqual([{ words: 'Two', why: 'ittracks can’t be reached.' }, [], []]);
+		expect([p.talk.mode, p.talk.words, p.talk.problem]).toEqual(['writes', 'Two', 'ittracks can’t be reached.']);
+	});
+	it('leaves them to be changed and sent again when nothing came of them', async () => {
+		const p = phone();
+		await p.hears();
+		p.heard[0].words = 'Vitamins.';
+		p.set.doing = Promise.resolve('ittracks can’t be reached.');
+		p.lift();
+		await wait(TAIL_MS);
+		expect([p.talk.mode, p.talk.words, p.talk.problem]).toEqual(['writes', 'Vitamins.', 'ittracks can’t be reached.']);
+		p.set.doing = Promise.resolve();
+		await p.talk.send();
+		expect([p.talk.on, p.told]).toEqual([false, ['Vitamins.', 'Vitamins.']]);
 	});
 	it('keeps the words when the phone takes a finger that is on them, and lets them be changed without one', async () => {
 		const p = phone();
 		await p.hears();
 		p.send('pointermove', ON_WORDS);
 		p.send('pointercancel');
-		expect([p.talk.on, p.edited.length]).toEqual([false, 1]);
+		expect(p.talk.mode).toBe('writes');
 		await wait(TAIL_MS);
+		p.talk.drop();
 		await p.press();
 		p.send('pointercancel');
 		await p.mics[1].give();
 		p.mics[1].on.heard();
 		expect(p.talk.hands).toBe(true);
 		p.talk.edit();
-		expect([p.talk.on, p.edited.length, p.told]).toEqual([false, 2, []]);
+		expect([p.talk.mode, p.talk.hands, p.told]).toEqual(['writes', false, []]);
+		// A press on the button is a tap for as long as they stand there.
+		const n = p.clicks.n;
+		await p.press();
+		p.lift();
+		expect([p.clicks.n, p.mics.length]).toEqual([n + 1, 2]);
 	});
 	it('knows where the finger went before it heard', async () => {
 		const p = phone();
