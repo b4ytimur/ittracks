@@ -98,6 +98,25 @@ describe('Undo on a routine', () => {
 		expect(entriesOf(occOf(read).id)).toEqual([]);
 	});
 
+	it.each(['Undo', 'Clear'])('of the one habit that decided a past day, which now ignores days nobody logged: the day is no longer done (%s)', (how) => {
+		const r = routine(`Morning, ${how}`, 4);
+		const sit = follower(`Sit, ${how}`, r, 4);
+		settleAll(me, today);
+		run('log_done', { habit: sit, date: d(-2) });
+		expect(statuses([sit, r], d(-2))).toEqual(['done', 'done']);
+		saveHabit(me, sit, { ...getHabitForm(me, sit)!, unlogged: 'ignore' }, today);
+		settleAll(me, today);
+		expect(statuses([sit, r], d(-2))).toEqual(['done', 'done']);
+
+		run('log_undo', { habit: sit, date: d(-2), clear: how === 'Clear' });
+		settleAll(me, today);
+		expect(statuses([sit, r], d(-2))).toEqual([null, 'missed']);
+		expect(occOf(r, d(-2))).toMatchObject({ finishedAt: null, level: null });
+
+		run('log_done', { habit: sit, date: d(-2) });
+		expect(statuses([sit, r], d(-2))).toEqual(['done', 'done']);
+	});
+
 	it('after its own Skip, opens again only what it skipped', () => {
 		const r = routine('Wind down');
 		const [a, b] = ['Stretch', 'Journal'].map((n) => follower(n, r));

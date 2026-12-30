@@ -5,7 +5,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '../db';
 import { habit, occurrence, variant } from '../db/schema';
-import { ensureToday, pausesOf, recount, scheduleAt, settle, settleAll, userToday } from '../today';
+import { dropMisses, ensureToday, pausesOf, recount, scheduleAt, settle, settleAll, userToday } from '../today';
 import { insideRoutine, occurrenceOn, planOfToday, replanToday, windowFor } from '../backfill';
 import { occurrenceIdOf } from '../ids';
 import { ownedOccurrence } from '../owned';
@@ -18,6 +18,9 @@ import { isFollow, isGroup, type Schedule } from '#lib/engine/schedule.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { ActionError, canSeeHabit, type Actor } from './actor';
 import { byName } from '../db/order';
+import { worksOut } from '../worked-out';
+
+const dropEmpty = worksOut(dropMisses);
 
 export type HabitRow = typeof habit.$inferSelect;
 export type OccRow = typeof occurrence.$inferSelect;
@@ -205,6 +208,8 @@ function changed<T>(actor: Actor, day: Day, run: () => T): T {
 	const depends = !inside.length ? [] : db.select({ id: habit.id, schedule: habit.schedule }).from(habit).where(inArray(habit.id, inside)).all().filter((k) => k.schedule && dependsOnHistory(k.schedule as Schedule, date));
 	const plans = (day.past ? [{ id: h.id, schedule }, ...(depends as { id: string; schedule: ScheduleForm }[])] : []).map((x) => ({ ...x, before: planOfToday(x.id, x.schedule, today) }));
 	const out = run();
+	// What is left with nothing in it is a day nobody logged, and no miss where the habit ignores those.
+	if (day.past && h.unlogged === 'ignore') dropEmpty(and(eq(occurrence.habitId, h.id), eq(occurrence.date, date)));
 	for (const p of plans) {
 		replanToday(actor.accountId, p.id, p.schedule, today, p.before);
 		recount(actor.accountId, p.id, p.schedule, date, today);
