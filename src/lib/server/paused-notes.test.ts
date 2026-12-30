@@ -164,6 +164,17 @@ describe('a day in a pause', () => {
 		expect(of()).toEqual(['missed', 'missed', 'skipped']);
 	});
 
+	it('counts what is logged on it, also where it fell short first, and stays skipped once somebody skips it', () => {
+		const id = water();
+		const p = pause(id, d(-3), d(-1));
+		for (const date of [d(-3), d(-2)]) expect(drank(id, date, 0)).toBe('skipped');
+		expect(drank(id, d(-3), 2)).toBe('done');
+		logSkip(actor, { habit: id, date: d(-2) });
+		removePause(me, p, today);
+		settleAll(me, today);
+		expect([d(-3), d(-2), d(-1)].map((date) => rowOn(id, date)!.status)).toEqual(['done', 'skipped', 'missed']);
+	});
+
 	it('is no miss when the habit counts by another rule from now on', () => {
 		const id = water();
 		for (const date of [d(-4), d(-2)]) drank(id, date, 2);

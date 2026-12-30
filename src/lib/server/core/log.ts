@@ -34,6 +34,7 @@ import { ActionError, canSeeHabit, requireScope, timeOf, type Actor } from './ac
 import { emit, lastEventOn } from './events';
 import { changedSince, overtaken } from './waited';
 import { buildDay, change, dayOf, findHabit, occurrenceFor, type Day, type HabitRow, type OccRow } from './day';
+import { restsOnly } from '../rest-days';
 import { isRoutine, kidsOn, markedBy } from '../rollup';
 import { settleAll, syncTree } from '../today';
 
@@ -503,7 +504,11 @@ export function logSkip(actor: Actor, input: { habit: string; date?: string | nu
 	const day = buildDay(actor, input.habit, input.date);
 	return change(actor, day, () => {
 		const occ = act(day, actor, input);
-		if (occ.status === 'skipped') return resultOf(occ.id, { already: true });
+		if (occ.status === 'skipped') {
+			if (!restsOnly(actor.accountId, occ)) return resultOf(occ.id, { already: true });
+			// Opened first: only a change is on record as something a person did.
+			db.update(occurrence).set({ status: 'due' }).where(eq(occurrence.id, occ.id)).run();
+		}
 		skipOcc(actor, occ, opts);
 		// A routine this didn't skip whole says what it left, such as a private habit kept from this key.
 		const now = standing(occ);
@@ -645,7 +650,7 @@ function finishIf(actor: Actor, occ: OccRow, finish: 'auto' | 'yes' | 'no', how:
 		return;
 	}
 	if (finish === 'no') return;
-	const over = occ.date < today && (now.status === 'due' || now.status === 'missed');
+	const over = occ.date < today && (now.status === 'due' || now.status === 'missed' || restsOnly(actor.accountId, { ...occ, ...now }));
 	if (finish === 'yes' || reached(occ.id) || (over && !missingRequired(occ.id).length)) {
 		db.update(occurrence).set({ status: 'done', finishedAt: new Date() }).where(eq(occurrence.id, occ.id)).run();
 		if (finishAs(occ.id, today) !== 'done') return;

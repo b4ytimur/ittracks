@@ -70,8 +70,8 @@ import { occurrenceIdOf } from './ids';
 import { dayNow } from './clock';
 import { worksOut } from './worked-out';
 import { byName } from './db/order';
-import { lastEventOn, startedEarlyOn, type EventType } from './core/events';
-import { pausesForHabit, pausesOf } from './rest-days';
+import { startedEarlyOn } from './core/events';
+import { pausesForHabit, pausesOf, restsOnly } from './rest-days';
 
 /** What one habit asks by before a log hours ahead of its time; null when it doesn't ask. */
 export function earlyOf(accountId: string, habitId: string): AsksEarly | null {
@@ -255,33 +255,24 @@ function judge(rows: { id: string; date: string; status: string }[], paused: (d:
 	if (toSkipped.length) db.update(occurrence).set({ status: 'skipped', finishedAt: null }).where(inArray(occurrence.id, toSkipped)).run();
 }
 
-/**
- * Logs on days that were paused or count again: one that falls short is a miss where its day was due, and counts neither
- * way in a pause. A day someone skipped stays skipped.
- */
-function judgeRested(accountId: string, habitId: string, from: string, to: string, pauses: Pause[]) {
+/** Judges a habit's past logs again, those of `which` days, with its pauses as they are now. A day somebody skipped stays skipped. */
+function judgeAgain(accountId: string, habitId: string, which: SQL | undefined) {
 	const rows = db
 		.select({ id: occurrence.id, status: occurrence.status, date: occurrence.date })
 		.from(occurrence)
-		.where(and(eq(occurrence.habitId, habitId), gte(occurrence.date, from), lte(occurrence.date, to), inArray(occurrence.status, ['missed', 'skipped'])))
+		.where(and(eq(occurrence.habitId, habitId), which))
 		.all()
-		.filter((o) => o.status === 'missed' || (hasEntries(o.id) && lastEventOn(accountId, habitId, o.date, SAID)?.type !== 'occurrence.skipped'));
+		.filter((o) => o.status !== 'skipped' || (hasEntries(o.id) && restsOnly(accountId, { habitId, ...o })));
+	const pauses = pausesForHabit(accountId, habitId);
 	judge(rows, (d) => !!pauseOn(pauses, habitId, d));
 }
-const SAID: EventType[] = ['occurrence.done', 'occurrence.skipped', 'occurrence.reopened', 'occurrence.cleared'];
 
 /**
  * Judge logs again by their habit's rule, after the rule changed: a past log with something in it is done when it
  * counts and missed when it falls short. `before` limits it to days that are over.
  */
 export const rejudge = worksOut(function rejudge(accountId: string, habitId: string, before: string) {
-	const rows = db
-		.select({ id: occurrence.id, status: occurrence.status, date: occurrence.date })
-		.from(occurrence)
-		.where(and(eq(occurrence.habitId, habitId), lt(occurrence.date, before), inArray(occurrence.status, ['done', 'missed'])))
-		.all();
-	const pauses = pausesForHabit(accountId, habitId);
-	judge(rows, (d) => !!pauseOn(pauses, habitId, d));
+	judgeAgain(accountId, habitId, and(lt(occurrence.date, before), inArray(occurrence.status, ['done', 'missed', 'skipped'])));
 });
 
 /**
@@ -660,12 +651,13 @@ export const repaused = worksOut(function repaused(accountId: string, habitId: s
 			rows.push(...all.filter((r) => r.parentId === rows[i].id && isFollow(r.schedule as Schedule | null)));
 	}
 	const last = end < today ? end : addDays(today, -1);
-	const pauses = pausesOf(accountId);
+	const covered = and(gte(occurrence.date, start), lte(occurrence.date, last));
 	for (const r of rows) {
 		if (!r.schedule) continue;
 		if (start <= last) {
-			dropMisses(and(eq(occurrence.habitId, r.id), gte(occurrence.date, start), lte(occurrence.date, last)));
-			judgeRested(accountId, r.id, start, last, pauses);
+			dropMisses(and(eq(occurrence.habitId, r.id), covered));
+			// One that fell short is a miss where its day was due, and counts neither way in a pause.
+			judgeAgain(accountId, r.id, and(covered, inArray(occurrence.status, ['missed', 'skipped'])));
 		}
 		recount(accountId, r.id, r.schedule as ScheduleForm, start, today);
 	}

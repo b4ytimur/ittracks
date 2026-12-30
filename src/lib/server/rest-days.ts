@@ -4,6 +4,7 @@ import { alias } from 'drizzle-orm/sqlite-core';
 import { awayAsPauses, pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { db } from './db';
 import { habit, occurrence, pause } from './db/schema';
+import { lastEventOn, type EventType } from './core/events';
 import { worksOut } from './worked-out';
 
 /** Every pause of an account: vacations, those of one habit, and the days habits were in the archive. */
@@ -45,7 +46,12 @@ export function endShort(day: { id: string; habitId: string; date: string }): 'm
 	rest(day.id);
 	return 'skipped';
 }
-/** On its own: the pause makes it so, nobody skipped it. */
+/** On its own: the pause makes it so, nobody skipped it (see restsOnly). */
 const rest = worksOut(function rest(id: string) {
 	db.update(occurrence).set({ status: 'skipped' }).where(eq(occurrence.id, id)).run();
 });
+
+const SAID: EventType[] = ['occurrence.done', 'occurrence.skipped', 'occurrence.reopened', 'occurrence.cleared'];
+/** Skipped for the pause it is in, not by somebody: it is judged again once more is logged on it, or the pause goes. */
+export const restsOnly = (accountId: string, day: { habitId: string; date: string; status: string }): boolean =>
+	day.status === 'skipped' && lastEventOn(accountId, day.habitId, day.date, SAID)?.type !== 'occurrence.skipped';
