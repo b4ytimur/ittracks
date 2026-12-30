@@ -1,5 +1,6 @@
 // A note never goes with its day, whatever makes the day go: a pause, a plan that moved on, a routine that was away. And a
-// day in a pause is never a miss, also when the habit's rule changes later or the day is of a routine.
+// day in a pause is never a miss, also when the habit's rule changes later or the day is of a routine. A routine's past day
+// counts every habit that was in it then: one in the archive since, and one that has no log as the routine had no day.
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { randomUUID } from 'node:crypto';
@@ -8,6 +9,7 @@ import { db } from './db';
 import { occurrence } from './db/schema';
 import { createAccount } from './auth';
 import { appActor, type Actor } from './core/actor';
+import { buildDay, occurrenceFor } from './core/day';
 import { logDone, logSkip, logUndo, logValue, writeLogNote } from './core/log';
 import { startEarly, unstartEarly } from './day-plan';
 import { archiveHabit } from './habit-actions';
@@ -15,7 +17,7 @@ import { addPause, removePause } from './pauses';
 import { getHabitForm, saveHabit } from './repo/habits';
 import { saveTask } from './repo/tasks';
 import { saveSettings } from './settings';
-import { loadToday, settleAll, userToday } from './today';
+import { loadToday, settleAll, syncTree, userToday } from './today';
 import { habitForm, taskForm, type ScheduleForm } from '#lib/forms.ts';
 import { addDays } from '#lib/engine/dates.ts';
 
@@ -231,5 +233,41 @@ describe('a routine with a habit that went to the archive since', () => {
 		loadToday(me, today);
 		expect(logDone(actor, { habit: routine })).toMatchObject({ status: 'done' });
 		expect(of(today)).toEqual(['done', 'done', undefined]);
+	});
+});
+
+describe('a routine that ignores days nobody logged, opened by hand on one of them', () => {
+	const build = () => {
+		const routine = make(daily, { unlogged: 'ignore' });
+		const [own, follows] = [make(daily, { parentId: routine }), make(follow, { parentId: routine })];
+		settleAll(me, today);
+		logDone(actor, { habit: own, date: d(-2) });
+		return { routine, own, follows, of: () => [routine, own, follows].map((id) => rowOn(id, d(-2))?.status) };
+	};
+	/** As its log opens. */
+	const open = (habit: string) => {
+		occurrenceFor(actor, buildDay(actor, habit, d(-2)), { extra: true });
+		syncTree(me, today);
+	};
+
+	it.each(['still in it', 'in the archive since'])('is not done by one of its two habits, also with the other %s', (where) => {
+		const { routine, follows, of } = build();
+		expect(of()).toEqual([undefined, 'done', undefined]);
+		if (where !== 'still in it') archiveHabit(me, follows, today);
+		open(routine);
+		expect(of()).toEqual([undefined, 'done', undefined]);
+		// Its own Done is for both.
+		expect(logDone(actor, { habit: routine, date: d(-2), extra: true })).toMatchObject({ status: 'done' });
+		expect(of()).toEqual(['done', 'done', 'done']);
+		expect(rowOn(routine, d(-2))?.rollup).toEqual({ done: 2, total: 2 });
+	});
+
+	it('is done by it where the other ignores them too, or was paused', () => {
+		for (const rest of [(id: string) => saveHabit(me, id, { ...getHabitForm(me, id)!, unlogged: 'ignore' }, today), (id: string) => pause(id, d(-3), d(-1))]) {
+			const { routine, follows, of } = build();
+			rest(follows);
+			open(routine);
+			expect(of()).toEqual(['done', 'done', undefined]);
+		}
 	});
 });
