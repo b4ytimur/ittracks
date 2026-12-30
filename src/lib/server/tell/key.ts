@@ -1,6 +1,6 @@
 // The key "Say anything" uses, and the model it asks: kept together beside the database, in the file no backup, export or
 // sync has (secrets.ts). Without a key it is off, and the server makes no connection for it.
-import { sqlite } from '../db';
+import { connection } from '../db';
 import { secretsBeside } from '../secrets';
 import { DEFAULT_MODEL, isModel, type ModelId } from '#lib/tell/tell.ts';
 import { ActionError } from '../core/actor';
@@ -11,7 +11,7 @@ interface Kept {
 	model: ModelId;
 }
 const name = (accountId: string) => `tell:${accountId}`;
-const secrets = () => secretsBeside(sqlite.name);
+const secrets = () => secretsBeside(connection().path);
 
 function kept(accountId: string): Kept | null {
 	const raw = secrets().read(name(accountId));

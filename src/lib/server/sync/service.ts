@@ -75,7 +75,7 @@ export function checkAlone(conn: Conn, accountId: string) {
 /** The engine's parts for this database. `schema`: its newest migration. `migrations`: the folder of this version's. */
 export function partsOf(conn: Conn, group: string, { account: accountId, store: at }: SyncConfig, schema: number, migrations: string): EngineParts & Required<Pick<EngineParts, 'startOver'>> & { store: BlobStore } {
 	const db = syncDb(conn.sqlite);
-	const store = STORES[at.kind](at as never, group, secretsBeside(conn.sqlite.name).read);
+	const store = STORES[at.kind](at as never, group, secretsBeside(conn.path).read);
 	return {
 		db,
 		capture: createCapture(db, TABLES),

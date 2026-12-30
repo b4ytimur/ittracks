@@ -88,7 +88,7 @@ export async function joinServer(conn: Conn, account: string, { url, keep, ...wh
 	const self = memberOf(conn);
 	if (self && mayComeBack(conn, url)) checkAlone(conn, account);
 	else checkFree(conn, account);
-	const secrets = secretsBeside(conn.sqlite.name);
+	const secrets = secretsBeside(conn.path);
 	const had = secrets.read(SERVER_KEY);
 	const { key, group, holds: theirs } = await signIn({ url }, { ...who, device: self?.device });
 	const config: SyncConfig = { account, store: { kind: 'server', url, key: SERVER_KEY } };
@@ -126,7 +126,7 @@ export async function leaveGroup(conn: Conn): Promise<void> {
 	setLeft(conn, true);
 	const store = configOf(conn)?.store;
 	if (store?.kind !== 'server') return;
-	const secrets = secretsBeside(conn.sqlite.name);
+	const secrets = secretsBeside(conn.path);
 	const key = secrets.read(store.key);
 	secrets.write(store.key, null);
 	if (key) await giveBack(store.url, key);

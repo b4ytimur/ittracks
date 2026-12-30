@@ -14,6 +14,8 @@ export type Drizzle = BetterSQLite3Database<typeof schema>;
 export interface Conn {
 	db: Drizzle;
 	sqlite: Database.Database;
+	/** The file the data is in. For a copy in memory the one it was made from: what the app keeps beside its database is there. */
+	path: string;
 	/** Folds the WAL back into the file and closes the connection. */
 	close(): void;
 }
@@ -25,12 +27,13 @@ export function openDb(dbPath: string): Conn {
 	sqlite.pragma('journal_mode = WAL');
 	sqlite.pragma('foreign_keys = ON');
 	sqlite.pragma('busy_timeout = 5000');
-	return connOf(sqlite, () => dbPath !== ':memory:' && sqlite.pragma('wal_checkpoint(TRUNCATE)'));
+	return connOf(sqlite, dbPath, () => dbPath !== ':memory:' && sqlite.pragma('wal_checkpoint(TRUNCATE)'));
 }
 
-const connOf = (sqlite: Database.Database, atClose: () => void = () => {}): Conn => ({
+const connOf = (sqlite: Database.Database, path: string, atClose: () => void = () => {}): Conn => ({
 	db: drizzle(withStatements(sqlite), { schema }),
 	sqlite,
+	path,
 	close() {
 		if (!sqlite.open) return;
 		atClose();
@@ -45,7 +48,7 @@ export function copyInMemory(from: Conn): Conn {
 	file[18] = file[19] = 1;
 	const sqlite = new Database(file);
 	sqlite.pragma('foreign_keys = ON');
-	return connOf(sqlite);
+	return connOf(sqlite, from.path);
 }
 
 // Kept on the global object, so a module reloaded by the dev server still finds the open connection.
