@@ -35,7 +35,7 @@ import { emit, lastEventOn } from './events';
 import { changedSince, overtaken } from './waited';
 import { buildDay, change, dayOf, findHabit, occurrenceFor, type Day, type HabitRow, type OccRow } from './day';
 import { isRoutine, kidsOn, markedBy } from '../rollup';
-import { syncTree } from '../today';
+import { settleAll, syncTree } from '../today';
 
 export type DoneHow = 'auto' | 'targets' | 'same' | 'mark';
 type Values = Record<string, unknown>;
@@ -45,7 +45,8 @@ export interface LogResult {
 	habit: string;
 	date: string;
 	occurrenceId: string;
-	status: 'due' | 'done' | 'skipped' | 'missed';
+	/** 'none': not enough was done on a routine's past day, and that is no miss, so it has no such day (any more). */
+	status: 'due' | 'done' | 'skipped' | 'missed' | 'none';
 	level: Level | null;
 	/** "3 of 6 glasses", "2 of 4 steps", or null. */
 	progress: string | null;
@@ -63,6 +64,7 @@ export interface LogResult {
 	note?: string;
 }
 
+export const GONE = 'That log is gone.';
 /** Where an Occurrence stands now, as actions report it. */
 export function resultOf(occurrenceId: string, extra: Partial<LogResult> = {}): LogResult {
 	const o = db
@@ -71,7 +73,7 @@ export function resultOf(occurrenceId: string, extra: Partial<LogResult> = {}): 
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
 		.where(eq(occurrence.id, occurrenceId))
 		.get();
-	if (!o) throw new ActionError('not_found', 'That log is gone.');
+	if (!o) throw new ActionError('not_found', GONE);
 	const p = o.occ.status === 'skipped' ? undefined : progressForIds([o.occ.id]).get(o.occ.id);
 	const s = getSettings(o.habit.accountId);
 	const moments = o.occ.status === 'skipped' ? [] : momentsOn(o.habit.accountId, o.occ);
@@ -88,6 +90,13 @@ export function resultOf(occurrenceId: string, extra: Partial<LogResult> = {}): 
 		...(moments.length ? { times: timesIn(moments) } : {}),
 		...extra
 	};
+}
+
+/** The same after a Done or Skip, which can leave a routine without the day it was pressed on. */
+function standing(occ: OccRow, extra: Partial<LogResult> = {}): LogResult {
+	if (db.select({ id: occurrence.id }).from(occurrence).where(eq(occurrence.id, occ.id)).get()) return resultOf(occ.id, extra);
+	const { name } = db.select({ name: habit.name }).from(habit).where(eq(habit.id, occ.habitId)).get()!;
+	return { habitId: occ.habitId, habit: name, date: occ.date, occurrenceId: occ.id, status: 'none', level: null, progress: null, time: null, ...extra };
 }
 
 const hasSlots = (occ: Pick<OccRow, 'variantId'>) =>
@@ -347,10 +356,12 @@ function countAnew(routines: string[], date: string) {
 	db.update(occurrence).set({ rollup: { done: 0, total: 0 }, goals: sql`coalesce(${occurrence.goals}, '{}')` }).where(and(inArray(occurrence.habitId, routines), eq(occurrence.date, date), onlyNoted)).run();
 }
 
-/** The routine's day counted again from the habits inside it. */
+/** The routine's day counted again from the habits inside it. One still open on a day that is over is judged first: until then it wouldn't count at all. */
 function recountRoutine(actor: Actor, occ: OccRow) {
+	const today = userToday(actor.accountId, actor.tz);
 	countAnew([occ.habitId], occ.date);
-	syncTree(actor.accountId, userToday(actor.accountId, actor.tz));
+	if (occ.date < today && kidsOn(occ.habitId, occ.date).some((k) => k.occ.status === 'due' && !k.occ.extra)) settleAll(actor.accountId, today);
+	else syncTree(actor.accountId, today);
 	return db.select({ status: occurrence.status, level: occurrence.level }).from(occurrence).where(eq(occurrence.id, occ.id)).get();
 }
 
@@ -478,7 +489,7 @@ export function logDone(
 		const filledIn = first && db.select({ values: entry.values }).from(entry).where(eq(entry.occurrenceId, occ.id)).all().some((e) => Object.values(e.values as Values).some((v) => typeof v === 'number'));
 		if (r !== 'needsInput') return resultOf(occ.id, filledIn ? { note: "There was no earlier log to copy, so this was filled in from the plan's targets and each Task's own last log." } : {});
 		const left = leftOpen(actor, occ);
-		if (left.length) return resultOf(occ.id, { left });
+		if (left.length) return standing(occ, { left });
 		const missing = missingRequired(occ.id);
 		// Nothing it needs is empty (its fields are optional and there was no log to copy): a call without a value means
 		// done, as Today's quick log would let it finish with them blank.
@@ -495,7 +506,7 @@ export function logSkip(actor: Actor, input: { habit: string; date?: string | nu
 		if (occ.status === 'skipped') return resultOf(occ.id, { already: true });
 		skipOcc(actor, occ, opts);
 		// A routine this didn't skip whole says what it left, such as a private habit kept from this key.
-		const now = resultOf(occ.id);
+		const now = standing(occ);
 		const left = now.status === 'skipped' ? [] : leftOpen(actor, occ);
 		return left.length ? { ...now, left } : now;
 	});
@@ -504,18 +515,17 @@ export function logSkip(actor: Actor, input: { habit: string; date?: string | nu
 export function logUndo(actor: Actor, input: { habit: string; date?: string | null; clear?: boolean }): LogResult | { habit: string; date: string; status: 'none' } {
 	requireScope(actor, 'log');
 	const day = buildDay(actor, input.habit, input.date);
-	const occ = db.select().from(occurrence).where(and(eq(occurrence.habitId, day.habit.id), eq(occurrence.date, day.date))).get();
-	if (!occ) return { habit: day.habit.name, date: day.date, status: 'none' };
-	return change(actor, day, () => {
-		if (day.past && input.clear) {
-			clearOcc(actor, day);
-			const still = db.select({ id: occurrence.id }).from(occurrence).where(eq(occurrence.id, occ.id)).get();
-			return still ? resultOf(occ.id) : { habit: day.habit.name, date: day.date, status: 'none' as const };
-		}
-		if (occ.status === 'due' && !input.clear) return resultOf(occ.id, { already: true });
-		reopenOcc(actor, occ, !!input.clear);
-		return resultOf(occ.id);
-	});
+	const onDay = () => db.select().from(occurrence).where(and(eq(occurrence.habitId, day.habit.id), eq(occurrence.date, day.date))).get();
+	const occ = onDay();
+	const already = occ?.status === 'due' && !input.clear;
+	if (occ)
+		change(actor, day, () => {
+			if (day.past && input.clear) clearOcc(actor, day);
+			else if (!already) reopenOcc(actor, occ, !!input.clear);
+		});
+	// Read once the days are counted again: until then, a past day opened again can be gone or still to be judged.
+	const now = onDay();
+	return now ? resultOf(now.id, already ? { already } : {}) : { habit: day.habit.name, date: day.date, status: 'none' };
 }
 
 // ---------- fields ----------

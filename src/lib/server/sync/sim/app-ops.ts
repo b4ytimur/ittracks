@@ -8,7 +8,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { ActionError } from '../../core/actor';
 import { buildDay, occurrenceFor } from '../../core/day';
 import { exportJson, importReplace, type ExportFile } from '../../core/export';
-import { logDone, logSkip, logUndo, logValue, plusOcc, writeLogNote } from '../../core/log';
+import { GONE, logDone, logSkip, logUndo, logValue, plusOcc, writeLogNote } from '../../core/log';
 import { db } from '../../db';
 import { occurrence, pause, variant } from '../../db/schema';
 import { archiveHabit, moveHabit, unarchiveHabit } from '../../habit-actions';
@@ -449,6 +449,28 @@ export const HISTORIES: { name: string; size?: number; ops: AppOp[]; ends?: Reco
 		ends: { '2026-12-15 morning': null, '2026-12-15 meditate': { status: 'skipped' } }
 	},
 	{
+		name: 'a missed day is opened again, in the week of another plan and after a day the app was not opened',
+		ops: [
+			{ r: 0, k: 'open' },
+			{ r: 0, k: 'schedule', h: 'read', to: 'twice a week', applies: 'past' },
+			{ r: 1, k: 'schedule', h: 'morning', to: 'twice a week' },
+			sync,
+			{ r: 0, k: 'pass', hours: 24 },
+			{ r: 0, k: 'undo', h: 'read', ago: 3, clear: false }
+		],
+		ends: { '2026-12-12 read': { status: 'missed' }, '2026-12-13 read': { status: 'missed' }, '2026-12-12 health': { rollup: '{"done":0,"total":2}' } }
+	},
+	{
+		name: 'a routine is done on a past day it has no log for, and a habit that follows it was opened there before',
+		ops: [
+			{ r: 0, k: 'schedule', h: 'morning', to: 'twice a week' },
+			{ r: 0, k: 'pass', hours: 72 },
+			{ r: 0, k: 'log anyway', h: 'meditate', ago: 3 },
+			{ r: 0, k: 'done', h: 'morning', ago: 3, level: 'minimum' }
+		],
+		ends: { '2026-12-14 meditate': { status: 'done' }, '2026-12-14 morning': { status: 'done' } }
+	},
+	{
 		name: 'today is planned by the days before it, and not by one that is there for its note alone',
 		size: 3,
 		ops: [
@@ -760,8 +782,9 @@ export function act(a: AppCopy, op: Act) {
 		try {
 			run();
 		} catch (e) {
-			// The app says no to some of these, as it would to a person.
-			if (!(e instanceof ActionError || e instanceof PastEditError)) throw e;
+			// The app says no to some of these, as it would to a person. But never halfway: a log an action found, or made,
+			// is there until it is through.
+			if (!(e instanceof ActionError || e instanceof PastEditError) || e.message === GONE) throw e;
 		}
 	});
 }

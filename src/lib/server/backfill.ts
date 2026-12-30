@@ -122,15 +122,19 @@ export function occurrenceOn(accountId: string, h: HabitRow, date: string, chose
 
 /**
  * The habits inside a routine that were due on a past day and have no log yet get one (as
- * due), so the routine's Done or Skip that day reaches them too.
+ * due), so the routine's Done or Skip that day reaches them too. So it does one that takes its days from the routine
+ * and was opened by hand before the routine had this one.
  */
 export function kidsDueOn(accountId: string, parentId: string, date: string) {
 	const pauses = pausesOf(accountId);
 	for (const h of activeHabits(accountId, date)) {
 		if (parentOn(h.parentId, h.earlierParents, date) !== parentId || h.direction !== 'build' || !h.schedule || isGroup(h.schedule as Schedule)) continue;
-		if (rowOn(h.id, date) || pauseOn(pauses, h.id, date)) continue;
+		const row = rowOn(h.id, date);
+		if ((row && !(row.extra && row.status === 'due')) || pauseOn(pauses, h.id, date)) continue;
 		const schedule = scheduleAt(h, date);
-		if (dueOn(schedule, history(h.id, date), date, followDue(h.id, schedule, date))) occurrenceOn(accountId, h, date, null);
+		if (!dueOn(schedule, history(h.id, date), date, followDue(h.id, schedule, date))) continue;
+		if (row) db.update(occurrence).set({ extra: false }).where(eq(occurrence.id, row.id)).run();
+		else occurrenceOn(accountId, h, date, null);
 	}
 }
 
