@@ -1,7 +1,7 @@
 // The days that follow from what people did, worked out again with the app's own rules (today.ts,
 // rollup.ts) after a change here or a merge. Every device runs this for the same rows, so they end with
 // the same days without sending them: what is done, missed and skipped, and the days of groups and routines.
-import { and, eq, exists, gte, inArray, isNotNull, isNull, lt, lte, min, ne, notExists, or } from 'drizzle-orm';
+import { and, eq, exists, gte, inArray, isNotNull, isNull, lt, lte, min, ne, notExists, or, sql } from 'drizzle-orm';
 import { addDays } from '#lib/engine/dates.ts';
 import { dependsOnHistory } from '#lib/engine/backfill.ts';
 import { awayAsPauses, pauseOn } from '#lib/engine/pause.ts';
@@ -337,17 +337,26 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		for (const some of chunks(noted, IDS)) db.update(occurrence).set({ notes: null }).where(inArray(occurrence.id, some.map((r) => r.id))).run();
 		return noted;
 	}
-	/** Puts them back: on the day as it came out, or on one that is there for its note alone. */
-	function putBack(noted: ReturnType<typeof takeNotes>) {
+	/** Puts them back: on the day as it came out, or on one that is there for its note alone. Says whether one is still to be judged. */
+	function putBack(noted: ReturnType<typeof takeNotes>): boolean {
+		if (!noted.length) return false;
 		const pauses = pausesOf(accountId);
+		const put = db
+			.update(occurrence)
+			.set({ notes: sql`${sql.placeholder('notes')}` })
+			.where(and(eq(occurrence.habitId, sql.placeholder('habitId')), eq(occurrence.date, sql.placeholder('date'))))
+			.prepare();
+		let open = false;
 		for (const was of noted) {
-			const [its, on] = [readHabit(was.habitId)!, and(eq(occurrence.habitId, was.habitId), eq(occurrence.date, was.date))];
-			if (db.update(occurrence).set({ notes: was.notes }).where(on).run().changes) continue;
-			const off = was.extra || noMiss(its, was.date, pauses, true);
+			if (put.run({ notes: was.notes, habitId: was.habitId, date: was.date }).changes) continue;
+			const off = was.extra || noMiss(readHabit(was.habitId)!, was.date, pauses, true);
 			db.insert(occurrence).values({ ...was, ...FOR_NOTE, extra: off }).run();
+			if (off) continue;
 			// Of a routine that ignores days nobody logged, which this one isn't: due then, so are the habits that follow it.
-			if (!off) for (const id of reached(was.habitId, (id) => followersOf(id).map((f) => f.id))) unsettle(id, was.date);
+			for (const id of reached(was.habitId, (id) => followersOf(id).map((f) => f.id))) unsettle(id, was.date);
+			open = true;
 		}
+		return open;
 	}
 
 	function run(scopes: Days[]) {
@@ -359,8 +368,7 @@ export function daysDeriver(accountId: string, today: () => string): Deriver<Day
 		// The past first, up to what the habits in a routine say of its days: what is due today can hang on it (twice a week,
 		// or a routine someone logged today, on a day off).
 		settleWith(scopes, now);
-		putBack(noted);
-		if (noted.length) settleAll(accountId, now);
+		if (putBack(noted)) settleAll(accountId, now);
 		if (planned) settleAll(accountId, now, true);
 	}
 
