@@ -11,7 +11,7 @@ import { occurrence } from './db/schema';
 import { createAccount } from './auth';
 import { saveSettings } from './settings';
 import { loadToday, userToday } from './today';
-import { saveHabit } from './repo/habits';
+import { getHabitForm, saveHabit } from './repo/habits';
 import { habitForm } from '#lib/forms.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { appActor } from './core/actor';
@@ -65,6 +65,22 @@ describe('a note on a past day that is not finished', () => {
 		expect(rowOn(walk, d(-3))).toMatchObject({ status: 'missed', notes: 'Rained all day' });
 		await post('note', occ.id, { occurrence: occ.id, text: '' });
 		expect(rowOn(walk, d(-3))).toMatchObject({ status: 'missed', notes: null });
+	});
+
+	it('can be written again right after it was cleared, on a miss that was there for it alone', async () => {
+		const swim = daily('Swim', 4);
+		saveHabit(me, swim, { ...getHabitForm(me, swim)!, unlogged: 'ignore' }, today);
+		loadToday(me, today);
+		runAction(appActor(me), 'write_log_note', { habit: swim, date: d(-3), text: 'Pool closed' });
+		loadToday(me, today);
+		const occ = rowOn(swim, d(-3));
+		expect(occ).toMatchObject({ status: 'missed', notes: 'Pool closed' });
+		expect(await post('note', occ.id, { occurrence: occ.id, text: '' })).toEqual({ noted: true });
+		expect(rowOn(swim, d(-3))).toBeUndefined();
+		// The page is still open on it.
+		expect(await post('note', occ.id, { occurrence: occ.id, text: 'Pool closed all week' })).toEqual({ noted: true });
+		loadToday(me, today);
+		expect(rowOn(swim, d(-3))).toMatchObject({ id: occ.id, status: 'missed', notes: 'Pool closed all week' });
 	});
 
 	it('lets Finish through after a note, from the version the note left', async () => {

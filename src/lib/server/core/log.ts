@@ -92,7 +92,7 @@ export function resultOf(occurrenceId: string, extra: Partial<LogResult> = {}): 
 	};
 }
 
-/** The same after a Done or Skip, which can leave a routine without the day it was pressed on. */
+/** The same after a change that can leave the habit without the day: a Done or Skip on a routine, a note taken away. */
 function standing(occ: OccRow, extra: Partial<LogResult> = {}): LogResult {
 	if (db.select({ id: occurrence.id }).from(occurrence).where(eq(occurrence.id, occ.id)).get()) return resultOf(occ.id, extra);
 	const { name } = db.select({ name: habit.name }).from(habit).where(eq(habit.id, occ.habitId)).get()!;
@@ -982,9 +982,16 @@ export function writeLogNote(actor: Actor, input: { habit: string; date?: string
 	const old = input.append ? (occ.notes ?? '') : '';
 	const text = (old.trim() ? `${old.trimEnd()}\n\n${input.text}` : input.text).slice(0, NOTE_MAX);
 	if (!input.append && text.trim() !== (occ.notes ?? '').trim() && changedSince(actor, occ, ['note.saved', 'log.saved', 'occurrence.done'], (e) => e.type !== 'occurrence.done' || e.data.how === 'log')) throw overtaken();
-	db.update(occurrence).set({ notes: text.trim() ? text : null }).where(eq(occurrence.id, occ.id)).run();
+	const put = () => db.update(occurrence).set({ notes: text.trim() ? text : null }).where(eq(occurrence.id, occ.id)).run();
+	// A miss that was there for its note is counted again without it: where the habit ignores the days nobody logged, it goes.
+	if (day.past && occ.status === 'missed' && occ.notes && !text.trim() && !hasLog(occ.id))
+		change(actor, day, () => {
+			put();
+			db.update(occurrence).set({ status: 'due' }).where(eq(occurrence.id, occ.id)).run();
+		});
+	else put();
 	emit(actor, 'note.saved', { habitId: occ.habitId, date: occ.date, data: { kind: 'log', occurrenceId: occ.id } });
-	return resultOf(occ.id);
+	return standing(occ);
 }
 
 /** Today for this actor. */

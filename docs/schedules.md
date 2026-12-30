@@ -80,4 +80,4 @@ Today lists habits that aren't due under **Not due today**. Press **Start … ea
 - **Pause every habit**: **Settings → Vacation**. Each vacation's dates and note change where they stand, and one under way has **End today**, which keeps the days already away paused.
 - **Pause many habits at once**: select them on the Habits page. See [Bulk editing](bulk-editing.md).
 
-Paused days aren't due and never count as missed. A pause over past days takes back the misses already counted for them. Break-habit counters keep running through a vacation.
+Paused days aren't due and never count as missed. A pause over past days takes back the misses already counted for them. What you logged on one stays, and counts neither way when it falls short. Break-habit counters keep running through a vacation.

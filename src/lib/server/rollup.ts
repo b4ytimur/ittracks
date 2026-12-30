@@ -17,6 +17,7 @@ import { carriesOver } from '#lib/engine/backfill.ts';
 import { pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { markedVia } from './core/events';
 import { occurrenceIdOf } from './ids';
+import { pausesOf } from './rest-days';
 import { getViews } from './settings';
 import { manualOrder } from '#lib/views.ts';
 
@@ -51,7 +52,7 @@ const membersOf = <T extends Member>(all: T[], parentId: string): T[] =>
 const insideOn = (h: Member, parentId: string, date: string) => parentOn(h.parentId, h.earlierParents, date) === parentId;
 
 /** Build habits that sit in `parentId` now or sat in it before (not archived ones, unless asked). */
-function everInside(parentId: string, opts: { archived?: boolean } = {}): (Member & { name: string; accountId: string; sortOrder: number })[] {
+function everInside(parentId: string, opts: { archived?: boolean } = {}): (Member & { name: string; accountId: string; sortOrder: number; archived: boolean })[] {
 	return db
 		.select({
 			id: habit.id,
@@ -326,11 +327,12 @@ export function hasOwnTasks(habitId: string): boolean {
 }
 
 /**
- * The Occurrences of the habits inside a parent on a date (that were inside it that day; not archived ones), in the
- * account's My order (Today's grips), then by name: the routine runner goes through them in that order.
+ * The Occurrences of the habits inside a parent on a date (that were inside it that day), in the account's My order
+ * (Today's grips), then by name: the routine runner goes through them in that order. One in the archive now is among
+ * them on the days it still counts for, those before it went there.
  */
 export function kidsOn(parentId: string, date: string) {
-	const byName = insideAt(parentId, date).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+	const byName = insideAt(parentId, date, { archived: true }).sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
 	if (!byName.length) return [];
 	const kids = manualOrder(byName, getViews(byName[0].accountId).today.order, (k) => k.id);
 	const occs = new Map(
@@ -341,9 +343,10 @@ export function kidsOn(parentId: string, date: string) {
 			.all()
 			.map((o) => [o.habitId, o])
 	);
+	const pauses = kids.some((k) => k.archived) ? pausesOf(kids[0].accountId) : [];
 	return kids.flatMap((k) => {
 		const occ = occs.get(k.id);
-		return occ ? [{ occ, habit: { id: k.id, name: k.name, accountId: k.accountId } }] : [];
+		return occ && !(k.archived && resting(occ, pauses)) ? [{ occ, habit: { id: k.id, name: k.name, accountId: k.accountId } }] : [];
 	});
 }
 

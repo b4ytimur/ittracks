@@ -437,7 +437,7 @@ export const actions: Actions = lockActions({
 	/**
 	 * A note, a moment after typing: a routine's own, or a habit's on a day it isn't finished (skipped, missed, open on a
 	 * past day), from the log screen or the day's row on Today. Saved as any log's note is (write_log_note): what is
-	 * logged and the day's status stay as they are.
+	 * logged and the day's status stay as they are, but for a miss that was there for its note alone.
 	 */
 	note: async (event) => {
 		const f = await event.request.formData();
