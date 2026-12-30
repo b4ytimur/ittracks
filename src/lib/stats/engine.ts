@@ -1161,8 +1161,8 @@ export interface CardResult {
 	records?: { label: string; value: number; unit: string; kind: ValueKind; date: ISODate | null; occId: string | null }[];
 	rows?: { key: string; label: string; total: number | null; best: number | null; last: number | null; lastDate: ISODate | null; logs: number }[];
 	grid?: { rows: string[]; cols: string[]; values: (number | null)[][] };
-	/** `instead`: the plan's Task it was done instead of, for a Task swapped in for the day (see insteadOf). */
-	sessions?: { date: ISODate; occId: string; habit: string; task: string; instead: string | null; text: string; met: number | null }[];
+	/** `instead`: the plan's Task it was done instead of, for a Task swapped in for the day (see insteadOf). `counted`: the text without what counts nowhere (a warm-up), where there is any. */
+	sessions?: { date: ISODate; occId: string; habit: string; task: string; instead: string | null; text: string; counted?: string; met: number | null }[];
 	streaks?: { habitId: string; name: string; current: number; unit: 'streak' | 'percent' | 'days' | 'withinDays' | 'withinWeeks'; best: number | null; atRisk: boolean; strip: { date: ISODate; status: string }[] }[];
 	goalRows?: { key: string; label: string; value: number | null; goal: number | null; goalMax: number | null; period: string }[];
 	breakdown?: { key: string; label: string; value: number; share: number }[];
@@ -1680,15 +1680,19 @@ function sessionsFor(card: StatCard, P: Prepared, ctx: Ctx, range: Range): NonNu
 	const logs = (taskIds.length ? taskIds.flatMap((t) => P.logsByTask.get(t) ?? []) : P.logs.filter((l) => card.what.source === 'outcomes'))
 		.filter((l) => l.occ.date >= range.from && l.occ.date <= range.to && sc.logOk(l))
 		.sort((a, b) => b.occ.date.localeCompare(a.occ.date) || (b.occ.time ?? '').localeCompare(a.occ.time ?? ''));
-	return logs.slice(0, card.look.top).map((l) => ({
-		date: l.occ.date,
-		occId: l.occ.id,
-		habit: l.habit.name,
-		task: l.task.name,
-		instead: insteadOf(l, P),
-		text: describeLog(l, P),
-		met: targetMetOfLog(l, P)
-	}));
+	return logs.slice(0, card.look.top).map((l) => {
+		const sets = addsIn(l.sets);
+		return {
+			date: l.occ.date,
+			occId: l.occ.id,
+			habit: l.habit.name,
+			task: l.task.name,
+			instead: insteadOf(l, P),
+			text: describeLog(l, P),
+			...(sets.length && sets.length < l.sets.length ? { counted: describeLog({ ...l, sets }, P) } : {}),
+			met: targetMetOfLog(l, P)
+		};
+	});
 }
 
 function streaksFor(card: StatCard, P: Prepared, ctx: Ctx): NonNullable<CardResult['streaks']> {
