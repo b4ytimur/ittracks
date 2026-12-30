@@ -87,7 +87,7 @@ describe('the key', () => {
 	});
 	const load = async () => {
 		vi.resetModules();
-		vi.doMock('../db', () => ({ sqlite: { name: join(dir, 'ittracks.db') } }));
+		vi.doMock('../db', () => ({ connection: () => ({ path: join(dir, 'ittracks.db') }) }));
 		return import('./key');
 	};
 

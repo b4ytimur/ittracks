@@ -61,7 +61,7 @@ export function createHub({ conn, schema, migrations, sync, restart }: HubParts)
 			if (account === 'no-password') return refusal(403, 'no-password');
 			if (!isAlone(conn, account)) return refusal(409, 'many-accounts');
 			if (!memberOf(conn)) {
-				const config: SyncConfig = { account, store: { kind: 'folder', path: join(dirname(conn.sqlite.name), GROUPS) }, keeps: true };
+				const config: SyncConfig = { account, store: { kind: 'folder', path: join(dirname(conn.path), GROUPS) }, keeps: true };
 				createGroup(conn, config, schema, migrations);
 				await restart();
 			}

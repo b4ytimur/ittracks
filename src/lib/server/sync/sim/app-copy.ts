@@ -39,7 +39,7 @@ export interface World {
 export const HABIT_NAMES = ['water', 'read', 'run', 'lift', 'morning', 'meditate', 'floss', 'health'] as const;
 export type HabitName = (typeof HABIT_NAMES)[number];
 
-const conn = (sqlite: Database.Database): Conn => ({ sqlite, db: drizzle(sqlite, { schema }), close: () => sqlite.close() });
+const conn = (sqlite: Database.Database): Conn => ({ sqlite, path: sqlite.name, db: drizzle(sqlite, { schema }), close: () => sqlite.close() });
 
 /** Habits of every kind of schedule, some in a group (health) and some in a routine (morning), a week old. */
 function makeWorld(): World {

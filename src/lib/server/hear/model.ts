@@ -7,12 +7,12 @@ import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { HearState } from '#lib/talk/hear.ts';
-import { sqlite } from '../db';
+import { connection } from '../db';
 import { MODEL, type Model } from './nemotron';
 import { library, runs } from './sherpa';
 
 /** Where the files are: beside the database. */
-export const modelDir = (m: Model = MODEL) => join(dirname(sqlite.name), 'speech', m.name);
+export const modelDir = (m: Model = MODEL) => join(dirname(connection().path), 'speech', m.name);
 
 const there = (dir: string, m: Model) => m.files.every((f) => existsSync(join(dir, f.name)) && statSync(join(dir, f.name)).size === f.bytes);
 const sizeOf = (m: Model) => m.files.reduce((n, f) => n + f.bytes, 0);
