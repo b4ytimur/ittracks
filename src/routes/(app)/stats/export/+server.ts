@@ -7,6 +7,7 @@ import { optionName } from '#lib/options.ts';
 import { splitOf } from '#lib/parts.ts';
 import { noteOf } from '#lib/row-note.ts';
 import { partName, seatsOf } from '#lib/set-kind.ts';
+import { failedOf } from '#lib/to-failure.ts';
 import type { RequestHandler } from './$types';
 import { gateDownload } from '#lib/server/withhold.ts';
 
@@ -32,10 +33,11 @@ function allLogs(P: Prepared): string[][] {
 		if (!logs.length) rows.push([...base, '', '', '', '', '']);
 		for (const l of logs) {
 			const ms = P.metricsByTask.get(l.task.id) ?? [];
-			const seats = seatsOf(l.sets).map((s) => [s.set, partName(s)].filter(Boolean).join(' '));
+			const seats = seatsOf(l.sets).map((s) => [s.part && !s.part.kind.hangs ? '' : s.set, partName(s)].filter(Boolean).join(' '));
 			l.sets.forEach((s, i) => {
 				for (const m of ms.filter((x) => x.repeats))
 					if (s[m.id] !== undefined && s[m.id] !== null && s[m.id] !== '') rows.push([...base, l.task.name, seats[i], m.name, String(s[m.id]), m.unit ?? '']);
+				if (failedOf(s)) rows.push([...base, l.task.name, seats[i], 'To failure', 'yes', '']);
 				if (noteOf(s)) rows.push([...base, l.task.name, seats[i], 'Note', noteOf(s), '']);
 			});
 			for (const m of ms.filter((x) => !x.repeats)) {

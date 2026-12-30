@@ -57,6 +57,10 @@ export interface GuideRow {
 	note: { text: string; last: string } | null;
 	/** It hangs on the row before it, as part of the same set (a drop): how. None for a set of its own. */
 	part?: Part | null;
+	/** It leads up to the sets and is none of them (a warm-up): what. */
+	lead?: Lead | null;
+	/** It went to failure. */
+	failed?: boolean;
 	/** What can hang on it: going on straight from it. None where nothing can. */
 	more?: Offer | null;
 	/** Whose turn it is, where its set is done in turns with another Task's (a superset). */
@@ -70,10 +74,12 @@ export interface Part {
 	/** What one is, to skip it: "drop". */
 	one: string;
 	/** The seconds before it, in place of the place's rest; 0 goes straight on. */
-	rest: number;
+	rest: number | null;
 	/** What it is lightened to, where it is: "10 kg". */
 	to: string;
 }
+/** `mark`: in place of a set's number, "W". `name`: "warm-up", "warm-up 2". `one`: what one is. */
+export type Lead = Pick<Part, 'mark' | 'name' | 'one'>;
 export interface Offer {
 	/** What the button says: "Drop set", or "Drop to 10 kg" once it is there, or was last time. */
 	label: string;
@@ -147,15 +153,23 @@ export function stillAt(places: GuidePlace[], s: Step & { slot: string }): Step 
 export function setsOf<R extends TurnRow>(p: { rows: R[] }): { row: R; k: number }[][] {
 	return setRows(p.rows).map((s) => s.map((k) => ({ row: p.rows[k], k })));
 }
+/** A place's sets alone, without what leads up to them. */
+const ownSets = <R extends TurnRow>(p: { rows: R[] }) => setsOf(p).filter(([x]) => !x.row.lead);
 /** Which of its place's sets a row belongs to, from 1. */
-const setNumber = (p: GuidePlace, row: number) => setsOf(p).findIndex((s) => s.some((x) => x.k === row)) + 1;
-/** How many sets there are and are done, and how many steps are left: a drop still to do is one, though its set is done. */
+const setNumber = (p: GuidePlace, row: number) => ownSets(p).findIndex((s) => s.some((x) => x.k === row)) + 1;
+/** How many sets there are and are done, and how many steps are left: a drop or a warm-up still to do is one too. */
 export function countOf(places: TurnPlace[]) {
-	const sets = places.flatMap((p) => setsOf(p));
+	const sets = places.flatMap((p) => ownSets(p));
 	return { all: sets.length, done: sets.filter((s) => s[0].row.done).length, left: stepsOf(places).filter((s) => !s.done).length };
 }
-/** Which one of all sets it is, from 1, in the order they are done. */
-export const numberOf = (places: TurnPlace[], s: Step): number => inOrder(places).findIndex((x) => x.key === s.key && x.rows.includes(s.row)) + 1;
+/** Which one of all sets it is, from 1, in the order they are done; for what leads up to them, the one after it. */
+export function numberOf(places: TurnPlace[], s: Step): number {
+	const all = inOrder(places);
+	const rows = new Map(places.map((p) => [p.key, p.rows]));
+	const own = (x: (typeof all)[number]) => !rows.get(x.key)![x.rows[0]].lead;
+	const at = all.findIndex((x) => x.key === s.key && x.rows.includes(s.row));
+	return Math.min(all.filter(own).length, all.slice(0, at).filter(own).length + 1);
+}
 /** The bars over a step: for each place its sets, with what hangs on them in the same bar; a superset's rounds stand as one place's. */
 export function barsOf(places: GuidePlace[]): { key: string; bars: (Step & { done: boolean })[][] }[] {
 	const rows = new Map(places.map((p) => [p.key, p.rows]));
@@ -192,10 +206,12 @@ export function startText(places: GuidePlace[]): { label: string; line: string }
 	return { label: 'Go on', line: `With ${wordOf(places, false) || 'number'} ${numberOf(places, next)} of ${all}` };
 }
 const partName = (p: GuidePlace, row: number) => (p.rows[row]?.part ? `, ${p.rows[row].part!.name}` : '');
-/** "Set 1 of 2", "Set 2, drop", or nothing for a place that is one thing. */
+/** "Set 1 of 2", "Set 2, drop", "Warm-up", or nothing for a place that is one thing. */
 export function rowText(p: GuidePlace, row: number): string {
 	if (!p.words) return '';
-	const all = setsOf(p).length;
+	const lead = p.rows[row]?.lead;
+	if (lead) return cap(lead.name);
+	const all = ownSets(p).length;
 	const part = partName(p, row);
 	return `${cap(p.words.one)} ${setNumber(p, row)}${part || (all > 1 ? ` of ${all}` : '')}`;
 }
@@ -206,5 +222,9 @@ export function turnsText(places: GuidePlace[], key: string, at?: Step): string 
 	const others = matesOf(places, key).filter((p) => p.key !== key && (!at || (round && sets.some((s) => s.key === p.key && s.round === round))));
 	return supersetWith(others.map((p) => p.name));
 }
-/** "Push-up, set 2", "Push-up, set 2, drop". */
-export const stepText = (p: GuidePlace, row: number) => `${p.name}${p.words && (setsOf(p).length > 1 || p.rows[row]?.part) ? `, ${p.words.one} ${setNumber(p, row)}${partName(p, row)}` : ''}`;
+/** "Push-up, set 2", "Push-up, set 2, drop", "Push-up, warm-up". */
+export function stepText(p: GuidePlace, row: number): string {
+	const lead = p.rows[row]?.lead;
+	if (lead) return `${p.name}, ${lead.name}`;
+	return `${p.name}${p.words && (ownSets(p).length > 1 || p.rows[row]?.part) ? `, ${p.words.one} ${setNumber(p, row)}${partName(p, row)}` : ''}`;
+}

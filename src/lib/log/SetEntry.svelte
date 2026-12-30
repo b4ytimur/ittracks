@@ -3,12 +3,13 @@
 	// it. It stands in the place's card (Place) and in the place's sheet on a phone (PlaceSheet), and knows neither.
 	import { tick, untrack, type Snippet } from 'svelte';
 	import { lastNotes, NOTE, noteOf, quoted } from '#lib/row-note.ts';
+	import { failedOf } from '#lib/to-failure.ts';
 	import type { Offer } from './guide';
 	import NoteButton from './NoteButton.svelte';
 	import PartButton from './PartButton.svelte';
 	import RowNote from './RowNote.svelte';
 	import SetFields from './SetFields.svelte';
-	import { cap, lastText, ownRows, partOf, rowName, rowText, type LogField, type RowState } from './run';
+	import { cap, lastText, leadOf, ownRows, partOf, rowName, rowText, type LogField, type RowState } from './run';
 
 	let {
 		name,
@@ -119,7 +120,7 @@
 <div class="lg-open" role="group" aria-label="{cap(rowed)} of {name}" aria-current="step">
 	{#if head}
 		<p class="lg-open-head">
-			<span class="name">{cap(rowed)}{partOf(sets, open) ? '' : ` of ${ownRows(sets).length}`}{sets[open].done ? ' · done' : ''}</span>
+			<span class="name">{cap(rowed)}{partOf(sets, open) || leadOf(sets, open) ? '' : ` of ${ownRows(sets).length}`}{failedOf(sets[open].values) ? ' · to failure' : ''}{sets[open].done ? ' · done' : ''}</span>
 			{#if last}<span class="label"><bdi dir="ltr">Last {last}</bdi></span>{/if}
 		</p>
 	{/if}

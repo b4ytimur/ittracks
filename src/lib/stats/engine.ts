@@ -11,7 +11,8 @@ import { counts, type Scoring } from '../engine/scoring';
 import { canRead, compile, countsSets, evaluate, FormulaError, type Lookup } from './formula';
 import { excerpt } from '../markdown';
 import { inReadingOrder, joinRow } from '../rowtext';
-import { bySet, kindOf, setsIn } from '../set-kind';
+import { addsIn, kindOf, setsIn, setTexts } from '../set-kind';
+import { withFailed } from '../to-failure';
 import { groupTable, readGroupings, type GroupTable } from '../groupings';
 import { effectiveUnit, STARTER, TIME_BASE, withShownUnits, type UnitTable } from '../units';
 import { parentPath, parsePath, withoutRounds } from '../engine/parts';
@@ -801,7 +802,7 @@ function fieldLookup(l: Log, P: Prepared, set: Values | null, mode: 'set' | 'log
 		if (f.repeats) {
 			if (mode === 'set') v = set ? num(set[f.id]) : null;
 			else {
-				const vs = l.sets.map((s) => num(s[f.id])).filter((x): x is number => x !== null);
+				const vs = addsIn(l.sets).map((s) => num(s[f.id])).filter((x): x is number => x !== null);
 				v = vs.length ? vs.reduce((a, b) => a + b, 0) : null;
 			}
 		} else if (f.type === 'checkbox') return l.single[f.id] === true ? 1 : 0;
@@ -835,8 +836,8 @@ export function unitText(m: CustomMeasure, P: Prepared, taskId: string | null): 
 /** The number one log gives for a Task measure. */
 export function taskValue(perLog: string, l: Log, P: Prepared, ctx: Ctx): number | null {
 	const repIds = (P.metricsByTask.get(l.task.id) ?? []).filter((m) => m.repeats).map((m) => m.id);
-	const done = l.sets.filter((s) => repIds.some((id) => filled(s[id])));
-	// What hangs on a set (a drop) adds to what the sets come to, and is neither one of them nor the best of them.
+	// What hangs on a set (a drop) adds to what the sets come to, and is neither one of them nor the best of them. A warm-up is neither.
+	const done = addsIn(l.sets).filter((s) => repIds.some((id) => filled(s[id])));
 	const doneSets = setsIn(done);
 	switch (perLog) {
 		case 'sets':
@@ -985,7 +986,7 @@ export function pointsFor(card: StatCard, P: Prepared, ctx: Ctx, range: Range): 
 					const vals = setsIn(l.sets).map(valueIn);
 					// Added up, what hangs on a set (a drop) counts; the best, the average and the count are the sets' own.
 					const adds = !['best', 'avg', 'sets', 'ticked'].includes(card.perLog);
-					const nums = (adds ? l.sets.map(valueIn) : vals).filter((v): v is number => v !== null);
+					const nums = (adds ? addsIn(l.sets).map(valueIn) : vals).filter((v): v is number => v !== null);
 					if (card.split === 'set') {
 						vals.forEach((v, i) => v !== null && push(conv(v), [{ key: `s${i}`, label: `Set ${i + 1}`, w: 1, order: i }]));
 						continue;
@@ -1644,17 +1645,16 @@ export function describeLog(l: Log, P: Prepared): string {
 	};
 	const parts: string[] = [];
 	const [first, second] = inReadingOrder(rep);
-	const rowText = (s: Values) => joinRow(rep.map((m) => ({ text: fmt(m, s[m.id]) ?? '', times: m.times })));
-	const bySets = bySet(l.sets);
-	if (bySets.length < l.sets.length) {
-		// What hangs on a set stands after it: "12 kg × 10, 12 kg × 10 ↓ 10 kg × 8".
-		parts.push(bySets.map((s) => s.map((x, n) => (n ? ` ${kindOf(x)?.mark} ` : '') + (rowText(x) || '–')).join('')).join(', '));
+	const rowText = (s: Values) => withFailed(joinRow(rep.map((m) => ({ text: fmt(m, s[m.id]) ?? '', times: m.times }))), s);
+	if (l.sets.some(kindOf)) {
+		// "warm-up 6 kg × 10, 12 kg × 10 ↓ 10 kg × 8".
+		parts.push(setTexts(l.sets, (x) => rowText(x) || '–').join(', '));
 	} else if (rep.length === 2 && second.times && second.type === 'count') {
 		// "80 kg × 6, 6, 6": the count alone while what it counts stays the same.
 		const groups: { w: string; reps: string[] }[] = [];
 		for (const s of l.sets) {
 			const w = fmt(first, s[first.id]) ?? '–';
-			const n = filled(s[second.id]) ? String(s[second.id]) : '–';
+			const n = withFailed(filled(s[second.id]) ? String(s[second.id]) : '–', s);
 			const last = groups.at(-1);
 			if (last && last.w === w) last.reps.push(n);
 			else groups.push({ w, reps: [n] });

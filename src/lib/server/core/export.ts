@@ -270,8 +270,9 @@ day start. To restore an account, use the JSON export instead: these files can't
 | unit | kg, min, pages…; durations without a unit are minutes |
 | value | The value |
 | score | A choice's number (mood 5 to 1), when it has one |
-| kind | \`drop\` or \`pause\` for a row that hangs on its set (a drop set, a few more after a short pause): the same set number, not a set of its own |
+| kind | \`drop\` or \`pause\` for a row that hangs on its set (a drop set, a few more after a short pause): the same set number, not a set of its own. \`warmup\` for a warm-up: the number of the set after it, not a set either, and never added up |
 | superset | \`A1\`, \`A2\` for sets of two Tasks done in turns: the superset in that log, then the place in it |
+| failure | \`true\` for a set that went to failure |
 
 ## logs.csv — one row per habit and day, plus slips and resisted cravings
 
@@ -309,7 +310,7 @@ export function exportCsvZip(actor: Actor): { body: Uint8Array; today: string } 
 		{ name: 'ittracks-export/README.md', text: README(notes, username, today) },
 		{
 			name: 'ittracks-export/values.csv',
-			text: csvOf(['ref', 'date', 'weekday', 'habit', 'status', 'variant', 'level', 'task', 'set', 'round', 'field', 'type', 'unit', 'value', 'score', 'kind', 'superset'], withPartRows(values.rows) as unknown as Record<string, unknown>[])
+			text: csvOf(['ref', 'date', 'weekday', 'habit', 'status', 'variant', 'level', 'task', 'set', 'round', 'field', 'type', 'unit', 'value', 'score', 'kind', 'superset', 'failure'], withPartRows(values.rows) as unknown as Record<string, unknown>[])
 		},
 		{
 			name: 'ittracks-export/logs.csv',

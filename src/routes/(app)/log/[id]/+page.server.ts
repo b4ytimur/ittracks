@@ -32,6 +32,7 @@ import { splitOf } from '#lib/parts.ts';
 import { fitsNote } from '#lib/row-note.ts';
 import { fitsKind } from '#lib/set-kind.ts';
 import { fitsTurn } from '#lib/set-turn.ts';
+import { fitsFailure } from '#lib/to-failure.ts';
 import { revOf } from '#lib/logrev.ts';
 import type { Level } from '#lib/engine/streak.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -390,7 +391,7 @@ const savePayload = z.object({
 			taskId: z.string().uuid(),
 			/** Where it sits in the log (engine/parts.ts); null for one kept from before paths. */
 			path: z.string().regex(PATH_RE).nullable().default(null),
-			values: z.record(z.string(), z.unknown()).refine((v) => fitsNote(v) && fitsKind(v) && fitsTurn(v))
+			values: z.record(z.string(), z.unknown()).refine((v) => fitsNote(v) && fitsKind(v) && fitsTurn(v) && fitsFailure(v))
 		})
 	)
 });

@@ -18,7 +18,8 @@ import { rollupText } from '#lib/engine/rollup.ts';
 import { excerpt } from '#lib/markdown.ts';
 import { joinRow } from '#lib/rowtext.ts';
 import { noteOf, quoted } from '#lib/row-note.ts';
-import { kindOf } from '#lib/set-kind.ts';
+import { kindOf, setTexts } from '#lib/set-kind.ts';
+import { withFailed } from '#lib/to-failure.ts';
 import { isHidden } from '#lib/views.ts';
 import { insteadIn } from '#lib/server/day-plan.ts';
 import { insteadLine } from '#lib/log/places.ts';
@@ -239,7 +240,7 @@ type Done = { occurrenceId: string; taskId: string; task: string; path: string |
  * was done instead of (`instead`): "Incline bench press · instead of Bench press: 50 kg × 8".
  */
 function summarize(entries: Done[], metrics: Metric[], instead: (e: Done) => string | null): string[] {
-	const byTask = new Map<string, { task: string; sets: string[] }>();
+	const byTask = new Map<string, { task: string; sets: { words: string; values: Done['values'] }[] }>();
 	for (const e of entries) {
 		const said = (m: Metric): string | null => {
 				const v = e.values[m.id];
@@ -250,16 +251,13 @@ function summarize(entries: Done[], metrics: Metric[], instead: (e: Done) => str
 				if (m.type === 'choice') return partsSaid(e.values, m.id, (id) => optionName(m.choices, id), (m.choices ?? []).map((o) => o.id)) ?? optionName(m.choices, v);
 				return `${v}${m.unit ? ` ${m.unit}` : ''}`;
 			};
-		const row = joinRow(metrics.filter((m) => m.taskId === e.taskId).map((m) => ({ text: said(m) ?? '', times: m.times })));
+		const row = withFailed(joinRow(metrics.filter((m) => m.taskId === e.taskId).map((m) => ({ text: said(m) ?? '', times: m.times }))), e.values);
 		const words = [row, quoted(excerpt(noteOf(e.values), 60))].filter(Boolean).join(' ');
 		if (!words) continue;
 		const from = instead(e);
 		const k = `${e.taskId}|${from ?? ''}`;
 		const t = byTask.get(k) ?? byTask.set(k, { task: insteadLine(e.task, from), sets: [] }).get(k)!;
-		// A drop stands after its set: "80 kg × 8 ↓ 65 kg × 6".
-		const kind = t.sets.length ? kindOf(e.values) : null;
-		if (kind) t.sets.push(`${t.sets.pop()} ${kind.mark} ${words}`);
-		else t.sets.push(words);
+		t.sets.push({ words, values: e.values });
 	}
-	return [...byTask.values()].map((t) => `${t.task}: ${t.sets.join(', ')}`);
+	return [...byTask.values()].map((t) => `${t.task}: ${setTexts(t.sets, (s) => s.words, (s) => s.values).join(', ')}`);
 }

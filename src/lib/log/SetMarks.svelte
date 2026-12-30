@@ -10,7 +10,7 @@
 		onopen,
 		onadd
 	}: {
-		/** `mark`: what stands over the bar in place of its number, for one that hangs on the row before it (a drop); `name` says it. */
+		/** `mark`: what stands over the bar in place of its number, for one that is no set of its own (a drop, a warm-up); `name` says it. */
 		rows: { done: boolean; mark?: string; name?: string }[];
 		/** The row that is open. */
 		open: number | null;

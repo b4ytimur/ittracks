@@ -15,7 +15,8 @@ import { habitForm, taskForm } from '#lib/forms.ts';
 import { addDays } from '#lib/engine/dates.ts';
 import { NOTE } from '#lib/row-note.ts';
 import { KIND } from '#lib/set-kind.ts';
-import { prepare, targetMetOfLog, taskValue, type Ctx } from '#lib/stats/engine.ts';
+import { FAILURE } from '#lib/to-failure.ts';
+import { describeLog, prepare, targetMetOfLog, taskValue, type Ctx } from '#lib/stats/engine.ts';
 import { perLogOf } from '#lib/stats/model.ts';
 import { seedMeasures } from '#lib/stats/seed.ts';
 import { appActor, type Actor } from './core/actor';
@@ -103,9 +104,52 @@ describe('a drop set', () => {
 		// Done again without the drop, its note doesn't go to the second set.
 		log([{ Weight: 65, Reps: 8 }, { Weight: 65, Reps: 7 }]);
 		expect(saved(today)).toEqual([set(65, 8), set(65, 7)]);
-		expect(() => log([{ Weight: 50, Reps: 9, kind: 'drop' }])).toThrow(/none before it/);
-		expect(() => log([{ Weight: 60, Reps: 8 }, { Weight: 50, Reps: 9, kind: 'super' }])).toThrow(/"drop" or "pause"/);
+		expect(() => log([{ Weight: 50, Reps: 9, kind: 'drop' }])).toThrow(/right before it, and there is none/);
+		expect(() => log([{ Weight: 60, Reps: 8 }, { Weight: 50, Reps: 9, kind: 'super' }])).toThrow(/one of "drop", "pause", "warmup"/);
 		log([{ Weight: 50, Reps: 9, kind: 'drop' }], { replace: false });
 		expect(saved(today).at(-1)).toEqual(drop(50, 9));
+	});
+});
+
+describe('a warm-up and a set to failure', () => {
+	const warm = (w: number, r: number) => set(w, r, { [KIND]: 'warmup' });
+	const day = () => d(-6);
+	it('are saved with the log; the warm-up counts nowhere', async () => {
+		await save(day(), [warm(200, 12), set(60, 8), set(60, 6, { [FAILURE]: true })]);
+		expect(saved(day())).toEqual([warm(200, 12), set(60, 8), set(60, 6, { [FAILURE]: true })]);
+		expect(await save(d(-7), [set(60, 8, { [FAILURE]: 'yes' })])).toMatchObject({ status: 400 });
+		const P = prepare(loadDataset(me));
+		const log = P.logs.find((l) => l.occ.date === day())!;
+		const ctx = { today, settings: { measures: seedMeasures(P.ds.metrics) } } as unknown as Ctx;
+		expect(taskValue('sets', log, P, ctx)).toBe(2);
+		for (const [name, value] of [['Volume', 60 * 14], ['Best weight', 60]] as const) {
+			const m = ctx.settings.measures.find((x) => x.name === name);
+			if (m) expect(taskValue(perLogOf(m), log, P, ctx)).toBe(value);
+		}
+		expect(describeLog(log, P)).toBe('warm-up 200 kg × 12, 60 kg × 8, 60 kg × 6 to failure');
+		expect(recapFor(me, [taskId], logOn(d(-5)), d(-5))[taskId].best).not.toMatch('200');
+	});
+	it('are said where sets are listed', () => {
+		const range = { from: day(), to: day() };
+		const rows = (run('values', range).rows as { set: number; kind?: string; failure?: true; field: string }[]).filter((r) => r.field === 'Weight');
+		expect(rows.map((r) => [r.set, r.kind ?? null, r.failure ?? false])).toEqual([[1, 'warmup', false], [1, null, false], [2, null, true]]);
+		const { csv } = run('values', { ...range, format: 'csv' }) as { csv: string };
+		expect(csv.split('\n').slice(1).map((x) => x.split(',').slice(-3).join('|'))).toEqual(['warmup||', 'warmup||', '||', '||', '||true', '||true']);
+	});
+	it('go along with Same as last: the warm-up, not how a set went', () => {
+		expect(sameAsLast(logOn(d(-5)))).toBe('done');
+		expect(saved(d(-5))).toEqual([warm(200, 12), set(60, 8), set(60, 6)]);
+	});
+	it('are logged by log_task, the warm-up first', () => {
+		const log = (sets: object[], more: object = {}) => run('log_task', { habit: 'Legs', task: 'Squat', date: d(-4), sets, ...more });
+		expect(log([{ Weight: 30, Reps: 10, kind: 'warmup' }, { Weight: 60, Reps: 8 }, { Weight: 60, Reps: 5, failure: true }])).toMatchObject({ sets: 2 });
+		expect(saved(d(-4))).toEqual([warm(30, 10), set(60, 8), set(60, 5, { [FAILURE]: true })]);
+		// Done again without a word on it, it still went to failure; a word takes it back.
+		log([{ Weight: 60, Reps: 8 }, { Weight: 60, Reps: 6 }]);
+		expect(saved(d(-4))).toEqual([set(60, 8), set(60, 6, { [FAILURE]: true })]);
+		log([{ Weight: 60, Reps: 8 }, { Weight: 60, Reps: 6, failure: false }]);
+		expect(saved(d(-4))).toEqual([set(60, 8), set(60, 6)]);
+		expect(() => log([{ Weight: 30, Reps: 8, kind: 'warmup' }, { Weight: 25, Reps: 8, kind: 'drop' }])).toThrow(/there is none/);
+		expect(() => log([{ Weight: 60, Reps: 8, failure: 'yes' }])).toThrow(/true or false/);
 	});
 });

@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { barsOf, countOf, nextOpen, numberOf, before, skipped, skippedPlace, stepsOf, turnsText, type GuidePlace } from './guide';
 import { inOrder, matesOf, pauseBetween, pulled, straightOn, tie, untie, type TurnPlace, type Turns } from './turns';
 
-/** "x" is a set done, "." one to do, "-" a drop still to do; "X" and "O" are the same in superset A. */
+/** "x" is a set done, "." one to do, "-" a drop still to do, "w" a warm-up; "X" and "O" are the same in superset A. */
 const place = (key: string, sets: string, nth = 0, rest = 60): TurnPlace => ({
 	key,
 	rest: rest ? { seconds: rest, name: 'Rest' } : null,
-	rows: [...sets].map((c) => ({ done: c === 'x' || c === 'X', part: c === '-' ? { rest: 0 } : null, turn: nth && 'XO'.includes(c) ? { group: 'A', nth } : null }))
+	rows: [...sets].map((c) => ({ done: c === 'x' || c === 'X', part: c === '-' ? { rest: 0 } : null, lead: c === 'w' ? {} : null, turn: nth && 'XO'.includes(c) ? { group: 'A', nth } : null }))
 });
 const order = (places: TurnPlace[]) => inOrder(places).map((s) => `${s.key}${s.rows[0] + 1}`).join(' ');
 const at = (key: string, row: number) => ({ key, row: row - 1 });
@@ -22,6 +22,13 @@ describe('the order of the sets', () => {
 	});
 	it('starts from where it was made up', () => {
 		expect(order([place('a', 'xOO', 1), place('b', 'OOO', 2)])).toBe('a1 a2 b1 a3 b2 b3');
+	});
+	it('has the warm-ups of all of them first, with a rest after each', () => {
+		const places = [place('a', 'wOO', 1), place('b', 'wOO', 2, 90)];
+		expect(order(places)).toBe('a1 b1 a2 b2 a3 b3');
+		expect(pauseBetween(places, at('a', 1), at('b', 1))?.seconds).toBe(60);
+		expect(pauseBetween(places, at('a', 2), at('b', 2))).toBeNull();
+		expect(straightOn(places, at('a', 2))).toBe(false);
 	});
 	it('stands where the first of them does, also with another between', () => {
 		const places = [place('a', 'OO', 1), place('b', '..'), place('c', 'OO', 2)];

@@ -70,7 +70,7 @@ describe('a superset', () => {
 		const rows = run('values', { from: d(-3), to: d(-3) }).rows as { task: string; set: number; superset?: string }[];
 		expect(rows.map((r) => [r.task, r.set, r.superset ?? null])).toEqual([['Floor press', 1, null], ['Floor press', 2, 'A1'], ['Floor press', 3, 'A1'], ['One-arm row', 1, 'A2'], ['One-arm row', 2, 'A2']]);
 		const { csv } = run('values', { from: d(-3), to: d(-3), format: 'csv' }) as { csv: string };
-		expect(csv.split('\n').slice(1).map((line) => line.split(',').at(-1))).toEqual(['', 'A1', 'A1', 'A2', 'A2']);
+		expect(csv.split('\n').slice(1).map((line) => line.split(',').at(-2))).toEqual(['', 'A1', 'A1', 'A2', 'A2']);
 	});
 	it('is found again next time by the log both are from', () => {
 		const [x, y] = [lastLog(press, logOn(today), pressSlot), lastLog(row, logOn(today), rowSlot)];
