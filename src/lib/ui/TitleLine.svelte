@@ -65,6 +65,7 @@
 		back,
 		add,
 		addHidden = false,
+		first = [],
 		more = [],
 		actions,
 		hint,
@@ -80,6 +81,8 @@
 		add?: { label: string; row?: string; href?: string; onclick?: () => void };
 		/** The add steps back in place while another one is open (Stats' card builder), so the line never moves. */
 		addHidden?: boolean;
+		/** What is done with the thing itself (a slip logged on its page): it opens the ⋯, over the page's states and `more`. */
+		first?: Way[];
 		/** Everything else the page offers, in the ⋯ after the add. */
 		more?: (Way | '-')[];
 		/** Today's own frame and a day's Back to today; every other page uses add and more. Its own ⋯ holds privateWays. */
@@ -122,7 +125,8 @@
 	const moreAll = $derived.by((): (Way | '-')[] => {
 		const ways = actions ? [] : privateWays(privacy);
 		// A page with actions of its own has its states' way in there too (Today's Arrange).
-		const own: (Way | '-')[] = fromMenu && !actions ? [...all.map((s) => ({ label: s.label, onselect: () => go('press', s) })), ...more] : more;
+		const states: (Way | '-')[] = fromMenu && !actions ? [...all.map((s) => ({ label: s.label, onselect: () => go('press', s) })), ...more] : more;
+		const own: (Way | '-')[] = first.length && states.length ? [...first, '-', ...states] : [...first, ...states];
 		return ways.length && own.length ? [...own, '-', ...ways] : [...own, ...ways];
 	});
 	let hider = $state<HTMLButtonElement>();

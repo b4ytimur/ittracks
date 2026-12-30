@@ -147,9 +147,10 @@ export const statFilter = z.object({
 });
 export type StatFilter = z.infer<typeof statFilter>;
 
+const MAX_TITLE = 60;
 export const statCard = z.object({
 	id,
-	title: str(60).default(''),
+	title: str(MAX_TITLE).default(''),
 	what: z
 		.object({
 			source: z.enum(keysOf(SOURCES)).default('outcomes'),
@@ -317,8 +318,18 @@ export function readStats(raw: unknown): StatsSettings {
 export const newId = () =>
 	typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2);
 
+/**
+ * A title made from names, short enough for a card: a long name gives way ("Supported single-leg glute bridge…: time per
+ * week"), so the cards of one Task still tell what each shows.
+ */
+export function fitTitle(title: string): string {
+	if (title.length <= MAX_TITLE) return title;
+	const at = title.lastIndexOf(': ');
+	const says = at > 0 && title.length - at <= MAX_TITLE / 2 ? title.slice(at) : '';
+	return `${title.slice(0, MAX_TITLE - 1 - says.length).trimEnd()}…${says}`;
+}
 /** A card with defaults filled in. */
-export const makeCard = (c: Omit<StatCardInput, 'id'> & { id?: string }): StatCard => statCard.parse({ id: newId(), ...c });
+export const makeCard = (c: Omit<StatCardInput, 'id'> & { id?: string }): StatCard => statCard.parse({ id: newId(), ...c, ...(c.title && { title: fitTitle(c.title) }) });
 
 /** Measures that were written in code: cards name them without "custom:". */
 const OWN_IDS = ['volume', 'e1rm', 'hardSets', 'pace'];

@@ -103,8 +103,8 @@ These settings belong to the server, not to your data: they are not in an export
 2. Paste it into **Your key from Anthropic** and press **Turn it on**. The key is checked with Anthropic first, and kept only if it works. After that only its last four characters are shown.
 
 - **Which model reads it**: **Haiku 5.5** is quick and costs a fraction of a cent for each sentence. **Sonnet 5.6** is slower, better with long or tangled requests, and costs a few cents for each.
-- **Hold the + to talk, a test**, on a phone: turned on, holding the **+** opens the microphone, and the **+** turns blue once it hears you. It only measures how long that takes and how often the phone asks for the microphone, and lists each try here. It understands no words, and logs nothing. A tap on the **+** opens the panel as before. It is off at first, and on for that phone only.
-- **Turn it off** deletes the key from here. To end the key itself, delete it in the Claude Console.
+- **Hold the + to talk**: hold a phone's **+**, say it, let go, and it is done ([On a phone](phone.md#hold-the--to-talk)). **Download to that computer** has the computer ittracks runs on fetch what it makes words of speech with, once: about 680 MB, from Hugging Face, kept in the `speech` folder beside the database. Nothing is downloaded to your phone, which only sends your voice to that computer. Once it is there, holding the **+** is on. It works on a server with a 64-bit Intel, AMD or ARM processor and about 1.5 GB of memory to spare, from when somebody opens the app on a phone until three quiet minutes later. It is on for everyone who uses the server and has a key. **Turn off holding to talk** deletes the files. The desktop app doesn't have it.
+- **Turn off Say anything** deletes the key from here. To end the key itself, delete it in the Claude Console.
 
 Each account on a server has a key of its own. [Privacy](privacy.md#say-anything) says what is sent and what never is.
 

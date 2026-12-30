@@ -25,7 +25,8 @@
 		last?: string;
 		/** How far in it stands: a Task inside another. */
 		depth?: number;
-		rows: { done: boolean; cells: Cell[] }[];
+		/** `note`: what is written on it, in the words to show. */
+		rows: { done: boolean; cells: Cell[]; note?: string; /** "set 2", "set 2, drop". */ name: string; /** Before it: its number, or the mark of what it is instead (a drop on the set over it, a warm-up). */ mark: string; part: boolean }[];
 		words?: { one: string; many: string };
 		/** Whether a row can be logged or taken back; a day that is only looked at shows what was done. */
 		live?: boolean;
@@ -41,9 +42,9 @@
 	<h2 class="lg-table-head"><button type="button" class="name" aria-haspopup="dialog" onclick={() => onopen(null)}><span>{name}</span>{#if last}<span class="meta num"><bdi dir="ltr">{last}</bdi></span>{/if}</button></h2>
 	<ul aria-label="{cap(words.many)} of {name}">
 		{#each rows as r, k (k)}
-			{@const said = `${words.one} ${k + 1} of ${name}`}
-			<li class:done={r.done}>
-				<span class="meta num" aria-hidden="true">{k + 1}</span>
+			{@const said = `${r.name} of ${name}`}
+			<li class:done={r.done} class:part={r.part}>
+				<span class="meta num" aria-hidden="true">{r.mark}</span>
 				<div class="lg-cells">
 					{#each r.cells as c (c.id)}<button type="button" class="lg-cell num" class:blank={c.blank} aria-haspopup="dialog" aria-label="{cap(said)}: {c.said}" onclick={() => onopen(k)}><bdi dir="ltr">{c.text}</bdi></button>{/each}
 				</div>
@@ -53,6 +54,7 @@
 					done={r.done ? { said: 'Done', skipped: false } : undefined}
 					undo={live ? { label: 'Undo', onselect: () => ontick(k, false) } : undefined}
 				/>
+				{#if r.note}<button type="button" class="lg-table-note" aria-haspopup="dialog" onclick={() => onopen(k)}><span class="vh">{cap(said)}, note: </span><span>{r.note}</span></button>{/if}
 			</li>
 		{/each}
 	</ul>

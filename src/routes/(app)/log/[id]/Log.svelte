@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { ex } from '#lib/turn.svelte.ts';
 	import { enhance } from '#lib/enhance.ts';
-	import { beforeNavigate, goto, refreshAll } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount, tick, untrack, type ComponentProps } from 'svelte';
 	import { online } from 'svelte/reactivity/window';
@@ -15,6 +15,9 @@
 	import SetMarks from '#lib/log/SetMarks.svelte';
 	import SetTable from '#lib/log/SetTable.svelte';
 	import EditPlaces, { type EditPlace } from '#lib/log/EditPlaces.svelte';
+	import Guide from '#lib/log/Guide.svelte';
+	import SetFields from '#lib/log/SetFields.svelte';
+	import { countOf, heldField, nextOpen, RESTS, secondsOf, startText, valueOf, type GuidePlace, type LogGuide, type Offer, type Step } from '#lib/log/guide.ts';
 	import { clockText, inOrder, slotIn, toCount, withoutSlot, withSlot, withTask, type Plan } from '#lib/log/plan.ts';
 	import { circuitsOf, roundWords, type Circuit } from '#lib/log/circuit.ts';
 	import { numbersAt, placesAt, setsAt } from '#lib/engine/levels.ts';
@@ -22,12 +25,20 @@
 	import { listTimes } from '#lib/detail/times.ts';
 	import type { Level } from '#lib/engine/streak.ts';
 	import { moveDayKeys } from '#lib/log/day-keys.ts';
-	import { cap, cellsOf, cursor, follow, rowsText, rowText, valueText, type Cell, type Cursor, type Field, type RowState } from '#lib/log/run.ts';
+	import {
+		cap, cellsOf, cursor, follow, lastText, leadOf, oneMore, ownRows, partOf, partsStarted, restarted, rowMark, rowName, rowsBySet, rowsText, rowText, setAround, valueText,
+		type Cursor, type Field, type LogField, type RowState
+	} from '#lib/log/run.ts';
+	import { listed, matesOf, pauseBetween, pulled, supersetWith, tie, untie, type TurnPlace, type Turns } from '#lib/log/turns.ts';
+	import { turnHere, turnIn, turnOf, withTurn, type Turn } from '#lib/set-turn.ts';
+	import { parentPath } from '#lib/engine/parts.ts';
+	import { KIND, kindIn, kindNamed, kindOf, partName, partners, seatsOf, setsIn, withoutKind, type KindId } from '#lib/set-kind.ts';
 	import Choice from '#lib/ui/Choice.svelte';
 	import TitleLine from '#lib/ui/TitleLine.svelte';
 	import MenuButton, { type Way } from '#lib/ui/MenuButton.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import SheetPart from '#lib/ui/SheetPart.svelte';
+	import SheetTicks from '#lib/ui/SheetTicks.svelte';
 	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import NumberField from '#lib/ui/NumberField.svelte';
 	import { endRest, startRest } from '#lib/rest.svelte.ts';
@@ -42,6 +53,8 @@
 	import { waitingSwaps } from '#lib/queue.ts';
 	import { answerHere, keptAs as keptUndo, postAction, runAction, showError, showToast, undoHere, undoWith } from '#lib/toast.svelte.ts';
 	import { inSentence } from '#lib/echo.ts';
+	import { lastNotes, NOTE, noteOf, quoted, withNote } from '#lib/row-note.ts';
+	import { FAILURE, failedOf, withFailure } from '#lib/to-failure.ts';
 	import { differs, revOf, type LogContent } from '#lib/logrev.ts';
 	import { besides, carryOver, doneBefore, doneLine, fromDraft, keptText, loggedAt, notedDraft, placeKey, setsToDo, startedLog, swapGroups, swapText, usedText, waitingText, withBase, withWaiting, type Logged } from '#lib/log/places.ts';
 	import SwapSheet from '#lib/log/SwapSheet.svelte';
@@ -126,9 +139,11 @@
 	 * What a Task swapped in starts from when it has no last time of its own: the values the Task it replaced still
 	 * had to do, where name and unit match. By Slot; read when its place starts.
 	 */
-	let carried = $state.raw<Record<string, { id: string; from: string; fields: Metric[]; rows: Values[] }>>({});
+	let carried = $state.raw<Record<string, { id: string; from: string; fields: Metric[]; rows: Values[]; turn: Turn | null }>>({});
 
 	const isSummary = (v: Values) => v._summary === true;
+	/** Last time's rows of a place. */
+	const rowsBefore = (it: Item) => it.previous.filter((v) => !isSummary(v));
 	/** A Yes or no tick: an Entry that only says it was done. */
 	const isTick = (v: Values) => v.done === true && Object.keys(v).length === 1;
 	/** A Yes or no Task or a step: nothing to fill in and nothing inside, so it gets one tick box. */
@@ -182,18 +197,22 @@
 		if (!t) return { sets: [], summary: {} };
 		const repeating = t.metrics.filter((m) => m.repeats);
 		const single = t.metrics.filter((m) => !m.repeats);
-		const prev = it.previous.filter((v) => !isSummary(v));
+		// Last time's drops are offered at their set, not planned.
+		const prev = setsIn(rowsBefore(it));
 		const prevSummary = it.previous.find(isSummary) ?? {};
 		const count = repeating.length ? plannedCount(it, level) : 0;
 		// Never done: from the values the Task it replaced still had to do.
 		const from = prev.length ? prev : carriedTo(it).rows;
+		// Swapped in, it stands in the superset the other one stood in.
+		const c = untrack(() => carried[it.slotId]);
+		const turn = c && !it.depth && c.id !== t.id ? c.turn : null;
 		const sets = Array.from({ length: count }, (_, i) => ({
 			done: false,
-			values: Object.fromEntries(
+			values: withTurn(Object.fromEntries(
 				repeating
 					.map((m) => [m.id, prefillValue(m, it, (from[i] ?? from.at(-1))?.[m.id])] as const)
 					.filter(([, v]) => v !== undefined)
-			) as Values
+			), turn)
 		}));
 		const summary = Object.fromEntries(
 			single.map((m) => [m.id, prefillValue(m, it, prevSummary[m.id])] as const).filter(([, v]) => v !== undefined)
@@ -208,7 +227,7 @@
 	 */
 	function plannedCount(it: Item, l: Level): number {
 		const before = untrack(() => setsBefore(it));
-		return setsToDo(setsAt(it, l) ?? (it.previous.filter((v) => !isSummary(v)).length || 1), before);
+		return setsToDo(setsAt(it, l) ?? (setsIn(rowsBefore(it)).length || 1), before);
 	}
 
 	/** What carries over to a place from the Task its Slot had before a swap (see `carried`), and from which Task. */
@@ -235,7 +254,9 @@
 		const due = data.occurrence.status !== 'done';
 		if (due && !it.saved.length) return planned(it);
 		const sets = savedSets.map((values) => ({ done: true, values: { ...values } }));
-		if (due) sets.push(...planned(it).sets.slice(sets.length));
+		// What is left of a superset stays one.
+		const turn = turnHere(savedSets);
+		if (due) sets.push(...planned(it).sets.slice(ownRows(sets).length).map((x) => (turn ? { ...x, values: withTurn(x.values, turn) } : x)));
 		return {
 			sets,
 			// Still open: fields not saved yet show their suggestion again (it is saved only once touched or confirmed).
@@ -581,16 +602,17 @@
 			if (it.task.metrics.some((m) => m.repeats)) {
 				const from = plannedCount(it, was);
 				const to = plannedCount(it, l);
-				if (s.sets.length === from && to !== from) s.sets = toCount(s.sets, to);
+				if (ownRows(s.sets).length === from && to !== from) s.sets = toCount(s.sets, to);
 			}
 			const numbers = numbersAt(it, l);
 			const saved = it.saved.find(isSummary) ?? {};
 			for (const m of it.task.metrics) {
 				if (numbers[m.id] === undefined) continue;
 				if (m.repeats) {
-					for (const x of s.sets) if (!x.done && !x.own?.includes(m.id)) x.values[m.id] = numbers[m.id];
+					for (const x of ownRows(s.sets)) if (!x.done && !x.own?.includes(m.id)) x.values[m.id] = numbers[m.id];
 				} else if (isOpen && !s.own?.includes(m.id) && !(m.id in saved)) s.summary[m.id] = numbers[m.id];
 			}
+			startParts(it);
 			// What the level suggests is the start now: what differs from it reads as changed.
 			if (isOpen) base = { ...base, [key]: startOf(it) };
 		}
@@ -645,10 +667,11 @@
 		const t = targetAt(it, m.id);
 		return typeof t === 'number' ? Math.round((t / perMinute(m)) * 10) / 10 : null;
 	};
-	/** Stop every timer of this log and put its time in, as Stop does. Whether any ran. */
-	function stopClocks(): boolean {
+	/** Stop every timer of this log, or of one place of it, and put its time in, as Stop does. Whether any ran. */
+	function stopClocks(only?: number): boolean {
 		let any = false;
 		items.forEach((it, i) => {
+			if (only !== undefined && only !== i) return;
 			for (const m of it.task?.metrics ?? []) {
 				if (m.type !== 'duration' || m.repeats) continue;
 				const minutes = stopClock(clockKey(data.occurrence.id, m.id), targetMinutes(it, m));
@@ -717,7 +740,7 @@
 			entries.push({
 				taskId: t.id,
 				path,
-				values: Object.fromEntries(repeatingIds.map((id) => [id, set.values[id] ?? null]))
+				values: withNote(withFailure({ ...kindIn(set.values), ...turnIn(set.values), ...Object.fromEntries(repeatingIds.map((id) => [id, set.values[id] ?? null])) }, failedOf(set.values)), noteOf(set.values))
 			});
 		}
 		// A long text field that still holds only its starter text counts as not written.
@@ -746,7 +769,7 @@
 			if (stationIn.has(i)) return;
 			if (circuits.has(i)) n += rowsAt(i).filter((x) => !x.done).length;
 			const ids = it.task?.metrics.filter((m) => m.repeats).map((m) => m.id) ?? [];
-			n += log[i]?.sets.filter((set) => !set.done && ids.some((id) => !empty(set.values[id]))).length ?? 0;
+			n += log[i]?.sets.filter((set) => !set.done && (ids.some((id) => !empty(set.values[id])) || noteOf(set.values))).length ?? 0;
 		});
 		return n;
 	}
@@ -871,12 +894,16 @@
 		});
 	}
 	const runPlaces = $derived(items.flatMap((it, i) => (isPlace(i) ? [{ key: placeKey(it), sets: rowsAt(i), i }] : [])));
-	const row = $derived(stage === 'run' ? cursor(runPlaces, at, here) : at);
+	/** The same with whose turn each row is, for the order they are done in (src/lib/log/turns.ts). */
+	const turnPlaces = $derived(runPlaces.map(({ key, sets, i }): TurnPlace => ({ key, rows: sets.map((x, k) => ({ done: x.done, part: partOf(sets, k), lead: leadOf(sets, k), turn: turnOf(x.values) })), rest: ownRest(items[i]) })));
+	/** Come back to in the middle of a round, it goes on with the one whose turn it is. */
+	const due = $derived(here === null && stage === 'run' ? nextOpen(turnPlaces, null) : null);
+	const row = $derived(stage === 'run' ? cursor(runPlaces, at ?? (due && { key: due.key, set: due.row }), here) : at);
 	const setsLeft = $derived(runPlaces.some((p) => p.sets.some((x) => !x.done)));
 	/** Sets done before a swap are still this log's: a swap never takes them off the count, and Finish saves them. */
 	const doneElsewhere = $derived(items.reduce((n, it) => n + setsBefore(it), 0));
-	const setsDone = $derived(doneElsewhere + runPlaces.reduce((n, p) => n + p.sets.filter((x) => x.done).length, 0));
-	const setsAll = $derived(doneElsewhere + runPlaces.reduce((n, p) => n + p.sets.length, 0));
+	const setsDone = $derived(doneElsewhere + runPlaces.reduce((n, p) => n + ownRows(p.sets).filter((x) => x.done).length, 0));
+	const setsAll = $derived(doneElsewhere + runPlaces.reduce((n, p) => n + ownRows(p.sets).length, 0));
 	/** The Tasks' own word for their rows, when they share one. */
 	const shared = (words: string[], or: string) => (new Set(words).size === 1 ? words[0] : or);
 	const oneWord = $derived(shared(runPlaces.map((p) => wordsAt(p.i).one), 'row'));
@@ -898,36 +925,257 @@
 		show(placeKey(items[i]));
 	}
 	const metricsOf = (it: Item) => repeatingOf(it) as Field[];
+	const fieldsOf = (it: Item): LogField[] => repeatingOf(it).map((m) => ({ ...m, step: stepOf(m) }));
+	/** "set 2", "set 2, drop". */
+	const nameAt = (i: number, k: number) => rowName(rowsAt(i), k, wordsAt(i).one);
 
-	function doneRow(i: number, set: number, keyboard: boolean) {
+	// ----- What is no set of its own: a drop straight on from one, a few more after a short pause, a warm-up before them (src/lib/set-kind.ts) -----
+
+	/** The weight of a row, which a drop makes lighter: its first plain number that is no time, unless less of it is better. */
+	const loadOf = (it: Item) => repeatingOf(it).find((m) => m.type === 'number' && m.better !== 'less' && !units().isTime(effectiveUnit(m)));
+	/** For what is done in sets: rows called that, or something times a count. A row of a meal or a lap has no drops. */
+	const takesParts = (it: Item) => !!it.task && inRows(it) && (it.task.rowOne.toLowerCase() === 'set' || repeatingOf(it).some((m) => m.times));
+	/** What is no set of its own and still to do starts anew from the one it belongs to, as after its weight changed. */
+	function startParts(it: Item) {
+		const s = places[placeKey(it)];
+		if (s?.sets.some((x) => !x.done && kindOf(x.values))) s.sets = partsStarted(s.sets, rowsBefore(it), fieldsOf(it), loadOf(it)?.id);
+	}
+	const withPart = (rows: RowState[], k: number, id: KindId): RowState[] => [...rows.slice(0, k + 1), { done: false, values: { [KIND]: id } }, ...rows.slice(k + 1)];
+	/** Put after row `k`, on the same set: the row it is now. */
+	function addPart(i: number, k: number, id: KindId): number {
+		places[placeKey(items[i])].sets = withPart(log[i].sets, k, id);
+		startParts(items[i]);
+		return k + 1;
+	}
+	function takePart(i: number, k: number) {
+		const key = placeKey(items[i]);
+		if (at?.key === key && at.set >= k) at = at.set > k ? { key, set: at.set - 1 } : null;
+		return log[i].sets.splice(k, 1)[0];
+	}
+	/** The drop a row offers, and whether one follows it already; none where it went on from there. */
+	function offerAt(i: number, k: number): Offer | null {
+		const it = items[i];
+		const rows = log[i].sets;
+		if (stage === 'read' || circuits.has(i) || !takesParts(it) || !rows[k] || leadOf(rows, k)) return null;
+		const next = partOf(rows, k + 1);
+		// What is only held for a time has nothing to take off.
+		if (!next && !repeatingOf(it).some((m) => isNumeric(m) && m.type !== 'duration' && !units().isTime(effectiveUnit(m)))) return null;
+		if (next && rows[k + 1].done) return null;
+		const load = loadOf(it);
+		const to = (rows: RowState[]) => (load && kindOf(rows[k + 1].values)!.load < 1 ? valueText(load as Field, rows[k + 1].values[load.id]) : '');
+		if (next) return { label: to(rows) ? `Drop to ${to(rows)}` : next.next, on: true, mark: next.mark };
+		const drop = kindNamed('drop')!;
+		const then = withPart(rows, k, 'drop');
+		// Last time this set had one: it says to what, and is left alone or pressed.
+		const again = partners(then.map((x) => x.values), rowsBefore(it))[k + 1] >= 0 && to(partsStarted(then, rowsBefore(it), fieldsOf(it), load?.id));
+		return { label: again ? `Drop to ${again}` : partOf(rows, k)?.id === drop.id ? drop.again : drop.add, on: false, mark: drop.mark };
+	}
+	/** The drop button of a row: one follows it now, at the row this gives, or no more. */
+	function pressMore(i: number, k: number): number | null {
+		if (!partOf(log[i].sets, k + 1)) return addPart(i, k, 'drop');
+		takePart(i, k + 1);
+		return null;
+	}
+	/** In the list, a drop asked for once its set is done is what comes now. */
+	function moreHere(i: number, k: number, id?: KindId) {
+		const done = log[i].sets[k].done;
+		const added = id ? addPart(i, k, id) : pressMore(i, k);
+		if (!done || added === null) return;
+		openRow(i, added);
+		if (stage === 'run' && !data.past) rests(i, k, nameAt(i, added));
+	}
+	/** Whether a row is the first set: warm-ups come before that. */
+	const first = (rows: RowState[], k: number) => ownRows(rows)[0] === rows[k];
+	/** In a ⋯, about a row: how it went and what it was. */
+	function wentWays(i: number, k: number): Way[] {
+		const rows = log[i].sets;
+		if (circuits.has(i) || !takesParts(items[i]) || !rows[k]) return [];
+		const { done, values } = rows[k];
+		const value = cap(nameAt(i, k));
+		if (leadOf(rows, k)) return done ? [{ label: `Count it as a ${wordsAt(i).one}`, value, onselect: () => setLead(i, k, null) }] : [];
+		return [
+			{ label: failedOf(values) ? 'Not to failure' : 'To failure', value, onselect: () => setFailed(i, k, !failedOf(values)) },
+			...(done && first(rows, k) && !partOf(rows, k + 1) ? [{ label: 'It was a warm-up', value, onselect: () => setLead(i, k, 'warmup') }] : [])
+		];
+	}
+	/** The rarer things that can stand before it or follow it, and one that is no set of its own taken away. */
+	function partWays(i: number, k: number): Way[] {
+		const rows = log[i].sets;
+		if (circuits.has(i) || !takesParts(items[i]) || !rows[k]) return [];
+		const pause = kindNamed('pause')!;
+		const lead = leadOf(rows, k);
+		const mine = partOf(rows, k) ?? lead;
+		return [
+			...(!rows[k].done && first(rows, k) ? [leadWay(i, k)] : []),
+			...(lead || partOf(rows, k + 1) ? [] : [{ label: pause.add, value: `${pause.rest} s`, onselect: () => moreHere(i, k, 'pause') }]),
+			...(mine ? [{ label: `Remove this ${mine.one}`, onselect: () => removePart(i, k) }] : [])
+		];
+	}
+	/** A warm-up before the first set, with what it starts at. */
+	function leadWay(i: number, k: number): Way {
+		const it = items[i];
+		const rows = log[i].sets;
+		const kind = kindNamed('warmup')!;
+		const then = partsStarted([...rows.slice(0, k), { done: false, values: { [KIND]: kind.id } }, ...rows.slice(k)], rowsBefore(it), fieldsOf(it), loadOf(it)?.id);
+		return {
+			label: rows.some((_, j) => leadOf(rows, j)) ? kind.again : kind.add,
+			value: rowText(metricsOf(it), then[k].values),
+			onselect: () => {
+				places[placeKey(it)].sets = then;
+				openRow(i, k);
+			}
+		};
+	}
+	/** A set that is done was a warm-up, or one that was is a set: the log goes on asking for as many sets. */
+	function setLead(i: number, k: number, id: KindId | null) {
+		const key = placeKey(items[i]);
+		const n = ownRows(log[i].sets).length;
+		const name = nameAt(i, k);
+		const x = log[i].sets[k];
+		x.values = id ? { ...withFailure(withTurn(withoutKind(x.values), null), false), [KIND]: id } : withoutKind(x.values);
+		if (stage === 'run') {
+			places[key].sets = restarted(toCount(log[i].sets, n), baseOf(i)?.sets ?? [], metricsOf(items[i]));
+			startParts(items[i]);
+		}
+		said = id ? `${cap(name)} was a ${kindNamed(id)!.one}.` : `The ${name} counts as ${nameAt(i, k)}.`;
+	}
+	/** How a row went: it logs nothing and moves nothing. */
+	function setFailed(i: number, k: number, on: boolean) {
+		const x = log[i].sets[k];
+		x.values = withFailure(x.values, on);
+		x.own = [...(x.own ?? []).filter((id) => id !== FAILURE), ...(on ? [FAILURE] : [])];
+		said = `${cap(nameAt(i, k))}${on ? '' : ' not'} to failure.`;
+	}
+	function removePart(i: number, k: number) {
+		const name = nameAt(i, k);
+		const rows = log[i].sets.length;
+		const gone = $state.snapshot(takePart(i, k)) as RowState;
+		showToast(`Removed ${name}${gone.done ? ', done,' : ''} of ${inSentence(items[i].task?.name ?? '')}, for this log.`, undoAt({ place: placeKey(items[i]), row: gone, rows, at: k }, 'Open the log to put it back.'));
+	}
+	// ----- Done in turns with another: a set of each, straight on, and the rest after all of them (src/lib/set-turn.ts) -----
+
+	const turnAt = (key: string) => turnHere((places[key]?.sets ?? []).map((x) => x.values));
+	/** The places one takes turns with, itself among them, in their order; none where it stands alone. */
+	const matesAt = (i: number): number[] => matesOf(turnPlaces, placeKey(items[i])).map((p) => items.findIndex((it) => placeKey(it) === p.key));
+	const nameOfAt = (i: number) => items[i].task?.name ?? '';
+	/** "Superset with One-arm row". */
+	const turnText = (i: number) => supersetWith(matesAt(i).filter((j) => j !== i).map(nameOfAt));
+	/** For what is done in sets, with one still to do. */
+	const canTurn = (i: number) => stage === 'run' && !quickMode && isPlace(i) && !circuits.has(i) && takesParts(items[i]) && ownRows(log[i].sets).some((x) => !x.done);
+	/** What is still to do goes by these turns; what is done stays as it was done. */
+	function setTurns(next: Turns) {
+		for (const [key, turn] of Object.entries(next)) {
+			for (const x of ownRows(places[key].sets)) {
+				const now = turnOf(x.values);
+				if (!x.done && (now?.group !== turn?.group || now?.nth !== turn?.nth)) x.values = withTurn(x.values, turn);
+			}
+		}
+	}
+	const turnsNow = (): Turns => Object.fromEntries(items.flatMap((it, i) => (canTurn(i) ? [[placeKey(it), turnAt(placeKey(it))]] : [])));
+	function pair(i: number, others: number[]) {
+		const taken = Object.values(places).flatMap((p) => p.sets.flatMap((x) => turnOf(x.values)?.group ?? []));
+		setTurns(tie(turnsNow(), placeKey(items[i]), others.map((j) => placeKey(items[j])), taken));
+		said = `${nameOfAt(i)}: ${turnText(i)}.`;
+	}
+	function unpair(i: number) {
+		setTurns(untie(turnsNow(), placeKey(items[i])));
+		said = `${nameOfAt(i)} is no superset any more.`;
+	}
+	/** Those it was done in turns with last time that can be again: in the same log, and not in turns with others now. */
+	function matesBefore(i: number): number[] {
+		const was = (j: number) => turnHere(rowsBefore(items[j]));
+		const group = was(i)?.group;
+		if (!group || !items[i].previousIn) return [];
+		return items.flatMap((it, j) => (j !== i && it.previousIn === items[i].previousIn && was(j)?.group === group && canTurn(j) && !matesAt(j).length ? [j] : [])).sort((a, b) => was(a)!.nth - was(b)!.nth);
+	}
+	/** Which one it is picked for, by place: the sheet that asks with whom. */
+	let pairing = $state<string | null>(null);
+	let pairSheet = $state<Sheet>();
+	const pairFor = $derived(pairing === null ? -1 : items.findIndex((it) => placeKey(it) === pairing));
+	async function askPair(i: number) {
+		pairing = placeKey(items[i]);
+		await tick();
+		pairSheet?.show();
+	}
+	/** The others there are today, with what each has done. */
+	const pairOthers = $derived.by(() => {
+		if (pairFor < 0) return [];
+		return items.flatMap((_, j) => {
+			if (j === pairFor || !canTurn(j)) return [];
+			const rows = ownRows(log[j].sets);
+			return [{ value: j, label: nameOfAt(j), note: `${rows.filter((x) => x.done).length} of ${rows.length}` }];
+		});
+	});
+	/** In its ⋯: with whom, the one of last time in one tap, and no more of it. `shut` closes what the ⋯ stands in, which moves with its place. */
+	function turnWays(i: number, shut: (then: () => void) => () => void = (then) => then): Way[] {
+		if (!canTurn(i) || !items.some((_, j) => j !== i && canTurn(j))) return [];
+		const ask = shut(() => void askPair(i));
+		const mates = matesAt(i).filter((j) => j !== i);
+		if (mates.length) return [{ label: 'Superset with…', value: listed(mates.map(nameOfAt)), onselect: ask }, { label: 'No superset any more', onselect: shut(() => unpair(i)) }];
+		const before = matesBefore(i);
+		if (!before.length) return [{ label: 'Superset with…', onselect: ask }];
+		return [{ label: supersetWith(before.map(nameOfAt)), value: 'As last time', onselect: shut(() => pair(i, before)) }, { label: 'Superset with another…', onselect: ask }];
+	}
+
+	/** The pause after a row: what hangs on it and comes next has its own, in a superset it comes after a set of each, else it is the Task's. */
+	function pauseAfter(i: number, set: number): { seconds: number; name: string } | null {
+		const rows = rowsAt(i);
+		const key = placeKey(items[i]);
+		const from = { key, row: set };
+		if (partOf(rows, set + 1) && !rows[set + 1].done) return pauseBetween(turnPlaces, from, { key, row: set + 1 });
+		// The next of its superset, or whatever comes after.
+		return pauseBetween(turnPlaces, from, nextOpen(matesOf(turnPlaces, key), from) ?? { key: '', row: 0 });
+	}
+	/** The Task's own rest after each of its rows. */
+	function ownRest(it: Item): TurnPlace['rest'] {
+		const t = it.task;
+		return t?.restTimerEnabled ? { seconds: t.restTimerSeconds, name: t.betweenName } : null;
+	}
+	/** Starts it, or ends one that runs where a drop or the next of a superset goes straight on. */
+	function rests(i: number, set: number, next: string) {
+		const pause = pauseAfter(i, set);
+		if (pause) startRest(pause.seconds, next, `/log/${data.occurrence.id}`, pause.name);
+		// Straight on, or its short pause is over: a rest started elsewhere goes on.
+		else if (partOf(rowsAt(i), set) || partOf(rowsAt(i), set + 1) || matesAt(i).length) endRest();
+	}
+
+	/** One row done, its changed numbers going on to the rows after it. What comes next is the caller's. */
+	function logRow(i: number, set: number) {
 		retireHint(phone.current ? 'phone-log' : 'log-rows');
 		const it = items[i];
-		const key = placeKey(it);
 		const c = circuits.get(i);
-		if (c) markRound(c, set, true);
-		else {
-			log[i].sets[set].done = true;
-			places[key].sets = follow(log[i].sets, baseOf(i)?.sets ?? [], set, metricsOf(it));
-		}
+		if (c) return markRound(c, set, true);
+		// A drop is done straight after its set, so that is done too.
+		for (let k = setAround(log[i].sets, set)[0]; k <= set; k++) log[i].sets[k].done = true;
+		places[placeKey(it)].sets = follow(log[i].sets, baseOf(i)?.sets ?? [], set, metricsOf(it));
+		startParts(it);
+	}
+	function doneRow(i: number, set: number, keyboard: boolean) {
+		const it = items[i];
+		const key = placeKey(it);
+		logRow(i, set);
 		logged = { key, set };
 		setTimeout(() => {
 			if (logged?.key === key && logged.set === set) logged = null;
 		}, LOGGED_MS);
-		at = null;
 		here = key;
-		const next = cursor(runPlaces, null, key);
+		// What hangs on this set comes before anything left out over it.
+		const straight = partOf(rowsAt(i), set + 1) && !rowsAt(i)[set + 1].done;
+		const turn = straight ? null : nextOpen(matesOf(turnPlaces, key), { key, row: set });
+		at = straight ? { key, set: set + 1 } : turn && { key: turn.key, set: turn.row };
+		const next = cursor(runPlaces, at, key);
 		// The last one stays open, so nothing that ends the log ever comes under the thumb.
 		if (!next) at = { key, set };
 		const toAt = next ? items.findIndex((x) => placeKey(x) === next.key) : -1;
 		const to = toAt < 0 ? undefined : items[toAt];
-		const toWord = to ? wordsAt(toAt).one : '';
-		const nextName = to ? `${next!.key === key ? '' : `${to.task?.name}, `}${toWord} ${next!.set + 1}` : '';
-		if (it.task?.restTimerEnabled && next && !data.past && stage === 'run') startRest(it.task.restTimerSeconds, `${toWord} ${next.set + 1} of ${to?.task?.name}`, `/log/${data.occurrence.id}`, it.task.betweenName);
+		const toName = to ? nameAt(toAt, next!.set) : '';
+		const nextName = to ? `${next!.key === key ? '' : `${to.task?.name}, `}${toName}` : '';
+		if (next && !data.past && stage === 'run') rests(i, set, `${toName} of ${to?.task?.name}`);
 		else endRest();
 		// What the next set plans ("60 kg × 8"); nothing when it plans nothing yet (an auto-filled Task's first time).
 		const planText = !next || circuits.has(toAt) ? '' : rowText(metricsOf(to!), places[next.key].sets[next.set].values);
 		const nextText = planText ? `, ${planText}` : '';
-		said = `Logged ${wordsAt(i).one} ${set + 1}.${next ? ` Next: ${nextName}${nextText}.` : ` All ${allWords} are done.`}`;
+		said = `Logged ${nameAt(i, set)}.${next ? ` Next: ${nextName}${nextText}.` : ` All ${allWords} are done.`}`;
 		if (next && next.key !== key) {
 			here = next.key;
 			show(next.key);
@@ -937,19 +1185,18 @@
 	function tickRow(i: number, set: number, on: boolean) {
 		const key = placeKey(items[i]);
 		const c = circuits.get(i);
-		if (c) markRound(c, set, on);
-		else log[i].sets[set].done = on;
 		if (on) {
-			retireHint(phone.current ? 'phone-log' : 'log-rows');
-			if (!c) places[key].sets = follow(log[i].sets, baseOf(i)?.sets ?? [], set, metricsOf(items[i]));
-			const t = items[i].task;
-			if (t?.restTimerEnabled && stage === 'run' && !data.past) startRest(t.restTimerSeconds, t.name, `/log/${data.occurrence.id}`, t.betweenName);
+			logRow(i, set);
+			if (stage === 'run' && !data.past) rests(i, set, items[i].task?.name ?? '');
 		} else {
+			if (c) markRound(c, set, false);
+			// And what was done straight after it goes with it.
+			else for (let k = set; k <= setAround(log[i].sets, set)[1]; k++) log[i].sets[k].done = false;
 			endRest();
 			here = key;
 			at = { key, set };
 		}
-		said = `${cap(wordsAt(i).one)} ${set + 1} ${on ? 'done' : 'not done'}.`;
+		said = `${cap(nameAt(i, set))} ${on ? 'done' : 'not done'}.`;
 	}
 	/** Changing a number never logs it. */
 	function setValue(i: number, set: number, id: string, v: unknown) {
@@ -959,7 +1206,16 @@
 		// Stepping the row keeps it open, also once it is the only one left.
 		if (stage === 'run') at = { key: placeKey(items[i]), set };
 		if (x.done) places[placeKey(items[i])].sets = follow(log[i].sets, baseOf(i)?.sets ?? [], set, metricsOf(items[i]));
+		startParts(items[i]);
 	}
+	/** What is written on a row says how it went: it logs nothing and moves nothing. */
+	function noteRow(i: number, set: number, text: string) {
+		const x = log[i].sets[set];
+		x.values[NOTE] = text;
+		if (!x.own?.includes(NOTE)) x.own = [...(x.own ?? []), NOTE];
+	}
+	/** What was written on a place's rows last time, for each that is there now. */
+	const notesBefore = (it: Item, i: number) => lastNotes(rowsBefore(it), log[i].sets.map((x) => x.values));
 	/** The stations whose fields are open. */
 	let stationOpen = $state<Record<string, boolean>>({});
 	function setStation(j: number, set: number, id: string, v: unknown) {
@@ -968,25 +1224,28 @@
 		if (!x.own?.includes(id)) x.own = [...(x.own ?? []), id];
 	}
 	function addSet(i: number) {
-		const last = log[i].sets.at(-1);
-		log[i].sets.push({ done: false, values: { ...(last?.values ?? {}) } });
+		log[i].sets.push(oneMore(log[i].sets));
 	}
 	function removeSet(i: number) {
-		const gone = log[i].sets.pop();
+		// The last set, with what hangs on it.
+		const rows = log[i].sets.length;
+		const from = log[i].sets.findLastIndex((_, k) => !leadOf(log[i].sets, k) && !partOf(log[i].sets, k));
+		if (from < 0) return;
+		const gone = $state.snapshot(log[i].sets.splice(from, setAround(log[i].sets, from)[1] - from + 1)) as RowState[];
 		const key = placeKey(items[i]);
 		at = null;
-		if (gone)
+		if (gone.length)
 			showToast(
-				`Removed ${items[i].task?.rowOne} ${log[i].sets.length + 1}${gone.done ? ', done,' : ''} of ${inSentence(items[i].task?.name ?? '')}, for this log.`,
-				undoAt({ place: key, row: $state.snapshot(gone) as RowState, rows: log[i].sets.length + 1 }, 'Open the log to put it back.')
+				`Removed ${items[i].task?.rowOne} ${ownRows(log[i].sets).length + 1}${gone.some((x) => x.done) ? ', done,' : ''} of ${inSentence(items[i].task?.name ?? '')}, for this log.`,
+				undoAt({ place: key, row: gone[0], with: gone.slice(1), rows, at: from }, 'Open the log to put it back.')
 			);
 	}
 
 	/**
 	 * A change at one place that the band can take back in this log while it is open, also after a reload: the row that went
-	 * from its end, which had so many `rows`, or what a field held.
+	 * from its end (`with` what hung on it) or from place `at`, which had so many `rows`, or what a field held.
 	 */
-	type PlaceUndo = { place: string } & ({ row: RowState; rows: number } | { field: string; was: number });
+	type PlaceUndo = { place: string } & ({ row: RowState; with?: RowState[]; at?: number; rows: number } | { field: string; was: number });
 	const ANSWERS = untrack(() => `log:${data.occurrence.id}`);
 	const undoAt = (change: PlaceUndo, closed: string) => undoHere(ANSWERS, { change: JSON.stringify(change) }, closed);
 	onMount(() =>
@@ -1004,7 +1263,7 @@
 			if (!now || !items.some((it) => placeKey(it) === u.place)) return 'This log has another Task there now.';
 			if ('field' in u) setByHand(now, u.field, u.was);
 			// Back already, by the Undo of the whole correction.
-			else if (now.sets.length < u.rows) now.sets.push(u.row);
+			else if (now.sets.length < u.rows) now.sets.splice(u.at ?? now.sets.length, 0, u.row, ...(u.with ?? []));
 			at = null;
 			return true;
 		})
@@ -1041,7 +1300,7 @@
 						{ label: 'All open', checked: layout === 'all', onselect: () => void setLayout('all') }
 					]
 				: [];
-		return [...layouts, ...(layouts.length && skipWays.length ? ['-' as const] : []), ...skipWays];
+		return [...layouts, ...leadWays, ...((layouts.length || leadWays.length) && skipWays.length ? ['-' as const] : []), ...skipWays];
 	});
 	/**
 	 * Skip from the log: what is logged here is saved first and kept, then the day is skipped and you go back, where the
@@ -1160,13 +1419,13 @@
 		const t = it.task!;
 		const c = circuits.get(i);
 		if (c) return [insteadOf(it), `${c.rounds.length} ${wordsAt(i).many}`, ...new Set(c.rounds[0].map((j) => items[j].task?.name ?? ''))].filter(Boolean).join(' · ');
-		const n = log[i].sets.length;
+		const n = ownRows(log[i].sets).length;
 		const targets = repeatingOf(it).flatMap((m) => {
 			const v = targetAt(it, m.id);
 			return v === undefined ? [] : [`${v} ${m.unit ?? m.name.toLowerCase()}`];
 		});
 		const rest = t.restTimerEnabled ? `${t.betweenName.toLowerCase()} ${clockText(t.restTimerSeconds)}` : '';
-		return [insteadOf(it), `${n} ${n === 1 ? t.rowOne : t.rowMany}`, ...targets, rest].filter(Boolean).join(' · ');
+		return [insteadOf(it), looseAt(i), `${n} ${n === 1 ? t.rowOne : t.rowMany}`, ...targets, rest].filter(Boolean).join(' · ');
 	};
 	const foldedAt = (i: number) => {
 		const it = items[i];
@@ -1183,16 +1442,36 @@
 		if (isPlace(i)) openRow(i, set);
 		sheetOf[placeKey(items[i])]?.show();
 	}
-	/** In the plan's order: a card for each place in sets, and one card for what stands between two of them. */
-	const blocks = $derived.by(() => {
-		const out: { head: string; sets: boolean; at: number[] }[] = [];
-		items.forEach((it, i) => {
-			if (stationIn.has(i)) return;
-			const last = out.at(-1);
-			const head = overPlace(it, i);
-			if (!head && last && !last.sets && !isPlace(i)) last.at.push(i);
-			else out.push({ head, sets: isPlace(i), at: [i] });
+	/** In a superset that isn't shown together: what each says itself. */
+	const looseAt = (i: number) => (tiedAt(i).length ? '' : turnText(i));
+	/** Those of a superset that stand in one place of the list: side by side in the plan's tree, at one time of the day. */
+	function tiedAt(i: number): number[] {
+		const all = matesAt(i);
+		const at = (j: number) => items[j];
+		const inOne = (j: number) => !at(j).kids && !at(j).roundHead && parentPath(at(j).path) === parentPath(at(i).path) && momentOf(at(j)) === momentOf(at(i));
+		return all.every(inOne) ? all : [];
+	}
+	/** The places as they stand in the list: in the plan's order, those of a superset together where the first of them stands. */
+	const standing = $derived.by((): { i: number; head: string; tied: number[] }[] => {
+		const seen = new Set<number>();
+		return items.flatMap((it, i) => {
+			if (seen.has(i)) return [];
+			const tied = tiedAt(i);
+			return (tied.length ? tied : [i]).map((j, n) => (seen.add(j), { i: j, head: n ? '' : overPlace(it, i), tied }));
 		});
+	});
+	/** Over those of a superset, and what it means while there is one to do. */
+	const tiedText = (tied: number[]) => (stage === 'run' && !data.past ? `Superset, the rest comes after ${tied.length > 2 ? 'all of them' : 'both'}` : 'Superset');
+	/** A card for each place in sets, one for those of a superset, and one for what stands between two of them. */
+	const blocks = $derived.by(() => {
+		const out: { head: string; sets: boolean; at: number[]; tied: number[] }[] = [];
+		for (const { i, head, tied } of standing) {
+			if (stationIn.has(i)) continue;
+			const last = out.at(-1);
+			if (tied.length && tied[0] !== i) last!.at.push(i);
+			else if (!head && last && !last.sets && !isPlace(i)) last.at.push(i);
+			else out.push({ head, sets: isPlace(i), at: [i], tied });
+		}
 		return out;
 	});
 	const onceOf = (it: Item) => it.task?.metrics.filter((m) => !m.repeats) ?? [];
@@ -1213,13 +1492,16 @@
 		let sets = true;
 		items.forEach((it, i) => {
 			if (stationIn.has(i)) return;
-			const rows = isPlace(i) ? rowsAt(i) : isYesNo(it) ? [{ done: !!log[i].tick }] : onceOf(it).length ? [{ done: filled(i) }] : [];
+			const rows = isPlace(i) ? ownRows(rowsAt(i)) : isYesNo(it) ? [{ done: !!log[i].tick }] : onceOf(it).length ? [{ done: filled(i) }] : [];
 			if (rows.length && !isPlace(i)) sets = false;
 			all += rows.length;
 			done += rows.filter((x) => x.done).length;
 		});
 		return { all, done, word: sets ? allWords : 'done' };
 	});
+	/** What its once-per-log fields hold, in words; a long text says only its name. */
+	const onceValues = (it: Item, i: number) =>
+		log[i].kept === false ? [] : onceOf(it).map((m) => (isLong(m) ? (isPrefill(i, m.id) || empty(log[i].summary[m.id]) ? '' : m.name) : valueText(m as Field, log[i].summary[m.id]))).filter(Boolean);
 	/** The line under the name of a place that is one thing to answer: its values, else what there is to fill in. */
 	function lineOf(it: Item, i: number): string {
 		if (!it.task) return 'Nothing in your Library matches this place';
@@ -1232,7 +1514,7 @@
 			return inside.length ? `${inside.filter((j) => did(j)).length} of ${inside.length} done` : '';
 		}
 		const timed = ms.some((m) => clockAt(clockKey(data.occurrence.id, m.id)));
-		const values = log[i].kept === false ? [] : ms.map((m) => (isLong(m) ? (isPrefill(i, m.id) || empty(log[i].summary[m.id]) ? '' : m.name) : valueText(m as Field, log[i].summary[m.id]))).filter(Boolean);
+		const values = onceValues(it, i);
 		return [timed ? 'Timer on' : '', ...(values.length ? values : [ms.map((m) => m.name).join(', ')])].filter(Boolean).join(' · ');
 	}
 	/** What its circle does: a tick, or the values as they are suggested; full, a tap takes it back. */
@@ -1257,12 +1539,17 @@
 		sheetOf[placeKey(items[i])]?.close();
 	}
 	/** A place's rows as a table has them; a round says its stations in one box. */
-	const tableOf = (it: Item, i: number): { done: boolean; cells: Cell[] }[] => {
+	const tableOf = (it: Item, i: number): ComponentProps<typeof SetTable>['rows'] => {
 		const c = circuits.get(i);
-		if (!c) return log[i].sets.map((x) => ({ done: x.done, cells: cellsOf(metricsOf(it), x.values) }));
-		return rowsAt(i).map((x, k) => {
+		const rows = rowsAt(i);
+		const seat = (k: number) => ({ name: nameAt(i, k), mark: rowMark(rows, k), part: !!partOf(rows, k) });
+		if (!c) {
+			const notes = notesBefore(it, i);
+			return rows.map((x, k) => ({ ...seat(k), done: x.done, cells: cellsOf(metricsOf(it), x.values), note: [failedOf(x.values) ? 'To failure' : '', quoted(noteOf(x.values))].filter(Boolean).join(' · ') || (!x.done && notes[k] ? `Last time: ${quoted(notes[k])}` : '') }));
+		}
+		return rows.map((x, k) => {
 			const text = c.rounds[k].map((j) => [items[j].task?.name, stationText(j)].filter(Boolean).join(' ')).join(' · ');
-			return { done: x.done, cells: [{ id: 'round', text, said: text, blank: false }] };
+			return { ...seat(k), done: x.done, cells: [{ id: 'round', text, said: text, blank: false }] };
 		});
 	};
 	/** A circle in the table: one set done, or taken back. With nothing in its boxes yet (a first time) it opens the sheet. */
@@ -1273,7 +1560,7 @@
 		doneRow(i, set, false);
 	}
 	const lastOf = (it: Item) => {
-		const text = rowsText(metricsOf(it), it.previous.filter((v) => !isSummary(v)).map((values) => ({ done: true, values })));
+		const text = rowsText(metricsOf(it), rowsBefore(it).map((values) => ({ done: true, values })));
 		return text ? `Last ${text}` : '';
 	};
 	/** Another Task for a place, from its sheet or its circle: the sheet goes first, so focus comes back to the place. */
@@ -1281,8 +1568,8 @@
 		sheetOf[placeKey(it)]?.close();
 		picking = { it, from: document.activeElement as HTMLElement | null };
 	}
-	/** What its sheet offers under the values: about the open row, then the Task here today, then the Task itself. */
-	function waysOf(it: Item, i: number): (Way | '-')[] {
+	/** What its sheet offers under the values: about the open row (how it went only where that is what is asked `about`), then the Task here today, then the Task itself. */
+	function waysOf(it: Item, i: number, about = true): (Way | '-')[] {
 		const t = it.task;
 		const key = placeKey(it);
 		const shut = (then: () => void) => () => {
@@ -1299,8 +1586,10 @@
 			stage === 'read'
 				? []
 				: [
-						...(rows[k]?.done ? [{ label: `Take back ${w.one} ${k + 1}`, onselect: () => tickRow(i, k, false) }] : []),
-						...(rows.length && !circuits.has(i) ? [{ label: `Remove ${w.one} ${rows.length}`, onselect: () => removeSet(i) }] : []),
+						...(rows[k]?.done ? [{ label: `Take back ${nameAt(i, k)}`, onselect: () => tickRow(i, k, false) }] : []),
+						...turnWays(i, shut),
+						...(k >= 0 ? [...(about ? wentWays(i, k) : []), ...partWays(i, k)] : []),
+						...(rows.length && !circuits.has(i) ? [{ label: `Remove ${w.one} ${ownRows(rows).length}`, onselect: () => removeSet(i) }] : []),
 						...(isPlace(i) && !rows.length ? [{ label: `Add a ${w.one}`, onselect: () => addSet(i) }] : [])
 					];
 		if (stage !== 'read' && !rows.length && t && !isYesNo(it) && filled(i)) sets.push({ label: 'Take it back', onselect: shut(() => (log[i].kept = false)) });
@@ -1313,18 +1602,20 @@
 						{ label: `Swap for ${data.past ? dateLabel : 'today'}…`, onselect: () => pickFor(it) },
 						...(swapped && t && keepable(it.slotId) ? [{ label: `Keep ${t.name} in the plan`, onselect: shut(() => void keepOrSay(it.slotId, t.id)) }] : [])
 					];
-		const about: Way[] = t
+		const itself: Way[] = t
 			? [...(t.notes.trim() ? [{ label: howTo === key ? 'Hide how to' : 'How to', onselect: () => (howTo = howTo === key ? null : key) }] : []), { label: 'Open the Task', href: `/library/${t.id}` }]
 			: [];
 		// What is done to its sets, then what is about the Task itself.
-		const task = [...swaps, ...about];
+		const task = [...swaps, ...itself];
 		return [...sets, ...(task.length > 1 ? [{ label: 'This Task', heading: true }, ...task] : ['-' as const, ...task])];
 	}
-	/** Done in the sheet: it stays for the next set of this place, and goes after the last. */
+	/** Done in the sheet: it stays for the next set of this place, and goes after the last. In a superset the next one's opens. */
 	function doneIn(i: number, set: number, keyboard: boolean) {
 		const key = placeKey(items[i]);
 		doneRow(i, set, keyboard);
-		if (rowsAt(i).every((x) => x.done)) sheetOf[key]?.close();
+		const next = row && row.key !== key && matesAt(i).some((j) => placeKey(items[j]) === row.key) ? row : null;
+		if (next || rowsAt(i).every((x) => x.done)) sheetOf[key]?.close();
+		if (next) sheetOf[next.key]?.show();
 	}
 	/** The note's box, once asked for or once it holds something; elsewhere it always stands there. */
 	let noting = $state(false);
@@ -1374,7 +1665,7 @@
 			const t = it.task;
 			if (s?.taskId && !s.fillRule) g.replace = nameOf(s.taskId) ?? null;
 			if (s && t && (inRows(it) || s.sets)) {
-				const n = s.sets ?? log[g.at[0]].sets.length;
+				const n = s.sets ?? ownRows(log[g.at[0]].sets).length;
 				const w = inRows(it) || !it.kids ? { one: t.rowOne, many: t.rowMany } : roundWords(t);
 				g.numbers.push({ id: '', label: cap(w.many), text: `${n} ${n === 1 ? w.one : w.many}`, kind: 'count' });
 			}
@@ -1388,12 +1679,162 @@
 			if (g.at.length === 1 || !g.at.some((i) => items[i].roundHead || items[i].path.includes('#')))
 				for (const i of g.at) {
 					const x = items[i];
-					if (x.task && inRows(x) && log[i].sets.length > 1)
-						g.rows.push({ key: placeKey(x), name: x.task.name, one: x.task.rowOne, many: x.task.rowMany, fields: repeatingOf(x) as Field[], sets: log[i].sets, previous: x.previous.filter((v) => !isSummary(v)) });
+					const sets = rowsBySet(log[i].sets);
+					if (x.task && inRows(x) && sets.length > 1)
+						g.rows.push({ key: placeKey(x), name: x.task.name, one: x.task.rowOne, many: x.task.rowMany, fields: metricsOf(x), sets, last: sets.map(([row]) => lastText(metricsOf(x), log[i].sets, log[i].sets.indexOf(row), rowsBefore(x))) });
 				}
 		}
 		return out;
 	});
+	// ----- Lead me through it: the same log one step at a time over the whole screen (Guide), an option of each habit -----
+
+	/** A setting picked and not saved yet; null is Off. */
+	let ledNow = $state.raw<LogGuide | null | undefined>();
+	const led = $derived(ledNow === undefined ? (data.logGuides[data.habitId] ?? null) : ledNow);
+	async function setLed(v: LogGuide | null, words: string) {
+		ledNow = v;
+		const { [data.habitId]: _, ...others } = data.logGuides;
+		const why = await saveSetting({ logGuides: v ? { ...others, [data.habitId]: v } : others }, () => ({ logGuides: data.logGuides }), words);
+		// Not saved: it stays as picked for this visit, and says so.
+		if (why) return showError(why);
+		ledNow = undefined;
+	}
+	const LEADS = {
+		off: { label: 'Off', says: 'The log is the list alone.', saved: 'opens as the list alone' },
+		start: { label: 'With Start', says: 'The list, with Start on top: it goes one at a time from there.', saved: 'has Start on top of its log' },
+		right: { label: 'Right away', says: 'It opens at the first one to do. The list is one tap away.', saved: 'opens its log at the first one to do' }
+	} as const;
+	type Lead = keyof typeof LEADS;
+	const lead = $derived<Lead>(led?.open ?? 'off');
+	const pickLead = (v: Lead) => v !== lead && void setLed(v === 'off' ? null : { open: v, rest: led?.rest ?? 0 }, `${cap(inSentence(data.habitName))} ${LEADS[v].saved}.`);
+	const pickRest = (rest: number) => led && rest !== led.rest && void setLed({ ...led, rest }, `${cap(inSentence(data.habitName))} ${rest ? `rests ${clockText(rest)} after each set` : 'goes on without a rest'}.`);
+	const restLabel = (rest: number) => (rest ? `${rest} s` : 'No');
+
+	/** The time a set of it is held for, in seconds; none for one that isn't. */
+	const holdOf = (it: Item, values: Values): number | null => {
+		const m = heldField(repeatingOf(it), units());
+		return m ? secondsOf(m, values[m.id], units()) : null;
+	};
+	/** After each row: the Task's own rest, else the log's. */
+	const restAfter = (it: Item) => {
+		const t = it.task!;
+		if (t.restTimerEnabled) return t.restTimerSeconds > 0 ? { seconds: t.restTimerSeconds, name: t.betweenName } : null;
+		return led?.rest ? { seconds: led.rest, name: 'Rest' } : null;
+	};
+	/** The log as steps: each row of what is done in rows, and what is one thing to answer as one. */
+	const guidePlaces = $derived.by((): GuidePlace[] => {
+		if (stage !== 'run' || data.past || quickMode || editing) return [];
+		return pulled(items.flatMap((it, i): GuidePlace[] => {
+			const once = onceOf(it);
+			if (!it.task || stationIn.has(i) || !(isPlace(i) ? rowsAt(i).length : isYesNo(it) || once.length)) return [];
+			const at = { key: placeKey(it), slot: it.path, name: it.task.name };
+			const words = (values: Values) => once.filter((m) => !isLong(m)).map((m) => valueText(m as Field, values[m.id])).filter(Boolean).join(' · ');
+			if (!isPlace(i)) return [{ ...at, words: null, rows: [{ done: did(i), text: onceValues(it, i).join(' · '), last: words(prevSummary(i)), hold: null, note: null }], rest: null, once: null }];
+			const c = circuits.get(i);
+			const previous = rowsBefore(it);
+			const fields = metricsOf(it);
+			const load = loadOf(it);
+			const seats = seatsOf(log[i].sets.map((x) => x.values));
+			const notes = c ? [] : notesBefore(it, i);
+			const partAt = (x: RowState, k: number) => {
+				const kind = seats[k].part?.kind;
+				return kind?.hangs ? { mark: kind.mark, name: partName(seats[k]), one: kind.one, rest: kind.rest, to: load && kind.load < 1 ? valueText(load as Field, x.values[load.id]) : '' } : null;
+			};
+			const leadAt = (k: number) => {
+				const kind = seats[k].part?.kind;
+				return kind && !kind.hangs ? { mark: kind.mark, name: partName(seats[k]), one: kind.one } : null;
+			};
+			return [
+				{
+					...at,
+					words: wordsAt(i),
+					rows: rowsAt(i).map((x, k) =>
+						c
+							? { done: x.done, text: c.rounds[k].map(stationText).filter(Boolean).join(' · '), last: '', hold: null, note: null }
+							: { done: x.done, text: rowText(fields, x.values), last: lastText(fields, log[i].sets, k, previous), hold: holdOf(it, x.values), note: { text: String(x.values[NOTE] ?? ''), last: notes[k] }, part: partAt(x, k), lead: leadAt(k), failed: failedOf(x.values), more: offerAt(i, k), turn: turnOf(x.values) }
+					),
+					rest: restAfter(it),
+					once: once.length ? { name: once.map((m) => m.name).join(', '), text: onceValues(it, i).join(' · ') } : null
+				}
+			];
+		}));
+	});
+	const canLead = $derived(countOf(guidePlaces).all > 1);
+	const start = $derived(led && canLead && !theirs ? startText(guidePlaces) : null);
+	/** On a wider screen the setting stands in the ⋯. */
+	const leadWays = $derived.by((): Way[] =>
+		canLead
+			? [
+					{ label: 'Lead me through it', heading: true },
+					...(Object.keys(LEADS) as Lead[]).map((v) => ({ label: LEADS[v].label, checked: v === lead, onselect: () => pickLead(v) })),
+					...(led ? [{ label: 'Rest after each set', heading: true }, ...RESTS.map((r) => ({ label: restLabel(r), checked: r === led.rest, onselect: () => pickRest(r) }))] : [])
+				]
+			: []
+	);
+
+	let guiding = $state(false);
+	function startGuide() {
+		problem = '';
+		asking = null;
+		guiding = true;
+	}
+	// Opened from anywhere but its own past: back from a Task's page, or by the browser's Back, it stands as it was left.
+	afterNavigate(({ from, type }) => {
+		if (led?.open !== 'right' || !start || type === 'popstate' || from?.route.id?.includes('/library/')) return;
+		startGuide();
+	});
+	// What asks for an answer stands in the list.
+	$effect(() => {
+		if (guiding && (problem || asking || theirs || !guidePlaces.length)) guiding = false;
+	});
+	const guideAt = (s: Step) => items.findIndex((it) => placeKey(it) === s.key);
+	/** The list under it stands where it does, so it is there when it closes, and a Task's ⋯ is about that row. */
+	function guideStep(s: Step | null) {
+		const i = s ? guideAt(s) : -1;
+		if (!s || i < 0) return;
+		here = s.key;
+		at = isPlace(i) ? { key: s.key, set: s.row } : null;
+	}
+	function guideDone(s: Step, held?: number) {
+		const i = guideAt(s);
+		if (i < 0) return;
+		if (!isPlace(i)) {
+			stopClocks(i);
+			return answerWhole(i, true);
+		}
+		logRow(i, s.row);
+		// Stopped before its time: that is how it went, not a number picked, so the sets after it keep theirs.
+		const m = heldField(repeatingOf(items[i]), units());
+		if (held !== undefined && m) log[i].sets[s.row].values[m.id] = valueOf(m, held, units());
+	}
+	function guideUndo(s: Step) {
+		const i = guideAt(s);
+		if (i >= 0) isPlace(i) ? tickRow(i, s.row, false) : answerWhole(i, false);
+	}
+	function guideMore(s: Step): Step | null {
+		const row = pressMore(guideAt(s), s.row);
+		return row === null ? null : { key: s.key, row };
+	}
+	/** `was`: in the rest after it, what is asked about how a set went is about the one just done. */
+	function guideWays(s: Step, was: Step | null): (Way | '-')[] {
+		const i = guideAt(s);
+		if (i < 0) return [];
+		const j = was ? guideAt(was) : -1;
+		const went = j >= 0 && isPlace(j) ? wentWays(j, was!.row) : [];
+		return [...went, ...(went.length ? ['-' as const] : []), ...(isPlace(i) && !circuits.has(i) ? [{ label: `Add a ${wordsAt(i).one}`, onselect: () => addSet(i) }] : []), ...waysOf(items[i], i, !was)];
+	}
+	/** Finish from its end. With something still to fill in, the list says what. */
+	async function guideFinish() {
+		if (missing().length) guiding = false;
+		await tick();
+		finishForm?.requestSubmit();
+	}
+	async function guideNote() {
+		guiding = false;
+		await tick();
+		await writeNote();
+	}
+
 	const patch = async (url: string, set: object, was: object) => {
 		const res = await fetch(url, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ set, was }) }).catch(() => null);
 		return res ? { ok: res.ok, why: res.ok ? '' : String((await res.json().catch(() => ({}))).error ?? '') } : null;
@@ -1451,9 +1892,9 @@
 			const rows = [...(places[key]?.sets ?? [])];
 			const w = inRows(it) || !it.kids ? { one: it.task!.rowOne, many: it.task!.rowMany } : roundWords(it.task!);
 			const word = count === 1 ? w.one : w.many;
-			if (count === rows.length && count === s.sets) return;
+			if (count === ownRows(rows).length && count === s.sets) return;
 			return void editPlan(withSlot(data.plan!, p.id, { sets: count }), `Set ${inSentence(p.name)} to ${count} ${word} for ${inSentence(data.habitName)}, from now on.`, (back) => {
-				if (inRows(it)) places[key].sets = back ? (places[key].sets.length === count ? rows : places[key].sets) : toCount(places[key].sets, count);
+				if (inRows(it)) places[key].sets = back ? (ownRows(places[key].sets).length === count ? rows : places[key].sets) : toCount(places[key].sets, count);
 				at = null;
 			});
 		}
@@ -1464,7 +1905,8 @@
 			// Rows still to do that start from the target follow it, unless their number was changed here.
 			if (m.prefill !== 'target') return;
 			const [from, to] = back ? [n, before] : [before, n];
-			for (const x of places[key].sets) if (!x.done && !x.own?.includes(id) && x.values[id] === from) x.values[id] = to;
+			for (const x of ownRows(places[key].sets)) if (!x.done && !x.own?.includes(id) && x.values[id] === from) x.values[id] = to;
+			startParts(it);
 			if (!m.repeats && places[key].summary[id] === from) places[key].summary[id] = to;
 		});
 	}
@@ -1490,15 +1932,16 @@
 		// A new Slot starts with its Task's last time, or one row, and no target: its numbers here set them.
 		void editPlan(withTask(data.plan!, data.variantId!, crypto.randomUUID(), task), `Added ${inSentence(name ?? '')} to ${inSentence(data.habitName)}, from now on, with no target yet. Press its numbers to set them.`);
 	}
-	function editRows(key: string, rows: RowState[], moved: RowState) {
-		const before = [...places[key].sets];
+	/** Sets in another order, each with what hangs on it. */
+	function editRows(key: string, sets: RowState[][], moved: RowState[]) {
+		const before = rowsBySet(places[key].sets).map(([row]) => row);
 		const it = items.find((x) => placeKey(x) === key)!;
-		places[key].sets = rows;
+		places[key].sets = sets.flat();
 		at = null;
-		showToast(`Moved ${it.task!.rowOne} ${before.indexOf(moved) + 1} of ${inSentence(it.task!.name)} to ${rows.indexOf(moved) + 1} of ${rows.length}, for this log.`, () => {
+		showToast(`Moved ${it.task!.rowOne} ${before.indexOf(moved[0]) + 1} of ${inSentence(it.task!.name)} to ${sets.indexOf(moved) + 1} of ${sets.length}, for this log.`, () => {
 			if (!mounted) return 'Open the log to move it back.';
-			const now = places[key].sets;
-			places[key].sets = [...before.filter((x) => now.includes(x)), ...now.filter((x) => !before.includes(x))];
+			const now = rowsBySet(places[key].sets);
+			places[key].sets = [...before.flatMap((row) => now.find((s) => s[0] === row) ?? []), ...now.filter((s) => !before.includes(s[0])).flat()];
 			at = null;
 		});
 	}
@@ -1525,7 +1968,7 @@
 		if (first.kind === 'refused') return void showError(`${first.why} Nothing was swapped.`);
 		// What was still to do here, for a Task swapped in that has no last time of its own.
 		const was = it.task;
-		if (was) carried = { ...carried, [it.slotId]: { id: was.id, from: was.name, fields: was.metrics.filter((m) => m.repeats), rows: (places[placeKey(it)]?.sets ?? []).filter((x) => !x.done).map((x) => ({ ...x.values })) } };
+		if (was) carried = { ...carried, [it.slotId]: { id: was.id, from: was.name, fields: was.metrics.filter((m) => m.repeats), rows: ownRows(places[placeKey(it)]?.sets ?? []).filter((x) => !x.done).map((x) => ({ ...x.values })), turn: turnAt(placeKey(it)) } };
 		const url: `/${string}` = `/log/${data.occurrence.id}?/swap`;
 		const label = data.habitName;
 		const a = await save(task ? url : `/log/${data.occurrence.id}?/reroll`, task ? [['slot', it.slotId], ['task', task]] : [['slot', it.slotId]], label);
@@ -1629,7 +2072,9 @@
 			...(it.task ? [{ label: 'Open the Task', href: `/library/${it.task.id}` }] : [])
 		];
 		const swaps = stage === 'run' && it.depth === 0 ? swapWays(it) : [];
-		return [...info, ...(info.length && swaps.length ? ['-' as const] : []), ...swaps];
+		const i = items.indexOf(it);
+		const parts = [...turnWays(i), ...(stage !== 'read' && row?.key === key ? [...wentWays(i, row.set), ...partWays(i, row.set)] : [])];
+		return [...parts, ...(parts.length && info.length ? ['-' as const] : []), ...info, ...((parts.length || info.length) && swaps.length ? ['-' as const] : []), ...swaps];
 	}
 	/** The swap's one home: the plan's Task, the one in use (ticked) and up to 2 used here before, then the picker. */
 	function swapWays(it: Item): (Way | '-')[] {
@@ -1680,6 +2125,8 @@
 	function focusHere(i: number, m: { id: string }) {
 		retireHint('log-timer');
 		sheetOf[placeKey(items[i])]?.close();
+		// Its screen stands under the guide's.
+		guiding = false;
 		const t = data.timed!;
 		const value = typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id) ? (log[i].summary[m.id] as number) : t.value;
 		focusTimerOn({
@@ -1769,7 +2216,7 @@
 	back={{ href: data.back, label: backLabel(data.back) }}
 	hint={onPhone ? phoneHint : hint}
 	more={onPhone ? phoneWays : layoutWays}
-	view={data.levels && !quickMode && stage !== 'read' ? levelChoice : undefined}
+	view={!quickMode && stage !== 'read' && (data.levels || canLead) ? logChoices : undefined}
 	state={canEdit
 		? {
 				label: 'Change the plan',
@@ -1799,8 +2246,23 @@
 
 <!-- On a phone the level stands in the ⋯'s sheet: the line under the title says which it is. -->
 {#snippet levelChoice()}<Choice label="Level" value={level} options={(['minimum', 'target', 'stretch'] as const).map((value) => ({ value, label: levelNames[value] }))} onpick={pickLevel}>{@render levelWords()}</Choice>{/snippet}
+{#snippet restChips()}<div class="chips even" role="group" aria-label="Rest after each set">{#each RESTS as r (r)}<button type="button" class="toggle" aria-pressed={r === led?.rest} aria-label={restLabel(r)} onclick={() => pickRest(r)}><span data-reserve={r || 'No'}>{r || 'No'}</span></button>{/each}</div>{/snippet}
+{#snippet logChoices()}
+	{#if canLead}
+		<Choice label="Lead me through it" value={lead} options={(Object.keys(LEADS) as Lead[]).map((value) => ({ value, label: LEADS[value].label }))} onpick={pickLead}>
+			<p class="meta">{LEADS[lead].says}</p>
+			{#if led}
+				<p class="lg-lead-rest">Rest after each set, in seconds</p>
+				{@render restChips()}
+				<p class="meta">A Task with a rest of its own keeps it.</p>
+			{/if}
+		</Choice>
+	{/if}
+	{#if data.levels}{@render levelChoice()}{/if}
+{/snippet}
 
-{#snippet onceFields(it: Item, i: number, metrics: Metric[])}
+<!-- `uid`: a word of its own for each drawing of the same fields, as the ids in it stand once in the page. -->
+{#snippet onceFields(it: Item, i: number, metrics: Metric[], uid = 'f')}
 	{#each metrics as m (m.id)}
 		{@const prev = prevSummary(i)[m.id]}
 		{@const unit = m.unit || (m.type === 'duration' ? 'min' : '')}
@@ -1844,8 +2306,8 @@
 					{/each}
 				</div>
 			{:else if m.type === 'choice'}
-				<label class="label" for="f-{i}-{m.id}">{m.name}{m.required ? ', required' : ''}</label>
-				<select id="f-{i}-{m.id}" disabled={stage === 'read'} value={num(log[i].summary[m.id])} onchange={(e) => setOnce(i, m.id, e.currentTarget.value)}>
+				<label class="label" for="{uid}-{i}-{m.id}">{m.name}{m.required ? ', required' : ''}</label>
+				<select id="{uid}-{i}-{m.id}" disabled={stage === 'read'} value={num(log[i].summary[m.id])} onchange={(e) => setOnce(i, m.id, e.currentTarget.value)}>
 					<option value=""></option>
 					{#each m.choices ?? [] as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
 				</select>
@@ -1859,8 +2321,8 @@
 					bind:value={() => num(log[i].summary[m.id]), (v) => setOnce(i, m.id, v)}
 				/>
 			{:else if m.type === 'text'}
-				<label class="label" for="f-{i}-{m.id}">{m.name}{m.required ? ', required' : ''}</label>
-				<input id="f-{i}-{m.id}" disabled={stage === 'read'} value={num(log[i].summary[m.id])} oninput={(e) => setOnce(i, m.id, e.currentTarget.value)} />
+				<label class="label" for="{uid}-{i}-{m.id}">{m.name}{m.required ? ', required' : ''}</label>
+				<input id="{uid}-{i}-{m.id}" disabled={stage === 'read'} value={num(log[i].summary[m.id])} oninput={(e) => setOnce(i, m.id, e.currentTarget.value)} />
 			{:else if isNumeric(m)}
 				<span class="label">{m.name}{unit ? ` (${unit})` : ''}{m.required ? ', required' : ''}</span>
 				<NumberField
@@ -1878,8 +2340,8 @@
 				<!-- Only once something was logged in it earlier that day: a first log just types its number. -->
 				{#if m.sameDay === 'add' && stage !== 'read' && typeof (it.saved.find(isSummary) ?? {})[m.id] === 'number' && typeof log[i].summary[m.id] === 'number' && !isPrefill(i, m.id)}
 					<form class="l-cluster" onsubmit={(e) => (e.preventDefault(), addAmount(i, m, unit, e.currentTarget))}>
-						<label class="meta" for="add-{i}-{m.id}">So far {num(log[i].summary[m.id])} {unitFor(Number(log[i].summary[m.id]), unit || m.name.toLowerCase())}. Add</label>
-						<input id="add-{i}-{m.id}" name="add" class="w-num num" inputmode={readerFor(unit, units()) ? 'text' : 'decimal'} autocomplete="off" enterkeyhint="done" />
+						<label class="meta" for="{uid}-add-{i}-{m.id}">So far {num(log[i].summary[m.id])} {unitFor(Number(log[i].summary[m.id]), unit || m.name.toLowerCase())}. Add</label>
+						<input id="{uid}-add-{i}-{m.id}" name="add" class="w-num num" inputmode={readerFor(unit, units()) ? 'text' : 'decimal'} autocomplete="off" enterkeyhint="done" />
 						<button type="submit" class="quiet" aria-label="Add to {m.name} for {it.task?.name}">Add</button>
 					</form>
 				{/if}
@@ -1906,7 +2368,7 @@
 	{/each}
 {/snippet}
 
-{#snippet stations(c: Circuit, k: number, word: string)}
+{#snippet stations(c: Circuit, k: number, word: string, uid = 'st')}
 	<ul class="elist lg-stations" style="--gap: 0px; --depth: 1" aria-label="In {word} {k + 1}">
 		{#each c.rounds[k] as j (placeKey(items[j]))}
 			{@const x = items[j]}
@@ -1917,14 +2379,14 @@
 				<div class="card link">
 					<span class="slot"></span>
 					<div class="content">
-						{#if isYesNo(x)}<label class="lg-tick-label" for="st-{key}">{t?.name}</label>
+						{#if isYesNo(x)}<label class="lg-tick-label" for="{uid}-{key}">{t?.name}</label>
 						{:else}
 							<button type="button" class="lg-bare lg-press lg-station" aria-expanded={!!stationOpen[key]} onclick={() => (stationOpen[key] = !stationOpen[key])}
 								><span class="lg-press-text"><span class="lg-station-name">{t?.name}</span> <span class="label"><bdi dir="ltr">{stationText(j)}</bdi></span></span></button
 							>
 						{/if}
 					</div>
-					<div class="verb"><input id="st-{key}" type="checkbox" class="tick hit" disabled={stage === 'read'} checked={answered(j)} aria-label="{t?.name}, {word} {k + 1}, done" onchange={(e) => markStation(j, e.currentTarget.checked)} /></div>
+					<div class="verb"><input id="{uid}-{key}" type="checkbox" class="tick hit" disabled={stage === 'read'} checked={answered(j)} aria-label="{t?.name}, {word} {k + 1}, done" onchange={(e) => markStation(j, e.currentTarget.checked)} /></div>
 				</div>
 				{#if t && stationOpen[key]}
 					<div class="lg-station-fields">
@@ -1933,14 +2395,14 @@
 								{#each repeatingOf(x) as m (m.id)}
 									<div class="field">
 										{#if m.type === 'checkbox'}<label class="check"><input type="checkbox" class="tick" disabled={stage === 'read'} checked={!!row.values[m.id]} onchange={(e) => setStation(j, n, m.id, e.currentTarget.checked)} /> {m.name}</label>
-										{:else if m.type === 'choice'}<label class="label" for="st-{key}-{n}-{m.id}">{m.name}</label><select id="st-{key}-{n}-{m.id}" disabled={stage === 'read'} value={num(row.values[m.id])} onchange={(e) => setStation(j, n, m.id, e.currentTarget.value || null)}><option value=""></option>{#each m.choices ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select>
+										{:else if m.type === 'choice'}<label class="label" for="{uid}-{key}-{n}-{m.id}">{m.name}</label><select id="{uid}-{key}-{n}-{m.id}" disabled={stage === 'read'} value={num(row.values[m.id])} onchange={(e) => setStation(j, n, m.id, e.currentTarget.value || null)}><option value=""></option>{#each m.choices ?? [] as o (o.id)}<option value={o.id}>{o.name}</option>{/each}</select>
 										{:else if isNumeric(m)}<span class="label">{m.name}{m.unit ? ` (${m.unit})` : ''}</span><NumberField value={row.values[m.id] as number | null} step={stepOf(m)} unit={m.unit ?? ''} label="{m.name} for {t.name}, {word} {k + 1}" disabled={stage === 'read'} min={m.type === 'number' ? -Infinity : 0} read={readerFor(effectiveUnit(m), units())} onchange={(v) => setStation(j, n, m.id, v)} />
-										{:else}<label class="label" for="st-{key}-{n}-{m.id}">{m.name}</label><input id="st-{key}-{n}-{m.id}" disabled={stage === 'read'} value={num(row.values[m.id])} oninput={(e) => setStation(j, n, m.id, e.currentTarget.value)} />{/if}
+										{:else}<label class="label" for="{uid}-{key}-{n}-{m.id}">{m.name}</label><input id="{uid}-{key}-{n}-{m.id}" disabled={stage === 'read'} value={num(row.values[m.id])} oninput={(e) => setStation(j, n, m.id, e.currentTarget.value)} />{/if}
 									</div>
 								{/each}
 							</div>
 						{/each}
-						{#if single.length}{@render onceFields(x, j, single)}{/if}
+						{#if single.length}{@render onceFields(x, j, single, `${uid}-f`)}{/if}
 					</div>
 				{/if}
 			</li>
@@ -1954,25 +2416,36 @@
 	{#if t && howTo === placeKey(it)}<div class="howto"><Markdown text={t.notes} small /></div>{/if}
 {/snippet}
 
+{#snippet turnsHead(tied: number[])}
+	<p class="lg-turns-head"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13.5a4.5 4.5 0 0 0 6.6.4l2.7-2.7a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2" /><path d="M14 10.5a4.5 4.5 0 0 0-6.6-.4l-2.7 2.7a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2" /></svg>{tiedText(tied)}</p>
+{/snippet}
+
+{#snippet tableFor(it: Item, i: number)}
+	<SetTable
+		id={placeKey(it)}
+		name={it.task?.name ?? ''}
+		last={circuits.has(i) ? '' : [looseAt(i), lastOf(it)].filter(Boolean).join(' · ')}
+		depth={it.depth}
+		rows={tableOf(it, i)}
+		words={wordsAt(i)}
+		live={stage !== 'read'}
+		onopen={(k) => openSheet(i, k)}
+		ontick={(k, on) => tickIn(i, k, on)}>{@render sheetFor(it, i)}</SetTable
+	>
+{/snippet}
+
 <!-- What to log on a phone: a card with every set of a place, and one card for what stands between two of those. -->
 {#snippet phonePlaces()}
 	<div class="lg-blocks">
 		{#each blocks as b (placeKey(items[b.at[0]]))}
 			{#if b.head}<h2 class="card-title lg-round">{b.head}</h2>{/if}
 			{#if b.sets}
-				{@const i = b.at[0]}
-				{@const it = items[i]}
-				<SetTable
-					id={placeKey(it)}
-					name={it.task?.name ?? ''}
-					last={circuits.has(i) ? '' : lastOf(it)}
-					depth={it.depth}
-					rows={tableOf(it, i)}
-					words={wordsAt(i)}
-					live={stage !== 'read'}
-					onopen={(k) => openSheet(i, k)}
-					ontick={(k, on) => tickIn(i, k, on)}>{@render sheetFor(it, i)}</SetTable
-				>
+				{#if b.tied.length}
+					<section class="card lg-turns" style:--depth={items[b.at[0]].depth} aria-label="Superset of {listed(b.at.map(nameOfAt))}">
+						{@render turnsHead(b.tied)}
+						{#each b.at as i (placeKey(items[i]))}{@render tableFor(items[i], i)}{/each}
+					</section>
+				{:else}{@render tableFor(items[b.at[0]], b.at[0])}{/if}
 			{:else}
 				<div class="card day-list">
 					<ul class="elist" aria-label="What to log">
@@ -1991,12 +2464,11 @@
 {#snippet sheetFor(it: Item, i: number)}
 	{@const key = placeKey(it)}
 	{@const k = isPlace(i) ? openAt(it, i) : -1}
-	{@const last = !circuits.has(i) && k >= 0 ? it.previous.filter((v) => !isSummary(v))[k] : undefined}
-	{@const lastText = last ? rowText(metricsOf(it), last) : ''}
+	{@const last = !circuits.has(i) && k >= 0 ? lastText(metricsOf(it), log[i].sets, k, rowsBefore(it)) : ''}
 	<Sheet
 		title={it.task?.name ?? 'No matching Task'}
-		line={k >= 0 ? `${cap(wordsAt(i).one)} ${k + 1} of ${rowsAt(i).length}${lastText ? ` · last ${lastText}` : ''}` : it.task && !isYesNo(it) ? recapOf(it.task.id, true) : ''}
-		note={insteadOf(it)}
+		line={k >= 0 ? `${cap(nameAt(i, k))}${partOf(rowsAt(i), k) || leadOf(rowsAt(i), k) ? '' : ` of ${ownRows(rowsAt(i)).length}`}${failedOf(rowsAt(i)[k]?.values) ? ' · to failure' : ''}${last ? ` · last ${last}` : ''}` : it.task && !isYesNo(it) ? recapOf(it.task.id, true) : ''}
+		note={[insteadOf(it), turnText(i)].filter(Boolean).join(' · ')}
 		bind:open={() => !!sheetOpen[key], (v) => (sheetOpen[key] = v)}
 		bind:this={sheetOf[key]}>{@render inSheet(it, i, k, !!sheetOpen[key])}</Sheet
 	>
@@ -2010,21 +2482,21 @@
 	{#if t && isPlace(i)}
 		{#if stage === 'read'}
 			<ul class="lg-told" aria-label={cap(wordsAt(i).many)}>
-				{#each rowsAt(i) as x, n (n)}<li><span class="meta">{cap(wordsAt(i).one)} {n + 1}</span> <bdi dir="ltr">{(c ? c.rounds[n].map(stationText).filter(Boolean).join(' · ') : rowText(metricsOf(it), x.values)) || '–'}</bdi>{x.done ? ' ✓' : ''}</li>{/each}
+				{#each rowsAt(i) as x, n (n)}<li><span class="meta">{cap(nameAt(i, n))}</span> <bdi dir="ltr">{(c ? c.rounds[n].map(stationText).filter(Boolean).join(' · ') : rowText(metricsOf(it), x.values)) || '–'}</bdi>{x.done ? ' ✓' : ''}{#if noteOf(x.values)}<br /><span class="meta">{quoted(noteOf(x.values))}</span>{/if}</li>{/each}
 			</ul>
 		{:else}
 			{#if open && stage === 'run'}<RestLine />{/if}
 			{#if k >= 0}
 				<SheetPart name={cap(wordsAt(i).many)} named={false} blocks>
-				<SetMarks rows={rowsAt(i)} open={k} words={wordsAt(i)} onopen={(n) => openRow(i, n)} onadd={c ? undefined : () => addSet(i)} />
+				<SetMarks rows={rowsAt(i).map((x, n) => ({ done: x.done, mark: (partOf(rowsAt(i), n) ?? leadOf(rowsAt(i), n))?.mark, name: cap(nameAt(i, n)) }))} open={k} words={wordsAt(i)} onopen={(n) => openRow(i, n)} onadd={c ? undefined : () => addSet(i)} />
 				<SetEntry
 					name={t.name}
 					head={false}
 					words={wordsAt(i)}
-					fields={c ? [] : repeatingOf(it).map((m) => ({ ...m, step: stepOf(m) }))}
+					fields={c ? [] : fieldsOf(it)}
 					sets={rowsAt(i)}
 					base={c ? [] : (baseOf(i)?.sets ?? [])}
-					previous={c ? [] : it.previous.filter((v) => !isSummary(v))}
+					previous={c ? [] : rowsBefore(it)}
 					open={k}
 					{stage}
 					toFinish={!setsLeft}
@@ -2034,6 +2506,9 @@
 					onopen={(n) => (n === null && rowsAt(i).every((x) => x.done) ? sheetOf[placeKey(it)]?.close() : openRow(i, n))}
 					ondone={(n, keyboard) => doneIn(i, n, keyboard)}
 					onvalue={(n, id, v) => setValue(i, n, id, v)}
+					onnote={c ? undefined : (n, text) => noteRow(i, n, text)}
+					more={offerAt(i, k)}
+					onmore={(n) => moreHere(i, n)}
 					onfinish={() => (sheetOf[placeKey(it)]?.close(), goToFinish())}
 					text={c ? (n) => c.rounds[n].map(stationText).filter(Boolean).join(' · ') : undefined}
 					body={c ? stationsHere : undefined}
@@ -2077,16 +2552,24 @@
 <div class="lg-main">
 {#if editing}
 	<EditPlaces places={editPlaces} open={items.find((it) => placeKey(it) === row?.key)?.slotId ?? null} onorder={editOrder} onname={editName} onnumber={editNumber} onrows={editRows} onremove={editRemove} onadd={() => (adding = { from: document.activeElement as HTMLElement | null })} onreplace={(p) => (picking = { it: items.find((x) => x.slotId === p.id && x.depth === 0)!, from: document.activeElement as HTMLElement | null, plan: true })} />
-{:else if rowsHere}
+{:else}
+{#if start}
+	<button type="button" class="lg-start" class:primary={onPhone} onclick={startGuide}
+		><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" /></svg><span><b>{start.label}</b><span>{start.line}</span></span></button
+	>
+{/if}
+{#if rowsHere}
 {@render phonePlaces()}
 {:else}
 <ul class="elist lg-page lg-places" aria-label="What to log">
-	{#each items as it, i (placeKey(it))}
+	{#each standing as { i, head, tied } (placeKey(items[i]))}
+		{@const it = items[i]}
 		{@const t = it.task}
 		{@const key = placeKey(it)}
 		{@const single = t ? shownMetrics(t.metrics.filter((m) => !m.repeats)) : []}
 		{#if stationIn.has(i)}<!-- in its round -->{:else}
-		{#if overPlace(it, i) && !quickMode}<li class="lg-heading"><h2 class="card-title">{overPlace(it, i)}</h2></li>{/if}
+		{#if head && !quickMode}<li class="lg-heading"><h2 class="card-title">{head}</h2></li>{/if}
+		{#if tied[0] === i}<li class="lg-turns-over">{@render turnsHead(tied)}</li>{/if}
 		{#if t && isYesNo(it)}
 			<!-- A tick is the whole log of a Yes-or-no Task or a step: a quick log keeps it too, or a checklist would save nothing. -->
 			<li class="row lg-row" class:done={log[i].tick} data-place={key} style:margin-inline-start="calc({it.depth} * var(--space-indent))">
@@ -2100,7 +2583,7 @@
 				</div>
 			</li>
 		{:else if !t || !quickMode || shownMetrics(t.metrics).length || it.kids > 0}
-			<li class="holder lg-place" class:lg-folded={foldedAt(i)} class:lg-folds={foldedAt(i)} class:done={isPlace(i) && rowsAt(i).length > 0 && rowsAt(i).every((x) => x.done)} data-place={key} style:margin-inline-start="calc({it.depth} * var(--space-indent))">
+			<li class="holder lg-place" class:lg-tied={tied.length} class:lg-folded={foldedAt(i)} class:lg-folds={foldedAt(i)} class:done={isPlace(i) && rowsAt(i).length > 0 && rowsAt(i).every((x) => x.done)} data-place={key} style:margin-inline-start="calc({it.depth} * var(--space-indent))">
 				{#if t && circuits.has(i)}
 					{@const c = circuits.get(i)!}
 					<Place
@@ -2139,10 +2622,10 @@
 					<Place
 						name={t.name}
 						words={{ one: t.rowOne, many: t.rowMany }}
-						fields={repeatingOf(it).map((m) => ({ ...m, step: stepOf(m) }))}
+						fields={fieldsOf(it)}
 						sets={log[i].sets}
 						base={baseOf(i)?.sets ?? []}
-						previous={it.previous.filter((v) => !isSummary(v))}
+						previous={rowsBefore(it)}
 						head={headOf(it, i)}
 						recap={recapOf(t.id)}
 						open={row?.key === key ? row.set : null}
@@ -2158,6 +2641,9 @@
 						ondone={(k, keyboard) => doneRow(i, k, keyboard)}
 						ontick={(k, on) => tickRow(i, k, on)}
 						onvalue={(k, id, v) => setValue(i, k, id, v)}
+						onnote={(k, text) => noteRow(i, k, text)}
+						moreOf={(k) => offerAt(i, k)}
+						onmore={(k) => moreHere(i, k)}
 						onadd={() => addSet(i)}
 						onremove={() => removeSet(i)}
 						onfinish={goToFinish}
@@ -2213,7 +2699,14 @@
 	{/each}
 </ul>
 {/if}
+{/if}
 
+<Sheet title="{pairFor < 0 ? '' : nameOfAt(pairFor)}, superset with" line="One set of each, straight on. The rest comes after {pairFor >= 0 && matesAt(pairFor).length ? 'all of them' : 'both'}." bind:this={pairSheet}>
+	{#if pairFor >= 0 && matesAt(pairFor).length}
+		<!-- A third can join, and one that is in it leaves it by the same tap. -->
+		<section class="card sheet-part"><SheetTicks label="In this superset" options={pairOthers} on={matesAt(pairFor)} onturn={(j, on) => (pairSheet?.close(), on ? pair(pairFor, [j]) : unpair(j))} /></section>
+	{:else}<WayGroups items={pairOthers.map((o) => ({ label: o.label, value: o.note, onselect: () => pair(pairFor, [o.value]) }))} onpick={() => pairSheet?.close()} />{/if}
+</Sheet>
 {#if picking}
 	{@const p = picking}
 	{@const plan = p.it.own && nameOf(p.it.own)}
@@ -2246,6 +2739,65 @@
 {/if}
 
 </div>
+
+{#if guiding && guidePlaces.length}
+	<Guide
+		name={data.habitName}
+		places={guidePlaces}
+		href="/log/{data.occurrence.id}"
+		entry={guideEntry}
+		extra={guideExtra}
+		once={guideOnce}
+		ways={guideWays}
+		settings={guideSettings}
+		onstep={guideStep}
+		ondone={guideDone}
+		onundo={guideUndo}
+		onrownote={(s, text) => guideAt(s) >= 0 && noteRow(guideAt(s), s.row, text)}
+		onmore={guideMore}
+		onless={(s) => void takePart(guideAt(s), s.row)}
+		onfinish={() => void guideFinish()}
+		onnote={() => void guideNote()}
+		onclose={() => (guiding = false)}
+	/>
+{/if}
+{#snippet guideEntry(s: Step, uid: string)}
+	{@const i = guideAt(s)}
+	{#if i >= 0}
+		{@const it = items[i]}
+		{@const c = circuits.get(i)}
+		{#if c}{@render stations(c, s.row, wordsAt(i).one, uid)}
+		{:else if isPlace(i)}
+			{#if log[i].sets[s.row]}
+				<SetFields
+					name={it.task?.name ?? ''}
+					fields={fieldsOf(it)}
+					sets={log[i].sets}
+					base={baseOf(i)?.sets ?? []}
+					words={wordsAt(i)}
+					open={s.row}
+					empty="–"
+					targetOf={(id) => targetAt(it, id)}
+					carried={carriedTo(it)}
+					onvalue={(k, id, v) => setValue(i, k, id, v)}
+					onenter={(e) => (e.target as HTMLElement).blur()}
+				/>
+			{/if}
+		{:else if onceOf(it).length}<div class="lg-once">{@render onceFields(it, i, onceOf(it), uid)}</div>{/if}
+	{/if}
+{/snippet}
+{#snippet guideOnce(s: Step, uid: string)}
+	{@const i = guideAt(s)}
+	{#if i >= 0}<div class="lg-once">{@render onceFields(items[i], i, onceOf(items[i]), uid)}</div>{/if}
+{/snippet}
+{#snippet guideExtra(s: Step)}
+	{@const i = guideAt(s)}
+	{#if i >= 0}
+		{@render extraOf(items[i])}
+	{/if}
+{/snippet}
+<!-- In the guide's own sheet, which is a phone's at any width, so not SheetPart's frame of a wide page. -->
+{#snippet guideSettings()}<section class="card sheet-part"><h3><span class="sp-name">Rest after each set, in seconds</span></h3><p class="sp-note meta">A Task with a rest of its own keeps it.</p>{@render restChips()}</section>{/snippet}
 
 <!-- With no level, the help ends the plan (the side column's top on a wide screen). -->
 {#if editing && !phone.current && !(data.levels && !quickMode)}{@render planHelp()}{/if}

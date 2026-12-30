@@ -12,7 +12,7 @@ import { DAY_HEADER } from '#lib/copy.ts';
 import { KEEP_LIST, KEEP_NOW, KEPT_HEADER, keptAs, ON_HEADER, type KeepList } from '#lib/keeping.ts';
 import { PRIVATE_SET_HEADER, SHOWN_HEADER } from '#lib/private/shown.ts';
 import { awayPage } from './away.ts';
-import { addressOf, asCopy, changesPlan, copyFrom, DATA, isDueAgain, isFile, isOpening, keepsCopy, notNeeded, opensAtOnce, pageOf, staleAfter, todaysCopy } from './pages.ts';
+import { addressOf, asCopy, changesPlan, copyFrom, DATA, isDueAgain, isFile, isOpening, keepsCopy, notNeeded, opensAtOnce, pageOf, savesNothing, staleAfter, todaysCopy } from './pages.ts';
 
 const CACHE = `ittracks-${version}`;
 /** The pages' copies, by version: a page needs the files of the version it was drawn by, and an update replaces those. */
@@ -238,7 +238,7 @@ sw.addEventListener('fetch', (event) => {
 		event.waitUntil(caches.delete(PAGES));
 	}
 	// Something was saved from a page: its copy and Today's may say otherwise now.
-	else if (event.request.method !== 'GET') {
+	else if (event.request.method !== 'GET' && !savesNothing(url.pathname)) {
 		if (event.request.method === 'POST') event.waitUntil(Promise.all(staleAfter(url.pathname).map(renew)));
 		event.waitUntil(keepSoon(changesPlan(url.pathname)));
 	}

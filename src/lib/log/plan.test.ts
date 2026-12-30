@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { KIND } from '../set-kind';
 import { clockText, inOrder, numberIn, planNumberIn, secondsIn, toCount, withoutSlot, withSlot, withTask, type Plan } from './plan';
 
 const slot = (id: string) => ({ id, taskId: null, fillRule: null, sets: 3, targets: {}, minTargets: {}, stretchTargets: {} });
@@ -43,5 +44,14 @@ describe('editing the plan on a log', () => {
 		const rows = [true, true, false].map((done) => ({ done, values: { w: 60 } }));
 		expect(toCount(rows, 1).map((r) => r.done)).toEqual([true, true]);
 		expect(toCount(rows, 4).at(-1)).toEqual({ done: false, values: { w: 60 } });
+	});
+	it('counts sets, not the drops on them', () => {
+		const [set, drop] = [{ done: false, values: { w: 60 } }, { done: false, values: { w: 45, [KIND]: 'drop' } }];
+		expect(toCount([set, set, drop], 1)).toEqual([set]);
+		expect(toCount([set, drop], 2)).toEqual([set, drop, set]);
+		const warm = { ...drop, values: { ...drop.values, [KIND]: 'warmup' } };
+		expect(toCount([warm, set, set], 1)).toEqual([warm, set]);
+		expect(toCount([warm, set], 2)).toEqual([warm, set, set]);
+		expect(toCount([set, set, { ...drop, done: true }], 1)).toHaveLength(3);
 	});
 });

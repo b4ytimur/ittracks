@@ -5,13 +5,15 @@
    Markup: <dialog class="sheet" aria-labelledby="…" tabindex="-1">
              <div class="sheet-body">
                <header class="sheet-head"><div class="sheet-words"><h2 class="sheet-title" id="…">Spanish</h2> [p.meta …]</div>
-                 <button type="button" class="icon-button" aria-label="Close"><svg 24px aria-hidden="true">…</svg></button></header>
+                 <button type="button" class="quiet">Close</button></header>
                <div class="ways" role="menu" aria-label="Log Spanish"> … the items a .menu has (menu.css), drawn for a thumb … </div>
              </div>
            </dialog>
    .over-keys: a phone's keyboard is up; the sheet stands on it (--keys: how much of the screen it covers) and is no taller
    than what is left over it (--room).
-   .icon-button is a mark alone, 44 by 44, no edge and no fill: a phone's + and ⋯ in the title line, a sheet's ×. */
+   .sheet-foot holds the .sheet-act of a form longer than the screen, and stays on the sheet's lower edge.
+   .icon-button is a mark alone, 44 by 44, no edge and no fill: a phone's ‹ and ⋯ in the title line, the × that
+   takes one thing off a list. */
 
 /* ---------- The sheet: raised, on the screen's bottom edge, as tall as what is in it ---------- */
 .sheet {
@@ -29,8 +31,8 @@
 .sheet-words { flex: 1; min-inline-size: 0; }
 .sheet-words > p { margin: 0; color: var(--ink-muted); }
 .sheet-title { margin: 0; font-size: var(--font-size-section-title); line-height: 1.5rem; font-weight: 700; overflow-wrap: break-word; }
-/* The × stands in the corner: its mark ends on the sheet's inset and its middle is the title's first line. */
-.sheet-head > .icon-button { margin: calc((1.5rem - var(--target-touch)) / 2) calc(-1 * (var(--space-inline) + 2px)) calc((1.5rem - var(--target-touch)) / 2) 0; }
+/* Close stands in the corner: the word ends on the sheet's inset and its middle is the title's first line. */
+.sheet-head > .quiet { flex: none; min-block-size: var(--target-touch); margin: calc((1.5rem - var(--target-touch)) / 2) calc(-1 * var(--space-tight)) calc((1.5rem - var(--target-touch)) / 2) 0; }
 
 /* ---------- A mark alone, for a thumb ---------- */
 .icon-button, button.icon-button {
@@ -88,7 +90,15 @@
 .ways > hr { inline-size: 100%; margin: var(--space-inline) 0; border: 0; border-block-start: 1px solid var(--line-inset); }
 
 /* What its row does, as one large button. */
-.sheet-body > .sheet-act { inline-size: 100%; min-block-size: var(--target-act); font-size: var(--font-size-body); font-weight: 600; }
+:is(.sheet-body, .sheet-foot) > .sheet-act { inline-size: 100%; min-block-size: var(--target-act); font-size: var(--font-size-body); font-weight: 600; }
+/* Where the sheet is a form longer than the screen, that button stays on its lower edge, and the form goes by under it. */
+.sheet-foot {
+	position: sticky; inset-block-end: 0; z-index: 1; margin: 0 calc(-1 * var(--space-group)) calc(-1 * (var(--space-section) + env(safe-area-inset-bottom)));
+	padding: var(--space-inline) var(--space-group) calc(var(--space-group) + env(safe-area-inset-bottom)); border-block-start: 1px solid var(--line); background: var(--surface-page);
+}
+/* A field in use is brought clear of it: its height. */
+.sheet:has(.sheet-foot) { scroll-padding-block-end: calc(var(--target-act) + var(--space-inline) + var(--space-section) + env(safe-area-inset-bottom)); }
+.sheet.over-keys .sheet-foot { margin-block-end: calc(-1 * var(--space-group)); padding-block-end: var(--space-inline); }
 
 /* A past day's number between − and +, in the large button's place (NumberField at its large size): an empty box's 0 is as
    large as the number that takes its place. */

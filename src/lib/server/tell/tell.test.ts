@@ -192,6 +192,46 @@ describe('a correction', () => {
 	});
 });
 
+describe('one small change to one habit', () => {
+	const edit = (h: string, set: Obj): Ask => ['setup', { changes: [{ op: 'edit_habit', habit: h, set }] }];
+	const named = (name: string) => (act('describe', {}).habits as Obj[]).find((h) => h.name === name);
+	it.each([
+		['its goal', ['setup', { changes: [{ op: 'slot', habit: 'Drink water', slot: 1, set: { targets: { Glasses: 10 } } }] }], 'Drink water: Glasses: 10, was 8'],
+		['how often', edit('Drink water', { schedule: { kind: 'frequency', times: 2, period: 'week' } }), 'Drink water: Schedule: 2 times a week, was Every day'],
+		['its time', edit('Drink water', { cue: { time: '07:00', place: null, range: null } }), 'Drink water: When: 07:00'],
+		['its name', edit('Drink water', { name: 'Water' }), 'Drink water: now called Water']
+	] as [string, Ask, string][])('is saved at once, with Undo: %s', async (_, ask, said) => {
+		const { id } = named('Drink water')!;
+		const form = () => act('setup_read', { ref: `habit:${id}` });
+		const was = form();
+		const t = await once([ask]);
+		expect(rows(t)).toEqual([said]);
+		expect(t.cards).toEqual([]);
+		expect(answers[0][0].saved).toBe(true);
+		expect(form()).not.toEqual(was);
+		expect(undo(app, { talk: t.talk, what: t.saved!.id })).toMatchObject({ saved: { undone: true } });
+		expect(form()).toEqual(was);
+	});
+	it('goes with what was logged in the same sentence, and a second one in it asks', async () => {
+		const t = await once([['log_done', { habit: 'Vitamins' }], edit('Reading', { name: 'Read' }), edit('Running', { name: 'Run' })]);
+		expect(rows(t)).toEqual(['Vitamins: Done', 'Reading: now called Read']);
+		expect(t.cards.map((c) => c.title)).toEqual(['Change Running?']);
+		undo(app, { talk: t.talk, what: t.saved!.id });
+		expect([!!named('Reading'), !!named('Running'), status('Vitamins')]).toEqual([true, true, 'due']);
+	});
+	it.each([
+		['two parts of it', edit('Reading', { name: 'Read', cue: { time: '07:00', place: null, range: null } })],
+		['a part that isn’t small', edit('Reading', { private: true })],
+		['days that were', ['setup', { changes: [{ op: 'edit_habit', habit: 'Reading', set: { schedule: { kind: 'frequency', times: 2, period: 'week' } }, scheduleApplies: 'past' }] }]],
+		['two habits in one call', ['setup', { changes: [{ op: 'edit_habit', habit: 'Reading', set: { name: 'Read' } }, { op: 'edit_habit', habit: 'Floss', set: { name: 'Flossing' } }] }]],
+		['its archive', ['setup', { changes: [{ op: 'archive', habit: 'Reading' }] }]]
+	] as [string, Ask][])('is more than that, and asks: %s', async (_, ask) => {
+		const t = await once([ask]);
+		expect(t.saved).toBeNull();
+		expect(t.cards).toHaveLength(1);
+	});
+});
+
 describe('what is asked first', () => {
 	it('is anything that loses a log: a skip over a done day, a day put back, a shorter list of sets, a note', async () => {
 		act('log_done', { habit: 'Running' });
@@ -236,9 +276,9 @@ describe('what is asked first', () => {
 		expect(one.cards).toMatchObject([{ title: 'Save this too?', lines: [{ name: 'No smoking', now: '1 slip' }] }]);
 		expect(db.select().from(slip).all()).toEqual([]);
 	});
-	it('is every change to the setup, each thing it changes on the card, and nothing else', async () => {
+	it('is every other change to the setup, each thing it changes on the card, and nothing else', async () => {
 		const t = await once([
-			['setup', { changes: [{ op: 'slot', habit: 'Drink water', slot: 1, set: { targets: { Glasses: 10 } } }] }],
+			['setup', { changes: [{ op: 'slot', habit: 'Drink water', slot: 1, set: { targets: { Glasses: 10 } }, logsFollow: 'all' }] }],
 			['setup', { changes: [{ op: 'edit_habit', habit: 'Running', set: { name: 'Run', schedule: { kind: 'frequency', times: 2, period: 'week' }, cue: { time: '07:00', place: null, range: null } } }] }],
 			['setup', { changes: [{ op: 'pause', from: '2099-01-03', to: '2099-01-10', note: 'Away' }] }],
 			['setup', { changes: [{ op: 'add_habit', habit: { name: 'Stretching', schedule: { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6] } } }] }],
@@ -298,8 +338,8 @@ describe('a Yes', () => {
 	});
 	it('to one card leaves another about the same habit as good as it was', async () => {
 		const t = await once([
-			['setup', { changes: [{ op: 'slot', habit: 'Drink water', slot: 1, set: { targets: { Glasses: 10 } } }] }],
-			['setup', { changes: [{ op: 'edit_habit', habit: 'Drink water', set: { cue: { time: '09:00', place: null, range: null } } }] }]
+			['setup', { changes: [{ op: 'slot', habit: 'Drink water', slot: 1, set: { targets: { Glasses: 10 } }, logsFollow: 'all' }] }],
+			['setup', { changes: [{ op: 'edit_habit', habit: 'Drink water', set: { name: 'Water', cue: { time: '09:00', place: null, range: null } } }] }]
 		]);
 		expect([press(t, true, 0).state, press(t, true, 1).state]).toEqual(['yes', 'yes']);
 		undo(app, { talk: t.talk, what: t.cards[1].id });
@@ -307,7 +347,7 @@ describe('a Yes', () => {
 		expect(act('describe', {}).habits).toContainEqual(expect.objectContaining({ name: 'Drink water', variants: [expect.objectContaining({ tasks: [expect.objectContaining({ targets: { Glasses: 8 } })] })] }));
 	});
 	it('is told to the assistant with the next sentence, and a card said anew takes the place of the old one', async () => {
-		const goal = (Glasses: number): Ask[] => [['setup', { changes: [{ op: 'slot', habit: 'Drink water', slot: 1, set: { targets: { Glasses } } }] }]];
+		const goal = (Glasses: number): Ask[] => [['setup', { changes: [{ op: 'slot', habit: 'Drink water', slot: 1, set: { targets: { Glasses } }, logsFollow: 'all' }] }]];
 		const b = brain([goal(10)], [goal(12)], ['Right.']);
 		const first = await say(b);
 		const second = await say(b, first.talk);

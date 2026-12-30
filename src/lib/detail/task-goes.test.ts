@@ -18,11 +18,17 @@ describe('the last time as a figure', () => {
 		['70 kg × 8, 8, 8', '70 kg', 'last time, 8, 8 and 8'],
 		['70 kg × 8', '70 kg', 'last time, 8'],
 		['65 s, 60 s, 55 s', '65 s', 'last time, then 60 s and 55 s'],
-		['12', '12', 'last time']
+		['12', '12', 'last time'],
+		// Too long for a figure in full: its weight is one.
+		['62.5 kg × 8, 60 kg × 6', '62.5 kg', 'last time, 8, then 60 kg × 6'],
+		['62.5 kg × 8, 8 · 60 kg × 6', '62.5 kg', 'last time, 8, then 8 · 60 kg × 6'],
+		['12 kg × 10, 12 kg × 10 ↓ 10 kg × 8', '12 kg', 'last time, 10, then 12 kg × 10 ↓ 10 kg × 8'],
+		['60 kg × 8, 8 to failure', '60 kg', 'last time, 8 and 8 to failure']
 	])('%s', (text, value, name) => expect(lastFigure(text)).toEqual({ value, name }));
 	it('is none where it would be a sentence', () => {
 		expect(lastFigure('60 kg × 8, 62.5 kg × 6')).toEqual({ value: '60 kg × 8', name: 'last time, then 62.5 kg × 6' });
 		expect(lastFigure('Chapter three, slowly')).toBeNull();
+		expect(lastFigure('warm-up 100 kg × 8')).toBeNull();
 		expect(lastFigure('')).toBeNull();
 	});
 });
@@ -53,9 +59,14 @@ describe('how a Task goes', () => {
 		const g = taskGoes([item('line', 'Pull-up: reps, best set', over(['Dec 1', 9], ['Dec 9', 7])), item('sessions', 'Pull-up: recent sessions', session('7, 6'))], 'Pull-up')!;
 		expect(g.figures.map((f) => `${f.value} ${f.name}`)).toEqual(['7 last time, then 6', '9 highest in 90 days']);
 	});
-	it('takes the last time from its chart where the log says more than a figure holds', () => {
+	it('leaves a warm-up out of the last time', () => {
+		const last = { sessions: [{ ...session('warm-up 100 kg × 8, 60 kg × 8, 60 kg × 8').sessions[0], counted: '60 kg × 8, 8' }] };
+		const g = taskGoes([item('line', 'Row: estimated 1RM', { unit: 'kg', ...over(['Dec 1', 76]) }), item('sessions', 'Row: recent sessions', last)], 'Row')!;
+		expect(g.figures[0]).toEqual({ value: '60 kg', name: 'last time, 8 and 8' });
+	});
+	it("says its chart's number by the chart's name where the log says more than a figure holds", () => {
 		const g = taskGoes([item('line', 'Row: weight, best set', { unit: 'kg', ...over(['Dec 1', 60], ['Dec 9', 62.5]) }), item('sessions', 'Row: recent sessions', session('62.5 kg · 8, 62.5 kg · 7'))], 'Row')!;
-		expect(g.figures.map((f) => `${f.value} ${f.name}`)).toEqual(['62.5 kg last time', '62.5 kg highest in 90 days']);
+		expect(g.figures.map((f) => `${f.value} ${f.name}`)).toEqual(['62.5 kg latest weight, best set', '62.5 kg highest in 90 days']);
 	});
 	it('takes its own numbers where it is logged once, and starts its bars at the first week with something', () => {
 		const g = taskGoes(

@@ -96,7 +96,7 @@ const doneLine = (r: LogResult) =>
 			? `${r.habit}: fill in ${r.missing.join(', ')} in the app`
 			: r.times
 				? `${r.habit}: ${timesLine(r.times)}${r.already ? ' (nothing logged now)' : ''}`
-				: `${r.habit}: ${r.progress ?? r.status}`;
+				: `${r.habit}: ${r.progress ?? (r.status === 'none' ? 'not done' : r.status)}`;
 
 /** The log of a link under the id it came with, if any: sent again, it says what the first one came to, and that it is counted. */
 export function quickOnce(actor: Actor, habitRef: string, { id, ...p }: QuickParams, run: () => QuickOutcome): QuickOutcome & { repeated?: boolean } {

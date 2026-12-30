@@ -14,6 +14,8 @@ files:
   - src/lib/zip.js
   - server-build/**
   - "!**/*.map"
+  # What makes words of speech runs on a server only: a phone talks to that.
+  - "!node_modules/sherpa-onnx-*/**"
 # The server reads ./drizzle from its working directory, which can't be inside the asar.
 extraResources:
   - from: drizzle

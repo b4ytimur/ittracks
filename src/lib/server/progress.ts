@@ -10,6 +10,7 @@ import { isStep, place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { isTick } from '#lib/engine/groups.ts';
 import { meetsLevel, ownsLevel, placesAt, type PlaceLog } from '#lib/engine/levels.ts';
 import { amountTarget, easierThan, timeField, isPartial, loggedValue, meets, progressOf, verdict, type Progress, type ProgressMetric, type ProgressSlot, type Verdict } from '#lib/engine/progress.ts';
+import { setsIn } from '#lib/set-kind.ts';
 import { defaultStep } from '#lib/task-types.ts';
 import { STARTER, TIME_BASE, effectiveUnit, type UnitTable } from '#lib/units.ts';
 import { activeOptions, type ChoiceOption } from '#lib/options.ts';
@@ -214,9 +215,9 @@ export function placeLogs(occs: OccRow[]): Map<string, { places: Position[]; at:
 						p.path,
 						{
 							fields: own.filter((m) => m.type === 'number' || m.type === 'count' || m.type === 'duration').map((m) => ({ id: m.id, repeats: m.repeats, less: m.better === 'less' })),
-							rows: here.filter((v) => v._summary !== true && !isTick(v)),
+							rows: setsIn(here.filter((v) => v._summary !== true && !isTick(v))),
 							once: here.find((v) => v._summary === true) ?? {},
-							other: orphans.filter((e) => e.path === p.path && e.values._summary !== true).length,
+							other: setsIn(orphans.filter((e) => e.path === p.path && e.values._summary !== true), (e) => e.values).length,
 							tickOnly: !p.kids && !own.length,
 							ticked: here.length > 0,
 							step: isStep(p, own.length),

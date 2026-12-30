@@ -370,7 +370,6 @@ const LOOP = /\brequestAnimationFrame\b|\bnew\s+(?:Spring|Tween)\b|\b(?:Spring|T
 const FRAMES: Record<string, string> = {
 	'lib/ui/EditableList.svelte': 'auto-scroll while a held row nears the top or bottom edge, one frame per step, stopped on drop',
 	'lib/ui/GroupHeading.svelte': 'one frame to read the stuck top and the pitch before the two IntersectionObservers are set up',
-	'lib/talk/ears.ts': 'waits for the first sound of a microphone that was just opened, then stops',
 	'lib/talk/TalkCard.svelte': 'how loud it is, drawn while somebody holds the button and talks; it ends with the card',
 	'lib/private/decode.ts': 'private names decode once, right after the passcode, then stop; none under reduced motion (PrivateLock)'
 };
@@ -612,8 +611,10 @@ const PAGE_ALLOWED: Record<string, string> = {
 	'.md pre { background: var(--surface-page) }': 'a code block in Markdown, a well like code',
 	'.card-settings { background: var(--surface-page) }': "a Stats card's dialog (a new card, all settings), in the top layer over its scrim (CardGrid)",
 	'.sheet:has(.sheet-part, .card.ways) { background: var(--surface-page) }': "a phone's sheet whose questions are cards is their ground, in the top layer over its scrim (SheetPart, WayGroups)",
+	'.sheet-foot { background: var(--surface-page) }': "the button on a long sheet's lower edge stands on the sheet's own ground, so the form going by under it never shows through (SlipForm)",
 	'.private-lock { background-color: var(--surface-page) }': "the passcode's lock screen, the ground over the whole page in the top layer (PrivateLock)",
 	'.focus-screen { background-color: var(--surface-page) }': "the focus timer's full screen, the ground over the whole page under the band (FocusScreen)",
+	'.guide { background-color: var(--surface-page) }': 'a log that leads through itself, the ground over the whole window (Guide)',
 	':root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.done:not(.holder, .dragging, .just-done) > .card:not(.shelf .card), :root:has(.elist > li[data-gliding]) .elist:not(.selecting) > li.skipped:not(.holder, .dragging) > .card:not(.shelf .card) { background: var(--surface-page) }':
 		'finished rows fill only while a row glides, so no row shows through one as it passes or settles (ListRow, EditableList)',
 	'.pv-screen { background: var(--ground-vignette), var(--ground-dots) center top / var(--ground-pitch) var(--ground-pitch), var(--ground-grain) 0 0 / 256px 256px, var(--surface-page) }':

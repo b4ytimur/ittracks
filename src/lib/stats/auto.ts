@@ -1,7 +1,7 @@
 // Cards nobody has to build (A1) and whole boards in one tap (A2).
 // Auto cards come from the type of each field a habit or Task logs; board templates pick
 // the habits and Tasks that fit them from what the account already has.
-import { makeCard, MAX_CARDS, newId, perLogOf, type Board, type CustomMeasure, type StatCard, type StatCardInput } from './model';
+import { fitTitle, makeCard, MAX_CARDS, newId, perLogOf, type Board, type CustomMeasure, type StatCard, type StatCardInput } from './model';
 import { PACKS } from '../packs';
 import { measuresOf } from './catalog-of';
 import { compile, fieldsOf, FormulaError } from './formula';
@@ -414,7 +414,7 @@ export function suggestedCards(P: Prepared): { group: string; habitId: string; c
 	const out: { group: string; habitId: string; cards: StatCard[] }[] = [];
 	for (const h of P.ds.habits.filter((x) => !x.archived)) {
 		const cards = habitCards(P, h).filter((c) => c.look.chart !== 'calendar' || h.direction === 'build');
-		if (cards.length) out.push({ group: h.name, habitId: h.id, cards: cards.map((c) => ({ ...c, title: c.title.includes(h.name) ? c.title : `${h.name}: ${c.title.charAt(0).toLowerCase()}${c.title.slice(1)}` })) });
+		if (cards.length) out.push({ group: h.name, habitId: h.id, cards: cards.map((c) => ({ ...c, title: c.title.includes(h.name) ? c.title : fitTitle(`${h.name}: ${c.title.charAt(0).toLowerCase()}${c.title.slice(1)}`) })) });
 	}
 	return out;
 }

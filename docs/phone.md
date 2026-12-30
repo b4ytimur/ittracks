@@ -16,6 +16,8 @@ Everything that is due, each habit a row: its name, one line (what the day asks 
 
 A tap anywhere else on the row opens its **sheet**: when and where, its streak, the same log as one large button, and every other way to log it (a level, **Add an amount…**, **Focus on this**, **Skip today**). Its last line opens the habit's page. On a past day a habit that counts steps has its number there between **−** and **+**, to [fill in in one go](logging.md#log-a-past-day). A suggestion to raise the targets waits in the sheet too; the row says **Raise?**.
 
+A habit to break has **Resisted** as its button. A tap on its name has the rest: **Log a slip…** (**Log one…** for a limit), **Resisted earlier…** and, once there are any, the day's slips to change or remove, [each in a sheet](logging.md#slips-and-cravings).
+
 What isn't for now is folded into one line each under the list, with its count: **To-dos**, **Breaking and limiting**, **Tracking**, **Prepare for tomorrow**, **Not due today**, **Paused**, **Started later** and **Done**. Press a line to open it; it stays as you leave it. A habit you finish keeps its place for a moment, then goes under **Done**.
 
 - **⋯** opens with the [view's sentence](views-and-edit-mode.md#filters-and-saved-views), with every word a wider screen has: the view, what it shows, how it is arranged, how rows look, the number on a row and where done habits go. Under it are **Another day**, which shows the days block, **[Look ahead](logging.md#look-ahead)**, the days to come, the focus timer, and **Arrange**, which brings the ⠿ grips to put habits in your order.
@@ -29,10 +31,15 @@ What isn't for now is folded into one line each under the list, with its count: 
 
 - A Task done in sets is a card: its name, what it was last time, and a line for each set with its values in boxes and a circle. **The circle logs that set** with what its boxes say, and a tap on it again takes it back. The rest clock starts as on a wider screen.
 - **A tap on a box** opens the Task's sheet at that set, with the numbers large between **−** and **+**. **Done set 2** logs it and goes on to the next one; after the last the sheet closes. The numbers at its top (1 2 3) go to another set, and **+** beside them adds one. A weight changed on one set moves the sets still to do, as [everywhere](logging.md#the-log-screen).
+- **Note**, under those numbers, writes a line about the set. It stands under the set's line in the card, as last time's does until the set is done; a tap on it opens the sheet at that set.
+- **Drop set**, beside it, puts a [drop](logging.md#the-log-screen) on the set: a line of its own under the set's, marked ↓, with its own boxes and circle. **Short pause, then more** and **Remove this drop** are at the end of the sheet.
+- **Warm-up first** and **To failure**, at the end of the sheet, put a [warm-up](logging.md#the-log-screen) before the first set, a line marked W, and mark a set you could do no more of.
+- **Superset with…**, at the end of the sheet, does two Tasks [in turns](logging.md#the-log-screen). They share one card then, and **Done set 1** in one's sheet opens the other's.
 - A step, or a Task with a few fields and no sets, is a row with one circle. It logs what the row says; with nothing to go by yet it reads **Log** and opens the sheet. A group of steps logs each step for itself.
 - What the circles say is what counts: a value that is only suggested is never saved unless its circle is filled.
 - The rest of what a Task offers is at the end of its sheet: **Take back** and **Remove** a set, **Swap for today…**, **How to** and **Open the Task**.
-- The **⋯** beside the title holds the level, **Same as last time**, **Tick all sets**, **Write a note**, **Skip today** and **Change the plan**.
+- The **⋯** beside the title holds **Lead me through it**, the level, **Same as last time**, **Tick all sets**, **Write a note**, **Skip today** and **Change the plan**.
+- **Lead me through it** shows one set at a time over the whole screen, with a rest between them that goes on by itself. It is off until you pick **With Start** or **Right away**: see [One set at a time](logging.md#one-set-at-a-time).
 - **Finish** says how much is done ("Finish with 5 of 13") and turns blue once all of it is.
 
 A habit with one Task and no sets (minutes read, a page) has its fields on the page itself, with **Finish** under them.
@@ -46,7 +53,7 @@ It opens with how the habit goes: its streak and the share of days kept in large
 - **A tap on a line of a part** opens its sheet, with everything that can be changed there. A change saves by itself, with **Undo**; **Done** closes the sheet. A change that would [rewrite past days](habits.md#a-habits-page) waits for **Save** in the sheet. Closed before that, it is kept, and its line says **not saved**.
 - **+ Task** in **What you do** adds one; a tap on a Task sets its targets. With more than one [Variant](habits.md#what-you-do-variants-slots-and-targets) each is a name with its Tasks under it, and its own **⋯** renames, duplicates or removes it.
 - **Add a line** lists what the habit doesn't have yet, each with what it does: a time and place, a reminder, Levels, a treat, another Variant. **On every new habit** is under it.
-- **⋯** holds **Arrange** (the parts and the Tasks get their ⠿), **Rename**, **Pause**, **App icon and quick link**, and what the page offers on a wider screen.
+- **⋯** opens with **Log a slip…** on a habit to break (**Log one…** for a limit). It holds **Arrange** (the parts and the Tasks get their ⠿), **Rename**, **Pause**, **App icon and quick link**, and what the page offers on a wider screen.
 
 ## New habit
 
@@ -146,15 +153,29 @@ They are on **More**, under the pages: one folded line for each group (**Your da
 
 ### Say anything
 
-Off until you give it a key: see [Settings](settings.md#say-anything), and [Privacy](privacy.md#say-anything) for what is sent where. Type in the box, or tap the microphone on your keyboard and talk, then press **Send**, in English or German. The rest of the sheet steps aside while you use it, and what came of each sentence stands under it:
+Off until you give it a key: see [Settings](settings.md#say-anything), and [Privacy](privacy.md#say-anything) for what is sent where. Type in the box, or tap the microphone on your keyboard and talk, then press **Send**, in the language you like. The rest of the sheet steps aside while you use it, and what came of each sentence stands under it:
 
-- **Saved** lists what was stored, with one **Undo** for all of it: logs, sets, skips, slips, notes and to-dos. These are the app's words for what is in your data now, not the assistant's.
-- **A card with an edge** is a change that waits for you: what it was and what it will be, with **No** and a button that makes it. A change to a habit, a holiday, writing over or removing a log you made before, and more than five logs in one go always ask. A change you agreed to has its **Undo** too.
+- **Saved** lists what was stored, with one **Undo** for all of it: logs, sets, skips, slips, notes and to-dos, and one small change to one habit: its name, how often, its goal, or its time or reminder. These are the app's words for what is in your data now, not the assistant's.
+- **A card with an edge** is a change that waits for you: what it was and what it will be, with **No** and a button that makes it. A new habit, any other change to one, a second change in the same sentence, a holiday, writing over or removing a log you made before, and more than five logs in one go always ask. A change you agreed to has its **Undo** too.
 - **An answer** to a question stands under those, in heavier words. The app works out the numbers; the assistant picks which ones to ask for, and can be wrong.
 
-"No, ninety, not eighty" right after a log corrects that log. **Say something else** goes on in the same conversation; it is forgotten 15 minutes after you last used it, or once you close the sheet. A change nobody has answered yet is still there when you open it again. With no connection your words stay in the box to send again, and a sentence that did arrive is never done twice.
+"No, ninety, not eighty" right after a log corrects that log. **Say something else** goes on in the same conversation; it is forgotten 15 minutes after you last used it, or five minutes after you closed the sheet. A change nobody has answered yet is still there when you open it again. With no connection your words stay in the box to send again, and a sentence that did arrive is never done twice.
 
 It can't delete a habit or a Task for good (it offers to archive instead), and doesn't touch keys, your password or backups. It is never told of [private habits](integrations.md#private-habits).
+
+### Hold the + to talk
+
+With [Hold the + to talk](settings.md#say-anything) on, the **+** is a microphone for as long as you hold it, on every page. A tap still opens the sheet.
+
+1. Hold the **+**. It turns into a microphone, dark at first. The first time after you open the app, the phone may ask whether ittracks may use the microphone.
+2. Once it is blue it hears you: talk, in English, German, Turkish or another of about thirty languages. It finds out by itself which one. Your words stand over the bar as they are understood, in grey for as long as they may still change.
+3. Let go, and it is done.
+   - To change the words first, slide your finger up onto them and let go there. You type in them right where they stand, over the keyboard, and nothing is done until you press **Send**. **Cancel** throws them away.
+   - To cancel, slide your finger away to the side before you let go.
+
+What came of it is one line over the bar, with one **Undo** for all of it. Press the line to unfold it: your words, and each thing they did. Where there is something to read or to answer, such as the answer to a question or a change that waits for your Yes, the sheet opens on it instead. "No, ninety, not eighty", said within five minutes, corrects what you said before.
+
+If the phone's own question took your finger off the button, it goes on listening without it: tap the microphone when you're finished, or press **Edit** or **Cancel**. If the connection breaks, or nothing came of your words, they stay where they are with the reason under them, to be changed and sent again. What reads your words runs on the computer ittracks runs on, not on your phone. It starts when you open the app, which takes a few seconds, and rests after three quiet minutes: the first words after that take a moment longer.
 
 ## The title line
 
@@ -164,7 +185,7 @@ It can't delete a habit or a Task for good (it offers to archive instead), and d
 
 ## Sheets
 
-A row of a list, a line of a habit or a setting, a **⋯** and a word of the sentence under the title each open a sheet from the bottom of the screen: the same choices as on a wider screen, each a row a thumb can hit. A tap beside the sheet, its **×** or Esc closes it. While you type, it stands on the keyboard.
+A row of a list, a line of a habit or a setting, a **⋯** and a word of the sentence under the title each open a sheet from the bottom of the screen: the same choices as on a wider screen, each a row a thumb can hit. A tap beside the sheet, its **Close** or Esc closes it. While you type, it stands on the keyboard.
 
 Every sheet is laid out the same way:
 

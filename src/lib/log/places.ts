@@ -1,6 +1,7 @@
 // What is being logged, by where it sits: a place's path and the Task in it. Never by its number
 // in the list, so a swap, a reroll or a part added elsewhere never moves another place's values.
 import { rowText, type Field } from './run';
+import { setsIn } from '../set-kind';
 import { slotOfPath } from '#lib/engine/parts.ts';
 
 export interface At {
@@ -63,10 +64,10 @@ export function besides<E extends Logged>(held: Record<string, E[]>, shown: At[]
  * there sits among its `orphans` until the swap reaches it: the place starts from it, so it is neither hidden nor
  * saved twice (see `besides`). The Slot's targets stay: they name its own Task's fields, so they show only on it.
  */
-export function withWaiting<I extends At & { slotId: string; depth: number; kids: number; saved: Record<string, unknown>[]; previous: Record<string, unknown>[] }>(
+export function withWaiting<I extends At & { slotId: string; depth: number; kids: number; saved: Record<string, unknown>[]; previous: Record<string, unknown>[]; previousIn: string | null }>(
 	items: I[],
 	picks: Record<string, string>,
-	onDevice: (id: string) => { task: I['task']; previous: Record<string, unknown>[] } | undefined,
+	onDevice: (id: string) => Pick<I, 'task' | 'previous' | 'previousIn'> | undefined,
 	orphans: Logged[]
 ): I[] {
 	return items.flatMap((it) => {
@@ -75,7 +76,7 @@ export function withWaiting<I extends At & { slotId: string; depth: number; kids
 		if (!d?.task || pick === items.find((x) => x.slotId === it.slotId && x.depth === 0)?.task?.id) return [it];
 		if (it.depth) return [];
 		const saved = orphans.filter((e) => e.path === it.path && e.taskId === pick && !(e.values._summary === true && Object.keys(e.values).length === 1)).map((e) => e.values);
-		return [{ ...it, kids: 0, task: d.task, previous: d.previous, saved }];
+		return [{ ...it, kids: 0, task: d.task, previous: d.previous, previousIn: d.previousIn, saved }];
 	});
 }
 
@@ -97,9 +98,9 @@ const sitsAt = (e: { path: string | null }, it: { path: string; kids: number }) 
  * places it shows (see `besides`); what sits at no place shown is gone from the habit instead.
  */
 export function doneBefore(extra: Logged[], it: At & { kids: number }): { taskId: string; sets: number }[] {
-	const out = new Map<string, number>();
-	for (const e of extra) if (sitsAt(e, it) && !(e.path === it.path && e.taskId === it.task?.id)) out.set(e.taskId, (out.get(e.taskId) ?? 0) + (isSet(e.values) ? 1 : 0));
-	return [...out].map(([taskId, sets]) => ({ taskId, sets }));
+	const out = new Map<string, Record<string, unknown>[]>();
+	for (const e of extra) if (sitsAt(e, it) && !(e.path === it.path && e.taskId === it.task?.id)) out.set(e.taskId, [...(out.get(e.taskId) ?? []), ...(isSet(e.values) ? [e.values] : [])]);
+	return [...out].map(([taskId, rows]) => ({ taskId, sets: setsIn(rows).length }));
 }
 
 /** What a log holds that sits at no place it shows: gone from the habit (a part removed), not done before a swap. */

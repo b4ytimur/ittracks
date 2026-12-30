@@ -8,20 +8,21 @@
 	import Ask from '#lib/ui/Ask.svelte';
 	import SheetPart from '#lib/ui/SheetPart.svelte';
 	import SheetPick from '#lib/ui/SheetPick.svelte';
-	import HoldTest from '#lib/talk/HoldTest.svelte';
-	import { holdTest } from '#lib/talk/test.svelte.ts';
-	import { readPhone } from '#lib/wide.ts';
+	import type { HearState } from '#lib/talk/hear.ts';
+	import HoldToTalk from './HoldToTalk.svelte';
 
 	let {
 		now,
+		hear,
 		problem = $bindable('')
 	}: {
 		/** The model it asks and the end of its key; null while it is off. */
 		now: { model: ModelId; hint: string } | null;
+		/** Whether this server makes words of speech. */
+		hear: HearState;
 		problem?: string;
 	} = $props();
 	const uid = $props.id();
-	const phone = readPhone();
 
 	const NO_ANSWER = 'Not saved: ittracks can’t be reached. Try again.';
 	const options = Object.entries(MODELS).map(([value, m]) => ({ value: value as ModelId, label: m.name, note: m.note }));
@@ -95,11 +96,11 @@
 <SheetPart name="Which model reads it" wide="group">
 	<SheetPick label="Which model reads it" {options} bind:value={() => now?.model ?? first, () => {}} onpick={pick} />
 </SheetPart>
-<!-- Without a key too while it is on, so it can be turned off. -->
-{#if phone.current && (now || holdTest.on)}<HoldTest />{/if}
+<!-- Without a key too while its files are here, so they can be deleted. -->
+{#if hear.state !== 'none' && (now || hear.state !== 'off')}<HoldToTalk now={hear} />{/if}
 {#if now}
-	<SheetPart name="Turn it off" named={false} blocks>
-		<div><Ask label="Turn it off" text="Turn it off? Its key is deleted here. To turn it on again you need a key again." act="Delete the key" onact={off} /></div>
+	<SheetPart name="Turn off Say anything" named={false} blocks>
+		<div><Ask label="Turn off Say anything" text="Turn it off? Its key is deleted here. To turn it on again you need a key again." act="Delete the key" onact={off} /></div>
 	</SheetPart>
 {/if}
 

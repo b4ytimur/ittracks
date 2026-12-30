@@ -2,10 +2,11 @@
 
 ## Notes
 
-Habits, Tasks, logs and slips can each have notes. Every note is plain Markdown, written in a box with **Write** and **Preview** tabs and buttons for bold, lists and links.
+Habits, Tasks, logs, the sets in a log and slips can each have notes. All but a set's are plain Markdown, written in a box with **Write** and **Preview** tabs and buttons for bold, lists and links.
 
 - A habit's **Notes**: why it matters, the plan, links.
 - A Task's notes show as **How to** on its log screen.
+- A set's note is a line about that one set, written with **Note** [under its numbers](logging.md#the-log-screen).
 - A log's note sits at the bottom of the log screen. For a habit with nothing to fill in, **⋯ → Add a note…** on Today opens it, while it is due and once it is done.
 - A routine's own note, for the day as a whole, sits at the end of its log; each habit inside keeps its own.
 - A slip's note: **Add a note** in the slip form on Today. **Change**, in the day's list of slips (in the break habit's **⋯**), edits it later.
@@ -31,7 +32,7 @@ A journal is a normal habit with a writing field. Set one up from **Habits → N
 - **Add a Journal habit**: a few lines each evening with a daily prompt, and a mood you can chart in Stats. It is ticked unless you have a journal already: a writing field with daily prompts. A writing field without prompts, such as a drawing's "What I learned", is that habit's notes, not a journal.
 - **Add a day note to Today**: one free note per day, no streak.
 
-The journal is **History** with **Notes only** on (on a phone, in History's **⋯**): everything you wrote, by day, newest first: the day's own note, then each habit with its note under it. **Search** for words in any entry, filter by **Mood**, and see **On this day**: what you wrote a week, a month and a year ago. Tap an entry to open its log.
+The journal is **History** with **Notes only** on (on a phone, in History's **⋯**): everything you wrote, by day, newest first: the day's own note, then each habit with its note and those on its sets under it. **Search** for words in any entry, filter by **Mood**, and see **On this day**: what you wrote a week, a month and a year ago. Tap an entry to open its log.
 
 ## The day note
 

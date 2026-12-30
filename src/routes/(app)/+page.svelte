@@ -40,9 +40,10 @@
 	import { aheadHref } from '#lib/ahead/ahead.ts';
 	import { answerRaise, type RaiseAnswer } from '#lib/log/raise.ts';
 	import RaiseAsk from '#lib/log/RaiseAsk.svelte';
-	import NoteBox from '#lib/NoteBox.svelte';
 	import EarlyAsk from '#lib/log/EarlyAsk.svelte';
 	import SavedNote from '#lib/log/SavedNote.svelte';
+	import SlipForm from '#lib/slip/SlipForm.svelte';
+	import { slipCounts, slipTitle, slipWay, type DaySlip, type SlipHabit } from '#lib/slip/slip.ts';
 	import Box from '#lib/say/Box.svelte';
 	import Start from '#lib/say/Start.svelte';
 	import { NO_ANSWER, saveSetting } from '#lib/settings/save.ts';
@@ -97,13 +98,9 @@
 
 	let { data, form } = $props();
 	// ----- A break habit's ⋯: a slip, a craving resisted earlier, and the day's slips and cravings to change or remove -----
-	type DaySlip = NonNullable<typeof data.breakDays>[string]['slips'][number];
 	/** The break habit whose slip form is open, and the slip it changes (none: a new one). */
 	let slipOpen = $state<string | null>(null);
 	let slipEdit = $state<DaySlip | null>(null);
-	/** The slip form's date, and whether its note is open. */
-	let slipDate = $state('');
-	let slipNote = $state(false);
 	/** Resisted earlier…: the break habit whose form is open. */
 	let earlierOpen = $state<string | null>(null);
 	/** The break habit whose day of slips and cravings is listed. */
@@ -179,7 +176,6 @@
 			history.replaceState(history.state, '', data.past ? `/?day=${data.today}` : '/');
 		}
 	});
-	let feeling = $state('');
 
 	/** Actions taken offline, shown as done until they sync. */
 	let pending = $state<Record<string, 'done' | 'skipped'>>({});
@@ -491,20 +487,19 @@
 			})(input);
 		};
 	/** The day's slips and cravings of a break habit (none when the data has none). */
-	const breakDay = (id: string) => data.breakDays?.[id] ?? { slips: [] as DaySlip[], cravings: [] as { id: string; time: string | null }[], with: [] as string[] };
+	const breakDay = (id: string) => data.breakDays?.[id] ?? { slips: [] as DaySlip[], cravings: [] as { id: string; time: string | null }[] };
 	/** One slip in words: "14:20 · ×2 · At work · Stressed · with friends". */
 	const slipText = (sl: DaySlip) =>
 		[sl.time, sl.count > 1 ? `×${sl.count}` : '', sl.place, sl.feelingName, sl.withWhom ? (/^alone$/i.test(sl.withWhom) ? 'alone' : `with ${sl.withWhom}`) : '', plainText(sl.notes?.trim().split('\n')[0])].filter(Boolean).join(' · ') || 'No details';
+	/** A Breaking row, as its slip form sees it. */
+	const slipHabit = (b: Breaking): SlipHabit => ({ ...b, limited: !!b.limit });
 	/** Open the slip form, new or to change one slip; one form open at a time. */
-	function openSlip(b: { habitId: string; triggers: { id: string }[] }, sl: DaySlip | null = null) {
+	function openSlip(b: { habitId: string }, sl: DaySlip | null = null) {
 		slipOpen = b.habitId;
 		slipEdit = sl;
 		earlierOpen = null;
-		slipDate = data.today;
-		slipNote = !!sl?.notes;
-		feeling = sl?.feeling && b.triggers.some((t) => t.id === sl.feeling) ? sl.feeling : '';
-		// Into view, and read by its name: the form is under the row, on a phone often behind the tab bar.
-		void focusOn('form.slip').then(() => document.querySelector('form.slip')?.scrollIntoView({ block: 'nearest' }));
+		// Into view, and read by its name: the form is under the row. On a phone it is in a sheet, which does both.
+		if (!phone.current) void focusOn('form.slip').then(() => document.querySelector('form.slip')?.scrollIntoView({ block: 'nearest' }));
 	}
 	/** Open the slip form of a habit that was hidden until just now: its row holds its feelings only now. */
 	function openSlipOf(habitId: string) {
@@ -540,13 +535,13 @@
 		void keepFocus(nameOf(b.habitId));
 	}
 	/** A break habit's ⋯: log a slip, a craving resisted earlier, and the day's slips and cravings to change or remove. */
-	function breakWays(b: { habitId: string; name: string; limit: unknown; triggers: { id: string }[] }): (Way | '-')[] {
+	function breakWays(b: { habitId: string; name: string; limit: unknown }): (Way | '-')[] {
 		const d = breakDay(b.habitId);
 		const when = data.past ? 'that day' : 'today';
 		// "Slips today…", "Slips and resisted cravings today…"; a limit's are all "Logged today…".
 		const what = !d.slips.length && !d.cravings.length ? '' : b.limit ? 'Logged' : [d.slips.length ? 'Slips' : '', d.cravings.length ? (d.slips.length ? 'resisted cravings' : 'Resisted cravings') : ''].filter(Boolean).join(' and ');
 		return [
-			{ label: b.limit ? 'Log one…' : 'Log a slip…', onselect: () => (slipOpen === b.habitId && !slipEdit ? closeSlip() : openSlip(b)) },
+			{ label: slipWay(!!b.limit), onselect: () => (slipOpen === b.habitId && !slipEdit ? closeSlip() : openSlip(b)) },
 			{ label: 'Resisted earlier…', onselect: () => ((earlierOpen = earlierOpen === b.habitId ? null : b.habitId), closeSlip()) },
 			...(what ? ['-' as const, { label: `${what} ${when}…`, onselect: () => (listOpen = listOpen === b.habitId ? null : b.habitId) }] : [])
 		];
@@ -1003,7 +998,7 @@
 	/** What a control or a screen reader calls a row: a hidden private habit is "Private habit", never its scramble. */
 	const calledAs = (item: { name: string }) => (isLocked(item) ? LOCKED_NAME : item.name);
 	/** A hidden habit to break: whether it keeps a limit, so its ⋯ says Log one… (lockedBreakRow keeps only that). */
-	const limitedOf = (b: Breaking) => ('limited' in b ? b.limited : !!b.limit);
+	const limitedOf = (b: Breaking) => !!('limited' in b ? b.limited : b.limit);
 	/** The focus timer on this log (#lib/focus): what its clock is doing, while a session is under way on it. */
 	const timerOn = (occurrence: string) => {
 		const c = timer.clock;
@@ -1429,6 +1424,27 @@
 	});
 	/** Rows of its sheet that belong together: a card of them, named where it holds more than one. */
 	const together = (name: string, rows: (Way | '-')[]): (Way | '-')[] => (rows.length > 1 ? [{ label: name, heading: true }, ...rows] : rows.length ? ['-', ...rows] : []);
+	/**
+	 * What was asked for from a Breaking row's sheet, in a sheet of its own on a phone: the slip form, else Resisted
+	 * earlier's, else the day's slips and cravings, which are there again once one of them was changed.
+	 */
+	const breakNow = $derived.by(() => {
+		const id = phone.current ? (slipOpen ?? earlierOpen ?? listOpen) : null;
+		const b = id ? data.breaking.find((x) => x.habitId === id && !isLocked(x)) : undefined;
+		if (!b) return null;
+		if (slipOpen) return { b, part: 'slip' as const, title: slipTitle(!!b.limit, !!slipEdit), note: slipCounts(slipHabit(b)) };
+		if (earlierOpen) return { b, part: 'earlier' as const, title: 'Resisted earlier', note: '' };
+		return { b, part: 'day' as const, title: data.past ? 'Logged that day' : 'Logged today', note: '' };
+	});
+	let breakSheet = $state<Sheet>();
+	$effect(() => {
+		if (breakNow) breakSheet?.show();
+		else breakSheet?.close();
+	});
+	/** Its Close, Esc or a tap beside it puts all of them away. */
+	const breakPut = (open: boolean) => {
+		if (!open) slipOpen = slipEdit = earlierOpen = listOpen = null;
+	};
 	/** What the open sheet says and offers, as the row stands now. */
 	const aboutNow = $derived.by((): About | null => {
 		if (!about) return null;
@@ -1582,6 +1598,14 @@
 			{#if a.says.length}<SheetPart name="What {a.title} says" named={false}><div class="sheet-says">{#each a.says as line, i (i)}<p class="meta">{line}</p>{/each}</div></SheetPart>{/if}
 		</LogSheet>
 	{/if}
+	<Sheet title={breakNow?.title ?? ''} line={breakNow?.b.name} note={breakNow?.note} bind:this={breakSheet} bind:open={() => !!breakNow, breakPut}>
+		{#if breakNow}
+			{@const b = breakNow.b}
+			{#if breakNow.part === 'slip'}{@render slipForm(b)}
+			{:else if breakNow.part === 'earlier'}{@render earlierForm(b)}
+			{:else}<SheetPart name="Logged" named={false}>{@render dayOfBreak(b)}</SheetPart>{/if}
+		{/if}
+	</Sheet>
 	{#if rowSays}
 		{@const s = rowSays}
 		<Sheet title="What {s.item.name} says" bind:this={saysSheet}>
@@ -2063,121 +2087,11 @@
 					{#if b.top.length && rankOf(b.habitId) >= 3}<p class="row-line meta">Most slips: {b.top.slice(0, 2).map(triggerLine).join(' · ')}</p>{/if}
 					{#if !open && b.identities.length && shows(b.habitId, 'identities')}<p class="row-line meta">{b.identities.join(' · ')}</p>{/if}
 				{/if}
-				{#if listOpen === b.habitId}
-					{@const day = breakDay(b.habitId)}
-					<!-- The day's slips and resisted cravings, from ⋯: each changed or removed where it stands, with Undo. -->
-					<div class="row-line open-lines" role="group" aria-label="{b.name}, {data.past ? 'that day' : 'today'}">
-						{#each day.slips as sl (sl.id)}
-							<p class="meta">
-								<span>{b.limit ? 'Logged' : 'Slip'}: {slipText(sl)}</span>
-								<span class="l-cluster"
-									><button type="button" class="quiet" aria-label="Change the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => openSlip(b, sl)}>Change</button
-									><button type="button" class="quiet" aria-label="Remove the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => dropSlip(b, sl)}>Remove</button></span
-								>
-							</p>
-						{/each}
-						{#each day.cravings as c (c.id)}
-							<p class="meta">
-								<span>Resisted{c.time ? ` at ${c.time}` : ''}</span>
-								<button type="button" class="quiet" aria-label="Remove the craving resisted{c.time ? ` at ${c.time}` : ''} for {b.name}" onclick={() => dropCraving(b, c)}>Remove</button>
-							</p>
-						{/each}
-						{#if !day.slips.length && !day.cravings.length}<p class="meta"><span>Nothing logged {data.past ? 'that day' : 'today'} any more.</span></p>{/if}
-					</div>
-				{/if}
-				{#if earlierOpen === b.habitId}
-					<!-- An urge let pass a while ago: when it was, on the day shown or another. -->
-					<div class="row-line">
-						<form method="POST" action="?/craving" class="stack slip" use:enhance={resisted(b.name, b.habitId)}>
-							<input type="hidden" name="habit" value={b.habitId} />
-							<div class="row">
-								<label class="grow">Date <input name="date" type="date" value={data.today} min={b.startDate} max={data.now} required /></label>
-								<label>Time <input class="w-time" name="time" type="time" /></label>
-							</div>
-							<div class="l-cluster">
-								<button>Count it as resisted</button>
-								<button type="button" class="quiet" onclick={() => closeEarlier(b.habitId)}>Close</button>
-							</div>
-						</form>
-					</div>
-				{/if}
-				{#if slipOpen === b.habitId}
-					{@const day = breakDay(b.habitId)}
-					<div class="row-line">
-						{#key slipEdit?.id}
-							<form
-								method="POST"
-								action="?/slip"
-								class="stack slip"
-								tabindex="-1"
-								aria-label="{slipEdit ? 'Change' : 'Log'} {b.limit ? 'one' : 'a slip'}: {b.name}"
-								use:enhance={({ formData }) => {
-									// Something past Count, Date and Time filled in: the hint about them has done its work.
-									const told = ['place', 'withWhom', 'feeling', 'notes'].some((k) => String(formData.get(k) ?? '').trim());
-									return async ({ result, update }) => {
-										if (result.type === 'success') closeSlip();
-										await update({ reset: false });
-										// After the update, which puts focus on the page: it waits on the row's name.
-										if (result.type === 'success') await keepFocus(nameOf(b.habitId));
-										if (result.type !== 'success' || !result.data?.slipped) return;
-										retireHint('log-resisted');
-										if (told) retireHint('log-slip-details');
-										const sl = result.data.slipped as { id: string; habit: string };
-										const was = result.data.replaced as Record<string, unknown> | undefined;
-										if (was) showToast(`Changed a ${b.limit ? 'log' : 'slip'} of ${sl.habit}.`, undoWith('/?/reslip', { slip: JSON.stringify(was), drop: sl.id }));
-										else showToast(b.limit ? `Logged one for ${sl.habit}.` : `Slip logged for ${sl.habit}.`, undoWith('/?/unslip', { id: sl.id }));
-									};
-								}}
-							>
-								<Hint id="log-slip-details" when={sideHint === 'log-slip-details'} />
-								{#if b.slipMeans}<p class="meta muted">Counts as {b.limit ? 'one' : 'a slip'}: {b.slipMeans}</p>{/if}
-								<input type="hidden" name="habit" value={b.habitId} />
-								{#if slipEdit}<input type="hidden" name="replaces" value={slipEdit.id} />{/if}
-								<div class="row">
-									<label>Count <input class="w-num" name="count" type="number" min="1" max="1000" step="1" value={slipEdit?.count ?? 1} required /></label>
-									<label class="grow">Date <input name="date" type="date" bind:value={slipDate} min={b.startDate} max={data.now} required /></label>
-									<label>Time <input class="w-time" name="time" type="time" value={slipEdit ? (slipEdit.time ?? '') : data.past ? '' : nowTime()} /></label>
-								</div>
-								<!-- The two days a slip is most often logged for, one press each. -->
-								<div class="chips" role="group" aria-label="Date of the {b.limit ? 'log' : 'slip'}">
-									{#each [[data.now, 'Today'], [addDays(data.now, -1), 'Yesterday']] as [d, word] (d)}
-										{#if d >= b.startDate}<button type="button" class="toggle" aria-pressed={slipDate === d} onclick={() => (slipDate = d)}>{word}</button>{/if}
-									{/each}
-								</div>
-								<div>
-									<input type="hidden" name="feeling" value={feeling} />
-									{#if b.triggers.length}
-										<span class="muted meta">How were you feeling? (optional)</span>
-										<div class="chips">
-											{#each b.triggers as t (t.id)}
-												<button type="button" class="toggle" aria-pressed={feeling === t.id} onclick={() => (feeling = feeling === t.id ? '' : t.id)}>{t.name}</button>
-											{/each}
-										</div>
-									{:else}
-										<p class="muted meta">No feelings to pick yet. <a href="/habits/{b.habitId}#line-feelings">Add feelings to {b.name}</a> to see which ones come up most.</p>
-									{/if}
-								</div>
-								<div class="row">
-									<label class="grow">Where <input name="place" list="places-{b.habitId}" value={slipEdit?.place ?? ''} placeholder="Such as {ex('slipPlace', b.habitId).toLowerCase()}" /></label>
-									<label class="grow">With <input name="withWhom" list="with-{b.habitId}" value={slipEdit?.withWhom ?? ''} placeholder="Such as {ex('slipWith', b.habitId)}" /></label>
-								</div>
-								<datalist id="places-{b.habitId}">
-									{#each b.places as p (p)}<option value={p}></option>{/each}
-								</datalist>
-								<datalist id="with-{b.habitId}">
-									{#each day.with as w (w)}<option value={w}></option>{/each}
-								</datalist>
-								{#if slipNote}
-									<NoteBox name="notes" label="Note" rows={2} value={slipEdit?.notes ?? ''} placeholder="{ex('slipNote', b.habitId)} Markdown works." />
-								{/if}
-								<div class="l-cluster">
-									<button>{slipEdit ? 'Save the change' : b.limit ? 'Log' : 'Log slip'}</button>
-									{#if !slipNote}<button type="button" class="quiet" onclick={() => (slipNote = true)}>Add a note</button>{/if}
-									<button type="button" class="quiet" onclick={() => closeSlip(b.habitId)}>Close</button>
-								</div>
-							</form>
-						{/key}
-					</div>
+				<!-- On a phone these stand in a sheet (breakNow). -->
+				{#if !phone.current}
+					{#if listOpen === b.habitId}{@render dayOfBreak(b)}{/if}
+					{#if earlierOpen === b.habitId}<div class="row-line">{@render earlierForm(b)}</div>{/if}
+					{#if slipOpen === b.habitId}<div class="row-line">{@render slipForm(b)}</div>{/if}
 				{/if}
 			{/if}
 		{/snippet}
@@ -2187,10 +2101,59 @@
 			<LogControl
 				name={calledAs(b)}
 				act={resistedWay(b)}
-				ways={isLocked(b) ? [{ label: limitedOf(b) ? 'Log one…' : 'Log a slip…', onselect: () => askPasscodeFor(() => openSlipOf(b.habitId)) }] : breakWays(b)}
+				ways={isLocked(b) ? [{ label: slipWay(limitedOf(b)), onselect: () => askPasscodeFor(() => openSlipOf(b.habitId)) }] : breakWays(b)}
 			/>{/if}
 		{/snippet}
 	</EditableList>
+{/snippet}
+
+<!-- The day's slips and resisted cravings, from ⋯: each changed or removed where it stands, with Undo. -->
+{#snippet dayOfBreak(b: Breaking)}
+	{@const day = breakDay(b.habitId)}
+	<div class="open-lines" class:row-line={!phone.current} role="group" aria-label="{b.name}, {data.past ? 'that day' : 'today'}">
+		{#each day.slips as sl (sl.id)}
+			<p class="meta">
+				<span>{b.limit ? 'Logged' : 'Slip'}: {slipText(sl)}</span>
+				<span class="l-cluster"
+					><button type="button" class="quiet" aria-label="Change the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => openSlip(b, sl)}>Change</button
+					><button type="button" class="quiet" aria-label="Remove the {b.limit ? 'log' : 'slip'}{sl.time ? ` at ${sl.time}` : ''} of {b.name}" onclick={() => dropSlip(b, sl)}>Remove</button></span
+				>
+			</p>
+		{/each}
+		{#each day.cravings as c (c.id)}
+			<p class="meta">
+				<span>Resisted{c.time ? ` at ${c.time}` : ''}</span>
+				<button type="button" class="quiet" aria-label="Remove the craving resisted{c.time ? ` at ${c.time}` : ''} for {b.name}" onclick={() => dropCraving(b, c)}>Remove</button>
+			</p>
+		{/each}
+		{#if !day.slips.length && !day.cravings.length}<p class="meta"><span>Nothing logged {data.past ? 'that day' : 'today'} any more.</span></p>{/if}
+	</div>
+{/snippet}
+
+<!-- An urge let pass a while ago: when it was, on the day shown or another. -->
+{#snippet earlierForm(b: Breaking)}
+	<form id="earlier-{b.habitId}" method="POST" action="?/craving" class="earlier {phone.current ? 'su-body' : 'stack'}" use:enhance={resisted(b.name, b.habitId)}>
+		<input type="hidden" name="habit" value={b.habitId} />
+		<SheetPart name="When it was">
+			<div class="row">
+				<label class="grow">Date <input name="date" type="date" value={data.today} min={b.startDate} max={data.now} required /></label>
+				<label>Time <input class="w-time" name="time" type="time" /></label>
+			</div>
+		</SheetPart>
+		{#if !phone.current}
+			<div class="l-cluster">
+				<button>Count it as resisted</button>
+				<button type="button" class="quiet" onclick={() => closeEarlier(b.habitId)}>Close</button>
+			</div>
+		{/if}
+	</form>
+	{#if phone.current}<button form="earlier-{b.habitId}" class="sheet-act primary">Count it as resisted</button>{/if}
+{/snippet}
+
+{#snippet slipForm(b: Breaking)}
+	{#key slipEdit?.id}
+		<SlipForm habit={slipHabit(b)} slip={slipEdit} day={data.today} now={data.now} hint={sideHint === 'log-slip-details'} ondone={() => closeSlip(b.habitId)} onclose={() => closeSlip(b.habitId)} />
+	{/key}
 {/snippet}
 
 {#snippet prepSection()}
@@ -2366,11 +2329,11 @@
 	:global(.elist > li.stacked) {
 		margin-inline-start: var(--space-indent);
 	}
-	.slip {
+	.earlier.stack {
 		margin-top: var(--space-group);
 	}
-	/* A whole date shows, its year too: on a phone the time goes to the next line rather than cut it. */
-	.slip .grow {
+	/* A whole date shows, its year too: the time goes to the next line rather than cut it. */
+	.earlier.stack .grow {
 		min-width: 9.5rem;
 	}
 	/* A slip's Change and Remove stay together at the line's end, as one verb does. */

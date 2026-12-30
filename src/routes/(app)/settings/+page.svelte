@@ -571,7 +571,7 @@
 	{:else if id === 'links'}
 		<QuickLinks habits={data.habits} fields={data.habitFields} origin={data.origin} {keyText} bind:secret={pasted} made={!!made} />
 	{:else if id === 'tell'}
-		<SayAnything now={data.tell} bind:problem={() => problem.tell ?? '', (v) => (problem.tell = v)} />
+		<SayAnything now={data.tell} hear={data.hear} bind:problem={() => problem.tell ?? '', (v) => (problem.tell = v)} />
 	{:else if id === 'assistants'}
 		<Assistants origin={data.origin} discovery={data.client.mcpDiscovery} script={data.mcpScript} scopes={data.scopes} {keyText} keys={data.keys} />
 	{:else if id === 'scripts'}

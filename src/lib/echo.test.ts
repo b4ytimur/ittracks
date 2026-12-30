@@ -81,6 +81,14 @@ describe('the band across a reload', () => {
 	});
 });
 
+it('keeps each thing one sentence did, but not the words that were said', () => {
+	const whole = { said: 'Two glasses and my vitamins', parts: ['Water: 2 of 8', 'Vitamins: Done'] };
+	const kept = keepable([{ id: 1, text: 'Saved.', at: 5, undo: () => {}, replay: [{ api: '/api/tell', body: {} }], whole }]);
+	expect(kept[0].whole).toEqual({ parts: whole.parts });
+	expect(readKept(JSON.parse(JSON.stringify(kept)), 6)[0].whole).toEqual({ parts: whole.parts });
+	expect(readKept([{ ...kept[0], whole: { parts: 'x' } }], 6)[0].whole).toBeUndefined();
+});
+
 describe("the band's face, which the server draws before the page has read its band", () => {
 	const step = { action: '/habits?/rename' as const, fields: { id: 'h1', name: 'Walk' } };
 	const now = 1_000_000_000;

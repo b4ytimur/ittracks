@@ -170,6 +170,11 @@ describe('TitleLine on a phone', () => {
 		expect([...b.matchAll(/<span class="menu-label">([^<]*)/g)].map((m) => m[1])).toEqual(['Select', 'Gallery']);
 		expect(b).not.toContain('hint-line');
 	});
+	it('what is done with the thing itself opens the ⋯, in a frame of its own', () => {
+		const b = html({ first: [{ label: 'Log a slip…', onselect: () => {} }], state: select(false) });
+		expect([...b.matchAll(/<span class="menu-label">([^<]*)/g)].map((m) => m[1])).toEqual(['Log a slip…', 'Select', 'Gallery']);
+		expect(b.match(/class="card ways/g)).toHaveLength(2);
+	});
 	it('several states stand in the ⋯ each by its name; the one that is on has the line', () => {
 		const arrange = (pressed: boolean) => ({ label: 'Arrange', pressed, onchange: () => {}, hint: 'Drag to move a habit.' });
 		const b = html({ state: [select(false), arrange(false)] });

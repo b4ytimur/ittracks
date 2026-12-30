@@ -35,13 +35,19 @@ const and = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1
 /** A chart's name on the Task's own page, where the Task's name goes without saying: "Estimated 1RM". */
 export const chartName = (title: string, task: string) => upper(title.startsWith(`${task}: `) ? title.slice(task.length + 2) : title);
 
-/** The last time as a figure and the rest of it: "70 kg × 8, 8, 8" is 70 kg, "last time, 8, 8 and 8". */
+/**
+ * The last time as a figure and the rest of it: "70 kg × 8, 8, 8" is 70 kg, "last time, 8, 8 and 8". A first set too long
+ * for a figure gives its weight: "62.5 kg × 8, 60 kg × 6" is 62.5 kg, "last time, 8, then 60 kg × 6".
+ */
 export function lastFigure(text: string): Figure | null {
 	const [first = '', ...rest] = text.split(', ');
+	const fits = (s: string) => !!s && s.length <= LONGEST;
 	const at = first.indexOf(' × ');
-	const sameWeight = at > 0 && !rest.some((x) => x.includes(' × '));
-	const f = sameWeight ? { value: first.slice(0, at), name: `last time, ${and([first.slice(at + 3), ...rest])}` } : { value: first, name: rest.length ? `last time, then ${and(rest)}` : 'last time' };
-	return f.value && f.value.length <= LONGEST ? f : null;
+	const [weight, count] = at > 0 ? [first.slice(0, at), first.slice(at + 3)] : ['', ''];
+	const then = rest.length ? `, then ${and(rest)}` : '';
+	if (fits(weight) && !rest.some((x) => x.includes(' × '))) return { value: weight, name: `last time, ${and([count, ...rest])}` };
+	if (fits(first)) return { value: first, name: `last time${then}` };
+	return fits(weight) ? { value: weight, name: `last time, ${count}${then}` } : null;
 }
 
 export function taskGoes(items: Item[], task: string): TaskGoes | null {
@@ -64,7 +70,8 @@ export function taskGoes(items: Item[], task: string): TaskGoes | null {
 	const figures: Figure[] = [];
 	const session = of('sessions')[0]?.r.sessions?.[0];
 	const level = top && points.at(-1);
-	const lastTime = session && (lastFigure(session.text) ?? (level && { value: value(level.value, top.r.unit, top.r.kind), name: 'last time' }));
+	// What a figure can't hold says what its chart does, by the chart's name: an estimate is not what was done.
+	const lastTime = session && (lastFigure(session.counted ?? session.text) ?? (level && { value: value(level.value, top.r.unit, top.r.kind), name: `latest ${top.name}` }));
 	if (lastTime) figures.push(lastTime);
 	if (top) {
 		const best = of('records')[0]?.r.records?.find((r) => r.label.toLowerCase() === `best ${top.name}`.toLowerCase());

@@ -192,8 +192,10 @@ function variantOf(habitId: string, ref: string): string {
  * met, a rotation moved on) and which earlier days count as missed, so both are worked out
  * again afterwards, as the Day page does. A routine's Done, Skip and Undo change the days of the
  * habits inside it, so the same goes for each of those whose days depend on what was done.
+ * All of it or nothing: a change that is refused halfway leaves the days as they were.
  */
-export function change<T>(actor: Actor, day: Day, run: () => T): T {
+export const change = <T>(actor: Actor, day: Day, run: () => T): T => db.transaction(() => changed(actor, day, run));
+function changed<T>(actor: Actor, day: Day, run: () => T): T {
 	const { habit: h, schedule, date, today } = day;
 	const inside = day.past ? insideRoutine(h.id, date) : [];
 	const depends = !inside.length ? [] : db.select({ id: habit.id, schedule: habit.schedule }).from(habit).where(inArray(habit.id, inside)).all().filter((k) => k.schedule && dependsOnHistory(k.schedule as Schedule, date));

@@ -10,7 +10,8 @@
 		onopen,
 		onadd
 	}: {
-		rows: { done: boolean }[];
+		/** `mark`: what stands over the bar in place of its number, for one that is no set of its own (a drop, a warm-up); `name` says it. */
+		rows: { done: boolean; mark?: string; name?: string }[];
 		/** The row that is open. */
 		open: number | null;
 		words?: { one: string; many: string };
@@ -18,11 +19,13 @@
 		/** Adds a row at the end; none where the rows are the plan's. */
 		onadd?: () => void;
 	} = $props();
+	/** The numbers of those that have one. */
+	const numbers = $derived(rows.map((_, k) => rows.slice(0, k + 1).filter((r) => !r.mark).length));
 </script>
 
 <div class="lg-marks" role="group" aria-label={cap(words.many)}>
 	{#each rows as r, k (k)}
-		<button type="button" class="lg-mark num" class:done={r.done} aria-current={k === open ? 'step' : undefined} aria-label="{cap(words.one)} {k + 1}{r.done ? ', done' : ''}" onclick={() => onopen(k)}>{k + 1}</button>
+		<button type="button" class="lg-mark num" class:done={r.done} aria-current={k === open ? 'step' : undefined} aria-label="{r.name ?? `${cap(words.one)} ${numbers[k]}`}{r.done ? ', done' : ''}" onclick={() => onopen(k)}>{r.mark ?? numbers[k]}</button>
 	{/each}
 	{#if onadd}<button type="button" class="lg-mark lg-mark-add" aria-label="Add a {words.one}" onclick={onadd}>+</button>{/if}
 </div>

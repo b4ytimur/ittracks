@@ -25,13 +25,17 @@ import { momentNow, momentWord } from '#lib/engine/moments.ts';
 import type { LeftOpen } from '#lib/engine/rollup.ts';
 import { NOTE_MAX, type ScheduleForm } from '#lib/forms.ts';
 import { activeOptions, findOption, optionName } from '#lib/options.ts';
+import { noteOf, withNote } from '#lib/row-note.ts';
+import { KIND, kindNamed, kindOf, partners, seatsOf, SET_KINDS, setsIn } from '#lib/set-kind.ts';
+import { failedOf, withFailure } from '#lib/to-failure.ts';
+import { turnIn } from '#lib/set-turn.ts';
 import type { Level } from '#lib/engine/streak.ts';
 import { ActionError, canSeeHabit, requireScope, timeOf, type Actor } from './actor';
 import { emit, lastEventOn } from './events';
 import { changedSince, overtaken } from './waited';
 import { buildDay, change, dayOf, findHabit, occurrenceFor, type Day, type HabitRow, type OccRow } from './day';
 import { isRoutine, kidsOn, markedBy } from '../rollup';
-import { syncTree } from '../today';
+import { settleAll, syncTree } from '../today';
 
 export type DoneHow = 'auto' | 'targets' | 'same' | 'mark';
 type Values = Record<string, unknown>;
@@ -41,7 +45,8 @@ export interface LogResult {
 	habit: string;
 	date: string;
 	occurrenceId: string;
-	status: 'due' | 'done' | 'skipped' | 'missed';
+	/** 'none': not enough was done on a routine's past day, and that is no miss, so it has no such day (any more). */
+	status: 'due' | 'done' | 'skipped' | 'missed' | 'none';
 	level: Level | null;
 	/** "3 of 6 glasses", "2 of 4 steps", or null. */
 	progress: string | null;
@@ -59,6 +64,7 @@ export interface LogResult {
 	note?: string;
 }
 
+export const GONE = 'That log is gone.';
 /** Where an Occurrence stands now, as actions report it. */
 export function resultOf(occurrenceId: string, extra: Partial<LogResult> = {}): LogResult {
 	const o = db
@@ -67,7 +73,7 @@ export function resultOf(occurrenceId: string, extra: Partial<LogResult> = {}): 
 		.innerJoin(habit, eq(occurrence.habitId, habit.id))
 		.where(eq(occurrence.id, occurrenceId))
 		.get();
-	if (!o) throw new ActionError('not_found', 'That log is gone.');
+	if (!o) throw new ActionError('not_found', GONE);
 	const p = o.occ.status === 'skipped' ? undefined : progressForIds([o.occ.id]).get(o.occ.id);
 	const s = getSettings(o.habit.accountId);
 	const moments = o.occ.status === 'skipped' ? [] : momentsOn(o.habit.accountId, o.occ);
@@ -84,6 +90,13 @@ export function resultOf(occurrenceId: string, extra: Partial<LogResult> = {}): 
 		...(moments.length ? { times: timesIn(moments) } : {}),
 		...extra
 	};
+}
+
+/** The same after a Done or Skip, which can leave a routine without the day it was pressed on. */
+function standing(occ: OccRow, extra: Partial<LogResult> = {}): LogResult {
+	if (db.select({ id: occurrence.id }).from(occurrence).where(eq(occurrence.id, occ.id)).get()) return resultOf(occ.id, extra);
+	const { name } = db.select({ name: habit.name }).from(habit).where(eq(habit.id, occ.habitId)).get()!;
+	return { habitId: occ.habitId, habit: name, date: occ.date, occurrenceId: occ.id, status: 'none', level: null, progress: null, time: null, ...extra };
 }
 
 const hasSlots = (occ: Pick<OccRow, 'variantId'>) =>
@@ -343,10 +356,12 @@ function countAnew(routines: string[], date: string) {
 	db.update(occurrence).set({ rollup: { done: 0, total: 0 }, goals: sql`coalesce(${occurrence.goals}, '{}')` }).where(and(inArray(occurrence.habitId, routines), eq(occurrence.date, date), onlyNoted)).run();
 }
 
-/** The routine's day counted again from the habits inside it. */
+/** The routine's day counted again from the habits inside it. One still open on a day that is over is judged first: until then it wouldn't count at all. */
 function recountRoutine(actor: Actor, occ: OccRow) {
+	const today = userToday(actor.accountId, actor.tz);
 	countAnew([occ.habitId], occ.date);
-	syncTree(actor.accountId, userToday(actor.accountId, actor.tz));
+	if (occ.date < today && kidsOn(occ.habitId, occ.date).some((k) => k.occ.status === 'due' && !k.occ.extra)) settleAll(actor.accountId, today);
+	else syncTree(actor.accountId, today);
 	return db.select({ status: occurrence.status, level: occurrence.level }).from(occurrence).where(eq(occurrence.id, occ.id)).get();
 }
 
@@ -474,7 +489,7 @@ export function logDone(
 		const filledIn = first && db.select({ values: entry.values }).from(entry).where(eq(entry.occurrenceId, occ.id)).all().some((e) => Object.values(e.values as Values).some((v) => typeof v === 'number'));
 		if (r !== 'needsInput') return resultOf(occ.id, filledIn ? { note: "There was no earlier log to copy, so this was filled in from the plan's targets and each Task's own last log." } : {});
 		const left = leftOpen(actor, occ);
-		if (left.length) return resultOf(occ.id, { left });
+		if (left.length) return standing(occ, { left });
 		const missing = missingRequired(occ.id);
 		// Nothing it needs is empty (its fields are optional and there was no log to copy): a call without a value means
 		// done, as Today's quick log would let it finish with them blank.
@@ -491,7 +506,7 @@ export function logSkip(actor: Actor, input: { habit: string; date?: string | nu
 		if (occ.status === 'skipped') return resultOf(occ.id, { already: true });
 		skipOcc(actor, occ, opts);
 		// A routine this didn't skip whole says what it left, such as a private habit kept from this key.
-		const now = resultOf(occ.id);
+		const now = standing(occ);
 		const left = now.status === 'skipped' ? [] : leftOpen(actor, occ);
 		return left.length ? { ...now, left } : now;
 	});
@@ -500,18 +515,17 @@ export function logSkip(actor: Actor, input: { habit: string; date?: string | nu
 export function logUndo(actor: Actor, input: { habit: string; date?: string | null; clear?: boolean }): LogResult | { habit: string; date: string; status: 'none' } {
 	requireScope(actor, 'log');
 	const day = buildDay(actor, input.habit, input.date);
-	const occ = db.select().from(occurrence).where(and(eq(occurrence.habitId, day.habit.id), eq(occurrence.date, day.date))).get();
-	if (!occ) return { habit: day.habit.name, date: day.date, status: 'none' };
-	return change(actor, day, () => {
-		if (day.past && input.clear) {
-			clearOcc(actor, day);
-			const still = db.select({ id: occurrence.id }).from(occurrence).where(eq(occurrence.id, occ.id)).get();
-			return still ? resultOf(occ.id) : { habit: day.habit.name, date: day.date, status: 'none' as const };
-		}
-		if (occ.status === 'due' && !input.clear) return resultOf(occ.id, { already: true });
-		reopenOcc(actor, occ, !!input.clear);
-		return resultOf(occ.id);
-	});
+	const onDay = () => db.select().from(occurrence).where(and(eq(occurrence.habitId, day.habit.id), eq(occurrence.date, day.date))).get();
+	const occ = onDay();
+	const already = occ?.status === 'due' && !input.clear;
+	if (occ)
+		change(actor, day, () => {
+			if (day.past && input.clear) clearOcc(actor, day);
+			else if (!already) reopenOcc(actor, occ, !!input.clear);
+		});
+	// Read once the days are counted again: until then, a past day opened again can be gone or still to be judged.
+	const now = onDay();
+	return now ? resultOf(now.id, already ? { already } : {}) : { habit: day.habit.name, date: day.date, status: 'none' };
 }
 
 // ---------- fields ----------
@@ -766,7 +780,24 @@ export function logTask(
 				const m = fieldOf(k, repeats);
 				return [m.id, checkValue(actor, m, v)];
 			}));
-		const sets = (input.sets ?? []).slice(0, 100).map((s) => toValues(s, true)).filter((s) => Object.keys(s).length);
+		// "note" beside a set's values is the note on that set, unless the Task has a field called that.
+		const beside = (word: string) => (k: string) => norm(k) === word && !t.metrics.some((m) => m.repeats && norm(m.name) === word);
+		const isNote = beside('note');
+		// So are "kind", what the set is where it is no set of its own, and "failure", that it went to failure.
+		const isKind = beside('kind');
+		const isFailure = beside('failure');
+		const given = (input.sets ?? []).slice(0, 100).flatMap((raw) => {
+			const values = toValues(Object.fromEntries(Object.entries(raw).filter(([k]) => !isNote(k) && !isKind(k) && !isFailure(k))), true);
+			const note = Object.entries(raw).find(([k]) => isNote(k))?.[1];
+			if (note !== undefined) requireScope(actor, 'notes');
+			if (note && (typeof note !== 'string' || !Object.keys(values).length)) throw new ActionError('invalid', 'A note on a set is text, sent with that set\'s values.');
+			const kind = Object.entries(raw).find(([k]) => isKind(k))?.[1];
+			if (kind && (typeof kind !== 'string' || !kindNamed(norm(kind)))) throw new ActionError('invalid', `“kind” of a set is one of ${SET_KINDS.map((x) => `"${x.id}"`).join(', ')}. Leave it out for a set of its own.`);
+			if (kind && Object.keys(values).length) values[KIND] = norm(kind as string);
+			const failure = Object.entries(raw).find(([k]) => isFailure(k))?.[1];
+			if (failure != null && typeof failure !== 'boolean') throw new ActionError('invalid', '“failure” of a set is true or false: whether it went to failure.');
+			return Object.keys(values).length ? [{ values, note: note as string | null | undefined, failure: failure as boolean | null | undefined }] : [];
+		});
 		const single = toValues(input.values ?? {}, false);
 		// Steps: the tick-only places right inside this one. A tick goes to the first one not ticked yet.
 		const steps = tasks.filter((x) => x.parent === t.path && !x.kids && !x.metrics.length);
@@ -780,14 +811,23 @@ export function logTask(
 		});
 		// A plain Yes or no Task (no fields, nothing inside) is ticked by logging it at all.
 		const yesNo = !t.metrics.length && !t.kids;
-		if (!sets.length && !Object.keys(single).length && !ticks.length && !yesNo)
+		if (!given.length && !Object.keys(single).length && !ticks.length && !yesNo)
 			throw new ActionError('invalid', `Send sets, values or ticks for ${t.label}.`);
 
 		const group = at.get(t.path) ?? [];
 		const oldSets = group.filter((e) => !(e.values as Values)._summary && !isTick(e.values as Values)).map((e) => e.values as Values);
 		const oldSingle = (group.find((e) => (e.values as Values)._summary)?.values ?? {}) as Values;
 		const replace = input.replace ?? true;
+		// Done again without a word on it, a set keeps its note, that it went to failure, and the superset it was done in.
+		const were = partners(given.map((x) => x.values), oldSets);
+		const sets = given.map(({ values, note, failure }, i) => {
+			const was = replace ? (oldSets[were[i]] ?? {}) : {};
+			return withNote(withFailure({ ...(values[KIND] ? {} : turnIn(was)), ...values }, failure ?? (failure === undefined && failedOf(was))), note ?? (note === undefined ? noteOf(was) : ''));
+		});
 		const nextSets = replace ? sets : [...oldSets, ...sets];
+		const seats = seatsOf(nextSets);
+		const loose = nextSets.findIndex((v, i) => kindOf(v)?.hangs && !seats[i].part);
+		if (loose >= 0) throw new ActionError('invalid', `A “${kindOf(nextSets[loose])!.id}” hangs on the set right before it, and there is none: leave its “kind” out.`);
 		const keptSingle = Object.fromEntries(Object.entries(oldSingle).filter(([k]) => k !== '_summary'));
 		const nextSingle = replace && Object.keys(single).length ? single : { ...keptSingle, ...single };
 		const newGroup: Values[] = [...nextSets, ...(Object.keys(nextSingle).length ? [{ ...nextSingle, _summary: true }] : [])];
@@ -813,10 +853,10 @@ export function logTask(
 		emit(actor, 'sets.logged', {
 			habitId: occ.habitId,
 			date: occ.date,
-			data: { occurrenceId: occ.id, taskId: t.taskId, path: t.path, sets: nextSets.length, replaced: replace, ticks: ticks.length }
+			data: { occurrenceId: occ.id, taskId: t.taskId, path: t.path, sets: setsIn(nextSets).length, replaced: replace, ticks: ticks.length }
 		});
 		finishIf(actor, occ, input.finish ?? 'auto', 'task', full);
-		return { ...resultOf(occ.id), task: t.label, sets: nextSets.length };
+		return { ...resultOf(occ.id), task: t.label, sets: setsIn(nextSets).length };
 	});
 }
 

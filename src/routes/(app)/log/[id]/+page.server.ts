@@ -8,7 +8,7 @@ import { groupOfOccurrence, ownedOccurrence } from '#lib/server/owned.ts';
 import { isRoutine } from '#lib/server/rollup.ts';
 import { currentOccurrenceId, formerOccurrenceIds } from '#lib/server/rekey.ts';
 import { currentForm } from '#lib/server/habit-patch.ts';
-import { canRepeat, earlyOf, ensurePicks, lastEntries, lastPlan, recount, syncTree, userToday } from '#lib/server/today.ts';
+import { canRepeat, earlyOf, ensurePicks, lastEntries, lastLog, lastPlan, recount, syncTree, userToday } from '#lib/server/today.ts';
 import { finishAs, timedFor } from '#lib/server/progress.ts';
 import { momentOpen, momentsLeft, momentsOn } from '#lib/server/moments.ts';
 import { PATH_RE, place, startsRound } from '#lib/engine/parts.ts';
@@ -29,6 +29,10 @@ import { doneOcc, leftOpen, reopenOcc, skipOcc, undoClears, writeLogNote } from 
 import { routineDay, routineSteps, undoRoutine, withRoutineUndo } from '#lib/server/routine-day.ts';
 import { contentOf, staleSave } from '#lib/server/stale.ts';
 import { splitOf } from '#lib/parts.ts';
+import { fitsNote } from '#lib/row-note.ts';
+import { fitsKind } from '#lib/set-kind.ts';
+import { fitsTurn } from '#lib/set-turn.ts';
+import { fitsFailure } from '#lib/to-failure.ts';
 import { revOf } from '#lib/logrev.ts';
 import type { Level } from '#lib/engine/streak.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -97,6 +101,8 @@ export interface LogTask {
 	} | null;
 	saved: Record<string, unknown>[];
 	previous: Record<string, unknown>[];
+	/** The log those are from. */
+	previousIn: string | null;
 	/** What this Task's place asked for the last time, when that was on another Variant (another phase, the other day of a rotation); null otherwise. */
 	lastPlan: Record<string, number> | null;
 }
@@ -243,6 +249,7 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 	const items: LogTask[] = positions.map((p, i) => {
 		const s = slots.find((x) => x.id === p.slotId);
 		const t = taskOf(p.taskId);
+		const last = lastLog(p.taskId, o.occ.id, p.path, { without });
 		const head = startsRound(positions, i) && p.parent ? `${taskOf(byPath.get(p.parent)!.taskId)?.name ?? ''} · round ${p.round!.n} of ${p.round!.of}` : null;
 		return {
 			path: p.path,
@@ -262,7 +269,8 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 			fromLevel: p.fromLevel ?? null,
 			task: t,
 			saved: (placed.at.get(p.path) ?? []).map((e) => e.values).filter((v) => !(v._summary === true && Object.keys(v).length === 1)),
-			previous: lastEntries(p.taskId, o.occ.id, p.path, { without }),
+			previous: last.values,
+			previousIn: last.id,
 			lastPlan: lastPlan(p.taskId, o.occ, without)
 		};
 	});
@@ -272,21 +280,23 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 	for (const s of plan)
 		if (!s.taskId) {
 			const at = items.findIndex((it) => plan.findIndex((x) => x.slotId === it.slotId) > plan.indexOf(s));
-			const empty: LogTask = { path: s.slotId, slotId: s.slotId, depth: 0, kids: 0, roundHead: null, open: !!slots.find((x) => x.id === s.slotId)?.fillRule, own: null, used: [], sets: s.sets, targets: {}, minTargets: {}, stretchTargets: {}, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel, task: null, saved: [], previous: [], lastPlan: null };
+			const empty: LogTask = { path: s.slotId, slotId: s.slotId, depth: 0, kids: 0, roundHead: null, open: !!slots.find((x) => x.id === s.slotId)?.fillRule, own: null, used: [], sets: s.sets, targets: {}, minTargets: {}, stretchTargets: {}, minSets: s.minSets, stretchSets: s.stretchSets, fromLevel: s.fromLevel, task: null, saved: [], previous: [], previousIn: null, lastPlan: null };
 			if (at < 0) items.push(empty);
 			else items.splice(at, 0, empty);
 		}
 	// An open log can swap: each fixed Slot's ⋯ lists the plan's Task and up to 2 used there before. Their fields and
 	// last time come along (Tasks with parts don't: their places are the server's), so a swap to one shows at once offline.
 	const canLog = win === 'ok' || win === 'today';
-	const alts: Record<string, { task: NonNullable<LogTask['task']>; previous: Record<string, unknown>[] }> = {};
+	const alts: Record<string, Pick<LogTask, 'previous' | 'previousIn'> & { task: NonNullable<LogTask['task']> }> = {};
 	if (o.occ.status !== 'done' && canLog)
 		for (const it of items) {
 			if (it.depth || it.open || !it.own) continue;
 			it.used = usedBefore(o.occ, it.slotId).filter((u) => u.taskId !== it.own && u.taskId !== it.task?.id);
 			for (const id of [...(it.task?.id === it.own ? [] : [it.own]), ...it.used.slice(0, 2).map((u) => u.taskId)]) {
 				const t = alts[id] || hasParts(id) ? null : taskOf(id);
-				if (t) alts[id] = { task: t, previous: lastEntries(id, o.occ.id, it.slotId, { without }) };
+				if (!t) continue;
+				const last = lastLog(id, o.occ.id, it.slotId, { without });
+				alts[id] = { task: t, previous: last.values, previousIn: last.id };
 			}
 		}
 	// What this log holds that no place in it shows now (a part removed, a Slot swapped):
@@ -344,6 +354,7 @@ export const load: PageServerLoad = lockable(({ locals, params, cookies, url }) 
 		manyVariants: db.select({ id: variant.id }).from(variant).where(and(eq(variant.habitId, o.habit.id), eq(variant.archived, false))).all().length > 1,
 		variantId: v?.id ?? null,
 		logLayouts: getSettings(accountId).logLayouts ?? {},
+		logGuides: getSettings(accountId).logGuides ?? {},
 		/** The plan this log follows, to change where it stands: an open log of today only. */
 		plan: !past && o.occ.status === 'due' && v && !v.archived ? (currentForm(accountId, o.habit.id)?.variants ?? null) : null,
 		items,
@@ -380,7 +391,7 @@ const savePayload = z.object({
 			taskId: z.string().uuid(),
 			/** Where it sits in the log (engine/parts.ts); null for one kept from before paths. */
 			path: z.string().regex(PATH_RE).nullable().default(null),
-			values: z.record(z.string(), z.unknown())
+			values: z.record(z.string(), z.unknown()).refine((v) => fitsNote(v) && fitsKind(v) && fitsTurn(v) && fitsFailure(v))
 		})
 	)
 });

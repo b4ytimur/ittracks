@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { sayDay } from '#lib/copy.ts';
 import type { KeptPage } from '#lib/keeping.ts';
-import { addressOf, asCopy, changesPlan, isDueAgain, isFile, isOpening, keepsCopy, notNeeded, opensAtOnce, pageOf, REST_MOST, SAID_MS, staleAfter, todaysCopy } from './pages';
+import { addressOf, asCopy, changesPlan, isDueAgain, isFile, isOpening, keepsCopy, notNeeded, opensAtOnce, pageOf, REST_MOST, SAID_MS, savesNothing, staleAfter, todaysCopy } from './pages';
 
 const at = (a: string) => {
 	const u = new URL(a, 'https://habits.example.org');
@@ -58,7 +58,11 @@ it('a day that began without the server opens on the list drawn ahead for it, as
 
 it('a save that may have changed the plan has the days ahead drawn anew, a log does not', () => {
 	for (const p of ['/habits/1', '/settings', '/library', '/api/habits/1', '/api/views', '/api/undo']) expect(changesPlan(p), p).toBe(true);
-	for (const p of ['/', '/log/1', '/journal', '/api/focus', '/api/occurrence/1', '/api/tell']) expect(changesPlan(p), p).toBe(false);
+	for (const p of ['/', '/log/1', '/journal', '/api/focus', '/api/occurrence/1', '/api/tell', '/api/hear']) expect(changesPlan(p), p).toBe(false);
+});
+
+it('sound on its way to words saves nothing, so no copy is drawn anew for it', () => {
+	expect(['/api/hear', '/api/tell', '/', '/log/1'].map(savesNothing)).toEqual([true, false, false, false]);
 });
 
 it('copies of days that were ahead go, and of the rest those kept longest ago', () => {

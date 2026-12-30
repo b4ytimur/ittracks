@@ -33,6 +33,10 @@ import { dayOf, findHabit, visibleHabits } from './day';
 import { listEvents } from './events';
 import { activeOptions, optionName, scoresOn } from '#lib/options.ts';
 import { splitOf } from '#lib/parts.ts';
+import { NOTE, noteOf } from '#lib/row-note.ts';
+import { kindNamed, seating } from '#lib/set-kind.ts';
+import { failedOf } from '#lib/to-failure.ts';
+import { TURN, turnIn } from '#lib/set-turn.ts';
 import { isTracker } from '#lib/engine/scoring.ts';
 import { lastValue } from '../last-value';
 
@@ -474,6 +478,12 @@ export interface ValueRow {
 	task: string;
 	/** 1, 2, 3… for a value logged per set; null for one logged once per log. */
 	set: number | null;
+	/** What it is where it is no set of its own (set-kind.ts): "drop" or "pause" hangs on that set, a "warmup" leads up to it. */
+	kind?: string;
+	/** The set went to failure. */
+	failure?: true;
+	/** Where it was done in turns with other Tasks' (a superset, set-turn.ts): "A2" is the second in superset A of that log. */
+	superset?: string;
 	/** The round of a Circuit it was logged in, from 1; null outside rounds. */
 	round: number | null;
 	fieldId: string;
@@ -488,6 +498,11 @@ export interface ValueRow {
 	/** The unit of `parts`: the log's time field's. */
 	partsUnit?: string;
 }
+/** "set 2", "set 2, drop", "warm-up". */
+export const setWords = (r: Pick<ValueRow, 'set' | 'kind'>) => {
+	const kind = r.kind ? kindNamed(r.kind) : undefined;
+	return kind && !kind.hangs ? kind.name : `set ${r.set}${r.kind ? `, ${kind?.name ?? r.kind}` : ''}`;
+};
 
 /** The rows of a table: each part of a log's time gets a row of its own after its Choice's ("What: Anki", 20 min). */
 export const withPartRows = (rows: ValueRow[]): ValueRow[] =>
@@ -568,7 +583,7 @@ export function listValues(
 	const fieldOk = (id: string, name: string) => !matchField || matchField.includes(id.toLowerCase()) || matchField.includes(name.toLowerCase());
 
 	const rows: ValueRow[] = [];
-	const setNo = new Map<string, number>();
+	const seats = new Map<string, ReturnType<typeof seating>>();
 	const timeUnitOf = (taskId: string) => {
 		const time = [...metrics.values()].find((m) => m.taskId === taskId && m.type === 'duration' && !m.repeats);
 		return (time && metricUnit(time)) ?? 'min';
@@ -600,12 +615,10 @@ export function listValues(
 		}
 		if (!asked) continue;
 		const isSet = !values._summary;
-		let n: number | null = null;
-		if (isSet) {
-			const k = `${o.id}|${e.path ?? t.id}`;
-			n = (setNo.get(k) ?? 0) + 1;
-			setNo.set(k, n);
-		}
+		// A drop is part of the set before it, not the next one.
+		const place = `${o.id}|${e.path ?? t.id}`;
+		const seat = isSet ? (seats.get(place) ?? seats.set(place, seating()).get(place)!)(values) : null;
+		const inSet = { set: seat?.set ?? null, ...(seat?.part ? { kind: seat.part.kind.id } : {}), ...(TURN in turnIn(values) ? { superset: values[TURN] as string } : {}), ...(failedOf(values) ? { failure: true as const } : {}) };
 		for (const [k, v] of Object.entries(values)) {
 			if (k === '_summary') continue;
 			const m = metrics.get(k);
@@ -617,7 +630,7 @@ export function listValues(
 				...base,
 				taskId: t.id,
 				task: at.name,
-				set: isSet ? n : null,
+				...inSet,
 				round: at.round,
 				fieldId: m.id,
 				field: m.name,
@@ -634,10 +647,13 @@ export function listValues(
 					: {})
 			});
 		}
+		const note = notes ? noteOf(values) : '';
+		if (note && fieldOk(NOTE, 'Note'))
+			rows.push({ ...base, taskId: t.id, task: at.name, ...inSet, round: at.round, fieldId: NOTE, field: 'Note', type: 'text', unit: null, value: note, score: null });
 	}
 	const out = page(rows, input, { from, to }, 5000);
 	if (input.format === 'csv') {
-		const cols: (keyof ValueRow)[] = ['ref', 'date', 'weekday', 'habit', 'status', 'variant', 'level', 'task', 'set', 'round', 'field', 'type', 'unit', 'value', 'score'];
+		const cols: (keyof ValueRow)[] = ['ref', 'date', 'weekday', 'habit', 'status', 'variant', 'level', 'task', 'set', 'round', 'field', 'type', 'unit', 'value', 'score', 'kind', 'superset', 'failure'];
 		const cell = (v: unknown) => {
 			const s = v === null || v === undefined ? '' : String(v);
 			return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -693,7 +709,7 @@ export function getRecord(actor: Actor, input: { ref: string }) {
 		extra: o.occ.extra,
 		finishedAt: o.occ.finishedAt?.toISOString() ?? null,
 		progress: p ? progressText(p) : null,
-		values: values.rows.filter((r) => r.ref === `log:${o.occ.id}`).map(({ task: t, set, field, value, unit, score }) => ({ task: t, set, field, value, unit, score })),
+		values: values.rows.filter((r) => r.ref === `log:${o.occ.id}`).map(({ task: t, set, kind, superset, failure, field, value, unit, score }) => ({ task: t, set, ...(kind ? { kind } : {}), ...(superset ? { superset } : {}), ...(failure ? { failure } : {}), field, value, unit, score })),
 		notes: notes ? o.occ.notes : undefined
 	};
 }
@@ -928,8 +944,10 @@ export function searchNotes(actor: Actor, input: { query?: string | null; from?:
 		.all()
 		.filter((o) => habits.has(o.habitId));
 	for (const o of occRows) if (o.notes?.trim()) push({ ref: `log:${o.id}`, date: o.date, habit: habits.get(o.habitId)!, kind: 'log note', title: `${habits.get(o.habitId)} · Notes`, text: o.notes });
-	const texts = listValues(actor, { from, to, limit: 5000 }) as { rows: ValueRow[] };
-	for (const r of texts.rows) if (r.type === 'text' && typeof r.value === 'string') push({ ref: r.ref, date: r.date, habit: r.habit, kind: 'text field', title: `${r.habit} · ${r.field}`, text: r.value });
+	const texts = listValues(actor, { from, to, all: true }) as { rows: ValueRow[] };
+	for (const r of texts.rows)
+		if (r.type === 'text' && typeof r.value === 'string')
+			push({ ref: r.ref, date: r.date, habit: r.habit, ...(r.fieldId === NOTE ? { kind: 'set note', title: `${r.habit} · ${r.task}, ${setWords(r)}` } : { kind: 'text field', title: `${r.habit} · ${r.field}` }), text: r.value });
 	for (const { s } of db.select({ s: slip }).from(slip).innerJoin(habit, eq(slip.habitId, habit.id)).where(and(eq(habit.accountId, actor.accountId), gte(slip.date, from), lte(slip.date, to))).all())
 		if (s.notes?.trim() && habits.has(s.habitId)) push({ ref: `slip:${s.id}`, date: s.date, habit: habits.get(s.habitId)!, kind: 'slip note', title: `${habits.get(s.habitId)} · Slip`, text: s.notes });
 	hits.sort((a, b) => b.date.localeCompare(a.date));

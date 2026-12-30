@@ -87,10 +87,28 @@ describe('slips and cravings', () => {
 		const r = await post('craving', { habit: h, date: today, time: '07:15' });
 		expect(db.select().from(craving).where(eq(craving.id, String(r!.cravingId))).get()).toMatchObject({ date: today, time: '07:15' });
 		await post('slip', { habit: h, date: today, count: '1', time: '06:50', withWhom: 'alone' });
-		const day = ((await load()).breakDays as Record<string, { slips: { time: string }[]; cravings: { time: string }[]; with: string[] }>)[h];
+		const seen = await load();
+		const day = (seen.breakDays as Record<string, { slips: { time: string }[]; cravings: { time: string }[] }>)[h];
 		expect(day.slips.map((s) => s.time)).toEqual(['06:50']);
 		expect(day.cravings.map((c) => c.time)).toEqual(['07:15']);
-		expect(day.with).toEqual(['alone']);
+		expect((seen.breaking as { habitId: string; with: string[] }[]).find((b) => b.habitId === h)!.with).toEqual(['alone']);
+	});
+
+	it('counts a slip once when it is sent again, and a change of one too', async () => {
+		const h = breakHabit('Biting nails');
+		const kept = () => db.select().from(slip).where(eq(slip.habitId, h)).all().map((s) => [s.count, s.time]);
+		// The app sends it again when no answer came: with the id its form made.
+		const once = { habit: h, date: today, count: '1', time: '08:00', op: randomUUID() };
+		const first = await post('slip', once);
+		expect(await post('slip', once)).toEqual(first);
+		expect(kept()).toEqual([[1, '08:00']]);
+		// Another one at the same time is another one.
+		await post('slip', { ...once, op: randomUUID() });
+		expect(kept()).toHaveLength(2);
+		const { id } = first!.slipped as { id: string };
+		const change = { habit: h, date: today, count: '3', time: '09:00', replaces: id, op: id };
+		expect(await post('slip', change)).toEqual(await post('slip', change));
+		expect(kept()).toEqual([[1, '08:00'], [3, '09:00']]);
 	});
 });
 

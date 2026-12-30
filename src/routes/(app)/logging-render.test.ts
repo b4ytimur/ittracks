@@ -149,7 +149,7 @@ describe('Today: logging what has no log yet', () => {
 		const b = html({
 			build: [item('h0', 'Read')],
 			breaking: [breaking('b1', 'Snooze')],
-			breakDays: { b1: { slips: [{ id: 's1', time: '06:50', count: 1, place: null, feeling: null, feelingName: null, withWhom: null, notes: null }], cravings: [], with: [] } }
+			breakDays: { b1: { slips: [{ id: 's1', time: '06:50', count: 1, place: null, feeling: null, feelingName: null, withWhom: null, notes: null }], cravings: [] } }
 		});
 		expect(b).toContain('aria-label="Resisted: Snooze"');
 		expect(b).toContain('Log a slip…');

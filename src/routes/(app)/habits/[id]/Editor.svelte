@@ -52,6 +52,8 @@
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import WayGroups from '#lib/ui/WayGroups.svelte';
 	import FoldLine from '#lib/ui/FoldLine.svelte';
+	import SlipForm from '#lib/slip/SlipForm.svelte';
+	import { slipCounts, slipTitle, slipWay } from '#lib/slip/slip.ts';
 	import { readPhone } from '#lib/wide.ts';
 	import RecordTabs from '#lib/detail/RecordTabs.svelte';
 	import { dismiss, postAction, runAction, showError, showToast, undoApi, undoThen, undoWith } from '#lib/toast.svelte.ts';
@@ -1471,6 +1473,9 @@
 	const pauseWords = $derived(!pauseAhead ? '' : pauseAhead.start <= data.today ? `Paused until ${shortDate(pauseAhead.end)}` : `Paused from ${shortDate(pauseAhead.start)}`);
 	let pausing = $state<Sheet>();
 	let linking = $state<Sheet>();
+	/** A slip, logged from the ⋯: the form Today has too. */
+	let slipSheet = $state<Sheet>();
+	let slipOpen = $state(false);
 	const menu = $derived<(Way | '-')[]>(
 		data.isNew
 			? resetOrder
@@ -3069,6 +3074,12 @@
 	</Sheet>
 	{#if build}<Sheet bind:this={pausing} title="Pause {h.name}"><div class="su-body" id="pause">{@render pausePart()}</div></Sheet>{/if}
 	<Sheet bind:this={linking} title="App icon and quick link">{@render linkPart()}</Sheet>
+	{#if data.slipping}
+		{@const s = data.slipping}
+		<Sheet bind:this={slipSheet} bind:open={slipOpen} title={slipTitle(s.limited)} line={s.name} note={slipCounts(s)}>
+			{#if slipOpen}<SlipForm habit={s} day={data.today} now={data.today} ondone={() => slipSheet?.close()} />{/if}
+		</Sheet>
+	{/if}
 {/snippet}
 {#snippet part(x: Part, grip?: Snippet)}
 	<FoldLine title={partTitle(x)} line={brief(x)} {grip} open={!!opened[partKey(x)]} onfold={() => (opened[partKey(x)] = !opened[partKey(x)])}>
@@ -3165,6 +3176,7 @@
 	title={data.isNew ? (data.copiedFrom ? `Copy of ${data.copiedFrom}` : 'New habit') : h.name || 'Habit'}
 	back={{ href: '/habits', label: 'Habits' }}
 	hint={folded ? phoneHint : data.isNew ? (data.fromTask && build ? `It starts with ${data.fromTask.name} under What you do.` : undefined) : `${now.days && build ? now.days : now.limit} ${heldIds.length ? 'A change isn’t saved yet.' : ''}`.trim()}
+	first={folded && data.slipping ? [{ label: slipWay(data.slipping.limited), onselect: () => slipSheet?.show() }] : []}
 	more={menu}
 	state={folded && (sections.length > 1 || h.variants.some((v) => v.slots.length > 1)) ? { label: 'Arrange', pressed: arranging, onchange: (on) => (arranging = on), hint: 'Drag ⠿ to move a part or a Task.' } : undefined}
 />

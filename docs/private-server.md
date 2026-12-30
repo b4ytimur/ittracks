@@ -147,7 +147,7 @@ Claude on the web and in the phone apps can't reach a tailnet. Don't use Tailsca
 
 ## Data and backups
 
-Everything is in the `data` folder next to `docker-compose.yml`. `ittracks.db` holds your habits, logs, notes and settings, your login and keys, and the server's push keys. While the app runs, `ittracks.db-wal` and `ittracks.db-shm` sit next to it.
+Everything is in the `data` folder next to `docker-compose.yml`. `ittracks.db` holds your habits, logs, notes and settings, your login and keys, and the server's push keys. While the app runs, `ittracks.db-wal` and `ittracks.db-shm` sit next to it. A `speech` folder is there once you turn on [Hold the + to talk](settings.md#say-anything); it holds nothing of yours and needs no copy.
 
 The app writes to the database while it runs, so a copy of `ittracks.db` alone, taken then, can miss changes or be broken. Let the app make its copies, or copy by hand one of the two ways below.
 

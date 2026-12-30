@@ -85,6 +85,8 @@ Drag ⠿ to reorder fields, or use the arrow keys on it.
 
 Press **+ Pause between entries** (named by the Task's own words), tick **Start a countdown after each entry** and set the **Seconds**. It needs a field logged for each row.
 
+One rest for a whole log, without setting it Task by Task, comes with [One set at a time](logging.md#one-set-at-a-time).
+
 ## A Task's own words
 
 A new Task calls one row of what it logs an **entry**, several **entries**, and the pause between two **Pause**. A type can bring its own, such as set, sets and Rest. Change them on its page under **Its words** (**One row**, **Several rows**, **The pause between rows**), such as lap, laps and Breathe. The log, the clock, its page and the messages use them.

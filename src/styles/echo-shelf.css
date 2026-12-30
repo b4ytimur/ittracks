@@ -254,6 +254,21 @@ html:has(.focus-screen) .dock > .tabbar { display: none; }
 /* decorative hairline, as on a shelf (column-reverse: the next li is above); its 1px comes out of the padding */
 .dock .history > li + li { border-bottom: 1px solid var(--line-inset); padding-bottom: calc(var(--space-tight) - 1px); }
 
+/* What one thing somebody said did, unfolded out of its line: read from the top, their words first. For the pill's own
+   line it is a panel over it, as the history is; in the history it stands under its entry. */
+.echo-whole {
+	position: relative; display: flex; align-items: center; gap: var(--space-inline);
+	padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start;
+}
+.echo-whole::before { content: ''; position: absolute; inset: 0; min-block-size: var(--target-touch); margin-block: auto; }
+.echo-whole > svg { flex: none; }
+.echo-whole[aria-expanded='true'] > svg { transform: rotate(180deg); }
+.dock .history.whole { flex-direction: column; }
+.dock .history li > .whole { flex: 1 0 100%; list-style: none; margin: 0; padding: 0 0 var(--space-tight) calc(16px + var(--space-inline)); color: var(--ink-muted); }
+.whole > li { overflow-wrap: anywhere; }
+.dock .history.whole > li { padding-inline-end: calc(var(--space-group) - 1px); }
+.dock .whole > .heard { color: var(--ink-muted); }
+
 /* ---------- Narrow: the tight pill, then the flush bar ---------- */
 /* Where the roomy pill would not fit inside the 16px inset: 4px on each tab and no gap. */
 @media (max-width: 30.49rem) {

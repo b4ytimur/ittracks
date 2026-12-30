@@ -11,6 +11,8 @@ import { counts, type Scoring } from '../engine/scoring';
 import { canRead, compile, countsSets, evaluate, FormulaError, type Lookup } from './formula';
 import { excerpt } from '../markdown';
 import { inReadingOrder, joinRow } from '../rowtext';
+import { addsIn, kindOf, setsIn, setTexts } from '../set-kind';
+import { withFailed } from '../to-failure';
 import { groupTable, readGroupings, type GroupTable } from '../groupings';
 import { effectiveUnit, STARTER, TIME_BASE, withShownUnits, type UnitTable } from '../units';
 import { parentPath, parsePath, withoutRounds } from '../engine/parts';
@@ -727,7 +729,7 @@ export function targetMetOfLog(l: Log, P: Prepared): number | null {
 			const hit = (v: number | null) => v !== null && meets(v, goal, less);
 			if (m.repeats) {
 				const need = t.sets ?? 1;
-				const hits = l.sets.filter((s) => hit(num(s[mid]))).length;
+				const hits = setsIn(l.sets).filter((s) => hit(num(s[mid]))).length;
 				results.push(hits >= need ? 1 : hits > 0 ? 0.5 : 0);
 			} else {
 				// Each round of a Circuit aims for the target on its own.
@@ -800,7 +802,7 @@ function fieldLookup(l: Log, P: Prepared, set: Values | null, mode: 'set' | 'log
 		if (f.repeats) {
 			if (mode === 'set') v = set ? num(set[f.id]) : null;
 			else {
-				const vs = l.sets.map((s) => num(s[f.id])).filter((x): x is number => x !== null);
+				const vs = addsIn(l.sets).map((s) => num(s[f.id])).filter((x): x is number => x !== null);
 				v = vs.length ? vs.reduce((a, b) => a + b, 0) : null;
 			}
 		} else if (f.type === 'checkbox') return l.single[f.id] === true ? 1 : 0;
@@ -834,7 +836,9 @@ export function unitText(m: CustomMeasure, P: Prepared, taskId: string | null): 
 /** The number one log gives for a Task measure. */
 export function taskValue(perLog: string, l: Log, P: Prepared, ctx: Ctx): number | null {
 	const repIds = (P.metricsByTask.get(l.task.id) ?? []).filter((m) => m.repeats).map((m) => m.id);
-	const doneSets = l.sets.filter((s) => repIds.some((id) => filled(s[id])));
+	// What hangs on a set (a drop) adds to what the sets come to, and is neither one of them nor the best of them. A warm-up is neither.
+	const done = addsIn(l.sets).filter((s) => repIds.some((id) => filled(s[id])));
+	const doneSets = setsIn(done);
 	switch (perLog) {
 		case 'sets':
 			return repIds.length ? doneSets.length || null : null;
@@ -847,7 +851,7 @@ export function taskValue(perLog: string, l: Log, P: Prepared, ctx: Ctx): number
 				if (!m || !(goal > 0)) continue;
 				if (m.repeats) {
 					const need = t.sets ?? 1;
-					const got = l.sets.reduce((a, s) => a + Math.min(num(s[mid]) ?? 0, goal), 0);
+					const got = setsIn(l.sets).reduce((a, s) => a + Math.min(num(s[mid]) ?? 0, goal), 0);
 					parts.push(Math.min(got / (goal * need), 1.5));
 				} else parts.push(Math.min((num(l.single[mid]) ?? 0) / goal, 1.5));
 			}
@@ -863,7 +867,7 @@ export function taskValue(perLog: string, l: Log, P: Prepared, ctx: Ctx): number
 			if (f instanceof FormulaError) return null;
 			const sets = repIds.length ? doneSets.length || null : null;
 			if (m.per === 'log' || (!doneSets.length && !m.sets)) return evaluate(f, fieldLookup(l, P, null, 'log', m), sets);
-			const vs = doneSets.map((s) => evaluate(f, fieldLookup(l, P, s, 'set', m), sets)).filter((v): v is number => v !== null);
+			const vs = (m.combine === 'sum' ? done : doneSets).map((s) => evaluate(f, fieldLookup(l, P, s, 'set', m), sets)).filter((v): v is number => v !== null);
 			if (!vs.length) return null;
 			if (m.combine === 'max') return Math.max(...vs);
 			if (m.combine === 'avg') return vs.reduce((a, b) => a + b, 0) / vs.length;
@@ -978,8 +982,11 @@ export function pointsFor(card: StatCard, P: Prepared, ctx: Ctx, range: Range): 
 				const fieldSeries = (): SeriesTag[] => [{ key: `f:${m.name.toLowerCase()}`, label: m.name, w: 1, order: card.what.metrics.indexOf(m.id) }];
 				const series = card.split === 'field' ? fieldSeries() : undefined;
 				if (m.repeats) {
-					const vals = l.sets.map((s) => (m.type === 'checkbox' ? (s[m.id] === true ? 1 : 0) : num(s[m.id])));
-					const nums = vals.filter((v): v is number => v !== null);
+					const valueIn = (s: Values) => (m.type === 'checkbox' ? (s[m.id] === true ? 1 : 0) : num(s[m.id]));
+					const vals = setsIn(l.sets).map(valueIn);
+					// Added up, what hangs on a set (a drop) counts; the best, the average and the count are the sets' own.
+					const adds = !['best', 'avg', 'sets', 'ticked'].includes(card.perLog);
+					const nums = (adds ? addsIn(l.sets).map(valueIn) : vals).filter((v): v is number => v !== null);
 					if (card.split === 'set') {
 						vals.forEach((v, i) => v !== null && push(conv(v), [{ key: `s${i}`, label: `Set ${i + 1}`, w: 1, order: i }]));
 						continue;
@@ -1154,8 +1161,8 @@ export interface CardResult {
 	records?: { label: string; value: number; unit: string; kind: ValueKind; date: ISODate | null; occId: string | null }[];
 	rows?: { key: string; label: string; total: number | null; best: number | null; last: number | null; lastDate: ISODate | null; logs: number }[];
 	grid?: { rows: string[]; cols: string[]; values: (number | null)[][] };
-	/** `instead`: the plan's Task it was done instead of, for a Task swapped in for the day (see insteadOf). */
-	sessions?: { date: ISODate; occId: string; habit: string; task: string; instead: string | null; text: string; met: number | null }[];
+	/** `instead`: the plan's Task it was done instead of, for a Task swapped in for the day (see insteadOf). `counted`: the text without what counts nowhere (a warm-up), where there is any. */
+	sessions?: { date: ISODate; occId: string; habit: string; task: string; instead: string | null; text: string; counted?: string; met: number | null }[];
 	streaks?: { habitId: string; name: string; current: number; unit: 'streak' | 'percent' | 'days' | 'withinDays' | 'withinWeeks'; best: number | null; atRisk: boolean; strip: { date: ISODate; status: string }[] }[];
 	goalRows?: { key: string; label: string; value: number | null; goal: number | null; goalMax: number | null; period: string }[];
 	breakdown?: { key: string; label: string; value: number; share: number }[];
@@ -1541,7 +1548,7 @@ function bestSet(m: CustomMeasure, logs: Log[], P: Prepared): Top | null {
 	const sign = m.better === 'less' ? -1 : 1;
 	let top: (Top & { named: number[] }) | null = null;
 	for (const l of logs)
-		for (const s of l.sets) {
+		for (const s of setsIn(l.sets)) {
 			const at = fieldLookup(l, P, s, 'set', { ...m, read: 'logged' });
 			const v = evaluate(f, fieldLookup(l, P, s, 'set', m));
 			const named: number[] = [];
@@ -1638,19 +1645,23 @@ export function describeLog(l: Log, P: Prepared): string {
 	};
 	const parts: string[] = [];
 	const [first, second] = inReadingOrder(rep);
-	if (rep.length === 2 && second.times && second.type === 'count') {
+	const rowText = (s: Values) => withFailed(joinRow(rep.map((m) => ({ text: fmt(m, s[m.id]) ?? '', times: m.times }))), s);
+	if (l.sets.some(kindOf)) {
+		// "warm-up 6 kg × 10, 12 kg × 10 ↓ 10 kg × 8".
+		parts.push(setTexts(l.sets, (x) => rowText(x) || '–').join(', '));
+	} else if (rep.length === 2 && second.times && second.type === 'count') {
 		// "80 kg × 6, 6, 6": the count alone while what it counts stays the same.
 		const groups: { w: string; reps: string[] }[] = [];
 		for (const s of l.sets) {
 			const w = fmt(first, s[first.id]) ?? '–';
-			const n = filled(s[second.id]) ? String(s[second.id]) : '–';
+			const n = withFailed(filled(s[second.id]) ? String(s[second.id]) : '–', s);
 			const last = groups.at(-1);
 			if (last && last.w === w) last.reps.push(n);
 			else groups.push({ w, reps: [n] });
 		}
 		if (groups.length) parts.push(groups.map((g) => `${g.w} × ${g.reps.join(', ')}`).join(' · '));
 	} else if (rep.length) {
-		const sets = l.sets.map((s) => joinRow(rep.map((m) => ({ text: fmt(m, s[m.id]) ?? '', times: m.times })))).filter(Boolean);
+		const sets = l.sets.map(rowText).filter(Boolean);
 		if (sets.length) parts.push(sets.join(', '));
 	}
 	const singles = single.map((m) => fmt(m, l.single[m.id])).filter(Boolean);
@@ -1669,15 +1680,19 @@ function sessionsFor(card: StatCard, P: Prepared, ctx: Ctx, range: Range): NonNu
 	const logs = (taskIds.length ? taskIds.flatMap((t) => P.logsByTask.get(t) ?? []) : P.logs.filter((l) => card.what.source === 'outcomes'))
 		.filter((l) => l.occ.date >= range.from && l.occ.date <= range.to && sc.logOk(l))
 		.sort((a, b) => b.occ.date.localeCompare(a.occ.date) || (b.occ.time ?? '').localeCompare(a.occ.time ?? ''));
-	return logs.slice(0, card.look.top).map((l) => ({
-		date: l.occ.date,
-		occId: l.occ.id,
-		habit: l.habit.name,
-		task: l.task.name,
-		instead: insteadOf(l, P),
-		text: describeLog(l, P),
-		met: targetMetOfLog(l, P)
-	}));
+	return logs.slice(0, card.look.top).map((l) => {
+		const sets = addsIn(l.sets);
+		return {
+			date: l.occ.date,
+			occId: l.occ.id,
+			habit: l.habit.name,
+			task: l.task.name,
+			instead: insteadOf(l, P),
+			text: describeLog(l, P),
+			...(sets.length && sets.length < l.sets.length ? { counted: describeLog({ ...l, sets }, P) } : {}),
+			met: targetMetOfLog(l, P)
+		};
+	});
 }
 
 function streaksFor(card: StatCard, P: Prepared, ctx: Ctx): NonNullable<CardResult['streaks']> {

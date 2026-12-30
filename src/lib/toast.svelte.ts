@@ -109,7 +109,7 @@ const post = (e: Omit<Entry, 'id'>) => {
 };
 
 /** Say what changed, with how to take it back. Returns the entry, for `hold` and `release`. */
-export const showToast = (text: string, undo?: Entry['undo'], subject?: string, also?: Entry['also']) => post({ text, undo, subject, also });
+export const showToast = (text: string, undo?: Entry['undo'], subject?: string, also?: Entry['also'], whole?: Entry['whole']) => post({ text, undo, subject, also, ...(whole ? { whole } : {}) });
 /** A save that failed, and how to send it again. */
 export const showError = (text: string, retry?: Entry['retry']) => post({ text, error: true, retry });
 /** Hushed as privateNow has it: an entry from while other habits were private too, and none left while they are hidden. */
@@ -178,6 +178,7 @@ const comeBack = (k: Kept): Posted => ({
 	subject: k.subject,
 	under: k.under,
 	replay: k.replay,
+	...(k.whole ? { whole: k.whole } : {}),
 	...(k.replay.length ? { undo: replayUndo(k.replay) } : {}),
 	...(k.also ? { also: { label: k.also.label, run: replayUndo(k.also.replay), replay: k.also.replay } } : {}),
 	from: null

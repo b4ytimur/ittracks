@@ -81,6 +81,7 @@ export const settingsRules = defineRules<Settings, SettingsCtx>({
 	 */
 	detail: [],
 	logLayouts: [],
+	logGuides: [],
 	newLines: [],
 	/** The theme painted is one there is: a preset, or one of yours (src/lib/themes). */
 	theme: [check((s) => !!s.theme && !presetOf(s.theme) && !(s.themes ?? []).some((t) => t.id === s.theme), 'That theme isn’t here any more. Pick another')],
