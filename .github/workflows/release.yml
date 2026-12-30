@@ -40,8 +40,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Both Mac architectures in one run, so one latest-mac.yml lists them both.
-          - { os_name: mac, os: macos-26, args: --mac dmg zip --arm64 --x64 }
+          # Both Mac architectures in one run, so one latest-mac.yml lists them both. On an Intel Mac:
+          # GitHub often has no arm64 one free, and gives up on a job that waits 15 minutes for it.
+          - { os_name: mac, os: macos-26-intel, args: --mac dmg zip --arm64 --x64 }
           - { os_name: win, os: windows-2025, args: --win nsis --x64 }
           - { os_name: linux, os: ubuntu-24.04, args: --linux deb --x64 }
     defaults:
@@ -59,12 +60,12 @@ jobs:
           want="v$(node -p "require('./package.json').version")"
           [ "$GITHUB_REF_NAME" = "$want" ] || { echo "Tag $GITHUB_REF_NAME does not match package.json ($want)"; exit 1; }
       - run: npm ci
-      - name: Native modules for the other Mac architecture
+      - name: Native modules for both Mac architectures
         if: runner.os == 'macOS'
         # better-sqlite3 ships every platform's prebuild; argon2 installs only this machine's.
         run: |
           v=$(node -p "require('@node-rs/argon2/package.json').optionalDependencies['@node-rs/argon2-darwin-x64']")
-          npm install --no-save --force "@node-rs/argon2-darwin-x64@$v"
+          npm install --no-save --force "@node-rs/argon2-darwin-arm64@$v" "@node-rs/argon2-darwin-x64@$v"
       - run: npm run build
       - name: Package
         run: npx electron-builder --config desktop/electron-builder.release.yml ${{ matrix.args }} --publish never
