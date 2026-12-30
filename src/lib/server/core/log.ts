@@ -8,12 +8,12 @@ import { z } from 'zod';
 import { db } from '../db';
 import { craving, entry, habit, metric, occurrence, slip, slot, task, variant } from '../db/schema';
 import { lastTimeOf, missingRequired, quickDone, reopen, sameAsLast, timeIn, userToday } from '../today';
-import { clearDay, kidsDueOn } from '../backfill';
+import { clearDay, kidsDueOn, occurrenceOn } from '../backfill';
 import { getSettings } from '../settings';
 import { clockOf } from '../stats';
 import { getDayNote, saveDayNote } from '../journal';
 import { addMinutes, countTo, finishAs, progressForIds, targetsAt } from '../progress';
-import type { Parts } from '#lib/parts.ts';
+import { partsTotal, putParts, SPLIT, splitOf, type Parts, type Split } from '#lib/parts.ts';
 import { positionsOf } from '../positions';
 import { momentOpen, momentsOfDays, momentsOn, timesIn, type DayMoment } from '../moments';
 import { place } from '#lib/engine/parts.ts';
@@ -28,12 +28,12 @@ import { activeOptions, findOption, optionName } from '#lib/options.ts';
 import { noteOf, withNote } from '#lib/row-note.ts';
 import { KIND, kindNamed, kindOf, partners, seatsOf, SET_KINDS, setsIn } from '#lib/set-kind.ts';
 import { failedOf, withFailure } from '#lib/to-failure.ts';
-import { turnIn } from '#lib/set-turn.ts';
+import { TURN, turnHere, turnOf, withTurn } from '#lib/set-turn.ts';
 import type { Level } from '#lib/engine/streak.ts';
 import { ActionError, canSeeHabit, requireScope, timeOf, type Actor } from './actor';
 import { emit, lastEventOn } from './events';
 import { changedSince, overtaken } from './waited';
-import { buildDay, change, dayOf, findHabit, occurrenceFor, type Day, type HabitRow, type OccRow } from './day';
+import { buildDay, change, dayOf, findHabit, occurrenceFor, variantOf, type Day, type HabitRow, type OccRow } from './day';
 import { restsOnly } from '../rest-days';
 import { isRoutine, kidsOn, markedBy } from '../rollup';
 import { settleAll, syncTree } from '../today';
@@ -435,8 +435,19 @@ export function focusOcc(actor: Actor, occ: OccRow, minutes: number, split?: Par
 
 // ---------- by habit and day (keys, links, the MCP server) ----------
 
+/**
+ * The habit's log on the day, to log into. A Variant asked for is the one it is logged as: a past day with nothing in it
+ * yet takes it, as its row there offers, and any other log that is another Variant's is refused, not logged as that one.
+ */
 function act(day: Day, actor: Actor, opts: { extra?: boolean; variant?: string | null }) {
-	return occurrenceFor(actor, day, opts);
+	const occ = occurrenceFor(actor, day, opts);
+	const want = opts.variant ? variantOf(day.habit.id, opts.variant) : null;
+	if (!want || occ.variantId === want.id) return occ;
+	const row = () => db.select().from(occurrence).where(eq(occurrence.id, occ.id)).get()!;
+	const now = day.past && occurrenceOn(actor.accountId, day.habit, day.date, want.id) ? row() : occ;
+	if (now.variantId === want.id) return now;
+	const is = now.variantId ? db.select({ name: variant.name }).from(variant).where(eq(variant.id, now.variantId)).get()?.name : null;
+	throw new ActionError('conflict', `${day.habit.name}'s log on ${day.date} is for ${is ?? 'another Variant'}, so it can't be logged as ${want.name}. Leave variant out to log ${is ?? 'that one'}.`);
 }
 
 /** Done on a habit done several times a day: one of its times, or all of them. */
@@ -614,6 +625,35 @@ function checkValue(actor: Actor, m: typeof metric.$inferSelect, v: unknown): un
 	return v.slice(0, NOTE_MAX);
 }
 
+/** The parts of a log's time as they are given for a Choice that picks several: each option, by id or name, with its time. */
+function partsGiven(m: typeof metric.$inferSelect, given: Values): Parts {
+	if (m.type !== 'choice' || !m.several) throw new ActionError('invalid', `${m.name} takes one value${m.type === 'choice' ? ': it picks one option' : ''}.`);
+	return Object.fromEntries(Object.entries(given).map(([k, n]) => {
+		const c = findOption(m.choices, k);
+		if (!c) throw new ActionError('invalid', `${m.name} picks from: ${activeOptions(m.choices).map((o) => o.name).join(', ')}.`);
+		if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1e9) throw new ActionError('invalid', `${m.name}: give each option its time as a number, 0 for none (${c.name}).`);
+		return [c.id, n];
+	}));
+}
+/** Once-per-log values with their parts put in: the Task's one time field holds at least what they add up to, as on the log screen. */
+function withGiven(t: TaskInLog, values: Values, split: Split): Values {
+	const times = t.metrics.filter((m) => m.type === 'duration' && !m.repeats);
+	const time = times.length === 1 ? times[0] : null;
+	let out = values;
+	for (const [id, p] of Object.entries(split)) {
+		const sum = partsTotal(p);
+		if (time && typeof values[time.id] === 'number' && (values[time.id] as number) < sum) throw new ActionError('invalid', `${time.name} is ${values[time.id]}, less than the ${sum} its parts add up to.`);
+		out = putParts(out, id, p, (t.metrics.find((m) => m.id === id)?.choices ?? []).map((c) => c.id), time?.id ?? null);
+	}
+	return out;
+}
+/** Once-per-log values with others over them: a Choice given anew loses the parts it had. */
+function over(was: Values, given: Values): Values {
+	const parts = { ...Object.fromEntries(Object.entries(splitOf(was)).filter(([id]) => !(id in given))), ...splitOf(given) };
+	const { [SPLIT]: _, ...rest } = { ...was, ...given };
+	return Object.keys(parts).length ? { ...rest, [SPLIT]: parts } : rest;
+}
+
 function fieldList(tasks: TaskInLog[], repeats: boolean) {
 	return [...new Set(tasks.flatMap((t) => t.metrics.filter((m) => m.repeats === repeats).map((m) => `${t.label}: ${m.name}${m.unit ? ` (${m.unit})` : ''}`)))];
 }
@@ -674,6 +714,7 @@ export function logValue(
 		mode?: 'add' | 'set';
 		finish?: 'auto' | 'yes' | 'no';
 		extra?: boolean;
+		variant?: string | null;
 	}
 ): LogResult & { field: string; value: unknown; previous: unknown; unit: string; target: number | null } {
 	requireScope(actor, 'log');
@@ -754,6 +795,7 @@ export function logTask(
 		replace?: boolean;
 		finish?: 'auto' | 'yes' | 'no';
 		extra?: boolean;
+		variant?: string | null;
 	}
 ): LogResult & { task: string; sets: number } {
 	requireScope(actor, 'log');
@@ -780,19 +822,33 @@ export function logTask(
 				throw new ActionError('invalid', repeats ? `${m.name} is logged once, not per set: put it in values.` : `${m.name} is logged per set: put it in sets.`);
 			return m;
 		};
-		const toValues = (raw: Values, repeats: boolean): Values =>
-			Object.fromEntries(Object.entries(raw).map(([k, v]) => {
+		const toValues = (raw: Values, repeats: boolean): Values => {
+			let split: Values = {};
+			const values = Object.fromEntries(Object.entries(raw).flatMap(([k, v]): [string, unknown][] => {
 				const m = fieldOf(k, repeats);
-				return [m.id, checkValue(actor, m, v)];
+				if (v === null || typeof v !== 'object') return [[m.id, checkValue(actor, m, v)]];
+				const parts = partsGiven(m, v as Values);
+				if (!Object.keys(parts).length) return [[m.id, null]];
+				split = { ...split, [m.id]: parts };
+				return [];
 			}));
+			return withGiven(t, values, split as Split);
+		};
 		// "note" beside a set's values is the note on that set, unless the Task has a field called that.
 		const beside = (word: string) => (k: string) => norm(k) === word && !t.metrics.some((m) => m.repeats && norm(m.name) === word);
 		const isNote = beside('note');
-		// So are "kind", what the set is where it is no set of its own, and "failure", that it went to failure.
+		// So are "kind", what the set is where it is no set of its own, "failure", that it went to failure, and "superset",
+		// whose turn it is where it is done in turns with another Task's.
 		const isKind = beside('kind');
 		const isFailure = beside('failure');
+		const isTurn = beside('superset');
+		/** Whose turns the other Tasks' sets of this log are. */
+		const supersets = tasks.filter((x) => x.path !== t.path).flatMap((x) => {
+			const turn = turnHere((at.get(x.path) ?? []).filter((e) => !(e.values as Values)._summary).map((e) => e.values as Values));
+			return turn ? [{ label: x.label, turn }] : [];
+		});
 		const given = (input.sets ?? []).slice(0, 100).flatMap((raw) => {
-			const values = toValues(Object.fromEntries(Object.entries(raw).filter(([k]) => !isNote(k) && !isKind(k) && !isFailure(k))), true);
+			const values = toValues(Object.fromEntries(Object.entries(raw).filter(([k]) => ![isNote, isKind, isFailure, isTurn].some((is) => is(k)))), true);
 			const note = Object.entries(raw).find(([k]) => isNote(k))?.[1];
 			if (note !== undefined) requireScope(actor, 'notes');
 			if (note && (typeof note !== 'string' || !Object.keys(values).length)) throw new ActionError('invalid', 'A note on a set is text, sent with that set\'s values.');
@@ -801,7 +857,13 @@ export function logTask(
 			if (kind && Object.keys(values).length) values[KIND] = norm(kind as string);
 			const failure = Object.entries(raw).find(([k]) => isFailure(k))?.[1];
 			if (failure != null && typeof failure !== 'boolean') throw new ActionError('invalid', '“failure” of a set is true or false: whether it went to failure.');
-			return Object.keys(values).length ? [{ values, note: note as string | null | undefined, failure: failure as boolean | null | undefined }] : [];
+			const turn = Object.entries(raw).find(([k]) => isTurn(k))?.[1];
+			const said = typeof turn === 'string' ? turnOf({ [TURN]: turn.trim().toUpperCase() }) : null;
+			if (turn && !said) throw new ActionError('invalid', '“superset” of a set is a letter for the superset and the Task\'s place in it: "A1" for the first Task, "A2" for the one done in turns with it.');
+			if (said && values[KIND]) throw new ActionError('invalid', `“superset” goes on a set of its own, not on a “${values[KIND]}”.`);
+			const taken = said && supersets.find((x) => x.turn.group === said.group && x.turn.nth === said.nth);
+			if (taken) throw new ActionError('invalid', `${said!.group}${said!.nth} is ${taken.label} in this log already. Give ${t.label} another place in the superset.`);
+			return Object.keys(values).length ? [{ values, note: note as string | null | undefined, failure: failure as boolean | null | undefined, turn: turn === undefined ? undefined : said }] : [];
 		});
 		const single = toValues(input.values ?? {}, false);
 		// Steps: the tick-only places right inside this one. A tick goes to the first one not ticked yet.
@@ -825,16 +887,17 @@ export function logTask(
 		const replace = input.replace ?? true;
 		// Done again without a word on it, a set keeps its note, that it went to failure, and the superset it was done in.
 		const were = partners(given.map((x) => x.values), oldSets);
-		const sets = given.map(({ values, note, failure }, i) => {
+		const sets = given.map(({ values, note, failure, turn }, i) => {
 			const was = replace ? (oldSets[were[i]] ?? {}) : {};
-			return withNote(withFailure({ ...(values[KIND] ? {} : turnIn(was)), ...values }, failure ?? (failure === undefined && failedOf(was))), note ?? (note === undefined ? noteOf(was) : ''));
+			const own = values[KIND] ? null : turn === undefined ? turnOf(was) : turn;
+			return withNote(withFailure(withTurn(values, own), failure ?? (failure === undefined && failedOf(was))), note ?? (note === undefined ? noteOf(was) : ''));
 		});
 		const nextSets = replace ? sets : [...oldSets, ...sets];
 		const seats = seatsOf(nextSets);
 		const loose = nextSets.findIndex((v, i) => kindOf(v)?.hangs && !seats[i].part);
 		if (loose >= 0) throw new ActionError('invalid', `A “${kindOf(nextSets[loose])!.id}” hangs on the set right before it, and there is none: leave its “kind” out.`);
 		const keptSingle = Object.fromEntries(Object.entries(oldSingle).filter(([k]) => k !== '_summary'));
-		const nextSingle = replace && Object.keys(single).length ? single : { ...keptSingle, ...single };
+		const nextSingle = replace && Object.keys(single).length ? single : over(keptSingle, single);
 		const newGroup: Values[] = [...nextSets, ...(Object.keys(nextSingle).length ? [{ ...nextSingle, _summary: true }] : [])];
 		if (yesNo) newGroup.splice(0, newGroup.length, { done: true });
 		const newTicks = ticks.filter((s) => !at.get(s.path)?.length);
@@ -951,6 +1014,7 @@ export function resistCraving(actor: Actor, input: { habit: string; date?: strin
 	return { cravingId: id, habitId: h.id, habit: h.name, date };
 }
 
+/** Take a resisted craving back. Returns the removed row. */
 export function removeCraving(actor: Actor, cravingId: string) {
 	requireScope(actor, 'log');
 	const row = db
@@ -962,6 +1026,7 @@ export function removeCraving(actor: Actor, cravingId: string) {
 	if (!row || !canSeeHabit(actor, row.c.habitId)) throw new ActionError('not_found', 'No such craving.');
 	db.delete(craving).where(eq(craving.id, row.c.id)).run();
 	emit(actor, 'craving.removed', { habitId: row.c.habitId, date: row.c.date, data: { cravingId: row.c.id } });
+	return row.c;
 }
 
 // ---------- notes ----------

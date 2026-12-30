@@ -25,7 +25,8 @@ import { getSavedTemplate, listSavedTemplates, saveTemplate, deleteSavedTemplate
 import { areaFor, listAreas } from '../repo/areas';
 import { identityFor, listIdentities } from '../repo/identities';
 import { archiveHabit, unarchiveHabit } from '../habit-actions';
-import { shareFile } from '../share';
+import { shareContext, sharedFile, shareFile, type ShareOptions } from '../share';
+import { shareForm, shareStart } from '#lib/share.ts';
 import { restoreSnapshot, withSnapshot } from '../snapshot';
 import { restoreTaskSnapshot, withTaskSnapshot } from '../task-snapshot';
 import { takePacks, undoPack, unitsWith, type PackUndo } from '../packs';
@@ -89,7 +90,7 @@ export const setupChange = z.discriminatedUnion('op', [
 		start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('When its plan starts (rotations, intervals, phases count from it). Before today: where the plan is now, nothing before today counted. Default: today.')
 	}),
 	z.object({ op: z.literal('archive'), habit: ref.optional(), task: ref.optional(), archived: z.boolean().optional() }),
-	z.object({ op: z.literal('save_template'), habit: ref, name: z.string().trim().min(1).max(120).optional(), description: z.string().max(2000).optional() }),
+	z.object({ op: z.literal('save_template'), habit: ref, name: z.string().trim().min(1).max(120).optional(), description: z.string().max(2000).optional(), set: fields.optional() }),
 	z.object({ op: z.literal('view'), change: fields }),
 	brief(
 		z.discriminatedUnion('op', [...ACCOUNT_CHANGES]),
@@ -1009,7 +1010,8 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 	},
 	save_template: (run, c) => {
 		const id = run.habit(c.habit);
-		const file = shareFile(run.accountId, id, { name: c.name, description: c.description, seen: (h) => canSeeHabit(run.actor, h), seenTask: (t) => !run.kept.has(t) });
+		const who = { seen: (h: string) => canSeeHabit(run.actor, h), seenTask: (t: string) => !run.kept.has(t) };
+		const file = c.set ? shareWith(run, id, c, who) : shareFile(run.accountId, id, { name: c.name, description: c.description, ...who });
 		if (!file) throw new ActionError('not_found', `No habit “${c.habit}”.`);
 		const saved = saveTemplate(run.accountId, file);
 		run.about.habits.add(id);
@@ -1017,6 +1019,42 @@ const OPS: { [K in SetupChange['op']]: Op<K> } = {
 		return { op: c.op, summary: `Keep “${file.name}” in My templates (Gallery), with ${plural(file.tasks.length, 'Task')}${file.children.length ? ` and ${plural(file.children.length, 'habit')} inside` : ''}`, habitId: id };
 	}
 };
+
+type Who = Pick<ShareOptions, 'seen' | 'seenTask'>;
+/** The template file with what the Share page adds (its form, lib/share.ts): the gallery details and the questions, their fields and Variants by name. */
+function shareWith(run: Run, id: string, c: Extract<SetupChange, { op: 'save_template' }>, who: Who) {
+	const sc = shareContext(run.accountId, id, who);
+	if (!sc) return null;
+	const names = [...Object.keys(shareForm.shape).filter((k) => k !== 'name' && k !== 'description')];
+	const odd = Object.keys(c.set!).find((k) => !names.includes(k));
+	if (odd) throw invalid(`save_template's set has no “${odd}”. It takes ${names.join(', ')}.`);
+	if (c.set!.includeNote) requireScope(run.actor, 'notes');
+	const all = sc.metrics.map((m) => `${m.task}: ${m.name}`);
+	const fieldsOf = (r: unknown) => {
+		const hits = sc.metrics.filter((m) => m.id === r || low(m.name) === low(r) || low(`${m.task}: ${m.name}`) === low(r));
+		if (!hits.length) throw new ActionError('not_found', `No number “${r}” to ask for. ${all.length ? `It has: ${all.join('; ')}.` : 'Its Tasks have none.'}`);
+		return hits;
+	};
+	const variantOf = (r: unknown) => {
+		const v = sc.habit.variants.find((x) => x.id === r || low(x.name) === low(r));
+		if (!v) throw new ActionError('not_found', `No Variant “${r}” in ${sc.habit.name}.`);
+		return v.id;
+	};
+	const numbers = Array.isArray(c.set!.numbers)
+		? c.set!.numbers.map((n) => {
+				if (!isObj(n) || !Array.isArray(n.fields) || !n.fields.length) throw invalid('Each of numbers takes label and fields: the fields its answer sets.');
+				const { fields: asked, leave, ...rest } = n;
+				const hits = asked.flatMap(fieldsOf);
+				return { label: hits[0].name, unit: hits[0].unit, default: hits.find((m) => m.target !== null)?.target ?? 0, ...rest, metrics: [...new Set(hits.map((m) => m.id))], ...(Array.isArray(leave) ? { leave: leave.map(variantOf) } : {}) };
+			})
+		: c.set!.numbers;
+	const form = { ...shareStart(c.name ?? sc.habit.name, sc.ctx), description: c.description ?? '', ...c.set, ...(numbers === undefined ? {} : { numbers }) };
+	const parsed = shareForm.safeParse(form);
+	if (!parsed.success) throw invalid(`save_template's set: ${parsed.error.issues[0].path.join('.')}: ${parsed.error.issues[0].message}`);
+	const r = sharedFile(run.accountId, id, parsed.data, who);
+	if ('error' in r) throw invalid(r.error);
+	return r.file;
+}
 
 // ---------- preview and apply ----------
 

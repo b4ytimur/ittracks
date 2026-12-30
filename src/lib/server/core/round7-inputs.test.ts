@@ -38,7 +38,7 @@ beforeAll(async () => {
 describe('an argument the tool doesn’t have', () => {
 	it('is refused, with the one it was likely meant as', () => {
 		expect(() => run('logs', { habit: 'Drink water' })).toThrow(/Unknown argument “habit”. Did you mean “habits”\?/);
-		expect(() => run('today', { date: today })).toThrow(/Unknown argument “date”. today takes none\./);
+		expect(() => run('analysis_options', { date: today })).toThrow(/Unknown argument “date”. analysis_options takes none\./);
 		expect(() => run('logs', { habits: ['Drink water'] })).not.toThrow();
 	});
 });

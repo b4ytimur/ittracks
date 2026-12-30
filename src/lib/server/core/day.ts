@@ -33,6 +33,10 @@ export function visibleHabits(actor: Actor, opts: { archived?: boolean } = {}): 
 		.filter((h) => canSeeHabit(actor, h.id));
 }
 
+/** The account's habits this actor may not see: what answers about a whole day are worked out without. */
+export const outOfSight = (actor: Actor): ReadonlySet<string> =>
+	new Set(db.select({ id: habit.id }).from(habit).where(eq(habit.accountId, actor.accountId)).all().flatMap((h) => (canSeeHabit(actor, h.id) ? [] : [h.id])));
+
 /** A habit by id, or by name (any case) so Siri and assistants can say "water". */
 export function findHabit(actor: Actor, ref: string): HabitRow {
 	const r = ref.trim();
@@ -130,7 +134,7 @@ export function occurrenceFor(actor: Actor, day: Day, opts: { extra?: boolean; v
 		}
 		if (existing) return existing;
 	}
-	const variantId = opts.variant ? variantOf(h.id, opts.variant) : null;
+	const variantId = opts.variant ? variantOf(h.id, opts.variant).id : null;
 	const occ = occurrenceOn(actor.accountId, h, date, variantId);
 	if (!occ) throw new ActionError('not_due', `${h.name} has nothing to log.`);
 	return db.select().from(occurrence).where(eq(occurrence.id, occ.id)).get()!;
@@ -180,11 +184,11 @@ export function logById(actor: Actor, id: string, variantId?: string | null): Re
 }
 
 /** A Variant of the habit by id or name. */
-function variantOf(habitId: string, ref: string): string {
+export function variantOf(habitId: string, ref: string): { id: string; name: string } {
 	const rows = db.select({ id: variant.id, name: variant.name }).from(variant).where(and(eq(variant.habitId, habitId), eq(variant.archived, false))).all();
 	const v = rows.find((x) => x.id === ref) ?? rows.find((x) => x.name.toLowerCase() === ref.toLowerCase());
 	if (!v) throw new ActionError('not_found', `No Variant called “${ref}”. Pick one of: ${rows.map((x) => x.name).join(', ')}.`);
-	return v.id;
+	return v;
 }
 
 /**
@@ -206,4 +210,23 @@ function changed<T>(actor: Actor, day: Day, run: () => T): T {
 		recount(actor.accountId, p.id, p.schedule, date, today);
 	}
 	return out;
+}
+
+/**
+ * Run a change to a day's log. Today's runs as it is; a past day's (Today with a date) is checked against the past-day
+ * window and the habit's start first, and today's plan and the misses are worked out again after, as for any past log.
+ */
+export function onDay<T>(actor: Actor, occ: { habitId: string; date: string }, run: () => T): T {
+	const today = userToday(actor.accountId, actor.tz);
+	if (occ.date >= today) return run();
+	const schedule = db.select({ schedule: habit.schedule }).from(habit).where(eq(habit.id, occ.habitId)).get()?.schedule as ScheduleForm | null;
+	// A group's day comes from the habits inside it: the day is checked, then the group counted again.
+	if (schedule && isGroup(schedule as Schedule)) {
+		const w = windowOf(actor, occ.date, today);
+		if (w !== 'ok') throw new ActionError('forbidden', w === 'off' ? 'Logging past days is off in Settings.' : 'This day is too far back to log. You can change how far back in Settings.');
+		const out = run();
+		recount(actor.accountId, occ.habitId, schedule, occ.date, today);
+		return out;
+	}
+	return change(actor, buildDay(actor, occ.habitId, occ.date), run);
 }

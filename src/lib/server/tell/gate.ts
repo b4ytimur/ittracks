@@ -18,15 +18,15 @@ import { dayOf, findHabit } from '../core/day';
 import { dayKey, keepCopies, restoreLogs } from '../core/day-copies';
 import { dryRun } from '../core/dry-run';
 import { emit } from '../core/events';
-import { addSlip, removeCraving, removeSlip, todayFor } from '../core/log';
+import { addSlip, removeCraving, removeSlip, resistCraving, todayFor } from '../core/log';
 import { listLogs } from '../core/read';
 import { runSetup, undoSetup, type SetupChange } from '../core/setup';
-import { goneBy, removeTodo } from '../core/todo';
+import { goneBy, removeTodo, type changeTodoBy } from '../core/todo';
 import { getDayNote, saveDayNote } from '../journal';
 import { changeTodo, getTodo } from '../todos';
 import { BULK, type BulkInput } from '#lib/bulk/catalog.ts';
 import { addDays, type ISODate } from '#lib/engine/dates.ts';
-import type { Todo } from '#lib/todos.ts';
+import { standing, type Todo } from '#lib/todos.ts';
 import type { Line, Row } from '#lib/tell/tell.ts';
 import { added, changeLine, excerpt, nameOn, readDays, type DayRead, type HabitDay } from './log-words';
 import { deletes, setupLines, setupTitle, smallChange } from './change-words';
@@ -38,11 +38,14 @@ export const MANY = 5;
 // ---------- taking back ----------
 
 type SlipRow = ReturnType<typeof removeSlip>;
+type CravingRow = ReturnType<typeof removeCraving>;
 /** How one thing that was saved is taken back. */
 export type Undo =
 	| { [K in 'days' | 'slip' | 'craving' | 'todo' | 'setup' | 'bulk']: { k: K; id: string } }['days' | 'slip' | 'craving' | 'todo' | 'setup' | 'bulk']
 	| { k: 'slipBack'; slip: SlipRow }
-	| { k: 'todoBack'; todo: Todo }
+	| { k: 'cravingBack'; craving: CravingRow }
+	/** `left`: the done copy a list put away left behind, which goes. */
+	| { k: 'todoBack'; todo: Todo; left?: string }
 	| { k: 'note'; date: ISODate; was: string; left: string };
 
 const UNDO: { [K in Undo['k']]: (actor: Actor, u: Extract<Undo, { k: K }>) => string[] } = {
@@ -53,8 +56,9 @@ const UNDO: { [K in Undo['k']]: (actor: Actor, u: Extract<Undo, { k: K }>) => st
 	setup: (a, u) => undoSetup(a, u.id).kept,
 	bulk: (a, u) => (undoBulk(a, u.id), []),
 	slipBack: (a, { slip: s }) => (addSlip(a, { habit: s.habitId, date: s.date, count: s.count, time: s.time, place: s.place, feeling: s.feeling, withWhom: s.withWhom, notes: s.notes }, { stampNow: false }), []),
-	todoBack: (a, { todo }) => {
-		const r = changeTodo(a.accountId, { do: 'put', todo }, todayFor(a), Date.now(), goneBy(a.accountId, a.tz));
+	cravingBack: (a, { craving: c }) => (resistCraving(a, { habit: c.habitId, date: c.date, time: c.time }), []),
+	todoBack: (a, { todo, left }) => {
+		const r = changeTodo(a.accountId, { do: 'put', todo, ...(left ? { without: left } : {}) }, todayFor(a), Date.now(), goneBy(a.accountId, a.tz));
 		return 'error' in r ? [r.error] : [];
 	},
 	note: (a, u) => {
@@ -103,7 +107,7 @@ export class Memory {
 		for (const d of done.days) this.days.set(d.key, { was: this.dayBefore(d.key, d.was), left: d.left });
 		for (const u of done.undo)
 			if (u.k === 'note') this.notes.set(u.date, { was: this.noteBefore(u.date, u.was), left: u.left });
-			else if (u.k === 'slip' || u.k === 'todo') this.made.add(`${u.k}:${u.id}`);
+			else if (u.k === 'slip' || u.k === 'craving' || u.k === 'todo') this.made.add(`${u.k}:${u.id}`);
 	}
 }
 
@@ -237,6 +241,27 @@ function todoRow(t: { text: string; date: string | null; by: boolean; time: stri
 	const what = [t.items.length ? t.items.join(', ') : t.text, when].filter(Boolean).join(', ');
 	return { name: t.items.length ? `To-do · ${t.text}` : 'To-do', what };
 }
+/** What became of one that was changed, in a few words: what is ticked, which lines are new or gone, and its day. */
+function todoChange(was: Todo, now: Todo, today: ISODate): string {
+	const had = new Map(was.items.map((i) => [i.id, i]));
+	const words = (l: { text: string }[]) => l.map((i) => i.text).join(', ');
+	const gone = was.items.filter((i) => !now.items.some((x) => x.id === i.id));
+	const fresh = now.items.filter((i) => !had.has(i.id));
+	const [ticked, open] = [true, false].map((done) => now.items.filter((i) => i.done === done && (had.get(i.id)?.done ?? false) !== done));
+	const other = now.items.filter((i) => had.has(i.id) && had.get(i.id)!.text !== i.text);
+	const day = (t: Todo) => todoRow({ ...t, text: '', items: [] }, today).what;
+	const said = [
+		!was.doneOn && now.doneOn ? 'done' : was.doneOn && !now.doneOn ? 'open again' : null,
+		ticked.length ? `${words(ticked)} done` : null,
+		open.length ? `${words(open)} open again` : null,
+		fresh.length ? `${words(fresh)} added` : null,
+		gone.length ? `${words(gone)} taken off` : null,
+		other.length ? `now says ${words(other)}` : null,
+		was.text !== now.text ? `was “${was.text}”` : null,
+		day(was) !== day(now) ? day(now) || 'any day' : null
+	].filter(Boolean).join(', ');
+	return said ? said[0].toUpperCase() + said.slice(1) : 'Kept';
+}
 const saidTodo = (t: Todo) => ({ ...t, items: t.items.map((i) => i.text) });
 
 /** What the key of a change to the setup starts with. */
@@ -253,7 +278,22 @@ const ACTS: Record<string, Act> = {
 		return adding(`craving:${r.cravingId}`, { name: nameOn(r.habit, r.date, todayFor(actor)), what: 'Craving resisted' }, { k: 'craving', id: r.cravingId }, r);
 	},
 	remove_slip: (actor, input, memory) => () => {
-		const id = String(input.slip ?? '').replace(/^slip:/, '');
+		const ref = String(input.slip ?? '');
+		if (ref.startsWith('craving:')) {
+			const craving = removeCraving(actor, ref.slice('craving:'.length));
+			const name = nameOn(findHabit(actor, craving.habitId).name, craving.date, todayFor(actor));
+			const was = ['Craving resisted', craving.time].filter(Boolean).join(', ');
+			return {
+				result: { removed: ref },
+				keys: [ref],
+				asks: !memory.has(ref),
+				undo: [{ k: 'cravingBack', craving }],
+				days: [],
+				rows: [{ name, what: `${was}, taken back` }],
+				card: { title: 'Take back a resisted craving?', yes: 'Take it back', lines: [{ name, was }] }
+			};
+		}
+		const id = ref.replace(/^slip:/, '');
 		const there = db.select().from(slipTable).where(eq(slipTable.id, id)).get();
 		const words = there && canSeeHabit(actor, there.habitId) ? slipWords(actor, there.habitId, there.date, id) : '';
 		const slip = removeSlip(actor, id);
@@ -271,6 +311,27 @@ const ACTS: Record<string, Act> = {
 	todo_add: (actor, input) => () => {
 		const r = runAction(actor, 'todo_add', input) as { todo: Omit<Todo, 'items'> & { items: string[] } };
 		return adding(`todo:${r.todo.id}`, todoRow(r.todo, todayFor(actor)), { k: 'todo', id: r.todo.id }, r);
+	},
+	todo_change: (actor, input, memory) => () => {
+		const id = String(input.todo ?? '');
+		const saved = getTodo(actor.accountId, id);
+		if (!saved) throw new ActionError('not_found', 'No to-do with that id.');
+		const today = todayFor(actor);
+		const was = standing(saved, today);
+		const r = runAction(actor, 'todo_change', input) as ReturnType<typeof changeTodoBy>;
+		const now = standing(getTodo(actor.accountId, id)!, today);
+		const [before, after] = [todoRow(saidTodo(was), today), todoRow(saidTodo(now), today)];
+		const what = todoChange(was, now, today);
+		return {
+			result: r,
+			keys: r.changed ? [`todo:${id}`] : [],
+			// Words of theirs that would be gone are asked about, as for a note; what this conversation wrote itself isn't.
+			asks: !memory.has(`todo:${id}`) && (was.text !== now.text || was.items.some((i) => now.items.find((x) => x.id === i.id)?.text !== i.text)),
+			undo: [{ k: 'todoBack', todo: was, ...(r.left ? { left: r.left } : {}) }],
+			days: [],
+			rows: [{ name: `To-do · ${now.text}`, what }],
+			card: { title: 'Change a to-do?', yes: 'Change it', lines: [{ name: before.name, was: before.what, now: after.what === before.what ? what : after.what }] }
+		};
 	},
 	todo_remove: (actor, input, memory) => () => {
 		const id = String(input.todo ?? '');

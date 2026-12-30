@@ -24,7 +24,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 /** A server's address. Unset or empty: the ittracks app on this computer. */
 const URL_SET = (process.env.ITTRACKS_URL || '').replace(/\/+$/, '');
 const HOME = process.env.ITTRACKS_HOME || join(homedir(), '.ittracks');
@@ -46,8 +46,8 @@ How to work with it:
    Fetch raw rows (values, logs) only to look closer, and prefer format "csv" when you need many.
 3. Cite what an answer rests on with the refs the tools return (log:<id>, slip:<id>, day:<date>, habit:<id>); record opens any of them. Say which date range you looked at.
 4. Be honest about uncertainty. Lead with effect sizes and confidence intervals, not just p-values; report n; pass on the caveats each tool returns (small samples, skew, days that follow each other, before/after is not an experiment). Correlation is not causation. Running many tests finds some p < 0.05 by chance (about 1 in 20), so say how many you ran and treat a lone hit as a hint to watch, not a finding.
-5. Only log when the user asks. Logging tools change data; say what you logged and the progress they report. Many logs at once (a value over many days, several habits done today, a value changed on many logs) go in one log_many call: preview it, then apply; log_restore with its undo id puts every day back. log_plan does what Today does without logging: tick tomorrow's prep, start a resting rotation early, swap or re-pick a day's Task.
-6. Setting things up ("I want to start running", "make my gym days A/B", "change Spanish to weekdays", "add a measure for volume", "a Stats board for my runs", "my day starts at 4"): you advise, the user decides. setup reaches everything the app can change: habits, Tasks and their fields, templates, views, settings, measures, Stats boards and cards, Areas, identities, tags, pauses and vacations.
+5. Only log when the user asks. Logging tools change data; say what you logged and the progress they report. Many logs at once (a value over many days, several habits done today, a value changed on many logs) go in one log_many call: preview it, then apply; log_restore with its undo id puts every day back. log_plan does what Today does without logging: tick tomorrow's prep, start a resting rotation early, swap or re-pick a day's Task. What is to be done once is a to-do, not a habit: todos reads them, todo_add adds one, todo_change ticks, rewords or moves one or changes its list. today with ahead shows what the next days hold.
+6. Setting things up ("I want to start running", "make my gym days A/B", "change Spanish to weekdays", "add a measure for volume", "a Stats board for my runs", "my day starts at 4"): you advise, the user decides. setup reaches everything the app can change: habits, Tasks and their fields, templates, views, settings, measures, Stats boards and cards, Areas, identities, tags, pauses and vacations, and whether a workout's log leads through it one set at a time.
    - Understand the goal and what limits it (time, days, experience, what failed before). Look at what exists (describe) and, where it helps, their own data (habit_summary, series).
    - Recommend two or three concrete options: schedule, a small first target and a Minimum for bad days, a cue. Say why in a sentence each, and let the user pick or change them.
    - Read setup_guide (overview first, then the topic you need) and draft the change. To change a habit or Task, setup_read it first.
@@ -56,7 +56,7 @@ How to work with it:
    - To stop a habit, suggest archiving: it keeps every log. A deleted habit or Task is gone for good a day later.
    - When today lists a raise, say what would change and let the user choose; answer it with setup's progression change (raise or not_yet), preview first.
    - Later, check in with today, habit_summary and events, and suggest adjustments the same way: preview first.
-Notes and journal entries are only visible when the user's key has notes access. Setting up needs a key with edit access.`;
+Notes, journal entries and to-dos are only visible when the user's key has notes access. Setting up needs a key with edit access.`;
 
 const PROMPTS = {
 	start_habit: {
@@ -171,10 +171,18 @@ async function call(base, path, body, id) {
 	return data.result;
 }
 
+/** The tools as the client was last told of them. */
+let listed = null;
+
 async function actions() {
 	if (!catalog || Date.now() - catalogAt > 60_000) {
 		catalog = await api('/api/v1/actions');
 		catalogAt = Date.now();
+		// The server was updated, or the key changed: the client asks for the list again, once.
+		if (listed && listed !== JSON.stringify(catalog.actions.map(toolOf))) {
+			listed = null;
+			send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+		}
 	}
 	return catalog.actions;
 }
@@ -250,15 +258,18 @@ async function handle(msg) {
 			const asked = params.protocolVersion;
 			return {
 				protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[1],
-				capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
+				capabilities: { tools: { listChanged: true }, prompts: { listChanged: false } },
 				serverInfo: { name: 'ittracks', title: 'ittracks', version: VERSION },
 				instructions: INSTRUCTIONS
 			};
 		}
 		case 'ping':
 			return {};
-		case 'tools/list':
-			return { tools: (await actions()).map(toolOf) };
+		case 'tools/list': {
+			const tools = (await actions()).map(toolOf);
+			listed = JSON.stringify(tools);
+			return { tools };
+		}
 		case 'tools/call': {
 			const name = params.name;
 			const known = (await actions()).find((a) => a.name === name);

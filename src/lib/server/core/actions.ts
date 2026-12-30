@@ -8,11 +8,12 @@
 // public API yet.
 import { z } from 'zod';
 import { accessOf, ActionError, requireScope, type Actor, type Scope } from './actor';
-import { addSlip, doneTime, logDone, logSkip, logTask, logUndo, logValue, removeSlip, resistCraving, writeDayNote, writeLogNote } from './log';
+import { addSlip, doneTime, logDone, logSkip, logTask, logUndo, logValue, removeCraving, removeSlip, resistCraving, writeDayNote, writeLogNote } from './log';
 import { logPlan } from './plan';
 import { logMany, logManyInput } from './log-batch';
 import { answered, restoreLogs } from './day-copies';
-import { describeFor, getRecord, habitSummary, listLogs, listValues, searchNotes, today } from './read';
+import { describeFor, getRecord, habitSummary, listLogs, listValues, rangeOf, searchNotes, today } from './read';
+import { AHEAD_MAX } from '#lib/ahead/ahead.ts';
 import { analysisOptions, correlation, series } from './analysis';
 import { statsCompare, statsDescribe, statsGroups, statsTrend } from './statistics';
 import { listEvents, EVENT_TYPES } from './events';
@@ -22,7 +23,8 @@ import { runBulk, undoBulk } from '../bulk';
 import { readSetup, runSetup, setupInput, undoSetup } from './setup';
 import { GUIDE_TOPICS, setupGuide } from './setup-guide';
 import { brief, shortenBrief } from './brief';
-import { addTodo, removeTodo, todoInput } from './todo';
+import { logFocus } from './focus';
+import { addTodo, changeTodoBy, readTodos, removeTodo, todoChangeInput, todoInput } from './todo';
 
 export const API_VERSION = 1;
 
@@ -43,6 +45,7 @@ const paging = {
 const habitList = z.array(z.string().max(200)).max(50).optional().describe('Only these habits (ids or names).');
 const finish = z.enum(['auto', 'yes', 'no']).optional().describe('auto (default): done once the target is reached or every step is logged.');
 const level = z.enum(['minimum', 'target', 'stretch']).optional().describe('The level reached, for habits with levels.');
+const variantRef = z.string().max(200).optional().describe('Variant id or name, for a day with nothing logged yet. Default: the one due.');
 const fieldValue = z.union([z.number(), z.string().max(20000), z.boolean(), z.null()]);
 
 const seriesSpec = z.object({
@@ -112,9 +115,9 @@ export const ACTIONS: ActionDef[] = [
 		kind: 'read',
 		scope: 'read',
 		title: "Today's plan",
-		description: "Today's build habits with status (due, done, skipped) and progress, break habits with days since the last slip, habits resting today (startEarly: the Variant log_plan can start), tomorrow's prep lists, and raises Today suggests (setup's progression answers them).",
-		input: z.object({}),
-		run: (a) => today(a)
+		description: "Today's build habits with status (due, done, skipped) and progress, break habits with days since the last slip, habits resting today (startEarly: the Variant log_plan can start), tomorrow's prep lists, raises Today suggests (setup's progression answers them), and focus: the focus timer's minutes, the day's goal and stretches given to no habit. ahead adds what is due on the days after today.",
+		input: z.object({ ahead: z.number().int().min(1).max(AHEAD_MAX).optional().describe('How many days after today.') }),
+		run: (a, i) => today(a, i)
 	}),
 	// ---------- query ----------
 	def({
@@ -152,7 +155,7 @@ export const ACTIONS: ActionDef[] = [
 		kind: 'read',
 		scope: 'read',
 		title: 'Open a ref',
-		description: 'Everything about one ref from another answer: log:<id> (every value of that habit-day), slip:<id>, habit:<id>, task:<id> or day:YYYY-MM-DD (all logs that day).',
+		description: 'Everything about one ref from another answer: log:<id> (every value of that habit-day), slip:<id>, craving:<id>, habit:<id>, task:<id> or day:YYYY-MM-DD (all logs that day, its note, to-dos done, focus time).',
 		input: z.object({ ref: z.string().min(3).max(120) }),
 		run: (a, i) => getRecord(a, i)
 	}),
@@ -278,7 +281,7 @@ export const ACTIONS: ActionDef[] = [
 		title: 'Mark a habit done',
 		description:
 			'Mark a build habit done for a day. how: auto (default: copies the last log when the habit has Tasks, else a plain done), targets (logs the targets at a level), same (copies the last log; refused when there is none to copy), mark (keeps what is logged). If a required field is empty the log stays due and `missing` lists what to fill in. A habit done several times a day (times in the answer, and in today) logs one of them: the one it is time for, or the one given as time ("20:00", "any", or "all" for the whole day); a past day is logged whole unless time says. On a day already done nothing is logged (already: true); a level given that differs changes only its level, values and time stay. Like every log tool it answers the day after the call (status, level, progress, time), before (the same before it) and changed.',
-		input: z.object({ habit: habitRef, date, how: z.enum(['auto', 'targets', 'same', 'mark']).optional(), level, variant: z.string().max(200).optional(), extra, time: doneTime.optional().describe('For a habit done several times a day.') }),
+		input: z.object({ habit: habitRef, date, how: z.enum(['auto', 'targets', 'same', 'mark']).optional(), level, variant: variantRef, extra, time: doneTime.optional().describe('For a habit done several times a day.') }),
 		run: (a, i) => answered(a, i.habit, i.date, () => logDone(a, i))
 	}),
 	def({
@@ -297,6 +300,7 @@ export const ACTIONS: ActionDef[] = [
 			task: z.string().max(200).optional().describe('Task id or name, when the habit has several.'),
 			mode: z.enum(['add', 'set']).optional(),
 			finish,
+			variant: variantRef,
 			extra
 		}),
 		run: (a, i) => answered(a, i.habit, i.date, () => logValue(a, i))
@@ -308,17 +312,18 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'log',
 		title: "Log a Task's sets",
 		description:
-			'Log one Task of a habit\'s day: sets (e.g. [{"Weight": 80, "Reps": 8}, {"Weight": 80, "Reps": 8}]), once-per-log values, and ticks for the steps inside it. Field keys are ids or names. "note" in a set is a note on that set ("left heel came up"; needs notes access): "" takes it away, and left out, a set done again keeps the one it had. "kind" says a set hangs on the one before it: "drop" (lighter, straight on, no rest) or "pause" (a few more after a short pause); it is part of that set, not counted as one and never the best. Or it is "warmup": a warm-up before the sets, kept but counted nowhere. "failure": true says a set went to failure. A Task inside another Task is named by its path, e.g. "Circuit › Push-ups"; when the Circuit repeats in rounds, round picks one (default: the first round with nothing logged for it yet). Replaces what was logged at that place unless replace is false (then the sets are added). Finishes the habit when every step is logged (finish: auto).',
+			'Log one Task of a habit\'s day: sets (e.g. [{"Weight": 80, "Reps": 8}, {"Weight": 80, "Reps": 8}]), once-per-log values, and ticks for the steps inside it. Field keys are ids or names. "note" in a set is a note on that set ("left heel came up"; needs notes access): "" takes it away, and left out, a set done again keeps the one it had. "kind" says a set hangs on the one before it: "drop" (lighter, straight on, no rest) or "pause" (a few more after a short pause); it is part of that set, not counted as one and never the best. Or it is "warmup": a warm-up before the sets, kept but counted nowhere. "failure": true says a set went to failure. "superset": "A1" on the sets of one Task and "A2" on those of another says they are done in turns ("" takes it away). In values, a Choice that picks several takes the time of each option: {"Focus": {"Vocabulary": 20, "Grammar": 10}}. A Task inside another Task is named by its path, e.g. "Circuit › Push-ups"; when the Circuit repeats in rounds, round picks one (default: the first round with nothing logged for it yet). Replaces what was logged at that place unless replace is false (then the sets are added). Finishes the habit when every step is logged (finish: auto).',
 		input: z.object({
 			habit: habitRef,
 			date,
 			task: z.string().min(1).max(400).describe('The Task by name, id, or path inside another Task ("Circuit › Push-ups").'),
 			round: z.number().int().min(1).max(50).optional().describe('For a Task inside a Circuit that repeats: which round, from 1.'),
 			sets: z.array(z.record(z.string(), fieldValue)).max(100).optional(),
-			values: z.record(z.string(), fieldValue).optional(),
+			values: z.record(z.string(), z.union([fieldValue, z.record(z.string(), z.number())])).optional(),
 			ticks: z.array(z.string().max(200)).max(50).optional().describe('Steps inside the Task to tick, by id or name.'),
 			replace: z.boolean().optional(),
 			finish,
+			variant: variantRef,
 			extra
 		}),
 		run: (a, i) => answered(a, i.habit, i.date, () => logTask(a, i))
@@ -350,7 +355,7 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'log',
 		title: "Change a day's plan",
 		description:
-			'What Today and the log screen change without logging. prep: tick a step of tomorrow\'s prep list (item; done: false unticks). early: start a resting rotation\'s next Variant today (today lists it as startEarly). swap: use another Library Task in a slot for that day only (slot, task). reroll: pick another Task that fits a slot filled by a rule. slot: the Task in it now, or its number from 1.',
+			'What Today and the log screen change without logging. prep: tick a step of tomorrow\'s prep list (item; done: false unticks). early: start a resting rotation\'s next Variant today (today lists it as startEarly; done: false takes that back). swap: use another Library Task in a slot for that day only (slot, task). reroll: pick another Task that fits a slot filled by a rule. slot: the Task in it now, or its number from 1.',
 		input: z.object({
 			habit: habitRef,
 			do: z.enum(['prep', 'early', 'swap', 'reroll']),
@@ -386,10 +391,14 @@ export const ACTIONS: ActionDef[] = [
 		version: 1,
 		kind: 'write',
 		scope: 'log',
-		title: 'Take back a slip',
-		description: 'Remove a slip by its id (from log_slip or a slip:<id> ref).',
-		input: z.object({ slip: z.string().min(1).max(80).describe('Slip id, or slip:<id>.') }),
+		title: 'Take back a slip or a resisted craving',
+		description: 'Remove a slip by its id (from log_slip or a slip:<id> ref), or a resisted craving by its craving:<id> ref (from log_craving or logs).',
+		input: z.object({ slip: z.string().min(1).max(80).describe('Slip id, slip:<id> or craving:<id>.') }),
 		run: (a, i) => {
+			if (i.slip.startsWith('craving:')) {
+				const c = removeCraving(a, i.slip.slice('craving:'.length));
+				return { removed: `craving:${c.id}`, habitId: c.habitId, date: c.date };
+			}
 			const r = removeSlip(a, i.slip.replace(/^slip:/, ''));
 			return { removed: `slip:${r.id}`, habitId: r.habitId, date: r.date };
 		}
@@ -435,7 +444,28 @@ export const ACTIONS: ActionDef[] = [
 		input: z.object({ undo: z.string().min(1).max(80).describe('The undo id log_many or log_undo returned.') }),
 		run: (a, i) => restoreLogs(a, i.undo)
 	}),
+	def({
+		name: 'log_focus',
+		version: 1,
+		kind: 'write',
+		scope: 'log',
+		title: 'Give focus time to a habit',
+		description: "What History does with a stretch of the focus timer that went to no habit (today, record day:<date>). give: add its minutes, whole, to a habit's log of that day. remove: delete it. take_back: undo either.",
+		input: z.object({ do: z.enum(['give', 'remove', 'take_back']), focus: z.string().min(1).max(80).describe('Its ref, focus:<id>.'), habit: habitRef.optional() }),
+		run: (a, i) => logFocus(a, i)
+	}),
 	// ---------- to-dos ----------
+	def({
+		name: 'todos',
+		version: 1,
+		kind: 'read',
+		scope: 'notes',
+		title: 'To-dos',
+		description:
+			"The to-dos on Today's card (today, anyDay, older: there for over a week), those that wait under later (a day, someday, or lists put away for next time), and asks: the one the card asks about because it has stood there for two weeks. from/to or days adds what was done in that time. Needs notes access.",
+		input: z.object(range),
+		run: (a, i) => readTodos(a, i.from || i.to || i.days ? rangeOf(a, i) : null)
+	}),
 	def({
 		name: 'todo_add',
 		version: 1,
@@ -448,13 +478,24 @@ export const ACTIONS: ActionDef[] = [
 		run: (a, i) => addTodo(a, i)
 	}),
 	def({
+		name: 'todo_change',
+		version: 1,
+		kind: 'write',
+		scope: 'notes',
+		title: 'Tick or change a to-do',
+		description:
+			'Tick a to-do (done), change its words, day, time or repeat, or its list: tick, add, reword or remove lines, untick them all, or put the list away for next time. Only what is given changes. Answers it now and before. Needs notes and log access.',
+		input: todoChangeInput,
+		run: (a, i) => changeTodoBy(a, i)
+	}),
+	def({
 		name: 'todo_remove',
 		version: 1,
 		kind: 'write',
 		scope: 'log',
-		title: 'Take back a to-do',
-		description: 'Remove a to-do todo_add made, by the id it answered.',
-		input: z.object({ todo: z.string().min(1).max(80).describe('The id in todo_add\'s answer.') }),
+		title: 'Remove a to-do',
+		description: 'Remove a to-do for good, by its id (todos, todo_add). One that is done is ticked with todo_change instead, so it stays in History.',
+		input: z.object({ todo: z.string().min(1).max(80).describe('Its id.') }),
 		run: (a, i) => removeTodo(a, i.todo)
 	}),
 	// ---------- change many at once ----------
@@ -508,7 +549,7 @@ export const ACTIONS: ActionDef[] = [
 		scope: 'edit',
 		title: 'Set up anything the app can: habits, Tasks, templates, views, settings, measures, Stats',
 		description:
-			'Propose, then apply. changes is a list run in order: add_template (a template file, or from a ready-made one with answers: anything new with its own Tasks, Variants, schedule, habits inside, phases), add_habit, edit_habit (set: only the fields that change), slot (one Slot: add, change by field, delete), progression (answer Today\'s raise: raise or not_yet), add_task (type: start from a Task type), edit_task, archive, save_template, view (saved views and layout); and for the account: settings (day start, parts of the day, units, groupings, Task types…), measure (formulas like [Weight] * [Reps]), stats (boards, cards, the number on Today), area, identity, tag, pause (or a vacation), delete, pin, pack, collection, remove_template. Without apply nothing is saved: it returns a preview (summary, warnings, each touched habit and Task, and the parts of the account that change, before and after) and a check. Show the user the preview and only after they agree call again with the same changes, apply: true and the check; it applies all or nothing and returns an undo id. Names and short keys work wherever the forms want ids. Read setup_guide first.',
+			'Propose, then apply. changes is a list run in order: add_template (a template file, or from a ready-made one with answers: anything new, with Tasks, Variants, habits inside, phases), add_habit, edit_habit (set: only the fields that change), slot (one Slot: add, change by field, delete), progression (answer Today\'s raise: raise or not_yet), add_task (type: start from a Task type), edit_task, archive, save_template, view (saved views and layout); and for the account: settings (day start, parts of the day, units, groupings, Task types…), measure (formulas like [Weight] * [Reps]), stats (boards, cards, the number on Today), area, identity, tag, pause (or a vacation), delete, pin, pack, collection, remove_template. Without apply nothing is saved: it returns a preview (summary, warnings, and each habit, Task and part of the account that changes, before and after) and a check. Show the user the preview and only after they agree call again with the same changes, apply: true and the check; it applies all or nothing and returns an undo id. Names and short keys work wherever the forms want ids. Read setup_guide first.',
 		input: setupInput,
 		run: (a, i) => runSetup(a, i)
 	}),

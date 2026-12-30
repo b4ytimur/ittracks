@@ -6,7 +6,7 @@
 export const SCOPES = {
 	read: 'Read habits, logs and stats (values only, no notes)',
 	log: 'Log, skip and undo, and add slips',
-	notes: 'Read and write notes and the journal',
+	notes: 'Read and write notes, the journal and to-dos',
 	export: 'Download a full export',
 	edit: 'Create and change habits, Tasks and templates (setup and bulk changes)',
 	private: 'See habits marked private, with their logs and notes'
