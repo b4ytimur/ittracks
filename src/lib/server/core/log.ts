@@ -3,7 +3,7 @@
 // these, so the rules (one-tap targets, "Same as last time", required fields, the past-day
 // window) live in one place, and every change lands in the event log.
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db';
 import { craving, entry, habit, metric, occurrence, slip, slot, task, variant } from '../db/schema';
@@ -37,6 +37,7 @@ import { buildDay, change, dayOf, findHabit, occurrenceFor, variantOf, type Day,
 import { restsOnly } from '../rest-days';
 import { isRoutine, kidsOn, markedBy } from '../rollup';
 import { settleAll, syncTree } from '../today';
+import { worksOut } from '../worked-out';
 
 export type DoneHow = 'auto' | 'targets' | 'same' | 'mark';
 type Values = Record<string, unknown>;
@@ -260,9 +261,11 @@ export function reopenOcc(actor: Actor, occ: OccRow, clear: boolean) {
 	inside(occ.id, () => {
 		for (const k of kids ?? []) reopenOcc(actor, k.occ, k.occ.status === 'done' && undoClears(actor, k.occ));
 	});
-	reopen(occ.id, clear, clear ? [] : undoFilled(actor, occ));
-	if (kids) recountRoutine(actor, occ);
-	else syncAbove(actor, occ);
+	openAbove(actor, occ, () => {
+		reopen(occ.id, clear, clear ? [] : undoFilled(actor, occ));
+		if (kids) recountRoutine(actor, occ);
+		else syncAbove(actor, occ);
+	});
 	emit(actor, 'occurrence.reopened', { habitId: occ.habitId, date: occ.date, data: { occurrenceId: occ.id, cleared: clear } });
 }
 
@@ -333,9 +336,8 @@ function inside(routineOcc: string, run: () => void) {
 }
 const via = (): { via?: string } => (marking.length ? { via: marking[marking.length - 1] } : {});
 
-/** A habit inside a group or a routine (now, or on days it kept) changed: the days it counts toward are judged again. */
-function syncAbove(actor: Actor, occ: OccRow) {
-	if (marking.length) return;
+/** The groups and routines a habit was in on a day, and those they were in. */
+function above(occ: Pick<OccRow, 'habitId' | 'date'>): string[] {
 	const above = new Set<string>();
 	for (let id: string | null = occ.habitId; id; ) {
 		const h = db.select({ parentId: habit.parentId, earlierParents: habit.earlierParents }).from(habit).where(eq(habit.id, id)).get();
@@ -343,10 +345,36 @@ function syncAbove(actor: Actor, occ: OccRow) {
 		if (id && above.has(id)) break;
 		if (id) above.add(id);
 	}
-	if (!above.size) return;
-	countAnew([...above], occ.date);
+	return [...above];
+}
+
+/** A habit inside a group or a routine (now, or on days it kept) changed: the days it counts toward are judged again. */
+function syncAbove(actor: Actor, occ: OccRow) {
+	const over = marking.length ? [] : above(occ);
+	if (!over.length) return;
+	countAnew(over, occ.date);
 	syncTree(actor.accountId, userToday(actor.accountId, actor.tz));
 }
+
+/**
+ * Takes back a log (`run`). A routine's day that was done or skipped by what is in it is open again with it where nothing
+ * else in it was due, or it would stay as it came out: the habit ignores days nobody logged, so its own day went.
+ */
+function openAbove(actor: Actor, occ: Pick<OccRow, 'habitId' | 'date'>, run: () => void) {
+	const over = marking.length ? [] : above(occ);
+	const days = (which: SQL) => (over.length ? db.select({ id: occurrence.id }).from(occurrence).where(and(inArray(occurrence.habitId, over), eq(occurrence.date, occ.date), inArray(occurrence.status, ['done', 'skipped']), which)).all().map((o) => o.id) : []);
+	const led = days(isNotNull(occurrence.rollup));
+	run();
+	if (!led.length) return;
+	const today = userToday(actor.accountId, actor.tz);
+	const settled = () => occ.date < today && settleAll(actor.accountId, today);
+	settled();
+	const left = days(isNull(occurrence.rollup)).filter((id) => led.includes(id));
+	if (!left.length) return;
+	openDays(left);
+	settled();
+}
+const openDays = worksOut((ids: string[]) => void db.update(occurrence).set({ status: 'due', level: null, finishedAt: null }).where(inArray(occurrence.id, ids)).run());
 
 /**
  * A routine's day off that was only there for its note is judged again: something is logged on it now. It keeps the plan
@@ -371,7 +399,7 @@ function recountRoutine(actor: Actor, occ: OccRow) {
  * days of the habits inside it, so theirs are taken away too.
  */
 export function clearOcc(actor: Actor, day: Pick<Day, 'habit' | 'schedule' | 'date' | 'today'>) {
-	clearOne(actor, day.habit.id, day.schedule, day.date, day.today);
+	openAbove(actor, { habitId: day.habit.id, date: day.date }, () => clearOne(actor, day.habit.id, day.schedule, day.date, day.today));
 }
 
 function clearOne(actor: Actor, habitId: string, schedule: ScheduleForm, date: string, today: string) {
@@ -1053,12 +1081,8 @@ export function writeLogNote(actor: Actor, input: { habit: string; date?: string
 	const text = (old.trim() ? `${old.trimEnd()}\n\n${input.text}` : input.text).slice(0, NOTE_MAX);
 	if (!input.append && text.trim() !== (occ.notes ?? '').trim() && changedSince(actor, occ, ['note.saved', 'log.saved', 'occurrence.done'], (e) => e.type !== 'occurrence.done' || e.data.how === 'log')) throw overtaken();
 	const put = () => db.update(occurrence).set({ notes: text.trim() ? text : null }).where(eq(occurrence.id, occ.id)).run();
-	// A miss that was there for its note is counted again without it: where the habit ignores the days nobody logged, it goes.
-	if (day.past && occ.status === 'missed' && occ.notes && !text.trim() && !hasLog(occ.id))
-		change(actor, day, () => {
-			put();
-			db.update(occurrence).set({ status: 'due' }).where(eq(occurrence.id, occ.id)).run();
-		});
+	// Without its note a day can have nothing in it any more.
+	if (day.past && occ.notes && !text.trim()) change(actor, day, put);
 	else put();
 	emit(actor, 'note.saved', { habitId: occ.habitId, date: occ.date, data: { kind: 'log', occurrenceId: occ.id } });
 	return standing(occ);
