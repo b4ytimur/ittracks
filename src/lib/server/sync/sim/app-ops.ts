@@ -664,8 +664,8 @@ export const settingOp = (size: number): fc.Arbitrary<AppOp[]> => {
 
 /**
  * The same without a second device, less what the app itself settles by the order it happened in, and sync by what is
- * there: a routine that ignores the days nobody logged has a day in the app only where Today was open then; a log that
- * falls short is a miss on a day that was paused later, and skipped on one paused before; a routine marked Done while
+ * there: a routine that ignores the days nobody logged has a day in the app only where Today was open then; one that is
+ * paused has a day something in it was done on only where that came before the pause; a routine marked Done while
  * nothing in it was due (what follows it is archived) is open again once something in it is, and stays so when that
  * leaves; a routine that counts as skipped because all in it is keeps that day when its schedule moves off it; one that
  * starts later keeps the days before on which something in it was done or skipped; a routine in the archive counts days
@@ -674,7 +674,7 @@ export const settingOp = (size: number): fc.Arbitrary<AppOp[]> => {
 const solo = (op: fc.Arbitrary<object>) =>
 	op
 		.map((op) => ({ r: 0, ...op }) as AppOp)
-		.filter((op) => !((op.k === 'unlogged' || op.k === 'schedule' || op.k === 'started') && op.h === 'morning') && !((op.k === 'archive' || op.k === 'trash' || op.k === 'delete') && op.h === 'meditate') && !op.k.endsWith('pause'));
+		.filter((op) => !((op.k === 'unlogged' || op.k === 'schedule' || op.k === 'started') && op.h === 'morning') && !((op.k === 'archive' || op.k === 'trash' || op.k === 'delete') && op.h === 'meditate') && !(op.k === 'pause' && (op.h === null || op.h === 'morning')));
 export const soloOp = solo(fc.oneof(...acts, between.at(-1)!));
 
 /** Habits that go to the archive and back, are changed while they are there, and have days with a note and without. */
@@ -690,6 +690,9 @@ export const shelvedOp = solo(
 		{ weight: 2, arbitrary: one('started', { ...shelved, ago: fc.nat(9), along: fc.boolean() }) },
 		{ weight: 2, arbitrary: one('move', { ...shelved, into: fc.constantFrom(null, 'health' as const, 'morning' as const), applies: fc.constantFrom('today' as const, 'past' as const) }) },
 		{ weight: 1, arbitrary: one('minimum counts', { h: fc.constant('water' as const), on: fc.boolean() }) },
+		{ weight: 3, arbitrary: one('pause', { ...shelved, from: fc.integer({ min: -3, max: 1 }), days: fc.integer({ min: 1, max: 3 }) }) },
+		{ weight: 1, arbitrary: one('change pause', { n: fc.nat(2), from: fc.integer({ min: -3, max: 1 }), days: fc.integer({ min: 1, max: 3 }) }) },
+		{ weight: 2, arbitrary: one('end pause', { n: fc.nat(2) }) },
 		{ weight: 5, arbitrary: one('note', { ...shelvedDay, text: fc.constantFrom('a', 'a', '') }) },
 		{ weight: 3, arbitrary: one('done', { ...shelvedDay, level: fc.constantFrom(null, 'minimum' as const) }) },
 		{ weight: 2, arbitrary: one('value', { h: fc.constant('water' as const), ago: shelvedDay.ago, n: fc.integer({ min: 0, max: 4 }), mode: fc.constantFrom('add' as const, 'set' as const) }) },

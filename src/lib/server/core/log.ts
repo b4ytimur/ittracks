@@ -34,6 +34,7 @@ import { ActionError, canSeeHabit, requireScope, timeOf, type Actor } from './ac
 import { emit, lastEventOn } from './events';
 import { changedSince, overtaken } from './waited';
 import { buildDay, change, dayOf, findHabit, occurrenceFor, type Day, type HabitRow, type OccRow } from './day';
+import { restsOnly } from '../rest-days';
 import { isRoutine, kidsOn, markedBy } from '../rollup';
 import { settleAll, syncTree } from '../today';
 
@@ -92,7 +93,7 @@ export function resultOf(occurrenceId: string, extra: Partial<LogResult> = {}): 
 	};
 }
 
-/** The same after a Done or Skip, which can leave a routine without the day it was pressed on. */
+/** The same after a change that can leave the habit without the day: a Done or Skip on a routine, a note taken away. */
 function standing(occ: OccRow, extra: Partial<LogResult> = {}): LogResult {
 	if (db.select({ id: occurrence.id }).from(occurrence).where(eq(occurrence.id, occ.id)).get()) return resultOf(occ.id, extra);
 	const { name } = db.select({ name: habit.name }).from(habit).where(eq(habit.id, occ.habitId)).get()!;
@@ -503,7 +504,11 @@ export function logSkip(actor: Actor, input: { habit: string; date?: string | nu
 	const day = buildDay(actor, input.habit, input.date);
 	return change(actor, day, () => {
 		const occ = act(day, actor, input);
-		if (occ.status === 'skipped') return resultOf(occ.id, { already: true });
+		if (occ.status === 'skipped') {
+			if (!restsOnly(actor.accountId, occ)) return resultOf(occ.id, { already: true });
+			// Opened first: only a change is on record as something a person did.
+			db.update(occurrence).set({ status: 'due' }).where(eq(occurrence.id, occ.id)).run();
+		}
 		skipOcc(actor, occ, opts);
 		// A routine this didn't skip whole says what it left, such as a private habit kept from this key.
 		const now = standing(occ);
@@ -645,7 +650,7 @@ function finishIf(actor: Actor, occ: OccRow, finish: 'auto' | 'yes' | 'no', how:
 		return;
 	}
 	if (finish === 'no') return;
-	const over = occ.date < today && (now.status === 'due' || now.status === 'missed');
+	const over = occ.date < today && (now.status === 'due' || now.status === 'missed' || restsOnly(actor.accountId, { ...occ, ...now }));
 	if (finish === 'yes' || reached(occ.id) || (over && !missingRequired(occ.id).length)) {
 		db.update(occurrence).set({ status: 'done', finishedAt: new Date() }).where(eq(occurrence.id, occ.id)).run();
 		if (finishAs(occ.id, today) !== 'done') return;
@@ -982,9 +987,16 @@ export function writeLogNote(actor: Actor, input: { habit: string; date?: string
 	const old = input.append ? (occ.notes ?? '') : '';
 	const text = (old.trim() ? `${old.trimEnd()}\n\n${input.text}` : input.text).slice(0, NOTE_MAX);
 	if (!input.append && text.trim() !== (occ.notes ?? '').trim() && changedSince(actor, occ, ['note.saved', 'log.saved', 'occurrence.done'], (e) => e.type !== 'occurrence.done' || e.data.how === 'log')) throw overtaken();
-	db.update(occurrence).set({ notes: text.trim() ? text : null }).where(eq(occurrence.id, occ.id)).run();
+	const put = () => db.update(occurrence).set({ notes: text.trim() ? text : null }).where(eq(occurrence.id, occ.id)).run();
+	// A miss that was there for its note is counted again without it: where the habit ignores the days nobody logged, it goes.
+	if (day.past && occ.status === 'missed' && occ.notes && !text.trim() && !hasLog(occ.id))
+		change(actor, day, () => {
+			put();
+			db.update(occurrence).set({ status: 'due' }).where(eq(occurrence.id, occ.id)).run();
+		});
+	else put();
 	emit(actor, 'note.saved', { habitId: occ.habitId, date: occ.date, data: { kind: 'log', occurrenceId: occ.id } });
-	return resultOf(occ.id);
+	return standing(occ);
 }
 
 /** Today for this actor. */

@@ -51,6 +51,7 @@ import { asksEarly, cueClock, dayOrder, timeIn, todayIn, type AsksEarly } from '
 
 // Pure clock helpers, kept importable from here.
 export { timeIn, todayIn } from '#lib/engine/day.ts';
+export { pausesOf } from './rest-days';
 import { awayAsPauses, awayOnToo, pauseOn, type Pause } from '#lib/engine/pause.ts';
 import { carriesOver, lastTimeFor } from '#lib/engine/backfill.ts';
 import { missedDaysOver, recountFrom, recountFromOver, scheduleOn, type EarlierSchedule, type Unlogged } from '#lib/engine/unlogged.ts';
@@ -70,6 +71,7 @@ import { dayNow } from './clock';
 import { worksOut } from './worked-out';
 import { byName } from './db/order';
 import { startedEarlyOn } from './core/events';
+import { pausesForHabit, pausesOf, restsOnly } from './rest-days';
 
 /** What one habit asks by before a log hours ahead of its time; null when it doesn't ask. */
 export function earlyOf(accountId: string, habitId: string): AsksEarly | null {
@@ -83,37 +85,6 @@ export function earlyOf(accountId: string, habitId: string): AsksEarly | null {
 export function userToday(accountId: string, tz?: string | undefined): string {
 	const s = getSettings(accountId);
 	return dayNow(tz || s.timeZone, s.dayStart ?? '00:00');
-}
-
-/** Every pause of an account: vacations, those of one habit, and the days habits were in the archive. */
-export function pausesOf(accountId: string): Pause[] {
-	return [
-		...db.select({ habitId: pause.habitId, start: pause.start, end: pause.end }).from(pause).where(eq(pause.accountId, accountId)).all(),
-		...awayDays(eq(habit.accountId, accountId))
-	];
-}
-
-function pausesForHabit(accountId: string, habitId: string): Pause[] {
-	return [
-		...db
-			.select({ habitId: pause.habitId, start: pause.start, end: pause.end })
-			.from(pause)
-			.where(and(eq(pause.accountId, accountId), or(isNull(pause.habitId), eq(pause.habitId, habitId))))
-			.all(),
-		...awayDays(eq(habit.id, habitId))
-	];
-}
-
-/** The days habits were in the archive. Not a routine's that others still follow: its days go on for them. */
-function awayDays(which: SQL): Pause[] {
-	const kid = alias(habit, 'kid');
-	const followed = db.select({ id: kid.id }).from(kid).where(and(eq(kid.parentId, habit.id), sql`json_extract(${kid.schedule}, '$.kind') = 'follow'`));
-	return db
-		.select({ id: habit.id, away: habit.away })
-		.from(habit)
-		.where(and(which, isNotNull(habit.away), notExists(followed)))
-		.all()
-		.flatMap((h) => awayAsPauses(h.id, h.away));
 }
 
 /** Library Tasks as Fill-rule candidates: their Tags and when each was last done. */
@@ -284,18 +255,24 @@ function judge(rows: { id: string; date: string; status: string }[], paused: (d:
 	if (toSkipped.length) db.update(occurrence).set({ status: 'skipped', finishedAt: null }).where(inArray(occurrence.id, toSkipped)).run();
 }
 
+/** Judges a habit's past logs again, those of `which` days, with its pauses as they are now. A day somebody skipped stays skipped. */
+function judgeAgain(accountId: string, habitId: string, which: SQL | undefined) {
+	const rows = db
+		.select({ id: occurrence.id, status: occurrence.status, date: occurrence.date })
+		.from(occurrence)
+		.where(and(eq(occurrence.habitId, habitId), which))
+		.all()
+		.filter((o) => o.status !== 'skipped' || (hasEntries(o.id) && restsOnly(accountId, { habitId, ...o })));
+	const pauses = pausesForHabit(accountId, habitId);
+	judge(rows, (d) => !!pauseOn(pauses, habitId, d));
+}
+
 /**
  * Judge logs again by their habit's rule, after the rule changed: a past log with something in it is done when it
  * counts and missed when it falls short. `before` limits it to days that are over.
  */
 export const rejudge = worksOut(function rejudge(accountId: string, habitId: string, before: string) {
-	const rows = db
-		.select({ id: occurrence.id, status: occurrence.status, date: occurrence.date })
-		.from(occurrence)
-		.where(and(eq(occurrence.habitId, habitId), lt(occurrence.date, before), inArray(occurrence.status, ['done', 'missed'])))
-		.all();
-	const pauses = pausesForHabit(accountId, habitId);
-	judge(rows, (d) => !!pauseOn(pauses, habitId, d));
+	judgeAgain(accountId, habitId, and(lt(occurrence.date, before), inArray(occurrence.status, ['done', 'missed', 'skipped'])));
 });
 
 /**
@@ -656,8 +633,8 @@ export const restorePartialDays = worksOut(function restorePartialDays(): number
 
 /**
  * A pause (or a vacation, for every habit) was added or taken away: misses written for its
- * days go, and the days are counted again with the pauses as they are now. Misses with
- * something logged in them stay.
+ * days go, and the days are counted again with the pauses as they are now. A log that fell short
+ * keeps what is in it, and its day is judged again.
  */
 export const repaused = worksOut(function repaused(accountId: string, habitId: string | null, start: string, end: string, today: string) {
 	// A habit that follows the paused one (or follows one that does) has no days while it is
@@ -674,9 +651,14 @@ export const repaused = worksOut(function repaused(accountId: string, habitId: s
 			rows.push(...all.filter((r) => r.parentId === rows[i].id && isFollow(r.schedule as Schedule | null)));
 	}
 	const last = end < today ? end : addDays(today, -1);
+	const covered = and(gte(occurrence.date, start), lte(occurrence.date, last));
 	for (const r of rows) {
 		if (!r.schedule) continue;
-		if (start <= last) dropMisses(and(eq(occurrence.habitId, r.id), gte(occurrence.date, start), lte(occurrence.date, last)));
+		if (start <= last) {
+			dropMisses(and(eq(occurrence.habitId, r.id), covered));
+			// One that fell short is a miss where its day was due, and counts neither way in a pause.
+			judgeAgain(accountId, r.id, and(covered, inArray(occurrence.status, ['missed', 'skipped'])));
+		}
 		recount(accountId, r.id, r.schedule as ScheduleForm, start, today);
 	}
 });

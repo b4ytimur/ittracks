@@ -6,6 +6,7 @@ import { db } from './db';
 import { entry, habit, metric, occurrence, slot, task, type SlotGoals } from './db/schema';
 import { getUnits } from './settings';
 import { positionsFor } from './positions';
+import { endShort } from './rest-days';
 import { isStep, place, slotOfPath, type Position } from '#lib/engine/parts.ts';
 import { isTick } from '#lib/engine/groups.ts';
 import { meetsLevel, ownsLevel, placesAt, type PlaceLog } from '#lib/engine/levels.ts';
@@ -291,19 +292,19 @@ export function keepLevel(occurrenceId: string) {
 /**
  * A log was finished (Finish, Done, Same as last): it is done when it counts under its
  * habit's rule, at the level its values reached. One that falls short stays open today, and is
- * missed on a day that is over. Its values stay either way. Returns the status it ends with.
+ * missed on a day that is over (skipped in a pause). Its values stay either way. Returns the status it ends with.
  */
 export function finishAs(occurrenceId: string, today: string): 'done' | 'due' | 'missed' | 'skipped' {
-	const o = db.select({ status: occurrence.status, date: occurrence.date }).from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
+	const o = db.select({ status: occurrence.status, date: occurrence.date, habitId: occurrence.habitId }).from(occurrence).where(eq(occurrence.id, occurrenceId)).get();
 	if (!o) return 'due';
 	if (o.status !== 'done') return o.status;
 	if (verdictsFor([occurrenceId]).get(occurrenceId) !== 'short') {
 		keepLevel(occurrenceId);
 		return o.status;
 	}
-	const status = o.date < today ? ('missed' as const) : ('due' as const);
-	db.update(occurrence).set({ status, finishedAt: null }).where(eq(occurrence.id, occurrenceId)).run();
-	return status;
+	if (o.date < today) return endShort({ id: occurrenceId, ...o });
+	db.update(occurrence).set({ status: 'due', finishedAt: null }).where(eq(occurrence.id, occurrenceId)).run();
+	return 'due';
 }
 
 /** How much one tap of +1 adds: the Metric's own step, else a sensible one for its type. */
@@ -371,7 +372,7 @@ function putLogged(
 	// Skipped days (a pause) stay skipped unless the log now counts. Nothing left in it is a day nobody logged.
 	const counts = !!db.select({ id: entry.id }).from(entry).where(eq(entry.occurrenceId, o.id)).get() && verdictsFor([o.id]).get(o.id) !== 'short';
 	if (counts && o.status !== 'done') db.update(occurrence).set({ status: 'done', finishedAt: o.finishedAt ?? new Date() }).where(eq(occurrence.id, o.id)).run();
-	if (!counts && (o.status === 'done' || o.status === 'due')) db.update(occurrence).set({ status: 'missed', finishedAt: null }).where(eq(occurrence.id, o.id)).run();
+	if (!counts && (o.status === 'done' || o.status === 'due')) endShort(o);
 	if (counts) keepLevel(o.id);
 	return counts;
 }

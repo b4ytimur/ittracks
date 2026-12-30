@@ -8,7 +8,7 @@ import { db } from './db';
 import { occurrence } from './db/schema';
 import { createAccount } from './auth';
 import { appActor, type Actor } from './core/actor';
-import { logDone, logSkip, logValue, writeLogNote } from './core/log';
+import { logDone, logSkip, logUndo, logValue, writeLogNote } from './core/log';
 import { startEarly, unstartEarly } from './day-plan';
 import { archiveHabit } from './habit-actions';
 import { addPause, removePause } from './pauses';
@@ -103,6 +103,18 @@ describe('a note', () => {
 		}
 	});
 
+	it('taken away again leaves no miss where the habit ignores days nobody logged', () => {
+		const [ignores, counts] = [make(daily, { unlogged: 'ignore' }), make(daily)];
+		settleAll(me, today);
+		for (const id of [ignores, counts]) note(id, d(-2));
+		settleAll(me, today);
+		for (const id of [ignores, counts]) expect(rowOn(id, d(-2))).toMatchObject({ status: 'missed', notes: 'Shoulder hurts' });
+		expect(note(ignores, d(-2), '')).toMatchObject({ date: d(-2), status: 'none' });
+		expect(note(counts, d(-2), '')).toMatchObject({ date: d(-2), status: 'missed' });
+		expect(rowOn(ignores, d(-2))).toBeUndefined();
+		expect(rowOn(counts, d(-2))).toMatchObject({ status: 'missed', extra: false, notes: null });
+	});
+
 	it('stays today when a past day moves the plan off today', () => {
 		const id = make(waits);
 		loadToday(me, today);
@@ -126,11 +138,46 @@ describe('a note', () => {
 });
 
 describe('a day in a pause', () => {
-	it('is no miss when the habit counts by another rule from now on', () => {
+	/** Four glasses a day, one at the least. */
+	const water = () => {
 		const m = randomUUID();
 		const taskId = saveTask(me, null, taskForm.parse({ name: `Water ${n++}`, restTimerEnabled: false, restTimerSeconds: 90, tags: [], metrics: [{ id: m, name: 'Glasses', type: 'number', repeats: false }], parts: [] }))!;
-		const id = make(daily, {}, [{ id: randomUUID(), taskId, fillRule: null, sets: null, targets: { [m]: 4 }, minTargets: { [m]: 1 } }]);
-		for (const date of [d(-4), d(-2)]) logValue(actor, { habit: id, date, value: 2, mode: 'set', extra: true });
+		return make(daily, {}, [{ id: randomUUID(), taskId, fillRule: null, sets: null, targets: { [m]: 4 }, minTargets: { [m]: 1 } }]);
+	};
+	const drank = (id: string, date: string, value: number) => logValue(actor, { habit: id, date, value, mode: 'set', extra: true }).status;
+
+	it('is no miss when what is logged on it falls short, before the pause or in it, and is one again without the pause', () => {
+		const id = water();
+		const of = () => [d(-3), d(-2), d(-1)].map((date) => rowOn(id, date)!.status);
+		settleAll(me, today);
+		expect(drank(id, d(-3), 0)).toBe('missed');
+		logSkip(actor, { habit: id, date: d(-1) });
+		expect(drank(id, d(-1), 0)).toBe('skipped');
+		const p = pause(id, d(-3), d(-1));
+		expect(drank(id, d(-2), 0)).toBe('skipped');
+		expect(of()).toEqual(['skipped', 'skipped', 'skipped']);
+		settleAll(me, today);
+		expect(of()).toEqual(['skipped', 'skipped', 'skipped']);
+		removePause(me, p, today);
+		settleAll(me, today);
+		// The last one somebody skipped.
+		expect(of()).toEqual(['missed', 'missed', 'skipped']);
+	});
+
+	it('counts what is logged on it, also where it fell short first, and stays skipped once somebody skips it', () => {
+		const id = water();
+		const p = pause(id, d(-3), d(-1));
+		for (const date of [d(-3), d(-2)]) expect(drank(id, date, 0)).toBe('skipped');
+		expect(drank(id, d(-3), 2)).toBe('done');
+		logSkip(actor, { habit: id, date: d(-2) });
+		removePause(me, p, today);
+		settleAll(me, today);
+		expect([d(-3), d(-2), d(-1)].map((date) => rowOn(id, date)!.status)).toEqual(['done', 'skipped', 'missed']);
+	});
+
+	it('is no miss when the habit counts by another rule from now on', () => {
+		const id = water();
+		for (const date of [d(-4), d(-2)]) drank(id, date, 2);
 		pause(id, d(-2), d(-1));
 		settleAll(me, today);
 		const of = () => [d(-4), d(-2)].map((date) => rowOn(id, date)!.status);
@@ -166,5 +213,23 @@ describe('a day in a pause', () => {
 		note(routine, d(-1));
 		settleAll(me, today);
 		expect(rowOn(routine, d(-1))).toMatchObject({ status: 'due', extra: true, notes: 'Shoulder hurts' });
+	});
+});
+
+describe('a routine with a habit that went to the archive since', () => {
+	it('is done, skipped and opened again whole on the days before', () => {
+		const routine = make(daily);
+		const [stays, goes] = [make(daily, { parentId: routine }), make(daily, { parentId: routine })];
+		settleAll(me, today);
+		archiveHabit(me, goes, today);
+		const of = (date: string) => [routine, stays, goes].map((id) => rowOn(id, date)?.status);
+		expect(logDone(actor, { habit: routine, date: d(-2) })).toMatchObject({ status: 'done' });
+		expect(logSkip(actor, { habit: routine, date: d(-1) })).toMatchObject({ status: 'skipped' });
+		expect([of(d(-2)), of(d(-1))]).toEqual([Array(3).fill('done'), Array(3).fill('skipped')]);
+		logUndo(actor, { habit: routine, date: d(-2) });
+		expect(of(d(-2))).toEqual(Array(3).fill('missed'));
+		loadToday(me, today);
+		expect(logDone(actor, { habit: routine })).toMatchObject({ status: 'done' });
+		expect(of(today)).toEqual(['done', 'done', undefined]);
 	});
 });
