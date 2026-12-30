@@ -36,8 +36,6 @@
 		if (dayIsOver(can.today, can.dayStart)) void refreshAll();
 		sheet?.show();
 	}
-	/** Opens it to write to "Say anything". */
-	export const write = () => sheet?.write();
 	const note = $derived<Way | null>(offer.note === undefined ? (can.note ? { label: 'Note for today', href: '/#note' } : null) : offer.note);
 	const items = $derived(
 		ownFirst(offer.own, [

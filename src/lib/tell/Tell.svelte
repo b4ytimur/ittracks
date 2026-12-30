@@ -60,11 +60,6 @@
 		at?.focus({ preventScroll: true });
 		at?.scrollIntoView({ block: 'start' });
 	}
-	/** The cursor goes to the end of what is written. */
-	export function write() {
-		box?.focus();
-		box?.setSelectionRange(talk.text.length, talk.text.length);
-	}
 	const HEAD: Record<Exclude<Card['state'], 'open'>, string> = { yes: 'Saved', no: 'Nothing changed', undone: 'Taken back' };
 </script>
 

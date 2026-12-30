@@ -1,7 +1,7 @@
 // A sentence said to the held +: done, it is one line in the band with one Undo; what has to be read or answered opens the panel.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { band } from '#lib/toast.svelte.ts';
-import { carryOut, savedWords, stays, toEdit } from './carry-out';
+import { carryOut, savedWords } from './carry-out';
 import { Talk, type Answered } from './talk.svelte';
 import type { Row, Saved, Told } from './tell';
 
@@ -51,13 +51,25 @@ describe('what was said to the held +', () => {
 		await s.say('x');
 		expect([s.opened(), s.talk.turns.length, band.entries.length]).toEqual([1, 1, 0]);
 	});
-	it('stands in the panel’s box, after what was being written there, when nothing came of it', async () => {
-		const s = saying({ ok: false, why: 'No key.' });
+	it('says why nothing came of it, and leaves the panel as it was', async () => {
+		const s = saying({ ok: false, why: 'No key.' }, { ok: false, why: 'Lost.', lost: true }, told({ saved: saved(WATER) }));
 		s.talk.text = 'half a sen';
-		await s.say('two glasses');
-		expect([s.opened(), s.talk.text, s.talk.problem]).toEqual([1, 'half a sen\ntwo glasses', 'No key.']);
-		stays(s.talk, '', () => {}, 'broken off', 'The phone closed the microphone.');
-		expect([s.talk.text, s.talk.problem]).toEqual(['broken off', 'The phone closed the microphone.']);
+		expect(await s.say('two glasses')).toBe('No key.');
+		expect([s.opened(), s.talk.text, s.talk.problem, s.talk.used]).toEqual([0, 'half a sen', '', false]);
+		// Sent again after its answer got lost, it is the same sentence, so it is never done twice.
+		expect(await s.say('two glasses')).toBe('Lost.');
+		expect(await s.say('two glasses')).toBeUndefined();
+		expect([s.sent[1].id === s.sent[2].id, s.sent[0].id === s.sent[1].id]).toEqual([true, false]);
+	});
+	it('waits for a sentence of the panel that is still being read', async () => {
+		let answer = (_: Answered<never>) => {};
+		const talk = new Talk({ send: () => new Promise((ok) => (answer = ok as never)), changed: () => {}, newId: () => 'a' });
+		talk.text = 'first';
+		const first = talk.say();
+		expect(await carryOut(talk, 'second', () => {})).toContain('still being read');
+		answer({ ok: true, body: told({ saved: saved(WATER) }) as never });
+		await first;
+		expect(talk.turns.map((t) => t.said)).toEqual(['first']);
 	});
 	it('leaves what was being written in the panel alone, and goes on in the same conversation', async () => {
 		const s = saying(told({ saved: saved(WATER) }), told({ saved: saved(WATER) }));
@@ -66,43 +78,5 @@ describe('what was said to the held +', () => {
 		expect(s.talk.text).toBe('half a sen');
 		await s.say('no, three');
 		expect(s.sent.map((b) => b.talk)).toEqual([null, 't1']);
-	});
-});
-
-describe('words to be put right first', () => {
-	/** What was said by the time of letting go, and the rest of it once it is known. */
-	const editing = (words: string, draft = '') => {
-		const s = saying();
-		s.talk.text = draft;
-		let all = (_: { words: string; why: string }) => {};
-		const over = toEdit(s.talk, words, new Promise((ok) => (all = ok)), () => s.sent.push({ panel: s.talk.text }));
-		return { ...s, over: (w: string, why = '') => (all({ words: w, why }), over) };
-	};
-	it('stand in the box at once, after what was in it, and the last of them come after', async () => {
-		const s = editing('Two glasses of', 'half a sen');
-		expect(s.sent).toEqual([{ panel: 'half a sen\nTwo glasses of' }]);
-		await s.over('Two glasses of water.');
-		expect([s.talk.text, s.talk.problem]).toEqual(['half a sen\nTwo glasses of water.', '']);
-	});
-	it('stay as somebody has changed them meanwhile', async () => {
-		const s = editing('Two glasses of');
-		s.talk.text = 'Three glasses of milk';
-		await s.over('Two glasses of water.');
-		expect(s.talk.text).toBe('Three glasses of milk');
-		const t = editing('Two glasses of');
-		t.talk.text += ' and my vitamins';
-		await t.over('Two glasses of water.');
-		expect(t.talk.text).toBe('Two glasses of water. and my vitamins');
-	});
-	it('come where there were none yet, and it says why where none come or it broke off', async () => {
-		const s = editing('');
-		await s.over('Vitamins.');
-		expect([s.talk.text, s.talk.problem]).toEqual(['Vitamins.', '']);
-		const t = editing('');
-		await t.over('');
-		expect(t.talk.problem).toContain('No words came through');
-		const u = editing('Two');
-		await u.over('Two', 'ittracks can’t be reached.');
-		expect([u.talk.text, u.talk.problem]).toEqual(['Two', 'ittracks can’t be reached.']);
 	});
 });
