@@ -385,7 +385,7 @@ export const HISTORIES: { name: string; size?: number; ops: AppOp[]; ends?: Reco
 			{ r: 0, k: 'sync' },
 			{ r: 0, k: 'done', h: 'morning', ago: 1, level: null }
 		],
-		ends: { '2026-12-13 floss': { status: 'done' }, '2026-12-13 morning': null }
+		ends: { '2026-12-13 floss': { status: 'done' }, '2026-12-13 meditate': { status: 'done' }, '2026-12-13 morning': { status: 'done' } }
 	},
 	{
 		name: 'a routine was skipped on a day off, and one habit in it taken back the same day',
@@ -497,6 +497,11 @@ export const HISTORIES: { name: string; size?: number; ops: AppOp[]; ends?: Reco
 		name: 'and comes back with them, on the other device too',
 		ops: [{ r: 0, k: 'value', h: 'water', ago: 0, n: 1, mode: 'add' }, sync, { r: 0, k: 'pass', hours: 24 }, { r: 0, k: 'open' }, { r: 0, k: 'levels', on: false }, sync, { r: 1, k: 'levels', on: true }],
 		ends: { '2026-12-14 water': { status: 'done', level: 'minimum' } }
+	},
+	{
+		name: 'a routine that ignores unlogged days is opened by hand on a day only one habit in it was done',
+		ops: [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, sync, { r: 1, k: 'done', h: 'water', ago: 2, level: 'minimum' }, { r: 1, k: 'unlogged', h: 'morning', rule: 'ignore' }, { r: 0, k: 'pass', hours: 24 }, { r: 1, k: 'publish' }, { r: 1, k: 'log anyway', h: 'morning', ago: 3 }],
+		ends: { '2026-12-12 morning': null, '2026-12-12 water': { status: 'done' } }
 	}
 ];
 
@@ -626,6 +631,29 @@ export const pastOp = (size: number): fc.Arbitrary<AppOp> => {
 		{ weight: 1, arbitrary: one('open', {}) },
 		{ weight: 1, arbitrary: one('publish', {}) },
 		{ weight: 1, arbitrary: one('pull', {}) }
+	);
+	return fc.tuple(fc.nat(size - 1), op).map(([r, op]) => ({ r, ...op }) as AppOp);
+};
+
+/** A routine that has no day where not enough was done in it, opened by hand on past days all the same: what follows it wasn't done there. */
+export const openedOp = (size: number): fc.Arbitrary<AppOp> => {
+	const inIt = { h: fc.constantFrom('water' as const, 'water' as const, 'floss' as const, 'meditate' as const), ago: fc.constantFrom(1, 1, 2, 2, 3, 4) };
+	const ofIt = { ...inIt, h: fc.constant('morning' as const) };
+	const op = fc.oneof(
+		{ weight: 6, arbitrary: one('done', { ...inIt, level: fc.constant('minimum' as const) }) },
+		{ weight: 5, arbitrary: one('log anyway', ofIt) },
+		{ weight: 1, arbitrary: one('done', { ...ofIt, level: fc.constant('minimum' as const) }) },
+		{ weight: 1, arbitrary: one('note', { ...ofIt, text: fc.constantFrom('a', '') }) },
+		{ weight: 1, arbitrary: one('skip', inIt) },
+		{ weight: 2, arbitrary: one('undo', { ...inIt, clear: fc.boolean() }) },
+		{ weight: 1, arbitrary: one('archive', { h: fc.constantFrom('floss' as const, 'meditate' as const), on: fc.boolean() }) },
+		{ weight: 1, arbitrary: one('unlogged', { h: fc.constant('floss' as const), rule: fc.constantFrom('missed' as const, 'ignore' as const) }) },
+		{ weight: 1, arbitrary: one('schedule', { h: fc.constant('morning' as const), to: fc.constantFrom('twice a week' as const, 'ten times a month' as const, 'every third day, from the last one done' as const), ...reach }) },
+		{ weight: 1, arbitrary: one('pause', { h: fc.constantFrom(null, 'morning' as const, 'floss' as const), from: fc.integer({ min: -3, max: 1 }), days: fc.integer({ min: 1, max: 3 }) }) },
+		{ weight: 2, arbitrary: one('open', {}) },
+		{ weight: 3, arbitrary: one('publish', {}) },
+		{ weight: 3, arbitrary: one('pull', {}) },
+		{ weight: 2, arbitrary: one('pass', { hours: fc.constantFrom(24, 48) }) }
 	);
 	return fc.tuple(fc.nat(size - 1), op).map(([r, op]) => ({ r, ...op }) as AppOp);
 };

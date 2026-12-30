@@ -1,7 +1,7 @@
 // Logging past days: what a past day looked like, and changing it after the fact.
 // A past log counts exactly like one made on the day: streaks, the chain and stats read
 // Occurrences by date, so they pick it up as soon as it is saved.
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, lte, or } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db } from './db';
@@ -123,11 +123,12 @@ export function occurrenceOn(accountId: string, h: HabitRow, date: string, chose
 /**
  * The habits inside a routine that were due on a past day and have no log yet get one (as
  * due), so the routine's Done or Skip that day reaches them too. So it does one that takes its days from the routine
- * and was opened by hand before the routine had this one.
+ * and was opened by hand before the routine had this one. One in the archive now had the days before it went there.
  */
 export function kidsDueOn(accountId: string, parentId: string, date: string) {
 	const pauses = pausesOf(accountId);
-	for (const h of activeHabits(accountId, date)) {
+	const started = db.select().from(habit).where(and(eq(habit.accountId, accountId), lte(habit.startDate, date), or(eq(habit.archived, false), isNotNull(habit.away)))).orderBy(asc(habit.sortOrder), asc(byName)).all();
+	for (const h of started) {
 		if (parentOn(h.parentId, h.earlierParents, date) !== parentId || h.direction !== 'build' || !h.schedule || isGroup(h.schedule as Schedule)) continue;
 		const row = rowOn(h.id, date);
 		if ((row && !(row.extra && row.status === 'due')) || pauseOn(pauses, h.id, date)) continue;

@@ -10,7 +10,7 @@ import type { OccRow } from '../../core/day';
 import { restoreLogs, takeBack, withDayCopies } from '../../core/day-copies';
 import { db } from '../../db';
 import { occurrence } from '../../db/schema';
-import { act, appOp, HISTORIES, open, pastOp, planOp, routineDay, routineOp, settingOp, shelvedOp, soloOp, type Act, type AppOp } from './app-ops';
+import { act, appOp, HISTORIES, open, openedOp, pastOp, planOp, routineDay, routineOp, settingOp, shelvedOp, soloOp, type Act, type AppOp } from './app-ops';
 import type { AppCopy } from './app-copy';
 import { openAppGroup } from './app-group';
 import { undoRoutine, withRoutineUndo } from '../../routine-day';
@@ -139,17 +139,20 @@ describe('devices with the whole app', () => {
 	});
 
 	const inRoutine: AppOp[] = [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, { r: 0, k: 'schedule', h: 'morning', to: 'other day' }, { r: 0, k: 'sync' }];
+	// Anything that comes after has the days counted again.
+	const openedLast: AppOp[] = [{ r: 1, k: 'publish' }, ...[1, 2, 3, 4].map((ago) => ({ r: 1, k: 'log anyway', h: 'morning', ago }) as AppOp)];
 	it.each([
 		['of a routine, whatever was done in it and planned for it', routineOp, inRoutine],
 		['of habits whose plan changes in the middle of a week', planOp, [] as AppOp[]],
 		['of a routine whose plan goes by what was done before', pastOp, [{ r: 0, k: 'schedule', h: 'morning', to: 'two days after it was done' }, { r: 0, k: 'pass', hours: 72 }] as AppOp[]],
+		['of a routine that is opened by hand where it had no day', openedOp, [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, { r: 0, k: 'unlogged', h: 'morning', rule: 'ignore' }, { r: 0, k: 'sync' }] as AppOp[], openedLast],
 		['of habits that are set to something else and back', settingOp, [] as AppOp[]]
-	])('show the same days %s', async (_, op, begin) => {
+	] as [string, (size: number) => fc.Arbitrary<AppOp | AppOp[]>, AppOp[], AppOp[]?][])('show the same days %s', async (_, op, begin, end = []) => {
 		await fc.assert(
 			fc.asyncProperty(fc.array<AppOp | AppOp[]>(op(2), { minLength: 4, maxLength: 22 }), async (ops) => {
 				const g = openApps(2);
 				try {
-					for (const op of [...begin, ...ops.flat()]) await g.step(op);
+					for (const op of [...begin, ...ops.flat(), ...end]) await g.step(op);
 					await g.agree();
 				} finally {
 					g.close();
