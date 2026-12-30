@@ -502,6 +502,11 @@ export const HISTORIES: { name: string; size?: number; ops: AppOp[]; ends?: Reco
 		name: 'a routine that ignores unlogged days is opened by hand on a day only one habit in it was done',
 		ops: [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, sync, { r: 1, k: 'done', h: 'water', ago: 2, level: 'minimum' }, { r: 1, k: 'unlogged', h: 'morning', rule: 'ignore' }, { r: 0, k: 'pass', hours: 24 }, { r: 1, k: 'publish' }, { r: 1, k: 'log anyway', h: 'morning', ago: 3 }],
 		ends: { '2026-12-12 morning': null, '2026-12-12 water': { status: 'done' } }
+	},
+	{
+		name: 'the log of such a routine is opened first thing the next day, with a habit in it left open the day before',
+		ops: [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, { r: 0, k: 'skip', h: 'morning', ago: 0 }, { r: 0, k: 'undo', h: 'meditate', ago: 0, clear: false }, { r: 0, k: 'unlogged', h: 'morning', rule: 'ignore' }, { r: 0, k: 'publish' }, { r: 1, k: 'pass', hours: 24 }, { r: 0, k: 'log anyway', h: 'morning', ago: 3 }],
+		ends: { '2026-12-14 morning': null, '2026-12-14 meditate': null, '2026-12-14 water': { status: 'skipped' } }
 	}
 ];
 
@@ -637,7 +642,7 @@ export const pastOp = (size: number): fc.Arbitrary<AppOp> => {
 
 /** A routine that has no day where not enough was done in it, opened by hand on past days all the same: what follows it wasn't done there. */
 export const openedOp = (size: number): fc.Arbitrary<AppOp> => {
-	const inIt = { h: fc.constantFrom('water' as const, 'water' as const, 'floss' as const, 'meditate' as const), ago: fc.constantFrom(1, 1, 2, 2, 3, 4) };
+	const inIt = { h: fc.constantFrom('water' as const, 'water' as const, 'floss' as const, 'meditate' as const), ago: fc.constantFrom(0, 0, 1, 1, 2, 2, 3, 4) };
 	const ofIt = { ...inIt, h: fc.constant('morning' as const) };
 	const op = fc.oneof(
 		{ weight: 6, arbitrary: one('done', { ...inIt, level: fc.constant('minimum' as const) }) },

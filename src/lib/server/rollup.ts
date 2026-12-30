@@ -36,6 +36,8 @@ function ruleOn(g: GroupRow, date: string): RollupRule {
 	return rollupRuleOf(scheduleOn(g.schedule as Schedule, g.earlierSchedules, date));
 }
 
+type HabitRow = typeof habit.$inferSelect;
+
 /** A habit's place in the tree over time: where it sits now, and where it sat before. */
 interface Member {
 	id: string;
@@ -123,6 +125,7 @@ export function syncParents(accountId: string, today: string, pauses: Pause[]): 
 			schedule: habit.schedule,
 			earlierSchedules: habit.earlierSchedules,
 			unlogged: habit.unlogged,
+			settledThrough: habit.settledThrough,
 			archived: habit.archived,
 			away: habit.away,
 			direction: habit.direction,
@@ -163,7 +166,7 @@ export const FOR_NOTE = { status: 'due', level: null, rollup: null, finishedAt: 
 export const leftForNote = (o: { status: string; notes: string | null; extra: boolean; rollup: object | null }) => o.status === 'due' && !!o.notes && o.extra && !o.rollup;
 
 /** Whether a habit that follows its routine has a day, and a miss, with this one of the routine, when nobody logs it. */
-function followsOn(h: GroupRow & Pick<typeof habit.$inferSelect, 'away'>, of: { date: string; variantId: string | null }, pauses: Pause[]): boolean {
+function followsOn(h: GroupRow & Pick<HabitRow, 'away'>, of: { date: string; variantId: string | null }, pauses: Pause[]): boolean {
 	const s = scheduleOn(h.schedule as Schedule, h.earlierSchedules, of.date);
 	return (!h.archived || !!h.away) && h.unlogged !== 'ignore' && h.startDate <= of.date && isFollow(s) && !pauseOn(pauses, h.id, of.date) && !!dueOn(s, [], of.date, () => of.variantId ?? '');
 }
@@ -174,9 +177,10 @@ function followsOn(h: GroupRow & Pick<typeof habit.$inferSelect, 'away'>, of: { 
  * was logged, like any Yes or no day. In a pause nothing was due, so there it is no miss: a
  * day that would be one goes, or stays open with its note. So does a past day that is still
  * open because something in it was done or skipped (see settlePast), where that isn't enough,
- * or because it was opened by hand: what follows the routine wasn't done then.
+ * or because it was opened by hand: what follows the routine wasn't done then. A day that is
+ * over waits until the habits inside are settled that far: one left open on it may be a miss.
  */
-function syncRoutine(r: GroupRow, all: (Member & Parameters<typeof followsOn>[0])[], today: string, pauses: Pause[]): Flipped[] {
+function syncRoutine(r: GroupRow, all: (Member & GroupRow & Pick<HabitRow, 'away' | 'settledThrough'>)[], today: string, pauses: Pause[]): Flipped[] {
 	const members = new Map(membersOf(all, r.id).map((h) => [h.id, h]));
 	const kids = [...members.keys()];
 	const own = db
@@ -187,6 +191,7 @@ function syncRoutine(r: GroupRow, all: (Member & Parameters<typeof followsOn>[0]
 	const flipped: Flipped[] = [];
 	if (!own.length) return flipped;
 	const days = new Map<string, Inside[]>();
+	const waits = new Set<string>();
 	if (kids.length) {
 		const rows = db
 			.select({ habitId: occurrence.habitId, date: occurrence.date, status: occurrence.status, level: occurrence.level, extra: occurrence.extra, finishedAt: occurrence.finishedAt })
@@ -195,7 +200,10 @@ function syncRoutine(r: GroupRow, all: (Member & Parameters<typeof followsOn>[0]
 			.all()
 			// Only habits that were inside it that day.
 			.filter((row) => insideOn(members.get(row.habitId)!, r.id, row.date) && !resting(row, pauses));
-		for (const row of rows) days.set(row.date, [...(days.get(row.date) ?? []), row]);
+		for (const row of rows) {
+			days.set(row.date, [...(days.get(row.date) ?? []), row]);
+			if (row.status === 'due' && !row.extra && row.date < today && (members.get(row.habitId)!.settledThrough ?? '') < row.date) waits.add(row.date);
+		}
 		for (const row of own) {
 			if (row.status !== 'due' || row.date >= today || row.extra || !days.has(row.date) || !noMiss(r, row.date, pauses) || pauseOn(pauses, r.id, row.date)) continue;
 			const logged = new Set(rows.filter((o) => o.date === row.date).map((o) => o.habitId));
@@ -205,7 +213,7 @@ function syncRoutine(r: GroupRow, all: (Member & Parameters<typeof followsOn>[0]
 	}
 	db.transaction((tx) => {
 		for (const row of own) {
-			if (row.date < today && leftForNote(row)) continue;
+			if (waits.has(row.date) || (row.date < today && leftForNote(row))) continue;
 			const inside = days.get(row.date) ?? [];
 			const rule = ruleOn(r, row.date);
 			const day = rollupDay(inside, rule, { past: row.date < today });

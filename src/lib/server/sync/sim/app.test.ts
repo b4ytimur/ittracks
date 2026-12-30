@@ -139,13 +139,17 @@ describe('devices with the whole app', () => {
 	});
 
 	const inRoutine: AppOp[] = [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, { r: 0, k: 'schedule', h: 'morning', to: 'other day' }, { r: 0, k: 'sync' }];
+	const ignoring: AppOp[] = [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, { r: 0, k: 'unlogged', h: 'morning', rule: 'ignore' }, { r: 0, k: 'sync' }];
+	// Its log is the first thing opened on the next day, before anything had the day that ended settled.
+	const nextDay: AppOp[] = [{ r: 0, k: 'sync' }, { r: 1, k: 'publish' }, { r: 0, k: 'pass', hours: 24 }, { r: 1, k: 'log anyway', h: 'morning', ago: 3 }];
 	// Anything that comes after has the days counted again.
 	const openedLast: AppOp[] = [{ r: 1, k: 'publish' }, ...[1, 2, 3, 4].map((ago) => ({ r: 1, k: 'log anyway', h: 'morning', ago }) as AppOp)];
 	it.each([
 		['of a routine, whatever was done in it and planned for it', routineOp, inRoutine],
 		['of habits whose plan changes in the middle of a week', planOp, [] as AppOp[]],
 		['of a routine whose plan goes by what was done before', pastOp, [{ r: 0, k: 'schedule', h: 'morning', to: 'two days after it was done' }, { r: 0, k: 'pass', hours: 72 }] as AppOp[]],
-		['of a routine that is opened by hand where it had no day', openedOp, [{ r: 0, k: 'move', h: 'water', into: 'morning', applies: 'past' }, { r: 0, k: 'unlogged', h: 'morning', rule: 'ignore' }, { r: 0, k: 'sync' }] as AppOp[], openedLast],
+		['of a routine that is opened by hand where it had no day', openedOp, ignoring, openedLast],
+		['of a routine that is opened right after midnight', openedOp, ignoring, nextDay],
 		['of habits that are set to something else and back', settingOp, [] as AppOp[]]
 	] as [string, (size: number) => fc.Arbitrary<AppOp | AppOp[]>, AppOp[], AppOp[]?][])('show the same days %s', async (_, op, begin, end = []) => {
 		await fc.assert(
