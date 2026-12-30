@@ -236,6 +236,22 @@ describe('a routine with a habit that went to the archive since', () => {
 	});
 });
 
+describe('the day a routine had yesterday', () => {
+	it('is judged once the habits in it are, whichever is looked at first', () => {
+		const routine = make(daily, { unlogged: 'ignore' });
+		const [own, follows] = [make(daily, { parentId: routine }), make(follow, { parentId: routine })];
+		loadToday(me, today);
+		logDone(actor, { habit: own });
+		const of = () => [routine, own, follows].map((id) => rowOn(id, today)?.status);
+		expect(of()).toEqual(['due', 'done', 'due']);
+		// The next day begins with the routine's log, which was still open.
+		syncTree(me, d(1));
+		expect(of()).toEqual(['due', 'done', 'due']);
+		settleAll(me, d(1));
+		expect(of()).toEqual([undefined, 'done', undefined]);
+	});
+});
+
 describe('a routine that ignores days nobody logged, opened by hand on one of them', () => {
 	const build = () => {
 		const routine = make(daily, { unlogged: 'ignore' });
