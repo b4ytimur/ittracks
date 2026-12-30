@@ -10,6 +10,7 @@ import { createAccount } from './auth';
 import { appActor, type Actor } from './core/actor';
 import { logDone, logSkip, logValue, writeLogNote } from './core/log';
 import { startEarly, unstartEarly } from './day-plan';
+import { archiveHabit } from './habit-actions';
 import { addPause, removePause } from './pauses';
 import { getHabitForm, saveHabit } from './repo/habits';
 import { saveTask } from './repo/tasks';
@@ -87,6 +88,19 @@ describe('a note', () => {
 		logDone(actor, { habit: steps[1], date: d(-3) });
 		settleAll(me, today);
 		expect(rowOn(routine, d(-3))).toMatchObject({ status: 'done', extra: true, notes: 'Shoulder hurts' });
+	});
+
+	it('keeps its day a miss when the habit, in the archive by then, is set to ignore days nobody logged', () => {
+		const [here, shelved] = [make(daily), make(daily)];
+		settleAll(me, today);
+		for (const id of [here, shelved]) note(id, d(-2));
+		archiveHabit(me, shelved, today);
+		for (const id of [here, shelved]) saveHabit(me, id, { ...getHabitForm(me, id)!, unlogged: 'ignore' }, today);
+		settleAll(me, today);
+		for (const id of [here, shelved]) {
+			expect(rowOn(id, d(-2))).toMatchObject({ status: 'missed', notes: 'Shoulder hurts' });
+			expect(rowOn(id, d(-3))).toBeUndefined();
+		}
 	});
 
 	it('stays today when a past day moves the plan off today', () => {

@@ -671,10 +671,34 @@ export const settingOp = (size: number): fc.Arbitrary<AppOp[]> => {
  * starts later keeps the days before on which something in it was done or skipped; a routine in the archive counts days
  * for what still follows it, and keeps them when the last of those is deleted.
  */
-export const soloOp = fc
-	.oneof(...acts, between.at(-1)!)
-	.map((op) => ({ r: 0, ...op }) as AppOp)
-	.filter((op) => !((op.k === 'unlogged' || op.k === 'schedule' || op.k === 'started') && op.h === 'morning') && !((op.k === 'archive' || op.k === 'trash' || op.k === 'delete') && op.h === 'meditate') && !op.k.endsWith('pause'));
+const solo = (op: fc.Arbitrary<object>) =>
+	op
+		.map((op) => ({ r: 0, ...op }) as AppOp)
+		.filter((op) => !((op.k === 'unlogged' || op.k === 'schedule' || op.k === 'started') && op.h === 'morning') && !((op.k === 'archive' || op.k === 'trash' || op.k === 'delete') && op.h === 'meditate') && !op.k.endsWith('pause'));
+export const soloOp = solo(fc.oneof(...acts, between.at(-1)!));
+
+/** Habits that go to the archive and back, are changed while they are there, and have days with a note and without. */
+const shelved = { h: fc.constantFrom('water' as const, 'water' as const, 'read' as const, 'run' as const, 'floss' as const) };
+const shelvedDay = { ...shelved, ago: fc.constantFrom(0, 0, 1, 1, 2, 3) };
+export const shelvedOp = solo(
+	fc.oneof(
+		{ weight: 6, arbitrary: one('archive', { ...shelved, on: fc.constantFrom(true, true, false) }) },
+		{ weight: 1, arbitrary: one('archive', { h: fc.constantFrom('morning' as const, 'health' as const), on: fc.boolean() }) },
+		{ weight: 1, arbitrary: one('trash', { ...shelved, on: fc.boolean() }) },
+		{ weight: 4, arbitrary: one('unlogged', { ...shelved, rule: fc.constantFrom('missed' as const, 'ignore' as const) }) },
+		{ weight: 3, arbitrary: one('schedule', { h: fc.constantFrom('read' as const, 'run' as const, 'floss' as const), to: aPlan, ...reach }) },
+		{ weight: 2, arbitrary: one('started', { ...shelved, ago: fc.nat(9), along: fc.boolean() }) },
+		{ weight: 2, arbitrary: one('move', { ...shelved, into: fc.constantFrom(null, 'health' as const, 'morning' as const), applies: fc.constantFrom('today' as const, 'past' as const) }) },
+		{ weight: 1, arbitrary: one('minimum counts', { h: fc.constant('water' as const), on: fc.boolean() }) },
+		{ weight: 5, arbitrary: one('note', { ...shelvedDay, text: fc.constantFrom('a', 'a', '') }) },
+		{ weight: 3, arbitrary: one('done', { ...shelvedDay, level: fc.constantFrom(null, 'minimum' as const) }) },
+		{ weight: 2, arbitrary: one('value', { h: fc.constant('water' as const), ago: shelvedDay.ago, n: fc.integer({ min: 0, max: 4 }), mode: fc.constantFrom('add' as const, 'set' as const) }) },
+		{ weight: 2, arbitrary: one('skip', shelvedDay) },
+		{ weight: 2, arbitrary: one('undo', { ...shelvedDay, clear: fc.boolean() }) },
+		{ weight: 2, arbitrary: one('open', {}) },
+		{ weight: 5, arbitrary: one('pass', { hours: fc.constantFrom(24, 24, 48) }) }
+	)
+);
 
 /** Opening Today, as its page does. */
 export const open = (a: AppCopy) =>

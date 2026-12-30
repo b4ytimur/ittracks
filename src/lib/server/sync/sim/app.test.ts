@@ -10,7 +10,7 @@ import type { OccRow } from '../../core/day';
 import { restoreLogs, takeBack, withDayCopies } from '../../core/day-copies';
 import { db } from '../../db';
 import { occurrence } from '../../db/schema';
-import { act, appOp, HISTORIES, open, pastOp, planOp, routineDay, routineOp, settingOp, soloOp, type Act, type AppOp } from './app-ops';
+import { act, appOp, HISTORIES, open, pastOp, planOp, routineDay, routineOp, settingOp, shelvedOp, soloOp, type Act, type AppOp } from './app-ops';
 import type { AppCopy } from './app-copy';
 import { openAppGroup } from './app-group';
 import { undoRoutine, withRoutineUndo } from '../../routine-day';
@@ -217,9 +217,12 @@ describe('devices with the whole app', () => {
 		g.close();
 	});
 
-	it('changes nothing on a device alone', async () => {
+	it.each([
+		['alone', soloOp, 30],
+		['whose habits go to the archive and back', shelvedOp, 16]
+	])('changes nothing on a device %s', async (_, op, maxLength) => {
 		await fc.assert(
-			fc.asyncProperty(fc.array(soloOp, { minLength: 3, maxLength: 30 }), async (ops) => {
+			fc.asyncProperty(fc.array(op, { minLength: 3, maxLength }), async (ops) => {
 				const g = openApps(1);
 				const [a] = g.apps;
 				try {
