@@ -27,6 +27,17 @@ export function setMarks(by: Marks | null) {
 	marks = by ?? PLAIN;
 }
 
+/** Runs `run` with no marks: on a copy of the data, which no device follows. */
+export function unmarked<T>(run: () => T): T {
+	const was = marks;
+	marks = PLAIN;
+	try {
+		return run();
+	} finally {
+		marks = was;
+	}
+}
+
 const marked =
 	(as: 'workedOut' | 'replaced') =>
 	<A extends unknown[], R>(fn: (...args: A) => R) =>

@@ -25,15 +25,27 @@ export function openDb(dbPath: string): Conn {
 	sqlite.pragma('journal_mode = WAL');
 	sqlite.pragma('foreign_keys = ON');
 	sqlite.pragma('busy_timeout = 5000');
-	return {
-		db: drizzle(withStatements(sqlite), { schema }),
-		sqlite,
-		close() {
-			if (!sqlite.open) return;
-			if (dbPath !== ':memory:') sqlite.pragma('wal_checkpoint(TRUNCATE)');
-			sqlite.close();
-		}
-	};
+	return connOf(sqlite, () => dbPath !== ':memory:' && sqlite.pragma('wal_checkpoint(TRUNCATE)'));
+}
+
+const connOf = (sqlite: Database.Database, atClose: () => void = () => {}): Conn => ({
+	db: drizzle(withStatements(sqlite), { schema }),
+	sqlite,
+	close() {
+		if (!sqlite.open) return;
+		atClose();
+		sqlite.close();
+	}
+});
+
+/** All the data as it stands, in memory: for what is worked out on it and thrown away. */
+export function copyInMemory(from: Conn): Conn {
+	const file = from.sqlite.serialize();
+	// Bytes 18 and 19 of the file say WAL (2), which a database in memory can't be: 1 is the plain journal.
+	file[18] = file[19] = 1;
+	const sqlite = new Database(file);
+	sqlite.pragma('foreign_keys = ON');
+	return connOf(sqlite);
 }
 
 // Kept on the global object, so a module reloaded by the dev server still finds the open connection.
@@ -42,6 +54,17 @@ const held = globalThis as { __ittracksConn?: Conn | null };
 /** Boot and tests only: make this the connection `db` and `sqlite` stand for. */
 export function setConnection(conn: Conn | null) {
 	held.__ittracksConn = conn;
+}
+
+/** Runs `run` with `db` and `sqlite` standing for this connection. It must not wait for anything, or other requests would read there too. */
+export function onConnection<T>(conn: Conn, run: () => T): T {
+	const was = held.__ittracksConn;
+	held.__ittracksConn = conn;
+	try {
+		return run();
+	} finally {
+		held.__ittracksConn = was;
+	}
 }
 
 /** The current connection. Outside tests, boot must have set one. */

@@ -1,5 +1,6 @@
 // A day to come, read before it begins: made as the app will make it, and nothing of it left behind.
-import { beforeAll, describe, expect, it } from 'vitest';
+import Database from 'better-sqlite3';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
@@ -73,6 +74,34 @@ describe('a day to come', () => {
 		expect(userToday(me)).toBe(today);
 		runAction(appActor(me), 'log_value', { habit: 'Water', value: 1 });
 		expect(dataStands()).not.toBe(stood);
+	});
+});
+
+describe('the copy the days to come are read on', () => {
+	it('is the same whichever day is asked for first, and however often', () => {
+		const [one, two, three] = [rowsOn(d(1)), rowsOn(d(2)), rowsOn(d(3))];
+		expect([rowsOn(d(3)), rowsOn(d(1)), rowsOn(d(1)), rowsOn(d(2))]).toEqual([three, one, one, two]);
+	});
+
+	it('is gone through once for all pages of its days', () => {
+		const made = vi.spyOn(Database.prototype, 'serialize');
+		for (const n of [1, 1, 2, 3, 3]) rowsOn(d(n));
+		expect(made).toHaveBeenCalledTimes(1);
+		made.mockRestore();
+	});
+
+	it('is made anew once something changed, and after a page that could not be read', () => {
+		expect(rowsOn(d(1)).map(([n]) => n)).not.toContain('Stretch');
+		add('Stretch');
+		expect(rowsOn(d(1))).toContainEqual(['Stretch', 'due', 'Main']);
+		const wrong = () =>
+			asOn(me, today, d(1), () => {
+				db.delete(habit).run();
+				throw new Error('halfway');
+			});
+		expect(wrong).toThrow('halfway');
+		expect(rowsOn(d(1))).toContainEqual(['Stretch', 'due', 'Main']);
+		db.delete(habit).where(eq(habit.id, ids.Stretch)).run();
 	});
 });
 
